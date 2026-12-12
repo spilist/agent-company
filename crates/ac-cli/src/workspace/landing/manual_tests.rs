@@ -6,11 +6,12 @@ const BASE: &str = "2222222222222222222222222222222222222222";
 const MERGED: &str = "3333333333333333333333333333333333333333";
 const TRIAL: &str = "4444444444444444444444444444444444444444";
 
+fn ready_review(text: &str) -> String {
+    format!("Independent review · Ready\nReviewed head: {HEAD}\nBase: {BASE}\n\n{text}")
+}
+
 fn workspace() -> Value {
-    let digest = crate::storage::digest(
-        format!("Independent review · Ready\nReviewed head: {HEAD}\nBase: {BASE}\n\nNo blockers.")
-            .as_bytes(),
-    );
+    let digest = crate::storage::digest(ready_review("No blockers.").as_bytes());
     json!({
         "actor":"main", "main_brief":{"main_session":"main"},
         "threads":[{"id":"task","basis":{"task":{"report":"report"}}}],
@@ -96,7 +97,7 @@ fn fake(dir: &Path) {
         dir,
         "comments",
         json!([{"id":12,"user":{"login":"spilist"},
-        "body":format!("Independent review · Ready\nReviewed head: {HEAD}\nBase: {BASE}\n\nNo blockers.")}]),
+        "body":ready_review("No blockers.")}]),
     );
     store(
         dir,
@@ -181,10 +182,57 @@ fn unchanged_head_requires_the_base_tested_by_verify() {
 }
 
 #[test]
-fn review_edit_during_final_workspace_read_stops_before_reservation() {
-    for (edit, reason) in [
-        ("**Blocker:** unresolved", "Blocker 1"),
-        ("Revised review.", "review evidence matches=false"),
+fn wording_edits_refresh_the_receipt_without_replacing_approval() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    let gh = GitHub {
+        repository: REPO,
+        executable: &dir.join("gh"),
+    };
+    let mut view = workspace();
+    approve(&mut view);
+    let hold = dir.join("hold");
+    let final_body = ready_review("Final revision.");
+    let first = std::cell::Cell::new(true);
+    let result = attempt(&gh, &hold, "task", 7, true, || {
+        let body = if first.replace(false) {
+            ready_review("First revision.")
+        } else {
+            final_body.clone()
+        };
+        store(
+            dir,
+            "comments",
+            json!([{"id":12,"user":{"login":"spilist"},"body":body}]),
+        );
+        Ok(view.clone())
+    })
+    .unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&hold).unwrap()).unwrap();
+    assert_eq!(saved["report"], "report");
+    assert_eq!(saved["review"], result["review"]);
+    let digest = crate::storage::digest(final_body.as_bytes());
+    assert_eq!(
+        saved["review"]["observation"],
+        format!("Reviewed head: {HEAD}, Blocker 0, answers {{}}, review SHA256 {digest}")
+    );
+    assert_eq!(result["merged"], MERGED);
+    let sent: Value = serde_json::from_slice(&fs::read(dir.join("sent")).unwrap()).unwrap();
+    assert_eq!(sent, json!({"sha":HEAD,"merge_method":"merge"}));
+}
+
+#[test]
+fn changed_review_during_final_workspace_read_stops_before_reservation() {
+    let ready = ready_review("Clear.");
+    let mismatch = "review evidence matches=false";
+    for (id, body, answered, reason) in [
+        (12, ready.replace("Ready", "Draft"), false, "No complete"),
+        (12, ready.replace(HEAD, MERGED), false, "No complete"),
+        (12, ready.replace(BASE, MERGED), false, "No complete"),
+        (14, ready.clone(), false, mismatch),
+        (12, ready_review("**Blocker:** open"), false, "Blocker 1"),
+        (12, ready_review("**Blocker:** new"), true, mismatch),
     ] {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
@@ -195,16 +243,26 @@ fn review_edit_during_final_workspace_read_stops_before_reservation() {
         };
         let mut view = workspace();
         approve(&mut view);
+        let mut comments = vec![json!({"id":id,"user":{"login":"spilist"},"body":body,
+            "updated_at":"2026-12-12T06:29:47Z"})];
+        if answered {
+            comments.push(
+                json!({"id":13,"user":{"login":"worker"},"created_at":"2026-12-12T06:30:00Z",
+                "body":"External answered: #1 fresh evidence"}),
+            );
+            store(dir, "comments", json!(comments));
+            let second = receipt(&gh, 7, HEAD, &pull(&gh, 7, HEAD).unwrap()).unwrap();
+            view["journal"]["tasks"][0]["reports"][0]["evidence"]
+                .as_array_mut()
+                .unwrap()
+                .push(second);
+            fake(dir);
+        }
         let hold = dir.join("hold");
         let read_once = std::cell::Cell::new(false);
         let result = attempt(&gh, &hold, "task", 7, false, || {
             if read_once.replace(true) {
-                store(
-                    dir,
-                    "comments",
-                    json!([{"id":12,"user":{"login":"spilist"},
-                    "body":format!("Independent review · Ready\nReviewed head: {HEAD}\nBase: {BASE}\n\n{edit}")}]),
-                );
+                store(dir, "comments", json!(comments));
             }
             Ok(view.clone())
         });
@@ -232,6 +290,17 @@ fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
             .contains("decision clear=false")
     );
     approve(&mut view);
+    for invalid in [
+        json!([]),
+        json!([{"reference":format!("https://github.com/{REPO}/pull/7#issuecomment-12"),
+        "observation":format!("Reviewed head: {HEAD}, Blocker 0, answers {{}}, review SHA256 invalid")}]),
+    ] {
+        let mut missing = view.clone();
+        missing["journal"]["tasks"][0]["reports"][0]["evidence"] = invalid;
+        let err = run(&missing).unwrap_err().to_string();
+        assert!(err.contains("review evidence matches=false"), "{err}");
+        assert!(!dir.join("sent").exists() && !dir.join("hold").exists());
+    }
     for (key, bad) in [
         ("comments", json!([])),
         (
@@ -290,16 +359,8 @@ fn unavailable_merge_confirmation_holds_the_next_invocation() {
     };
     let mut view = workspace();
     approve(&mut view);
-    let run = || {
-        attempt(
-            &gh,
-            &dir.join("hold"),
-            "task",
-            7,
-            false,
-            || Ok(view.clone()),
-        )
-    };
+    let hold = dir.join("hold");
+    let run = || attempt(&gh, &hold, "task", 7, false, || Ok(view.clone()));
     assert!(run().is_err());
     assert!(dir.join("sent").exists());
     assert!(run().unwrap_err().to_string().contains("Landing held"));
@@ -374,7 +435,7 @@ fn red_main_survives_a_green_rerun_until_human_clearance() {
 }
 
 #[test]
-fn changed_review_cannot_reuse_earlier_answers_or_evidence() {
+fn edited_review_requires_fresh_matching_answers() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     fake(dir);
@@ -382,28 +443,32 @@ fn changed_review_cannot_reuse_earlier_answers_or_evidence() {
         repository: REPO,
         executable: &dir.join("gh"),
     };
-    let pr = pull(&gh, 7, HEAD).unwrap();
-    let read = || receipt(&gh, 7, HEAD, &pr);
-    let submit = |base: &str, body: &str, updated: &str| {
+    let read = || receipt(&gh, 7, HEAD, &pull(&gh, 7, HEAD).unwrap());
+    let submit = |body: &str, posted: &str, answer: &str| {
         store(
             dir,
             "comments",
-            json!([{"id":12,"user":{"login":"spilist"},
-            "body":format!("Independent review · Ready\nReviewed head: {HEAD}\nBase: {base}\n\n{body}"),
-            "updated_at":updated},
-            {"id":13,"user":{"login":"worker"},"created_at":"2026-12-11T23:55:54Z",
-             "body":"External answered: #1 earlier evidence"}]),
+            json!([
+            {"id":12,"user":{"login":"spilist"},"body":ready_review(body),"updated_at":"2026-12-11T23:57:09Z"},
+            {"id":13,"user":{"login":"worker"},"created_at":posted,"body":format!("External answered: #1 {answer}")}]),
         );
     };
-    submit(BASE, "**Blocker: first**", "2026-12-11T23:39:06Z");
-    let first = read().unwrap();
-    submit(BASE, "**Blocker: different**", "2026-12-11T23:57:09Z");
-    assert!(read().is_err(), "answer predates latest edit");
-    submit(BASE, "**Blocker: different**", "2026-12-11T23:39:06Z");
-    assert_ne!(first, read().unwrap(), "new content with same comment ID");
-    submit(MERGED, "No blocker.", "2026-12-11T23:39:06Z");
-    assert!(read().is_err(), "review of another base");
-    assert!(!dir.join("sent").exists());
+    let later = "2026-12-11T23:58:00Z";
+    submit("**Blocker: first**", later, "evidence");
+    let mut view = workspace();
+    approve(&mut view);
+    view["journal"]["tasks"][0]["reports"][0]["evidence"] = json!([read().unwrap()]);
+    let run = || attempt(&gh, &dir.join("hold"), "task", 7, true, || Ok(view.clone()));
+    let edited = "**Blocker: first**\nAdditional context.";
+    submit(edited, "2026-12-11T23:55:54Z", "evidence");
+    assert!(run().unwrap_err().to_string().contains("0 answered"));
+    submit(edited, later, "different answer");
+    let err = run().unwrap_err().to_string();
+    assert!(err.contains("review evidence matches=false"), "{err}");
+    assert!(!dir.join("sent").exists() && !dir.join("hold").exists());
+    submit(edited, later, "evidence");
+    let refreshed = read().unwrap();
+    assert_eq!(run().unwrap()["review"], refreshed);
 }
 
 #[test]

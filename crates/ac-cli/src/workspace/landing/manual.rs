@@ -68,6 +68,15 @@ fn receipt(gh: &GitHub, number: u64, head: &str, pr: &Value) -> Result<Value> {
     }))
 }
 
+fn review_key(receipt: &Value) -> Option<(&str, &str)> {
+    let reference = receipt["reference"].as_str()?;
+    let (observation, digest) = receipt["observation"]
+        .as_str()?
+        .rsplit_once(", review SHA256 ")?;
+    (digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then_some((reference, observation))
+}
+
 pub fn review(number: u64, head: &str) -> Result<Value> {
     let gh = github();
     receipt(&gh, number, head, &pull(&gh, number, head)?)
@@ -318,9 +327,15 @@ fn attempt(
     let clear = decision(&view, task, current, screen, requested)?;
     let mergeable = latest["mergeable"] == true;
     let same_base = latest["base"]["sha"] == green;
-    let reviewed = same_base
-        && rows(current, "evidence")?.contains(&evidence)
-        && receipt(gh, number, head, &latest)? == evidence;
+    let key = review_key(&evidence).ok_or("Invalid review receipt")?;
+    let recorded = rows(current, "evidence")?
+        .iter()
+        .filter_map(review_key)
+        .any(|k| k == key);
+    let refreshed = (same_base && recorded)
+        .then(|| receipt(gh, number, head, &latest))
+        .transpose()?;
+    let reviewed = refreshed.as_ref().and_then(review_key) == Some(key);
     if !generated::manual_clear(
         current == original,
         clear,
@@ -331,8 +346,7 @@ fn attempt(
     ) {
         return Err(format!("Merge held. Report unchanged={}, decision clear={clear}, base verified={same_base}, mergeable={mergeable}, review evidence matches={reviewed}",current == original).into());
     }
-    let reservation =
-        json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base});
+    let reservation = json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base,"review":refreshed});
     reserve(pending, &reservation)?;
     let outcome = gh.merge_head(number, head);
     let sha = confirmed(gh, &reservation)?;
@@ -342,7 +356,7 @@ fn attempt(
         return Err("Conflicting merge observations. Keep landing held".into());
     }
     Ok(
-        json!({"merged":sha,"next":"Run ac worker merged before installation. Keep the hold through upgrade."}),
+        json!({"merged":sha,"review":refreshed,"next":"Run ac worker merged before installation. Keep the hold through upgrade."}),
     )
 }
 

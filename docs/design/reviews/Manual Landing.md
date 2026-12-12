@@ -91,7 +91,7 @@ The [fixture](../../../crates/ac-cli/src/workspace/landing/manual_tests.rs) hold
 Each refusal leaves no reservation or merge request.
 The matching case still recovers a lost merge reply.
 
-The review receipt already binds the base, and the final PR read checks it again against green main.
+The adapter checks the review base against the PR and the final PR base against green main.
 Post-merge parent checks protect installation separately.
 The disabled automatic provider has its own [qualification limits](../../../crates/ac-cli/src/workspace/landing/Provider.md), which main must revisit before enabling it.
 This manual check assumes a trusted workflow and a single merger.
@@ -106,10 +106,42 @@ The existing report change fixture at `manual_tests.rs:243–254` varied the rep
 In the worker slot with a temporary HOME and PATH limited to sh, cat and dirname, `review_edit_during_final_workspace_read_stops_before_reservation` added a blocker during the second workspace read.
 The uncorrected gate returned a simulated merged result.
 The adapter now reads the receipt again after both refreshes and supplies the match to the existing Lean clearance rule.
-The fixture checks both a new blocker and a changed clear review for zero reservations and merge requests.
+The original fixture required zero reservations and merge requests for both a new blocker and a changed clear review.
 This narrows the interval for late edits.
 Neither the single operator nor the post-merge parent checks can freeze review edits after the last read.
 The [operator procedure](../../Landing.md) covers that remaining limit.
+
+## Refreshing an edited review
+
+On [PR 272](https://github.com/spilist/agent-company/pull/272#issuecomment-7643897059) a Ready review with zero blockers was edited after the report.
+The review still covered the head and base.
+At `c6260f89` the isolated [fixture](../../../crates/ac-cli/src/workspace/landing/manual_tests.rs) changed only the clear review text during the final workspace read.
+Requiring a successful merge instead of the old refusal failed with “review evidence matches=false” while every other clearance was true.
+The launcher set HOME to `/tmp/home` and PATH to `/guard:/usr/bin:/bin` in the test namespace.
+
+The verifier compared more than the decision required.
+The [adapter](../../../crates/ac-cli/src/workspace/landing/manual.rs) at lines 64–68 included a digest of the whole comment in the evidence.
+Lines 321–323 compared the complete JSON at the report handoff and again after the last refresh.
+The test at lines 184–215 treated the false hold as success.
+The missing check was that a wording edit preserves an approved report through both reads.
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| Require answer coverage, the tested pair and all six clearances | Existing [Lean rules](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
+| Compare the canonical reference and observation up to the terminal SHA256 and save the final receipt | Handwritten Rust adapter | The provider and journal supply serialized evidence and the filesystem holds the reservation | Edit before and during landing, then inspect the request and saved receipt |
+
+Both live readings must produce a passing receipt for the tested base.
+The historical receipt alone cannot recover the prior base from the digest.
+Its reference and observation must match the first reading byte for byte except for a well-formed digest.
+The final reading must match that same identity even when the report contains another receipt.
+The automatic provider shares the answer checks and has no manual receipt comparison.
+The [operator procedure](../../Landing.md#decision-and-merge) retains the human check on the substance of each answer.
+
+The fixture observes one pinned merge request, the original report and the final digest in the hold and output after a lost merge reply.
+A changed head, base, verdict, comment or blocker count holds before any merge request, including a newly answered blocker during refresh.
+Replies predating the edit still fail, and a later reply must match the recorded answer.
+The fixtures establish the manual adapter behavior only.
+Production installation and late edits after the last read remain with the operator.
 
 ## Large PR file lists
 
