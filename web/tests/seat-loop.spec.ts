@@ -184,6 +184,18 @@ for (const width of [390, 1280]) {
       expect(await table.evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.parentElement!.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
       await page.mouse.move(0, 0);
       await shot(page, info, `machines-${width}`);
+      // No starter executable or history for agy anywhere. Only this peer's
+      // current daemon failure can make its row visible, even with Auto off.
+      const failure = { ...missing, missing_cli_at: Date.now() - 1_193_000 };
+      write('worker-peers.json', { laptop: { ...refreshed, agents: { ...refreshed.agents, agy: failure } }, server });
+      const problem = cell('laptop agy');
+      await expect(problem).toHaveText('CLI not found by the service');
+      await expect(cell('local agy')).toHaveText('Missing');
+      await problem.click();
+      await expect(detail).toContainText('Check the service PATH for agy.');
+      await expect(code).toContainText('Ready');
+      await shot(page, info, `missing-cli-${width}`);
+      await expect(problem).toHaveCount(0, { timeout: 15000 });
       const expires = Date.now() + 7000;
       write('worker-peers.json', { laptop: { ...refreshed, checked_at: expires - 1_200_000 }, server });
       await expect(code).toContainText('Ready');

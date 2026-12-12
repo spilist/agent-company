@@ -120,19 +120,28 @@ fn identity(provider: &str, digest: &[u8]) -> Result<String> {
     Ok(identity)
 }
 
+fn profile_paths(agent: &str) -> Result<(PathBuf, Option<PathBuf>)> {
+    let home = nonempty_absolute(std::env::var_os("HOME"), "HOME")?
+        .ok_or("HOME is required for automatic worker selection")?;
+    let config = match agent {
+        "codex" => nonempty_absolute(std::env::var_os("CODEX_HOME"), "CODEX_HOME")?,
+        "claude" => nonempty_absolute(std::env::var_os("CLAUDE_CONFIG_DIR"), "CLAUDE_CONFIG_DIR")?,
+        _ => None,
+    };
+    Ok((home, config))
+}
+
+/// A survey can identify the daemon's account even if the starter cannot launch it.
+pub fn profile_account(agent: &str) -> Result<String> {
+    let (home, config) = profile_paths(agent)?;
+    Ok(read_identity(agent, &home, config.as_deref())?.0)
+}
+
 impl Binding {
     /// Capture the environment of the starter, not the potentially different tmux server.
     pub fn discover(agent: &str) -> Result<Self> {
         use std::os::unix::fs::PermissionsExt;
-        let home = nonempty_absolute(std::env::var_os("HOME"), "HOME")?
-            .ok_or("HOME is required for automatic worker selection")?;
-        let config = match agent {
-            "codex" => nonempty_absolute(std::env::var_os("CODEX_HOME"), "CODEX_HOME")?,
-            "claude" => {
-                nonempty_absolute(std::env::var_os("CLAUDE_CONFIG_DIR"), "CLAUDE_CONFIG_DIR")?
-            }
-            _ => None,
-        };
+        let (home, config) = profile_paths(agent)?;
         let path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
         let executable = std::env::split_paths(&path)
             .filter(|dir| dir.is_absolute())

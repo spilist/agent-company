@@ -74,7 +74,7 @@ pub(super) fn codex(env: &Env) -> Option<Value> {
         .filter(|s| !s.is_empty())?;
     let mut out = new_account("codex", key, env.now_ms);
     let Some(bin) = env.executable("codex") else {
-        out["error"] = json!("usage unavailable");
+        out["error"] = super::missing_cli("codex");
         return Some(out);
     };
     let reqs: [RpcStep; 3] = [

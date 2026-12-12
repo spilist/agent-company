@@ -184,7 +184,13 @@ The controller samples its own CLI environment and the Overlord peer roster at s
 It replaces `STORE/worker-local.json` atomically on success.
 A failed roster read leaves the previous check time intact.
 Missing or stale readings leave recognition unknown.
-The table includes a CLI when at least one machine has an installed profile observation or a recorded delivery.
+The table includes a CLI when at least one machine has an installed profile observation, a current service lookup failure or a recorded delivery.
+**CLI not found by the service** means the local quota collector could identify the profile but could not locate that executable.
+The survey matches the named error to a unique local provider and account, even when the starter also lacks the executable.
+It records only the collection time in `missing_cli_at`, without copying error text, account identifiers or paths.
+Both the collection and the survey must be current for the warning to appear.
+A retained balance keeps its original timestamp and cannot authorize pickup after a failed probe.
+When upgrading, update the controller before importing surveys with this optional field, then [verify the new daemon reading](<../../../../../docs/design/reviews/Native Worker Observations.md#service-path-and-usage>).
 Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
 Each status shows the last real report date when available.
