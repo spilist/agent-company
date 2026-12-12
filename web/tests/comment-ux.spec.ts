@@ -285,14 +285,13 @@ test('touch edits use Overlord keyboard, commit Korean composition and discard c
     await own.getByRole('button', { name: 'Edit', exact: true }).tap();
     const editor = own.getByRole('textbox', { name: 'Edit message', exact: true });
     await editor.fill(''); await editor.tap();
-    let keyboard = own.getByRole('group', { name: 'Virtual keyboard' });
+    const keyboard = pane(page).getByRole('group', { name: 'Virtual keyboard' });
     await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
     await own.getByRole('button', { name: 'Save edit', exact: true }).tap();
     await expect(own.locator('.prose').first()).toHaveText('하');
     await own.getByRole('button', { name: 'Edit', exact: true }).tap();
     await editor.tap();
-    keyboard = own.getByRole('group', { name: 'Virtual keyboard' });
     await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     await own.getByRole('button', { name: 'Cancel', exact: true }).tap();
     await expect(own.locator('.prose').first()).toHaveText('하');
@@ -302,7 +301,6 @@ test('touch edits use Overlord keyboard, commit Korean composition and discard c
     await kept(page).getByRole('button', { name: 'Edit', exact: true }).tap();
     const draft = kept(page).getByRole('textbox', { name: 'Edit written message', exact: true });
     await draft.fill(''); await draft.tap();
-    keyboard = kept(page).getByRole('group', { name: 'Virtual keyboard' });
     await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
     await kept(page).getByRole('button', { name: 'Save', exact: true }).tap();

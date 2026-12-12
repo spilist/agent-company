@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { KeyboardDock } from '../keyboard.svelte.ts';
+  import { setContext, onMount, tick } from 'svelte';
   import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte';
   import PushSettings from '../PushSettings.svelte';
   import { loadLocalSettings, saveLocalSettings, pushSettingsToHosts, type AppSettings } from '../../../vendor/overlord/web/src/settings';
@@ -22,6 +23,7 @@
   import ThreadPane from '../ThreadPane.svelte';
   import { actorName, addressOf, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type ImageRef, type Outbox, type Submission, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
+  const dock = setContext(KeyboardDock, new KeyboardDock());
   let data = $state<Workspace | null>(null);
   let token = $state('');
   let connected = $state(false);
@@ -106,6 +108,15 @@
   const address = $derived(!data ? root : place.length ? addressOf(data, root, place[0], place[1]) : repo ? repositoryAddress(root, repo) : root);
   const boardPage = () => selected ? undefined : `${view}:${address}:${location.href}`;
   const showNotice = $derived(error || connectionError || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission));
+  const covered = $derived(!wide && (!!selectedThread || !!filesRepo || menu));
+  $effect(() => {
+    if (dock.current && (needsLogin || (covered && !dock.pane))) {
+      const { flush } = dock.current;
+      flush();
+      dock.release(flush);
+    }
+  });
+  $effect(() => dock.measureBoard());
   const recovery = $derived(showNotice && !needsLogin && selectedThread && pending && !pending.committed);
   const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed));
   const repository = $derived(data?.repositories.find(r => r.slug === repo));
@@ -363,6 +374,7 @@
   // A composer counts as editing when its textarea is focused, holds text or composing,
   // has an image attached, or its virtual keyboard is open (even when empty).
   function editingComposer(): HTMLTextAreaElement | null {
+    if (dock.current) return dock.current.editor;
     const forms = Array.from(document.querySelectorAll('.composer'));
     // The focused textarea wins; the stage-top composer must not beat a ThreadPane composer the commander is already in.
     for (const form of forms) {
@@ -416,7 +428,7 @@
     {#key data.actor}
     <div hidden={needsLogin} class="frame" class:collapsed>
     {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
-    <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={!wide && (!!selectedThread || !!filesRepo || menu)}>
+    <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered} style:height={`calc(100% - ${dock.boardHeight}px)`}>
       {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
       {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
@@ -448,11 +460,14 @@
     </div>
     {/key}
   {/if}
+  {#if !dock.pane && !covered && !needsLogin && dock.current?.keys}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
   {#if (!data || needsLogin) && showNotice}<div class="detached-notice">{@render statusNotice()}</div>{/if}
 </div>
 
 <style>
   :global(html:has(.shell)), :global(body:has(.shell)) { overflow: hidden; overscroll-behavior: none; }
+  .shell :global(.keyboard) { flex: none; padding: var(--g3) var(--g5) var(--space-dock); background: var(--bg); }
+  .shell :global(.keyboard .vkb) { padding-bottom: 0; }
   .shell { position: relative; top: var(--app-top, 0px); height: var(--app-height, 100dvh); max-height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
   .top { flex: none; }
   .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; contain: layout; overflow: hidden; }

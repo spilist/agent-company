@@ -119,13 +119,21 @@ The frame fills the remaining height and anchors the rail, board keyboard, menu,
 Below 900 px a conversation covers the board and the stage becomes inert.
 Closing it returns to the same board position.
 Long drafts, written messages and attachment lists have their own bounded space inside the composer.
-With the on-page keyboard open, the pane reserves one eighth of its height for the reader up to 120 px.
-The written list shares composer space while typing a new message, and editing a written item expands it over the reader.
+With the Message keyboard open, the pane reserves one eighth of its height for the reader up to 120 px.
+The written list shares composer space while typing a new message.
+Editing a written item with the keyboard open gives that list a bounded row above the keys.
 A swipe in the reader stops at its ends.
 
 [Overlord's viewport fit](../vendor/overlord/web/src/viewport.ts) sets the shell height and top from the visual viewport, with a dynamic viewport fallback.
 Standalone mode uses the full CSS height at rest, including when the on-page keyboard is open.
-That keyboard takes space inside the composer and its field uses `inputmode="none"`.
+The [keyboard dock](src/keyboard.svelte.ts) has one active field with `inputmode="none"`.
+Changing fields commits pending composition before handing off the keys.
+The board and Message composers keep the keys at their bottom edge, above the safe inset.
+The stage reserves the height of its fixed board composer so the last post-it can scroll clear of it.
+Answers, redo requests, report replies and message edits send their keys to a separate row below the reader, or below the frame for a board edit.
+The field stays in context and scrolls into view once when the keyboard opens.
+Recovery actions stay available when the ordinary Message controls are hidden.
+Covering the board releases its keyboard.
 For a system keyboard, a focused system input and a height loss greater than both 120 px and one fifth of the full height select the visible rectangle even in standalone mode.
 When the browser resizes the whole page the frame already fits the shorter page.
 At normal scale the fit also corrects browser focus panning in standalone mode or while editing a system field.

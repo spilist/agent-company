@@ -8,10 +8,12 @@
   import WikiPanel from './WikiPanel.svelte';
   import Delivery from './Delivery.svelte';
   import TargetLinks from './TargetLinks.svelte';
+  import { keyboardDock } from './keyboard.svelte.ts';
   import Composer from './Composer.svelte';
   import MessageImage from './MessageImage.svelte';
   import { actorName, frameOf, fileLink, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { recovery, reading, refresh, data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token, home }: { recovery?: Snippet; reading?: { id: string }; refresh: () => Promise<void>; data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string; home: () => void } = $props();
+  const dock = keyboardDock();
   let reader: ReturnType<typeof followConversation>;
   let live = $state(true);
   let unread = $state(false);
@@ -123,6 +125,7 @@
   {/if}
   </div>
   <Composer {recovery} context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
+  {#if dock.pane && dock.current?.keys}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
 </aside>
 <style>
   .receipt { color: var(--fg-muted); font-size: var(--fs-ui); line-height: 1.4; overflow-wrap: anywhere; margin: var(--g1) 0; }
@@ -153,6 +156,8 @@
   @media (max-width: 650px), (pointer: coarse) { .close, .head-actions button { min-width: var(--tap); min-height: var(--tap); } }
   @media (max-width: 899px) {
     .pane { width: 100%; }
+    .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer:not(:has(.recovery))) { display: none; }
+    .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer > :not(.recovery)) { display: none; }
     .pane:has(> :global(.composer .vkb)) .reader { min-height: min(120px, 12.5%); }
   }
   @media (min-width: 1200px) { .pane { position: static; width: var(--width-split); max-width: none; height: 100%; min-height: 0; z-index: auto; } }

@@ -1,8 +1,11 @@
 <script lang="ts">
   import { onDestroy, tick, type Snippet } from 'svelte';
-  import { keyboardSurface } from './keyboard.ts';
+  import { keyboardDock, keyboardSurface } from './keyboard.svelte.ts';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
-  let { value = $bindable(''), composing = $bindable(''), draft = $bindable(''), label = 'Your answer', placeholder = 'Or explain it in your own words, or paste an image…', rows = 2, onpaste, onkeydown, children, open = $bindable(false) }: { value: string; composing?: string; draft?: string; label?: string; placeholder?: string; rows?: number; onpaste?: (event: ClipboardEvent) => void; onkeydown?: (event: KeyboardEvent) => void; children?: Snippet; open?: boolean } = $props();
+  let { value = $bindable(''), composing = $bindable(''), draft = $bindable(''), label = 'Your answer', placeholder = 'Or explain it in your own words, or paste an image…', rows = 2, onpaste, onkeydown, children }: { value: string; composing?: string; draft?: string; label?: string; placeholder?: string; rows?: number; onpaste?: (event: ClipboardEvent) => void; onkeydown?: (event: KeyboardEvent) => void; children?: Snippet } = $props();
+  const dock = keyboardDock();
+  const open = $derived(dock.current?.flush === flush);
+  let touch = false;
   let editor: HTMLTextAreaElement;
   let keyboard: VirtualKeyboard | undefined = $state();
   let control = $state(false), problem = $state('');
@@ -51,20 +54,27 @@
     }
   }
   function pasteClipboard() { void navigator.clipboard.readText().then(insert).catch(() => problem = 'Clipboard access was not available.'); }
-  function reveal() { void tick().then(() => editor.scrollIntoView({ block: 'start', inline: 'nearest' })); }
+  async function show() {
+    remember();
+    dock.show({ editor, flush, keys });
+    await tick();
+    if (open) editor.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }
   export function flush() { keyboard?.flush(); }
-  onDestroy(flush);
+  onDestroy(() => { flush(); dock.release(flush); });
 </script>
-<label>{label}<textarea bind:this={editor!} value={shown} oninput={e => { value = e.currentTarget.value; remember(); }} {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} {onpaste} onpointerdown={e => { flush(); if (e.pointerType === 'touch' && !open) { editor.inputMode = 'none'; open = true; reveal(); } }} onselect={remember} onclick={remember} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea></label>
-{#if !open}<button type="button" class="keyboard-toggle" aria-label={label === 'Your answer' ? 'Toggle answer virtual keyboard' : `Toggle ${label} virtual keyboard`} aria-pressed={open} onclick={() => { if (open) { flush(); editor.blur(); } else { remember(); editor.blur(); } open = !open; if (open) reveal(); }}>⌨</button>{/if}
+<label class:keyboard-open={open}>{label}<textarea bind:this={editor!} value={shown} oninput={e => { value = e.currentTarget.value; remember(); }} {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} {onpaste} onpointerdown={e => { flush(); touch = e.pointerType === 'touch'; if (touch) editor.inputMode = 'none'; }} onselect={remember} onclick={() => { remember(); if (touch && !open) void show(); }} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea></label>
+{#if !open}<button type="button" class="keyboard-toggle" aria-label={label === 'Your answer' ? 'Toggle answer virtual keyboard' : `Toggle ${label} virtual keyboard`} aria-pressed={open} onclick={show}>⌨</button>{/if}
 {@render children?.()}
 {#if problem}<p role="alert">{problem}</p>{/if}
-{#if open}
-  <div class="keyboard" {@attach keyboardSurface}>
-  <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(value.slice(start, end)).catch(() => problem = 'Clipboard access was not available.'); }} onpaste={pasteClipboard} onhide={() => { flush(); open = false; editor.blur(); }} ontext={insert} onkey={key} oncompose={(text: string) => composing = text} />
+{#if open && dock.local}{@render keys()}{/if}
+{#snippet keys()}
+  <div {@attach keyboardSurface}>
+  <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(value.slice(start, end)).catch(() => problem = 'Clipboard access was not available.'); }} onpaste={pasteClipboard} onhide={() => { flush(); dock.release(flush); editor.blur(); }} ontext={insert} onkey={key} oncompose={(text: string) => composing = text} />
   </div>
-{/if}
+{/snippet}
 
 <style>
+  textarea:focus::placeholder { color: transparent; }
   @media (pointer: fine) { button.keyboard-toggle[aria-pressed="false"] { display: none; } }
   @media (max-width: 650px), (pointer: coarse) { textarea { font-size: var(--fs-input); } }</style>

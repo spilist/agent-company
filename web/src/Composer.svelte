@@ -1,13 +1,14 @@
 <script lang="ts">
-  import { type Snippet, onMount, onDestroy } from 'svelte';
+  import { type Snippet, onMount, onDestroy, tick } from 'svelte';
   import AnswerInput from './AnswerInput.svelte';
-  import { keyboardSurface } from './keyboard.ts';
+  import { keyboardDock, keyboardSurface } from './keyboard.svelte.ts';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import { written } from './input-status.ts';
   import { contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
   let { recovery, context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {} }: { recovery?: Snippet; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void } = $props();
   let body = $state('');
-  let keyboardOpen = $state(false);
+  const dock = keyboardDock();
+  const keyboardOpen = $derived(dock.current?.flush === finishInput);
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
   let held = false;
   function press(e: PointerEvent) {
@@ -76,13 +77,12 @@
     keyboard?.flush();
   }
   function toggleKeyboard() {
-    if (keyboardOpen) { finishInput(); editor.blur(); }
+    if (keyboardOpen) { finishInput(); dock.release(finishInput); editor.blur(); }
     else {
       rememberCursor();
-      editor.inputMode = 'none';
-      editor.focus({ preventScroll: true });
+      dock.show({ editor, flush: finishInput, keys: report ? keys : undefined });
+      if (report) void tick().then(() => editor?.scrollIntoView({ block: 'center' }));
     }
-    keyboardOpen = !keyboardOpen;
   }
   function followEnd() {
     if (editor.selectionEnd === editor.textLength) editor.scrollTop = editor.scrollHeight;
@@ -145,7 +145,7 @@
     }
   }
 
-  onDestroy(() => { loaded = false; release(); flushDraft(); });
+  onDestroy(() => { loaded = false; dock.release(finishInput); release(); flushDraft(); });
   let images = $state<ImageRef[]>([]);
   let loaded = $state(false);
   let uploading = $state(false);
@@ -225,7 +225,7 @@
   }
   async function prepareSend() {
     const kept = await write(true);
-    if (kept && !ready && (!thread || matchMedia('(max-height: 500px)').matches)) keyboardOpen = false;
+    if (kept && !ready && (!thread || matchMedia('(max-height: 500px)').matches)) dock.release(finishInput);
     return kept;
   }
   async function keep(posting: boolean) {
@@ -283,7 +283,7 @@
 <svelte:window onpagehide={flushDraft} />
 <svelte:document onvisibilitychange={() => { if (document.hidden) flushDraft(); }} />
 {#snippet thumb(id: string)}{#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer" aria-label="Enlarge attached image"><img src={url} alt="Attached" /></a>{:catch}<span class="muted">Image unavailable</span>{/await}{/snippet}
-<form class="composer" class:thread-composer={!!thread} class:board-keyboard={!thread && keyboardOpen} aria-label={`${label} composer`} onsubmit={e => { e.preventDefault(); void outbox.sendAll(prepareSend); }}>
+<form class="composer" class:keyboard-open={keyboardOpen} class:thread-composer={!!thread} class:board-keyboard={!thread && keyboardOpen} aria-label={`${label} composer`} onsubmit={e => { e.preventDefault(); void outbox.sendAll(prepareSend); }}>
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
     {#each mine as item (item.id)}
       {@const locked = outbox.locked === item.id}
@@ -332,10 +332,11 @@
   </div>
   {#if unkept}<p class="problem" role="status">{unkept}</p>{/if}
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-  {#if keyboardOpen}
-    <div {@attach keyboardSurface}><VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else if (images.length) problem = 'The clipboard was empty, so nothing was pasted.'; }).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={toggleKeyboard} ontext={insert} onkey={keyboardKey} oncompose={compose} onpreview={thread ? preview : undefined} /></div>
-  {/if}
+  {#if keyboardOpen && (!report || dock.local)}{@render keys()}{/if}
 </form>
+{#snippet keys()}
+    <div {@attach keyboardSurface}><VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else if (images.length) problem = 'The clipboard was empty, so nothing was pasted.'; }).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={toggleKeyboard} ontext={insert} onkey={keyboardKey} oncompose={compose} onpreview={thread ? preview : undefined} /></div>
+{/snippet}
 <style>
   @media (pointer: fine) { button.keyboard-toggle[aria-pressed="false"] { display: none; } }
   .composer { position: relative; z-index: 3; padding: var(--g3) var(--g5); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
@@ -346,6 +347,8 @@
   .thread-composer :global(.vkb) { padding-bottom: 0; }
   .board-keyboard :global(.vkb) { padding-bottom: var(--space-inset); }
   @media (max-width: 899px) {
+    .thread-composer:has(.kept-list :global(.keyboard-open)) .kept-list { position: static; max-height: min(240px, calc(var(--app-height, 100dvh) * .32)); }
+    .thread-composer:has(.kept-list :global(.keyboard-open)) > :is(.text, .row, .thumbs) { display: none; }
     .thread-composer:has(:global(.vkb)) > .thumbs { min-height: calc(var(--width-thumb) + var(--space-thumb)); }
     .thread-composer:has(:global(.vkb)) .kept-list:not(.editing) { position: static; min-height: var(--tap); }
   }

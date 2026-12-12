@@ -59,3 +59,24 @@ The phone check also inspects the scroll offsets of these containers, the pane a
 Only the message region should move.
 A separate resize check observed the input bottom still at 752 px just after shrinking the layout viewport to 544 px.
 The shell now takes the smaller of the layout height and the fitted height so a pending visual viewport event cannot leave it taller than the page.
+
+## A keyboard inside a card
+
+The later iPhone screenshot on 476dda5d showed the keys inside a decision between the answer actions and Redo, with clipped instructions and a caret over them.
+At c04d266e, tapping the empty answer at 390×844 in both browsers left it unfocused and rendered the keyboard inside the reader.
+Tapping Edit on a written message with the Message keyboard up and then tapping the edit field produced two keyboards.
+Each editor owned its own open flag and drew its own keys.
+`AnswerInput.svelte:56–68` also changed the layout on pointer down before focus settled.
+`QuestionCard.svelte:121,153` put instructions into a two-line placeholder and hid only the primary composer during an answer.
+That hid recovery with it.
+The checks at `comment-ux.spec.ts:288–306` explicitly looked for the keys inside each edited message.
+The check at `decisions.spec.ts:149–159` proved that typing and submitting worked without checking where the keys were or whether the field retained focus.
+
+Both engines now test the actual last row of keys at the same distance from the bottom for board, conversation, answer and written edit.
+The new tests also check a change from opinion to redo, a covered board edit, a lost receipt, and reading earlier lines with the opinion focused.
+The report preview check covers the nested reply composer.
+At 390×664 the first attempt restored the old reading anchor over the newly focused decision.
+The reader ended at 413 px and the answer started at 430 px in both engines.
+Letting the new focus take precedence in `reading.ts` restored the existing hit tests for the field and Send answer.
+The board needed a separate end test because a successful partial scroll left the final post-it under the fixed composer.
+The test scrolls to the limit and checks the hit target at the last post-it.
