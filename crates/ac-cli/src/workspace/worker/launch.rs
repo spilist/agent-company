@@ -16,41 +16,13 @@ pub(super) const KEPT: [&str; 11] = [
     "TMUX_PANE",
 ];
 
-pub(super) fn begin(agent: &Value, tree: &Path, files: &Path) -> Result<ac_agents::Start> {
-    if agent == "opencode" {
-        return Ok(ac_agents::Start {
-            cwd: tree.into(),
-            argv: vec![
-                "opencode".into(),
-                "--auto".into(),
-                "--prompt".into(),
-                format!(
-                    "Read the file {} and do what it says.",
-                    files.join("prompt.txt").display()
-                )
-                .into(),
-            ],
-            env: &[],
-        });
-    }
-    if agent == "muse" {
-        return Ok(ac_agents::Start {
-            cwd: tree.into(),
-            argv: vec![
-                "muse".into(),
-                "--yolo".into(),
-                "--workspace".into(),
-                tree.as_os_str().into(),
-                format!(
-                    "Read the file {} and do what it says.",
-                    files.join("prompt.txt").display()
-                )
-                .into(),
-            ],
-            env: &[],
-        });
-    }
-    let agent = ac_agents::agent(agent.as_str().unwrap_or_default());
-    let agent = agent.ok_or("AGENT is not a known agent")?;
-    Ok(agent.interactive(tree, &files.join("prompt.txt")))
+pub(super) fn begin(
+    agent: &Value,
+    tree: &Path,
+    files: &Path,
+    automatic: bool,
+) -> Result<ac_agents::Start> {
+    let worker = ac_agents::worker::worker(agent.as_str().unwrap_or_default())
+        .ok_or("AGENT is not a known agent")?;
+    Ok(worker.start(tree, &files.join("prompt.txt"), automatic))
 }

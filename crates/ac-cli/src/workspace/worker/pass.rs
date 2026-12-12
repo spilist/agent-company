@@ -132,22 +132,19 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         }
         (Act::Exit, Some(pane), _) => {
             let agent = record["agent"].as_str().unwrap_or_default();
-            let exit = if agent == "muse" {
-                "/exit"
-            } else if agent == "opencode" {
-                "exit"
-            } else {
-                ac_agents::agent(agent)
-                    .ok_or("AGENT is not a known agent")?
-                    .exit()
-            };
+            let worker = ac_agents::worker::worker(agent).ok_or("AGENT is not a known agent")?;
+            let exit = worker.exit;
             let session = named(&view["sessions"], "id", &json!(name));
             let session = session.and_then(|session| session["provider_session"].as_str());
             let mut refusal: Option<String> = None;
             let refused = match (&status, session) {
                 (None, Some(session)) => {
-                    let refused =
-                        overlord::keys(&base, pane, Some(session), &format!("{id}-exit"), exit)?;
+                    let request = format!("{id}-exit");
+                    let refused = if worker.exit_key {
+                        overlord::exit_key(&base, pane, session, &request, exit)?
+                    } else {
+                        overlord::keys(&base, pane, Some(session), &request, exit)?
+                    };
                     typed = json!(refused.as_deref().unwrap_or(exit));
                     if let Some(reason) = refused {
                         refusal = Some(reason);

@@ -24,7 +24,7 @@ SCHEDULESPEC := $(SCHEDULE_SPEC_DIR)/.lake/build/bin/schedulespec
 TLC = mkdir -p target/tlc-tmp-$(2) && java -Djava.io.tmpdir=$(CURDIR)/target/tlc-tmp-$(2) -XX:+UseParallelGC -Xmx512m -DTLA-Library=$(CURDIR)/$(1)/generated -cp .tools/lib/tla2tools.jar tlc2.TLC -workers 2 -metadir target/tlc-$(2) $(CURDIR)/$(1)/$(3).tla
 COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
-.PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-share web-own tools-share tools-own web-browser web-browser-deps company-view web-verify model-check test journal-view workspace-view
+.PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-share web-own tools-share tools-own web-browser web-browser-deps webkit-phone company-view web-verify model-check test journal-view workspace-view
 
 bootstrap: hooks .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
@@ -122,6 +122,13 @@ journal-view: web-own
 
 workspace-view: web-own
 	$(NPM) --prefix web run workspace
+
+webkit-phone: web-own
+	$(MAKE) web-bootstrap
+	cargo build --locked
+	$(MAKE) workspace-view
+	cd web && ./node_modules/.bin/playwright install webkit
+	cd web && ./node_modules/.bin/playwright test --browser=webkit --workers=2 'phone-.*\.spec\.ts'
 
 web-verify:
 	@echo "== Web builds =="; time $(MAKE) company-view workspace-view
@@ -229,6 +236,12 @@ test: .tools/lib/tla2tools.jar
 	cargo test --locked --lib $(subst /,::,$(D))::
 	cargo test --locked --lib every_translated_rule
 	@if grep -q '^name = "$(D)-command"$$' crates/ac-cli/Cargo.toml; then set -x; cargo test --locked --test $(D)-command; fi
+
+# Daily mutation run: mutates each translated rule once and records survivors
+# against tools/mutation/registry.json. Separate from per-change verification.
+.PHONY: mutation
+mutation:
+	/usr/bin/flock -n /run/user/$(shell id -u)/agent-company-mutation.lock python3 tools/mutation/daily.py .worker
 
 verify:
 	@echo "== Doctor =="; time $(MAKE) doctor

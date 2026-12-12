@@ -44,6 +44,11 @@ fn skips_exhausted_disabled_and_unknown_and_observes_config_changes() {
     );
     let expired_positive = json!({"accounts":[{"id":"c","provider":"muse","updated_at":now,"windows":[{"remaining":50,"resets_at":1}]}]});
     assert!(choose(dir.path(), &config, &expired_positive).is_err());
+    let mut invalid = expired_positive;
+    for bad in [json!("1"), json!(-1), json!(u64::MAX)] {
+        invalid["accounts"][0]["windows"][0]["resets_at"] = bad;
+        assert!(choose(dir.path(), &config, &invalid).is_err());
+    }
 }
 
 #[test]
@@ -81,10 +86,56 @@ fn skips_an_unavailable_agent() {
         choose_with(
             dir.path(),
             &config,
-            || Ok(quotas),
-            |entry| entry.agent != "muse"
+            &quotas,
+            || Ok(Vec::new()),
+            |entry| entry.agent != "muse",
+            |_| None
         )
         .unwrap(),
         "codex"
     );
+}
+
+#[test]
+fn discovery_keeps_the_cursor_across_exhaustion_and_login_loss() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("worker-agents.json");
+    let now = UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    let mut accounts = vec![];
+    for (name, provider) in [
+        ("codex", "codex"),
+        ("claude", "claude"),
+        ("muse", "muse"),
+        ("opencode", "go"),
+    ] {
+        accounts.push(
+            json!({"provider":provider, "id":name, "updated_at":now, "windows":[{"remaining":10}]}),
+        );
+    }
+    let mut quotas = json!({"accounts":accounts});
+    let pick = |snapshot: &Value, skip: &[String], missing: &str| {
+        choose_with(
+            dir.path(),
+            &path,
+            snapshot,
+            || Ok(skip.to_vec()),
+            |_| true,
+            |name| (name != missing).then(|| name.to_string()),
+        )
+    };
+    assert_eq!(pick(&quotas, &[], "").unwrap(), "codex");
+    assert_eq!(pick(&quotas, &[], "").unwrap(), "claude");
+    assert!(pick(&json!({"accounts":[]}), &[], "").is_err());
+    assert_eq!(pick(&quotas, &[], "claude").unwrap(), "muse");
+    quotas["accounts"][3]["id"] = json!("pi-account");
+    assert_eq!(pick(&quotas, &["codex".into()], "").unwrap(), "claude");
+    quotas["accounts"][2]["windows"][0]["remaining"] = json!(0);
+    quotas["accounts"][3]["id"] = json!("opencode");
+    assert_eq!(pick(&quotas, &[], "").unwrap(), "opencode");
+    quotas["accounts"][2]["windows"][0]["remaining"] = json!(10);
+    assert_eq!(
+        pick(&quotas, &["codex".into(), "claude".into()], "").unwrap(),
+        "muse"
+    );
+    assert!(!path.exists());
 }

@@ -1,0 +1,10 @@
+[Unit]
+Description=Agent Company daily mutation check
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=agent-company-mutation.service
+
+[Install]
+WantedBy=timers.target
