@@ -4,7 +4,7 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish | dismiss
-  | commission | revokeCommission | bind | frame | question | answer | requestMend | interpret | work | reconcile | attestSource | hold | observe | retract | amend | repository | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | partition | retro | seatLoop
+  | commission | revokeCommission | bind | frame | question | answer | requestMend | withdrawQuestion | interpret | work | reconcile | attestSource | hold | observe | retract | amend | repository | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | partition | retro | seatLoop
   deriving Repr, DecidableEq
 inductive Guard where
   | authenticated | commander | administrator | session | participant | create | work | manage | assess
@@ -18,7 +18,7 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish, .dismiss,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .requestMend, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .retract, .amend, .repository, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .partition, .retro, .seatLoop]
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .requestMend, .withdrawQuestion, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .retract, .amend, .repository, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .partition, .retro, .seatLoop]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed, .decisions,
   .lifecycle, .enrolled, .respondent, .author]
@@ -30,7 +30,7 @@ def required : Action → List Guard
   | .answer => [.participant, .respondent, .proposal, .basis, .covered, .previous]
   | .requestMend => [.participant, .respondent]
   | .interpret | .work => [.create, .basis, .covered, .previous]
-  | .reconcile => [.manage, .proposal]
+  | .reconcile | .withdrawQuestion => [.manage, .proposal]
   | .open | .discuss => [.create]
   | .context | .assign | .returnThread | .revise | .cancel | .hold | .repository | .dismiss => [.manage]
   | .comment | .acknowledge => [.participant]
@@ -222,7 +222,7 @@ def Action.name : Action → String
   | .revise => "Revise" | .cancel => "Cancel" | .acknowledge => "Acknowledge"
   | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish" | .dismiss => "Dismiss"
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
-  | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .requestMend => "RequestMend" | .interpret => "Interpret"
+  | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .requestMend => "RequestMend" | .withdrawQuestion => "WithdrawQuestion" | .interpret => "Interpret"
   | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .observe => "Observe" | .retract => "Retract"
   | .partition => "Partition" | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .rebindPromise => "RebindPromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply" | .retro => "Retro" | .seatLoop => "SeatLoop"
 
@@ -302,7 +302,7 @@ def Action.fields : Action → List (String × String)
   | .frame => [("thread", "String"), ("basis", "super::wiki::Basis"), ("title", "String"), ("summary", "String"), ("next", "String"), ("attention", "super::types::Attention"), ("links", "Vec<super::types::Target>"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .question => [("thread", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("options", "Vec<String>"), ("respondent", "String"), ("affects", "Vec<super::types::Target>"), ("supersedes", "Option<String>"), ("grounds", "Option<String>"), ("images", "Option<Vec<String>>"), ("evidence_html", "Option<String>")]
   | .answer => [("thread", "String"), ("question", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("images", "Option<Vec<String>>")]
-  | .requestMend => [("thread", "String"), ("question", "String"), ("reason", "String")]
+  | .requestMend | .withdrawQuestion => [("thread", "String"), ("question", "String"), ("reason", "String")]
   | .interpret => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "Option<String>"), ("mission_revision", "Option<u64>"), ("title", "String"), ("intent", "String"), ("source", "crate::journal::Source"), ("reason", "String"), ("repository", "Option<String>")]
   | .work => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "String"), ("mission_revision", "u64"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("session", "Option<String>"), ("repository", "Option<String>"), ("in_reply_to", "Option<String>")]
   | .reconcile => [("thread", "String"), ("publication", "String"), ("reason", "String")]

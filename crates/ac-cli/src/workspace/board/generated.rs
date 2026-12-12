@@ -115,6 +115,7 @@ pub fn concerned(names: &[String], journal: &[Work]) -> Vec<String> {
 #[serde(rename_all = "snake_case")]
 pub enum Asking {
     Answered,
+    Withdrawn,
     Superseded,
     Mending,
     Stale,
@@ -124,9 +125,11 @@ pub enum Asking {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn asking(answered: bool, superseded: bool, current: bool, mending: bool, mine: bool) -> Asking {
+pub fn asking(answered: bool, withdrawn: bool, superseded: bool, current: bool, mending: bool, mine: bool) -> Asking {
     if answered {
         Asking::Answered
+    } else if withdrawn {
+        Asking::Withdrawn
     } else if superseded {
         Asking::Superseded
     } else if mending {
@@ -219,15 +222,76 @@ pub fn condition_square(phase: Phase, undecided: bool) -> Square {
     }
 }
 
-/// A question nobody has settled: neither answered nor replaced by a later one.
+/// A question nobody has settled: still awaiting a response or a new proposal.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn unsettled(x: Asking) -> bool {
     match x {
         Asking::Answered => false,
+        Asking::Withdrawn => false,
         Asking::Superseded => false,
         _ => true,
     }
+}
+
+/// An explicit link can cross retro periods. Older stores also have unlinked questions.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn successor(answered: bool, withdrawn: bool, linked: &Option<String>, later: &Option<String>) -> Option<String> {
+    if withdrawn {
+        None
+    } else if linked.is_some() {
+        linked.to_owned()
+    } else if answered {
+        None
+    } else {
+        later.to_owned()
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn can_withdraw(same_thread: bool, state: Asking) -> bool {
+    same_thread && unsettled(state)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replacement {
+    Refuse,
+    Reuse,
+    Replace,
+    Fresh,
+}
+
+/// A correction can still cite the last answered question when no other ask intervened.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn replacement(explicit: bool, matches_last: bool, same_content: bool, state: Asking) -> Replacement {
+    if explicit {
+        if matches_last && (unsettled(state) || (state == Asking::Answered)) {
+            Replacement::Replace
+        } else {
+            Replacement::Refuse
+        }
+    } else if !unsettled(state) {
+        Replacement::Fresh
+    } else if same_content && ((state == Asking::Waiting) || (state == Asking::Yours)) {
+        Replacement::Reuse
+    } else {
+        Replacement::Replace
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_answers(main: bool, commander: bool, state: Asking, work: Option<Phase>) -> bool {
+    ((main && commander) && (state == Asking::Waiting)) && !(work == Some(Phase::Cancelled))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn possible_answer(commander: bool, comment: bool, same_thread: bool, later: bool) -> bool {
+    ((commander && comment) && same_thread) && later
 }
 
 /// Whether a question leaves work undecided: it is unsettled, and it was asked in a conversation
@@ -586,6 +650,7 @@ impl crate::test_lean::Case for Asking {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
             "Answered" => Self::Answered,
+            "Withdrawn" => Self::Withdrawn,
             "Superseded" => Self::Superseded,
             "Mending" => Self::Mending,
             "Stale" => Self::Stale,
@@ -597,6 +662,7 @@ impl crate::test_lean::Case for Asking {
     fn show(&self) -> serde_json::Value {
         match self {
             Self::Answered => serde_json::json!(["Answered"]),
+            Self::Withdrawn => serde_json::json!(["Withdrawn"]),
             Self::Superseded => serde_json::json!(["Superseded"]),
             Self::Mending => serde_json::json!(["Mending"]),
             Self::Stale => serde_json::json!(["Stale"]),
@@ -624,6 +690,28 @@ impl crate::test_lean::Case for Square {
             Self::Unmet => serde_json::json!(["Unmet"]),
             Self::Undecided => serde_json::json!(["Undecided"]),
             Self::Dropped => serde_json::json!(["Dropped"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Replacement {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Refuse" => Self::Refuse,
+            "Reuse" => Self::Reuse,
+            "Replace" => Self::Replace,
+            "Fresh" => Self::Fresh,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Refuse => serde_json::json!(["Refuse"]),
+            Self::Reuse => serde_json::json!(["Reuse"]),
+            Self::Replace => serde_json::json!(["Replace"]),
+            Self::Fresh => serde_json::json!(["Fresh"]),
         }
     }
 }
@@ -712,13 +800,18 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "named" => named(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), &<Vec<(String, String)>>::read(&args[3])).show(),
         "touches" => touches(&<Vec<String>>::read(&args[0]), &<Work>::read(&args[1])).show(),
         "concerned" => concerned(&<Vec<String>>::read(&args[0]), &<Vec<Work>>::read(&args[1])).show(),
-        "asking" => asking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "asking" => asking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "decides" => decides(Case::read(&args[0]), Case::read(&args[1])).show(),
         "goal_of" => goal_of(&<Option<String>>::read(&args[0]), &<Vec<String>>::read(&args[1]), &<Vec<Work>>::read(&args[2])).show(),
         "board_of" => board_of(&<Option<String>>::read(&args[0])).show(),
         "area_of" => area_of(&<Option<String>>::read(&args[0]), &<Vec<(String, String)>>::read(&args[1])).show(),
         "condition_square" => condition_square(Case::read(&args[0]), Case::read(&args[1])).show(),
         "unsettled" => unsettled(Case::read(&args[0])).show(),
+        "successor" => successor(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2]), &<Option<String>>::read(&args[3])).show(),
+        "can_withdraw" => can_withdraw(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "replacement" => replacement(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "review_answers" => review_answers(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "possible_answer" => possible_answer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "undecided" => undecided(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3])).show(),
         "met" => met(&<Vec<Phase>>::read(&args[0])).show(),
         "dropped" => dropped(&<Vec<Phase>>::read(&args[0])).show(),

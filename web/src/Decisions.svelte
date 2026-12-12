@@ -81,6 +81,7 @@
     {#if changed?.place === place}{@render refused()}{/if}
     <article class="decision" class:mending-card={question.state === 'mending'} data-decision={question.id} aria-label={`Decision: ${question.body}`}>
       {#if question.state === 'mending'}<p class="mending" role="status">Redoing this decision with {actorName(data, question.actor)}.</p>{#if thread.status.state === 'question_stale'}<p class="redone">Its premise also changed: it must be asked again.</p>{/if}{/if}
+      {#if question.supersedes && !redoReason(question)}<p class="redone">This question replaces an earlier decision.</p>{/if}
       {#if redoReason(question)}<p class="redone">Redo requested: {redoReason(question)}</p>{/if}
       {#if question.body_html}<div class="body-html" class:clamped={!bodies[question.id]}>{@html question.body_html}</div>{:else}<p class="prose ask">{question.body}</p>{/if}
       {#if question.body_html && question.body.length > 180}<button type="button" class="body-toggle" {disabled} aria-expanded={!!bodies[question.id]} onclick={() => bodies = { ...bodies, [question.id]: !bodies[question.id] }}>{bodies[question.id] ? 'Read less' : 'Read the whole decision'}</button>{/if}
