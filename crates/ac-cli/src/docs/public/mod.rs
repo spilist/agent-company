@@ -28,6 +28,7 @@ struct Check<'a> {
     root: &'a Path,
     scanner: Scanner,
     cache: HashMap<String, Hits>,
+    baseline: Option<Inventory>,
 }
 
 #[derive(Default)]
@@ -89,6 +90,7 @@ impl<'a> Check<'a> {
             root,
             scanner: Scanner::new()?,
             cache: HashMap::new(),
+            baseline: None,
         })
     }
 
@@ -107,17 +109,35 @@ impl<'a> Check<'a> {
         Ok(output.stdout)
     }
 
-    fn allowance(&mut self, rev: &str) -> Result<Inventory> {
-        if !self.git(&["ls-tree", rev, "--", FILE])?.is_empty() {
-            return inventory(&self.git(&["show", &format!("{rev}:{FILE}")])?);
-        }
+    fn require_pre_adoption(&self, rev: &str) -> Result<()> {
         if !self
-            .git(&["log", "-1", "--format=%H", rev, "--", FILE])?
+            .git(&[
+                "log",
+                "--full-history",
+                "-1",
+                "--format=%H",
+                rev,
+                "--",
+                FILE,
+            ])?
             .is_empty()
         {
             return Err(format!("{rev}: deleted {FILE}").into());
         }
-        Ok(self.snapshot(Some(BEFORE))?.found)
+        Ok(())
+    }
+
+    fn allowance(&mut self, rev: &str) -> Result<Inventory> {
+        if !self.git(&["ls-tree", rev, "--", FILE])?.is_empty() {
+            return inventory(&self.git(&["show", &format!("{rev}:{FILE}")])?);
+        }
+        self.require_pre_adoption(rev)?;
+        if let Some(baseline) = &self.baseline {
+            return Ok(baseline.clone());
+        }
+        let baseline = self.snapshot(Some(BEFORE))?.found;
+        self.baseline = Some(baseline.clone());
+        Ok(baseline)
     }
 
     fn snapshot(&mut self, rev: Option<&str>) -> Result<Snapshot> {
@@ -213,6 +233,8 @@ impl<'a> Check<'a> {
     }
 
     fn history(&mut self, base: &str, tip: &str) -> Result<bool> {
+        let tip = String::from_utf8(self.git(&["rev-parse", "--verify", tip])?)?;
+        let tip = tip.trim();
         let commits = self.git(&[
             "rev-list",
             "--reverse",
@@ -222,6 +244,9 @@ impl<'a> Check<'a> {
             "--not",
             base,
         ])?;
+        if commits.is_empty() && self.git(&["ls-tree", tip, "--", FILE])?.is_empty() {
+            return Err(format!("{tip}: missing {FILE}").into());
+        }
         for line in std::str::from_utf8(&commits)?.lines() {
             let mut ids = line.split_ascii_whitespace();
             let rev = ids.next().ok_or("missing commit")?;
@@ -233,7 +258,11 @@ impl<'a> Check<'a> {
                 eprintln!("{rev}: commit message:{n}: private {kind}");
                 return Ok(false);
             }
-            let snapshot = self.snapshot(Some(rev))?;
+            let mut snapshot = self.snapshot(Some(rev))?;
+            if rev != tip && snapshot.listed.is_none() {
+                self.require_pre_adoption(rev)?;
+                snapshot.listed = Some(snapshot.found.clone());
+            }
             for parent in ids {
                 if !snapshot.validate(rev, &self.allowance(parent)?)? {
                     return Ok(false);

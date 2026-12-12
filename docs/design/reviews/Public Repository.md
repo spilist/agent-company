@@ -32,3 +32,5 @@ The checks cannot establish the privacy of free text or images.
 An independent review prompted a synthetic home path with a Korean username.
 The original ASCII pattern allowed that push to a disposable remote.
 The scanner now recognizes Unicode letters and numbers at the start of the username.
+A clean branch started before adoption failed on its earlier commit even after merging the inventory.
+The [rollout test](../../../crates/ac-cli/src/docs/public/tests.rs) checks that a clean older branch passes, a withdrawn private change still fails and a removed inventory cannot be restored to conceal its deletion.

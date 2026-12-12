@@ -148,3 +148,50 @@ fn public_inventory_cannot_return_after_cleanup_even_on_a_merge() {
     ]);
     assert!(!repo.admitted(&merged).unwrap());
 }
+
+#[test]
+fn public_rollout_checks_history_before_the_inventory_existed() {
+    let repo = Repo(tempfile::tempdir().unwrap());
+    repo.git(&["init", "-qb", "main"]);
+    repo.write(NOTE, "public");
+    let base = repo.commit();
+    repo.write(FILE, "");
+    let adopted = repo.commit();
+    let mut check = Check::new(repo.0.path()).unwrap();
+    check.baseline = Some(check.snapshot(Some(&base)).unwrap().found);
+    assert!(check.history(&base, &base).is_err());
+
+    repo.git(&["switch", "-qc", "old", &base]);
+    repo.write("guide.md", "public");
+    let old = repo.commit();
+    assert!(
+        check
+            .history(&base, &old)
+            .unwrap_err()
+            .to_string()
+            .contains(FILE)
+    );
+    repo.git(&["merge", "-q", "--no-edit", &adopted]);
+    assert!(check.history(&adopted, "HEAD").unwrap());
+
+    repo.git(&["switch", "-qc", "private", &base]);
+    repo.write(NOTE, OLD);
+    repo.commit();
+    repo.write(NOTE, "public");
+    repo.commit();
+    repo.git(&["merge", "-q", "--no-edit", &adopted]);
+    assert!(!check.history(&adopted, "HEAD").unwrap());
+
+    repo.git(&["switch", "-q", "main"]);
+    repo.git(&["rm", FILE]);
+    repo.commit();
+    repo.write(FILE, "");
+    repo.commit();
+    assert!(
+        check
+            .history(&adopted, "HEAD")
+            .unwrap_err()
+            .to_string()
+            .contains("deleted")
+    );
+}
