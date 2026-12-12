@@ -12,14 +12,16 @@
   const stamp = (at: number | string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const day = (at: string) => new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   const time = (at: string | number) => new Date(at).toLocaleTimeString(undefined, { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
+  const serviceMissing = (a: Agent) => a.availability === 'CLI not found by the service';
   const machines: Machine[] = $derived(data.seat?.machines ?? []);
   const rows = $derived([...new Map(machines.flatMap(m => m.agents
-    .filter(a => a.last || a.test || (a.profile && a.profile !== 'missing'))
+    .filter(a => a.last || a.test || serviceMissing(a) || (a.profile && a.profile !== 'missing'))
     .map(a => [a.name, a.label] as const)))]);
   let selected = $state<{ host: string; cli?: string }>();
   const host = $derived(machines.find(m => m.host === selected?.host));
   const agent = $derived(host?.agents.find(a => a.name === selected?.cli));
   function status(a: Agent) {
+    if (serviceMissing(a)) return a.availability;
     if (!a.profile) return a.availability === 'Stale or clock mismatch' ? 'Stale' : 'Unchecked';
     if (a.profile === 'missing') return 'Missing';
     if (a.profile === 'go_login') return 'No Go usage';
@@ -91,7 +93,8 @@
       <section aria-label="CLI details">
         <strong>{host.host} · {agent.label}</strong> · {pickup[agent.pickup]}
         {#if host.checked_at}<div>Checked {stamp(host.checked_at)}{host.fresh ? '' : ' · Stale'}</div>{/if}
-        {#if agent.profile === 'recognized'}<div>Login found · {agent.availability === 'Fit' ? 'Ready' : agent.availability}</div>
+        {#if serviceMissing(agent)}<div>Check the service PATH for {agent.name}.</div>
+        {:else if agent.profile === 'recognized'}<div>Login found · {agent.availability === 'Fit' ? 'Ready' : agent.availability}</div>
         {:else if agent.profile === 'go_login'}<div>Signed in to Go · Usage unavailable</div>
         {:else if agent.profile === 'unverified'}<div>Could not verify login</div>
         {:else if agent.profile === 'missing'}<div>CLI missing from PATH</div>{/if}

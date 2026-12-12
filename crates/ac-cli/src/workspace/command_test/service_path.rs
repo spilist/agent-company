@@ -1,0 +1,163 @@
+use super::*;
+use crate::upgrade_test::fixture_link;
+use std::os::unix::fs::symlink;
+
+fn service_path(root: &Path, os: &str) -> String {
+    let bin = root.join("bin");
+    let installer = root.join("package/scripts/install.sh");
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/overlord/scripts/install.sh"
+        ),
+        &installer,
+    )
+    .unwrap();
+    let dirs = format!(
+        "{}/cli & tools%v:{}/runtime",
+        root.display(),
+        root.display()
+    );
+    let path = format!("{}:/usr/bin:/bin:{dirs}", bin.display());
+    let output = Command::new(installer)
+        .arg("--no-statusline")
+        .env_clear()
+        .env("HOME", root)
+        .env("PATH", format!("{path}::relative"))
+        .env("OVERLORD_HOSTS", "test")
+        .env("OVERLORD_ALLOWED_LOGINS", "demo")
+        .env("FIXTURE_OS", os)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let decoded = if os == "Linux" {
+        let unit =
+            fs::read_to_string(root.join(".config/systemd/user/dev.overlord.daemon.service"))
+                .unwrap();
+        assert!(unit.contains("Environment=\"OVERLORD_ALLOWED_LOGINS=demo\""));
+        unit.split_once("Environment=\"PATH=")
+            .unwrap()
+            .1
+            .split_once('"')
+            .unwrap()
+            .0
+            .replace("%%", "%")
+    } else {
+        let plist = fs::read_to_string(root.join("Library/LaunchAgents/dev.overlord.daemon.plist"))
+            .unwrap();
+        assert!(plist.contains("<key>OVERLORD_ALLOWED_LOGINS</key><string>demo</string>"));
+        let path = plist
+            .split_once("<key>PATH</key><string>")
+            .unwrap()
+            .1
+            .split_once("</string>")
+            .unwrap()
+            .0;
+        assert!(path.contains("&amp;"));
+        path.replace("&amp;", "&")
+    };
+    assert_eq!(decoded, path);
+    decoded
+}
+
+#[test]
+#[ignore = "run cargo xtask worker-observers to build the vendored daemon"]
+fn installed_path_and_failed_upgrade_reach_the_machine_survey() {
+    let w = Workspace::empty();
+    let root = w.directory.path();
+    let stand = Overlord::start(&w, vec![]);
+    for dir in [
+        "package",
+        "package/scripts",
+        "bin",
+        "cli & tools%v",
+        "runtime",
+        ".codex",
+    ] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    for program in ["bin/uname", "bin/tailscale", "cli & tools%v/codex"] {
+        fixture_link(&root.join(program));
+    }
+    for program in [
+        "package/overlord",
+        "bin/systemctl",
+        "bin/loginctl",
+        "bin/launchctl",
+        "runtime/fixture-runtime",
+    ] {
+        symlink("/bin/true", root.join(program)).unwrap();
+    }
+    fs::write(
+        root.join(".codex/auth.json"),
+        r#"{"account_id":"test-account"}"#,
+    )
+    .unwrap();
+    let survey = |snapshot: Value, path: &Path| {
+        stand.quotas(snapshot);
+        let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["worker", "survey"])
+            .env_clear()
+            .env("HOME", root)
+            .env("PATH", path)
+            .env(
+                "AC_OVERLORD",
+                fs::read_to_string(root.join("overlord")).unwrap(),
+            )
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let view: Value = serde_json::from_slice(&out.stdout).unwrap();
+        view["agents"]["codex"].clone()
+    };
+    let cli = root.join("cli & tools%v");
+    for os in ["Linux", "Darwin"] {
+        let path = service_path(root, os);
+        let good = refresh_with_path(root, Path::new(&path));
+        let a = &good["accounts"][0];
+        assert_eq!(a["windows"][0]["remaining"], 88.0);
+        assert!(a["error"].is_null());
+        let ready = survey(good.clone(), &cli);
+        assert_eq!(ready["quota"]["positive"], true);
+        assert!(ready["missing_cli_at"].is_null());
+
+        // A binary-only upgrade can keep the old minimal service environment.
+        let mut failed = refresh_with_path(root, Path::new("/usr/bin:/bin"));
+        let b = &failed["accounts"][0];
+        assert_eq!(b["windows"], a["windows"]);
+        assert_eq!(b["updated_at"], a["updated_at"]);
+        assert_eq!(b["error"], "codex CLI not found by the service");
+        for starter in [&cli, &root.join("bin")] {
+            let reading = survey(failed.clone(), starter);
+            assert_eq!(reading["missing_cli_at"], failed["updated_at"]);
+            assert!(reading["quota"].is_null());
+        }
+        let row = b.clone();
+        failed["accounts"] = json!([row, row]);
+        assert!(survey(failed.clone(), &cli)["missing_cli_at"].is_null());
+        failed["accounts"] = json!([row]);
+        failed["accounts"][0]["id"] = json!("codex:other");
+        assert!(survey(failed, &cli)["missing_cli_at"].is_null());
+    }
+    // An upgrade also finds common user installations outside the original PATH.
+    fs::create_dir(root.join(".npm-global")).unwrap();
+
+    fs::rename(cli, root.join(".npm-global/bin")).unwrap();
+    fs::create_dir(root.join(".n")).unwrap();
+    fs::rename(root.join("runtime"), root.join(".n/bin")).unwrap();
+    let recovered = refresh(root);
+    assert!(recovered["accounts"][0]["error"].is_null());
+    assert_eq!(recovered["accounts"][0]["windows"][0]["remaining"], 88.0);
+    // Finding the program but failing to run it is a different failure.
+    fs::remove_file(root.join(".n/bin/fixture-runtime")).unwrap();
+    let broken = refresh(root);
+    assert_eq!(broken["accounts"][0]["error"], "usage unavailable");
+}

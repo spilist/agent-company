@@ -286,6 +286,31 @@ fn main() {
     let path = Path::new(&argv[0]);
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
     match path.file_name().unwrap().to_str().unwrap() {
+        "uname" => println!("{}", env::var("FIXTURE_OS").unwrap()),
+        "tailscale" => println!(r#"{{"MagicDNSSuffix":"test.invalid"}}"#),
+        "codex" => {
+            assert_eq!(args, ["app-server"]);
+            assert!(
+                std::process::Command::new("fixture-runtime")
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            let mut lines = io::stdin().lines();
+            assert!(lines.next().unwrap().unwrap().contains("initialize"));
+            println!(r#"{{"id":1}}"#);
+            lines.next().unwrap().unwrap();
+            assert!(
+                lines
+                    .next()
+                    .unwrap()
+                    .unwrap()
+                    .contains("account/rateLimits/read")
+            );
+            println!(
+                r#"{{"id":2,"result":{{"rateLimits":{{"primary":{{"windowDurationMins":300,"usedPercent":12}}}}}}}}"#
+            );
+        }
         "slow-systemd" => {
             std::process::Command::new("sleep")
                 .arg("10")

@@ -32,8 +32,10 @@ impl Env {
         let claude_config_dir = env_path("CLAUDE_CONFIG_DIR");
         let existing_path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
         let path_env = format!(
-            "{}:/opt/homebrew/bin:/usr/local/bin:{existing_path}",
-            home.join(".local/bin").display()
+            "{}:/opt/homebrew/bin:/usr/local/bin:{existing_path}:{}:{}",
+            home.join(".local/bin").display(),
+            home.join(".npm-global/bin").display(),
+            home.join(".n/bin").display()
         );
         Self {
             home,
@@ -53,7 +55,7 @@ impl Env {
     }
 
     pub(super) fn executable(&self, name: &str) -> Option<PathBuf> {
-        for dir in std::env::split_paths(&self.path_env) {
+        for dir in std::env::split_paths(&self.path_env).filter(|p| p.is_absolute()) {
             let candidate = dir.join(name);
             if is_executable(&candidate) {
                 return Some(candidate);
@@ -61,6 +63,10 @@ impl Env {
         }
         None
     }
+}
+
+fn missing_cli(name: &str) -> Value {
+    json!(format!("{name} CLI not found by the service"))
 }
 
 fn env_path(key: &str) -> Option<PathBuf> {
