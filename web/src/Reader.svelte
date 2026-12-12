@@ -14,16 +14,12 @@
   const initial: number = history.state?.readingIndex ?? 0;
   let index = $state(initial);
   let last = $state(initial);
-  let fromLinks = $state(false);
   const positions = new Map<number, ReturnType<typeof position>>();
   const id = $derived(url.searchParams.get('wiki') ?? '');
   $effect(() => { if (id) return rememberReading(data, root, id); });
 
   onMount(() => {
-    const entry = new URL(location.href);
-    fromLinks = entry.searchParams.get('from') === 'links' || history.state?.fromLinks === true;
-    entry.searchParams.delete('from');
-    history.replaceState({ ...history.state, fromLinks, readingIndex: index }, '', entry);
+    history.replaceState({ ...history.state, readingIndex: index }, '');
   });
 
   let readable = false;
@@ -64,5 +60,5 @@
 
 <svelte:window onpopstate={() => visit(history.state?.readingIndex ?? 0)} onclick={follow} />
 {#key url}
-  <WikiArticle {root} {data} {id} {download} {disabled} reader={{ url, links, token, ready, fromLinks, back: index > 0, forward: index < last }} />
+  <WikiArticle {root} {data} {id} {download} {disabled} reader={{ url, links, token, ready, back: index > 0, forward: index < last }} />
 {/key}

@@ -450,10 +450,13 @@ Run `cargo xtask web-verify` for the Svelte check, all builds and real browser b
 
 ## Publish a conclusion
 
-Open **Links** to see the latest current publication and its opening line.
+Open **Links** to browse **Wiki** and **Documents**.
+Wiki opens with the latest current publication and its opening line.
 **Earlier publications** holds the remaining current pages, newest first.
 **Archive** holds outdated, historical and unavailable pages.
-Expand a group under **Other links** for reference material and the company index.
+Expand **Documents** to browse the listed folders by repository.
+The commander can open a document in the reader or use **Files** to explore the rest of the checkout.
+**Other links** holds the remaining groups and the company index.
 Only the latest current page can show **Unread in this browser**.
 The marker clears when the verified article opens for this account in a visible tab.
 Browsers do not share this history.
@@ -461,10 +464,11 @@ Browsers do not share this history.
 Select a published title in **Knowledge**, **Links** or the goal’s recent work to read it.
 For articles with multiple section headings, **Contents** follows the section in view and lets you jump to another.
 On a phone, tap **Contents** to expand it.
-Use **← Links** to return to the list after opening a title there.
-Direct visits offer **← Boards**.
+Use **← Links** from any reader view to open the list, including after a direct visit.
 Share the browser address `/agent-company/?wiki=PUBLICATION_ID` to keep that revision, including after a later publication.
 Follow a link in the article to read another publication, a repository document, a conversation or a decision in the same column.
+A unique title or document path in inline code opens the same way.
+An ambiguous name stays plain, and a checkout document gives its own repository to the paths it cites.
 Use **Back** and **Forward** in the reader or your browser to return to the previous passage during a reading session.
 **Conversation** opens the source messages. **Decisions Made** opens the recorded question and answer. Use **Open in conversation** for attachments and replies.
 **Linked from** lists referring published articles and, for a publication, decisions and conversations that link to it. It does not scan checkouts.
@@ -472,6 +476,8 @@ Use **Back** and **Forward** in the reader or your browser to return to the prev
 | Rule | Owner | Observation |
 |---|---|---|
 | Follow an explicit destination and infer only a unique title | [Repository.inferPage](../crates/ac-cli/src/journal/spec/Repository.lean) and the [reader index](src/readerLinks.ts) | The index counts distinct published heads and listed document addresses. An explicit publication ID keeps its revision. |
+| Interpret a whole inline code span | [Repository.codeReference](../crates/ac-cli/src/journal/spec/Repository.lean) and the reader index | A published path identifies its revision. Other indexed names use the unique title rule without retrying their parts. Checkout paths start at the repository root unless an explicit `./` or `../` uses the source directory. Unlisted public paths can still reach the file service. |
+| Browse and leave the reader | [Links](src/Links.svelte) and [reader navigation](src/WikiArticle.svelte) | Native disclosures group the server’s document rows by checkout and folder. A static link opens the list independently of browser history. |
 | Resolve references and backlinks | The [Rust renderer](../crates/ac-cli/src/workspace/wiki/view.rs) preserves relative Markdown targets as inert data. The reader matches browser URLs and text in the sanitized DOM. | The commander can follow Markdown and YAML paths in registered checkouts. A GitHub document link opens the working copy and keeps the cited URL available. Code blocks and unrelated sites stay unchanged. |
 | Restore a visit | [Browser history](src/Reader.svelte) and [layout measurements](src/release.svelte.ts) | The [reader test](tests/company-stats.spec.ts) and [history review](<../docs/design/reviews/Reader History.md>) cover separate visits, late file responses, repeated titles and diagrams. |
 Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.

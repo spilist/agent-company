@@ -60,7 +60,14 @@ test('the company gathers every repository, a repository zooms in at its own add
     // The main links list each repository's documents under its own name.
     await phone.goto(root);
     await phone.getByRole('button', { name: 'Links', exact: true }).click();
-    await phone.getByText('Documents · overlord', { exact: true }).click();
-    await expect(phone.getByText('The panes of every machine.')).toBeVisible();
+    const tree = phone.getByRole('navigation', { name: 'Reading' });
+    await tree.getByText('Documents', { exact: true }).click();
+    await tree.getByText('overlord / docs', { exact: true }).click();
+    await expect(tree.getByText('The panes of every machine.')).toBeVisible();
+    await tree.getByRole('link', { name: 'Panes.md' }).click();
+    await expect(phone.getByRole('article', { name: 'Repository document' })).toContainText('The panes of every machine.');
+    await expect(phone).toHaveURL(root + '?read=file&repo=overlord&path=docs%2FPanes.md');
+    await phone.getByRole('link', { name: '← Links' }).click();
+    await expect(tree).toBeVisible();
   } finally { await f.close(); }
 });

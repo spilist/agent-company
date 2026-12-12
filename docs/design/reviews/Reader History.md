@@ -28,3 +28,39 @@ The trial now checks the checkout and path for inline code, prose and relative M
 The inline path trial also distinguishes a public file outside the document list from a hidden path and a symbolic prefix.
 A single uppercase letter followed by a slash in inline code is treated as shorthand.
 An explicit Markdown link can still name that directory.
+
+## Reading as the consumer
+
+At c6260f89 a worker checking a published article saw a plain code span for `docs/Decisions.md`.
+A Chromium walk of the installed build using a disposable workspace copy as commander found both occurrences linked.
+Opening the first rendered the checkout document.
+The worker walk found neither linked.
+The probes ran in a claimed slot with a temporary home and a path limited to Node and system tools.
+
+The [reader index](../../../web/src/readerLinks.ts) omits checkout destinations for workers because the [file endpoint](../../../crates/ac-cli/src/workspace/server/repo_files.rs) admits only the commander.
+A probe counting anchors without recording the actor could therefore reject a working link.
+Check the visible destination as commander and the inert reference as a worker.
+A visible path alone proves neither access nor a successful read.
+
+The same destination must identify the same repository in the document list, article and incoming links.
+The [browser checks](../../../web/tests/company-stats.spec.ts) exercise a complete code title, a path with a line range, a longer ambiguous title containing a shorter name, and a path in two checkouts.
+A separate [tree walk](../../../web/tests/repositories.spec.ts) opens the second checkout from Links.
+Review called for both checks because a unique title fixture alone cannot expose an ambiguous whole span or a wrong repository.
+The Files drawer and fenced examples remain separate.
+
+## Exact publication paths
+
+At 9edcabf0 the [history trial](../../../web/tests/company-stats.spec.ts) opened a checkout address instead of the earlier publication when given its stored path in inline code.
+The span adapter checked only title membership before requesting the path fallback.
+That skipped the exact record index and lost the revision, even though an explicit Markdown link to its ID worked.
+Review exposed the gap in testing only the ID and a checkout path.
+The adapter now includes exact records in the index observation and the trial follows the stored path and reads the earlier text.
+Checkout paths still use the repository being read.
+
+## Explicit relative paths
+
+At 11dae953 the inline adapter stripped the leading `./` before the checkout resolver could use the source directory.
+The second checkout trial covered a rooted span and a relative Markdown link but missed the relative span.
+Opening it from a nested guide produced a root path and a 409 instead of the review text.
+The [trial](../../../web/tests/company-stats.spec.ts) now follows the span and checks the rendered body and repository path.
+The adapter preserves explicit relative paths for the Markdown resolver while unprefixed paths keep the checkout root.
