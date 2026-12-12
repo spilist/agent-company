@@ -6,10 +6,11 @@ use crate::{
 use std::process::{Command, Stdio};
 
 fn seed(root: &Path) -> Result<()> {
+    let engine = ac_agents::ids().next().ok_or("Missing fixture engine")?;
     for (key, command) in [
         (
             "reader",
-            json!({"operation":"register","session":"reader","engine":"codex","provider_session":"fixture-reader","label":"Reader"}),
+            json!({"operation":"register","session":"reader","engine":engine,"provider_session":"fixture-reader","label":"Reader"}),
         ),
         (
             "goal",

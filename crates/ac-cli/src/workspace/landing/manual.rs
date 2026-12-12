@@ -126,7 +126,7 @@ fn screen_files(gh: &GitHub, number: u64, pr: &Value) -> Result<bool> {
         for file in &files {
             let name = field(file, "filename")?;
             let previous = match file.get("previous_filename") {
-                None | Some(Value::Null) => None,
+                None | Some(Value::Null) if field(file, "status")? != "renamed" => None,
                 _ => Some(field(file, "previous_filename")?),
             };
             web |= [Some(name), previous].into_iter().flatten().any(|path| {
@@ -439,9 +439,11 @@ fn confirmed(gh: &GitHub, reservation: &Value) -> Result<String> {
             "Merge parents differ from the reserved base and head. Keep landing held".into(),
         );
     }
-    if !reservation["screens"].is_null()
-        && field(&commit["tree"], "sha")? != field(&reservation["screens"], "tree")?
-    {
+    let expected = (!reservation["screens"].is_null())
+        .then(|| field(&reservation["screens"], "tree").map(str::to_owned))
+        .transpose()?;
+    let actual = commit["tree"]["sha"].as_str().map(str::to_owned);
+    if !generated::captured_tree(&expected, &actual) {
         return Err("Merge tree differs from the photographed tree. Keep landing held".into());
     }
     Ok(sha.into())

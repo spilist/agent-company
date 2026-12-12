@@ -81,6 +81,7 @@ This reproduced the reported defect without a production merge.
 | Count distinct answers and apply pending questions, decision precedence and approval | Lean allAnswered, blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |
 | Stop before staging a fifth comparison | Lean captureRoom | Modeled disk bound | Translated rule comparison |
 | Claim and release the build slot, then publish the complete comparison | Handwritten capture adapter using the existing slot rules | Local build products and atomic directory rename | Local two-revision replay with a single reusable slot |
+| Require the observed merged tree to equal the saved tree when a comparison exists | Lean capturedTree | Modeled alongside currentTest | Mismatched tree during recovery and translated rule comparison |
 | Require captures for web paths except Markdown and require an illustrated decision on a difference | Lean screenPath, screensReady, illustrated and decisionClear | Modeled with the existing question ordering | Translated rule comparison |
 | Observe both names, the complete PR file list, the Verify merge and tree, and the latest question's image IDs | Handwritten manual adapter | GitHub pagination, step names and workspace wire fields | Documentation, rename, missing evidence, replacement approval and recovery fixtures |
 | Build a pair, photograph the same fixture, compare RGB samples, generate difference images and verify their hashes against disk and the question | Handwritten [screen comparison](../../../crates/ac-cli/src/workspace/landing/screens.rs) | Local Git, process, browser, image and filesystem boundaries | Two-width replay, changed pixel, stale receipt, missing and wrong-sized PNGs |
@@ -285,3 +286,12 @@ An explicit decision, earlier refusal or pending question still binds on equal i
 The hold and successful result carry the comparison through recovery.
 This assumes trusted local builds, driver and private evidence under one operator.
 The automatic provider remains outside this check and off pending its own qualification.
+
+### Missing rename source
+
+The shipment review of `536d69e3` identified a missing observation.
+The GitHub projection in `github.rs:83` omitted status, so a renamed guide without a source name looked like an ordinary guide at `manual.rs:128`.
+In the isolated Rust launcher, `renamed_document_with_missing_source_cannot_hide_web_code` returned a simulated merge with no screen evidence on that revision.
+The fixture establishes the consequence of an incomplete row only.
+No live occurrence was established.
+The projection now includes status and requires the source for a rename before classifying either name.

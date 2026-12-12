@@ -90,7 +90,11 @@ fn fake(dir: &Path) {
         "commit",
         json!({"sha":MERGED,"tree":{"sha":TREE},"parents":[{"sha":BASE},{"sha":HEAD}]}),
     );
-    store(dir, "files", json!([{"filename":"docs/Guide.md"}]));
+    store(
+        dir,
+        "files",
+        json!([{"filename":"docs/Guide.md","status":"modified"}]),
+    );
     store(
         dir,
         "comments",

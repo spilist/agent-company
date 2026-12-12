@@ -61,6 +61,12 @@ pub fn capture_room(entries: u64) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn captured_tree(expected: &Option<String>, actual: &Option<String>) -> bool {
+    expected.is_none() || (*expected == *actual)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn screen_path(web: bool, markdown: bool) -> bool {
     web && !markdown
 }
@@ -369,6 +375,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "blocks_landing" => blocks_landing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "latest_decision" => latest_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "capture_room" => capture_room(Case::read(&args[0])).show(),
+        "captured_tree" => captured_tree(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "screen_path" => screen_path(Case::read(&args[0]), Case::read(&args[1])).show(),
         "screens_ready" => screens_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "illustrated" => illustrated(Case::read(&args[0]), Case::read(&args[1])).show(),

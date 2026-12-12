@@ -17,7 +17,7 @@ fn files(dir: &Path, names: &[&str]) {
         json!(
             names
                 .iter()
-                .map(|f| json!({"filename":f}))
+                .map(|f| json!({"filename":f,"status":"modified"}))
                 .collect::<Vec<_>>()
         ),
     );
@@ -62,7 +62,7 @@ fn markdown_under_web_lands_but_moving_code_out_needs_photographs() {
         store(
             dir,
             "files",
-            json!([{"filename":new,"previous_filename":old}]),
+            json!([{"filename":new,"previous_filename":old,"status":"renamed"}]),
         );
         let err = run(dir, &view).unwrap_err().to_string();
         assert!(err.contains(&format!("ac worker screens {TRIAL}")), "{err}");
@@ -186,4 +186,27 @@ fn stale_and_incomplete_evidence_never_clear_a_web_change() {
     fs::remove_file(file).unwrap();
     assert!(run(dir, &workspace()).is_err());
     assert!(!dir.join("hold").exists() && !dir.join("sent").exists());
+}
+
+#[test]
+fn renamed_document_with_missing_source_cannot_hide_web_code() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    store(
+        dir,
+        "files",
+        json!([{"status":"renamed","filename":"docs/Guide.md","previous_filename":null}]),
+    );
+    let result = run(dir, &workspace());
+    assert!(
+        !dir.join("hold").exists() && !dir.join("sent").exists(),
+        "{result:?}"
+    );
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("previous_filename")
+    );
 }

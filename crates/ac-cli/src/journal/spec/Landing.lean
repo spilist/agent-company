@@ -29,6 +29,9 @@ def latestDecision (earlier : Option Bool) (sameReport superseded commander inst
 
 def captureRoom (entries : Nat) : Bool := entries < 4
 
+def capturedTree (expected actual : Option String) : Bool :=
+  expected.isNone || expected == actual
+
 def screenPath (web markdown : Bool) : Bool := web && !markdown
 
 def screensReady (web : Bool) (changed : Option Bool) : Bool :=
@@ -219,6 +222,7 @@ rust_module rules where
   emit_fn blocksLanding
   emit_fn latestDecision
   emit_fn captureRoom
+  emit_fn capturedTree
   emit_fn screenPath
   emit_fn screensReady
   emit_fn illustrated
