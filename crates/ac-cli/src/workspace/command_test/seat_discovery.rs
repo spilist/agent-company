@@ -65,6 +65,9 @@ fi
         let reset = now / 1000 + 600;
         windows = json!([{"label":"window","remaining":70,"resets_at":reset},{"label":"weekly","remaining":1,"resets_at":reset}]);
     }
+    if cli == "opencode" {
+        windows = go_windows();
+    }
     stand.extensions(extensions);
     let id = if cli == "muse" {
         "muse:ffbc2dfc402782325da7".to_owned()
@@ -79,6 +82,10 @@ fi
     }
     accounts.push(json!({"id":id,"provider":provider,"updated_at":now,"windows":windows}));
     stand.quotas(json!({"accounts":accounts}));
+}
+
+fn go_windows() -> Value {
+    json!([{"label":"5h","remaining":70},{"label":"7d","remaining":30},{"label":"month","remaining":50}])
 }
 
 pub(super) fn enter(root: &Path, cli: &str, name: &str) {
@@ -229,7 +236,9 @@ fn invalid_automatic_model_is_excluded_before_cursor_commit() {
         let caps = |id: &str| json!({"id":id,"kind":"agent","builtin":true,"enabled":true,"missing_requires":[]});
         stand.extensions(vec![caps("opencode"), caps("codex")]);
         let quota = |provider: &str| json!({"id":format!("{provider}:1a40d318853e04e906f7"),"provider":provider,"updated_at":now,"windows":[{"remaining":10}]});
-        stand.quotas(json!({"accounts":[quota("go"),quota("codex")]}));
+        let mut go = quota("go");
+        go["windows"] = go_windows();
+        stand.quotas(json!({"accounts":[go,quota("codex")]}));
         // The probe has no checkout mapping. Stop after selection and before a slot.
         let selected = attempt();
         assert!(String::from_utf8_lossy(&selected.stderr).contains("no checkout"));

@@ -39,6 +39,15 @@ fn distinct_go_profiles_reach_the_seat_selector() {
         let positive = collect(root, 100, "15");
         assert!(!positive.to_string().contains("account-private"));
         assert_eq!(positive["accounts"][1]["windows"][0]["remaining"], 85.0);
+        let incomplete = collect(root, 100, "partial");
+        stand.quotas(incomplete.clone());
+        refused(w, "0 exhausted");
+        assert!(incomplete["accounts"][1]["error"].is_string());
+        // A previously installed daemon could still have published partial windows.
+        let mut old = positive.clone();
+        old["accounts"][1]["windows"].as_array_mut().unwrap().pop();
+        stand.quotas(old);
+        refused(w, "0 exhausted");
         let failed = collect(root, 0, "fail");
         assert_eq!(
             failed["accounts"][1]["windows"],
@@ -69,6 +78,10 @@ while read line; do
     esac
 done
 [ "$used" != fail ] || exit 1
+if [ "$used" = partial ]; then
+    echo '{{"usage":{{"rolling":{{"percent":15}}}}}}'
+    exit 0
+fi
 printf '{{"usage":{{"rolling":{{"percent":%s}},"weekly":{{"percent":1}},"monthly":{{"percent":0}}}}}}' "$used"
 "#
         ),

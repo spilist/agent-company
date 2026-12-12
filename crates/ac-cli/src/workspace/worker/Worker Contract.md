@@ -200,7 +200,8 @@ OAuth and external entries can show a stored login without granting automatic pi
 Only an absent database or absent credential table permits the legacy `auth.json` profile.
 The daemon uses the active key with the [Go usage endpoint](https://opencode.ai/docs/console/go/#usage).
 The worker compares the account digest and profile format again before spawning.
-A failed refresh or an invalid reported window prevents selection even if previously cached windows remain visible.
+Both the collector and the selector require the full set of rolling, weekly and monthly Go meters.
+A missing meter, failed refresh or invalid window prevents selection even if previously cached windows remain visible.
 
 Ready (`Fit` in the API) requires recognition, an enabled matching configuration, an observer, a current positive quota and no skip.
 The check and the quota sample each expire after twenty minutes, with at most two minutes of future clock skew.

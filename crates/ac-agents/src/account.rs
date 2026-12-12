@@ -13,6 +13,7 @@ use std::{
 
 #[path = "../../../vendor/overlord/src/quota_collect/go_store.rs"]
 mod go_store;
+pub use go_store::GO_METERS;
 
 #[derive(Deserialize, Serialize)]
 pub struct Binding {

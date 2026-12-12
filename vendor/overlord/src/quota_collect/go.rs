@@ -48,8 +48,8 @@ fn account(env: &Env, token: &str) -> Value {
 
 fn windows(usage: &Value) -> Option<Vec<Value>> {
     let mut windows = Vec::new();
-    for (key, label) in [("rolling", "5h"), ("weekly", "7d"), ("monthly", "month")] {
-        let Some(item) = usage.get(key) else { continue };
+    for (key, label) in go_store::GO_METERS {
+        let item = usage.get(key)?;
         let percent = item["percent"].as_f64().filter(|p| (0.0..=100.0).contains(p))?;
         let used = match item.get("status").and_then(Value::as_str) {
             Some("rate-limited") => 100.0,
@@ -63,7 +63,7 @@ fn windows(usage: &Value) -> Option<Vec<Value>> {
         }
         windows.push(w);
     }
-    (!windows.is_empty()).then_some(windows)
+    Some(windows)
 }
 
 #[cfg(test)]
@@ -73,20 +73,29 @@ mod tests {
 
     #[test]
     fn a_good_window_cannot_hide_a_broken_or_exhausted_one() {
+        let complete = json!({"rolling":{"percent":5}, "weekly":{"percent":1}, "monthly":{"percent":0}});
+        for (key, _) in go_store::GO_METERS {
+            let mut partial = complete.clone();
+            partial.as_object_mut().unwrap().remove(key);
+            assert!(windows(&partial).is_none());
+        }
         for bad in [
             json!({"percent": -1}),
             json!({"percent": 101}),
             json!({}),
             json!({"percent": 1, "resetsAt":"?"}),
         ] {
-            assert!(windows(&json!({"rolling":{"percent":5}, "weekly":bad})).is_none());
+            let mut broken = complete.clone();
+            broken["weekly"] = bad;
+            assert!(windows(&broken).is_none());
         }
         let readings = windows(&json!({
             "rolling":{"percent":5, "status":"ok"},
+            "weekly":{"percent":1},
             "monthly":{"percent":99, "status":"rate-limited", "resetsAt":"2030-09-01T12:00:00Z"}
         }))
         .unwrap();
-        assert_eq!(readings[1]["remaining"], 0.0);
+        assert_eq!(readings[2]["remaining"], 0.0);
     }
 
     #[test]

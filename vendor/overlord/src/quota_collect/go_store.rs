@@ -3,6 +3,10 @@
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 
+/// Map each required Go usage meter to its label in the daemon snapshot.
+pub const GO_METERS: [(&str, &str); 3] =
+    [("rolling", "5h"), ("weekly", "7d"), ("monthly", "month")];
+
 pub(super) enum Profile {
     Legacy,
     Key(String),

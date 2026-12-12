@@ -22,7 +22,7 @@ It checks a different CLI, another host, a missing reading, a report with pickup
 | Age, quota eligibility, attribution, latest real report and pickup | [Lean rotation rules](../../../crates/ac-cli/src/journal/spec/Rotation.lean) | Wrong engine, wait, conflicting host, later test and quota reset |
 | Process environment, peer response, file publication and journal decoding | [Rust observation adapter](../../../crates/ac-cli/src/workspace/worker/machines.rs) | OS and database reads supply facts and sort UTC records before the pure rules run. A session index flags distinct host and CLI tuples so the model can reject ambiguous rows |
 | Labels, existing task navigation and wrapping | [Board table](../../../web/src/Machines.svelte) | Browser layout and navigation need the real DOM |
-| Default Go profile and response decoding | [Shared SQLite reader](../../../vendor/overlord/src/quota_collect/go_store.rs) and [collector](../../../vendor/overlord/src/quota_collect/go.rs) | External schema, SQLite snapshot and API payloads are decoded in Rust for two separately built programs. A conflicting legacy file, malformed meter, mixed limits and changed login exercise this boundary |
+| Default Go profile and response decoding | [Shared SQLite reader](../../../vendor/overlord/src/quota_collect/go_store.rs), [collector](../../../vendor/overlord/src/quota_collect/go.rs) and [snapshot decoder](../../../crates/ac-cli/src/workspace/worker/rotation.rs) | External schema, SQLite snapshot and API payloads are decoded in Rust for two separately built programs. A conflicting legacy file, missing or malformed meter, mixed limits and changed login exercise this boundary |
 | CLI-specific model transport | [Entry adapter](../../../crates/ac-cli/src/workspace/worker/launch.rs) | The provider's interactive options differ by format. Check the actual child environment and arguments |
 
 No new launch authority or reservation transition is introduced.
@@ -70,6 +70,9 @@ The two consumers now compile the same reader and take an active key from one SQ
 The [command fixture](../../../crates/ac-cli/src/workspace/command_test/seat_discovery.rs) checks profile discovery with a different legacy identity, absence, invalid values and ambiguous active entries.
 The [daemon-to-selector fixture](../../../crates/ac-cli/src/workspace/command_test/go_profiles.rs) migrates from a legacy profile to the database alongside a different Pi account.
 It checks exhaustion, failed refresh with retained windows, removal and a changed login between selection and entry.
+Independent review identified a positive rolling meter without weekly or monthly data.
+The fixture reached checkout selection with that response.
+The daemon and the worker now require the same complete set of Go meters so a partial response or an older cache cannot qualify.
 These checks use disposable keys and a simulated usage response.
 The other CLI adapters keep their own provider formats.
 

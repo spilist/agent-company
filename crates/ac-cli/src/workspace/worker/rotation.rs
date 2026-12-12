@@ -1,7 +1,7 @@
 use super::Result;
 use super::{launch, overlord, rotation_generated, seat, seat_settings};
 use ac_agents::{
-    account::Binding,
+    account::{Binding, GO_METERS},
     worker::{WORKERS, worker},
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -166,6 +166,15 @@ pub(super) fn observed(accounts: &[Value], entry: &Entry, now: u64) -> Option<Qu
         return None;
     }
     let windows = account["windows"].as_array().filter(|w| !w.is_empty())?;
+    // An older daemon or its cache can still supply a partial Go response.
+    if account["provider"] == "go"
+        && (windows.len() != GO_METERS.len()
+            || !GO_METERS
+                .iter()
+                .all(|(_, label)| windows.iter().any(|w| w["label"] == *label)))
+    {
+        return None;
+    }
     if account["provider"] == "muse"
         && (windows.len() != 2
             || !["window", "weekly"].iter().all(|label| {
