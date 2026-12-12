@@ -54,8 +54,9 @@ In the conversation, a choice sends the optional opinion with the answer, while 
 A choice or written answer closes the question and removes it from the list.
 If the question changes before submission, the conversation shows its current state.
 The respondent can ask for a redo in the full view.
-The card shows that work is underway and counts the wait from the original question when it is asked again, with the reason in the full view.
-A question whose subject changed (a changed requirement, mission revision or adopted conclusion), that a later question replaced, or whose work was cancelled is not listed as a decision; the changed one is shown beside the decisions as Question must be asked again, and a replacement without a redo request starts a new wait.
+A card being redone stays on the list, and the full view of the new question includes the redo reason.
+When a question replaces another, its card counts the wait from the original question.
+A question whose subject changed (a changed requirement, mission revision or adopted conclusion), that a later question replaced, or whose work was cancelled is not listed as a decision; the person responsible for asking again sees **Question must be asked again** beside the decisions.
 The waiting time compares the device's clock with the time the question was recorded, so a device clock that runs ahead shows a longer wait.
 A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it; the count beside **Decisions** counts the cards alone.
 With no question waiting the head reads **No decision is waiting for you.**

@@ -123,6 +123,14 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     const combined = page.locator(`[data-decision-target="${bothId}"]`);
     await expect(combined.getByText('Markdown note.')).toBeVisible();
     await expect(combined.locator('iframe')).toHaveAttribute('srcdoc', /Evidence title/);
+    await combined.getByRole('button', { name: 'Hide grounds' }).tap();
+    const draft = combined.getByLabel('Your answer', { exact: true });
+    await draft.fill('Still considering it.');
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A detail arrived while reading.' });
+    await expect(pane.getByText('A detail arrived while reading.')).toBeVisible();
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue('Still considering it.');
+    await expect(combined.locator('.grounds')).toHaveCount(0);
     await page.goto(`${f.origin}${address}?decision=${question}`);
     // A message arriving afterwards does not pull the view back to the bottom.
     await f.apply('commander', { operation: 'comment', thread, body: 'A later message.' });

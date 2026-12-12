@@ -113,6 +113,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
       await expect(item.locator('button, textarea')).toHaveCount(0);
       await view.evaluate(thread => localStorage.setItem(`ac.thread.mode.${thread}`, 'knowledge'), secondTask);
       const read = item.getByRole('link', { name: 'Read grounds', exact: true });
+      await expect(read).toHaveAccessibleDescription(body.split('\n')[0]);
       if (view === touch) await read.tap(); else await read.press('Enter');
       const message = view.locator(`[data-decision-target="${four}"]`);
       await expect(message).toBeFocused();

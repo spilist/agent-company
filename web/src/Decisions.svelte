@@ -33,8 +33,9 @@
     {@const board = goal ? { kind: 'mission' as const, id: goal.mission } : thread.target}
     {@const href = `${addressOf(data, root, placeOf(data, thread), thread.id)}?decision=${encodeURIComponent(question.id)}`}
     {@const since = rootSince(question)}
+    {@const excerpt = question.body.split('\n', 1)[0].slice(0, 100)}
     <article class="decision" class:mending-card={question.state === 'mending'} data-decision={question.id}>
-      <p class="ask" id={`preview-${question.id}`}>{question.body}</p>
+      <p class="ask"><span id={`preview-${question.id}`}>{excerpt}</span>{question.body.slice(excerpt.length)}</p>
       <a class="grounds" {href} aria-describedby={`preview-${question.id}`} onclick={e => inside(e, () => {
         history.pushState(history.state, '', href);
         open(thread.id, question.id);
