@@ -63,6 +63,18 @@ Issue commands require an authenticated `gh` and an explicit repository; retain 
 
 The [live workspace](../web/Workspace.md) connects browser intake, a durable session inbox and delegated technical assessment; run `make workspace-view` to build its SvelteKit assets.
 
+## Phone tests on macOS
+
+Run `make webkit-phone` from the repository root with the pinned Node.js version, npm, rustup, Xcode command line tools and Make on PATH.
+This refreshes the web dependencies, builds the local CLI and workspace, installs the matching Playwright WebKit and runs the `phone-*.spec.ts` suite against temporary stores.
+The [Find probe](../web/tests/phone-find.spec.ts) prints the engine, touch targets and focus events and saves 390×844 screenshots under `target/web-test-results`.
+Set `AC_SHOTS` to a different absolute directory per revision to keep those screenshots across runs.
+
+The WebKit run uses a fixture clipboard value for paste and skips the Chromium DevTools Protocol swipe step in the scroll test.
+It still checks scripted scrolling, focus and simulated keyboard occlusion.
+The default Chromium run retains the real clipboard API and swipe.
+See the [WebKit observations](<design/reviews/Phone Find Focus.md>) for the limits of mobile emulation.
+
 ## Looking at the installed build
 
 After `make upgrade` (land), main photographs the installed build before the commander sees it:
