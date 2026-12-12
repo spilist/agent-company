@@ -21,7 +21,7 @@ That contract remains available to other repositories.
 
 The [server fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) uses Git, a local bare repository and two reports forked from the same base.
 The GitHub double loses creation and merge replies.
-After restarting the controller the old green push leaves the hold intact.
+After restarting the controller, a late blocker and then the old green push leave the hold intact without requesting repair.
 The fixture supplies the matching push and checks both installations, the second integration's parents and the absence of a worker repair.
 The older manual report stays out.
 GitHub, systemd and build commands are doubles.
@@ -29,6 +29,11 @@ Live service qualification remains with main on first use.
 An earlier fixture removed the evidence of a merge before installation, correctly leaving it unconfirmed.
 A thirty-second polling interval also exceeded the fixture wait across multiple passes.
 The supervisor now checks progress at five-second intervals or on workspace changes.
+The first suite run exposed two fixture errors.
+The test Git wrapper shadowed the upgrade fixture's common-directory response, so it now dispatches on the queue fixture environment.
+The simulated unit ran the entire installer inside the launcher's two-second budget and the supervisor observed an unknown unit.
+The double now starts the job in its own process group as the service manager does.
+The test still requires the new runtime revision.
 
 ## Rule placement
 

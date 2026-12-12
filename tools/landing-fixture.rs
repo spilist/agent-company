@@ -300,6 +300,7 @@ fn main() {
         "unit-status" => println!(
             "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainStatus=0"
         ),
+        "git" if env::var_os("SERIAL_FIXTURE").is_none() => build("git", &args),
         "git" if args.starts_with(&["remote", "get-url"]) => {
             println!("https://github.com/spilist/agent-company.git")
         }
@@ -311,14 +312,15 @@ fn main() {
                 .code()
                 .unwrap(),
         ),
-        "fake-systemd-run" => exit(
+        "fake-systemd-run" => {
+            use std::os::unix::process::CommandExt;
             std::process::Command::new(args[6])
                 .args(&args[7..])
-                .status()
-                .unwrap()
-                .code()
-                .unwrap(),
-        ),
+                .process_group(0)
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+        }
         "gh" if env::var_os("SERIAL_FIXTURE").is_some() => {
             github(Path::new(&env::var_os("SERIAL_FIXTURE").unwrap()), &args)
         }

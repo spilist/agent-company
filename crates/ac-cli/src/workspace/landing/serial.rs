@@ -170,9 +170,7 @@ fn publish(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> R
     clean(repo)?;
     let base = fetch(repo)?;
     let Some((head, tree)) = integrate(repo, &base, &work.commit)? else {
-        return Ok(
-            json!({"action":generated::serial_action(false,false,false,true,false),"conflict":true}),
-        );
+        return Ok(json!({"conflict":true,"base":base}));
     };
     let identity = storage::digest(format!("{}:{base}", work.report).as_bytes());
     let Some(pr) = github_publish::publish(
@@ -185,7 +183,7 @@ fn publish(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> R
         root,
     )?
     else {
-        return Ok(json!({"action":"wait"}));
+        return Ok(json!({}));
     };
     let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
     let state = || Ok(serde_json::to_value(store::show(root, None, Some(actor))?)?);
@@ -210,20 +208,18 @@ fn publish(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> R
         || initial.take().map_or_else(state, Ok),
     );
     match result {
-        Err(error) if !pending.try_exists()? && error.is::<manual::Blocker>() => Ok(
-            json!({"action":generated::serial_action(false,false,false,false,true),
-                "review":"blocker","review_detail":format!("{label}. {error}")}),
-        ),
+        Err(error) if error.is::<manual::Blocker>() => Ok(json!({
+                "review":"blocker","review_detail":format!("{label}. {error}")})),
         Err(error) => {
             eprintln!("Queue {label} held. {error}");
-            Ok(json!({"action":"wait","queue":pending.try_exists()?,"review_detail":label}))
+            Ok(json!({"review_detail":label}))
         }
-        Ok(merged) => Ok(json!({"action":"wait","queue":true,"review":"pass",
+        Ok(merged) => Ok(json!({"review":"pass",
             "review_detail":format!("{label}. Merged {}. Waiting for Verify push.", merged["merged"])})),
     }
 }
 
-fn resume(root: &Path, repo: &Path, gh: &GitHub, work: &Work) -> Result<Value> {
+fn proof(root: &Path, repo: &Path, gh: &GitHub, work: &Work) -> Result<Value> {
     let pending = repo.join(PENDING);
     let hold = read(&pending)?;
     if hold["task"] != work.task || hold["report"] != work.report || hold["reported"] != work.commit
@@ -239,7 +235,7 @@ fn resume(root: &Path, repo: &Path, gh: &GitHub, work: &Work) -> Result<Value> {
         |r| r.get(0),
     )?;
     if fenced == work.commit {
-        return Ok(json!({"action":"fence_install","merged_commit":sha}));
+        return Ok(json!({"merged_commit":sha}));
     }
     if fenced != sha || fetch(repo)? != sha {
         return Err("Queue needs the reserved merge at the tip of main".into());
@@ -262,28 +258,45 @@ fn resume(root: &Path, repo: &Path, gh: &GitHub, work: &Work) -> Result<Value> {
     } else {
         false
     };
-    let action = generated::serial_action(true, true, installed, false, false);
-    if action == Action::Install {
-        clean(repo)?;
-        line(repo, &["merge", "--ff-only", sha])?;
-        if line(repo, &["rev-parse", "HEAD"])? != sha {
-            return Err("Primary main differs from verified merge".into());
-        }
-        let runner = env::var_os("AC_LANDING_SYSTEMD_RUN").unwrap_or_else(|| "systemd-run".into());
-        installer::launch(
-            root,
-            &work.report,
-            repo,
-            sha,
-            &env::current_exe()?,
-            Path::new(&runner),
-        )?;
-        return Ok(json!({"action":action,"merged":true}));
+    Ok(json!({"merged_commit":sha, "fenced":true, "installed":installed, "hold":hold}))
+}
+
+fn install(
+    root: &Path,
+    repo: &Path,
+    work: &Work,
+    sha: &str,
+    actor: &str,
+    hold: &Value,
+) -> Result<()> {
+    clean(repo)?;
+    line(repo, &["merge", "--ff-only", sha])?;
+    if line(repo, &["rev-parse", "HEAD"])? != sha {
+        return Err("Primary main differs from verified merge".into());
     }
-    Ok(
-        json!({"action":action,"review":"pass","review_commit":hold["head"],"review_receipt":hold["review"].to_string(),
-        "review_detail":format!("Installed {sha}. {} {}. Screens {}",hold["review"]["reference"],hold["review"]["observation"],hold["screens"]["outcome"])}),
-    )
+    let view = serde_json::to_value(store::show(root, None, Some(actor))?)?;
+    let report = manual::report(&view, &work.task)?;
+    let head = hold["head"].as_str().ok_or("Missing integration head")?;
+    if !manual::decision_for(
+        &view,
+        &work.task,
+        report,
+        &hold["screens"],
+        mode(report).as_deref() == Some("decision"),
+        head,
+    )? {
+        return Err("Installation decision no longer clear".into());
+    }
+    let runner = env::var_os("AC_LANDING_SYSTEMD_RUN").unwrap_or_else(|| "systemd-run".into());
+    installer::launch(
+        root,
+        &work.report,
+        repo,
+        sha,
+        &env::current_exe()?,
+        Path::new(&runner),
+    )?;
+    Ok(())
 }
 
 pub(super) fn advance(root: &Path, actor: &str, work: &Work) -> Result<Value> {
@@ -294,15 +307,68 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work) -> Result<Value> {
     };
     github_publish::verify_remote(Path::new("git"), &repo, REPO)?;
     let pending = repo.join(PENDING);
-    let result = if pending.try_exists()? {
-        resume(root, &repo, &gh, work)
-    } else {
-        publish(root, &repo, &gh, actor, work)
+    let observe = |result: Result<Value>| match result {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("Queue report {} held. {error}", work.report);
+            if error.is::<manual::Blocker>() {
+                json!({"review":"blocker","review_detail":error.to_string()})
+            } else {
+                json!({})
+            }
+        }
     };
-    result.or_else(|error| {
-        eprintln!("Queue report {} held. {error}", work.report);
-        Ok(json!({"action":"wait","queue":pending.try_exists()?}))
-    })
+    let mut held = pending.try_exists()?;
+    let mut facts = if held {
+        observe(proof(root, &repo, &gh, work))
+    } else {
+        Value::Null
+    };
+    loop {
+        let merged = facts["merged_commit"].as_str();
+        let action = generated::serial_action(
+            held,
+            merged.is_some(),
+            facts["installed"] == true,
+            facts["conflict"] == true,
+            facts["review"] == "blocker",
+            !facts.is_null(),
+        );
+        match action {
+            Action::Open => {
+                facts = observe(publish(root, &repo, &gh, actor, work));
+                held = pending.try_exists()?;
+            }
+            Action::Wait | Action::Retry => {
+                facts["queue"] = json!(held);
+                facts["action"] = json!(action);
+                return Ok(facts);
+            }
+            Action::Install if facts["fenced"] != true => {
+                return Ok(json!({"action":"fence_install","merged_commit":merged}));
+            }
+            Action::Install => {
+                install(
+                    root,
+                    &repo,
+                    work,
+                    merged.ok_or("Missing verified merge")?,
+                    actor,
+                    &facts["hold"],
+                )?;
+                return Ok(json!({"action":action,"merged":true}));
+            }
+            Action::Done => {
+                let sha = merged.ok_or("Missing installed merge")?;
+                let hold = &facts["hold"];
+                return Ok(
+                    json!({"action":action,"review":"pass","review_commit":hold["head"],"review_receipt":hold["review"].to_string(),
+                    "review_detail":format!("Installed {sha}. {} {}. Screens {}",hold["review"]["reference"],hold["review"]["observation"],hold["screens"]["outcome"])}),
+                );
+            }
+            _ => return Err("Unexpected ac queue action".into()),
+        }
+    }
 }
 
 pub(super) fn cleanup(root: &Path, work: &Work) -> Result<()> {
@@ -314,4 +380,39 @@ pub(super) fn cleanup(root: &Path, work: &Work) -> Result<()> {
         fs::File::open(path.parent().ok_or("Missing hold directory")?)?.sync_all()?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clean_advance_rebuilds_the_same_report_and_a_real_conflict_stops_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let git = |args: &[&str]| line(repo, args).unwrap();
+        git(&["init", "-qb", "main"]);
+        git(&["config", "user.name", "Worker"]);
+        git(&["config", "user.email", concat!("worker@", "example.test")]);
+        let change = |file: &str, value: &str| {
+            fs::write(repo.join(file), value).unwrap();
+            git(&["add", file]);
+            git(&["commit", "-qm", value]);
+            git(&["rev-parse", "HEAD"])
+        };
+        let base = change("shared", "base");
+        git(&["switch", "-qc", "report"]);
+        let report = change("shared", "worker");
+        git(&["switch", "-q", "main"]);
+        let original = integrate(repo, &base, &report).unwrap().unwrap();
+        let next = change("other", "upstream");
+        let rebuilt = integrate(repo, &next, &report).unwrap().unwrap();
+        assert_ne!(original, rebuilt);
+        assert_eq!(rebuilt, integrate(repo, &next, &report).unwrap().unwrap());
+        assert_eq!(git(&["show", &format!("{}:shared", rebuilt.0)]), "worker");
+        assert_eq!(git(&["show", &format!("{}:other", rebuilt.0)]), "upstream");
+        let conflict = change("shared", "different");
+        assert!(integrate(repo, &conflict, &report).unwrap().is_none());
+        assert!(integrate(repo, &conflict, &"0".repeat(40)).is_err());
+    }
 }

@@ -159,7 +159,25 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         wait(&root, "merge", || root.join("sent").exists());
         git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
         w.stop();
+        let comments = fs::read(root.join("comments")).unwrap();
+        if index == 0 {
+            save(
+                "comments",
+                json!([{"id":12,"user":{"login":"spilist"},
+                "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\n**Blocker** late finding")}]),
+            );
+        }
         w.start();
+        if index == 0 {
+            wait(&root, "late blocker held", || {
+                fs::read_to_string(root.join("server.stderr"))
+                    .unwrap_or_default()
+                    .contains("late finding")
+            });
+            assert!(hold.exists());
+            assert!(!w.store.join("landing-install.json").exists());
+            fs::write(root.join("comments"), comments).unwrap();
+        }
         wait(&root, "old push held", || {
             fs::read_to_string(root.join("server.stderr"))
                 .unwrap_or_default()

@@ -518,20 +518,7 @@ fn builtin_external_missing_waits_without_merge() {
 
 #[test]
 fn two_builtin_prs_merge_concurrently_and_install_serially() {
-    let mut w = Workspace::new();
-    w.open();
-    let records = [
-        json!({"type":"session_meta","payload":{"id":"builtin2-source"}}),
-        json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{"type":"message","role":"user","id":"builtin2-event","content":[{"type":"input_text","text":"Be main"}]}}),
-    ];
-    let snapshot = import_records(
-        &w,
-        &w.directory.path().join("builtin2-source.jsonl"),
-        &records,
-    );
-    let source = json!({"session":"builtin2-source","event":"builtin2-event","snapshot":snapshot});
-    w.apply("builtin2-commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-b"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture"}));
-    w.apply("builtin2-bind","worker-b",json!({"operation":"bind","commission":"builtin2-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}));
+    let mut w = workspace();
     let root = w.directory.path().to_path_buf();
     let repo = root.join("builtin-checkout");
     fs::create_dir(&repo).unwrap();

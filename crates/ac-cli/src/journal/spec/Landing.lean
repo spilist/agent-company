@@ -95,16 +95,16 @@ def action (f : Facts) : Action :=
   else .wait
 
 /-- A durable attempt supersedes all new integration work, even on restart. -/
-def serialAction (held proven installed conflict blocker : Bool) : Action :=
+def serialAction (held proven installed conflict blocker observed : Bool) : Action :=
   if held then
     if !proven then .wait else if installed then .done else .install
-  else if conflict || blocker then .retry else .open
+  else if conflict || blocker then .retry else if observed then .wait else .open
 
-theorem uncertain_serial_merge_holds (installed conflict blocker : Bool) :
-    serialAction true false installed conflict blocker = .wait := by rfl
+theorem uncertain_serial_merge_holds (installed conflict blocker observed : Bool) :
+    serialAction true false installed conflict blocker observed = .wait := by rfl
 
-theorem serial_repair_requires_finding (held proven installed conflict blocker : Bool)
-    (h : serialAction held proven installed conflict blocker = .retry) :
+theorem serial_repair_requires_finding (held proven installed conflict blocker observed : Bool)
+    (h : serialAction held proven installed conflict blocker observed = .retry) :
     held = false ∧ (conflict = true ∨ blocker = true) := by
   simp only [serialAction] at h
   split at h <;> grind

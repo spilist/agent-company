@@ -185,7 +185,7 @@ pub enum Action {
 /// A durable attempt supersedes all new integration work, even on restart.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn serial_action(held: bool, proven: bool, installed: bool, conflict: bool, blocker: bool) -> Action {
+pub fn serial_action(held: bool, proven: bool, installed: bool, conflict: bool, blocker: bool, observed: bool) -> Action {
     if held {
         if !proven {
             Action::Wait
@@ -196,6 +196,8 @@ pub fn serial_action(held: bool, proven: bool, installed: bool, conflict: bool, 
         }
     } else if conflict || blocker {
         Action::Retry
+    } else if observed {
+        Action::Wait
     } else {
         Action::Open
     }
@@ -426,7 +428,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "rerun_allowed" => rerun_allowed(Case::read(&args[0])).show(),
         "conflict_resume_allowed" => conflict_resume_allowed(Case::read(&args[0])).show(),
         "review_allowed" => review_allowed(Case::read(&args[0])).show(),
-        "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "sha_action" => sha_action(&<ShaFacts>::read(&args[0])).show(),
         "action" => action(&<Facts>::read(&args[0])).show(),
         "queue_action" => queue_action(&<QueueFacts>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),

@@ -151,7 +151,12 @@ Only after assessment remove the local worker branch and comparison folder and c
 ### Hold or disable
 
 A fresh main before reservation produces a fresh integration and invalidates old review and approval.
-Only a Git conflict or outstanding review blocker uses the existing bounded repair path.
+Only a Git conflict or outstanding review blocker before reservation uses the existing bounded repair path.
+A conflict can precede creation of a PR.
+When automatic worker resume is enabled, watch for the repair comment and restart from the reported commit.
+Otherwise main rejects with the evidence and full local checkpoint, then starts the replacement worker with the exported queue settings.
+Resolve against current main from that checkpoint, verify and repeat the queue handoff.
+Leave an uncertain merge with main even if a later review blocks it.
 Main investigates failed checks and missing evidence on the integrated PR.
 For an uncertain PR creation inspect the corresponding `landing-github-pr-create-*` file in the store and the remote branch before any retry.
 On a lost merge reply the queue only reads back the held PR.
@@ -245,6 +250,8 @@ Use `wait` with the commit on a real block, including unavailable publication or
 An older report without this evidence needs a new worker report.
 
 ## Repair after release
+
+This section applies to manual publication.
 
 For a failed check, conflict, changed base or stale review, the consumer uses `ac workspace describe assess` and `ac workspace apply` with verdict `reject`, the latest report ID, current expectation, summary and evidence identifying the fault, full checkpoint commit and PR.
 For a worker that used `wait`, first observe its resume condition, such as the missing review arriving.
