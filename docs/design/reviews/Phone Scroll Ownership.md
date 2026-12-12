@@ -224,3 +224,39 @@ At bc7272c0 the same stimulus through Settings changed the hidden Message in bot
 The menu guard at `routes/+page.svelte:440` missed the Settings backdrop inside the frame.
 The shared coverage check now includes Settings and the file viewer and flushes the editor before unmounting the keys.
 The phone tests open both Find and Settings, edit the covering field, verify that the draft stays intact without workspace keys and type again after closing.
+
+## Installed viewport and home indicator
+
+An installed 390×844 page on 4aab5197 cut off Settings and the last row of keys.
+The rail divider began 47 px below the top of the screen and the last row started near y808.
+Even a zero bottom inset with a correctly fitted shell would leave the last row fully visible.
+If the page starts below a 47 px status bar and still uses an 844 px shell, the 41 px last row starts at 47 + 844 − 34 − 8 − 41 = 808.
+This explains the clipping with a working 34 px bottom inset.
+The original device values are unknown.
+
+[WebKit issue 316008](https://bugs.webkit.org/show_bug.cgi?id=316008) describes this height error in home screen apps installed without a translucent status bar.
+The workspace had viewport-fit=cover at app.html:5 but lacked the installation metadata used by Overlord.
+Its viewport.ts:18 selects 100vh for a standalone page without a system keyboard.
+At 9bd1293d the shell at routes/+page.svelte:451 used that same unit as its ceiling.
+The bottom inset from tokens.css:114 already reached the toolbar padding and keyboard dock, but both were inside an oversized frame.
+The stage at routes/+page.svelte:473 also had no independent bottom clearance at rest.
+
+The previous walk substituted top and bottom insets and gave the dynamic and large viewport units the same height.
+It checked positions relative to a surface assumed to fill the screen.
+With 100dvh simulated at 797 px, 100vh at 844 px and insets of 0 and 34, Chromium and Mac WebKit both reproduced local ends of 844 for the stage, 810 for Settings and 802 for the last row.
+The lower 47 px fall outside that installation’s visible surface.
+
+New installations request the same status bar style as Overlord.
+Existing installations also need the shell to fit their origin.
+The [shell](../../../web/src/routes/+page.svelte) caps height at the dynamic viewport plus the top safe inset, never above 100vh.
+The stage reserves the bottom inset while no panel is present.
+The rail and board release their clearance to the keyboard when it opens.
+Find still fits to the shorter visual viewport when the system keyboard appears.
+The menu and file viewer stay within the same frame.
+
+The [phone checks](../../../web/tests/phone-keyboard.spec.ts) use an independent screen origin and require the stage and Settings to end at screen y810 and the last keys at y802.
+They verify both the below-bar launch and a translucent launch with the same short dynamic viewport, including hits on the space bar and side keys.
+Another check leaves the stylesheet untouched and compares the actual environment values with the visible controls and the [Settings reading](../../../web/src/ViewportReading.svelte).
+Chromium supplied 47 and 34 through the browser protocol.
+Mac WebKit supplied zero on both edges, which cannot establish iPhone behavior.
+To distinguish a different installation, open Settings on the phone in portrait with the keyboard closed and read the single Viewport line under Client release.

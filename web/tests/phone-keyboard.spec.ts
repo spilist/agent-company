@@ -371,6 +371,69 @@ test.describe('standalone keyboard', () => {
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 
+  // Model the two installations independently of the application's fitted rectangle.
+  // The OS owns the first 47 pixels only when the app starts below the status bar.
+  for (const surface of ['below', 'translucent'] as const) test(`short dynamic viewport with ${surface} status bar`, async ({ page }, info) => {
+    const f = new Fixture();
+    try {
+      await standalone(page, f, 'dark', surface);
+      const origin = surface === 'below' ? 47 : 0;
+      const end = async (el: Locator) => origin + await el.evaluate(node => node.getBoundingClientRect().bottom);
+      const settings = page.getByRole('toolbar').getByRole('button', { name: 'Settings', exact: true });
+      const stage = page.locator('.stage');
+      const idle = async () => [await end(page.locator('.shell')), await end(settings), await end(stage)];
+      expect(await idle()).toEqual([844, 810, 810]);
+      await reachable(settings);
+      await shot(page, info, surface + '-idle');
+      await page.getByRole('textbox', { name: 'New request', exact: true }).tap();
+      const keys = page.locator('.vkb-bottom');
+      await expect(keys).toBeVisible();
+      for (const button of [keys.locator('button').first(), keys.locator('.vkb-space'), keys.locator('button').last()]) {
+        await reachable(button);
+        expect(await end(button)).toBeLessThanOrEqual(802);
+      }
+      expect(await end(keys)).toBe(802);
+      await shot(page, info, surface + '-typing');
+      await page.locator('.keyboard-toggle[aria-pressed=true]').tap();
+      await expect.poll(idle).toEqual([844, 810, 810]);
+    } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
+  });
+
+  test('the shipped stylesheet reports its viewport and applies the browser inset', async ({ page, browserName }, info) => {
+    const f = new Fixture();
+    try {
+      if (browserName === 'chromium') {
+        const session = await page.context().newCDPSession(page);
+        await session.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 47, bottom: 34 } });
+      }
+      await standalone(page, f, 'light', 'native');
+      const insets = await page.evaluate(() => {
+        const el = document.createElement('div');
+        el.style.cssText = 'padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)';
+        document.body.append(el);
+        const style = getComputedStyle(el);
+        const result = [parseFloat(style.paddingTop), parseFloat(style.paddingBottom)];
+        el.remove();
+        return result;
+      });
+      if (browserName === 'chromium') expect(insets).toEqual([47, 34]);
+      const [top, bottom] = insets;
+      const settings = page.getByRole('toolbar').getByRole('button', { name: 'Settings', exact: true });
+      expect(await page.locator('.stage').evaluate(el => el.getBoundingClientRect().bottom)).toBe(844 - bottom);
+      expect(await settings.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(844 - bottom);
+      await page.getByRole('textbox', { name: 'New request', exact: true }).tap();
+      const space = page.locator('.vkb-space');
+      await reachable(space);
+      expect(await space.evaluate(el => el.getBoundingClientRect().bottom)).toBe(836 - bottom);
+      await page.locator('.keyboard-toggle[aria-pressed=true]').tap();
+      await settings.tap();
+      const reading = page.locator('.company-settings code').filter({ hasText: 'Screen' });
+      await expect(reading).toContainText(`vh 844px, dvh 844px, safe top ${top}px, bottom ${bottom}px, shell 844`);
+      await shot(page, info, 'viewport');
+      console.log(await reading.textContent(), bottom === 0 ? 'Zero native inset cannot validate an iPhone home indicator.' : 'Browser-supplied insets');
+    } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
+  });
+
   test('a pending syllable survives moving the keyboard between phone and desktop', async ({ page }) => {
     const f = new Fixture();
     try {

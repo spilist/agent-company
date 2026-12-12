@@ -167,7 +167,12 @@ Editing a written item with the keyboard open gives that list a bounded row abov
 A swipe in the reader stops at its ends.
 
 [Overlord's viewport fit](../vendor/overlord/web/src/viewport.ts) sets the shell height and top from the visual viewport, with a dynamic viewport fallback.
-Standalone mode uses the full CSS height at rest, including when the on-page keyboard is open.
+Standalone mode requests the full CSS height at rest, including when the on-page keyboard is open.
+The shell caps it at the smaller of 100vh and the dynamic viewport height plus the top safe inset.
+This accounts for an [installed page starting below the status bar](../docs/design/reviews/Phone%20Scroll%20Ownership.md#installed-viewport-and-home-indicator) even when 100vh counts that bar.
+On phones, Settings shows the viewport measurements under Client release.
+At rest the rail pads its controls above the bottom inset and the stage ends above it.
+When the on-page keyboard opens, the panel takes that inset and the stage and rail give it back.
 The [keyboard dock](src/keyboard.svelte.ts) has one active field with `inputmode="none"`.
 Changing fields or crossing the 900 px breakpoint commits pending composition before handing off the keys.
 Below 900 px every editor supplies its keys to the same shell row, including New request, New post-it, Message, opinions, redo requests, report replies and edits.

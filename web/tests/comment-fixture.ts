@@ -34,7 +34,7 @@ export async function shot(page: Page, info: TestInfo, name: string) {
 /** Whether an element lies wholly inside the visible page. */
 export const onScreen = (page: Page, selector: ReturnType<Page['locator']>) => selector.evaluate(el => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 0.5 && r.left >= 0 && r.right <= innerWidth + 0.5; });
 
-export async function standalone(page: Page, f: Fixture, theme: 'light' | 'dark') {
+export async function standalone(page: Page, f: Fixture, theme: 'light' | 'dark', surface: 'cover' | 'below' | 'translucent' | 'native' = 'cover') {
   await page.emulateMedia({ colorScheme: theme });
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'standalone', { value: true });
@@ -42,11 +42,12 @@ export async function standalone(page: Page, f: Fixture, theme: 'light' | 'dark'
     window.matchMedia = query => native(query === '(display-mode: standalone)' ? 'all' : query);
     localStorage.setItem('overlord:vkb:lang', 'ko');
   });
-  // Supply the system insets before first layout, including direct env() consumers.
-  await page.route('**/*.css', async route => {
+  const top = surface === 'below' ? '0px' : '47px';
+  // The short surface decouples the dynamic viewport from the large viewport.
+  if (surface !== 'native') await page.route('**/*.css', async route => {
     const response = await route.fetch();
     const body = (await response.text()).replace(/env\(safe-area-inset-(top|bottom)(?:,[^)]*)?\)/g,
-      (_, edge) => edge === 'top' ? '47px' : '34px');
+      (_, edge) => edge === 'top' ? top : '34px').replace(/100dvh/g, surface === 'cover' ? '100dvh' : '797px');
     await route.fulfill({ response, body });
   });
   await f.start();
@@ -73,7 +74,10 @@ export async function standalone(page: Page, f: Fixture, theme: 'light' | 'dark'
   });
   await f.connect(page);
   await expect(page.locator('meta[name=viewport]')).toHaveAttribute('content', /viewport-fit=cover/);
-  await expect(page.locator('html')).toHaveCSS('--st', '47px');
-  await expect(page.locator('html')).toHaveCSS('--sb', '34px');
+  await expect(page.locator('meta[name=apple-mobile-web-app-status-bar-style]')).toHaveAttribute('content', 'black-translucent');
+  if (surface !== 'native') {
+    await expect(page.locator('html')).toHaveCSS('--st', top);
+    await expect(page.locator('html')).toHaveCSS('--sb', '34px');
+  }
   expect(await page.evaluate(() => [innerHeight, visualViewport?.height, visualViewport?.offsetTop])).toEqual([844, 844, 0]);
 }
