@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { stamp, type Publication, type Workspace } from './workspace.ts';
+  import type { Publication, Workspace } from './workspace.ts';
   import { wikiAddress } from './wikiLinks.ts';
   import { excerpt, unread } from './publicationReading.ts';
 
@@ -12,6 +12,7 @@
   let revision = $state(0);
   const refresh = () => revision++;
   const limit = 5;
+  const published = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
 </script>
 
 <svelte:window onpageshow={refresh} onstorage={refresh} />
@@ -20,7 +21,7 @@
     <strong>{page.title}</strong>
     <span class="description" id={`info-${page.id}`}>{excerpt(page)}</span>
     <span class="meta" id={`when-${page.id}`}>
-      {#if page.resolved_at}<time datetime={page.resolved_at} title={new Date(page.resolved_at).toLocaleString()}>{stamp(page.resolved_at)}</time>{:else}Date unavailable{/if}
+      {#if page.resolved_at}<time datetime={page.resolved_at}>{published.format(new Date(page.resolved_at))}</time>{:else}Date unavailable{/if}
       {#key revision}{#if unread(root, data.actor, page)}<b title="Not opened in this browser">Unread</b>{/if}{/key}
       {#if !page.current || page.progress}<span>{page.status}</span>{/if}
     </span>

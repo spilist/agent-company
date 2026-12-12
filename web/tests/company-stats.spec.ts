@@ -74,6 +74,8 @@ test('company index shows worker statistics from journal records at 390px', asyn
 	await checkIndex(browser, 390, 664, '390');
 });
 
+test.use({ locale: 'ko-KR' });
+
 test('Links puts the latest publication in the first viewport and remembers verified reading', async ({ page }) => {
 	test.setTimeout(90000);
 	const { f, waiting } = await buildFixture(page);
@@ -114,6 +116,7 @@ test('Links puts the latest publication in the first viewport and remembers veri
 			await expect(first).toHaveAccessibleName('Architecture');
 			await expect(first).toContainText('Follow one command through the system.');
 			await expect(first.locator('time')).toHaveAttribute('datetime', article.resolved_at!);
+			await expect(list.getByRole('link').nth(1).locator('time')).toHaveText(/^Jan [45], 2020/);
 			await expect(first).toContainText('Unread');
 			await expect(list.getByRole('link')).toHaveCount(5);
 			await expect(list.getByRole('link').nth(1)).toContainText('Outdated');
@@ -143,6 +146,10 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await links.click();
 		await expect(list.getByRole('link').nth(1)).not.toContainText('Unread');
 		await expect(list.getByRole('link').nth(2)).toContainText('Unread');
+		state.actor = 'fixture-codex';
+		await page.reload();
+		await expect(first).toContainText('Unread');
+		state.actor = 'commander';
 		await page.addInitScript(() => {
 			const { getItem, setItem } = Storage.prototype;
 			Storage.prototype.getItem = function (key) {
