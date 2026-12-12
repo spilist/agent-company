@@ -47,4 +47,4 @@ Shipment review added a long written message to the same fixture and counted act
 At 074cd4d the absolutely positioned list in `Composer.svelte:353` covered the swipe target in both engines.
 The separate keyboard and written-message checks had missed their combined height.
 With the list in the layout, a grid track could also cap the textarea before its CSS maximum, leaving the end of a long draft out of view.
-The combined check now requires more than 100 px of hit-tested reader space, a fully visible thumbnail and bottom row of keys, the end of the draft in view after typing, and zero submissions on hold followed by one on the next tap.
+The combined check now requires more than 100 px of reader height, three hit targets across an 88 px swipe, a fully visible thumbnail and bottom row of keys, the end of the draft in view after typing, and zero submissions on hold followed by one on the next tap.

@@ -90,8 +90,10 @@ test.describe('phone workspace', () => {
       await moveReader(-1);
       await expect.poll(() => scroll(box)).toBeLessThan(previous - 24);
       await shot(page, info, browserName + '-reading-focused');
-      await field.fill('Long draft\n'.repeat(12));
+      const longDraft = 'Long draft\n'.repeat(12);
+      await field.fill(longDraft);
       await pane(page).locator('.vkb-letters button').first().tap();
+      await expect(field).toHaveValue(longDraft + 'q');
       await expect.poll(() => field.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
       await expect(pane(page).locator('.thumb img')).toBeInViewport({ ratio: 1 });
       expect(await box.evaluate(el => el.clientHeight)).toBeGreaterThan(100);
