@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DecisionSubject from './DecisionSubject.svelte';
   import { onMount } from 'svelte';
   import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, repositoryOf, threadTitle, type Question, type Target, type Workspace } from './workspace.ts';
   let { data, root, open, visit, at, repository = '', enter }: { data: Workspace; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number } = $props();
@@ -36,6 +37,7 @@
     {@const excerpt = question.body.split('\n', 1)[0].slice(0, 100)}
     <article class="decision board-card" class:mending-card={question.state === 'mending'} data-decision={question.id}>
       <p class="ask"><span id={`preview-${question.id}`}>{excerpt}</span>{question.body.slice(excerpt.length)}</p>
+      <DecisionSubject {root} {data} {question} />
       <a class="grounds" {href} aria-describedby={`preview-${question.id}`} onclick={e => inside(e, () => {
         history.pushState(history.state, '', href);
         open(thread.id, question.id);
