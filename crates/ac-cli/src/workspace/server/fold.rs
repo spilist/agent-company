@@ -2,7 +2,7 @@
 use super::{Actor, ApiResult, App, Arc, Extension, Json, State, StatusCode, blocking, json};
 use crate::{
     journal, storage,
-    workspace::{Result, board::generated, threads},
+    workspace::{Result, drafts::generated, threads},
 };
 use rusqlite::OptionalExtension;
 use serde::Deserialize;
@@ -61,7 +61,10 @@ pub(super) async fn save(
 }
 
 // Compare with the messages in this snapshot, even if a newer post arrived during the read.
-pub(super) fn annotate(root: &Path, view: &mut Value) -> Result<()> {
+pub(super) fn annotate(root: &Path, viewer: &str, view: &mut Value) -> Result<()> {
+    if viewer != "commander" {
+        return Ok(());
+    }
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let saved = db
         .prepare("SELECT thread,digest,revision FROM workspace_conversation_folds")?

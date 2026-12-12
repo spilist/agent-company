@@ -176,11 +176,12 @@
   </div>{/if}
   <textarea class="text" aria-label={label} bind:this={editor!} value={shown} inputmode={keyboardOpen ? "none" : "text"} oninput={e => { body = e.currentTarget.value; rememberCursor(); }} onpointerdown={e => {
     keyboard?.flush();
-    if (e.pointerType === 'touch' && !thread && !keyboardOpen) {
-      editor.inputMode = 'none';
-      keyboardOpen = true;
-    }
-  }} onselect={rememberCursor} onclick={rememberCursor} onkeyup={rememberCursor} rows="1" {placeholder} maxlength="65536" onpaste={paste} onkeydown={e => { keyboard?.flush(); keyed(e, write); }}></textarea>
+    if (!keyboardOpen) editor.inputMode = e.pointerType === 'touch' ? 'none' : 'text';
+  }} onselect={rememberCursor} onclick={() => {
+    // Moving the field under a finger before click makes the click land on the keys and blurs the editor.
+    rememberCursor();
+    if (editor.inputMode === 'none') keyboardOpen = true;
+  }} onkeyup={rememberCursor} rows="1" {placeholder} maxlength="65536" onpaste={paste} onkeydown={e => { keyboard?.flush(); keyed(e, write); }}></textarea>
   {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}><span>×</span></button></span>{/each}</div>{/if}
   <div class="row">
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images" onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />

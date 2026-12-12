@@ -20,7 +20,22 @@ test('Done follows the commander across browsers, never finishes work and reject
     expect((await mark(0, readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim())).status()).toBe(403);
     await expect(a.getByRole('button', { name: /virtual keyboard/i })).toHaveCount(0);
     const done = a.getByRole('button', { name: 'Done', exact: true });
+    // A poll started before the write must be followed by a fresh observation.
+    let release = () => {}, started = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const polling = new Promise<void>(resolve => { started = resolve; });
+    await a.route('**/api/state', async route => {
+      const response = await route.fetch();
+      started();
+      await held;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await a.evaluate(() => window.dispatchEvent(new Event('online')));
+    await polling;
+    const saved = a.waitForResponse('**/api/conversation-fold');
     await done.click();
+    expect((await saved).ok()).toBe(true);
+    release();
     await expect(a.getByRole('button', { name: 'Reopen' })).toBeVisible();
     await f.connect(b);
     await b.goto(a.url());

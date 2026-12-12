@@ -354,17 +354,13 @@ async fn snapshot(
                 }
             }
         }
-        if actor.0 == "commander" {
-            fold::annotate(&app.root, &mut view)?;
-        }
+        fold::annotate(&app.root, &actor.0, &mut view)?;
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
         Ok(json!({"tag": tag, "view": view}))
     })
     .await?;
-    let tag = [(
-        "etag",
-        answer["tag"].as_str().unwrap_or_default().to_owned(),
-    )];
+    let etag = answer["tag"].as_str().unwrap_or_default().to_owned();
+    let tag = [("etag", etag)];
     Ok(match answer.get_mut("view") {
         Some(view) => (tag, Json(view.take())).into_response(),
         None => (StatusCode::NOT_MODIFIED, tag).into_response(),

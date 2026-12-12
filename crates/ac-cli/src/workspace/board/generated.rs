@@ -2,20 +2,6 @@
 use crate::journal::generated::Phase;
 use crate::workspace::types::{Attention, Level};
 
-/// A conversation fold belongs to the commander and the exact messages seen.
-/// Reopening keeps the revision so an earlier write cannot win again.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn may_fold(commander: bool, same_messages: bool, same_revision: bool) -> bool {
-    (commander && same_messages) && same_revision
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn folded(done: bool, same_messages: bool) -> bool {
-    done && same_messages
-}
-
 /// Work that no longer changes: accepted by its consumer or cancelled.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -716,8 +702,6 @@ impl crate::test_lean::Case for Mark {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
-        "may_fold" => may_fold(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "folded" => folded(Case::read(&args[0]), Case::read(&args[1])).show(),
         "finished" => finished(Case::read(&args[0])).show(),
         "comment_push" => comment_push(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),

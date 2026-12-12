@@ -123,7 +123,24 @@ def Amending.name : Amending → String
 def readable : String :=
   "Written text its author has not sent is a draft. A draft is kept outside the message record: it has no source and no digest, enters no conversation's coverage, starts no delivery, and is seen, changed, removed and sent only by the identity that wrote it. A change or removal names the revision it read and is refused when the draft changed since. A draft is sent by posting its message under the draft's id; it leaves exactly as stored and the post removes it. One identity keeps at most 200 drafts. A sent message is amended with a new nonblank text, and an answer to a question is never amended.\n"
 
+/-- A conversation fold belongs to the commander and the exact messages seen.
+    Reopening keeps the revision so an earlier write cannot win again. -/
+def mayFold (commander sameMessages sameRevision : Bool) : Bool :=
+  commander && sameMessages && sameRevision
+
+def folded (done sameMessages : Bool) : Bool := done && sameMessages
+
+theorem stale_fold_refused (commander sameMessages sameRevision : Bool) :
+    mayFold commander sameMessages sameRevision = true ↔
+    commander = true ∧ sameMessages = true ∧ sameRevision = true := by
+  simp [mayFold, and_assoc]
+
+theorem changed_messages_visible (done : Bool) : folded done false = false := by
+  simp [folded]
+
 rust_module rules where
+  emit_fn mayFold
+  emit_fn folded
   emit_fn draftLimit
   emit_type Draft
   emit_fn mine

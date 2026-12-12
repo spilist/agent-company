@@ -1,15 +1,15 @@
 import { test, expect } from '@playwright/test';
 import { started, open, pane, message, shot } from './comment-fixture.ts';
 
-test('phone conversation stays usable while native input is focused and the workspace updates', async ({ browser }, info) => {
+test('phone conversation stays usable while typing locally and the workspace updates', async ({ browser }, info) => {
   test.setTimeout(60000);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage(); const f = await started(page, ['Alpha plan']);
   try {
     await open(page, 'Alpha plan'); await message(page).tap();
     await expect(message(page)).toBeFocused();
-    await expect(message(page)).toHaveAttribute('inputmode', 'text');
-    await expect(pane(page).getByRole('group', { name: 'Virtual keyboard' })).toHaveCount(0);
+    await expect(message(page)).toHaveAttribute('inputmode', 'none');
+    await expect(pane(page).getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
     await message(page).fill('First line\nSecond line\nThird line\nFourth line');
     const grown = (await message(page).boundingBox())!.height;
     expect(grown).toBeGreaterThan(60);
@@ -20,6 +20,7 @@ test('phone conversation stays usable while native input is focused and the work
     expect(await message(page).evaluate((e: HTMLTextAreaElement) => e.selectionStart)).toBe(5);
     await message(page).fill('Short');
     await expect.poll(async () => (await message(page).boundingBox())!.height).toBeLessThan(grown);
+    await pane(page).getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
     await page.setViewportSize({ width: 390, height: 544 });
     const body = await pane(page).locator('.pane-body').boundingBox(); const field = await message(page).boundingBox();
     expect(body!.height).toBeGreaterThan(200); expect(field!.y + field!.height).toBeLessThanOrEqual(544);
