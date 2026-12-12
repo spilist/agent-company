@@ -41,11 +41,16 @@ test('saved boards and the conversation remain readable around a notice and the 
     const notice = page.getByRole('status').filter({ hasText: 'no confirmed receipt' }); await expect(notice).toBeVisible();
     await expect.poll(async () => {
       const a = await pane.boundingBox(); const n = await notice.boundingBox(); const input = await pane.getByRole('form', { name: 'Message composer' }).boundingBox(); const body = await pane.locator('.pane-body').boundingBox();
-      return !!a && !!n && !!input && !!body && a.height > 100 && n.y + n.height <= a.y + 1 && body.height >= 30 && body.y + body.height <= input.y + 1 && Math.abs(a.y + a.height - (input.y + input.height)) <= 1 && a.y + a.height <= 600;
+      return !!a && !!n && !!input && !!body && a.height > 100 && n.y >= input.y && n.y + n.height <= input.y + input.height && body.height >= 30 && body.y + body.height <= input.y + 1 && Math.abs(a.y + a.height - (input.y + input.height)) <= 1 && a.y + a.height <= 600;
     }).toBe(true);
     await message.focus(); await expect(message).toBeFocused();
-    await pane.getByRole('region', { name: 'Conversation' }).getByText('First original conversation and its status', { exact: true }).scrollIntoViewIfNeeded();
-    await expect(pane.getByRole('region', { name: 'Conversation' }).getByText('First original conversation and its status', { exact: true })).toBeVisible();
+    const retry = notice.getByRole('button', { name: 'Retry saved submission' });
+    await expect(retry).toBeInViewport({ ratio: 1 });
+    await expect(message).toBeInViewport({ ratio: 1 });
+    const recovery = (await notice.boundingBox())!;
+    expect(recovery.y + recovery.height).toBeLessThanOrEqual((await message.boundingBox())!.y);
+    await retry.click({ trial: true });
+    await expect(pane.getByRole('region', { name: 'Conversation' }).getByText('First original conversation and its status', { exact: true })).toBeInViewport();
     await page.screenshot({ path: info.outputPath('conversation-mobile-short.png') });
   } finally { await f.close(); }
 });
