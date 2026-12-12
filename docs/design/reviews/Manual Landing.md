@@ -23,7 +23,7 @@ The receipt kept the comment ID and count, so a different finding in the same co
 |---|---|---|
 | `landing/external.rs:94` | The fixture only covered order in the list | Preserve timestamps from the API at line 215 and require a later creation time for each answer |
 | `landing/manual.rs:48` | A different base could reuse a head review | Match both revisions |
-| `landing/manual.rs:64` | Same count and ID could hide new text | Include the body digest and compare the fresh evidence at line 275 |
+| `landing/manual.rs:64` | Same count and ID could hide new text | The original fix compared the entire digest at line 275. [Receipt refresh](#refreshing-an-edited-review) now retains it for audit. |
 
 The edited-review fixture now rejects the earlier answer and a different base, and changed text yields different evidence.
 The manual merge fixtures check for zero merge writes on missing approval or review, recovery after a lost reply and a held red main after a green rerun.
@@ -128,7 +128,7 @@ The missing check was that a wording edit preserves an approved report through b
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | Require answer coverage, the tested pair and all six clearances | Existing [Lean rules](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
-| Compare the canonical reference and observation up to the terminal SHA256 and save the final receipt | Handwritten Rust adapter | The provider and journal supply serialized evidence and the filesystem holds the reservation | Edit before and during landing, then inspect the request and saved receipt |
+| Validate the terminal SHA256, extract the canonical reference and observation for equality, and persist the final receipt | Handwritten Rust adapter | Rust reads the serialized receipt and writes the hold. The existing Lean manualClear rule requires the match. | Edit before and during landing, then inspect the request and saved receipt |
 
 Both live readings must produce a passing receipt for the tested base.
 The historical receipt alone cannot recover the prior base from the digest.
