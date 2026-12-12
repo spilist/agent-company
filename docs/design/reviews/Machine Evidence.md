@@ -189,3 +189,16 @@ The same fixture previously measured a 76-pixel row for a service warning beside
 Independent design review identified both the selection and row height gaps.
 The browser checks equal heights with and without report dates, and a touch target of at least 44 pixels.
 The [atlas](../../../web/src/routes/design/+page.svelte) renders the production table with four states for visual review.
+
+## Icons on the served page
+
+At `544c2370` Chromium showed the CLI names but empty icon slots in both Machines and its atlas specimen.
+The [shared icon](../../../vendor/overlord/web/src/AgentIcon.svelte) at lines 2–6 imported small SVG files as URLs.
+The build inlined them as data URLs, which the [workspace image policy](../../../crates/ac-cli/src/workspace/server.rs) at line 283 excludes.
+A browser fixture serving the build directly showed all icons.
+The isolated workspace server instead produced image policy errors at both widths, including in Tokens on the earlier build.
+
+A visibility assertion on the icon container still passed because its mask had dimensions.
+The [browser check](../../../web/tests/seat-loop.spec.ts) now decodes the actual mask URL from the served table.
+The [build](../../../web/vite.config.ts) emits the icons as same-origin assets so Machines, Tokens and the atlas can use the same marks under the existing policy.
+The comparison uses disposable workspace servers with synthetic readings.

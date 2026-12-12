@@ -166,7 +166,14 @@ for (const width of [390, 1280]) {
       await expect(cell('local Claude').getByRole('img', { name: 'At limit' })).toBeVisible();
       await expect(table.getByRole('row', { name: /agy/i })).toHaveCount(0);
       await expect(table.getByRole('row', { name: /^OpenCode/ }).locator('td').first()).toBeEmpty();
-      await expect(table.locator('th .agent-chip.go')).toBeVisible();
+      const mark = table.locator('th .agent-chip.go .mark');
+      await expect(mark).toBeVisible();
+      await mark.evaluate(async el => {
+        const mask = getComputedStyle(el).maskImage;
+        const image = new Image();
+        image.src = mask.slice(5, -2);
+        await image.decode();
+      });
       await table.getByRole('columnheader').getByRole('button', { name: /^local / }).click();
       await expect(page.getByRole('region', { name: 'Machine details' })).toContainText('Missing from PATH · agy');
       await code.click();
