@@ -4,6 +4,7 @@
   import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte';
   import PushSettings from '../PushSettings.svelte';
   import { loadLocalSettings, saveLocalSettings, pushSettingsToHosts, type AppSettings } from '../../../vendor/overlord/web/src/settings';
+  import { snapshot } from '$app/navigation';
   import { attachViewportFit } from '../../../vendor/overlord/web/src/viewport';
   import { resolve } from '$app/paths';
   import Plots from '../Plots.svelte';
@@ -16,6 +17,7 @@
   import Decisions from '../Decisions.svelte';
   import Goals from '../Goals.svelte';
   import Waiting from '../Waiting.svelte';
+  import { rememberReading } from '../publicationReading.ts';
   import Links from '../Links.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
@@ -43,6 +45,7 @@
   // The repository zoomed into, by its slug; empty with no whiteboard zoomed is the company.
   let repo = $state('');
   let view = $state<'boards' | 'recent' | 'links'>('boards');
+  snapshot({ id: 'links', capture: () => view === 'links', restore: links => { if (links) view = 'links'; } });
   let sideMode = $state<'boards' | 'terminals'>('boards');
   let sideKey = $state(0);
   let theme = $state<Theme>(storedTheme());
@@ -104,6 +107,7 @@
   const imageCache = new Map<string, Promise<string>>();
   const imageUrls = new Set<string>();
   const root = resolve('/');
+  $effect(() => { if (data && !needsLogin && wiki !== null) return rememberReading(data, root, wiki); });
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   // Match the company-wide decisions and additional conversations shown for this identity.
@@ -315,7 +319,6 @@
     if (!response.ok) throw new Error(result.error ?? 'The image could not be preserved.');
     return result;
   }
-
   function open(id: string, decision?: string) {
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
     tokensOpen = false;
@@ -356,12 +359,12 @@
   }
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
-    if (wiki === null) landing = here();
+    if (wiki === null) { landing = here(); if (new URLSearchParams(location.search).has('links')) view = 'links'; }
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
-    const back = () => { landing = here(); };
+    const back = () => { if (wiki === null) landing = here(); };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
     return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
@@ -405,31 +408,28 @@
     {#key data.actor}
     {#if wiki !== null}<main class="stage" hidden={needsLogin}><WikiArticle {root} {data} id={wiki} {download} disabled={blocked} full /></main>{:else}
     <div hidden={needsLogin} class="frame" class:collapsed class:withTokens={inlineTokens && tokensOpen}>
-    {#key sideKey}<Sidebar disclosure={inlineTokens ? { expanded: tokensOpen, toggle: toggleTokens } : undefined} {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => { tokensOpen = false; view = v; }} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
+    {#key sideKey}<Sidebar disclosure={inlineTokens ? { expanded: tokensOpen, toggle: toggleTokens } : undefined} {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => { tokensOpen = false; view = v; if (v === 'links') { selected = ''; scrollToStart(); } }} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered} style:--board-dock={dock.boardHeight + 'px'}>
-      {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
-      {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
-      {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       {#if view === 'links'}
+        <Links {data} {root} zoom={zoomTo} />
+      {:else}
+        {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
+        {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
+        {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
         {#if !zoomedBoard}
           <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
           <Decisions {data} {root} {open} {visit} {enter} repository={repo} />
+          <Goals {data} {root} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
+          <Retro {data} {open} />
+          {#if !main?.session}<p class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
+          {#if data.wip.full}<p class="main-wait" role="status">WIP limit reached · Close a goal or raise the limit in settings.</p>{/if}
+          {#if repo && !repository}<p class="scope" role="status">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></p>{/if}
+          <Promises {data} {open} />
+          <Plots {data} {root} {open} zoom={zoomTo} {enter} {company} {repo} {outbox} {upload} {loadImage} />
+        {:else}
+          <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo) enter(repo); else company(); }} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
         {/if}
-        <Links {data} {root} zoom={zoomTo} />
-      {:else if !zoomedBoard}
-        <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
-        <Decisions {data} {root} {open} {visit} {enter} repository={repo} />
-        <Goals {data} {root} zoom={zoomTo} {enter} {repo} />
-        <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
-        <Retro {data} {open} />
-        {#if !main?.session}<p class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
-        {#if data.wip.full}<p class="main-wait" role="status">WIP limit reached · Close a goal or raise the limit in settings.</p>{/if}
-        {#if repo && !repository}<p class="scope" role="status">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></p>{/if}
-        <Promises {data} {open} />
-        <Plots {data} {root} {open} zoom={zoomTo} {enter} {company} {repo} {outbox} {upload} {loadImage} />
-      {:else}
-        <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo) enter(repo); else company(); }} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
       {/if}
     </main>
     {#if filesRepo && data.actor === 'commander'}<RepositoryFiles {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}
@@ -468,6 +468,8 @@
     /* Keep the status bar outside the scrollport. A notice above the frame already takes this inset. */
     .top:has(.notice) { padding-top: var(--space-inset-top); }
     .stage { padding-top: var(--g3); }
+    .top:not(:has(.notice)) + .stage { margin-top: var(--space-inset-top); }
+    .shell > .stage { padding-bottom: var(--space-inset); }
     .top:not(:has(.notice)) + .frame:not(.withTokens) .stage { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock)); }
   }
   @media (min-width: 900px) {

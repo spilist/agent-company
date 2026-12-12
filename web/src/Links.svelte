@@ -1,11 +1,18 @@
 <script lang="ts">
   import { addressOf, fileLink, placeOf, type Workspace } from './workspace.ts';
+  import Publications from './Publications.svelte';
   import SNAPSHOT from './company-stats.json';
   let { data, root, zoom }: { data: Workspace; root: string; zoom: (key: string) => void } = $props();
   const groups = $derived.by(() => {
     const found = new Map<string, Workspace['links']>();
-    for (const link of data.links ?? []) { const group = link.repository && link.group !== 'Whiteboards' ? `${link.group} · ${link.repository}` : link.group; found.set(group, [...found.get(group) ?? [], link]); }
-    return [...found];
+    for (const link of data.links ?? []) {
+      const group = link.repository && link.group !== 'Whiteboards' ? `${link.group} · ${link.repository}` : link.group;
+      if (!found.has(group)) found.set(group, []);
+      found.get(group)!.push(link);
+    }
+    const wiki = found.get('Wiki') ?? [];
+    found.delete('Wiki');
+    return { wiki, others: [...found] };
   });
   const href = (link: Workspace['links'][number]) => link.board ? addressOf(data, root, link.board) : link.page ? root + link.page : link.path ? fileLink(data, link.path, location.href) : undefined;
   const inside = (e: MouseEvent, link: Workspace['links'][number]) => { if (!link.board || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); zoom(link.board); };
@@ -13,19 +20,30 @@
   const perf = $derived(data.perf);
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
   const taskHref = (task: string) => { const thread = threadOf(task); return thread ? addressOf(data, root, placeOf(data, thread), thread.id) : undefined; };
-  const fmt = (seconds: number | null) => seconds === null ? 'no record' : seconds < 60 ? `${seconds}초` : seconds < 3600 ? `${Math.floor(seconds / 60)}분 ${seconds % 60}초` : `${Math.floor(seconds / 3600)}시간 ${Math.floor(seconds % 3600 / 60)}분`;
+  const fmt = (seconds: number | null) => seconds === null ? 'no record' : seconds < 60 ? `${seconds}s` : seconds < 3600 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
   const retro = $derived(threadOf('ws-work-regroup-daily-retro-20261210'));
   const retroHref = $derived(retro ? addressOf(data, root, placeOf(data, retro), retro.id) : undefined);
   const prompts = $derived((data.links ?? []).filter(link => link.group === 'Prompts'));
   const vocabulary = $derived((data.links ?? []).find(link => link.title === 'Company Vocabulary'));
   const openWaits = $derived((stats?.tasks ?? []).flatMap(task => task.sorties.slice(-1).filter(sortie => sortie.ended_by === 'wait').map(sortie => ({ task: task.task, sortie: sortie.sortie, reports: sortie.reports }))));
 </script>
-<section class="links" aria-label="Main links">
-  <h1>Main links</h1>
-  {#if data.repositories.some(r => r.checkout)}<p class="muted">Every address worth keeping, listed from the boards, each repository's documents and the wiki as they appear.</p>
-  {:else}<p class="muted">This server maps no repository to a checkout, so no documents are listed; ~/.config/agent-company/repositories.json names them.</p>{/if}
-  <section class="index" aria-label="Company index">
-    <h2>Company index</h2>
+<section class="links" aria-label="Links">
+  <h1>Links</h1>
+  <Publications {data} {root} links={groups.wiki} />
+  <h2>Other links</h2>
+  {#if !data.repositories.some(r => r.checkout)}<p class="muted">No repository checkout is available for documents.</p>{/if}
+  {#each groups.others as [group, links] (group)}
+    <details class="group">
+      <summary>{group}</summary>
+      {#each links as link (link.group + (link.board ?? link.page ?? link.path ?? link.title))}
+        {@const target = href(link)}
+        <p class="item">{#if target}<a href={target} onclick={e => inside(e, link)}>{link.title}</a>{:else}<span class="plain">{link.title}</span>{/if}<span>{link.text}</span></p>
+      {/each}
+    </details>
+  {/each}
+  <details class="group">
+    <summary>Company index</summary>
+    <section aria-label="Company index">
     <p class="muted">Worker statistics come live from the journal in this snapshot. CI, code growth and host timers come from the {SNAPSHOT.date} snapshot, regenerated with <code>node web/scripts/company-stats.mjs</code>; each pull request, run, refresh commit and task names its source record, and task and report ids are journal records openable from their task thread. An absent record is shown as no record and never estimated.</p>
     {#if stats}
       <h3>Workers per task</h3>
@@ -51,7 +69,7 @@
         <p class="muted">{openWaits.length} wait{openWaits.length === 1 ? '' : 's'} still open, with no next worker yet: {openWaits.map(w => `${w.task} ${w.sortie}`).join(', ')}.</p>
       {/if}
       <h3>Tokens</h3>
-      <p class="muted">기록 없음: the journal keeps no per-sortie token record, so token efficiency is not shown and not estimated.</p>
+      <p class="muted">The journal has no token record per worker session.</p>
     {/if}
     <h3>State build</h3>
     <p class="muted">Installed state-build time, live from evidence/perf-series.jsonl. Above 1.5x the previous install is a regression.</p>
@@ -68,9 +86,9 @@
     <p class="muted">Growth-gate totals on {SNAPSHOT.date} (<code>ac docs check --profile files --lengths docs</code>):</p>
     {#each SNAPSHOT.growth.totals_lines as line (line)}<p class="item"><span>{line.split(':')[0]}</span><span>{line.split(':')[1]?.trim()}</span></p>{/each}
     <p class="muted">{SNAPSHOT.growth.note}</p>
-    <h3>9시 회고</h3>
-    {#if retroHref}<p class="item"><a href={retroHref}>Daily retrospective task</a><span>The 9am post-it is not built yet; this task carries the daily 24-hour retrospective work.</span></p>
-    {:else}<p class="muted">9시 회고: the daily 9am retrospective is not built yet and no task conversation exists here.</p>{/if}
+    <h3>Daily retrospective</h3>
+    {#if retroHref}<p class="item"><a href={retroHref}>Daily retrospective task</a><span>Review the last 24 hours.</span></p>
+    {:else}<p class="muted">No retrospective task is available.</p>{/if}
     <h3>Prompts</h3>
     {#if prompts.length}
       {#each prompts as link (link.group + link.title)}
@@ -116,19 +134,15 @@
         {/each}
       </details>
     {/each}
-  </section>
-  {#each groups as [group, links] (group)}
-    <h2>{group}</h2>
-    {#each links as link (link.group + (link.board ?? link.page ?? link.path ?? link.title))}
-      {@const target = href(link)}
-      <p class="item">{#if target}<a data-sveltekit-reload={link.group === 'Wiki'} href={target} onclick={e => inside(e, link)}>{link.title}</a>{:else}<span class="plain">{link.title}</span>{/if}<span>{link.text}</span></p>
-    {/each}
-  {/each}
+    </section>
+  </details>
 </section>
 <style>
   .links { padding-bottom: var(--g9); }
   h1 { font-size: var(--fs-title); margin: var(--g1) 0; scroll-margin-top: var(--g1); }
-  h2 { margin: var(--g8) 0 var(--g1); font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: var(--g0); }
+  h2 { font-size: var(--fs-ui); color: var(--fg-muted); margin: 0; }
+  .group { border-bottom: 1px solid var(--line); }
+  .group > summary { font-weight: 600; line-height: var(--tap); cursor: pointer; overflow-wrap: anywhere; }
   h3 { margin: var(--g6) 0 0; font-size: var(--fs-ui); letter-spacing: .03em; }
   .totals { margin: var(--g1) 0; font-size: var(--fs-ui); }
   .task summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--g0); padding: var(--g1) 0; cursor: pointer; overflow-wrap: anywhere; }

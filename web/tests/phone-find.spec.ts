@@ -147,10 +147,10 @@ test.describe('first screen', () => {
         return toolbar.locator('button[aria-pressed=true]').evaluateAll(items => items.map(el => el.getAttribute('aria-label')));
       };
       const width = (await stage.boundingBox())!.width;
-      const heading = page.getByRole('heading', { name: 'Main links', exact: true });
+      const heading = page.getByRole('heading', { name: 'Links', exact: true });
       const openBoardsFromLinks = async () => {
         await stage.evaluate(el => el.scrollTo(0, 0));
-        expect(await tap('Main links')).toEqual(['Main links']);
+        expect(await tap('Links')).toEqual(['Links']);
         await expect(heading).toBeInViewport({ ratio: 1 });
         const behind = await stage.evaluate(el => el.scrollTop);
         expect(await tap('Terminals')).toEqual(['Terminals']);
@@ -227,7 +227,7 @@ test.describe('first screen', () => {
 
       // Reopen with the draft attached and check focus recovery.
       await openBoardsFromLinks();
-      expect(await tap('Main links')).toEqual(['Main links']);
+      expect(await tap('Links')).toEqual(['Links']);
       await expect(heading).toBeInViewport({ ratio: 1 });
       await expect(field).not.toBeFocused();
       await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
