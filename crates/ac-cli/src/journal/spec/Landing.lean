@@ -27,6 +27,19 @@ def blocksLanding (related superseded unanswered current mending : Bool) : Bool 
 def latestDecision (earlier : Option Bool) (sameReport superseded commander installOption approved : Bool) : Option Bool :=
   if sameReport && !superseded && commander && installOption then some approved else earlier
 
+def captureRoom (entries : Nat) : Bool := entries < 4
+
+def capturedTree (expected actual : Option String) : Bool :=
+  expected.isNone || expected == actual
+
+def screenPath (web markdown : Bool) : Bool := web && !markdown
+
+def screensReady (web : Bool) (changed : Option Bool) : Bool :=
+  !web || changed.isSome
+
+def illustrated (changed : Option Bool) (attached : Bool) : Bool :=
+  !(changed == some true) || attached
+
 def decisionClear (pending screen requested approved : Bool) : Bool :=
   !pending && (!(screen || requested) || approved)
 
@@ -208,6 +221,11 @@ rust_module rules where
   emit_fn allAnswered
   emit_fn blocksLanding
   emit_fn latestDecision
+  emit_fn captureRoom
+  emit_fn capturedTree
+  emit_fn screenPath
+  emit_fn screensReady
+  emit_fn illustrated
   emit_fn decisionClear
   emit_fn manualClear
   emit_fn mainRed

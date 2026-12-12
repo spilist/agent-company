@@ -162,22 +162,67 @@ Check that the plan's counterexample tests those words and that the existing imp
 Reject a contradiction, needless duplicate or missing technical observation before it reaches the commander.
 Keep judgments reserved to the commander open for the decision below.
 Keep the task in `reported` through installation.
-Use `MODE=decision` for any screen effect or other judgment reserved to the commander, including changes outside the web tree.
-Only use `MODE=routine` after ruling those out.
-The command also detects files in or moved out of `web/`.
+Use the report's PR number as `PR`.
 Resolve any open questions on or affecting the task first.
 Asking a new question replaces the open question on that thread.
-For a decision, supply grounds, captures and the exact install option on the report's task conversation.
+Check both current and previous filenames.
+The workspace builds from `web/` and imports shared components, styles and viewport logic from `vendor/overlord/web/`.
+Markdown documentation (`.md`) under either tree alone needs no screen decision.
+For any other file in or moved out of either tree, compare the screens **before asking**.
+Main can also use the same comparison for effects outside those directories.
 
 ```sh
+gh pr checks "$PR" --watch
 head=$("$AC" workspace show "$ENDPOINT" "$KEY" | jq -er --arg t "$TASK" \
   '.journal.tasks[] | select(.id==$t and .state.phase=="reported") | .reports[-1].commit')
-AC_WORKSPACE_ENDPOINT="$ENDPOINT" AC_SESSION_CREDENTIAL="$KEY" \
-  "$AC" workspace ask "$TASK" "Install this change?" --grounds-file "$GROUNDS" \
-  --image-file "$BEFORE" --image-file "$AFTER" --option "Install $head" --option "Hold"
+pictures=()
+MODE=routine
 ```
 
-Wait for the commander's affirmative option on that report.
+For a comparison, inspect the changes first.
+The command runs both revisions' Rust and web builds locally, so only run it on trusted code.
+It claims one free work slot at a time and releases each disposable build after staging it.
+If interrupted, inspect `ac slot list` for the `screens-<revision>` holder.
+After confirming the process has stopped, release its disposable slot with `ac slot release TOKEN --discard`.
+Inspect and clear any abandoned staging directory under `.git/ac-screens`.
+The command stops at four entries to bound disk use and never replaces existing photographs.
+Use the primary checkout with the [browser dependencies](Development.md#looking-at-the-installed-build) and the same trusted capture driver for both builds.
+
+```sh
+git fetch origin "refs/pull/$PR/merge"
+trial=$(git rev-parse FETCH_HEAD)
+test "$(git rev-parse "$trial^2")" = "$head"
+test "$(git rev-parse "$trial^1")" = "$(gh api "repos/spilist/agent-company/pulls/$PR" --jq .base.sha)"
+"$AC" worker screens "$trial"
+dir=".git/ac-screens/$trial"
+jq '{outcome, changes: [.photos[] | select(.changed_pixels > 0)]}' "$dir/screens.json"
+while read -r file; do
+  pictures+=(--image-file "$dir/$file")
+  MODE=decision
+done < <(jq -r '.images[].file' "$dir/screens.json")
+```
+
+The [comparison](<design/reviews/Manual Landing.md#screen-comparison>) uses a single sample workspace, a sample repository and still images with motion disabled.
+Inspect the photographs and both rule reports.
+For `no visible change` across all twelve pairs, skip the question unless a separate judgment is needed.
+A difference at either width requires a decision.
+In `GROUNDS`, identify the affected screens and explain the sheets in order.
+Each column shows the original, the candidate and changed locations in red from top to bottom.
+When both widths differ, the phone is on the left.
+Only changed widths appear.
+Include further images as needed for other states, up to eight images in all.
+
+Use `MODE=decision` for any other visible effect or judgment reserved to the commander, including motion, interactions, data outside the sample and changes outside the web tree.
+For these effects add the relevant captures with `pictures+=(--image-file "$BEFORE" --image-file "$AFTER")`.
+When `MODE=decision`, supply the grounds and pictures on the report's task conversation.
+
+```sh
+AC_WORKSPACE_ENDPOINT="$ENDPOINT" AC_SESSION_CREDENTIAL="$KEY" \
+  "$AC" workspace ask "$TASK" "Install this change?" --grounds-file "$GROUNDS" \
+  "${pictures[@]}" --option "Install $head" --option "Hold"
+```
+
+For a decision, wait for the commander's affirmative option on that report.
 The answer must be exactly `Install <head>`.
 Send comments separately because the decision form appends any opinion to the selected option.
 If the commander qualifies approval, resolve the conditions and ask again.
@@ -185,12 +230,20 @@ The latest unsuperseded commander question offering the exact install option on 
 An unanswered current question on or affecting the task still holds the merge.
 A refusal, an outstanding related question or a changed report stops the attempt.
 Resolve further commander instructions before proceeding.
-Use the report's PR number as `PR`.
 
 ```sh
-gh pr checks "$PR" --watch
 "$AC" worker land "$ENDPOINT" "$KEY" "$TASK" "$PR" "$MODE"
 ```
+
+Land reads the private comparison for the exact Verify event merge automatically.
+It recomputes the pixels, SHA-256 digests and difference sheets and checks the base, head and verified tree.
+It requires all difference image IDs on the latest applicable approval.
+Missing required captures, a damaged set or a different integration stop the merge even with approval.
+On a failed build repair the cause and run the comparison again.
+For the same merge, inspect an existing set before reuse and move it aside before recapturing.
+For a different Verify stamp fetch that exact merge and check its parents first.
+Record the `screens` result in the assessment and keep the private folder through installation.
+Remove it after assessment and resolution of any hold.
 
 Land rechecks the main identity, reported commit and passing local gate, PR identity, review evidence, decisions, green latest main push and the [Verify](../.github/workflows/verify.yml) run for this PR head and base.
 It requires the successful verify aggregate and a successful docs job on the PR to exclude a skipped draft build.
@@ -212,6 +265,7 @@ A different answer, changed count, replacement comment or missing current review
 Follow [Repair after release](#repair-after-release) for a changed review that needs new worker evidence.
 Land writes one durable hold before requesting a merge with GitHub's head SHA precondition and reads the actual merge commit back.
 Both land and merged verify the actual merge parents against the reserved base and head before installation.
+For photographed changes they also require the actual tree to match the photographed tree.
 Main must serialize changes to the report, decisions and base through the operation.
 GitHub's merge API cannot atomically guard those alongside the head.
 Reviewers can still edit their comments after the last read.

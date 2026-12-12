@@ -84,9 +84,12 @@ const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT[:
        ac worker pass STORE ENDPOINT KEY NAME
        ac worker enter NAME
        ac worker review PR HEAD
+       ac worker screens MERGE
        ac worker land ENDPOINT KEY TASK PR routine|decision
        ac worker merged
 
+screens builds a trusted local merge and its base in temporary checkouts and records
+the paired photographs in .git/ac-screens/MERGE for land. See docs/Landing.md.
 review reads the independent review on spilist/agent-company. land is a manual main-only
 merge from the primary checkout, leaving .git/ac-landing-pending until installation.
 merged checks that reservation and the exact push CI. See docs/Landing.md.
@@ -470,6 +473,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ["pass", store, endpoint, key, name] => pass(Path::new(store), endpoint, key, name)?,
         ["enter", name] => return enter(name),
         ["review", pr, head] => super::landing::manual::review(pr.parse()?, head)?,
+        ["screens", merge] => super::landing::screens::capture(merge)?,
         ["land", endpoint, key, task, pr, mode] => {
             super::landing::manual::land(endpoint, Path::new(key), task, pr.parse()?, mode)?
         }

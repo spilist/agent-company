@@ -40,7 +40,7 @@ fn github(dir: &Path, args: &[&str]) {
         (
             "GET",
             "pulls/7/files?per_page=100&page=1",
-            ["--jq", "map({filename, previous_filename})"],
+            ["--jq", "map({filename, previous_filename, status})"],
         ) => "files",
         ("GET", "issues/7/comments?per_page=100&page=1", []) => {
             if dir.join("moved").is_file() {

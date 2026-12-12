@@ -80,7 +80,7 @@ impl GitHub<'_> {
             "GET",
             &path,
             "--jq",
-            "map({filename, previous_filename})",
+            "map({filename, previous_filename, status})",
         ])
     }
 

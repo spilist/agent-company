@@ -1,0 +1,225 @@
+use super::{Result, generated};
+use crate::storage::digest;
+use serde_json::{Value, json};
+use std::{fs, io::Cursor, path::Path};
+
+mod capture;
+pub use capture::capture;
+
+const PAGES: [&str; 6] = [
+    "level0",
+    "repository",
+    "goal-board",
+    "postit",
+    "files",
+    "links",
+];
+const SIZES: [(&str, usize, usize); 2] = [("390x844-touch", 390, 844), ("1280x800", 1280, 800)];
+
+pub(super) struct Pair<'a> {
+    pub base: &'a str,
+    pub head: &'a str,
+    pub merge: &'a str,
+    pub tree: &'a str,
+}
+
+fn pixels(bytes: &[u8], width: usize, height: usize) -> Result<Vec<u8>> {
+    let mut reader = png::Decoder::new(Cursor::new(bytes)).read_info()?;
+    let info = reader.info();
+    if info.width as usize != width
+        || info.height as usize != height
+        || info.animation_control.is_some()
+        || info.bit_depth != png::BitDepth::Eight
+        || info.color_type != png::ColorType::Rgb
+        || info.trns.is_some()
+    {
+        return Err(format!("Expected a {width}x{height} opaque RGB browser capture").into());
+    }
+    let mut bytes = vec![0; width * height * 3];
+    reader.next_frame(&mut bytes)?;
+    reader.finish()?;
+    Ok(bytes)
+}
+
+fn encode(data: &[u8], width: usize, height: usize) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width as u32, height as u32);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header()?;
+    writer.write_image_data(data)?;
+    writer.finish()?;
+    Ok(bytes)
+}
+
+struct Column {
+    width: usize,
+    data: Vec<u8>,
+}
+
+fn compare(before: &[u8], after: &[u8], width: usize) -> (usize, Option<Column>) {
+    if before == after {
+        return (0, None);
+    }
+    let mut count = 0;
+    let height = before.len() / 3 / width;
+    let mut mark = vec![245; before.len()];
+    for (index, (a, b)) in before
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(after.as_chunks::<3>().0)
+        .enumerate()
+    {
+        if a == b {
+            continue;
+        }
+        count += 1;
+        let (x, y) = (index % width, index / width);
+        for row in y.saturating_sub(3)..=(y + 3).min(height - 1) {
+            let start = (row * width + x.saturating_sub(3)) * 3;
+            let end = (row * width + (x + 4).min(width)) * 3;
+            mark[start..end].as_chunks_mut::<3>().0.fill([212, 0, 72]);
+        }
+    }
+    (
+        count,
+        Some(Column {
+            width,
+            data: [before, after, &mark].concat(),
+        }),
+    )
+}
+
+fn sheet(columns: &[Column]) -> Result<Vec<u8>> {
+    let width = columns.iter().map(|c| c.width).sum::<usize>();
+    let height = columns
+        .iter()
+        .map(|c| c.data.len() / 3 / c.width)
+        .max()
+        .ok_or("Empty difference")?;
+    let mut data = vec![255; width * height * 3];
+    let mut x = 0;
+    for col in columns {
+        for (row, source) in col.data.chunks_exact(3 * col.width).enumerate() {
+            let start = (row * width + x) * 3;
+            data[start..start + source.len()].copy_from_slice(source);
+        }
+        x += col.width;
+    }
+    encode(&data, width, height)
+}
+
+fn measure(dir: &Path, pair: &Pair, write: bool) -> Result<Value> {
+    let mut photos = Vec::new();
+    let mut images = Vec::new();
+    for page in PAGES {
+        let mut columns = Vec::new();
+        for (size, width, height) in SIZES {
+            let name = format!("{page}-{size}.png");
+            let before = fs::read(dir.join("before").join(&name))?;
+            let after = fs::read(dir.join("after").join(&name))?;
+            let (count, column) = compare(
+                &pixels(&before, width, height)?,
+                &pixels(&after, width, height)?,
+                width,
+            );
+            photos.push(json!({"file": name, "before":digest(&before), "after":digest(&after),"changed_pixels":count}));
+            columns.extend(column);
+        }
+        if !columns.is_empty() {
+            let data = sheet(&columns)?;
+            let name = format!("difference-{page}.png");
+            if write {
+                fs::write(dir.join(&name), &data)?;
+            } else if fs::read(dir.join(&name))? != data {
+                return Err(format!("Difference image changed: {name}").into());
+            }
+            images.push(json!({"file":name,"id":digest(&data)}));
+        }
+    }
+    let outcome = if images.is_empty() {
+        "no visible change"
+    } else {
+        "visible change"
+    };
+    Ok(
+        json!({"base":pair.base,"head":pair.head,"merge":pair.merge,"tree":pair.tree,
+       "outcome":outcome,"photos":photos,"images":images}),
+    )
+}
+
+fn record(dir: &Path, pair: &Pair) -> Result<Value> {
+    let evidence = measure(dir, pair, true)?;
+    fs::write(
+        dir.join("screens.json"),
+        serde_json::to_vec_pretty(&evidence)?,
+    )?;
+    Ok(evidence)
+}
+
+pub(super) fn read(git: &Path, pair: &Pair, web: bool) -> Result<Value> {
+    let dir = git.join("ac-screens").join(pair.merge);
+    let evidence = if dir.try_exists()? {
+        let saved: Value = serde_json::from_slice(&fs::read(dir.join("screens.json"))?)?;
+        let actual = measure(&dir, pair, false)?;
+        if actual != saved {
+            return Err(
+                "Screen evidence no longer matches the tested integration and photographs".into(),
+            );
+        }
+        actual
+    } else {
+        Value::Null
+    };
+    if !generated::screens_ready(web, changed(&evidence)) {
+        return Err(format!(
+            "Before asking for approval, run ac worker screens {} on the trusted Verify merge",
+            pair.merge
+        )
+        .into());
+    }
+    Ok(evidence)
+}
+
+pub(super) fn changed(evidence: &Value) -> Option<bool> {
+    evidence["images"]
+        .as_array()
+        .map(|images| !images.is_empty())
+}
+
+pub(super) fn illustrated(evidence: &Value, question: &Value) -> bool {
+    let attached = evidence["images"].as_array().is_some_and(|expected| {
+        question["images"]
+            .as_array()
+            .is_some_and(|ids| expected.iter().all(|image| ids.contains(&image["id"])))
+    });
+    generated::illustrated(changed(evidence), attached)
+}
+
+#[cfg(test)]
+pub(super) fn fixture(dir: &Path, pair: &Pair, change: bool) -> Result<Value> {
+    let out = dir.join("ac-screens").join(pair.merge);
+    for side in ["before", "after"] {
+        fs::create_dir_all(out.join(side))?;
+    }
+    for (size, width, height) in SIZES {
+        let mut pixels = vec![255; width * height * 3];
+        let before = encode(&pixels, width, height)?;
+        pixels[0] -= 1;
+        let after = encode(&pixels, width, height)?;
+        for page in PAGES {
+            let file = format!("{page}-{size}.png");
+            fs::write(out.join("before").join(&file), &before)?;
+            fs::write(
+                out.join("after").join(file),
+                if change && page == "postit" {
+                    &after
+                } else {
+                    &before
+                },
+            )?;
+        }
+    }
+    record(&out, pair)
+}
