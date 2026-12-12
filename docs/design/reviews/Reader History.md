@@ -47,3 +47,12 @@ The [browser checks](../../../web/tests/company-stats.spec.ts) exercise a comple
 A separate [tree walk](../../../web/tests/repositories.spec.ts) opens the second checkout from Links.
 Review called for both checks because a unique title fixture alone cannot expose an ambiguous whole span or a wrong repository.
 The Files drawer and fenced examples remain separate.
+
+## Exact publication paths
+
+At 9edcabf0 the [history trial](../../../web/tests/company-stats.spec.ts) opened a checkout address instead of the earlier publication when given its stored path in inline code.
+The span adapter checked only title membership before requesting the path fallback.
+That skipped the exact record index and lost the revision, even though an explicit Markdown link to its ID worked.
+Review exposed the gap in testing only the ID and a checkout path.
+The adapter now includes exact records in the index observation and the trial follows the stored path and reads the earlier text.
+Checkout paths still use the repository being read.

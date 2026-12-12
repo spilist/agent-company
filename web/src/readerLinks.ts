@@ -171,9 +171,10 @@ export function readerLinks(data: Workspace, root: string) {
       const value = text.trim();
       const path = /^(?:\.\/)?(?![A-Z]\/)([\w-]+\/[\p{L}\p{N} _./()-]+?\.(?:md|markdown|ya?ml))(?::\d+(?:[-–]\d+)?)?$/u.exec(value)?.[1];
       const name = path ?? value;
-      switch (codeReference(!!base, !!path, titles.has(name))) {
+      const explicit = record(name);
+      switch (codeReference(!!base, !!path, !!explicit || titles.has(name))) {
         case 'path': return [{ title: text, link: file(base?.repo ?? home, name) }];
-        case 'name': return [{ title: text, link: named(name) }];
+        case 'name': return [{ title: text, link: explicit ?? named(name) }];
         case 'scan': return parts(text, base);
       }
     }

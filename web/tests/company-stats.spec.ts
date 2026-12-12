@@ -268,10 +268,11 @@ test('reader history keeps each passage through links, delayed files and browser
 		const archived = await publish(other, 'Related notes', 'Earlier instructions.');
 		await f.apply('fixture-codex', { operation: 'comment', thread: other, body: 'Revise the earlier instructions.' });
 		const second = await publish(other, 'Related notes', 'Read the operating notes alongside the decision.');
+		const earlierPath = f.show().wiki.publications.find(p => p.id === archived)!.path;
 		const prose = 'A paragraph about the project.\n\n'.repeat(30);
 		const id = await publish(thread, 'Operating notes', [
 			'## Start', '```mermaid\nflowchart TD\nA --> B\n```', prose, '## Middle', 'See Related notes here.',
-			'[prior edition](?wiki=' + archived + ')', 'Core Operating Principles', '`docs/Decisions.md`', '[pinned](https://github.com/spilist/agent-company/blob/abc123/docs/Decisions.md)',
+			'`' + earlierPath + '`', '[prior edition](?wiki=' + archived + ')', 'Core Operating Principles', '`docs/Decisions.md`', '[pinned](https://github.com/spilist/agent-company/blob/abc123/docs/Decisions.md)',
 			'[foreign](https://example.com/docs/Decisions.md)', '[missing](docs/Missing.md)', '[explicit](?wiki=' + second + ')',
 			'```\nRelated notes\n```', prose
 		].join('\n\n'));
@@ -288,6 +289,11 @@ test('reader history keeps each passage through links, delayed files and browser
 			await expect(diagram).toHaveCount(1);
 			await expect(passage).toHaveAttribute('href', '/agent-company/?wiki=' + second);
 			await expect(link('prior edition')).toHaveAttribute('href', '/agent-company/?wiki=' + archived);
+			await link(earlierPath).click();
+			await expect(page).toHaveURL(root + '?wiki=' + archived);
+			await expect(page.locator('.markdown')).toHaveText('Earlier instructions.');
+			await back.click();
+			await expect(diagram).toHaveCount(1);
 			await expect(page.locator('pre a')).toHaveCount(0);
 			await expect(link('foreign')).toHaveAttribute('href', 'https://example.com/docs/Decisions.md');
 			await expect(link('explicit')).toHaveAttribute('href', '/agent-company/?wiki=' + second);
