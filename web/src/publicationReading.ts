@@ -24,6 +24,12 @@ export function unread(root: string, actor: string, page: Publication) {
   catch { return false; }
 }
 
+export function publicationLabel(page: Publication) {
+  if (page.observation !== 'matching' || page.html == null) return 'Unavailable';
+  if (!page.current) return page.basis ? 'Outdated' : 'Historical';
+  return page.progress ? 'In progress' : 'Current';
+}
+
 export function excerpt(page: Publication) {
   if (page.observation !== 'matching' || page.html == null) return 'Verified text unavailable';
   const template = document.createElement('template');

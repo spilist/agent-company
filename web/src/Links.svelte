@@ -27,8 +27,8 @@
   const vocabulary = $derived((data.links ?? []).find(link => link.title === 'Company Vocabulary'));
   const openWaits = $derived((stats?.tasks ?? []).flatMap(task => task.sorties.slice(-1).filter(sortie => sortie.ended_by === 'wait').map(sortie => ({ task: task.task, sortie: sortie.sortie, reports: sortie.reports }))));
 </script>
-<section class="links" aria-label="Main links">
-  <h1>Main links</h1>
+<section class="links" aria-label="Links">
+  <h1>Links</h1>
   <Publications {data} {root} links={groups.wiki} />
   <h2>Other links</h2>
   {#if !data.repositories.some(r => r.checkout)}<p class="muted">No repository checkout is available for documents.</p>{/if}

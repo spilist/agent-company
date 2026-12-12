@@ -173,6 +173,9 @@
   --width-dismiss: calc(var(--tap) / 2);
   --width-icon: 20px;
   --width-file-icon: 14px;
+  --width-reading: 740px;
+  --width-outline: 300px;
+  --width-reader: calc(var(--width-reading) + var(--width-outline) + var(--g12));
   --width-wiki: 200px;
   --width-wiki-enlarged: 125%;
   --width-welcome: 880px;
