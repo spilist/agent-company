@@ -307,7 +307,16 @@ A pane overlord is not certain of gets no link, as it gets no typed input.
 `AC_OVERLORD_PAGE` must be an exact origin as the browser origin is, or the server does not start.
 The page asks overlord nothing itself. When both settings are present, the sidebar also draws the imported Overlord pane tree for the local host. The browser polls the authenticated ac endpoint `/api/sidebar`; only the commander credential may read it, and the controller reads the local daemon. Selecting a pane opens Overlord in the same tab; terminal input and other machines are not integrated into this first shell.
 
-Touching a message field opens Overlord's virtual keyboard. It inserts into the current selection and keeps a pending Korean composition with the draft. The keyboard button toggles it on a touch device. The script policy permits the built Svelte bootstrap by hash and does not permit arbitrary inline scripts.
+Tap the composer on a phone to open Overlord's HTML keyboard, or use the keyboard button.
+In a conversation, pressing a letter shows it at the selection immediately, including the next Korean syllable.
+The keyboard resolves swipes, cancellations and overlapping presses before the letter becomes part of the draft.
+A cancelled press restores the prior text and selection.
+
+The browser groups changes to a conversation draft for up to 180 ms before saving to local storage.
+It saves the current Korean composition too, including when the page hides, the conversation closes or a Write starts or finishes.
+An abrupt process exit can lose the last unsaved changes.
+
+The script policy permits the built Svelte bootstrap by hash and does not permit arbitrary inline scripts.
 
 ## Implementation
 

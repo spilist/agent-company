@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, onDestroy, tick } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import AnswerInput from './AnswerInput.svelte';
   import { keyboardSurface } from './keyboard.ts';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
@@ -26,25 +26,91 @@
   let editor: HTMLTextAreaElement;
   let cursorStart = 0;
   let cursorEnd = 0;
-  // The composing syllable is shown inside the input at the caret, so it is never drawn away from where it will land.
-  const shown = $derived(body.slice(0, cursorStart) + composing + body.slice(composing ? cursorEnd : cursorStart));
-  $effect(() => { if (composing) void tick().then(() => editor.setSelectionRange(cursorStart + composing.length, cursorStart + composing.length)); });
-  function resizeEditor() { if (!editor) return; editor.style.height = 'auto'; editor.style.height = `${editor.scrollHeight + editor.offsetHeight - editor.clientHeight}px`; }
-  $effect(() => { const text = shown; void tick().then(() => { if (editor?.value === text) resizeEditor(); }); });
-  function rememberCursor() { if (composing) return; cursorStart = editor.selectionStart; cursorEnd = editor.selectionEnd; }
-  function insert(text: string) {
-    if (text.includes('\x1b')) return;
-    text = text.slice(0, Math.max(0, 65536 - body.length + cursorEnd - cursorStart));
-    body = body.slice(0, cursorStart) + text + body.slice(cursorEnd);
-    cursorStart += text.length; cursorEnd = cursorStart;
-    void tick().then(() => { editor.setSelectionRange(cursorStart, cursorEnd); });
+  const shown = $derived(composing ? body.slice(0, cursorStart) + composing + body.slice(cursorEnd) : body);
+  let touch = false;
+  let inline = '';
+  let direction: HTMLTextAreaElement['selectionDirection'] = 'none';
+  function rememberCursor() {
+    if (!editor || inline) return;
+    cursorStart = editor.selectionStart;
+    cursorEnd = editor.selectionEnd;
+    direction = editor.selectionDirection;
   }
+
+  // Only the pending range differs from the draft. A cancelled contact restores the selected text.
+  function display(text: string) {
+    if (inline === text || !editor) return;
+    const end = inline ? cursorStart + inline.length : cursorEnd;
+    editor.setRangeText(text || body.slice(cursorStart, cursorEnd), cursorStart, end, 'end');
+    inline = text;
+    if (text) followEnd();
+    if (!text) editor.setSelectionRange(cursorStart, cursorEnd, direction);
+  }
+  function limited(text: string) {
+    return text.slice(0, Math.max(0, editor.maxLength - body.length + cursorEnd - cursorStart));
+  }
+  function preview(text: string | null) {
+    if (!editor) return;
+    if (text && document.activeElement !== editor) editor.focus({ preventScroll: true });
+    display(text === null ? composing : limited(text));
+  }
+  function compose(text: string) {
+    if (!editor || composing === text) return;
+    composing = limited(text);
+    display(composing);
+  }
+  function insert(text: string) {
+    if (text.includes('\x1b') || !editor) return;
+    text = limited(text);
+    if (!text || text !== inline) {
+      editor.setRangeText(text, cursorStart, inline ? cursorStart + inline.length : cursorEnd, 'end');
+    }
+    if (text) followEnd();
+    body = editor.value;
+    composing = inline = '';
+    rememberCursor();
+  }
+  function finishInput() {
+    keyboard?.clearActiveChars();
+    keyboard?.flush();
+  }
+  function toggleKeyboard() {
+    if (keyboardOpen) { finishInput(); editor.blur(); }
+    else {
+      rememberCursor();
+      editor.inputMode = 'none';
+      editor.focus({ preventScroll: true });
+    }
+    keyboardOpen = !keyboardOpen;
+  }
+  let capped = false;
+  function followEnd() {
+    if (capped && editor.selectionEnd === editor.textLength) editor.scrollTop = editor.scrollHeight;
+  }
+  function grow(node: HTMLTextAreaElement, _value: string) {
+    const automatic = CSS.supports('field-sizing: content');
+    function resize() {
+      if (automatic) return;
+      node.style.height = 'auto';
+      node.style.height = `${node.scrollHeight + node.offsetHeight - node.clientHeight}px`;
+    }
+    let width = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry && entry.contentRect.width !== width) { width = entry.contentRect.width; resize(); }
+      capped = node.offsetHeight >= Math.floor(parseFloat(getComputedStyle(node).maxHeight));
+      if (keyboardOpen && editor) followEnd();
+    });
+    observer.observe(node);
+    return { update: resize, destroy: () => observer.disconnect() };
+  }
+  const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   function boundary(at: number, direction: -1 | 1) {
-    const starts = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(body), part => part.index);
-    starts.push(body.length);
-    return direction < 0 ? starts.filter(index => index < at).at(-1) ?? 0 : starts.find(index => index > at) ?? body.length;
+    const part = graphemes.segment(body).containing(direction < 0 ? at - 1 : at);
+    if (!part) return direction < 0 ? 0 : body.length;
+    return direction < 0 ? part.index : part.index + part.segment.length;
   }
   function keyboardKey(key: string) {
+    display(composing);
     if (key === 'C-a') { cursorStart = 0; cursorEnd = body.length; editor.setSelectionRange(cursorStart, cursorEnd); control = false; return; }
     if (key === 'C-c' || key === 'C-x') {
       const captured = { body, start: cursorStart, end: cursorEnd };
@@ -80,7 +146,7 @@
     }
   }
 
-  onDestroy(() => { loaded = false; stopDock(); keyboard?.flush(); });
+  onDestroy(() => { loaded = false; stopDock(); flushDraft(); });
   let images = $state<ImageRef[]>([]);
   let loaded = $state(false);
   let uploading = $state(false);
@@ -114,12 +180,30 @@
       body = [left?.body, draft.body].filter(Boolean).join('\n'); images = [...left?.images ?? [], ...draft.images ?? []];
     } catch { problem = 'The saved draft is unreadable. Its original storage has been retained.'; }
     loaded = true;
-    let width = 0;
-    const observer = new ResizeObserver(entries => { const next = entries[0]?.contentRect.width ?? 0; if (next !== width) { width = next; resizeEditor(); } });
-    observer.observe(editor);
-    return () => observer.disconnect();
   });
-  $effect(() => { if (!loaded) return; if (body || composing || images.length || keeping) localStorage.setItem(key, JSON.stringify({ body: body.slice(0, cursorStart) + composing + body.slice(composing ? cursorEnd : cursorStart), images, keeping: keeping ?? undefined })); else localStorage.removeItem(key); });
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let previousKeep: typeof keeping;
+  let pendingSave: (() => void) | undefined;
+  function flushDraft() {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    pendingSave?.();
+    pendingSave = undefined;
+  }
+  $effect(() => {
+    if (!loaded) return;
+    // Keyboard teardown clears the live syllable before the parent is destroyed.
+    const storage = key;
+    const draft = { body: shown, images, keeping: keeping ?? undefined };
+    const empty = !draft.body && !draft.images.length && !draft.keeping;
+    pendingSave = () => {
+      if (empty) localStorage.removeItem(storage);
+      else localStorage.setItem(storage, JSON.stringify(draft));
+    };
+    if (!thread || empty || keeping !== previousKeep) flushDraft();
+    else saveTimer ??= setTimeout(flushDraft, 180);
+    previousKeep = keeping;
+  });
   // An open edit is saved before anything is sent, so sending never drops it; one that cannot be saved stops the send and says so here.
   $effect(() => { if (editing) return outbox.hold(async () => { const saved = await revise(); if (!saved) unkept = `Nothing was sent: this edit could not be saved. ${outbox.reason || 'Save or cancel it, then send again.'}`; return saved; }); });
   async function attach(files: File[]) {
@@ -131,7 +215,7 @@
   // The text leaves the input at once and shows as being written until the workspace answers. Answers false only when it could not be kept; it then returns to the input, before anything typed since. A second press waits for the first.
   let turn: Promise<unknown> = Promise.resolve();
   function write(posting = false) {
-    keyboard?.flush();
+    finishInput();
     const epoch = outbox.connection;
     const next = turn.then(() => loaded && epoch === outbox.connection && keep(posting));
     turn = next;
@@ -145,7 +229,7 @@
   async function keep(posting: boolean) {
     if (!ready) return !uploading;
     const held = { id: crypto.randomUUID(), body, images }; const ids = images.length ? images.map(i => i.id) : undefined;
-    keeping = held; body = ''; images = []; unkept = '';
+    keeping = held; cursorStart = cursorEnd = 0; body = ''; images = []; unkept = '';
     const writing = outbox.write(thread ? { operation: 'comment', thread, body: held.body, images: ids, ...(report ? { report } : {}) } : { operation: 'discuss', target, body: held.body, session: null, images: ids }, held.id, posting);
     outbox.writes.set(held.id, writing);
     try { return await finish(held, writing); }
@@ -156,7 +240,19 @@
     if (!loaded) return kept;
     keeping = null;
     if (kept) { removed = null; wrote(); }
-    else { body = [held.body, body].filter(Boolean).join('\n'); images = [...held.images, ...images]; unkept = `The written message was not kept; it is still in its input. ${outbox.reason}`; }
+    else {
+      keyboard?.clearActiveChars();
+      const prefix = held.body && shown ? held.body + '\n' : held.body;
+      cursorStart += prefix.length;
+      cursorEnd += prefix.length;
+      body = prefix + body;
+      if (editor) {
+        editor.setRangeText(prefix, 0, 0);
+        editor.setSelectionRange(cursorStart + inline.length, (inline ? cursorStart : cursorEnd) + inline.length, direction);
+      }
+      images = [...held.images, ...images];
+      unkept = `The written message was not kept; it is still in its input. ${outbox.reason}`;
+    }
     return kept;
   }
   // An emptied edit keeps the editor open: the written text is deleted only by Delete.
@@ -182,6 +278,8 @@
   }
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
+<svelte:window onpagehide={flushDraft} />
+<svelte:document onvisibilitychange={() => { if (document.hidden) flushDraft(); }} />
 {#snippet thumb(id: string)}{#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer" aria-label="Enlarge attached image"><img src={url} alt="Attached" /></a>{:catch}<span class="muted">Image unavailable</span>{/await}{/snippet}
 <form class="composer" class:thread-composer={!!thread} class:board-keyboard={!thread && (keyboardOpen || sysDock)} aria-label={`${label} composer`} onfocusin={() => startDock()} onfocusout={() => { stopDock(); sysDock = false; }} onsubmit={e => { e.preventDefault(); void outbox.sendAll(prepareSend); }}>
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
@@ -203,26 +301,30 @@
     {#if arriving}<div class="written arriving" role="group" aria-label="Message being written"><p class="state">Writing…</p><p class="prose">{arriving.body}</p>{#if arriving.images.length}<div class="thumbs">{#each arriving.images as image (image.id)}{@render thumb(image.id)}{/each}</div>{/if}</div>{/if}
     {#if removed}<p class="undo" role="status">Written message deleted. <button type="button" onclick={() => void restore()}>Undo delete</button></p>{/if}
   </div>{/if}
-  <textarea class="text" aria-label={label} bind:this={editor!} value={shown} inputmode={keyboardOpen ? "none" : "text"} oninput={e => { body = e.currentTarget.value; rememberCursor(); }} onpointerdown={e => {
-    keyboard?.flush();
-    if (!keyboardOpen) editor.inputMode = e.pointerType === 'touch' ? 'none' : 'text';
-  }} onselect={rememberCursor} onclick={() => {
-    // Moving the field under a finger before click makes the click land on the keys and blurs the editor.
-    rememberCursor();
-    if (editor.inputMode === 'none') keyboardOpen = true;
-  }} onkeyup={rememberCursor} rows="1" {placeholder} maxlength="65536" onpaste={paste} onkeydown={e => { keyboard?.flush(); keyed(e, write); }}></textarea>
+  <textarea class="text" aria-label={label} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
+    onbeforeinput={finishInput} oninput={e => { body = e.currentTarget.value; rememberCursor(); }}
+    onpointerdown={e => {
+      finishInput();
+      touch = e.pointerType === 'touch';
+      if (touch) editor.inputMode = 'none';
+    }}
+    onselect={rememberCursor} onclick={() => {
+      rememberCursor();
+      if (touch && !keyboardOpen) toggleKeyboard();
+    }} onkeyup={rememberCursor} rows="1" {placeholder} maxlength="65536" onpaste={paste}
+    onkeydown={e => { finishInput(); keyed(e, write); }}></textarea>
   {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}><span>×</span></button></span>{/each}</div>{/if}
   <div class="row">
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images" onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />
     <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{uploading ? '…' : '＋'}</span></button>
-    <button type="button" class="keyboard-toggle" aria-label="Toggle virtual keyboard" aria-pressed={keyboardOpen} onclick={() => { if (keyboardOpen) { keyboard?.flush(); editor.blur(); } else { rememberCursor(); editor.blur(); } keyboardOpen = !keyboardOpen; }}><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M7 15h10"/></svg></button>
+    <button type="button" class="keyboard-toggle" aria-label="Toggle virtual keyboard" aria-pressed={keyboardOpen} onclick={toggleKeyboard}><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M7 15h10"/></svg></button>
     <button class="write action" type="button" aria-label="Write" title="Write · Ctrl / ⌘ + Enter" disabled={!ready} onpointerdown={e => tipStart('write', e)} onpointerup={tipEnd} onpointercancel={tipEnd} onclick={e => actionClick(e, () => void write())}><span aria-hidden="true">✎</span><span class="tip" class:visible={tip === 'write'} role="tooltip">Write · Ctrl / ⌘ + Enter</span></button>
     <button class="send action" type="submit" aria-label={sendLabel} title={`Send ${total} · Ctrl / ⌘ + Shift + Enter${elsewhere ? ` · ${elsewhere} on other post-its` : ''}`} disabled={!outbox.online || outbox.sending || uploading || !loaded || !total} onpointerdown={e => tipStart('send', e)} onpointerup={tipEnd} onpointercancel={tipEnd} onclick={e => { if (longPress) { e.preventDefault(); longPress = false; } else tip = ''; }}><span aria-hidden="true">➤{#if total > 1}<sup>{total}</sup>{/if}</span><span class="tip" class:visible={tip === 'send'} role="tooltip">Send {total} · Ctrl / ⌘ + Shift + Enter{#if elsewhere} · {elsewhere} on other post-its{/if}</span></button>
   </div>
   {#if unkept}<p class="problem" role="status">{unkept}</p>{/if}
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   {#if keyboardOpen}
-    <div {@attach keyboardSurface}><VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else if (images.length) problem = 'The clipboard was empty, so nothing was pasted.'; }).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={() => { keyboard?.flush(); keyboardOpen = false; editor.blur(); }} ontext={insert} onkey={keyboardKey} oncompose={(value: string) => composing = value} /></div>
+    <div {@attach keyboardSurface}><VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else if (images.length) problem = 'The clipboard was empty, so nothing was pasted.'; }).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={toggleKeyboard} ontext={insert} onkey={keyboardKey} oncompose={compose} onpreview={thread ? preview : undefined} /></div>
   {/if}
 </form>
 <style>
