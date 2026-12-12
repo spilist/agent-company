@@ -40,3 +40,13 @@ The refresh test covers incoming messages separately, the standalone viewport ch
 The task thread retains the 390×844 captures with the observations.
 The clearest visible difference is the focus ring after closing the menu.
 The before and after `conversation-closed.png` SHA-256 digests are `938e09e4858d812ee629d4a56ae52207bb3b98e6704e2adf56c5298f45c87720` and `1ea0f57124e851bf5e50818a517b5d4de3163ff1a1c15b8a368d9f26f9d06ab9`.
+
+## Collapsed phone rail
+
+With the integrated rail, the board tap reached the keyboard and the New post-it field kept focus and its syllable.
+The probe still failed with `Expected: ""` and `Received: undefined`.
+[Sidebar](../../../web/src/Sidebar.svelte) mounts Find only while its panel is expanded, so a closed panel has no search input to sample.
+The [board probe](../../../web/tests/phone-find.spec.ts) now checks that absence, the active draft and the touch target, then opens the panel and verifies that Find is empty and received no focus.
+Checking only absence would miss text copied into search state while the panel was closed.
+The conversation probe checks that a previous intentional search survives reopening, and the [refresh probe](../../../web/tests/phone-layout.spec.ts) already checks for an unmounted field followed by an empty search.
+These observations cover browser focus events in emulation.
