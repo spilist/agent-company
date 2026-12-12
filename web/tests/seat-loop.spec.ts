@@ -145,11 +145,11 @@ for (const width of [390, 1280]) {
       write('worker-runs.json', [run]);
       await page.goto(`${f.origin}/agent-company/`);
       const toggle = page.getByRole('button', { name: 'Machines', exact: true });
-      await expect(page.locator('main').getByText('Machines and CLIs')).toHaveCount(0);
+      const table = page.getByRole('table', { name: 'Machines and CLIs' });
+      await expect(table).toBeHidden();
       await expect(page.getByRole('button', { name: 'Tokens' })).toHaveCount(0);
       await expect(toggle).toBeInViewport();
       await toggle.click();
-      const table = page.getByRole('table', { name: 'Machines and CLIs' });
       const cell = (name: string) => table.getByRole('button', { name: new RegExp('^' + name + ',') });
       const code = cell('laptop Codex');
       const other = cell('laptop OpenCode');
@@ -205,8 +205,13 @@ for (const width of [390, 1280]) {
       await expect(cell('local agy')).toHaveText('–');
       const sizes = await table.locator('tbody tr').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height));
       expect(new Set(sizes).size).toBe(1);
-      if (width === 390) expect(sizes[0]).toBeGreaterThanOrEqual(44);
-      await problem.click();
+      if (width === 390) {
+        expect(await table.getByRole('button').evaluateAll(buttons => buttons.every(button => {
+          const box = button.getBoundingClientRect();
+          return box.width >= 44 && box.height >= 44;
+        }))).toBe(true);
+        await problem.tap();
+      } else await problem.click();
       await expect(detail.locator('summary')).toHaveText('laptop · agy CLI not found by the service');
       await expect(detail.locator('summary')).toBeVisible();
       await expect(code).toHaveAccessibleName(/Ready/);
