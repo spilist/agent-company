@@ -1,0 +1,109 @@
+use super::*;
+use std::fs;
+
+const PI: &str = "go:a32cbbb15464f731c6c2";
+const OPEN_CODE: &str = "go:1a40d318853e04e906f7";
+
+#[test]
+#[ignore = "set AC_TEST_OVERLORD to the built vendored daemon"]
+fn distinct_go_profiles_reach_the_seat_selector() {
+    pickup_with("opencode", true, |w, stand| {
+        let root = w.directory.path();
+        fs::create_dir_all(root.join(".pi/agent")).unwrap();
+        fs::write(
+            root.join(".pi/agent/auth.json"),
+            r#"{"opencode-go":{"key":"pi-fixture"}}"#,
+        )
+        .unwrap();
+        let exhausted = collect(root, 0, "100");
+        assert_eq!(exhausted["accounts"][0]["windows"][0]["remaining"], 100.0);
+        stand.quotas(exhausted);
+        refused(w, "1 exhausted");
+        let positive = collect(root, 100, "15");
+        assert_eq!(positive["accounts"][1]["windows"][0]["remaining"], 85.0);
+        let failed = collect(root, 0, "fail");
+        assert_eq!(
+            failed["accounts"][1]["windows"],
+            positive["accounts"][1]["windows"]
+        );
+        assert!(failed["accounts"][1]["error"].is_string());
+        stand.quotas(failed);
+        refused(w, "0 exhausted");
+        stand.quotas(collect(root, 100, "15"));
+    });
+}
+
+fn collect(root: &Path, pi: u8, oc: &str) -> Value {
+    let curl = root.join("bin/curl");
+    fs::write(
+        &curl,
+        format!(
+            r#"#!/bin/sh
+while read line; do
+    case "$line" in
+        *pi-fixture*) used={pi} ;;
+        *account-private*) used={oc} ;;
+    esac
+done
+[ "$used" != fail ] || exit 1
+printf '{{"usage":{{"rolling":{{"percent":%s}}}}}}' "$used"
+"#
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(curl, PermissionsExt::from_mode(0o755)).unwrap();
+    let cache = root.join(".overlord/quotas.json");
+    if cache.exists() {
+        let mut old: Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+        old["updated_at"] = json!(0);
+        fs::write(&cache, old.to_string()).unwrap();
+    }
+    let mut daemon = Command::new(std::env::var_os("AC_TEST_OVERLORD").unwrap())
+        .env_clear()
+        .env("HOME", root)
+        .env("PATH", root.join("bin"))
+        .env("OVERLORD_TMUX", "/bin/false")
+        .args(["daemon", "--listen", "127.0.0.1:0", "--name", "fixture"])
+        .spawn()
+        .unwrap();
+    let snapshot = (0..200).find_map(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        let value: Value = serde_json::from_slice(&fs::read(&cache).ok()?).ok()?;
+        (value["updated_at"].as_u64()? > 0).then_some(value)
+    });
+    let _ = daemon.kill();
+    daemon.wait().unwrap();
+    let result = snapshot.expect("collector did not publish a fresh cache");
+    let accounts = result["accounts"].as_array().unwrap();
+    assert_eq!(
+        accounts
+            .iter()
+            .map(|a| a["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [PI, OPEN_CODE]
+    );
+    result
+}
+
+fn refused(w: &Workspace, reason: &str) {
+    let root = w.directory.path();
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["worker", "start"])
+        .arg(&w.store)
+        .arg(&w.endpoint)
+        .arg(w.credential(STARTER))
+        .args(["probe", TASK, "%1"])
+        .env_clear()
+        .env(
+            "AC_OVERLORD",
+            fs::read_to_string(root.join("overlord")).unwrap(),
+        )
+        .env("AC_SLOTS", root.join("slots"))
+        .env("HOME", root)
+        .env("PATH", root.join("bin"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains(reason), "{error}");
+}

@@ -4,8 +4,28 @@ use serde_json::Value;
 use std::{fs, path::Path};
 
 pub(super) fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
-    let path = agents_path()?;
-    let bytes = fs::read(&path)
+    mirror(store, skip, &agents_path()?)
+}
+
+fn mirror(store: &Path, skip: &[String], path: &Path) -> Result<()> {
+    if super::rotation::discovering(path)? {
+        if let Some(db) = super::seat::read_db(store)
+            && db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM seat_state WHERE key IN ('skip','skip_pending'))",
+                    [],
+                    |r| r.get::<_, bool>(0),
+                )
+                .unwrap_or(false)
+        {
+            super::seat::reserved_db(store)?.execute(
+                "DELETE FROM seat_state WHERE key IN ('skip','skip_pending')",
+                [],
+            )?;
+        }
+        return Ok(());
+    }
+    let bytes = fs::read(path)
         .map_err(|e| format!("Cannot read worker configuration {}: {e}", path.display()))?;
     let mut entries: Value = serde_json::from_slice(&bytes)
         .map_err(|e| format!("Cannot read worker configuration {}: {e}", path.display()))?;
@@ -13,14 +33,15 @@ pub(super) fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
         return Ok(());
     };
     let mut db = super::seat::reserved_db(store)?;
-    let last: Option<String> = match db
+    let pending: Option<String> = db
         .query_row(
             "SELECT value FROM seat_state WHERE key='skip_pending'",
             [],
             |r| r.get(0),
         )
-        .optional()?
-    {
+        .optional()?;
+    let staged_before = pending.is_some();
+    let last = match pending {
         Some(value) => Some(value),
         None => db
             .query_row("SELECT value FROM seat_state WHERE key='skip'", [], |r| {
@@ -32,42 +53,34 @@ pub(super) fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
         .as_deref()
         .map(|s| serde_json::from_str(s).unwrap_or_default())
         .unwrap_or_default();
-    let want: std::collections::HashSet<String> =
-        skip.iter().map(String::as_str).map(str::to_owned).collect();
-    let mut next: std::collections::HashMap<String, bool> = prev.clone();
-    for name in prev.keys() {
-        if !want.contains(name) {
-            next.remove(name);
-        }
-    }
+    let mut next = std::collections::HashMap::new();
+    let mut staged = std::collections::HashMap::new();
     let mut changed = false;
     for entry in list.iter_mut() {
-        let agent = entry["agent"].as_str().unwrap_or_default().to_owned();
-        let desired = if want.contains(&agent) {
-            next.entry(agent.clone())
-                .or_insert(entry["enabled"].as_bool().unwrap_or(true));
-            false
-        } else if let Some(prior) = prev.get(&agent) {
-            *prior
-        } else {
-            entry["enabled"].as_bool().unwrap_or(true)
-        };
-        if entry["enabled"].as_bool().unwrap_or(true) != desired {
+        let agent = entry["agent"].as_str().ok_or("Missing worker agent")?;
+        let account = entry["account"].as_str().ok_or("Missing worker account")?;
+        let key = serde_json::to_string(&(&path, agent, account))?;
+        let enabled = entry["enabled"]
+            .as_bool()
+            .ok_or("Missing worker enablement")?;
+        let skipped = skip.iter().any(|name| name == agent);
+        let original = prev.get(&key).copied().unwrap_or(enabled);
+        if skipped || prev.contains_key(&key) {
+            staged.insert(key.clone(), original);
+        }
+        if skipped {
+            next.insert(key, original);
+        }
+        let desired = super::rotation_generated::enabled_for_rotation(original, skipped);
+        if enabled != desired {
             changed = true;
             entry["enabled"] = serde_json::json!(desired);
         }
     }
-    for name in &want {
-        next.entry(name.clone()).or_insert(true);
+    if !changed && next == prev && !staged_before {
+        return Ok(());
     }
-    // Stage every saved enabled value before the rename and promote `next`
-    // after, so a failure on either side keeps the values for the retry.
-    let mut staged = next.clone();
-    for (name, prior) in &prev {
-        if !want.contains(name) {
-            staged.insert(name.clone(), *prior);
-        }
-    }
+    // Keep both sides of an interrupted rename recoverable for this file and account.
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute(
         "INSERT INTO seat_state(key,value) VALUES('skip_pending',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -77,7 +90,7 @@ pub(super) fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
     if changed {
         let tmp = path.with_extension("json.tmp");
         fs::write(&tmp, serde_json::to_string(&entries)?)?;
-        fs::rename(&tmp, &path)?;
+        fs::rename(&tmp, path)?;
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute(
@@ -87,4 +100,28 @@ pub(super) fn apply_skip(store: &Path, skip: &[String]) -> Result<()> {
     tx.execute("DELETE FROM seat_state WHERE key='skip_pending'", [])?;
     tx.commit()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unskip_never_enables_a_replacement_account() {
+        let store = tempfile::tempdir().unwrap();
+        let file = store.path().join("worker-agents.json");
+        let install = |id: &str, enabled: bool| {
+            fs::write(
+                &file,
+                serde_json::json!([{"agent":"fixture","account":id,"enabled":enabled}]).to_string(),
+            )
+            .unwrap();
+        };
+        install("a", true);
+        mirror(store.path(), &["fixture".into()], &file).unwrap();
+        install("b", false);
+        mirror(store.path(), &[], &file).unwrap();
+        let entries: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        assert_eq!(entries[0]["enabled"], false);
+    }
 }
