@@ -48,3 +48,14 @@ At 074cd4d the absolutely positioned list in `Composer.svelte:353` covered the s
 The separate keyboard and written-message checks had missed their combined height.
 With the list in the layout, a grid track could also cap the textarea before its CSS maximum, leaving the end of a long draft out of view.
 The combined check now requires more than 100 px of reader height, three hit targets across an 88 px swipe, a fully visible thumbnail and bottom row of keys, the end of the draft in view after typing, and zero submissions on hold followed by one on the next tap.
+
+## Delayed images and resize
+
+At 898b18f the [reading check](../../../web/tests/reading.spec.ts) caught a regression in Chromium at 390 and 1280 px.
+The delayed attachment above the visible lines never acquired a height.
+In a 390 px control, changing either the shell or the frame alone from clipped to hidden overflow left the lazy image incomplete with a natural height of zero.
+Changing both loaded the 260 px image and preserved the reading anchor.
+The phone check also inspects the scroll offsets of these containers, the pane and the reader wrapper.
+Only the message region should move.
+A separate resize check observed the input bottom still at 752 px just after shrinking the layout viewport to 544 px.
+The shell now takes the smaller of the layout height and the fitted height so a pending visual viewport event cannot leave it taller than the page.

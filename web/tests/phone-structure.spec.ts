@@ -78,8 +78,9 @@ test.describe('phone workspace', () => {
         await expect(stage).toHaveCSS('overflow-y', 'hidden');
         expect(await page.evaluate(() => {
           window.scrollBy(0, 300);
-          return [scrollY, document.documentElement.scrollHeight - innerHeight];
-        })).toEqual([0, 0]);
+          const outer = Array.from(document.querySelectorAll('.shell, .frame, .pane, .reader'));
+          return [scrollY, document.documentElement.scrollHeight - innerHeight, ...outer.map(el => el.scrollTop)];
+        })).toEqual([0, 0, 0, 0, 0, 0]);
       };
       await moveReader(-1);
       await expect.poll(() => scroll(box)).toBeLessThan(start - 24);

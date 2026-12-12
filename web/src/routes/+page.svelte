@@ -453,9 +453,9 @@
 
 <style>
   :global(html:has(.shell)), :global(body:has(.shell)) { overflow: hidden; overscroll-behavior: none; }
-  .shell { position: relative; top: var(--app-top, 0px); height: var(--app-height, 100dvh); display: flex; flex-direction: column; overflow: clip; }
+  .shell { position: relative; top: var(--app-top, 0px); height: var(--app-height, 100dvh); max-height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
   .top { flex: none; }
-  .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; contain: layout; overflow: clip; }
+  .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; contain: layout; overflow: hidden; }
   .workspace > button { min-height: var(--tap); }
   .frame[hidden] { display: none; }
   .reading :global(.board-keyboard) { z-index: 4; }
