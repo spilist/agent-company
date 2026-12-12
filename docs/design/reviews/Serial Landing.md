@@ -38,7 +38,9 @@ The test still requires the new runtime revision.
 Running the first activation example in an ordinary Bash shell with a pending merge reached a simulated service restart.
 The revised example runs its checks in a subshell.
 In a disposable repository a pending merge, red hold, pending installation, dirty checkout, worker branch, different settings path or existing provider each returned failure with unchanged settings and no restart.
-The clean case wrote the queue settings and requested a restart.
+A space in either saved path also broke a second Bash shell after a simulated restart.
+The block now rejects both paths before writing and the second shell loads the unchanged file.
+In the clean case the block requested a restart and the second shell read both exact paths.
 
 ## Rule placement
 

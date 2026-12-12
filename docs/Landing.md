@@ -99,6 +99,8 @@ Ensure the service can run Git, authenticated gh, Cargo, Node and the user servi
 Confirm the repository's external reviewer covers ready PRs from `ac-report-*` branches.
 The [provider](../crates/ac-cli/src/workspace/landing/Provider.md) has only been exercised against doubles for GitHub and systemd.
 Run **Start or resume** through the board check in the primary checkout.
+Use absolute checkout and key paths containing only ASCII letters, digits, slash, dot, underscore and hyphen.
+The settings file must load as plain assignments in both Bash and the service manager.
 For the standard service file and settings, use this Bash block once.
 
 ```sh
@@ -113,7 +115,15 @@ For the standard service file and settings, use this Bash block once.
   done
   test "$AC_SETTINGS" = "$HOME/.config/agent-company/workspace.env" || exit 1
   test -f "$AC_SETTINGS" && test -w "$AC_SETTINGS" && test -s "$KEY" || exit 1
-  if grep -q '^AC_LANDING_' "$AC_SETTINGS"; then exit 1; else test "$?" = 1 || exit 1; fi
+  LC_ALL=C
+  for path in "$PWD" "$KEY"; do
+    [[ "$path" =~ ^/[a-zA-Z0-9._/-]+$ ]] || exit 1
+  done
+  if grep -Eq '^[[:space:]]*(export[[:space:]]+)?AC_LANDING_' "$AC_SETTINGS"; then
+    exit 1
+  else
+    test "$?" = 1 || exit 1
+  fi
   printf '%s\n' '' AC_LANDING_PROVIDER=builtin:github AC_LANDING_GITHUB_REPO=spilist/agent-company \
     AC_LANDING_GITHUB_SLUG=ac "AC_LANDING_GITHUB_CHECKOUT=$PWD" AC_LANDING_MANAGED_INSTALL=1 \
     "AC_LANDING_KEY=$KEY" >> "$AC_SETTINGS" || exit 1
