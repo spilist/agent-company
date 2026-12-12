@@ -1,9 +1,19 @@
 <script lang="ts">
   import '../tokens.css';
+  import { onMount } from 'svelte';
+  onMount(() => {
+    const device = matchMedia('(prefers-color-scheme: light)');
+    const sync = () => document.documentElement.toggleAttribute('data-system-light', device.matches);
+    sync();
+    device.addEventListener('change', sync);
+    return () => device.removeEventListener('change', sync);
+  });
   let { children } = $props();
 </script>
 {@render children()}
 <style>
+  /* The offline journal inlines tokens.css and has no asset directory. */
+  @import '../../../vendor/overlord/web/src/theme.css' layer(overlord);
   :global(*) { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   :global(body) { margin: 0; font: var(--fs-body)/1.4 var(--sans); color: var(--fg); background: var(--bg); -webkit-text-size-adjust: 100%; }
   :global(button), :global(input), :global(textarea), :global(select) { font: inherit; }

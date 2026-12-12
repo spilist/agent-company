@@ -126,7 +126,7 @@
 </nav>
 
 <style>
-  .fold { position: absolute; z-index: 5; bottom: 10px; right: -12px; display: grid; place-items: center; width: var(--width-fold); height: 30px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--bg); box-shadow: var(--shade); }
+  .fold { position: absolute; z-index: 5; bottom: 10px; right: -12px; display: grid; place-items: center; width: var(--width-fold); height: 30px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--bg); box-shadow: var(--popover-shadow); }
   .fold svg { width: var(--width-icon); height: 17px; stroke: currentColor; stroke-width: 2; fill: none; }
   .side { position: relative; display: flex; min-height: 0; min-width: 0; background: var(--bg); }
   .panel { border-right: 1px solid var(--line-strong); display: flex; flex-direction: column; min-width: 0; flex: 1; padding: var(--space-inset-top) var(--sr) var(--space-inset) 0; }

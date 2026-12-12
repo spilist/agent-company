@@ -4,7 +4,7 @@ NPM := npm exec --yes --package=npm@$(NPM_VERSION) -- npm
 export PATH := $(CURDIR)/.tools/bin:$(HOME)/.elan/bin:$(PATH)
 ISOLATED := "$(CURDIR)/target/isolated"
 RUST_HOST = $(shell rustc -vV | sed -n 's/^host: //p')
-CARGO_TEST = RUST_TEST_THREADS=$${RUST_TEST_THREADS:-6} cargo test --locked --target "$(RUST_HOST)" --config 'target.$(RUST_HOST).runner=[$(ISOLATED)]'
+CARGO_TEST = RUST_TEST_THREADS=$${RUST_TEST_THREADS:-6} cargo test --locked --target "$(RUST_HOST)" --config 'target.$(RUST_HOST).runner=[$(ISOLATED)$(1)]'
 SPEC_DIR := crates/ac-cli/src/docs/spec
 DOCSPEC := $(SPEC_DIR)/.lake/build/bin/docspec
 CONVERSATION_SPEC_DIR := crates/ac-cli/src/conversations/spec
@@ -54,6 +54,10 @@ context-hook-build: tools-own
 
 install:
 	cargo install --locked --path crates/ac-cli $(if $(PREFIX),--root "$(PREFIX)",)
+
+.PHONY: overlord-web overlord-build install-overlord
+overlord-web overlord-build install-overlord:
+	cargo run --locked --quiet --example overlord -- $@ $(NPM_VERSION)
 
 # Installs the checked-out revision on this host's workspace; see web/Workspace.md.
 upgrade:
@@ -251,6 +255,14 @@ test: target/isolated target/prepare target/landing-fixture .tools/lib/tla2tools
 mutation:
 	cargo run --locked --quiet -- mutation daily .worker
 
+.PHONY: worker-observers
+OVERLORD_TEST_HOME := /tmp/home
+OVERLORD_TMP := ,"env","TMPDIR=$(OVERLORD_TEST_HOME)","OVERLORD_CONFIG_DIR=$(OVERLORD_TEST_HOME)/fixture"
+worker-observers: target/isolated overlord-web
+	$(call CARGO_TEST,$(OVERLORD_TMP)) --manifest-path vendor/overlord/Cargo.toml
+	cargo build --locked --manifest-path vendor/overlord/Cargo.toml
+	$(CARGO_TEST) --test workspace-command seat_tick_test::go_profiles -- --ignored
+
 .PHONY: isolation-host isolation-test rust-test web-checks
 
 isolation-host:
@@ -288,9 +300,7 @@ verify: isolation-test
 	@echo "== Rust format and Clippy =="; time cargo fmt --all -- --check
 	@time cargo clippy --locked --all-targets -- -D warnings
 	@echo "== Rust tests =="; time $(MAKE) rust-test TEST_ARGS=
-	@echo "== Muse observer =="; $(ISOLATED) python3 -m unittest discover -s extensions/muse
-	@echo "== Muse quota =="; $(ISOLATED) python3 -m unittest discover -s extensions/muse-quota
-	@echo "== OpenCode observer =="; $(ISOLATED) python3 -m unittest discover -s extensions/opencode
+	@echo "== Native worker observers =="; time $(MAKE) worker-observers
 	@echo "== Documentation =="; time $(MAKE) docs-verify
 	cargo run --locked --quiet -- company describe --json > /dev/null
 	@echo "== Structural checks =="; time $(MAKE) structural

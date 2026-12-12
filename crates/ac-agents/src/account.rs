@@ -48,6 +48,9 @@ fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<Stri
     };
     let metadata =
         std::fs::metadata(&path).map_err(|_| "Cannot read the CLI account configuration")?;
+    if !metadata.is_file() {
+        return Err("CLI account configuration must be a file".into());
+    }
     if metadata.len() > 1024 * 1024 {
         return Err("CLI account configuration exceeds 1 MiB".into());
     }
@@ -55,6 +58,9 @@ fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<Stri
     let value: Value =
         serde_json::from_slice(&bytes).map_err(|_| "Cannot parse the CLI account configuration")?;
     let digest = if spec.identity.is_empty() {
+        if !value.is_object() {
+            return Err("CLI profile must be a JSON object".into());
+        }
         // Muse usage has no account id. Bind the local profile across probe and launch.
         Sha256::digest(&bytes)
     } else {
@@ -195,6 +201,9 @@ mod tests {
             read_identity("claude", dir.path(), None).unwrap(),
             "claude:1b746b8b0a0c647f3686"
         );
+        assert!(read_identity("muse", dir.path(), None).is_err());
+        std::fs::create_dir_all(dir.path().join(".config/muse")).unwrap();
+        std::fs::write(dir.path().join(".config/muse/auth.json"), "null").unwrap();
         assert!(read_identity("muse", dir.path(), None).is_err());
     }
 
