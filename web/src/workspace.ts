@@ -126,6 +126,11 @@ export function lastWords(data: Workspace, thread: Thread): { who: string; at: s
   const last = data.comments.filter(c => c.thread === thread.id).at(-1);
   return last && { who: actorName(data, last.actor), at: last.recorded_at, line: last.body.trim().split('\n')[0].replace(/\s+/g, ' ') };
 }
+export function latestReport(data: Workspace, taskId: string) {
+  const task = data.journal.tasks.find(t => t.id === taskId);
+  return task?.reports.find(report => report.id === task.latest_report);
+}
+
 /** A time of day, or the date once it is older; it never counts up, so what is drawn does not change as the clock moves. */
 export const stamp = (at: string) => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 /** The one-line review status for a report's own commit, mirroring Board.lean reviewStatus.

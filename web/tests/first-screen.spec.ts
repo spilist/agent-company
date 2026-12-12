@@ -115,6 +115,8 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await expect(waits.locator('.row', { hasText: 'Reported repair task' })).toContainText('fixture-claude');
     await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).toContainText('fixture-codex');
     await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).not.toContainText('fixture-claude');
+    await expect(waits.locator('.row[data-kind="work"]')).toHaveText([/Waiting \d+m/, /Waiting \d+m/]);
+    await expect(goals.locator('time')).toHaveCount(2);
     // One task, one row: work rows count matches the two genuine waits.
     const workRows = await waits.locator('.row[data-kind="work"]').count();
     expect(workRows, 'one row per genuinely waiting task').toBe(2);
@@ -195,6 +197,11 @@ test('toolbar labels are readable and Home returns to level 0 from any view', as
     const labels = await toolbar.locator('.tab-label').evaluateAll(els => els.map(el => el.textContent?.trim()));
     expect(labels).toContain('Home'); expect(labels).toContain('Boards'); expect(labels).toContain('Recent');
     expect(labels).toContain('Links'); expect(labels).toContain('Settings'); expect(labels).toContain('Collapse');
+    await page.setViewportSize({ width: 1280, height: 360 });
+    await page.locator('.stage').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(page.getByLabel('New request', { exact: true })).not.toBeInViewport();
+    await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(page.getByLabel('New request', { exact: true })).toBeInViewport();
     // Links then Home: the first screen comes back in one tap.
     await toolbar.getByRole('button', { name: 'Main links', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Main links', exact: true })).toBeVisible();
@@ -257,7 +264,21 @@ test('desktop collapsed sidebar still shows decisions in the stage', async ({ pa
     await f.start();
     await f.connect(page);
     await expect(page.locator('main [data-decision], [data-decision]')).toHaveCount(0);
+    const home = page.getByRole('toolbar').getByLabel('Home', { exact: true });
+    const at = await home.boundingBox();
     await page.getByRole('button', { name: 'Collapse the sidebar', exact: true }).click();
+    expect(await home.boundingBox()).toEqual(at);
+    await expect(page.getByRole('button', { name: 'Expand the sidebar' })).toHaveText(/Expand/);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.evaluate(() => document.documentElement.style.setProperty('--sl', '47px'));
+    const boards = page.getByRole('button', { name: 'Boards and decisions' });
+    expect((await boards.boundingBox())!.x).toBeGreaterThanOrEqual(47);
+    const narrow = await home.boundingBox();
+    await boards.click();
+    await expect(page.getByLabel('Find a conversation')).toBeVisible();
+    expect(await home.boundingBox()).toEqual(narrow);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Expand the sidebar', exact: true })).toBeVisible();
     // Even collapsed, the stage renders the decisions section (possibly empty).
     await expect(page.getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();

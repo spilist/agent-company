@@ -21,6 +21,7 @@
 
 <section class="zoom" data-zoom={board.key} aria-label={`${board.title} zoomed in`}>
   <div class="crumb-head"><nav class="crumbs" aria-label="Breadcrumb"><a href={board.repository ? repositoryAddress(root, board.repository) : root} onclick={e => inside(e, up)}>{board.repository ?? 'Company'}</a><span aria-hidden="true" class="sep">›</span></nav><h1>{board.title}</h1></div>
+  {#snippet details()}
   {#if goal}
     {#each goal.work as work, index (work.task)}
       <div class="work" data-phase={work.phase}>
@@ -41,7 +42,9 @@
     <ul class="products">{#each board.goals as id (id)}<li><a href={addressOf(data, root, `mission:${id}`)}>{data.goals.find(g => g.mission === id)?.title}</a></li>{:else}<li class="muted">No goal names this area yet.</li>{/each}</ul>
     {#if board.readings.length}<h2 class="secondary">Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}
   {/if}
-  {#if drawn}<h2 class="conversations-heading">Conversations</h2><div class="canvas"><WhiteboardView {data} board={drawn} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} /></div>{/if}
+  <h2 class="conversations-heading">Conversations</h2>
+  {/snippet}
+  {#if drawn}<div class="canvas"><WhiteboardView {details} {data} board={drawn} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} /></div>{:else}{@render details()}{/if}
 </section>
 
 <style>

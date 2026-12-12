@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick, type Snippet } from 'svelte';
+  import { keyboardSurface } from './keyboard.ts';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   let { value = $bindable(''), composing = $bindable(''), draft = $bindable(''), label = 'Your answer', placeholder = 'Or explain it in your own words, or paste an image…', rows = 2, onpaste, onkeydown, children, open = $bindable(false) }: { value: string; composing?: string; draft?: string; label?: string; placeholder?: string; rows?: number; onpaste?: (event: ClipboardEvent) => void; onkeydown?: (event: KeyboardEvent) => void; children?: Snippet; open?: boolean } = $props();
   let editor: HTMLTextAreaElement;
@@ -59,7 +60,7 @@
 {@render children?.()}
 {#if problem}<p role="alert">{problem}</p>{/if}
 {#if open}
-  <div class="keyboard">
+  <div class="keyboard" {@attach keyboardSurface}>
   <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(value.slice(start, end)).catch(() => problem = 'Clipboard access was not available.'); }} onpaste={pasteClipboard} onhide={() => { flush(); open = false; editor.blur(); }} ontext={insert} onkey={key} oncompose={(text: string) => composing = text} />
   </div>
 {/if}

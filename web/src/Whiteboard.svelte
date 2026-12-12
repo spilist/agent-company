@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import InputStatus from './InputStatus.svelte';
   import Composer from './Composer.svelte';
   import { inputStatus, written } from './input-status.ts';
   import { actorName, frameOf, lastWords, stamp, targetKey, threadTitle, type Board, type ImageRef, type Outbox, type SavedSubmission, type Workspace } from './workspace.ts';
-  let { data, board, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
+  let { details, data, board, selected, open, outbox, upload, loadImage, connected, pending, busy }: { details?: Snippet; data: Workspace; connected: boolean; pending: SavedSubmission | null; busy: boolean; board: Board; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   let canvasWidth = $state(534);
   const columns = $derived(Math.max(1, Math.floor((canvasWidth + 8) / 246)));
   let positions = $state<Record<string, { x: number; y: number }>>({});
@@ -70,8 +70,9 @@
 </script>
 
 <section class="board" aria-label={`${board.title} whiteboard`} data-board={board.key}>
-  <div class="board-heading"><div><span class="kind">{board.target.kind === 'main' ? 'COMPANY' : board.target.kind === 'mission' ? 'GOAL' : board.target.kind.toUpperCase()}</span><h2>{board.title}</h2></div></div>
+  {#if !details}<div class="board-heading"><div><span class="kind">{board.target.kind === 'main' ? 'COMPANY' : board.target.kind === 'mission' ? 'GOAL' : board.target.kind.toUpperCase()}</span><h2>{board.title}</h2></div></div>{/if}
   <div class="new-note"><Composer {context} thread={null} target={board.target} {outbox} {upload} {loadImage} label="New post-it" placeholder={`A new post-it on ${board.title}…`} /></div>
+  {@render details?.()}
   <div class="notes" bind:clientWidth={canvasWidth} style:height={`${height}px`}>
     {#each board.threads as thread, index (thread.id)}
       {@const frame = frameOf(data, thread)}

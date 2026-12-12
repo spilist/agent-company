@@ -51,6 +51,8 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await expect(card.locator('textarea')).toHaveCount(1);
     await expect(region(page)).not.toContainText('waiting for you');
     await expect(page).toHaveTitle('(1) Agent Company');
+    await expect(region(page).locator('.head')).toContainText('1 waiting');
+    await expect(page.getByRole('toolbar', { name: 'Views' })).not.toContainText('1');
     await shots('one', 1);
 
     const two = await ask(task, '릴리스 노트에 내부 리팩터링도 적습니까, 아니면 사용자가 보는 변화만 적습니까?', []);
@@ -116,6 +118,7 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await touch.setViewportSize({ width: 390, height: 664 });
     await pane.getByLabel('Your answer', { exact: true }).tap();
     const keyboard = pane.getByRole('group', { name: 'Virtual keyboard' });
+    expect(await keyboard.evaluate(el => el.dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true })))).toBe(false);
     await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
     await expect(pane.getByLabel('Your answer', { exact: true })).toHaveValue('하');

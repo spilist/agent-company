@@ -68,12 +68,15 @@ test('writing keeps its text while the board refreshes', async ({ browser }) => 
       return { focusedSearch: document.activeElement === search, searchValue: search ? (search as HTMLInputElement).value : null, ghosts };
     });
     expect(state.focusedSearch, 'search never takes focus while writing').toBe(false);
-    expect(state.searchValue).toBe('');
+    expect(state.searchValue).toBeNull();
     expect(state.ghosts, 'no composition is rendered away from the input').toBe(0);
     await kbd.getByRole('button', { name: 'ㄱ', exact: true }).tap();
     await kbd.getByRole('button', { name: 'ㅡ', exact: true }).tap();
     await kbd.getByRole('button', { name: 'ㄹ', exact: true }).tap();
     await expect(message(page)).toHaveValue('한글');
+    await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+    await page.getByRole('button', { name: 'Boards and decisions' }).tap();
+    await expect(page.getByLabel('Find a conversation')).toHaveValue('');
   } finally { await context.close(); await f.close(); }
 });
 
