@@ -15,7 +15,11 @@ ac --help
 make company-view
 ```
 
-`make bootstrap` installs the repository Git hooks; `make hooks` installs it separately. The pre-commit hook protects the root `AGENTS.md` and the pre-push hook checks outgoing history under [worker publication](Landing.md#worker-publication). It preserves an existing `core.hooksPath` instead of replacing it; integrate both hooks there if one is already configured. Git permits deliberate bypass with `--no-verify`, so this is a local guard rather than a server-side policy.
+`make bootstrap` installs the repository Git hooks.
+Run `make hooks` to install them separately.
+The pre-commit hook protects the root `AGENTS.md` and the pre-push hook checks outgoing history under [worker publication](Landing.md#worker-publication).
+If an existing `core.hooksPath` is configured, setup preserves it and you must integrate both hooks there.
+Git permits deliberate bypass with `--no-verify`, so this is a local guard rather than a server-side policy.
 
 `make install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
 Run it again after updating the checkout, or use `make install PREFIX=/chosen/directory` to install under that directory's `bin`.
@@ -37,6 +41,7 @@ A missing prerequisite stops verification. On macOS, `make verify` stops at the 
 `make verify` runs the hook tests, Cargo test binaries, Python observer suites and Playwright through [the test launcher](../tools/isolated.rs).
 Use `make rust-test TEST_ARGS='--test workspace-command upgrade_test'` after `make formal` for a focused run or `make target/isolated && target/isolated target/debug/ac --help` from the checkout root for a worker trial.
 `make test D=...`, `make hook-test` and `make web-verify` use the same launcher for those tests.
+The Rust test targets and hosted CI build [the landing fixture](../tools/landing-fixture.rs) and [the preparation tool](../tools/prepare.rs) before running the tests.
 Raw `cargo test`, `npm test`, Python invocations and arbitrary worker commands bypass the Make recipes.
 The hosted workflow compiles the launcher tests but runs the suites directly because its disposable runners have no operator store, services or panes and need no change to their namespace policy.
 Compilation, proof and model tools, repository checks such as `ac docs check` and `ac company describe`, package tools and advisory downloads remain trusted host operations with their normal caches.
@@ -137,6 +142,8 @@ The translator has an arm only for what a converted rule uses, so a rule that ne
 The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
 
+Use the [landing guide](Landing.md) for worker publication, review, main approval checks, merge and installation.
+
 ## Writing work
 
 The prompts in `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` connect intent, evidence, and consumer acceptance.
@@ -193,7 +200,9 @@ Work that needs its own copy of a repository, such as a review, a probe or an im
 A claim lasts until `ac slot release TOKEN`; when no slot is free, `ac slot list` shows each holder and its token, and a clean slot whose holder has stopped can be released by anyone.
 A clean tree is also the normal state of work waiting for review, so confirm with the holder or its delegator before releasing another's claim.
 A slot's `scratch` folder holds its temporary stores, and the next claim empties it.
-In a slot, `make web-share` links each installed web package of the main checkout instead of installing them again.
+In a slot, `make web-share` links packages from the main checkout when its installed lockfile matches the slot.
+The `web-bootstrap` target records the lockfile in `node_modules/.ac-lock` after installation.
+When that evidence is missing or stale, the slot installs its own dependencies.
 Never link `web/node_modules` itself: SvelteKit writes a checkout's generated configuration and types into `web/node_modules/$app`, so through such a link the Svelte check resolves imports against the other checkout's sources, and the web targets refuse it.
 In a slot, `make tools-share` likewise links the main checkout's `.tools/bin` and `.tools/lib` into the slot's own `.tools`.
 Never link `.tools` itself: a hook build writes its generation there and selects it, so through such a link a slot's `make verify` replaces the main checkout's hook with its branch's, and the hook build and `make doctor` refuse it.

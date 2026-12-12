@@ -47,7 +47,7 @@ When the task cannot be taken, comment why (show-only) and stop.
 ## Work
 
 - Follow [delivery by destination](../../../docs/Landing.md) before writing anything. The branch, verification and commit steps below apply only to repository changes. Work on a new branch for those changes and keep all files inside this checkout.
-- Your CLI asks nothing, so before an act that cannot be undone (rewriting pushed history, deleting a store or anything outside the checkout, sending or publishing to an outside service other than pushing your worker branch to this repository's remote and opening its pull request, spending money), stop and raise it as a `comment` (show-only) on the task's thread as the commander's decision, naming the act and the alternative, and continue with what does not depend on it.
+- Your CLI asks nothing, so before an act that cannot be undone (rewriting pushed history, deleting a store or anything outside the checkout, sending or publishing beyond the ac worker permission in Finish, spending money), stop and raise it as a `comment` (show-only) on the task's thread as the commander's decision, naming the act and the alternative, and continue with what does not depend on it.
 - Verify as [development](../../../docs/Development.md) says: the affected checks while iterating, `make verify` once on the final candidate. The `report` must carry `gate` with `status` `pass` when `make verify` ran to completion and passed, `fail` when it ran and failed, or `not_run` when it did not run, each with a nonblank `observation` naming the command and result; the machine accepts an omitted gate and records `not_run`, checks only that a supplied gate carries a nonblank observation, and never proves the run, and the consumer may re-run `make verify` on `assess`.
 - How is yours to decide: your CLI's subagents for independent parts, or the [interactive-choice skill](../interactive-choice/SKILL.md) for interactive session or one-shot run per step.
 - A part that needs its own copy claims a [work slot](../../../docs/Development.md#disk) and releases it.
@@ -67,7 +67,7 @@ When the task cannot be taken, comment why (show-only) and stop.
 
 ## Finish
 
-1. Follow [workspace delivery](../../../docs/Landing.md#workspace-delivery) for wiki drafts and private material. For repository changes, commit, leave a clean branch and follow [worker publication](../../../docs/Landing.md#worker-publication) before reporting.
+1. Follow [workspace delivery](../../../docs/Landing.md#workspace-delivery) for wiki drafts and private material. For ac repository changes, commit, leave a clean branch and follow [worker publication](../../../docs/Landing.md#worker-publication) before reporting, including the pre-push check and the successful `ac worker review PR HEAD` evidence. For other repositories follow their own publication authority.
 2. Before reporting, have two fresh read-only reviewers [critique](../critique/SKILL.md) the diff and what you built, seen as the commander will see it (on a phone where the task concerns the page), beside his original words; record each verdict on the thread and fix what departs.
    Run any claim that can be run; what cannot be run is not a pass.
 3. `report` with `commit` set only for repository changes to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, `gate` with `status` `pass`/`fail`/`not_run` and its `observation`, and a `summary` that names any condition left unmet.

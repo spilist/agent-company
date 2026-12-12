@@ -61,7 +61,6 @@ crates/ac-cli/src/workspace/command_test/settings.rs	tailnet	f0699f03b69d18e5625
 crates/ac-cli/src/workspace/command_test/upgrade_test.rs	email	2a661af00e4c78630ba249d44ccd1383a7050a2db7d88ee84759cd20f3562b19	main
 crates/ac-cli/src/workspace/command_test/upgrade_test.rs	email	9d1420ea6ce70961a3ab4cb81c01c6cf6cacedb0cdf5d875b6b14b8aa39546a0	main
 crates/ac-cli/src/workspace/command_test/upgrade_test.rs	email	c115351b4f15cdb7a6ebc54640b87177ec947ac267abc9c0b2cd33e247c7cbfa	main
-crates/ac-cli/src/workspace/command_test/upgrade_test.rs	email	dc9adaebbfd8b363fb61fc0f7d7d7847533f91f0921bd46b8f624f2eb2bfd6f3	main
 crates/ac-cli/src/workspace/command_test/upgrade_test.rs	tailnet	9fc916ef2819e2e9d731e8d993ff23869bba1c21179d4c0d4da0694ac02793f5	main
 crates/ac-cli/src/workspace/command_test/upgrade_test.rs	tailnet	c115351b4f15cdb7a6ebc54640b87177ec947ac267abc9c0b2cd33e247c7cbfa	main
 crates/ac-cli/src/workspace/command_test/upgrade_test.rs	tailnet	df201f864528cde55d28d30998f7c9f60935fa8d28fc738f745b6c6033f81665	main
