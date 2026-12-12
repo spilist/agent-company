@@ -133,6 +133,7 @@ interface HangulBackspace {
 }
 
 export interface HangulComposer {
+  preview: (jamo: string) => HangulStep;
   input: (jamo: string) => HangulStep;
   backspace: () => HangulBackspace;
   flush: () => string;
@@ -144,6 +145,14 @@ class HangulAutomaton {
   private cho: number | null = null;
   private jung: number | null = null;
   private jong: number | null = null;
+
+  preview = (jamo: string): HangulStep => {
+    const next = new HangulAutomaton();
+    next.cho = this.cho;
+    next.jung = this.jung;
+    next.jong = this.jong;
+    return next.input(jamo);
+  };
 
   composing = (): string => {
     if (this.cho !== null && this.jung !== null) return syllable(this.cho, this.jung, this.jong ?? 0);
@@ -258,6 +267,7 @@ class HangulAutomaton {
 export function createHangulComposer(): HangulComposer {
   const automaton = new HangulAutomaton();
   return {
+    preview: automaton.preview,
     input: automaton.input,
     backspace: automaton.backspace,
     flush: automaton.flush,

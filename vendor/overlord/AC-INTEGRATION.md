@@ -9,3 +9,8 @@ was split from its controller to remove a type-only import cycle in ac's checker
 The ac-specific layout, API adapter and text editor adapter live outside this
 tree. Future updates should compare against this base and carry these changes
 forward deliberately; a generally useful fix can be offered upstream separately.
+
+For local text fields, the optional `onpreview` callback projects a pending
+character through a copy of the Hangul state and `clearActiveChars` cancels
+pending contacts before a local edit or Write.
+The terminal still receives text only through the original commit callbacks.
