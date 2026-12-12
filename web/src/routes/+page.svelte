@@ -322,6 +322,7 @@
     reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
   let inlinePanel = $state<RailPanel>();
+  $effect(() => { if ((inlinePanel === 'Tokens' && !data?.overlord) || (inlinePanel === 'Machines' && !data?.seat?.machines)) inlinePanel = undefined; });
   const popover = () => document.querySelector<HTMLElement>('.side :popover-open');
   function dismissPanel() { inlinePanel = undefined; popover()?.hidePopover(); }
   function togglePanel(panel: RailPanel) { inlinePanel = inlinePanel === panel ? undefined : panel; }

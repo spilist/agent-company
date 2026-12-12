@@ -154,3 +154,16 @@ Checking that geometry failed at both widths before the change.
 Normal tracking and regular weight for pressed controls put the text 3 and 3.63 pixels inside the button, leaving a gap beside the two-pixel stripe.
 The other visible labels also fit, including Machines and Tokens, whose expanded state keeps its emphasis.
 The existing rail widths, scrolling, button targets and panel behavior are unchanged.
+
+## Availability during a refresh
+
+The phone selection must clear when its button leaves the rail.
+At `2dbcb438` the [page](../../../web/src/routes/+page.svelte) kept its inline selection at line 324 even when a replacement workspace snapshot removed the selected control.
+The sidebar gated the buttons on available data but rendered the inline row from the selection alone.
+In a 390-pixel Chromium fixture with a temporary home and restricted path, removing Overlord left the quota rows visible and removing machine readings left the table shell.
+Escape dismissed both.
+The expanded layout already removes the native popover with its control.
+The earlier disclosure test switched layouts with the same data throughout.
+The [refresh test](../../../web/tests/frame-currency.spec.ts) now removes and restores each control while its panel is open.
+Clearing the selection when the control disappears keeps the panel closed on return until another tap.
+This exercises replacement snapshots, independent of whether a running server changes configuration.

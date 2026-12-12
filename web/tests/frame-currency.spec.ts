@@ -86,7 +86,28 @@ async function connectOverlord(page: Page, quotas: (route: Route) => Promise<voi
   await page.goto('https://workspace.test/agent-company/');
   await page.getByLabel('Access key', { exact: true }).fill('test');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  return data;
 }
+
+test('a folded phone panel stays closed when its control disappears and returns', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const data = await connectOverlord(page, route => route.fulfill({ json: { updated_at: Date.now(), accounts: [] } }));
+  for (const name of ['Tokens', 'Machines']) {
+    const button = page.getByRole('button', { name, exact: true });
+    await button.click();
+    await expect(page.locator('.rail-row')).toBeVisible();
+    const { overlord, seat } = data;
+    if (name === 'Tokens') delete data.overlord;
+    else delete data.seat;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(button).toBeHidden();
+    await expect(page.locator('.rail-row')).toBeHidden();
+    Object.assign(data, { overlord, seat });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(button).toBeVisible();
+    await expect(page.locator('.rail-row')).toBeHidden();
+  }
+});
 
 test('a named quota can be exhausted while the weekly pie is healthy', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
