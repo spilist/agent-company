@@ -185,7 +185,7 @@ It replaces `STORE/worker-local.json` atomically on success.
 A failed roster read leaves the previous check time intact.
 Missing or stale readings leave recognition unknown.
 The table includes a CLI when at least one machine has an installed profile observation, a current service lookup failure or a recorded delivery.
-**CLI not found by the service** means the local quota collector could identify the profile but could not locate that executable.
+**CLI error** (the API's **CLI not found by the service**) means the local quota collector could identify the profile but could not locate that executable.
 The survey matches the named error to a unique local provider and account, even when the starter also lacks the executable.
 It records only the collection time in `missing_cli_at`, without copying error text, account identifiers or paths.
 Both the collection and the survey must be current for the warning to appear.
@@ -193,9 +193,18 @@ A retained balance keeps its original timestamp and cannot authorize pickup afte
 When upgrading, update the controller before importing surveys with this optional field, then [verify the new daemon reading](<../../../../../docs/design/reviews/Native Worker Observations.md#service-path-and-usage>).
 Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
-A filled circle means ready, an empty ring means at limit, a dash means missing, an exclamation mark signals a service lookup failure and a question mark covers other unavailable readings.
-A date beside the mark identifies the last real report.
-Select a cell to read the reason, then expand that line for the full timestamp, automatic pickup, tests and task links.
+**Missing** means the worker could not find the CLI on its PATH.
+**At limit** means a current quota check found no allowance left.
+A date below the status identifies the last real report.
+Select a status to read the reason, full timestamp, automatic pickup, tests and task links.
+The question mark beside Auto explains readiness, dates and local automatic starts.
+
+Machines without a current check or any deliveries appear below the table.
+Select one to see why readiness is unknown.
+**No reading** on a peer means the workspace has no matching [peer survey](#peer-readings).
+The roster alone cannot establish which CLIs are installed or whether the machine is online.
+**Stale** means the reading expired or the machine clocks disagree.
+When a delivery keeps a column visible, its heading still shows the problem.
 The [selection follows its visible cell](<../../../../../docs/design/reviews/Machine Evidence.md#selection-follows-the-visible-cell>) as readings change.
 The seat switch stays in Settings.
 The page refreshes when the source data change or when a check or quota window expires, even without journal traffic.

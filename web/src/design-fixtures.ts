@@ -78,6 +78,7 @@ export const ATLAS_MACHINES: Workspace = {
   seat: { enabled: false, reason: null, skip: [], version: 0, machines: [
     sampleMachine('local', true, ['Quota exhausted', 'Fit']),
     sampleMachine('laptop', false, ['Unavailable', 'CLI not found by the service']),
+    { host: 'office-macbook', local: false, fresh: false, checked_at: null, agents: [] },
   ] },
 };
 
