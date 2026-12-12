@@ -9,6 +9,45 @@ use super::subproc::output_within;
 use crate::{procs, tmux};
 
 #[test]
+fn only_a_plain_http_address_is_a_board() {
+    use super::http_util::board;
+    assert_eq!(board(" https://board.example "), Some("https://board.example/".into()));
+    assert_eq!(
+        board("http://127.0.0.1:8080/agent-company/"),
+        Some("http://127.0.0.1:8080/agent-company/".into())
+    );
+    for refused in [
+        "",
+        "board.example",
+        "javascript:alert(1)",
+        "https://",
+        "https:///x",
+        "https://a.example/?x=1",
+        "https://a b",
+        "https://board@evil.example/",
+        "https://board:pw@evil.example/",
+    ] {
+        assert_eq!(board(refused), None, "{refused}");
+    }
+}
+
+#[test]
+fn the_configured_board_reaches_the_page_in_the_peer_list() {
+    let cfg = super::Config {
+        listen: "127.0.0.1:7377".into(),
+        name: "test".into(),
+        peers: Vec::new(),
+    };
+    assert!(super::routes::peers_answer(&cfg, None).get("board").is_none());
+    // Only this test reads the variable.
+    unsafe { std::env::set_var("OVERLORD_BOARD", "https://board.example/board") };
+    let board = super::http_util::configured_board();
+    let answer = super::routes::peers_answer(&cfg, board.as_deref());
+    assert_eq!(answer["board"], "https://board.example/board/");
+    assert_eq!(answer["self"], "test");
+}
+
+#[test]
 fn decode() {
     assert_eq!(percent_decode("%2562"), "%62");
     assert_eq!(percent_decode("a+b%"), "a b%");
@@ -88,6 +127,7 @@ fn test_session(pane: &str, agent: Option<procs::Agent>, kind: Option<&'static s
         activity: None,
         task: None,
         pending_questions: 0,
+        recent_links: Vec::new(),
         input_clear: None,
         bell: 0,
     }
@@ -344,3 +384,87 @@ fn keys_from_a_non_browser_client_do_not_hold_back_push() {
     assert!(presence("/api/seen", false));
     assert!(!presence("/api/settings", true));
 }
+
+mod preview_address {
+    use super::super::routes::{Sandboxed, sandboxed};
+
+    const KEY: &str = "0123456789abcdef0123456789abcdef";
+
+    fn fetch(url: &str) -> Sandboxed<'_> {
+        sandboxed(url, KEY, false)
+    }
+
+    fn navigate(url: &str) -> Sandboxed<'_> {
+        sandboxed(url, KEY, true)
+    }
+
+    /// The preview and its own files: every relative link keeps the key.
+    #[test]
+    fn is_served_with_the_key() {
+        let page = format!("/view/{KEY}/0/work/index.html");
+        assert_eq!(fetch(&page), Sandboxed::View("0/work/index.html"));
+        assert_eq!(navigate(&page), Sandboxed::View("0/work/index.html"));
+        let script = format!("/view/{KEY}/0/work/app.js?v=2");
+        assert_eq!(fetch(&script), Sandboxed::View("0/work/app.js"));
+        let asset = format!("/ext/{KEY}/csv-view/dist/main.js");
+        assert_eq!(fetch(&asset), Sandboxed::Ext("csv-view/dist/main.js"));
+        assert_eq!(fetch("/ext/theme.css"), Sandboxed::Theme);
+    }
+
+    /// A page that was not given the address cannot fetch a file by writing the rest of it.
+    #[test]
+    fn is_refused_to_a_fetch_without_the_key() {
+        for guess in [
+            "/view/0/work/secret.txt",
+            "/view/%250/work/secret.txt",
+            "/view/0123456789abcdef0123456789abcdee/0/work/secret.txt",
+            "/view/0123456789ABCDEF0123456789ABCDEF/0/work/secret.txt",
+            "/view/0123456789abcdef0123456789abcdef",
+            "/view//0/work/secret.txt",
+            "/ext/csv-view/index.html",
+            "/ext/csv-view/extension.json",
+            "/ext/theme.css/x",
+            "/view/",
+            "/api/file",
+        ] {
+            assert_eq!(fetch(guess), Sandboxed::Refused, "{guess}");
+        }
+    }
+
+    /// The dashboard opens a preview by navigating a frame or a tab, which is sent on.
+    #[test]
+    fn is_where_a_navigation_without_the_key_is_sent() {
+        let to = |address: String| Sandboxed::Redirect(address);
+        let page = format!("/view/{KEY}/0/work/index.html");
+        assert_eq!(navigate("/view/0/work/index.html"), to(page.clone()));
+        let entry = format!("/ext/{KEY}/csv-view/index.html");
+        assert_eq!(navigate("/ext/csv-view/index.html"), to(entry));
+        // A key from before a restart is replaced, not kept as the pane.
+        let old = "/view/ffffffffffffffffffffffffffffffff/0/work/index.html";
+        assert_eq!(navigate(old), to(page));
+        assert_eq!(navigate("/api/file"), Sandboxed::Refused);
+    }
+
+    #[test]
+    fn keeps_the_query_and_an_extension_id_shaped_like_a_key() {
+        let to = |address: String| Sandboxed::Redirect(address);
+        let page = format!("/view/{KEY}/0/work/index.html?tab=2");
+        assert_eq!(navigate("/view/0/work/index.html?tab=2"), to(page.clone()));
+        let old = "/view/ffffffffffffffffffffffffffffffff/0/work/index.html?tab=2";
+        assert_eq!(navigate(old), to(page));
+        let id = "ffffffffffffffffffffffffffffffff";
+        let entry = format!("/ext/{KEY}/{id}/index.html");
+        assert_eq!(navigate(&format!("/ext/{id}/index.html")), to(entry));
+    }
+    /// Only a segment shaped like a key is taken for an old one.
+    #[test]
+    fn keeps_a_first_segment_that_is_no_key() {
+        for kept in ["f".repeat(33), "z".repeat(32), format!("0{}", "z".repeat(31))] {
+            let sent = Sandboxed::Redirect(format!("/view/{KEY}/{kept}/0/index.html"));
+            assert_eq!(navigate(&format!("/view/{kept}/0/index.html")), sent);
+        }
+    }
+}
+
+/// The same rule where requests arrive: the origin check, the route and the headers.
+mod requests;

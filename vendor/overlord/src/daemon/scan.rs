@@ -59,6 +59,7 @@ pub(super) struct Session {
     pub(super) activity: Option<String>,
     pub(super) task: Option<crate::file_state::Task>,
     pub(super) pending_questions: usize,
+    pub(super) recent_links: Vec<crate::file_state::RecentLink>,
     /// Whether the input is clear, when the adapter reported it with its observation.
     pub(super) input_clear: Option<bool>,
     pub(super) bell: u64,
@@ -117,6 +118,7 @@ fn build_session(pane: tmux::Pane, enabled: &BuiltinAgentFlags) -> Session {
         activity: None,
         task: None,
         pending_questions: 0,
+        recent_links: Vec::new(),
         input_clear: None,
         bell: 0,
     }
@@ -156,6 +158,7 @@ fn apply_external_agents(sessions: &mut [Session]) {
             s.activity = ext.obs.activity;
             s.task = ext.obs.task;
             s.pending_questions = ext.obs.pending_questions;
+            s.recent_links = crate::file_state::sanitize_links(&s.cwd, &ext.obs.recent_links);
             s.input_clear = ext.obs.input_clear;
         }
     }
@@ -193,6 +196,7 @@ pub(super) fn scan(states: &States) -> Vec<Session> {
         s.activity = observed.activity;
         s.task = observed.task;
         s.pending_questions = observed.pending_questions;
+        s.recent_links = crate::file_state::sanitize_links(&s.cwd, &observed.recent_links);
     }
     complete_from_screens(states, &mut sessions);
     apply_external_agents(&mut sessions);
@@ -284,6 +288,7 @@ fn insert_state_fields(
         "latest_response": s.latest_response,
         "activity": s.activity,
         "pending_questions": s.pending_questions,
+        "recent_links": s.recent_links,
         "bell": s.bell,
         "unseen": unseen,
         "event": null,

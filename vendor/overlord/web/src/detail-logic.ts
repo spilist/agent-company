@@ -1,6 +1,6 @@
 import { fileQuery } from './files';
 import type { SaveResult } from './files';
-import { headers } from './protocol';
+import { api, headers, record } from './protocol';
 import type { Snapshot, StreamStatus } from './protocol';
 
 export interface PaintFrame {
@@ -179,4 +179,26 @@ export async function fetchFileText(
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const buf = await response.arrayBuffer();
   return { text: new TextDecoder().decode(buf), etag: response.headers.get('ETag') ?? '', bytes: buf.byteLength };
+}
+
+const NON_DIFF_EXT = /\.(?:png|jpe?g|gif|webp|svg|pdf)$/i;
+
+export async function findGitDiffPath(
+  url: string,
+  pane: string,
+  target: string,
+  sinceMs?: number,
+): Promise<{ path: string; since?: number } | null> {
+  if (NON_DIFF_EXT.test(target)) return null;
+  try {
+    const since = sinceMs && sinceMs > 0 ? Math.floor(sinceMs) : 0;
+    const q = `pane=${encodeURIComponent(pane)}&path=${encodeURIComponent(target)}${since ? `&since=${since}` : ''}`;
+    const res = record(await api(url, `/api/git-diff?${q}`));
+    const diff = typeof res['diff'] === 'string' ? res['diff'] : '';
+    const path = typeof res['path'] === 'string' ? res['path'] : '';
+    if (!diff || !path) return null;
+    return res['committed'] === true && since ? { path, since } : { path };
+  } catch {
+    return null;
+  }
 }

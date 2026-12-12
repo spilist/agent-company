@@ -263,6 +263,7 @@ impl Tracker {
             latest_response: log.and_then(|l| l.latest_response.clone()),
             input_clear: None,
             activity,
+            recent_links: log.map_or_else(Vec::new, |l| l.recent_links.clone()),
         }
     }
 
@@ -294,6 +295,7 @@ impl Tracker {
             pending_questions,
             latest_request: log.and_then(|l| l.latest_request.clone()),
             latest_response: log.and_then(|l| l.latest_response.clone()),
+            recent_links: log.map_or_else(Vec::new, |l| l.recent_links.clone()),
             input_clear: None,
         }
     }
@@ -351,6 +353,7 @@ impl Tracker {
             pending_questions,
             latest_request: bridge.map_or_else(|| log.latest_request.clone(), |b| b.request.clone()),
             latest_response,
+            recent_links: log.recent_links.clone(),
             input_clear: None,
         }
     }

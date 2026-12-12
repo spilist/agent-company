@@ -3,14 +3,15 @@
   import { api, errorMessage, record } from './protocol';
   import type { DrawerRoute } from './route';
   import { diffLineClass, parentDir, parseFileEntries, parseGitFiles, type FileEntry, type GitFile } from './file-drawer';
-  import { hasOpenModal, onEscapeCapture } from './dom-guards';
+  import { hasOpenModal, isCoarsePointer, onEscapeCapture } from './dom-guards';
+  import { PREVIEW_DOC_EXT } from './files';
 
   interface Props {
     url: string;
     pane: string;
     route: DrawerRoute;
     onroute: (next: DrawerRoute, replace?: boolean) => void;
-    onopenfile: (absPath: string) => void;
+    onopenfile: (absPath: string, startPreview?: boolean) => void;
     onclose: () => void;
   }
   let { url, pane, route, onroute, onopenfile, onclose }: Props = $props();
@@ -26,6 +27,7 @@
   let diffFile = $state<GitFile | null>(null);
   let diffText = $state('');
   let diffTruncated = $state(false);
+  let diffCommitted = $state(false);
   let diffLoading = $state(false);
 
   let currentDir = $state('');
@@ -58,18 +60,24 @@
     }
   }
 
-  async function loadDiff(file: GitFile): Promise<void> {
+  async function loadDiff(file: GitFile, since?: number): Promise<void> {
     const seq = ++diffSeq;
     diffFile = file;
     diffLoading = true;
     diffText = '';
     diffTruncated = false;
+    diffCommitted = false;
     try {
-      const q = `pane=${encodeURIComponent(pane)}&path=${encodeURIComponent(file.path)}`;
+      const q = `pane=${encodeURIComponent(pane)}&path=${encodeURIComponent(file.path)}${since ? `&since=${since}` : ''}`;
       const res = record(await api(url, `/api/git-diff?${q}`));
       if (seq !== diffSeq) return;
       diffText = String(res['diff'] ?? '');
       diffTruncated = res['truncated'] === true;
+      diffCommitted = res['committed'] === true;
+      const abs = typeof res['abs'] === 'string' ? res['abs'] : '';
+      if (abs && (!diffFile?.abs || !diffFile.previewable)) {
+        diffFile = { ...file, abs, previewable: res['previewable'] === true };
+      }
     } catch (e: unknown) {
       if (seq === diffSeq) diffText = `Failed to load diff: ${errorMessage(e)}`;
     } finally {
@@ -94,6 +102,9 @@
     }
   }
 
+  /** On a phone a document is opened to be read: rendered, not in the editor with the keyboard up. */
+  const readFirst = (path: string): boolean | undefined => (isCoarsePointer() && PREVIEW_DOC_EXT.test(path) ? true : undefined);
+
   function onSearchInput(value: string): void {
     search = value;
     clearTimeout(searchTimer);
@@ -109,30 +120,33 @@
 
   function refresh(): void {
     if (tab === 'changes') {
-      if (diffFile) void loadDiff(diffFile);
+      if (diffFile) void loadDiff(diffFile, route.since);
       else void loadGitStatus();
     } else {
       void loadFiles(currentDir, search);
     }
   }
 
-  function syncChangesRoute(diff: string): void {
+  let diffSinceLoaded: number | undefined;
+  function syncChangesRoute(diff: string, since?: number): void {
     if (!gitLoaded) void loadGitStatus();
     if (!diff) {
       diffFile = null;
+      diffSinceLoaded = undefined;
       return;
     }
-    if (diffFile?.path === diff) return;
+    if (diffFile?.path === diff && diffSinceLoaded === since) return;
+    diffSinceLoaded = since;
     const found = gitFiles.find((f) => f.path === diff) ?? { path: diff, abs: '', status: 'M', previewable: false };
-    void loadDiff(found);
+    void loadDiff(found, since);
   }
 
   $effect(() => {
-    const { tab: nextTab, dir, diff } = route;
+    const { tab: nextTab, dir, diff, since } = route;
     untrack(() => {
       clearTimeout(searchTimer);
       if (nextTab === 'changes') {
-        syncChangesRoute(diff);
+        syncChangesRoute(diff, since);
         return;
       }
       diffFile = null;
@@ -174,8 +188,12 @@
       <div class="diff-bar">
         <button type="button" onclick={() => { onroute({ tab: 'changes', dir: '', diff: '' }); }}>← Back</button>
         <span class="diff-path" title={diffFile.path}>{diffFile.path}</span>
+        {#if diffCommitted}<span class="diff-badge">committed</span>{/if}
         {#if diffFile.previewable}
-          <button type="button" class="edit-btn" onclick={() => { if (diffFile) onopenfile(diffFile.abs); }}>Edit</button>
+          {#if PREVIEW_DOC_EXT.test(diffFile.path)}
+            <button type="button" class="edit-btn" onclick={() => { if (diffFile) onopenfile(diffFile.abs, true); }}>Preview</button>
+          {/if}
+          <button type="button" class="edit-btn" onclick={() => { if (diffFile) onopenfile(diffFile.abs, false); }}>Edit</button>
         {/if}
       </div>
     {:else}
@@ -221,7 +239,7 @@
                 <span class="row-path">{entry.name}/</span>
               </button>
             {:else}
-              <button type="button" class="drawer-row row-main" class:muted={!entry.previewable} disabled={!entry.previewable} onclick={() => { onopenfile(entry.path); }}>
+              <button type="button" class="drawer-row row-main" class:muted={!entry.previewable} disabled={!entry.previewable} onclick={() => { onopenfile(entry.path, readFirst(entry.path)); }}>
                 <span class="file-ic">·</span>
                 <span class="row-path" title={entry.rel}>{search ? entry.rel : entry.name}</span>
               </button>
@@ -259,8 +277,8 @@
   .drawer-footer { align-items: center; gap: 8px; }
   .drawer-tabs { display: flex; gap: 4px; }
   .drawer-tabs button { min-height: 28px; padding: 0 10px; border-radius: 6px; background: var(--surface); color: var(--dim); font-family: var(--mono); font-weight: 600; font-size: calc(12px * var(--ui-scale, 1)); line-height: 1; display: inline-flex; align-items: center; gap: 5px; }
-  .drawer-tabs button.active { background: oklch(0.32 0.04 250); color: var(--fg); }
-  .badge { padding: 1px 5px; border-radius: 9px; background: oklch(0.56 0.16 250); color: oklch(0.98 0.005 250); font-size: calc(10px * var(--ui-scale, 1)); }
+  .drawer-tabs button.active { background: var(--tone-32-40); color: var(--fg); }
+  .badge { padding: 1px 5px; border-radius: 9px; background: var(--tone-56-160); color: var(--ink-98-5); font-size: calc(10px * var(--ui-scale, 1)); }
   .drawer-branch { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: calc(11px * var(--ui-scale, 1)); }
   .drawer-icon { margin-left: auto; min-width: 28px; min-height: 28px; border-radius: 6px; background: var(--surface); color: var(--fg); font-size: calc(13px * var(--ui-scale, 1)); display: inline-flex; align-items: center; justify-content: center; }
   .drawer-branch + .drawer-icon,
@@ -269,7 +287,7 @@
   .drawer-items { margin-top: auto; display: flex; flex-direction: column; width: 100%; }
   .drawer-empty { margin: 0; padding: 20px 14px; color: var(--dim); font-size: calc(12px * var(--ui-scale, 1)); }
   .drawer-empty.err { color: var(--err-fg); }
-  .drawer-row { flex: none; display: flex; align-items: center; min-height: calc(38px * var(--ui-scale, 1)); border-top: 1px solid oklch(0.24 0.012 250 / 0.6); }
+  .drawer-row { flex: none; display: flex; align-items: center; min-height: calc(38px * var(--ui-scale, 1)); border-top: 1px solid var(--tone-24-12-a60); }
   .row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 12px; text-align: left; color: var(--fg); background: none; font-family: var(--mono); font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.3; }
   .drawer-row.row-main { flex: none; width: 100%; }
   .row-main:active { background: var(--row); }
@@ -283,19 +301,32 @@
   .st-R, .st-U { color: var(--work); }
   .dir-ic { flex: none; width: 14px; color: var(--work); }
   .file-ic { flex: none; width: 14px; color: var(--dim); text-align: center; }
-  .dir-up { color: var(--dim); }
+  /* The way up stays in reach however long the listing below it is. */
+  .dir-up { position: sticky; top: 0; z-index: 1; color: var(--dim); background: var(--termbg); border-bottom: 1px solid var(--line); }
   .search-bar { flex: none; padding: 8px 10px; border-top: 1px solid var(--line); }
   .search-bar input { width: 100%; box-sizing: border-box; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); font-family: var(--mono); font-size: max(16px, calc(16px * var(--ui-scale, 1))); line-height: 1.3; outline: none; }
   .search-bar input:focus { border-color: var(--work); }
   .diff-bar { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-top: 1px solid var(--line); background: var(--bg); }
   .diff-bar button { min-height: 30px; padding: 0 10px; border-radius: 5px; background: var(--surface); color: var(--fg); font-family: var(--mono); font-size: calc(12px * var(--ui-scale, 1)); line-height: 1; }
-  .diff-bar .edit-btn { background: oklch(0.56 0.16 250); color: oklch(0.98 0.005 250); font-weight: 600; }
+  .diff-bar .edit-btn { background: var(--tone-56-160); color: var(--ink-98-5); font-weight: 600; }
   .diff-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-muted); font-size: calc(12px * var(--ui-scale, 1)); }
+  .diff-badge { flex: none; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 500; color: var(--ink-84-80-256); background: var(--tone-66-240-256-a16); border: 1px solid var(--tone-66-240-256-a35); }
   .diff-body { display: block; overflow-x: hidden; overflow-y: auto; }
   .diff-pre { margin: 0; padding: 8px 0; font-family: var(--mono); font-size: var(--editor-font-size, 12px); line-height: var(--editor-line-height, 1.5); white-space: pre-wrap; overflow-wrap: anywhere; }
   .dl { display: block; padding: 0 10px; }
-  .dl.add { background: oklch(0.28 0.06 150 / 0.45); color: oklch(0.84 0.12 150); }
-  .dl.del { background: oklch(0.28 0.06 25 / 0.45); color: oklch(0.82 0.12 25); }
-  .dl.hunk { background: oklch(0.26 0.04 250 / 0.5); color: var(--work); }
+  .dl.add { background: var(--tone-28-60-150-a45); color: var(--ink-84-120-150); }
+  .dl.del { background: var(--tone-28-60-25-a45); color: var(--ink-82-120-25); }
+  .dl.hunk { background: var(--tone-26-40-a50); color: var(--work); }
   .dl.meta { color: var(--dim); }
+  /* Under a finger: targets of 44px, and a name shown whole instead of cut where two names still read alike. */
+  @media (pointer: coarse) {
+    .drawer-row { min-height: calc(44px * var(--ui-scale, 1)); }
+    .drawer-row > .row-main { align-self: stretch; }
+    .row-path { white-space: normal; overflow-wrap: anywhere; }
+    .drawer-tabs button, .drawer-icon, .diff-bar button { min-height: 44px; }
+    .drawer-tabs button { padding: 0 14px; }
+    .drawer-icon { min-width: 44px; }
+    .search-bar input { min-height: 44px; }
+    .row-act { align-self: stretch; min-width: 44px; margin: 4px 8px 4px 0; padding: 0 12px; }
+  }
 </style>
