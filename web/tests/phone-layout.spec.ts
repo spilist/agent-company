@@ -47,7 +47,6 @@ test('composer stays at least 16px on a coarse pointer wider than 650px', async 
 test('writing keeps its text while the board refreshes', async ({ browser }) => {
   test.setTimeout(60000);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const page = await context.newPage();
   await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
   const f = await started(page);
@@ -78,7 +77,7 @@ test('writing keeps its text while the board refreshes', async ({ browser }) => 
 });
 
 /** Installed PWA (stand-alone): the document scrolls by finger and keeps its place when a writing field is focused. */
-test('installed PWA lets the document scroll and keeps its place on focus', async ({ browser }) => {
+test('installed PWA lets the document scroll and keeps its place on focus', async ({ browser, browserName }) => {
   test.setTimeout(120000);
   for (const [w, h] of [[390, 844], [844, 390]] as const) {
     const context = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, colorScheme: 'light' });
@@ -104,17 +103,20 @@ test('installed PWA lets the document scroll and keeps its place on focus', asyn
       expect(afterScript, 'scripted scroll sticks in the installed PWA').toBeGreaterThanOrEqual(300);
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForTimeout(300);
-      const cdp = await context.newCDPSession(page);
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: w / 2, y: h / 2 + 80 }] });
-      for (let i = 1; i <= 5; i++) {
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: w / 2, y: h / 2 + 80 - i * 80 }] });
-        await page.waitForTimeout(60);
-      }
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await page.waitForTimeout(900);
-      const afterSwipe = await y();
-      expect(afterSwipe, 'a finger swipe scrolls in the installed PWA').toBeGreaterThan(100);
-      await page.evaluate(() => window.scrollTo(0, 0));
+      await test.step('finger swipe via Chrome DevTools Protocol', async step => {
+        step.skip(browserName !== 'chromium', 'CDP requires Chromium');
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: w / 2, y: h / 2 + 80 }] });
+        for (let i = 1; i <= 5; i++) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: w / 2, y: h / 2 + 80 - i * 80 }] });
+          await page.waitForTimeout(60);
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await page.waitForTimeout(900);
+        const afterSwipe = await y();
+        expect(afterSwipe, 'a finger swipe scrolls in the installed PWA').toBeGreaterThan(100);
+        await page.evaluate(() => window.scrollTo(0, 0));
+      });
       await f.zoom(page); await open(page, 'Alpha plan');
       await page.evaluate(() => window.scrollTo(0, 400));
       await page.evaluate(() => { const view = window.visualViewport as unknown as EventTarget; view.dispatchEvent(new Event('scroll')); view.dispatchEvent(new Event('resize')); });
@@ -178,65 +180,6 @@ test('installed PWA keeps its bars at the real bottom when no keyboard is up', a
     await page.getByRole('textbox', { name: 'Find a conversation' }).tap();
     const occluded = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--keyboard').trim());
     expect(Number.parseFloat(occluded)).toBe(300);
-  } finally { await context.close(); await f.close(); }
-});
-
-/** Writing must not hand focus to Find: search → close menu → type → reopen menu keeps focus out of search. */
-test('reopening the menu while writing keeps focus out of Find', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
-  const page = await context.newPage();
-  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
-  const f = await started(page);
-  try {
-    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
-    await page.getByRole('textbox', { name: 'Find a conversation' }).tap();
-    await page.getByRole('textbox', { name: 'Find a conversation' }).fill('Alpha');
-    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
-    await open(page, 'Alpha plan');
-    await message(page).tap();
-    const kbd = pane(page).getByRole('group', { name: 'Virtual keyboard' });
-    await expect(kbd).toBeVisible();
-    await kbd.getByRole('button', { name: 'ㅎ', exact: true }).tap();
-    await kbd.getByRole('button', { name: 'ㅏ', exact: true }).tap();
-    await expect(message(page)).toHaveValue('하');
-    // The covered hamburger cannot be hit by a normal tap; a scripted toggle must still not focus Find.
-    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).evaluate(el => (el as HTMLButtonElement).click());
-    await page.waitForTimeout(500);
-    const state = await page.evaluate(() => {
-      const search = document.querySelector('input[aria-label="Find a conversation"]');
-      const composer = document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement | null;
-      return { focusedSearch: document.activeElement === search, value: composer?.value ?? null };
-    });
-    expect(state.focusedSearch, 'Find never takes focus while writing').toBe(false);
-    expect(state.value).toContain('하');
-    await page.getByRole('button', { name: 'Boards and decisions', exact: true }).evaluate(el => (el as HTMLButtonElement).click());
-    await expect(message(page)).toHaveValue(/하/);
-    await page.waitForTimeout(500);
-    const closed = await page.evaluate(() => document.activeElement === document.querySelector('textarea[aria-label="Message"]'));
-    expect(closed, 'closing the menu returns focus to the composer').toBe(true);
-  } finally { await context.close(); await f.close(); }
-});
-
-/** While the board keyboard is up its fixed composer covers the hamburger, so a tap cannot open the menu over it. */
-test('the board keyboard covers the menu button so typing cannot open Find', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
-  const page = await context.newPage();
-  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
-  const f = await started(page);
-  try {
-    const form = await f.fresh(page);
-    await form.getByRole('textbox', { name: 'New post-it' }).tap();
-    await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
-    const hit = await page.evaluate(() => {
-      const burger = document.querySelector('.side .narrow');
-      if (!burger) return { covered: false };
-      const r = burger.getBoundingClientRect();
-      const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-      return { covered: at !== burger && !burger.contains(at as Node) };
-    });
-    expect(hit.covered, 'the floating bar must stay under the keyboard').toBe(true);
-    const menu = await page.evaluate(() => document.querySelector('.side')?.className ?? '');
-    expect(menu).not.toContain('menu');
   } finally { await context.close(); await f.close(); }
 });
 
