@@ -35,6 +35,11 @@ The simulated unit ran the entire installer inside the launcher's two-second bud
 The double now starts the job in its own process group as the service manager does.
 The test still requires the new runtime revision.
 
+Running the first activation example in an ordinary Bash shell with a pending merge reached a simulated service restart.
+The revised example runs its checks in a subshell.
+In a disposable repository a pending merge, red hold, pending installation, dirty checkout, worker branch, different settings path or existing provider each returned failure with unchanged settings and no restart.
+The clean case wrote the queue settings and requested a restart.
+
 ## Rule placement
 
 | Rule | Owner | Boundary observation |

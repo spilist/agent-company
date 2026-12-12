@@ -102,23 +102,28 @@ Run **Start or resume** through the board check in the primary checkout.
 For the standard service file and settings, use this Bash block once.
 
 ```sh
-test "$(git branch --show-current)" = main
-test -z "$(git status --porcelain)"
-test ! -e .git/ac-landing-pending
-test ! -e .git/ac-landing-pending.red
-test ! -e "$STORE/landing-install.json"
-test "$AC_SETTINGS" = "$HOME/.config/agent-company/workspace.env"
-if grep -q '^AC_LANDING_' "$AC_SETTINGS"; then exit 1; fi
-printf '%s\n' AC_LANDING_PROVIDER=builtin:github AC_LANDING_GITHUB_REPO=spilist/agent-company \
-  AC_LANDING_GITHUB_SLUG=ac "AC_LANDING_GITHUB_CHECKOUT=$PWD" AC_LANDING_MANAGED_INSTALL=1 \
-  "AC_LANDING_KEY=$KEY" >> "$AC_SETTINGS"
-set -a
-. "$AC_SETTINGS"
-set +a
-systemctl --user restart agent-company-workspace.service
-"$AC" workspace look "$ENDPOINT" "$KEY"
+(
+  set -euo pipefail
+  test -d .git || exit 1
+  test "$(git branch --show-current)" = main || exit 1
+  changes=$(git status --porcelain) || exit 1
+  test -z "$changes" || exit 1
+  for hold in .git/ac-landing-pending{,.red} "$STORE/landing-install.json"; do
+    test ! -e "$hold" && test ! -L "$hold" || exit 1
+  done
+  test "$AC_SETTINGS" = "$HOME/.config/agent-company/workspace.env" || exit 1
+  test -f "$AC_SETTINGS" && test -w "$AC_SETTINGS" && test -s "$KEY" || exit 1
+  if grep -q '^AC_LANDING_' "$AC_SETTINGS"; then exit 1; else test "$?" = 1 || exit 1; fi
+  printf '%s\n' '' AC_LANDING_PROVIDER=builtin:github AC_LANDING_GITHUB_REPO=spilist/agent-company \
+    AC_LANDING_GITHUB_SLUG=ac "AC_LANDING_GITHUB_CHECKOUT=$PWD" AC_LANDING_MANAGED_INSTALL=1 \
+    "AC_LANDING_KEY=$KEY" >> "$AC_SETTINGS" || exit 1
+  systemctl --user restart agent-company-workspace.service || exit 1
+  "$AC" workspace look "$ENDPOINT" "$KEY"
+)
 ```
 
+On any error stop and inspect the settings and service before proceeding.
+After success repeat **Start or resume** through the board check to export the new settings in the launcher shell.
 Start one trusted routine worker with the exported settings.
 Check its prompt names the automatic queue handoff.
 New shells must repeat **Start or resume** so the worker launcher sees the same settings.
