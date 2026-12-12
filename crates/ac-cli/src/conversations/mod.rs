@@ -1,5 +1,6 @@
 mod context_hook;
 mod generated;
+mod launcher;
 mod lineage;
 mod migrate;
 mod reader;
@@ -78,7 +79,7 @@ pub struct SelectionReceipt {
     pub imports: Vec<Receipt>,
 }
 
-pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations select AGENT STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check|--apply|--drop-originals]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json]\n       ac conversations context-hook AGENT\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
+pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations select AGENT STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check|--apply|--drop-originals]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json]\n       ac conversations build-hook\n       ac conversations launch|pending AGENT\n       ac conversations context-hook AGENT\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
 
 const HELP: &str = "Preserve agent sessions' messages and read their selected or historical context.
 
@@ -93,6 +94,9 @@ const HELP: &str = "Preserve agent sessions' messages and read their selected or
                 source log; see below.
   statements    Print a person's messages of a session from the archive, in order, each with its
                 time, event identity and full original text, and nothing else.
+  build-hook    Build and select the verified context generation in the checkout root.
+  launch        Run the verified generation for a prompt or session event.
+  pending       Forward stdin only if this session has a pending marker.
   context-hook  Read the hook event of AGENT's CLI from stdin; preserve the input, or recover
                 recent inputs after compaction, resume or a new session in the same checkout.
   inputs        Read captured input history in pages; selected-lineage membership is unknown.
@@ -172,6 +176,10 @@ pub fn run(args: &[String]) -> Result<bool> {
             };
             println!("{}", serde_json::to_string_pretty(&report)?);
             return Ok(report.clean());
+        }
+        ["build-hook"] => launcher::build()?,
+        [action @ ("launch" | "pending"), provider] => {
+            launcher::launch(provider, *action == "pending")
         }
         ["context-hook", provider] => context_hook::run(provider)?,
         ["context-hook-version"] => println!("3"),

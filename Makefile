@@ -50,7 +50,7 @@ hook-test: target/isolated
 	$(ISOLATED) sh .githooks/test-pre-commit
 
 context-hook-build: tools-own
-	sh .codex/build-context-hook.sh
+	cargo run --locked --quiet -- conversations build-hook
 
 install:
 	cargo install --locked --path crates/ac-cli $(if $(PREFIX),--root "$(PREFIX)",)
@@ -210,6 +210,7 @@ format-docs:
 	awiki format -root . -recursive
 
 docs-verify:
+	cargo run --locked --quiet -- docs sources
 	cargo run --locked --quiet -- docs check docs .github .agents AGENTS.md README.md crates/ac-cli/src
 	cargo run --locked --quiet -- docs check --profile adr docs/adr
 	cargo run --locked --quiet -- docs check --profile design docs/design
@@ -283,7 +284,7 @@ test: target/isolated .tools/lib/tla2tools.jar
 # against tools/mutation/registry.json. Separate from per-change verification.
 .PHONY: mutation
 mutation:
-	/usr/bin/flock -n /run/user/$(shell id -u)/agent-company-mutation.lock python3 tools/mutation/daily.py .worker
+	cargo run --locked --quiet -- mutation daily .worker
 
 .PHONY: isolation-host isolation-test rust-test web-checks
 

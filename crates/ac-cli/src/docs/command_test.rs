@@ -263,3 +263,86 @@ fn length_without_git_falls_back_to_500() {
     fs::write(&source, "x\n".repeat(500)).unwrap();
     assert!(run().status.success());
 }
+
+#[test]
+fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(root)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.test"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let write = |file: &str, body: &str| fs::write(root.join(file), body).unwrap();
+    git(&["init"]);
+    fs::create_dir(root.join("tools")).unwrap();
+    fs::create_dir_all(root.join("web/src")).unwrap();
+    let list = "tools/non-rust.tsv";
+    let prior = "old.rs\t1\treplace test fixture\n";
+    let call = "Command::new(\"sh\")";
+    write("old.rs", call);
+    write(list, prior);
+    git(&["add", "."]);
+    git(&["commit", "-m", "baseline"]);
+    let base = git(&["rev-parse", "HEAD"]);
+    let check = |event: &str| {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .current_dir(root)
+            .env("GITHUB_EVENT_NAME", event)
+            .env("GITHUB_EVENT_PATH", root.join("event.json"))
+            .args(["docs", "sources"])
+            .output()
+            .unwrap()
+    };
+    write(
+        "event.json",
+        &serde_json::json!({"before":base,"pull_request":{"base":{"sha":base}}}).to_string(),
+    );
+    assert!(check("push").status.success());
+    write("web/src/+page.ts", "console.log(1)");
+    write("probe.service", "[Service]\n  ExecStart=/bin/sh -c true\n");
+    write("web/src/tool.mjs", "export default 1");
+    write("worker", concat!("#!", "/bin/sh\n"));
+    write("offender.py", "print(1)");
+    write("old.rs", &call.repeat(2));
+    let output = check("pull_request");
+    assert_eq!(output.status.code(), Some(1));
+    for path in [
+        "web/src/tool.mjs",
+        "web/src/+page.ts",
+        "probe.service",
+        "worker",
+        "offender.py",
+        "old.rs",
+    ] {
+        assert!(String::from_utf8_lossy(&output.stderr).contains(path));
+    }
+    write(
+        list,
+        "old.rs\t2\ttest\nweb/src/+page.ts\t1\ttest\nprobe.service\t1\ttest\nweb/src/tool.mjs\t1\ttest\nworker\t1\ttest\noffender.py\t1\ttest\n",
+    );
+    git(&["add", "."]);
+    git(&["commit", "-m", "grow"]);
+    for event in ["pull_request", "push"] {
+        assert_eq!(check(event).status.code(), Some(1));
+    }
+    assert_eq!(check("").status.code(), Some(2));
+    git(&[
+        "rm",
+        "web/src/tool.mjs",
+        "web/src/+page.ts",
+        "probe.service",
+        "worker",
+        "offender.py",
+        "old.rs",
+    ]);
+    write(list, prior);
+    assert_eq!(check("push").status.code(), Some(1));
+    write(list, "");
+    assert!(check("push").status.success());
+}

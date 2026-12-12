@@ -8,6 +8,12 @@ use std::{
 pub struct Claude;
 
 impl Agent for Claude {
+    fn hook_settings(&self) -> &'static str {
+        ".claude/settings.json"
+    }
+    fn hook_project(&self) -> Option<PathBuf> {
+        std::env::var_os("CLAUDE_PROJECT_DIR").map(PathBuf::from)
+    }
     fn trust_config(&self, home: &std::path::Path) -> crate::Result<std::path::PathBuf> {
         crate::trust::claude_config(home)
     }

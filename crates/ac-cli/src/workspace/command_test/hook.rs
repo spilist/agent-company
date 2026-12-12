@@ -193,15 +193,14 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
 #[test]
 fn the_hook_entry_starts_nothing_without_a_marker_naming_its_session() {
     let tmp = tempfile::tempdir().unwrap();
-    let entry = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.codex/pending-hook.sh");
-    std::fs::copy(entry, tmp.path().join("pending-hook.sh")).unwrap();
-    let stub = "printf '%s ' \"$1\"; cat\n";
-    std::fs::write(tmp.path().join("context-hook.sh"), stub).unwrap();
+    std::fs::create_dir(tmp.path().join(".git")).unwrap();
     let folder = tmp.path().join("agent-company/pending");
     let event = r#"{"session_id":"mine","hook_event_name":"Stop"}"#;
     let run = || {
-        let mut entry = Command::new("sh");
-        entry.arg(tmp.path().join("pending-hook.sh")).arg("agent");
+        let mut entry = Command::new(env!("CARGO_BIN_EXE_ac"));
+        entry
+            .current_dir(tmp.path())
+            .args(["conversations", "pending", "codex"]);
         said(feed(entry.env("XDG_RUNTIME_DIR", tmp.path()), event))
     };
     assert_eq!(run(), "", "no folder");
@@ -210,7 +209,7 @@ fn the_hook_entry_starts_nothing_without_a_marker_naming_its_session() {
     std::fs::write(folder.join("other"), "").unwrap();
     assert_eq!(run(), "", "another session's marker");
     std::fs::write(folder.join("mine"), "").unwrap();
-    assert_eq!(run(), format!("agent {event}"));
+    assert!(run().contains("unavailable"));
 }
 
 #[test]
