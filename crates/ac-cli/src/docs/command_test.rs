@@ -283,6 +283,13 @@ fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
     fs::create_dir(root.join("tools")).unwrap();
     fs::create_dir_all(root.join("web/src")).unwrap();
     let list = "tools/non-rust.tsv";
+    write("tools/public-exceptions.txt", "");
+    fs::create_dir(root.join(".githooks")).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.githooks/pre-push"),
+        root.join(".githooks/pre-push"),
+    )
+    .unwrap();
     let prior = "old.rs\t1\treplace test fixture\n";
     let call = "Command::new(\"sh\")";
     write("old.rs", call);

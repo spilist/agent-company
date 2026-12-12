@@ -1,5 +1,5 @@
 A newly relieved main can launch, follow, merge and install a task in `spilist/agent-company` from the primary checkout.
-The worker publishes its own pull request.
+For repository changes the worker publishes its own pull request.
 Use one main and one checkout for all merges and installations, including after relief.
 Leave the [automatic provider](../crates/ac-cli/src/workspace/landing/Provider.md) off.
 
@@ -46,10 +46,38 @@ On refusal inspect the [worker standing](<../crates/ac-cli/src/workspace/worker/
 A lost reply may already have released the slot.
 Check the delivered report separately.
 
+## Workspace delivery
+
+Keep wiki manuscripts, collections of the commander's words, private observations and raw evidence inside the workspace.
+Deliver Markdown in a task comment or a [wiki proposal](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>).
+For larger material an authorized operator can retain a file in the store and give its evidence name and digest on the thread.
+A worker's local request files disappear when the slot is released.
+Check that the consumer can retrieve the content from the workspace.
+
+For workspace-only work, skip the branch, commit, push, PR, repository checks and landing.
+Record the workspace reference and observation in the report, omit the commit on reports and waits, and record the gate as `not_run` with the reason.
+A delivered draft counts as work.
+Keep the independent content review.
+For mixed work, deliver private material here and use [worker publication](#worker-publication) only for the public changes.
+
+A report or assessment can supersede an in-progress proposal.
+After acceptance a participant reads the latest thread basis, proposes the settled Markdown and obtains the required reviews and dispositions.
+The scoped publisher uses `publish` with the proposal ID and digest and checks in `workspace show` that the resulting publication is current and the obligation has cleared.
+
 ## Worker publication
 
-Every ac worker CLI has permission for its own branch, PR and review replies unless the task explicitly restricts publication.
-Keep internal details out of public artifacts.
+Before every push, review the branch name, author identity, outgoing commits, attachments and PR text for private names, addresses, internal paths, quotations and screenshots.
+Use a public-safe Git identity.
+The [public check](<../crates/ac-cli/src/docs/Document Contract.md#public-repository>) cannot recognize arbitrary quotations or personal names, inspect images, or review PR text.
+
+The hook checks all pushed commit IDs again.
+If refused, preserve workspace content privately, start a clean branch from current main and carry over only public edits.
+Deleting the draft in a subsequent commit leaves the earlier version in history.
+Leave already published history intact and tell main privately about any incident.
+
+For repository changes, every ac worker CLI has permission for its own branch, PR and review replies unless the task explicitly restricts publication.
+Main alone merges and installs.
+Keep the tracking ref for main current and check the full commit ID before each push, even with custom hooks.
 Use the checks in `.agents/skills/member/SKILL.md`, a clean new branch named `worker/NAME` and a PR description in `.worker/pr.md` following `.github/PULL_REQUEST_TEMPLATE.md`.
 Use the executable and worker session name from the worker prompt as `AC` and `NAME`.
 If the installed CLI predates `worker review`, run `cargo build --locked` and use `target/debug/ac` for the review check.
@@ -63,6 +91,7 @@ branch=$(git branch --show-current)
 test "$branch" = "worker/$NAME"
 test -z "$(git status --porcelain)"
 head=$(git rev-parse HEAD)
+cargo run --quiet --locked -- docs public "$head"
 git push origin "$head:refs/heads/$branch"
 gh pr create --repo "$repo" --base main --head "$branch" \
   --title "$(git log -1 --format=%s)" --body-file .worker/pr.md

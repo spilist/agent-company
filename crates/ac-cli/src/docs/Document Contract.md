@@ -35,3 +35,30 @@ The generated function's formatting annotation preserves exact regeneration.
 
 The checker validates metadata shape and declared relations, not calendar correctness, source truth, alternative quality, or runtime adoption authority.
 Source-link existence and document structure are checked by awiki under the [documentation rules](../../../../docs/Documentation.md).
+
+## Public repository
+
+[Worker publication](../../../../docs/Landing.md#worker-publication), the pre-push hook and the built-in GitHub provider for this repository use the [same check](public/mod.rs) on full commit IDs.
+Git supplies every commit reachable from those IDs outside local `origin/main`, including side branches and earlier drafts.
+The hook skips deletions and refuses objects other than commits.
+The checkout must have complete history and an up-to-date tracking ref.
+`ac docs sources` runs the check against the source inventory's event or local base and also scans tracked and nonignored worktree files.
+The hook runs the checkout through Cargo and can be bypassed locally.
+Verification after a push cannot undo publication.
+
+The [scanner](public/scan.rs) reserves the top-level wiki and worker directories, the wiki directory under docs and both known manuscript filenames.
+It checks paths, commit messages and text lines for common email syntax, home directories containing usernames, tailnet hostnames and machine labels.
+The portable fingerprints cover this installation's machine names and aliases.
+When those change, update the lowercase SHA-256 fingerprints and candidate lengths together.
+An explicit `AC_SETTINGS` adds its machine and main labels locally.
+An unreadable explicit settings file stops the check.
+Binary content, encoded data, Git author metadata, external text and the meaning of prose require human review.
+
+Each [exception](../../../../tools/public-exceptions.txt) identifies a path, category, SHA-256 of the full matching line and the role responsible for removal.
+Main removes a row in the same commit as its finding.
+Repeated identical lines require repeated rows.
+The generated `inventoryAccepts` rule requires exact counts bounded by every parent and by HEAD for the worktree.
+Before adoption the fixed tree at `83037150` supplies the initial counts.
+An intermediate commit whose entire ancestry predates the inventory is measured directly against that baseline.
+The outgoing tip must carry the inventory, and removing it after adoption fails even if a later commit restores it.
+[Boundary observations](<../../../../docs/design/reviews/Public Repository.md>) describe the failure and the proof limits.

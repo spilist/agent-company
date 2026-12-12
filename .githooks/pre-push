@@ -1,0 +1,1 @@
+#!/usr/bin/env -S cargo run --quiet --locked -- docs pre-push

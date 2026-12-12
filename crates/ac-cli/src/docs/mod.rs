@@ -1,3 +1,4 @@
+pub(crate) mod public;
 mod sources;
 pub(crate) use generated::{mutation_failed, mutation_succeeded, publish_mutation};
 mod generated;
@@ -177,13 +178,14 @@ fn collect(path: &Path, every: bool, files: &mut BTreeSet<PathBuf>) -> io::Resul
     Ok(())
 }
 
-pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr|design|files] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs template design\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules\n       ac docs sources";
+pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr|design|files] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs template design\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules\n       ac docs sources\n       ac docs public COMMIT";
 
 pub const HELP: &str =
     "Check document contracts and inspect declared relations without changing files.
 
   check                Validate optional metadata, required ADR metadata or design notes.
-  sources              Enforce the Rust source inventory at the checkout root.
+  sources              Check source and public inventories, worktree and commit history.
+  public COMMIT        Check outgoing history from origin/main to a full commit ID.
   template             Print a design note to fill in, generated with its check.
   graph                Check both relation forms and report declarations and derived relations.
   rules                Print the contract and vocabulary generated from Lean.
@@ -218,6 +220,12 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     ) {
         println!("{USAGE}\n\n{HELP}");
         return Ok(true);
+    }
+    if let ["public", tip] = values.as_slice() {
+        return public::push(Path::new("."), tip).map_err(|e| e.to_string());
+    }
+    if let ["pre-push", _, _, _] = values.as_slice() {
+        return public::hook().map_err(|e| e.to_string());
     }
     if values == ["sources"] {
         return sources::check().map_err(|e| e.to_string());

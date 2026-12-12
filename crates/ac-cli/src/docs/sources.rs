@@ -128,6 +128,9 @@ fn commands(path: &str, text: &str) -> Result<u64> {
 }
 
 fn violations(path: &str, executable: bool, bytes: &[u8]) -> Result<u64> {
+    if path == super::public::HOOK && executable && bytes == super::public::DISPATCH.as_bytes() {
+        return Ok(0);
+    }
     let ext = Path::new(path)
         .extension()
         .and_then(|s| s.to_str())
@@ -308,6 +311,14 @@ fn scan(revision: Option<&str>) -> Result<Counts> {
 }
 
 pub(super) fn check() -> Result<bool> {
+    let hook = super::public::HOOK;
+    let meta = fs::symlink_metadata(hook).map_err(|_| format!("Missing {hook} public check"))?;
+    if !meta.is_file()
+        || meta.permissions().mode() & 0o111 == 0
+        || fs::read(hook)? != super::public::DISPATCH.as_bytes()
+    {
+        return Err(format!("Restore the executable {hook} public check").into());
+    }
     let base = base()?;
     let mut prior = if git(&["ls-tree", &base, "--", FILE])?.is_empty() {
         if !git(&["log", "-1", "--format=%H", &base, "--", FILE])?.is_empty() {
@@ -342,5 +353,5 @@ pub(super) fn check() -> Result<bool> {
             ok = false;
         }
     }
-    Ok(ok)
+    Ok(super::public::verify(&base)? && ok)
 }

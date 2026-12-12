@@ -58,7 +58,7 @@ fn fixture(root: &Path) -> Command {
         "-c",
         "user.name=Fixture",
         "-c",
-        "user.email=fixture@example.org",
+        "user.email=fixture@localhost",
         "commit",
         "-qm",
         "fixture",

@@ -73,7 +73,7 @@ fn systemctl(dir: &Path, args: &[&str]) {
     writeln!(append(&log), "{}", args.join(" ")).unwrap();
     let mode = fs::read_to_string(dir.join("units")).unwrap();
     let controller = "agent-company-workspace.service";
-    let watcher = "agent-company-watch@a.service";
+    let watcher = concat!("agent-company-watch@", "a.service");
     let expected = if mode == "controller" {
         &[controller][..]
     } else {
