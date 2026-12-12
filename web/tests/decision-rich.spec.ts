@@ -58,9 +58,11 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     // A redo request shows as mending until the asker reposts.
     const third = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Send the new suffix now?', options: ['Send now'], respondent: 'commander', affects: [], supersedes: null });
     const thirdId = (third as { key: string }).key;
-    await f.apply('commander', { operation: 'request_mend', thread, question: thirdId, reason: 'The suffix is missing.' });
     await page.goto(`${f.origin}${address}?decision=${thirdId}`);
     const mending = pane.locator(`[data-decision-target="${thirdId}"]`);
+    await mending.getByRole('button', { name: 'Redo this decision instead' }).tap();
+    await mending.getByLabel('Why should this be redone?', { exact: true }).fill('The suffix is missing.');
+    await mending.getByRole('button', { name: 'Ask to redo' }).tap();
     await expect(mending.getByText(/is redoing this decision\./)).toBeVisible();
     await page.screenshot({ path: info.outputPath('decision-mending-390x844.png') });
   } finally { await phone.close(); await f.close(); }
@@ -109,12 +111,26 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     expect(firstLineTop).toBeGreaterThanOrEqual(-50);
     expect(firstLineTop).toBeLessThan(400);
     await page.screenshot({ path: info.outputPath('decision-evidence-390x844.png') });
-    // With Markdown grounds as well, level 0 still names the evidence page.
+
     const both = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Should I also move the backup?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Markdown note.', images: [], evidence_html });
     const bothId = (both as { key: string }).key;
     await page.goto(`${f.origin}/agent-company/`);
     const list = page.locator(`[data-decision="${bothId}"]`);
-    await expect(list.getByText(/evidence page/)).toBeVisible();
+    await expect(list).not.toContainText(/evidence page|Markdown note/);
+    await expect(list.locator('button, textarea')).toHaveCount(0);
+    await expect(page.locator(`[data-decision="${question}"]`).getByRole('link', { name: 'Read grounds' })).toHaveCount(1);
+    await list.getByRole('link', { name: 'Read grounds' }).tap();
+    const combined = page.locator(`[data-decision-target="${bothId}"]`);
+    await expect(combined.getByText('Markdown note.')).toBeVisible();
+    await expect(combined.locator('iframe')).toHaveAttribute('srcdoc', /Evidence title/);
+    await combined.getByRole('button', { name: 'Hide grounds' }).tap();
+    const draft = combined.getByLabel('Your answer', { exact: true });
+    await draft.fill('Still considering it.');
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A detail arrived while reading.' });
+    await expect(pane.getByText('A detail arrived while reading.')).toBeVisible();
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue('Still considering it.');
+    await expect(combined.locator('.grounds')).toHaveCount(0);
     await page.goto(`${f.origin}${address}?decision=${question}`);
     // A message arriving afterwards does not pull the view back to the bottom.
     await f.apply('commander', { operation: 'comment', thread, body: 'A later message.' });

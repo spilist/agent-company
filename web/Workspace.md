@@ -78,15 +78,17 @@ The server reports each conversation's standing, whether its interpretation is s
 A post-it shows its title and the first line of the last thing said, who said it and when; opening a conversation retains the surrounding board and its arrangement. A conversation with work shows one line of it above its messages, the work's state and its latest report, which opens to the report, its evidence and the last assessment; there is no separate work tab.
 Search states its omitted scope.
 The **Decisions** heading counts the cards in the current view.
-The stage shows questions waiting for the connected identity, oldest first, each with its text, its choices as buttons, how long it has waited, the goal it belongs to or else its board, and a link to the post-it it was asked in.
-A written answer is given in the post-it, so a question without choices shows **Answer in the conversation** in their place.
-A choice pressed there is the same answer the post-it takes, so it is recorded in that conversation and the card leaves the list.
-One tap answers and cannot be withdrawn.
-When the server refuses the choice because the question changed or was answered elsewhere, the list is read again and the card's place says **This question changed; open the conversation**.
-Each decision card holds an opinion box beside its choices: a choice sends the opinion together with the choice, and **Opinion only** leaves the question open as a comment in the conversation, so only a sent answer closes it.
-A question may carry Markdown grounds and up to eight images, shown on the card and in full from **Read grounds large**; links in grounds open in a new tab and images enlarge on tap.
-A decision being redone stays on the list with a redoing badge and a link to the conversation, and the re-asked card names the redo reason and counts the wait from the original question; the respondent can ask for a redo from the card itself.
-A question whose subject changed (a changed requirement, mission revision or adopted conclusion), that a later question replaced, or whose work was cancelled is not listed as a decision; the changed one is shown beside the decisions as Question must be asked again, and a question asked again is listed last with its new waiting time.
+**Decisions** lists questions waiting for the connected identity, longest wait first.
+Each card shows up to three lines of the question, one link to the full decision, then the waiting time, repository at company level when known, and goal or board.
+**Read grounds** opens the conversation at the full question with its Markdown grounds, static evidence page and up to eight images expanded when present.
+A question without grounds uses **Open decision**.
+In the conversation, a choice sends the optional opinion with the answer, while **Opinion only** posts a comment and keeps the question open.
+A choice or written answer closes the question and removes it from the list.
+If the question changes before submission, the conversation shows its current state.
+The respondent can ask for a redo in the full view.
+A card being redone stays on the list, and the full view of the new question includes the redo reason.
+When a question replaces another, its card counts the wait from the original question.
+A question whose subject changed (a changed requirement, mission revision or adopted conclusion), that a later question replaced, or whose work was cancelled is not listed as a decision; the person responsible for asking again sees **Question must be asked again** beside the decisions.
 The waiting time compares the device's clock with the time the question was recorded, so a device clock that runs ahead shows a longer wait.
 A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it; the count beside **Decisions** counts the cards alone.
 With no question waiting the head reads **No decision is waiting for you.**
