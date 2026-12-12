@@ -210,3 +210,30 @@ fn renamed_document_with_missing_source_cannot_hide_web_code() {
             .contains("previous_filename")
     );
 }
+
+#[test]
+fn vendored_viewport_and_moves_require_a_comparison() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    let viewport = "vendor/overlord/web/src/viewport.ts";
+    for file in [
+        json!({"filename":viewport,"status":"modified"}),
+        json!({"filename":"docs/Guide.md","status":"renamed","previous_filename":viewport}),
+    ] {
+        store(dir, "files", json!([file]));
+        let result = run(dir, &workspace());
+        assert!(
+            !dir.join("hold").exists() && !dir.join("sent").exists(),
+            "{result:?}"
+        );
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("ac worker screens")
+        );
+    }
+    files(dir, &["vendor/overlord/web/Guide.md"]);
+    assert_eq!(run(dir, &workspace()).unwrap()["merged"], MERGED);
+}

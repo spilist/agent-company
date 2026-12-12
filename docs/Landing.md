@@ -166,9 +166,10 @@ Use the report's PR number as `PR`.
 Resolve any open questions on or affecting the task first.
 Asking a new question replaces the open question on that thread.
 Check both current and previous filenames.
-Markdown documentation (`.md`) under `web/` alone needs no screen decision.
-For any other file in or moved out of `web/`, compare the screens **before asking**.
-Main can also use the same comparison for effects outside that directory.
+The workspace builds from `web/` and imports shared components, styles and viewport logic from `vendor/overlord/web/`.
+Markdown documentation (`.md`) under either tree alone needs no screen decision.
+For any other file in or moved out of either tree, compare the screens **before asking**.
+Main can also use the same comparison for effects outside those directories.
 
 ```sh
 gh pr checks "$PR" --watch

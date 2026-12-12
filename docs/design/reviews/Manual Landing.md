@@ -83,7 +83,7 @@ This reproduced the reported defect without a production merge.
 | Claim and release the build slot, then publish the complete comparison | Handwritten capture adapter using the existing slot rules | Local build products and atomic directory rename | Local two-revision replay with a single reusable slot |
 | Require the observed merged tree to equal the saved tree when a comparison exists | Lean capturedTree | Modeled alongside currentTest | Mismatched tree during recovery and translated rule comparison |
 | Require captures for web paths except Markdown and require an illustrated decision on a difference | Lean screenPath, screensReady, illustrated and decisionClear | Modeled with the existing question ordering | Translated rule comparison |
-| Observe both names, the complete PR file list, the Verify merge and tree, and the latest question's image IDs | Handwritten manual adapter | GitHub pagination, step names and workspace wire fields | Documentation, rename, missing evidence, replacement approval and recovery fixtures |
+| Observe both names across both web trees, the complete PR file list, the Verify merge and tree, and the latest question's image IDs | Handwritten manual adapter | GitHub pagination, step names and workspace wire fields | Documentation, rename, missing evidence, replacement approval and recovery fixtures |
 | Build a pair, photograph the same fixture, compare RGB samples, generate difference images and verify their hashes against disk and the question | Handwritten [screen comparison](../../../crates/ac-cli/src/workspace/landing/screens.rs) | Local Git, process, browser, image and filesystem boundaries | Two-width replay, changed pixel, stale receipt, missing and wrong-sized PNGs |
 | Read comment order, author, timestamps and body digest | Handwritten review adapter | GitHub supplies comment identities and edits | Edited review and answer fixtures |
 | Persist a hold, send a pinned merge and confirm ordered parents | Handwritten manual adapter | Filesystem and remote effects under the single operator assumption | Lost reply, red main and reversed parent fixtures |
@@ -295,3 +295,12 @@ In the isolated Rust launcher, `renamed_document_with_missing_source_cannot_hide
 The fixture establishes the consequence of an incomplete row only.
 No live occurrence was established.
 The projection now includes status and requires the source for a rename before classifying either name.
+
+### Shared web inputs
+
+[Review of PR 287](https://github.com/spilist/agent-company/pull/287#issuecomment-7647630331) identified a shipped input outside the original prefix.
+The [workspace page](../../../web/src/routes/+page.svelte) imports the [viewport fitter](../../../vendor/overlord/web/src/viewport.ts).
+At `fe71675c`, the isolated Rust fixture `vendored_viewport_and_moves_require_a_comparison` reached a simulated merge with no comparison for that file alone.
+The prefix check at `manual.rs:133` missed the other source tree, and the existing rename fixture used only a local component.
+The same observation now covers both names in the entire vendored web tree, including the theme and shared components.
+The fixture requires no reservation for a change or move without photographs and a routine merge for a guide.
