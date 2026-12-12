@@ -141,6 +141,14 @@ def rustSource : String :=
 
 def bools : List Bool := [false, true]
 
+/-- A visible server comment replaces its local echo even if its receipt is still in flight. -/
+def echo (observed committed active : Bool) : String :=
+  if observed then "" else if committed then "Saved" else if active then "Sending…" else "Receipt unknown"
+
+theorem echo_disappears_exactly_on_observation (observed committed active : Bool) :
+    echo observed committed active = "" ↔ observed = true := by
+  cases observed <;> cases committed <;> cases active <;> decide
+
 def tsSource : String :=
   "// Generated from journal/spec/Compose.lean.\n" ++
   "export const keyActions = [" ++ String.intercalate ", " (bools.flatMap fun e => bools.flatMap fun m =>
@@ -155,6 +163,10 @@ def tsSource : String :=
   "/** Whether a sent message takes a new text: never an answer, a blank text or the text it has. */\n" ++
   "export function amending(answer: boolean, blank: boolean, unchanged: boolean): Amending {\n" ++
   "  return amendings[Number(answer) * 4 + Number(blank) * 2 + Number(unchanged)]!;\n}\n" ++
+  "const echoes = [" ++ String.intercalate ", " (bools.flatMap fun o => bools.flatMap fun c =>
+    bools.map fun a => "'" ++ echo o c a ++ "'") ++ "] as const;\n" ++
+  "export function echo(observed: boolean, committed: boolean, active: boolean) {\n" ++
+  "  return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;\n}\n" ++
   "export const draftLimit = " ++ toString draftLimit ++ ";\n"
 
 end AcCompose

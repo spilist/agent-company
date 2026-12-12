@@ -2,23 +2,23 @@
   import AnswerInput from './AnswerInput.svelte';
   import QuestionCard from './QuestionCard.svelte';
   import MessageImage from './MessageImage.svelte';
-  import { tick } from 'svelte';
   import { amending } from './compose.generated.ts';
-  import { actorName, pressed, type ImageRef, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
-  let { data, thread, send, disabled, upload, loadImage, loadEvidence, visit }: { data: Workspace; thread: Thread; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
+  import { actorName, pressed, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  let { data, thread, outgoing = [], arrived = () => {}, send, disabled, upload, loadImage, loadEvidence, visit }: { data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
   const comments = $derived(data.comments.filter(c => c.thread === thread.id && !c.report));
-  const entries = $derived([
+  const recorded = $derived([
     ...comments.map(value => ({ kind: 'message' as const, key: `message:${value.id}`, at: value.recorded_at, value })),
     ...(data.terminal_openings ?? []).filter(o => o.thread === thread.id).map(value => ({ kind: 'opening' as const, key: `opening:${value.key}`, at: value.recorded_at, value })),
   ].sort((a, b) => a.at.localeCompare(b.at)));
+  const entries = $derived([...recorded, ...outgoing.map(value => ({ kind: 'outgoing' as const, key: `message:${value.id}`, value }))]);
   let editing = $state('');
   let revision = $state('');
   let editComposing = $state('');
   let editInput = $state<AnswerInput>();
   const clock = (at: string) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  let list: HTMLElement;
+
   const answers = (id: string) => data.questions.some(q => q.answer === id);
   const outcomeText = (kind: string, reference: string) => kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
   const spanText = (body: string, start: number, end: number) => new TextDecoder().decode(new TextEncoder().encode(body).slice(start, end));
@@ -33,18 +33,22 @@
     if (e.key === 'Escape') { e.preventDefault(); editing = ''; }
     else if (pressed(e) !== 'nothing') { e.preventDefault(); void amend(body); }
   }
-  // The conversation opens at its latest message and follows a message that arrives, so a send is seen to land.
-  // A decision address (?decision=) owns the scroll instead: the page scrolls to the decision's first
-  // line, so this welcome stays quiet while the address stands.
-  $effect(() => { if (new URLSearchParams(location.search).has('decision')) return; if (entries.length) void tick().then(() => list?.lastElementChild?.scrollIntoView({ block: 'end' })); });
+  let known: Set<string> | undefined;
+  $effect(() => {
+    const keys = new Set(recorded.map(e => e.key));
+    if (known && [...keys].some(key => !known!.has(key))) arrived();
+    known = keys;
+  });
 </script>
-<section aria-label="Conversation" class="conversation" bind:this={list!}>
-  {#if !data.comments.some(c => c.thread === thread.id) && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
+<section aria-label="Conversation" class="conversation">
+  {#if !outgoing.length && !data.comments.some(c => c.thread === thread.id) && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
   {#each entries as entry (entry.key)}
+    <article class="message" class:human={entry.kind === 'outgoing' || (entry.kind === 'message' && entry.value.actor === 'commander')}
+      class:uncovered={entry.kind === 'message' && entry.value.mark === 'uncovered'}
+      aria-label={entry.kind === 'opening' ? 'Terminal opening' : entry.kind === 'outgoing' ? 'Outgoing message' : `Message from ${actorName(data, entry.value.actor)}`}>
     {#if entry.kind === 'message'}
     {@const message = entry.value}
     {@const question = data.questions.find(q => q.id === message.id)}
-    <article class="message" class:human={message.actor === 'commander'} class:uncovered={message.mark === 'uncovered'} aria-label={`Message from ${actorName(data, message.actor)}`}>
       <div class="meta"><strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor === data.actor && editing !== message.id && !answers(message.id)}<button class="edit" onclick={() => { editInput?.flush(); editing = message.id; revision = message.body; }}>Edit</button>{/if}<details class="message-menu"><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & receipt</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Read receipt from ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No read receipt yet'}</p><code>{message.source.snapshot}</code></div></details></div>
       {#if editing === message.id}
         <form class="amend" aria-label="Edit sent message" onsubmit={e => { e.preventDefault(); void amend(message.body); }}>
@@ -69,17 +73,23 @@
       {/if}
       {#if question}<QuestionCard {data} {question} {send} {disabled} {visit} {upload} {loadImage} {loadEvidence} />{/if}
       {#if message.mark === 'uncovered'}<p class="unread">Not covered by the adopted knowledge</p>{:else if message.mark === 'recent'}<p class="unread">New since the last interpretation</p>{/if}
-    </article>
-    {:else}
+    {:else if entry.kind === 'opening'}
       {@const opening = entry.value}
-      <article class="message" aria-label="Terminal opening">
         <div class="meta"><strong>{actorName(data, opening.actor)}</strong><time datetime={opening.recorded_at}>{clock(opening.recorded_at)}</time></div>
         <p class="prose">{opening.status === 'opened' ? 'Opened a terminal on this machine.' : 'A terminal may have opened on this machine; check Overlord.'}</p>
-      </article>
+    {:else}
+      {@const item = entry.value}
+      <div class="meta"><strong>{actorName(data, data.actor)}</strong><span role="status">{item.label}</span></div>
+      <p class="prose">{item.command.body}</p>
+      {#each item.command.images ?? [] as id (id)}
+        {#await loadImage(id)}<span class="muted">Loading…</span>{:then url}<a href={url} target="_blank" rel="noreferrer"><img class="preview" src={url} alt="Attached to this message" /></a>{:catch}<span class="muted">Image unavailable</span>{/await}
+      {/each}
     {/if}
+    </article>
   {/each}
 </section>
 <style>
+  .preview { width: 56px; height: 56px; object-fit: cover; margin: 4px; }
   .outcome { color: var(--fg-muted); font-size: var(--fs-ui); overflow-wrap: anywhere; margin: 4px 0; }
   .promise { border-left: 2px solid var(--line-strong); padding-left: 8px; font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .body-html :global(p) { margin: 8px 0; }

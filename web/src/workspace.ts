@@ -1,4 +1,4 @@
-import { keyAction } from './compose.generated.ts';
+import { echo, keyAction } from './compose.generated.ts';
 import { segment } from './repository.generated.ts';
 import type { Basis, Journal, Task } from './journal.ts';
 
@@ -69,10 +69,25 @@ export interface Submission { key: string; command: Record<string, unknown> }
 export interface Draft { id: string; revision: number; command: Record<string, unknown> & { operation: 'comment' | 'discuss'; body: string; thread?: string; target?: Target; images?: string[]; report?: string }; written_at: string; revised_at: string }
 /** The conversation or board a draft was written in. */
 export const contextOf = (command: Draft['command']) => command.thread ? `thread.${command.thread}${command.report ? `.report.${command.report}` : ''}` : `board.${targetKey(command.target!)}`;
+export interface Outgoing { id: string; command: Draft['command']; label: string }
+/** Project only outstanding conversation comments. The request key becomes the recorded comment ID. */
+export function outgoingComments(data: Workspace, saved: Submission[], departing: Submission[], pending: SavedSubmission | null, busy: boolean): Outgoing[] {
+  const rows = new Map<string, Outgoing>();
+  function show({ key, command }: Submission, committed: boolean, active: boolean) {
+    if (command.operation !== 'comment' || command.report || typeof command.body !== 'string') return;
+    const label = echo(data.comments.some(c => c.id === key), committed, active);
+    if (label) rows.set(key, { id: key, command: command as Draft['command'], label });
+  }
+  for (const item of saved) show(item, true, false);
+  for (const item of departing) show(item, false, true);
+  if (pending?.actor === data.actor) show(pending.input, !!pending.committed, busy);
+  return [...rows.values()];
+}
+
 /** What a key press in a text input asks for. */
 export const pressed = (e: KeyboardEvent) => keyAction(e.key === 'Enter', e.metaKey || e.ctrlKey, e.shiftKey, e.isComposing || e.keyCode === 229);
 /** `hold` names an open edit that must be saved before anything is sent; each change answers whether the workspace kept it, and `reason` says why the last one was not. */
-export interface Outbox { items: Draft[]; locked: string | null; sending: boolean; online: boolean; reason: string; write(command: Draft['command'], id?: string): Promise<boolean>; revise(id: string, body: string): Promise<boolean>; remove(id: string): Promise<boolean>; hold(save: () => Promise<boolean>): () => void; sendAll(): Promise<void> }
+export interface Outbox { actor: string; connection: number; writes: Map<string, Promise<boolean>>; posted(id: string): boolean; items: Draft[]; outgoing: Outgoing[]; failures: Record<string, string>; locked: string | null; sending: boolean; online: boolean; reason: string; write(command: Draft['command'], id?: string, posting?: boolean): Promise<boolean>; revise(id: string, body: string): Promise<boolean>; remove(id: string): Promise<boolean>; hold(save: () => Promise<boolean>): () => void; sendAll(prepare?: () => Promise<boolean>): Promise<void> }
 export interface SavedSubmission { input: Submission; actor: string; committed?: boolean; previousComment?: string | null; opens?: boolean }
 export function basis(task: Task): Basis {
   return { mission_revision: task.revisions.at(-1)!.mission_revision, revision: task.state.revision, generation: task.state.generation };

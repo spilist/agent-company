@@ -223,13 +223,13 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('The submitted message.');
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await waiting;
-    const leaving = page.getByRole('group', { name: 'Written message', exact: true });
+    const leaving = page.getByRole('article', { name: 'Outgoing message' });
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
     if (switchContext) {
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
       await page.getByRole('button', { name: /^Open conversation: Make first use/ }).click();
       await expect(leaving).toContainText('The submitted message.');
-      await expect(leaving.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+      await expect(leaving.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
       await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A third draft from the reopened conversation.');
     } else await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Second unsent draft typed while waiting.');
     const expectedDraft = switchContext ? 'A third draft from the reopened conversation.' : 'Second unsent draft typed while waiting.';
