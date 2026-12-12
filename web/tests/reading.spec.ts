@@ -25,12 +25,13 @@ async function losePostReceipt(page: Page, f: Fixture) {
   await page.route('**/api/commands', async route => {
     sent.push(route.request().postDataJSON());
     if (sent.length > 1) return route.continue();
-    await route.fetch();
+    expect((await route.fetch()).ok()).toBe(true);
     await route.abort('failed');
   });
   await form.getByRole('textbox').fill('Lost post');
   await form.locator('button.send').click();
   await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
+  expect(f.show().comments.filter(c => c.body === 'Lost post')).toHaveLength(1);
   return sent;
 }
 
