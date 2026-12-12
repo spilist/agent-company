@@ -81,5 +81,3 @@ After clearing that fixture draft the page comment and decision answer appeared 
 The workspace observed the request in 4.52 seconds.
 A second background run after sharing the row parser recorded a plain draft at cursor column 24, then saw the same sequence in 2.76 and 4.78 seconds.
 The loopback endpoint served no model, so this proves entry into the session only.
-
-The [review of commander remarks](<../../wiki/Commander Remarks.md>) connects the incident to later delivery observations on the installed service (T998 and P28–30).
