@@ -261,3 +261,18 @@ Only the [worker close test](../../../crates/ac-cli/src/workspace/command_test/w
 The previous null check also accepted an unrelated error.
 The repaired fixture gives this pass an exclusive listener and checks for two observations, the specific changed-pane refusal and zero successful input requests.
 This changes no product behavior.
+
+## Offline export
+
+The browser check for the journal reported three missing files at both 390 and 1440 pixels.
+The [renderer](../../../web/render.mjs) embeds the text of tokens.css verbatim into every export.
+Moving a relative theme import into that file made the browser resolve it against the exported HTML directory on each view.
+The workspace build resolved the same path successfully, so testing only the served dashboard missed this failure.
+
+The journal and company exports must carry their own styles.
+Both use the same renderer and now receive the import-free tokens again.
+Only the [workspace layout](../../../web/src/routes/+layout.svelte) asks the bundler to include the shared theme.
+The independent daemon continues to use its own assets.
+The existing offline journal tests reproduced both failures locally and both passed after moving the import.
+The generated workspace CSS still contained the compiled Overlord layer.
+The browser checks cover this small repair directly, with the refreshed PR review covering the change in context.

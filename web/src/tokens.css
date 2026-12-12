@@ -1,4 +1,3 @@
-@import '../../vendor/overlord/web/src/theme.css' layer(overlord);
 /* The design tokens of overlord, so that this page and overlord's read as one product, in a dark and a light mode.
    Source: github.com/corca-ai/overlord, the same ladder of cool-slate greys (hue 250); the light mode inverts it.
    Colour carries three meanings only: --need (a person must look), --err (something is wrong) and --accent-bg (the main action).
