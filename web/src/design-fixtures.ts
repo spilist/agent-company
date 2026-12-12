@@ -1,4 +1,5 @@
 // Sample records for the specimen page at /agent-company/design/. Nothing here is read from a store or sent to one.
+import { ATLAS_ROWS } from '../../vendor/overlord/web/src/design-fixtures';
 import type { Comment, Condition, Draft, KnowledgeBasis, Machine, Outbox, Question, Thread, Workspace } from './workspace.ts';
 
 const at = (minute: number) => `2026-12-09T09:${String(minute).padStart(2, '0')}:00.000Z`;
@@ -64,18 +65,19 @@ export const ATLAS: Workspace = {
 };
 export const ATLAS_NOW = Date.parse('2026-12-11T12:42:00.000Z');
 const waiting = (id: string, thread: string, recorded_at: string, body: string, options: string[]): Question => ({ ...question(5, 'yours', options), id, thread, recorded_at, body });
-const machineAgent = (name: string, label: string, availability: string): Machine['agents'][number] => ({
-  name, label, availability, profile: availability === 'Unavailable' ? 'missing' : 'recognized', pickup: 'off', last: null, test: null,
-});
+function sampleMachine(host: string, local: boolean, states: string[]): Machine {
+  const agents = states.map((availability, index): Machine['agents'][number] => {
+    const name = ATLAS_ROWS[index].s.agent;
+    const label = name[0].toUpperCase() + name.slice(1);
+    return { name, label, availability, profile: availability === 'Unavailable' ? 'missing' : 'recognized', pickup: 'off', last: null, test: null };
+  });
+  return { host, local, fresh: true, checked_at: ATLAS_NOW, agents };
+}
 export const ATLAS_MACHINES: Workspace = {
   ...ATLAS,
   seat: { enabled: false, reason: null, skip: [], version: 0, machines: [
-    { host: 'local', local: true, fresh: true, checked_at: ATLAS_NOW, agents: [
-      machineAgent('codex', 'Codex', 'Fit'), machineAgent('claude', 'Claude', 'Quota exhausted'), machineAgent('opencode', 'OpenCode', 'Unavailable'),
-    ] },
-    { host: 'laptop', local: false, fresh: true, checked_at: ATLAS_NOW, agents: [
-      machineAgent('codex', 'Codex', 'CLI not found by the service'), machineAgent('claude', 'Claude', 'Unavailable'), machineAgent('opencode', 'OpenCode', 'Fit'),
-    ] },
+    sampleMachine('local', true, ['Quota exhausted', 'Fit']),
+    sampleMachine('laptop', false, ['Unavailable', 'CLI not found by the service']),
   ] },
 };
 
