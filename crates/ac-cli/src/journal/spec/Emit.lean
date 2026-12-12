@@ -67,6 +67,7 @@ rust_module translated where
   emit_fn tokensMatch
   emit_fn advance
   emit_type Refusal
+  emit_fn firstMissing
   emit_fn refusal
   emit_fn Guard.meaning
   emit_fn Action.word

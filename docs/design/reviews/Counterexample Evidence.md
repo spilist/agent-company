@@ -21,9 +21,12 @@ Existing accepted records and receipt replay carry historical judgments.
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | Accept needs at least one disproof and coverage of every named counterexample | [Lean](../../../crates/ac-cli/src/journal/spec/Contract.lean) | | |
-| Read numbered conditions and evidence lines | [Rust adapter](../../../crates/ac-cli/src/journal/operations.rs) | The wire representation and whitespace are outside the transition model. | Journal and workspace command fixtures |
+| Read numbered conditions and evidence lines and reject empty or placeholder names | [Rust adapter](../../../crates/ac-cli/src/journal/operations.rs) | The wire representation and whitespace are outside the transition model. | Journal and workspace command fixtures |
 
 Design review blocked a wording-only check because evidence could address a different outcome.
+The generated comparison exceeded its row limit when it paired every fact assignment with every counter value.
+Separating the first missing guard from the refusal preserves the Lean equivalence proof and checks each function exhaustively over its samples.
+
 The [assessment](<../../../crates/ac-cli/src/journal/Journal Contract.md#consumer-assessment>) now matches the current numbered condition.
 Unmarked tasks still need a named disproof, with the consumer responsible for matching it to the request.
 
@@ -43,5 +46,7 @@ It accepted the corrected report with matching evidence.
 Independent shipment review found that indentation could hide a numbered condition.
 Indenting the second line let the unrelated mobile assessment reach `accepted` because the board parser treated the task as unmarked.
 The shared parser now strips leading whitespace before reading the number, and the replay retains that input.
+External review found that a numbered marker with the outcome wrapped onto another line reached ready with an empty name that no disproof could match.
+The write boundary now rejects that input and the literal placeholder before work starts.
 These are assessment replays with synthetic observations.
 Reviewers must still check the observations themselves, including whether a reused component obstructs another action in its actual layout.

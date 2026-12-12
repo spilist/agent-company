@@ -154,14 +154,20 @@ pub enum Refusal {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn refusal(s: &State, action: Action, matching: bool, facts: &Facts) -> Option<Refusal> {
+pub fn first_missing(action: Action, facts: &Facts) -> Option<Guard> {
+    (&(&action_rule(action)).guards).iter().find(|&&g| !facts.get(g)).cloned()
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn refusal(s: &State, action: Action, matching: bool, missing: Option<Guard>) -> Option<Refusal> {
     if !matching {
         Some(Refusal::Tokens)
     } else if !(&(&action_rule(action)).phases).contains(&s.phase) {
         Some(Refusal::Phase)
     } else {
-        match (&(&action_rule(action)).guards).iter().find(|&&g| !facts.get(g)).cloned() {
-            Some(missing) => Some(Refusal::Guard(missing)),
+        match missing {
+            Some(missing_1) => Some(Refusal::Guard(missing_1)),
             None => {
                 match (bump(s.revision, (&action_rule(action)).revision), bump(s.generation, (&action_rule(action)).generation)) {
                     (None, _) => Some(Refusal::Revision),
@@ -363,7 +369,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "bump" => bump(Case::read(&args[0]), Case::read(&args[1])).show(),
         "tokens_match" => tokens_match(&<State>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "advance" => advance(&<State>::read(&args[0]), Case::read(&args[1])).show(),
-        "refusal" => refusal(&<State>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Facts>::read(&args[3])).show(),
+        "first_missing" => first_missing(Case::read(&args[0]), &<Facts>::read(&args[1])).show(),
+        "refusal" => refusal(&<State>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "guard_meaning" => guard_meaning(Case::read(&args[0])).show(),
         "action_word" => action_word(Case::read(&args[0])).show(),
         "refusal_message" => refusal_message(Case::read(&args[0]), Case::read(&args[1])).show(),

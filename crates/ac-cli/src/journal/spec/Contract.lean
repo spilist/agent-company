@@ -84,10 +84,13 @@ inductive Refusal where
   | tokens | phase | guard (missing : Guard) | revision | generation
   deriving Repr, DecidableEq
 
-def refusal (s : State) (action : Action) (matching : Bool) (facts : Guard → Bool) : Option Refusal :=
+def firstMissing (action : Action) (facts : Guard → Bool) : Option Guard :=
+  (Action.rule action).guards.find? fun g => !facts g
+
+def refusal (s : State) (action : Action) (matching : Bool) (missing : Option Guard) : Option Refusal :=
   if !matching then some .tokens
   else if !(Action.rule action).phases.contains s.phase then some .phase
-  else match (Action.rule action).guards.find? fun g => !facts g with
+  else match missing with
     | some missing => some (.guard missing)
     | none =>
       match bump s.revision (Action.rule action).revision, bump s.generation (Action.rule action).generation with
@@ -96,8 +99,8 @@ def refusal (s : State) (action : Action) (matching : Bool) (facts : Guard → B
       | some _, some _ => none
 
 theorem a_command_is_refused_exactly_when_it_takes_no_step (s : State) (i : Input) :
-    refusal s i.action (tokensMatch s i.revision i.generation) i.facts = none ↔ (step s i).isSome = true := by
-  unfold refusal step allowed advance
+    refusal s i.action (tokensMatch s i.revision i.generation) (firstMissing i.action i.facts) = none ↔ (step s i).isSome = true := by
+  unfold refusal firstMissing step allowed advance
   cases tokensMatch s i.revision i.generation <;> cases inside : (Action.rule i.action).phases.contains s.phase <;>
     cases found : (Action.rule i.action).guards.find? fun g => !i.facts g <;>
     cases bump s.revision (Action.rule i.action).revision <;> cases bump s.generation (Action.rule i.action).generation <;>

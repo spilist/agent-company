@@ -220,6 +220,20 @@ fn acceptance_must_answer_the_current_counterexample() {
 }
 
 #[test]
+fn a_marked_requirement_must_be_answerable_before_a_worker_can_take_it() {
+    let f = Fixture::new();
+    let mut create = json!({"operation":"task", "mission":"mission", "mission_revision":1,
+        "title":"Preserve bytes", "consumer":"reviewer", "authority":"Delegated verification."});
+    create["requirements"] = "1. Counterexample:  \nThe original is lost.".into();
+    let refused = f.reject("wrapped", "officer", create);
+    assert!(refused.contains("Counterexample:"), "{refused}");
+    let mut revision = f.revise();
+    revision["requirements"] = "1. A real condition.\n  2. Counterexample: <wrong outcome>".into();
+    let refused = f.reject("placeholder", "officer", revision);
+    assert!(refused.contains("Counterexample:"), "{refused}");
+}
+
+#[test]
 fn a_revision_can_require_a_second_disproof() {
     let f = Fixture::for_request(
         "Preserve the text and context across restarts.",

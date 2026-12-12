@@ -108,6 +108,9 @@ For `accept`, cite the check in an existing evidence reference.
 Begin its observation with `Counterexample: <wrong outcome>` and on the next line write `Ruled out by <observed result>`.
 For each numbered requirement starting with `Counterexample:`, copy the wrong outcome from that first line exactly, omitting the number.
 Surrounding whitespace is ignored.
+Creating or revising a task rejects a numbered marker with a blank or placeholder outcome.
+For a malformed historical marker, acceptance asks for a revision that places the outcome on that same line.
+Rejection remains available.
 If none is marked, supply one from the original request.
 Both parts must be nonblank and replace the example placeholders.
 The journal checks coverage and wording, while the consumer judges whether the observation actually excludes that outcome.
