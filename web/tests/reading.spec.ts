@@ -280,3 +280,51 @@ test('a refused draft returns to the reopened composer before newer text', async
     await expect(pane(page).locator('.conversation').getByText('Original', { exact: true })).toHaveCount(0);
   } finally { hold.release(); await f.close(); }
 });
+
+test.describe('touch composer during delivery', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  for (const retry of [false, true]) test(`reading and typing survive a delayed ${retry ? 'retry' : 'send'}`, async ({ page }) => {
+    const f = await started(page, ['Alpha plan']);
+    const delivery = gate();
+    try {
+      const thread = f.show().comments[0].thread;
+      for (let i = 0; i < 16; i++) await f.apply('fixture-codex', { operation: 'comment', thread, body: `Observation ${i}` });
+      await refresh(page);
+      await open(page, 'Alpha plan');
+      const field = message(page);
+      const log = pane(page).locator('.conversation');
+      const earlier = log.getByText('Observation 3', { exact: true });
+      await page.route('**/api/commands', async route => { await delivery.wait; await route.continue(); });
+      if (retry) await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
+      await field.tap();
+      await field.fill('Confirm the latest observation');
+      await send(page).tap();
+      await expect(log.getByText('Confirm the latest observation')).toBeInViewport();
+      if (retry) {
+        await expect(log.getByRole('status')).toHaveText('Receipt unknown');
+        await page.getByRole('button', { name: 'Retry saved submission' }).tap();
+      }
+      await expect(log.getByRole('status')).toHaveText('Sending…');
+      await earlier.evaluate(el => el.scrollIntoView({ block: 'start' }));
+      const position = () => earlier.evaluate(el => el.getBoundingClientRect().top - el.closest('.pane-body')!.getBoundingClientRect().top);
+      const before = await position();
+      const keys = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+      for (const name of ['h', 'i']) await keys.getByRole('button', { name, exact: true }).tap();
+      await expect(field).toHaveValue('hi');
+      await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(1, 1));
+      delivery.release();
+      await expect(log.getByRole('status')).toHaveCount(0);
+      await refresh(page);
+      await expect(log.getByText('Confirm the latest observation')).toHaveCount(1);
+      await expect(field).toBeFocused();
+      expect(await field.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([1, 1]);
+      await expect(field).toHaveValue('hi');
+      expect(await position()).toBeCloseTo(before, 0);
+      await pane(page).getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
+      await expect(keys).toBeHidden();
+      await expect(earlier).toBeInViewport();
+      expect(await position()).toBeCloseTo(before, 0);
+    } finally { delivery.release(); await f.close(); }
+  });
+});

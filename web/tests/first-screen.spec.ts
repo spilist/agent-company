@@ -140,7 +140,7 @@ test('goals show squares and standing words with no tap; decisions live in Decis
       await page.setViewportSize({ width, height: 800 });
       await checkStack(page);
       const preview = page.locator('[data-decision] .ask').first();
-      expect(await preview.evaluate(el => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight))).toBeLessThanOrEqual(3);
+      expect(await preview.evaluate(el => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))).toBeLessThanOrEqual(3);
       await page.locator('[data-decision] .grounds').first().click();
       const detail = page.locator('[data-decision-target]').first();
       await expect(detail.locator('.body-html').first()).toContainText('Contact the owner');
