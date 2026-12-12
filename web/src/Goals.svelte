@@ -20,7 +20,7 @@
           {#if work.standing !== 'Complete'}
             {@const since = work.phase === 'waiting' || work.phase === 'reported' ? latestReport(data, work.task)?.recorded_at : null}
             <p class="standing" data-task={work.task}>
-              <span class="words">{work.standing}{#if since} since <time datetime={since}>{stamp(since)}</time>{/if}</span>{#if work.title !== goal.title} · {work.title}{/if}
+              <span class="words">{work.standing}{#if since}{' since '}<time datetime={since}>{stamp(since)}</time>{/if}</span>{#if work.title !== goal.title}{` · ${work.title}`}{/if}
             </p>
           {/if}
         {/each}
