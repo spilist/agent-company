@@ -94,6 +94,7 @@ test('a named quota can be exhausted while the weekly pie is healthy', async ({ 
     updated_at: now, accounts: [{ id: 'one', provider: 'codex', updated_at: now, windows: [
       { label: '7d', remaining: 86, resets_at: null },
       { label: 'Spark 5h', remaining: 0, resets_at: Math.floor(now / 1000) + 12600 },
+      { label: '90m', remaining: 0, resets_at: Math.floor(now / 1000) + 2700 },
       { label: 'Expired', remaining: 0, resets_at: Math.floor(now / 1000) - 60 },
     ] }],
   } }));
@@ -101,9 +102,12 @@ test('a named quota can be exhausted while the weekly pie is healthy', async ({ 
   const row = page.locator('.quota').filter({ has: page.getByRole('img', { name: 'Codex 1' }) });
   await expect(row.getByRole('img', { name: '86% remaining' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('named-390.png') });
-  await expect(row).toContainText('Spark 5h', { timeout: 1000 });
-  await expect(row.getByRole('img', { name: '0% remaining' })).toBeVisible();
-  await expect(row).toContainText('3h');
+  for (const [label, reset] of [['Spark 5h', '3h'], ['90m', '45m']]) {
+    const extra = row.locator('.other').filter({ hasText: label });
+    await expect(extra.getByText(label, { exact: true })).toBeVisible();
+    await expect(extra.getByRole('img', { name: '0% remaining' })).toBeVisible();
+    await expect(extra.getByText(reset, { exact: true })).toBeVisible();
+  }
   await expect(row).not.toContainText('Expired');
 });
 

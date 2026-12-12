@@ -1,3 +1,5 @@
+@import '../../vendor/overlord/web/src/agent-colors.css';
+
 /* The design tokens of overlord, so that this page and overlord's read as one product, in a dark and a light mode.
    Source: github.com/corca-ai/overlord, the same ladder of cool-slate greys (hue 250); the light mode inverts it.
    Colour carries three meanings only: --need (a person must look), --err (something is wrong) and --accent-bg (the main action).
@@ -7,9 +9,6 @@
 :root {
   color-scheme: dark;
   --ui-scale: 1;
-  --agent-claude: oklch(0.66 0.06 45);
-  --agent-codex: oklch(0.66 0.06 168);
-  --agent-agy: oklch(0.66 0.06 245);
   --work: oklch(0.7 0.16 250);
   --accent-strong: oklch(0.48 0.14 250);
   --termbg: oklch(0.155 0.008 250);
