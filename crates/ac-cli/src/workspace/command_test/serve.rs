@@ -59,11 +59,18 @@ impl Workspace {
                 );
             }
             if self.directory.path().join("seat-enabled").exists() {
-                server.env("AC_SEAT_KEY", self.credential("z-main"));
+                let missing = std::fs::read_to_string(self.directory.path().join("seat-missing"))
+                    .unwrap_or_default();
+                if missing != "key" {
+                    server.env("AC_SEAT_KEY", self.credential("z-main"));
+                }
                 if self.directory.path().join("seat-target-bad").exists() {
                     server.env("AC_SEAT_TARGET", "bad");
                 } else {
-                    server.env("AC_SEAT_TARGET", "%1");
+                    server.env(
+                        "AC_SEAT_TARGET",
+                        if missing == "target" { "" } else { "%1" },
+                    );
                 }
                 server.env("AC_SLOTS", self.directory.path().join("slots"));
                 server.env("AC_SLOT_COUNT", "5");

@@ -143,3 +143,88 @@ After reviewing the extension and adapter, install the repository's `extensions/
 
 After reviewing the extension and adapter, install the repository's `extensions/opencode` with `overlord ext add /path/to/agent-company/extensions/opencode`, run `overlord ext check opencode`, and enable it with `overlord ext enable opencode`. Reload the daemon's extensions through `POST /api/ext/reload` or restart that daemon, then verify that `/api/capabilities` lists the enabled `opencode` agent with no missing requirements. `ac worker start` refuses OpenCode before claiming a slot when that capability is absent. The extension needs Linux `/proc`, Python 3, tmux and Python's `sqlite3`, and observes OpenCode 2.x's session database. Installation affects the selected overlord configuration; test with a separate `OVERLORD_CONFIG_DIR`, `OVERLORD_SOCK` and tmux server first. What it reads: the session database path resolves as `$OPENCODE_DB` else `$XDG_DATA_HOME/opencode/opencode.db`, else the first `opencode-*.db` in that folder; the session row is the top-level unarchived row whose `directory` is the pane's working directory, and it is exact only when an OpenCode process runs in the pane tree and exactly one row claims that directory. On the 2.x `session_v2` table, busy and idle come from `time_busy` and `time_idle` with OpenCode's own rule (a session runs while `time_busy` is after `time_idle`), idle also reports `task.finished_at`, and `pending_questions` is always 0. On the 1.x `session` table, which carries no busy or idle columns, the extension reports nothing, so such a session never registers.
 What is not verified on any real OpenCode binary here, and what main must confirm on mc after the extension is connected: the process name the pane tree shows (`opencode` on `/proc`, or a runtime name); the channel database filename and whether the database and the pane directory match string for string; that `--auto` starts the TUI with no permission question and that no folder trust dialog appears (the pass reports an undetected dialog as `Unseen` forever, since no trust signal is wired); that the exit text `exit` leaves the TUI; and that the reported session id is the one `opencode export` names for the same slot. Only the Go login above is covered by rotation. Other OpenCode providers require a named start. No OpenCode exists on this machine, so the process test uses a fake `opencode` in the same argv shape and the unit tests build fake `session_v2`, `session` and missing databases; the real binary check above remains main's.
+
+## Machine evidence
+
+Open **Settings → Seat loop → Machines and CLIs**, or read `.seat.machines` in `ac workspace show`.
+The controller samples its own CLI environment and the Overlord peer roster at startup and every five minutes when `AC_OVERLORD` is set.
+It replaces `STORE/worker-local.json` atomically on success.
+A failed roster read leaves the previous check time intact.
+Missing or stale readings leave recognition unknown.
+No verified report means the available evidence cannot establish delivery.
+The page refreshes when the source data change or when a check or quota window expires, even without journal traffic.
+
+Recognition requires an executable and a verifiable profile in the survey environment.
+Fit requires recognition, an enabled matching configuration, an observer, a current positive quota and no skip.
+The check and the quota sample each expire after twenty minutes, with at most two minutes of future clock skew.
+A reset ends the quota sample earlier.
+The board never invokes a coding CLI to obtain a quota.
+Muse needs the running controller's cached usage sample, so a separate survey process reports its quota as unknown.
+Fit describes rotation prerequisites at check time.
+A free slot, an enabled controller and actual work still have to be observed separately.
+
+### Peer readings
+
+The operator runs `ac worker survey` on each peer under the worker's own environment and local `AC_OVERLORD`.
+It returns a host name, source time in epoch milliseconds and CLI facts without paths, profile contents or account identifiers.
+Keep these readings private.
+The controller reads `STORE/worker-peers.json`, an object keyed by the exact peer names in the controller's Overlord roster.
+Both the key and each survey's host must match.
+An operator can schedule the following refresh every five minutes using the existing SSH routes with each worker's PATH and daemon address set on the peer.
+Set `PEER` to the roster name and `REMOTE` to its SSH destination.
+Serialize updates on the controller.
+
+```sh
+set -eu
+umask 077
+file="$STORE/worker-peers.json"
+previous="$file"
+if ! test -e "$file"; then previous=/dev/null; fi
+next=$(mktemp "$STORE/worker-peers.XXXXXX")
+reading=$(ssh -o BatchMode=yes "$REMOTE" 'ac worker survey')
+jq -se --arg name "$PEER" --argjson survey "$reading" '
+  if $survey.host == $name then (.[0] // {}) + {($name): $survey}
+  else error("Unexpected peer") end' "$previous" > "$next"
+mv "$next" "$file"
+```
+
+The controller never uses a survey to authorize a start.
+Automatic pickup is off on remote rows because the current loop owns only local launches.
+See [remote registration](../../../../../docs/Install.md#start-the-session-and-register-it) for manual work.
+A separate loop on another store would have independent reservations and could exceed a shared seat limit.
+
+### Work attribution
+
+At registration, `pass` reads the host directly from the same Overlord that observed the session and records that host, CLI, session and task in the `worker_runs` table of `worker-rotation.sqlite`.
+An observation failure is logged and does not stop an authorized worker.
+The operator can mark a test or identify a manually registered or historical session in `STORE/worker-runs.json`.
+Replace the complete array atomically and keep each input file below one MiB.
+For example, a test and a subsequent real task can share one session.
+
+```json
+[
+  {"host":"laptop","agent":"codex","session":"worker-a","task":"trial","test":true},
+  {"host":"laptop","agent":"codex","session":"worker-a","task":"review","test":false}
+]
+```
+
+Only the operator supplies manual host and test attribution.
+Conflicting locations for one session suppress its evidence, and any test mark for a session and task wins.
+An unreadable annotation file suppresses the history.
+The registered engine, task, sortie owner, report actor, sortie ID and basis must agree.
+Only a delivered report counts.
+Tests display separately and never replace the latest real report.
+A wait, an uncertain report, a new assignee or an open pane cannot supply a delivery.
+The report link opens the task conversation.
+A report does not establish acceptance or slot release.
+
+Only a confirmed local seat start for the same session and task can establish automatic use.
+Off takes precedence when the loop is disabled or a CLI is excluded.
+An enabled loop needs a successful authenticated tick in this serving process for the current settings version within the last thirty seconds.
+After a restart, failed preflight or stalled tick, pickup stays unobserved until the next successful check.
+In use means currently fit with a real automatic delivery in the retained history.
+Test only means only test deliveries have been observed automatically.
+Other enabled combinations are unobserved.
+Removing peer readings and annotations drops that evidence on the next page refresh.
+Local registration history stays with the store.
+The [verification record](<../../../../../docs/design/reviews/Machine Evidence.md>) describes the checks and remaining operational limits.

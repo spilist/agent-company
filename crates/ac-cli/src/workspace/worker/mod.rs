@@ -62,6 +62,7 @@ mod exit_summary;
 mod fresh;
 pub mod generated;
 mod launch;
+pub(crate) mod machines;
 mod reclaim;
 mod sweep;
 use launch::{KEPT, begin};
@@ -84,6 +85,7 @@ const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT] 
        ac worker enter NAME
        ac worker review PR HEAD
        ac worker land ENDPOINT KEY TASK PR routine|decision
+       ac worker survey
        ac worker merged
 
 review reads the independent review on spilist/agent-company. land is a manual main-only
@@ -467,6 +469,7 @@ pub fn run(args: &[String]) -> Result<()> {
         ["land", endpoint, key, task, pr, mode] => {
             super::landing::manual::land(endpoint, Path::new(key), task, pr.parse()?, mode)?
         }
+        ["survey"] => serde_json::to_value(machines::survey(&base()?)?.0)?,
         ["merged"] => super::landing::manual::merged()?,
         ["--help" | "-h"] => {
             println!("{HELP}");

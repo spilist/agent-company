@@ -1,0 +1,311 @@
+//! A worker inventory is a reading on one host. No profile, command, account or URL leaves it.
+use super::{Result, overlord, rotation, rotation_generated as rules, seat};
+use crate::{journal::Journal, storage, workspace::types::Session};
+use ac_agents::{account::Binding, worker::WORKERS};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    path::Path,
+    time::{Duration, UNIX_EPOCH},
+};
+
+mod history;
+pub(super) use history::registered;
+
+const LOCAL: &str = "worker-local.json";
+const PEERS: &str = "worker-peers.json";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Survey {
+    host: String,
+    checked_at: u64,
+    agents: BTreeMap<String, Reading>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reading {
+    profile: Profile,
+    observer: Option<bool>,
+    configured: Option<bool>,
+    quota: Option<rotation::Quota>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Profile {
+    Recognized,
+    Missing,
+    Unverified,
+}
+
+fn now() -> u64 {
+    UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64
+}
+
+pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
+    let (host, peers) = overlord::peers(base)?;
+    let caps = overlord::capabilities(base).ok();
+    let quotas = overlord::quotas(base).unwrap_or_default();
+    let accounts = quotas["accounts"].as_array().map_or(&[][..], Vec::as_slice);
+    let config = seat::agents_path()
+        .and_then(|path| rotation::configured(&path))
+        .ok();
+    let checked_at = now();
+    let mut agents = BTreeMap::new();
+    for spec in WORKERS {
+        let binding = Binding::discover(spec.name);
+        let observer = caps.as_ref().map(|caps| overlord::observes(caps, spec));
+        let profile = match &binding {
+            Ok(b) if b.verify().is_ok() => Profile::Recognized,
+            Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
+            _ => Profile::Unverified,
+        };
+        let entry = binding.ok().map(|b| rotation::Entry {
+            agent: spec.name.into(),
+            account: b.account().into(),
+            enabled: true,
+        });
+        let configured = config.as_ref().map(|entries| {
+            entries.as_ref().is_none_or(|entries| {
+                entries.iter().any(|e| {
+                    e.agent == spec.name
+                        && e.enabled
+                        && entry.as_ref().is_some_and(|b| b.account == e.account)
+                })
+            })
+        });
+        let quota = entry.and_then(|entry| {
+            if spec.name == "muse" {
+                let sample = super::usage::cached(&entry.account)?;
+                rotation::observed(&[sample], &entry, checked_at)
+            } else {
+                rotation::observed(accounts, &entry, checked_at)
+            }
+        });
+        agents.insert(
+            spec.name.to_owned(),
+            Reading {
+                profile,
+                observer,
+                configured,
+                quota,
+            },
+        );
+    }
+    Ok((
+        Survey {
+            host,
+            checked_at,
+            agents,
+        },
+        peers.into_iter().map(|p| p.name).collect(),
+    ))
+}
+
+pub(crate) fn start(root: &Path, base: Option<&str>) {
+    let Some(base) = base.filter(|s| !s.is_empty()).map(str::to_owned) else {
+        return;
+    };
+    let root = root.to_owned();
+    std::thread::spawn(move || {
+        loop {
+            if let Ok(survey) = survey(&base)
+                && let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&root)
+                && serde_json::to_writer(&mut tmp, &survey).is_ok()
+            {
+                let _ = tmp.persist(root.join(LOCAL));
+            }
+            std::thread::sleep(Duration::from_secs(300));
+        }
+    });
+}
+
+fn load<T: serde::de::DeserializeOwned>(root: &Path, file: &str) -> Option<T> {
+    let input = storage::open_regular(&root.join(file), false).ok()?;
+    if input.metadata().ok()?.len() > 1024 * 1024 {
+        return None;
+    }
+    serde_json::from_reader(std::io::BufReader::new(input)).ok()
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct Machine {
+    host: String,
+    local: bool,
+    checked_at: Option<u64>,
+    fresh: bool,
+    agents: Vec<Agent>,
+}
+
+#[derive(Debug, Serialize)]
+struct Agent {
+    name: &'static str,
+    profile: Option<Profile>,
+    availability: &'static str,
+    pickup: rules::Pickup,
+    last: Option<history::Work>,
+    test: Option<history::Work>,
+}
+
+fn fresh(at: u64, now: u64) -> bool {
+    rules::recent_reading(now.saturating_sub(at))
+        && rules::clock_within_tolerance(at.saturating_sub(now))
+}
+
+fn availability(
+    read: Option<&Reading>,
+    skipped: bool,
+    current: bool,
+    at: u64,
+    fit: bool,
+) -> &'static str {
+    if fit {
+        return "Fit";
+    }
+    let Some(r) = read else { return "No reading" };
+    if !current {
+        return "Stale or clock mismatch";
+    }
+    if skipped {
+        return "Skipped";
+    }
+    if r.profile != Profile::Recognized {
+        return "Unavailable";
+    }
+    match (r.configured, r.observer, &r.quota) {
+        (None, _, _) => "Unreadable configuration",
+        (Some(false), _, _) => "Disabled or account mismatch",
+        (_, None, _) => "Observer unknown",
+        (_, Some(false), _) => "Observer unavailable",
+        (_, _, None) => "Quota unknown",
+        (_, _, Some(q)) if !q.fresh(at) => "Quota expired",
+        (_, _, Some(q)) if !q.positive => "Quota exhausted",
+        _ => "Unavailable",
+    }
+}
+
+fn readings(root: &Path) -> (Option<Survey>, BTreeMap<String, Option<Survey>>) {
+    let local = load::<(Survey, Vec<String>)>(root, LOCAL);
+    let mut remote = BTreeMap::new();
+    if let Some((here, peers)) = &local {
+        for name in peers {
+            if name != &here.host {
+                remote.insert(name.clone(), None);
+            }
+        }
+    }
+    let imported: BTreeMap<String, Survey> = load(root, PEERS).unwrap_or_default();
+    for (name, survey) in imported {
+        if let Some(slot) = remote.get_mut(&name)
+            && name == survey.host
+        {
+            *slot = Some(survey);
+        }
+    }
+    (local.map(|v| v.0), remote)
+}
+
+pub(crate) fn tag(root: &Path) -> String {
+    let (local, remote) = readings(root);
+    let time = now();
+    let validity: Vec<_> = local
+        .iter()
+        .chain(remote.values().flatten())
+        .map(|s| {
+            (
+                fresh(s.checked_at, time),
+                s.agents
+                    .values()
+                    .map(|r| r.quota.as_ref().is_some_and(|q| q.fresh(time)))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    storage::digest(
+        &serde_json::to_vec(&(
+            local,
+            remote,
+            validity,
+            seat::checked_version(root),
+            history::inputs(root),
+        ))
+        .unwrap_or_default(),
+    )
+}
+
+pub(crate) fn project(
+    root: &Path,
+    journal: &Journal,
+    sessions: &[Session],
+    status: &seat::Status,
+) -> Vec<Machine> {
+    let (local, remote) = readings(root);
+    let here = local
+        .as_ref()
+        .map_or("This machine".into(), |s| s.host.clone());
+    let ready = seat::checked_version(root) == Some(status.version);
+    let history = history::collect(root, journal, sessions, &here, &remote);
+    let time = now();
+    std::iter::once((here, local))
+        .chain(remote)
+        .enumerate()
+        .map(|(i, (host, survey))| {
+            let local = i == 0;
+            let checked_at = survey.as_ref().map(|s| s.checked_at);
+            let fresh = checked_at.is_some_and(|t| fresh(t, time));
+            let agents = WORKERS
+                .iter()
+                .map(|spec| {
+                    let name = spec.name;
+                    let read = survey.as_ref().and_then(|s| s.agents.get(name));
+                    let skipped = status.skip.iter().any(|s| s == name);
+
+                    let records = history
+                        .get(&(host.clone(), name.into()))
+                        .cloned()
+                        .unwrap_or_default();
+                    let enabled = rules::enabled_for_rotation(
+                        status.enabled && local && read.is_none_or(|r| r.configured != Some(false)),
+                        skipped,
+                    );
+                    let fit = read.is_some_and(|r| {
+                        rules::eligible(
+                            rules::enabled_for_rotation(r.configured == Some(true), skipped),
+                            r.quota
+                                .as_ref()
+                                .is_some_and(|q| q.positive && q.fresh(time)),
+                            fresh && r.observer == Some(true) && r.profile == Profile::Recognized,
+                        )
+                    });
+                    let pickup = rules::pickup(
+                        enabled,
+                        ready,
+                        fit,
+                        records.automatic_work,
+                        records.automatic_test,
+                    );
+                    Agent {
+                        name,
+                        profile: read.map(|r| r.profile),
+                        availability: availability(read, skipped, fresh, time, fit),
+                        pickup,
+                        last: records.last,
+                        test: records.test,
+                    }
+                })
+                .collect();
+            Machine {
+                host,
+                local,
+                checked_at,
+                fresh,
+                agents,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;
