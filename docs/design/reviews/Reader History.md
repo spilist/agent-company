@@ -3,7 +3,7 @@ Loading a file again must leave that passage intact until readable content is pr
 
 ## Detection and repair
 
-The first [browser checks](../../../web/tests/phone-reader.spec.ts) passed on ecf5361c.
+The first [browser checks](../../../web/tests/company-stats.spec.ts) passed on ecf5361c.
 Two independent reviews challenged what they exercised.
 The interrupted return trial then reproduced all six failed observations in one isolated Chromium run.
 

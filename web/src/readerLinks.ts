@@ -119,7 +119,8 @@ export function readerLinks(data: Workspace, root: string) {
     let start = 0;
     for (const match of text.matchAll(pattern)) {
       const title = match[0];
-      const link = record(title) ?? (titles.has(title) ? named(title) : resolve(title, title.startsWith('docs/') ? undefined : base));
+      const link = base && title.startsWith('docs/') ? file(base.repo, title)
+        : record(title) ?? (titles.has(title) ? named(title) : resolve(title, base));
       if (!link) continue;
       if (start < match.index) result.push({ title: text.slice(start, match.index) });
       result.push({ title, link });
@@ -160,7 +161,7 @@ export function readerLinks(data: Workspace, root: string) {
       const text = node.data;
       const path = node.parentElement?.tagName === 'CODE' &&
         /^([\w-]+\/[\p{L}\p{N} _./-]+?\.(?:md|markdown|ya?ml))(?::\d+(?:[-–]\d+)?)?$/u.exec(text);
-      const direct = path && resolve(path[1]);
+      const direct = path && (base ? file(base.repo, path[1]) : resolve(path[1]));
       const matches = direct ? [{ title: text, link: direct }] : parts(text, base);
       if (!matches.some(part => part.link)) continue;
       node.replaceWith(...matches.map(({ title, link }) => {
