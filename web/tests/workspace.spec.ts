@@ -152,10 +152,19 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
   try {
     await f.start(); await f.connect(page); const thread = await f.say(page); await f.enroll();
     const basis = f.thread(thread).basis;
-    const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis, title: 'Reusable installation judgment', markdown: 'The installer owns one canonical instruction. New contrary input requires review.', critique: { required: 2, reason: 'Exercise both independent perspectives', exception: null } });
+    const markdown = [
+      'The installer owns one canonical instruction. New contrary input requires review.',
+      '\n```mermaid\nflowchart LR\nA[Install] --> B[Review] --> C[Approve] --> D[Publish] --> E[Download]\n```',
+      '\n```mermaid\ninvalid diagram\n```',
+      '\n```mermaid\nsequenceDiagram\nA->>B: Done\n```',
+      '\n```text\nflowchart TD\nC --> D\n```',
+    ].join('\n');
+    const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis, title: 'Reusable installation judgment', markdown, critique: { required: 2, reason: 'Exercise both independent perspectives', exception: null } });
     await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
     await expect(page.getByText('Reusable installation judgment · Independent critique incomplete', { exact: true })).toBeVisible();
     await page.getByText('Reusable installation judgment · Independent critique incomplete', { exact: true }).click();
+    await expect(page.locator('.proposal .markdown pre code')).toHaveCount(4);
+    await expect(page.locator('.proposal .markdown code[class]')).toHaveCount(0);
     const record = (context: string, lens: string, blocked = false) => ({ operation: 'review', thread, proposal: proposal.key, review: { digest: proposal.result.digest, basis, context, lens, verdict: blocked ? 'block' : 'pass', complete: true, available: true, unread: 'Real provider and human acceptance excluded', evidence: [{ reference: 'fixture-reviewed-subject', observation: 'Read the exact content and complete prefix' }], findings: blocked ? [{ id: 'late-finding', description: 'A newly delivered blocker must remain visible.', evidence: [{ reference: 'fixture-blocker', observation: 'The open pane must update its review evidence.' }] }] : [] } });
     await f.apply('fixture-codex', record('independent-intent','intent'));
     await f.apply('fixture-codex', record('independent-state','state'));
@@ -167,6 +176,11 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
     await f.apply('fixture-codex', { operation: 'dispose', thread, review: blocked.key, dispositions: [{ finding: 'late-finding', decision: 'act_before_ship', reason: 'Retain the live observation', resolution: [{ reference: 'fixture-resolution', observation: 'Observed the new blocker in the open pane before adoption' }] }] });
     const published = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
     await expect(page.getByText('Current · verified', { exact: true })).toBeVisible();
+    const article = page.getByRole('article', { name: 'Published conclusion' });
+    await expect(article.getByRole('img')).toHaveCount(2);
+    await expect(article.locator('pre').nth(1)).toContainText('Could not draw this diagram. Showing the source.\ninvalid diagram');
+    await expect(article.locator('pre code[class]')).toHaveCount(1);
+    await expect(article.locator('pre code').last()).toHaveText('flowchart TD\nC --> D');
     await expect(page.getByRole('button', { name: 'Publish conclusion', exact: true })).toHaveCount(0);
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Download Markdown ↗', exact: true }).click();
@@ -178,6 +192,14 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
     expect(f.show().wiki.publications[0].id).toBe(published.key);
     await page.setViewportSize({ width: 390, height: 1000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const figure = article.locator('pre').first();
+    await figure.getByRole('button', { name: 'Zoom in' }).click();
+    expect(await figure.evaluate(el => {
+      el.scrollLeft = el.scrollWidth;
+      return el.scrollLeft > 0 && el.querySelector('button')!.getBoundingClientRect().left >= el.getBoundingClientRect().left;
+    })).toBe(true);
+    await figure.getByRole('button', { name: 'Fit to width' }).click();
+    expect(await figure.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('knowledge-mobile.png'), fullPage: true });
     await page.getByRole('button', { name: 'Conversation', exact: true }).click();
     await expect(page.getByText('Not covered by the adopted knowledge', { exact: true })).toBeVisible();

@@ -12,6 +12,20 @@
   const owed = $derived(data.wiki.owed.find(o => o.thread === thread.id));
   const allDecisions = $derived(data.wiki.decisions_made);
   onMount(() => { try { oldDraft = JSON.parse(localStorage.getItem(`ac.workspace.wiki.${thread.id}`) ?? '{}').draft?.markdown ?? ''; } catch { /* @recovery Original local state is retained for recovery. */ } });
+  function diagrams(article: HTMLElement) {
+    const blocks = article.querySelectorAll('pre > code.language-mermaid:only-child');
+    if (!blocks.length) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const renderer = import('./wikiDiagram');
+    for (const code of blocks) {
+      const pre = code.parentElement!;
+      void renderer.then(({ draw }) => draw(pre, signal)).catch(() => {
+        if (!signal.aborted) pre.prepend('Could not draw this diagram. Showing the source.\n');
+      });
+    }
+    return () => controller.abort();
+  }
   function ask() {
     if (!follow.trim()) return;
     // A follow-up opens in a new thread so the adopted conclusion stays current; main files the question there.
@@ -31,7 +45,9 @@
     <article class="publication" aria-label="Published conclusion">
       <p class="status" class:warning={!head.current}>{head.status}{#if head.progress}{" · the accepted task settles it"}{/if}</p>
       <h3>{head.title}</h3>
-      {#if head.html}<div class="markdown">{@html head.html}</div>{:else}<p>The file no longer matches the reviewed conclusion.</p>{/if}
+      {#if head.html}
+        {#key head.html}<div class="markdown" {@attach diagrams}>{@html head.html}</div>{/key}
+      {:else}<p>The file no longer matches the reviewed conclusion.</p>{/if}
       {#if head.problem}<p role="alert">{head.problem}</p>{/if}
       <details><summary>Adoption evidence</summary><p>Published by {head.publisher} · {head.basis ? `covers ${head.basis.coverage.count} messages` : 'Coverage unknown'}</p><p>Original authority: {head.authority?.kind ?? 'Legacy record'} {head.authority?.id ?? ''}</p><code>{head.path}</code><code>{head.digest}</code><ReviewEvidence proposal={proposals.find(p => p.id === head.proposal)} /></details>
       <button disabled={disabled || head.observation !== 'matching'} onclick={() => void download(head.id, head.title)}>Download Markdown ↗</button>
