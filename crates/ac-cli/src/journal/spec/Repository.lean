@@ -100,6 +100,17 @@ def inferPage (explicitSubject uniqueTitle : Bool) : Bool := !explicitSubject &&
 theorem an_explicit_subject_never_falls_back_to_text (uniqueTitle : Bool) :
     inferPage true uniqueTitle = false := by simp [inferPage]
 
+/-- An indexed code span is a single name, even when it names multiple documents.
+A checkout supplies the repository for paths written in its own documents. -/
+def codeReference (inCheckout path indexed : Bool) : String :=
+  if path && (inCheckout || !indexed) then "path" else if indexed then "name" else "scan"
+
+theorem indexed_code_in_an_article_never_falls_back (path : Bool) :
+    codeReference false path true = "name" := by simp [codeReference]
+
+theorem a_path_in_a_checkout_stays_in_that_checkout (indexed : Bool) :
+    codeReference true true indexed = "path" := by simp [codeReference]
+
 def bools : List Bool := [false, true]
 
 def tsSource : String :=
@@ -112,6 +123,9 @@ def tsSource : String :=
   "const inferred = [" ++ String.intercalate ", " (bools.flatMap fun e => bools.map fun u => toString (inferPage e u)) ++ "] as const;\n" ++
   "export function inferPage(explicitSubject: boolean, uniqueTitle: boolean): boolean {\n" ++
   "  return inferred[Number(explicitSubject) * 2 + Number(uniqueTitle)]!;\n}\n" ++
+  "const references = [" ++ String.intercalate ", " (bools.flatMap fun c => bools.flatMap fun p => bools.map fun i => "'" ++ codeReference c p i ++ "'") ++ "] as const;\n" ++
+  "export function codeReference(inCheckout: boolean, path: boolean, indexed: boolean) {\n" ++
+  "  return references[Number(inCheckout) * 4 + Number(path) * 2 + Number(indexed)]!;\n}\n" ++
   "export const home = '" ++ home ++ "';\n"
 
 def rustSource : String :=

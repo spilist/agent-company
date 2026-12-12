@@ -1,4 +1,4 @@
-import { home, inferPage } from './repository.generated.ts';
+import { codeReference, home, inferPage } from './repository.generated.ts';
 import { excerpt } from './publicationReading.ts';
 import { conversation, subjects, wikiAddress } from './wikiLinks.ts';
 import type { Question, Workspace } from './workspace.ts';
@@ -8,6 +8,17 @@ export const readDecision = (root: string, id: string) => root + '?read=decision
 type Link = { href: string; title: string };
 type File = { repo: string; path: string };
 const documentPath = /\.(?:md|markdown|ya?ml)$/i;
+
+export function documentPathOf(row: Workspace['links'][number]) {
+  if (row.group === 'Prompts') return;
+  return row.path?.match(/(?:^|.*\/)(docs\/.+)$/)?.[1];
+}
+
+export function documentAddress(data: Workspace, root: string, repo: string, path: string) {
+  if (data.actor !== 'commander' || !data.repositories.some(r => r.slug === repo && r.checkout) ||
+    !documentPath.test(path) || path.includes('\\') || path.split('/').some(p => !p || p.startsWith('.'))) return;
+  return root + '?' + new URLSearchParams({ read: 'file', repo, path });
+}
 
 function decoded(value: string) {
   try { return decodeURIComponent(value); } catch { return ''; }
@@ -28,9 +39,8 @@ export function readerLinks(data: Workspace, root: string) {
     titles.set(key, titles.has(key) && titles.get(key)?.href !== link.href ? null : link);
   }
   function file(repo: string, path: string, citation = '') {
-    if (!repositories.some(r => r.slug === repo) || !documentPath.test(path) ||
-      path.includes('\\') || path.split('/').some(p => !p || p.startsWith('.'))) return;
-    const href = root + '?' + new URLSearchParams({ read: 'file', repo, path });
+    const href = documentAddress(data, root, repo, path);
+    if (!href) return;
     return {
       href: href + (citation ? '&source=' + encodeURIComponent(citation) : ''),
       title: files.get(href)?.title ?? repo + ' · ' + path
@@ -38,7 +48,7 @@ export function readerLinks(data: Workspace, root: string) {
   }
   for (const row of data.links ?? []) {
     if (!row.path || !row.repository) continue;
-    const path = row.path.match(/(?:^|\/)(docs\/.*)$/)?.[1];
+    const path = documentPathOf(row);
     const link = path && file(row.repository, path);
     if (!link) continue;
     link.title += row.text ? '\n' + row.text : '';
@@ -157,12 +167,19 @@ export function readerLinks(data: Workspace, root: string) {
       const node = walker.currentNode as Text;
       if (!node.parentElement?.closest('a,pre,h1,h2,h3,h4,h5,h6')) nodes.push(node);
     }
+    function inline(text: string) {
+      const value = text.trim();
+      const path = /^(?:\.\/)?(?![A-Z]\/)([\w-]+\/[\p{L}\p{N} _./()-]+?\.(?:md|markdown|ya?ml))(?::\d+(?:[-–]\d+)?)?$/u.exec(value)?.[1];
+      const name = path ?? value;
+      switch (codeReference(!!base, !!path, titles.has(name))) {
+        case 'path': return [{ title: text, link: file(base?.repo ?? home, name) }];
+        case 'name': return [{ title: text, link: named(name) }];
+        case 'scan': return parts(text, base);
+      }
+    }
     for (const node of nodes) {
       const text = node.data;
-      const path = node.parentElement?.tagName === 'CODE' &&
-        /^(?![A-Z]\/)([\w-]+\/[\p{L}\p{N} _./-]+?\.(?:md|markdown|ya?ml))(?::\d+(?:[-–]\d+)?)?$/u.exec(text);
-      const direct = path && (base ? file(base.repo, path[1]) : resolve(path[1]));
-      const matches = direct ? [{ title: text, link: direct }] : parts(text, base);
+      const matches = node.parentElement?.tagName === 'CODE' ? inline(text) : parts(text, base);
       if (!matches.some(part => part.link)) continue;
       node.replaceWith(...matches.map(({ title, link }) => {
         if (!link) return title;

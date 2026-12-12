@@ -141,8 +141,15 @@ test('Links puts the latest publication in the first viewport and remembers veri
 			await expect(list.getByRole('link').last()).toContainText('Unavailable');
 			await expect(list.getByText(/Unread/)).toHaveCount(1);
 			await expect(list.getByRole('link')).toHaveCount(6);
-			await page.getByText('Documents · ac', { exact: true }).click();
-			await expect(page.locator('.group[open] a').first()).toHaveAttribute('href', /^https:\/\/files\.example\.org\//);
+			const tree = page.getByRole('navigation', { name: 'Reading' });
+			await expect(tree.locator(':scope > details > summary')).toHaveText(['Wiki', 'Documents']);
+			await expect(page.locator('.group summary').filter({ hasText: /^Documents/ })).toHaveCount(0);
+			await tree.getByText('Wiki', { exact: true }).click();
+			await expect(list).toBeHidden();
+			await tree.getByText('Wiki', { exact: true }).click();
+			await tree.getByText('Documents', { exact: true }).click();
+			await tree.getByText('ac / docs', { exact: true }).click();
+			await expect(tree.getByRole('link', { name: 'Decisions.md', exact: true })).toHaveAttribute('href', '/agent-company/?read=file&repo=ac&path=docs%2FDecisions.md');
 		}
 		const matching = { ...article };
 		Object.assign(article, { observation: 'different', current: false, status: 'File different · unverified', html: null });
@@ -219,7 +226,7 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await expect(first).toBeInViewport();
 		await expect(first).not.toContainText('Unread');
 		await page.goto(root + '?wiki=older-5');
-		await expect(page.getByRole('link', { name: '← Boards' })).toBeVisible();
+		await expect(back).toHaveAttribute('href', '/agent-company/?links');
 		await page.goto(root);
 		await page.getByRole('button', { name: 'Home', exact: true }).click();
 		await links.click();
@@ -417,5 +424,42 @@ test('root paths and relative links stay in the checkout being read', async ({ p
 		}
 		await references.first().click();
 		await expect(page.locator('.markdown')).toHaveText('Second checkout instructions.');
+	} finally { await f.close(); }
+});
+
+test('whole inline code references respect collisions, checkout access and reading history', async ({ page }) => {
+	const f = new Fixture();
+	try {
+		await f.start();
+		await f.connect(page);
+		const thread = await f.say(page, 'Review the reading list.');
+		await f.enroll();
+		const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
+			title: 'Reading list', markdown: '`Decisions` and `./docs/Decisions.md:2–4` and `Decisions / Review` and `docs/Install.md`',
+			critique: { required: 0, reason: 'Routine fixture', exception: null } });
+		const id = (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key;
+		const state = f.show();
+		const article = state.wiki.publications[0];
+		for (const other of ['one', 'two']) state.wiki.publications.push({ ...article, id: other, title: 'Decisions / Review', html: '<p>Draft</p>' });
+		state.repositories.push({ ...state.repositories[0], slug: 'second' });
+		state.links.push({ group: 'Documents', repository: 'second', path: '/second/docs/Install.md', board: null, page: null, title: 'Install', text: '' });
+		await page.route('**/api/state', route => route.fulfill({ json: state }));
+		const url = f.origin + '/agent-company/?wiki=' + id;
+		await page.goto(url);
+		const code = page.locator('.markdown code');
+		await expect(code.locator('a')).toHaveText(['Decisions', './docs/Decisions.md:2–4']);
+		for (const index of [0, 1]) {
+			await code.nth(index).getByRole('link').click();
+			await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Checkout · ac / docs/Decisions.md');
+			await expect(page.locator('.markdown')).toContainText('State ownership');
+			await expect(page.getByRole('region', { name: 'Linked from' }).getByRole('link', { name: 'Reading list' })).toHaveAttribute('href', '/agent-company/?wiki=' + id);
+			await expect(page.getByRole('link', { name: '← Links' })).toHaveAttribute('href', '/agent-company/?links');
+			await page.getByRole('button', { name: 'Back', exact: true }).click();
+			await expect(page).toHaveURL(url);
+		}
+		state.actor = 'fixture-codex';
+		await page.reload();
+		await expect(code).toHaveCount(4);
+		await expect(code.locator('a')).toHaveCount(0);
 	} finally { await f.close(); }
 });

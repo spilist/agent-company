@@ -28,3 +28,22 @@ The trial now checks the checkout and path for inline code, prose and relative M
 The inline path trial also distinguishes a public file outside the document list from a hidden path and a symbolic prefix.
 A single uppercase letter followed by a slash in inline code is treated as shorthand.
 An explicit Markdown link can still name that directory.
+
+## Reading as the consumer
+
+At c6260f89 a worker checking a published article saw a plain code span for `docs/Decisions.md`.
+A Chromium walk of the installed build using a disposable workspace copy as commander found both occurrences linked.
+Opening the first rendered the checkout document.
+The worker walk found neither linked.
+The probes ran in a claimed slot with a temporary home and a path limited to Node and system tools.
+
+The [reader index](../../../web/src/readerLinks.ts) omits checkout destinations for workers because the [file endpoint](../../../crates/ac-cli/src/workspace/server/repo_files.rs) admits only the commander.
+A probe counting anchors without recording the actor could therefore reject a working link.
+Check the visible destination as commander and the inert reference as a worker.
+A visible path alone proves neither access nor a successful read.
+
+The same destination must identify the same repository in the document list, article and incoming links.
+The [browser checks](../../../web/tests/company-stats.spec.ts) exercise a complete code title, a path with a line range, a longer ambiguous title containing a shorter name, and a path in two checkouts.
+A separate [tree walk](../../../web/tests/repositories.spec.ts) opens the second checkout from Links.
+Review called for both checks because a unique title fixture alone cannot expose an ambiguous whole span or a wrong repository.
+The Files drawer and fenced examples remain separate.

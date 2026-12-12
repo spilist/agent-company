@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { readDecision, readThread, type readerLinks } from './readerLinks.ts';
+  import { documentAddress, readDecision, readThread, type readerLinks } from './readerLinks.ts';
   import { repositoryRequest } from './repositoryRequest.ts';
   import ReaderRecord from './ReaderRecord.svelte';
   import WikiContents from './WikiContents.svelte';
@@ -10,7 +10,7 @@
   let { root, data, id, download, disabled, reader }: {
     root: string; data: Workspace; id: string; download: (id: string, title: string) => Promise<void>; disabled: boolean; reader?: {
       url: URL; links: ReturnType<typeof readerLinks>; token: string; ready: (el: HTMLElement) => void | (() => void);
-      fromLinks: boolean; back: boolean; forward: boolean;
+      back: boolean; forward: boolean;
     };
   } = $props();
   const page = $derived(publication(data, id));
@@ -20,19 +20,18 @@
   const path = $derived(query?.get('path') ?? '');
   const repo = $derived(query?.get('repo') ?? '');
   const citation = $derived(query?.get('source'));
-  const address = $derived(isFile ? root + '?' + new URLSearchParams({ read: 'file', repo, path }) : wikiAddress(root, id));
-  const incoming = $derived(reader && (isFile || page) ? reader.links.backlinks(address) : []);
+  const address = $derived(isFile ? documentAddress(data, root, repo, path) : wikiAddress(root, id));
+  const incoming = $derived(reader && address && (isFile || page) ? reader.links.backlinks(address) : []);
   let file = $state.raw<{ html?: string; text?: string; error?: string }>();
   const title = $derived(isFile ? path.split('/').at(-1)?.replace(/\.md$/i, '') : page?.title);
   const html = $derived(isFile ? file?.html : page?.observation === 'matching' ? page.html : null);
   const content = $derived(html && reader
     ? (isFile ? reader.links.render(html, { repo, path }) : reader.links.article(html)).html : html);
-  const available = $derived(data.actor === 'commander' && data.repositories.some(r => r.slug === repo && r.checkout) && /\.(md|markdown|ya?ml)$/i.test(path));
   const token = $derived(reader?.token);
   let headings = $state.raw<HTMLElement[]>([]);
   $effect(() => {
     if (!isFile || !token) return;
-    if (!available) {
+    if (!address) {
       file = { error: 'Document unavailable.' };
       return;
     }
@@ -76,7 +75,7 @@
 <div data-sveltekit-reload class:board-stack={full} class:reader={full} class:outlined={headings.length > 1}>
   {#if reader}
     <nav aria-label="Wiki navigation">
-      <a data-sveltekit-reload href={reader.fromLinks ? root + '?links' : root}>← {reader.fromLinks ? 'Links' : 'Boards'}</a>
+      <a data-sveltekit-reload href={root + '?links'}>← Links</a>
       {#if reader.back || reader.forward}
         <div>
           <button aria-label="Back" title="Back" disabled={!reader.back} onclick={() => history.back()}>←</button>
