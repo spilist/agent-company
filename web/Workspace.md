@@ -32,7 +32,8 @@ When the workspace cannot be reached or refuses, Write keeps nothing: the text r
 Text typed and not yet written is remembered by that browser alone and shows nowhere once its conversation is closed.
 A key that ends an input-method composition writes and sends nothing.
 The [comment writing review](<../docs/design/reviews/Comment Writing.md>) records what two independent reviews found in these steps and how each finding was settled.
-A new post-it sent by itself opens its conversation if you have stayed on its page.
+A new post-it sent by itself opens its conversation only on the board page where you pressed Send.
+Only the original send opens it. Retrying leaves the current board or conversation open, even after a reload.
 **Edit** on a sent message of your own replaces its text at once: the message shows the new text and **Edited**, **Original** opens the first text, and nobody but the author can do it.
 In that editor every save key saves the edit and sends nothing else, Escape leaves the edit and not the conversation, a blank or unchanged text is not sent, and a message that answers a question offers no edit.
 A conversation opens at its latest message unless a decision link names the reading position.
@@ -45,6 +46,8 @@ The delivery indicator reports what the receiver has seen.
 A refused message remains editable above the input with its reason.
 If the draft save fails after you reopen the conversation, the original text and pictures return before anything you have typed since.
 **Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input.
+In an open conversation the retry button appears just above the input, leaving the first message in a short conversation in place.
+A resize that brings the bottom into view while you read older messages does not restart automatic scrolling.
 Written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.
 The [reading review](<../docs/design/reviews/Conversation Reading.md>) records the browser observations and limits.
 On a touch screen every control of these steps is at least 44 px, and attached images show as small pictures before and after writing.

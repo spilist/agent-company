@@ -69,7 +69,6 @@
   let failures = $state<Record<string, string>>({});
   const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, busy) : []);
   const unsent = $derived(written.filter(w => !outgoing.some(row => row.id === w.id)));
-  let alone = false;
   let refused = false;
   let landing = $state<string[] | null>(null);
   let lost = $state(false);
@@ -106,6 +105,9 @@
   const attentionCount = $derived(waiting + (data?.threads.filter(t => t.status.also_needs_me).length ?? 0));
   const place = $derived(selectedThread && data ? [placeOf(data, selectedThread), selectedThread.id] : zoomed ? [zoomed] : []);
   const address = $derived(!data ? root : place.length ? addressOf(data, root, place[0], place[1]) : repo ? repositoryAddress(root, repo) : root);
+  const boardPage = () => selected ? undefined : `${view}:${address}:${location.href}`;
+  const showNotice = $derived(error || connectionError || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission));
+  const recovery = $derived(showNotice && !needsLogin && selectedThread && pending && !pending.committed);
   const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed));
   const repository = $derived(data?.repositories.find(r => r.slug === repo));
   const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
@@ -160,23 +162,23 @@
   async function sendAll(prepare?: () => Promise<boolean>) {
     if (sending || blocked) return;
     const epoch = connection;
-    const from = location.href;
+    const from = boardPage();
     sending = true;
     try {
       if (prepare && !await prepare()) return;
       for (const save of holds) if (epoch !== connection || !await save()) return;
       await Promise.all(settling);
       if (epoch !== connection) return;
-      alone = written.length === 1 && from === location.href;
+      const openFrom = written.length === 1 && from === boardPage() ? from : undefined;
       departing = $state.snapshot(written).map(({ id, command }) => ({ key: id, command }));
       for (const { key, command } of departing) {
         if (epoch !== connection) break;
         refused = false;
         delete failures[key];
-        if (!await send(command, key) && !refused) break;
+        if (!await send(command, key, openFrom) && !refused) break;
         departing = departing.filter(item => item.key !== key);
       }
-    } finally { departing = []; sending = false; alone = false; }
+    } finally { departing = []; sending = false; }
   }
   async function refresh() {
     if (!token || refreshing) return;
@@ -223,11 +225,11 @@
     ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false;
     token = ''; sessionStorage.removeItem('ac.workspace.access');
   }
-  async function send(command: Record<string, unknown>, key: string = crypto.randomUUID()) {
+  async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), openFrom?: string) {
     if (blocked || !data) return false;
     pending = { input: { key, command }, actor: data.actor, previousComment: command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
     localStorage.setItem(`ac.pending.actor.${data.actor}`, JSON.stringify(pending));
-    return await retry(alone && command.operation === 'discuss' ? location.href : undefined);
+    return await retry(command.operation === 'discuss' ? openFrom : undefined);
   }
   async function retry(openFrom?: string) {
     if (!pending || pending.committed || busy || pending.actor !== data?.actor) return false;
@@ -254,7 +256,7 @@
         return false;
       }
       if (current()) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
-      if (current() && openFrom === location.href) selected = result.result.thread;
+      if (current() && openFrom && openFrom === boardPage()) selected = result.result.thread;
       submission.committed = true;
       if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission));
       if (current()) {
@@ -421,18 +423,16 @@
       }
     });
   });
-
 </script>
-
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
-{#snippet statusNotice()}<div class="notice" role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
+{#snippet statusNotice()}<div class="notice" class:recovery role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
   if (e.defaultPrevented || (e.key === 'Escape' && document.querySelector('#token-usage')?.matches(':popover-open'))) return;
   if (e.key === 'Escape') { close(); showCompany = false; menu = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell">
-  <div class="top" bind:this={top}>{#if data && !needsLogin && (error || connectionError || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission))}{@render statusNotice()}{/if}</div>
+  <div class="top" bind:this={top}>{#if data && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}</div>
   {#if needsLogin || (!data && !resolving)}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
@@ -467,12 +467,12 @@
       {/if}
     </main>
     {#if filesRepo && data.actor === 'commander'}<RepositoryFiles {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}
-    {#if selectedThread}{#key selectedThread.id}<ThreadPane reading={reading?.thread === selected ? reading : undefined} refresh={() => { refreshAfterCommit = true; return refresh(); }} {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} home={goHome} />{/key}{/if}
+    {#if selectedThread}{#key selectedThread.id}<ThreadPane recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={() => { refreshAfterCommit = true; return refresh(); }} {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} home={goHome} />{/key}{/if}
     {#if showCompany}<SettingsModal {settings} syncNote="" desktop={wide} showPush={false} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings">{#if data.actor === 'commander'}<PushSettings {endpoint} {root} {token} overlord={data.overlord ?? undefined} />{/if}<h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void send({ operation: 'wip', limit: wipLimit, reason: wipReason }); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<h3>Daily retro</h3><p>Every {data.retro.time_kst} KST, every {data.retro.period_hours}h.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (retroHour !== undefined && retroMinute !== undefined && retroPeriod !== undefined && retroReason.trim()) void send({ operation: 'retro', hour: retroHour, minute: retroMinute, period_hours: retroPeriod, reason: retroReason }); }}><label>Hour KST (0 to 23)<input type="number" min="0" max="23" bind:value={retroHour} required /></label><label>Minute (0 to 59)<input type="number" min="0" max="59" bind:value={retroMinute} required /></label><label>Period hours (1 to 168)<input type="number" min="1" max="168" bind:value={retroPeriod} required /></label><label>Reason<input type="text" placeholder="Why this schedule" bind:value={retroReason} required maxlength="200" /></label><button>Save schedule</button></form>{:else}<p class="muted">Only the commander changes the schedule.</p>{/if}<h3>Seat loop</h3><p>{data.seat?.enabled ? 'On' : 'Off'}{data.seat?.skip.length ? `, skipping ${data.seat.skip.join(', ')}` : ''}{data.seat?.reason ? `, last: ${data.seat.reason}` : ', never ticked'}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (seatReason.trim()) if (seatReason.trim()) { void send({ operation: 'seat_loop', enabled: seatOn, skip: seatSkip.split(',').map(s => s.trim()).filter(Boolean), reason: seatReason, expected: seatVersion }).then(ok => { if (ok) seatDirty = false; }); } }}><label>On<input type="checkbox" bind:checked={seatOn} oninput={() => { seatDirty = true; }} /></label><label>Skip CLIs (comma separated)<input type="text" placeholder="muse,opencode" bind:value={seatSkip} oninput={() => { seatDirty = true; }} /></label><label>Reason<input type="text" placeholder="Why this change" bind:value={seatReason} required maxlength="200" /></label><button>Save seat loop</button></form>{:else}<p class="muted">Only the commander changes the seat loop.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
     </div>
     {/key}
   {/if}
-  {#if (!data || needsLogin) && (error || connectionError || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission))}<div class="detached-notice">{@render statusNotice()}</div>{/if}
+  {#if (!data || needsLogin) && showNotice}<div class="detached-notice">{@render statusNotice()}</div>{/if}
 </div>
 
 <style>
@@ -492,9 +492,9 @@
   .scope, .main-wait { margin: var(--g3) 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--g2) var(--g3); border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
   .welcome { max-width: var(--width-welcome); margin: var(--g11) auto; padding: 0 var(--g7); }.welcome h1 { font-size: var(--fs-title); margin: var(--g2) 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: var(--width-login); margin-top: var(--g8); }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
   .company-settings h3 { font-size: var(--fs-body); margin: var(--g6) 0 var(--g1); color: var(--fg-muted); }.company-settings p, .company-settings details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-settings summary { cursor: pointer; }
-  .notice { width: 100%; padding: var(--g2) var(--g4); background: var(--need-bg); color: var(--need); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }
+  .notice { width: 100%; padding: var(--g2) var(--g4); background: var(--need-bg); color: var(--need); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }.notice button[type="button"] { min-height: var(--tap); }
+  .notice.recovery { align-items: center; padding: var(--g1) var(--g2); flex-wrap: wrap; gap: var(--g1); }.notice.recovery p { flex: 1 1 130px; }
   .send-written { position: fixed; bottom: var(--g5); left: calc(var(--side-w, var(--width-sidebar)) + var(--g7)); z-index: 10; }
-  @media (max-width: 650px) { .send-written { display: none; } }
   .detached-notice { position: fixed; bottom: var(--g3); left: var(--g5); right: var(--g5); z-index: 35; }
-  @media (max-width: 650px) { .notice { flex-wrap: wrap; }.connect { flex-wrap: wrap; } }
+  @media (max-width: 650px) { .send-written { display: none; } .notice, .connect { flex-wrap: wrap; } }
 </style>

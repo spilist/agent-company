@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { followConversation } from './reading.ts';
   import Conversation from './Conversation.svelte';
   import TerminalAction from './TerminalAction.svelte';
@@ -11,7 +11,7 @@
   import Composer from './Composer.svelte';
   import MessageImage from './MessageImage.svelte';
   import { actorName, frameOf, fileLink, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
-  let { reading, refresh, data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token, home }: { reading?: { id: string }; refresh: () => Promise<void>; data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string; home: () => void } = $props();
+  let { recovery, reading, refresh, data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token, home }: { recovery?: Snippet; reading?: { id: string }; refresh: () => Promise<void>; data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string; home: () => void } = $props();
   let reader: ReturnType<typeof followConversation>;
   let live = $state(true);
   let unread = $state(false);
@@ -65,7 +65,9 @@
   $effect(() => { if (loaded) localStorage.setItem(`ac.thread.mode.${thread.id}`, mode); });
 </script>
 {#snippet receipt(message: Comment)}
-  {#if message.actor === 'commander' && !(local && message.id === pending?.previousComment)}
+  {#if local && message.id === pending?.previousComment}
+    <InputStatus {data} {thread} {connected} {pending} {busy} />
+  {:else if message.actor === 'commander'}
     <p class="receipt" aria-label={!local && message.id === latest?.id ? 'Latest input delivery' : 'Message delivery'}>{messageDelivery(data, thread, message)}{connected ? '' : ' · last observation'}</p>
   {/if}
 {/snippet}
@@ -110,7 +112,7 @@
       {/each}
       {#if thread.target.kind === 'document'}<p class="work-line">Document · {#if fileLink(data, thread.target.reference, here)}<a href={fileLink(data, thread.target.reference, here)}>{thread.target.reference}</a>{:else}<code>{thread.target.reference}</code>{/if} · version {thread.target.version}</p>{/if}
       {#if frame}<div class="interpretation" class:stale={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
-      {#if local || !latest}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
+      {#if !latest || (local && !pending?.previousComment)}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
       {#if data.delivery.attempts.some(a => a.thread === thread.id) || data.delivery.pending.some(p => p.thread === thread.id)}<details class="work-line"><summary>Delivery</summary><Delivery {data} {thread} /></details>{/if}
       <Conversation {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {send} {disabled} {upload} {loadImage} {loadEvidence} {visit} />
       </div>
@@ -121,7 +123,7 @@
     <div class="jump" role="status"><button onclick={() => reader.jump()}>{outgoing.at(-1)?.label ?? 'New messages'} ↓</button></div>
   {/if}
   </div>
-  <Composer context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
+  <Composer {recovery} context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
 </aside>
 <style>
   .receipt { color: var(--fg-muted); font-size: var(--fs-ui); line-height: 1.4; overflow-wrap: anywhere; margin: var(--g1) 0; }

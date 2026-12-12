@@ -81,10 +81,6 @@ The sweep used a fixture server and emulated viewports.
 It makes no claim about a physical keyboard, an installed update or agent delivery.
 Decision links and explicit editor reveals intentionally retain scroll control.
 Report replies stay on their cards.
-One remaining disturbance is the global retry notice above a short conversation.
-Aborting the POST moved the first message down 37 pixels at desktop width and 78 on phone, with the composer still docked.
-The [notice check](../../../web/tests/orch-style.spec.ts) requires space for recovery above the pane.
-Follow-up: the workspace page owner can revisit that space when the recovery surface changes.
 
 ## Opening a decision in an existing pane
 
@@ -108,3 +104,53 @@ The address synchronizer checks the path, so it missed the change when only the 
 The [plain link check](../../../web/tests/decision-rich.spec.ts) reproduced the stale decision in the address.
 The page now records ordinary entry as a separate history item and the mounted reader returns to the latest message.
 The check follows Back and Forward, reloads and checks the saved draft and closed grounds.
+
+## Recovery while reading
+
+The external review of the combined branch at `09b6e22` found that a retry could open a post over a newer conversation.
+The following failures reproduced in the disposable browser fixture using the same isolation and widths as above.
+The starting point was the open pull request at `35597f55`.
+
+- Let the server commit a single new post, drop the response, open another conversation and type a new draft.
+  **Retry saved submission** showed the new post and an empty input at both widths.
+  Returning to the company board before retry also opened the post over that board.
+  The page saved an `opens` flag at line 227 but took a fresh address at line 235 on each retry, so line 257 checked only for movement during that attempt.
+  The original attempt checks the board page where Send began again on receipt.
+  An open conversation supplies no board page. Manual recovery never carries the original navigation permission.
+  The server still receives the same key and payload.
+- Abort a comment POST in a short conversation.
+  The first message moved down 37 pixels on desktop and 78 on phone, then back on retry.
+  The global notice at line 431 shifted the entire frame and the observer at line 350 moved the fixed pane by the same amount.
+  A reader at scroll offset zero cannot scroll back any further to compensate.
+  In an open pane the recovery action now sits inside the dock above the textarea, below any written drafts.
+  The first message stayed at y=214 and the textarea at y=702 on desktop through loss and replay.
+  Phone positions stayed at 242 and 742.
+- With recovery visible, scroll 15 pixels above the end of a longer conversation and retry.
+  In the first repair, expanding the reader clamped the scroll position to the bottom.
+  The scroll handler at line 25 ignored that resize only when following, so the next reply moved the line by 57 pixels on desktop and 80 on phone.
+  The reader now preserves its mode through a resize.
+  The browser can still clamp to the available range, but the next reply leaves the visible line in place with **New messages** available.
+
+The delayed receipt case in the original reading test at line 134 never exercised a second attempt.
+The [reload test](../../../web/tests/workspace.spec.ts) at line 88 exercised only the original board.
+The reading tests now check both changed destinations, the newer draft, one server record, and the visible line after a further reply.
+The [notice check](../../../web/tests/orch-style.spec.ts) at line 44 required recovery above the pane and then scrolled the message into view.
+It now checks the visible message, reachable retry button and dock without corrective scrolling.
+The same recovery action remains on the page when no conversation is open.
+After reload, manual retry keeps the board open even on the original board.
+
+## Delivery and recovery together
+
+The first merge of per-message delivery (`1cb8e9af`) and recovery (`c7da8aee`) moved the first message down 56.39 pixels at both widths.
+The [short conversation check](../../../web/tests/reading.spec.ts) caught the shift on a failed POST even though the [dock check](../../../web/tests/orch-style.spec.ts) passed.
+The pane and textarea stayed put.
+[ThreadPane](../../../web/src/ThreadPane.svelte) removed the previous message's inline receipt and inserted [InputStatus](../../../web/src/InputStatus.svelte) above the conversation while the submission was pending.
+Hiding only that block in Chromium restored the original position with the retry button still visible.
+The earlier tests on separate branches covered either the permanent status area or the new placement without measuring both together.
+
+The previous message now keeps its delivery information in place through receipt recovery, including when the message is a report reply.
+The fallback above the conversation still covers a first submission without a previous message.
+Board cards keep their separate compact status, and the page retains its own notice when no conversation is open.
+The reading check passed through loss and retry with the first message at y=164 on phone and y=136.19 on desktop.
+A separate 390×844 touch check kept the keyboard open and the later draft intact.
+When the keyboard leaves too little room for both messages, a reader following the end still sees the newest one.

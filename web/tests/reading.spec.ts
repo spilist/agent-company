@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import type { Fixture } from './workspace-fixture.ts';
 import { message, open, pane, send, shot, started } from './comment-fixture.ts';
 
 function gate() {
@@ -17,6 +18,41 @@ async function refresh(page: Page) {
   await response;
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
+
+async function losePostReceipt(page: Page, f: Fixture) {
+  const sent: unknown[] = [];
+  const form = await f.fresh(page);
+  await page.route('**/api/commands', async route => {
+    sent.push(route.request().postDataJSON());
+    if (sent.length > 1) return route.continue();
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.abort('failed');
+  });
+  await form.getByRole('textbox').fill('Lost post');
+  await form.locator('button.send').click();
+  await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled();
+  expect(f.show().comments.filter(c => c.body === 'Lost post')).toHaveLength(1);
+  return sent;
+}
+
+test('retrying from a different board leaves that board open', async ({ page }) => {
+  const f = await started(page);
+  try {
+    const sent = await losePostReceipt(page, f);
+    await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
+    const request = page.getByRole('textbox', { name: 'New request', exact: true });
+    await request.fill('New request in progress');
+    const url = page.url();
+    await page.getByRole('button', { name: 'Retry saved submission' }).click();
+    await expect(page.getByRole('form', { name: 'New request composer' }).locator('button.send')).toBeEnabled();
+    await refresh(page);
+    await expect(page).toHaveURL(url);
+    await expect(pane(page)).toHaveCount(0);
+    await expect(request).toHaveValue('New request in progress');
+    expect(sent).toEqual([sent[0], sent[0]]);
+    expect(f.show().comments.filter(c => c.body === 'Lost post')).toHaveLength(1);
+  } finally { await f.close(); }
+});
 
 for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}px`, () => {
   test.use({ viewport: { width, height }, hasTouch: width === 390 });
@@ -153,6 +189,90 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
     } finally { await f.close(); }
   });
 
+  test('an unknown receipt offers a same-key retry without clearing later input', async ({ page }, info) => {
+    const f = await started(page);
+    const keys: string[] = [];
+    try {
+      await open(page, 'Alpha plan');
+      const original = pane(page).locator('.conversation .message').first();
+      const position = await y(original);
+      const input = await y(message(page));
+      const stable = async () => {
+        await expect(original).toBeInViewport();
+        expect(await y(original)).toBeCloseTo(position, 0);
+        expect(await y(message(page))).toBeCloseTo(input, 0);
+      };
+      await page.route('**/api/commands', route => {
+        keys.push(route.request().postDataJSON().key);
+        return keys.length === 1 ? route.abort('failed') : route.continue();
+      });
+      await message(page).fill('Recoverable');
+      await send(page).click();
+      const log = pane(page).locator('.conversation');
+      await expect(log.getByRole('status')).toHaveText('Receipt unknown');
+      await expect(log.getByText('Recoverable')).toHaveCount(1);
+      await message(page).fill('Later draft');
+      await stable();
+      await shot(page, info, `recovery-${width}`);
+      await page.getByRole('button', { name: 'Retry saved submission' }).click();
+      await expect(log.getByRole('status')).toHaveCount(0);
+      await expect(log.getByText('Recoverable')).toHaveCount(1);
+      await expect(message(page)).toHaveValue('Later draft');
+      await stable();
+      expect(keys).toEqual([keys[0], keys[0]]);
+      expect(f.show().comments.filter(c => c.body === 'Recoverable')).toHaveLength(1);
+    } finally { await f.close(); }
+  });
+
+  test('retrying a new post keeps the other conversation and its draft', async ({ page }, info) => {
+    const f = await started(page);
+    try {
+      const sent = await losePostReceipt(page, f);
+      await open(page, 'Alpha plan');
+      const url = page.url();
+      await message(page).fill('Still reading here');
+      const original = pane(page).locator('.conversation .message').first();
+      const position = await y(original);
+      await shot(page, info, `before-retry-${width}`);
+      await page.getByRole('button', { name: 'Retry saved submission' }).click();
+      await expect(send(page)).toBeEnabled();
+      await refresh(page);
+      await expect(page).toHaveURL(url);
+      await expect(original).toContainText('Alpha plan');
+      expect(await y(original)).toBeCloseTo(position, 0);
+      await expect(message(page)).toHaveValue('Still reading here');
+      expect(sent).toEqual([sent[0], sent[0]]);
+      expect(f.show().comments.filter(c => c.body === 'Lost post')).toHaveLength(1);
+      await shot(page, info, `after-retry-${width}`);
+    } finally { await f.close(); }
+  });
+
+  test('clearing recovery does not resume following near the bottom', async ({ page }) => {
+    const f = await started(page);
+    try {
+      const thread = f.show().comments[0].thread;
+      for (let i = 0; i < 10; i++) await f.apply('fixture-codex', { operation: 'comment', thread, body: `History ${i}` });
+      await losePostReceipt(page, f);
+      await open(page, 'Alpha plan');
+      await refresh(page);
+      const box = pane(page).locator('.pane-body');
+      await expect(box.getByText('History 9')).toBeInViewport();
+      await box.evaluate(el => el.scrollTop -= 15);
+      await expect.poll(() => gap(box)).toBeCloseTo(15, 0);
+      const replay = page.waitForResponse('**/api/commands');
+      await page.getByRole('button', { name: 'Retry saved submission' }).click();
+      expect((await replay).ok()).toBe(true);
+      await refresh(page);
+      const reading = box.getByText('History 8');
+      const position = await y(reading);
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Later reply' });
+      await refresh(page);
+      await expect(box.getByText('Later reply')).toHaveCount(1);
+      expect(await y(reading)).toBeCloseTo(position, 0);
+      await expect(pane(page).getByRole('button', { name: /New messages/ })).toBeInViewport();
+    } finally { await f.close(); }
+  });
+
   test('a delayed new post and a rejection leave the active conversation in place', async ({ page }) => {
     const f = await started(page);
     const held = gate();
@@ -258,30 +378,6 @@ for (const phase of ['draft', 'batch', 'queued write']) test(`switching identity
     expect(puts).toEqual([phase === 'queued write' ? 'Write this first' : 'Only the original author may send']);
     expect(posts).toEqual(phase === 'batch' ? ['First of two'] : []);
   } finally { held.release(); await f.close(); }
-});
-
-test('an unknown receipt offers a same-key retry without clearing later input', async ({ page }) => {
-  const f = await started(page);
-  const keys: string[] = [];
-  try {
-    await open(page, 'Alpha plan');
-    await page.route('**/api/commands', route => {
-      keys.push(route.request().postDataJSON().key);
-      return keys.length === 1 ? route.abort('failed') : route.continue();
-    });
-    await message(page).fill('Recoverable');
-    await send(page).click();
-    const log = pane(page).locator('.conversation');
-    await expect(log.getByRole('status')).toHaveText('Receipt unknown');
-    await expect(log.getByText('Recoverable')).toHaveCount(1);
-    await message(page).fill('Later draft');
-    await page.getByRole('button', { name: 'Retry saved submission' }).click();
-    await expect(log.getByRole('status')).toHaveCount(0);
-    await expect(log.getByText('Recoverable')).toHaveCount(1);
-    await expect(message(page)).toHaveValue('Later draft');
-    expect(keys).toEqual([keys[0], keys[0]]);
-    expect(f.show().comments.filter(c => c.body === 'Recoverable')).toHaveLength(1);
-  } finally { await f.close(); }
 });
 
 test('a refused draft returns to the reopened composer before newer text', async ({ page }) => {

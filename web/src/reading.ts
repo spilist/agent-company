@@ -21,8 +21,8 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   }
 
   function scrolled() {
-    // A shrinking editor can clamp scrollTop before the keyboard shrinks the pane in the same frame.
-    if (box.scrollTop === lastScroll || (live && height !== box.clientHeight)) return;
+    // Resizing the dock can clamp scrollTop in either mode without a scroll from the reader.
+    if (box.scrollTop === lastScroll || height !== box.clientHeight) return;
     live = !decision && box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
     follow(live);
     remember();

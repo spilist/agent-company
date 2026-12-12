@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
+  import { type Snippet, onMount, onDestroy } from 'svelte';
   import AnswerInput from './AnswerInput.svelte';
   import { keyboardSurface } from './keyboard.ts';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import { written } from './input-status.ts';
   import { contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
-  let { context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {} }: { context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void } = $props();
+  let { recovery, context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {} }: { recovery?: Snippet; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void } = $props();
   let body = $state('');
   let tip = $state('');
   let tipTimer: ReturnType<typeof setTimeout> | undefined;
@@ -301,6 +301,7 @@
     {#if arriving}<div class="written arriving" role="group" aria-label="Message being written"><p class="state">Writing…</p><p class="prose">{arriving.body}</p>{#if arriving.images.length}<div class="thumbs">{#each arriving.images as image (image.id)}{@render thumb(image.id)}{/each}</div>{/if}</div>{/if}
     {#if removed}<p class="undo" role="status">Written message deleted. <button type="button" onclick={() => void restore()}>Undo delete</button></p>{/if}
   </div>{/if}
+  {@render recovery?.()}
   <textarea class="text" aria-label={label} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
     onbeforeinput={finishInput} oninput={e => { body = e.currentTarget.value; rememberCursor(); }}
     onpointerdown={e => {
