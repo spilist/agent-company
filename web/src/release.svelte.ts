@@ -1,4 +1,5 @@
 import { version } from '$app/env';
+import { shiftConversation, syncConversationLayout } from './reading.ts';
 import type { ImageRef } from './workspace.ts';
 
 const attemptKey = 'ac.release.attempt';
@@ -11,7 +12,9 @@ function origin(box: Element) {
 
 function position(selector: string) {
   const box = document.querySelector(selector);
-  if (!box || (selector === '.pane-body' && box.scrollHeight - box.clientHeight - box.scrollTop <= 1)) return;
+  if (!box) return;
+  syncConversationLayout(box);
+  if (selector === '.pane-body' && box.scrollHeight - box.clientHeight - box.scrollTop <= 1) return;
   const top = box.getBoundingClientRect().top;
   const article = box.querySelector('.reader .markdown');
   if (article && box.scrollTop) {
@@ -33,6 +36,7 @@ function position(selector: string) {
 function restore(selector: string, saved: ReturnType<typeof position>) {
   const box = document.querySelector(selector);
   if (!box || !saved) return;
+  syncConversationLayout(box);
   const article = box.querySelector('.reader .markdown');
   const block = article && saved.block !== undefined && article.children[saved.block];
   if (block && saved.offset !== undefined) {
@@ -55,9 +59,11 @@ function restore(selector: string, saved: ReturnType<typeof position>) {
   }
   const id = saved.id && CSS.escape(saved.id);
   const anchor = id && box.querySelector(`[data-entry="${id}"], [data-thread="${id}"]`);
-  box.scrollTop = anchor && saved.offset !== undefined
-    ? box.scrollTop + anchor.getBoundingClientRect().top - origin(box) - saved.offset
-    : saved.scroll;
+  if (anchor && saved.offset !== undefined) {
+    const delta = anchor.getBoundingClientRect().top - origin(box) - saved.offset;
+    if (selector === '.pane-body') shiftConversation(box, delta);
+    else box.scrollTop += delta;
+  } else box.scrollTop = saved.scroll;
   box.dispatchEvent(new Event('scroll'));
 }
 

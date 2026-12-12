@@ -1,3 +1,15 @@
+const layouts = new WeakMap<Element, () => void>();
+
+/** A release can save or restore before the browser delivers a pending resize. */
+export function syncConversationLayout(box: Element) {
+  layouts.get(box)?.();
+}
+
+/** WebKit truncates scrollTop writes. Round both directions alike so opposite shifts cancel. */
+export function shiftConversation(box: Element, delta: number) {
+  box.scrollTop += Math.sign(delta) * Math.round(Math.abs(delta));
+}
+
 /** Keep the visible line in the pane through late images, reports, and composer resizes. */
 export function followConversation(content: HTMLElement, follow: (live: boolean) => void, decision: boolean) {
   const box = content.parentElement!;
@@ -11,9 +23,9 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   function remember() {
     height = box.clientHeight;
     lastScroll = box.scrollTop;
-    if (live) { anchor = undefined; return; }
     const rect = box.getBoundingClientRect();
     readerTop = rect.top;
+    if (live) { anchor = undefined; return; }
     const focused = document.activeElement;
     anchor = focused && content.contains(focused) && focused.matches('textarea:focus')
       ? focused
@@ -23,9 +35,12 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   }
 
   function scrolled() {
-    // Resizing the dock can clamp scrollTop in either mode without a scroll from the reader.
-    if (box.scrollTop === lastScroll || height !== box.clientHeight) return;
-    live = !decision && box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+    if (box.scrollTop === lastScroll) return;
+    const atBottom = box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+    // A dock can expand and shrink before one resize callback, leaving a clamp above
+    // the bottom. A notice moves the pane itself and may coincide with reading up.
+    if (height !== box.clientHeight && (atBottom || box.getBoundingClientRect().top === readerTop)) return;
+    live = !decision && atBottom;
     follow(live);
     remember();
   }
@@ -45,13 +60,14 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
       if (field && top >= readerTop && top < readerTop + height && box.clientHeight < height) {
         top = Math.max(top, box.getBoundingClientRect().top + y - field.getBoundingClientRect().top);
       }
-      box.scrollTop += y - top;
+      shiftConversation(box, y - top);
     }
     remember();
   }
 
   follow(live);
   layout();
+  layouts.set(box, layout);
   const sizes = new ResizeObserver(layout);
   sizes.observe(content);
   sizes.observe(box);
@@ -70,6 +86,6 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
       follow(true);
       remember();
     },
-    destroy() { sizes.disconnect(); box.removeEventListener('scroll', scrolled); },
+    destroy() { layouts.delete(box); sizes.disconnect(); box.removeEventListener('scroll', scrolled); },
   };
 }

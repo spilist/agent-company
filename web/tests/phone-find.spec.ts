@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import { standalone, started, open, pane, shot } from './comment-fixture.ts';
+import { standalone, started, open, pane, shot, afterLayout, blurOnNotice, growThumbnailOnReload, readingPosition } from './comment-fixture.ts';
 
 for (const trial of ['board tap', 'conversation reopen'] as const) {
   test(`writing keeps focus out of Find on a ${trial}`, async ({ browser }, info) => {
@@ -267,7 +267,7 @@ test.describe('first screen', () => {
   });
 });
 
-for (const width of [390, 1280]) test.describe(`client release at ${width}`, () => {
+for (const [width, trial] of [[390, ''], [390, 'scrolling'], [1280, ''], [1280, 'near-bottom']] as const) test.describe(`client release at ${width}${trial && ` ${trial}`}`, () => {
   const phone = width === 390;
   test.use({ viewport: { width, height: phone ? 844 : 800 }, isMobile: phone, hasTouch: phone });
 
@@ -293,7 +293,12 @@ for (const width of [390, 1280]) test.describe(`client release at ${width}`, () 
       await expect(pane(page).locator('.thumb img')).toBeVisible();
       await field.fill('Still writing');
       await expect.poll(() => box.evaluate(el => el.scrollHeight)).toBeGreaterThan(1000);
-      await box.evaluate(el => el.scrollTop = 186);
+      await afterLayout(page);
+      // Match the live bottom before the test thumbnail grows from 20 to 56 px.
+      const target = trial === 'near-bottom' ? await box.evaluate(el => el.scrollHeight - el.clientHeight - 36) : 186;
+      await box.evaluate((el, y) => el.scrollTop = y, target);
+      const original = await readingPosition(page, box);
+      expect(original.scroll).toBe(target);
       const url = page.url();
       let changed = true;
       let navigations = 0;
@@ -303,20 +308,34 @@ for (const width of [390, 1280]) test.describe(`client release at ${width}`, () 
         : route.continue());
       await expect(notice).toBeVisible({ timeout: 6000 });
       await expect(field).toBeFocused();
-      await shot(page, info, `release-${width}-editing`);
+      await shot(page, info, `release-${width}-editing${trial && `-${trial}`}`);
       changed = false;
       await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
       await expect(notice).toHaveCount(0);
       expect(navigations).toBe(0);
+      expect(await readingPosition(page, box)).toEqual(original);
       changed = true;
-      await page.evaluate(() => window.dispatchEvent(new Event('online')));
-      await expect(notice).toBeVisible();
-      await field.blur();
+      if (phone) {
+        const moving = trial === 'scrolling';
+        if (moving) {
+          await box.evaluate(el => el.scrollTop = el.scrollHeight);
+          await afterLayout(page);
+        }
+        await blurOnNotice(field, moving ? original.scroll : undefined);
+      } else {
+        await growThumbnailOnReload(page);
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(notice).toBeVisible();
+        expect((await readingPosition(page, box)).scroll).toBeGreaterThan(original.scroll);
+        await field.blur();
+      }
       await expect.poll(() => navigations).toBe(1);
       await expect(field).toHaveValue('Still writing');
       await expect(pane(page).locator('.thumb img')).toBeVisible();
+      await expect(pane(page).locator('.thumb')).toHaveCSS('height', '56px');
+      if (!phone) await expect(pane(page).locator('.thumb')).toHaveAttribute('style', /height: 56px/);
       await expect(page).toHaveURL(url);
-      await expect.poll(() => box.evaluate(el => el.scrollTop)).toBe(186);
+      expect(await readingPosition(page, box)).toEqual(original);
       await field.fill('Send once');
       changed = true;
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -451,34 +470,26 @@ test.describe('a covered phone conversation', () => {
       await standalone(page, f, 'light');
       await page.locator('.decision .grounds').first().tap();
       const draft = pane(page).getByRole('textbox', { name: 'Message', exact: true });
-      const menu = page.getByRole('button', { name: 'Boards and decisions' });
-      const find = page.getByRole('textbox', { name: 'Find a conversation' });
       const keys = page.getByRole('group', { name: 'Virtual keyboard' });
       await draft.tap();
       for (const name of ['ㅎ', 'ㅏ']) await keys.getByRole('button', { name, exact: true }).tap();
       const settings = page.getByRole('dialog', { name: 'Settings' });
-      if (cover === 'Find') {
-        await menu.tap();
-        await find.tap();
-        await find.fill('Alpha');
-        await expect(find).toBeFocused();
-      } else {
-        await page.getByRole('button', { name: 'Settings', exact: true }).tap();
-        const reason = settings.getByPlaceholder('Why this limit');
-        await reason.tap();
-        await reason.fill('More room');
-        await expect(reason).toBeFocused();
-      }
+      const trigger = page.getByRole('button', { name: cover === 'Find' ? 'Boards and decisions' : 'Settings', exact: true });
+      await trigger.tap();
+      await expect(keys).toHaveCount(0);
+      const field = cover === 'Find' ? page.getByRole('textbox', { name: 'Find a conversation' }) : settings.getByPlaceholder('Why this limit');
+      await field.tap();
+      await field.fill(cover === 'Find' ? 'Alpha' : 'More room');
+      await expect(field).toBeFocused();
       await shot(page, info, 'covered-' + cover);
       await expect(keys).toHaveCount(0);
       await expect(draft).toHaveValue('하');
-      if (cover === 'Find') await menu.tap();
-      else await settings.getByRole('button', { name: 'Close', exact: true }).tap();
+      await (cover === 'Find' ? trigger : settings.getByRole('button', { name: 'Close', exact: true })).tap();
       await expect(draft).toBeFocused();
       await keys.getByRole('button', { name: 'ㄴ', exact: true }).tap();
       await expect(draft).toHaveValue('하ㄴ');
       if (cover === 'Settings') {
-        await page.getByRole('button', { name: 'Settings', exact: true }).tap();
+        await trigger.tap();
         await expect(settings).toBeVisible();
         await page.keyboard.press('Escape');
         await expect(draft).toBeFocused();
