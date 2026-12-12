@@ -146,6 +146,28 @@ impl Workspace {
                 );
                 server.env("PATH", path);
             }
+            let root = self.directory.path();
+            if root.join("discovery").exists() {
+                server.env_remove("AC_WORKER_AGENTS");
+                server.env(
+                    "PATH",
+                    format!("{}:/usr/bin:/bin", root.join("bin").display()),
+                );
+            } else if root.join("agents.json").exists() {
+                use std::os::unix::fs::PermissionsExt;
+                let bin = root.join(if root.join("builtin-landing").exists() {
+                    "builtin-bin"
+                } else {
+                    "bin"
+                });
+                std::fs::create_dir_all(&bin).unwrap();
+                if !bin.join("codex").exists() {
+                    std::fs::write(bin.join("codex"), "#!/bin/sh\nexit 1\n").unwrap();
+                    std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755))
+                        .unwrap();
+                }
+                server.env("PATH", format!("{}:/usr/bin:/bin", bin.display()));
+            }
             server.env("XDG_RUNTIME_DIR", self.directory.path().join("run"));
             let mut child = server
                 .args(["workspace", "serve"])

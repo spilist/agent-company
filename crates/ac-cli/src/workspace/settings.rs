@@ -15,9 +15,8 @@ pub const HELP: &str = "usage: ac workspace init [SETTINGS_FILE] [--check]
 
 init writes one machine's settings file (default ~/.config/agent-company/workspace.env).
 It asks only for per-machine values with no default: the tailnet suffix, the
-commander's Tailscale login, the workspace host name, and this machine's usable
-coding CLIs and account; the machine name, store, assets, bind and overlord
-addresses take their defaults and can be overridden with flags. All else
+commander's Tailscale login and the workspace host name. CLIS and ACCOUNT are
+optional inventory labels. Workers discover local logins automatically. All else
 (AC_ORIGIN, ENDPOINT, peer origin, allowed-login line) is derived and stored
 beside them, so changing one input changes every derived value. Lines init
 does not know keep their text and order in the file, and the file before the
@@ -44,16 +43,8 @@ const FIELDS: &[(&str, &str, &str)] = &[
     ("ASSETS", "--assets", "The workspace assets directory"),
     ("BIND", "--bind", "The workspace loopback bind address"),
     ("OVERLORD", "--overlord", "The local overlord address"),
-    (
-        "CLIS",
-        "--cli",
-        "This machine's usable coding CLIs, comma separated",
-    ),
-    (
-        "ACCOUNT",
-        "--account",
-        "The account this machine's CLIs run under",
-    ),
+    ("CLIS", "--cli", "Optional CLI inventory"),
+    ("ACCOUNT", "--account", "Optional account label"),
 ];
 
 fn default_file() -> PathBuf {
@@ -304,6 +295,9 @@ pub(super) fn check(path: &Path) -> usize {
         all.insert("STORE".to_owned(), store);
     }
     for (key, flag, prompt) in FIELDS {
+        if matches!(*key, "CLIS" | "ACCOUNT") {
+            continue;
+        }
         if all.get(*key).is_none_or(|value| value.is_empty()) {
             problems.push(format!("MISSING KEY {key} in {}: {prompt}. Fix: run `ac workspace init {}` (or pass {flag}) and restart the service.", path.display(), path.display()));
         }
@@ -378,6 +372,9 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     let stdin = std::io::stdin();
     let mut reader = stdin.lock();
     for (key, flag, prompt) in FIELDS {
+        if matches!(*key, "CLIS" | "ACCOUNT") {
+            continue;
+        }
         if all.get(*key).is_some_and(|value| !value.is_empty()) {
             continue;
         }

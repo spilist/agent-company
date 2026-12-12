@@ -18,6 +18,20 @@ fn git(project: &Path, args: &[&str]) {
 
 #[test]
 fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main() {
+    pickup("codex", false);
+}
+
+#[path = "seat_discovery.rs"]
+mod discovery;
+
+#[path = "go_profiles.rs"]
+mod go_profiles;
+
+fn pickup(cli: &str, discover: bool) {
+    pickup_with(cli, discover, |_, _| {});
+}
+
+fn pickup_with(cli: &str, discover: bool, before_enable: impl FnOnce(&Workspace, &Overlord)) {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     let project = root.join("project");
@@ -50,6 +64,9 @@ fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main
     std::fs::write(root.join("seat-enabled"), "").unwrap();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
     let stand = Overlord::start(&w, vec![]);
+    if discover {
+        discovery::install(&root, &stand, cli);
+    }
     w.start();
     w.apply(
         "starter",
@@ -92,24 +109,31 @@ fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main
         "commander",
         json!({"operation":"discuss","target":{"kind":"task","id":TASK},"body":"Another discussion","session":null}),
     );
+    let cwd = if discover {
+        root.join("slots/1/tree")
+    } else {
+        root.join("slots/1")
+    };
     stand.set(vec![pane(
         "%5",
         "shell",
         "",
         "running",
-        json!({"pid":77,"started":5,"cwd":root.join("slots/1")}),
+        json!({"pid":77,"started":5,"cwd":cwd}),
     )]);
     std::thread::sleep(std::time::Duration::from_secs(3));
     assert!(
         stand.posts(201).is_empty(),
         "a disabled loop starts nothing"
     );
+    before_enable(&w, &stand);
     w.apply(
         "seat-on",
         "commander",
         json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
     );
     let (_created, record) = super::delivery::worker_helpers::worker_record(&stand, TASK);
+    assert_eq!(record["agent"], cli);
     assert_eq!(record["resume_report"], Value::Null);
     std::thread::sleep(std::time::Duration::from_secs(3));
     assert_eq!(stand.posts(201).len(), 1, "one window only");
@@ -122,13 +146,18 @@ fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main
         .unwrap()
         .to_owned();
     let worker_files = root.join("slots/1/tree/.worker");
+    if discover {
+        discovery::enter(&root, cli, &entry_name);
+        w.stop();
+        return;
+    }
     std::fs::write(worker_files.join("agent"), "123").unwrap();
     stand.set(vec![pane(
         "%5",
         "codex",
         "native-seat",
         "running",
-        json!({"pid":123,"started":6,"cwd":root.join("slots/1"),"task":{"finished_at":null}}),
+        json!({"pid":123,"started":6,"cwd":cwd,"task":{"finished_at":null}}),
     )]);
     until("worker registration", || {
         w.credential(&entry_name).exists().then_some(())
