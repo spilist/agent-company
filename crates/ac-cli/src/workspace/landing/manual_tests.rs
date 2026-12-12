@@ -6,13 +6,17 @@ const BASE: &str = "2222222222222222222222222222222222222222";
 const MERGED: &str = "3333333333333333333333333333333333333333";
 
 fn workspace() -> Value {
+    let digest = crate::storage::digest(
+        format!("Independent review · Ready\nReviewed head: {HEAD}\nBase: {BASE}\n\nNo blockers.")
+            .as_bytes(),
+    );
     json!({
         "actor":"main", "main_brief":{"main_session":"main"},
         "threads":[{"id":"task","basis":{"task":{"report":"report"}}}],
         "journal":{"tasks":[{"id":"task","state":{"phase":"reported"},"reports":[{
             "id":"report","commit":HEAD,"gate":{"status":"pass"},"outcome":"delivered",
             "evidence":[{"reference":format!("https://github.com/{REPO}/pull/7#issuecomment-12"),
-                "observation":format!("Reviewed head: {HEAD}, Blocker 0, answers {{}}")}]
+                "observation":format!("Reviewed head: {HEAD}, Blocker 0, answers {{}}, review SHA256 {digest}")}]
         }]}]},
         "questions":[], "comments":[]
     })
@@ -31,6 +35,16 @@ fn commander_must_approve_this_report() {
     let clear = |v: &Value| decision(v, "task", report(v, "task").unwrap(), true, false).unwrap();
     assert!(!clear(&view));
     approve(&mut view);
+    assert!(clear(&view));
+    let mut refusal = view["questions"][0].clone();
+    refusal["answer"] = json!("no");
+    view["questions"].as_array_mut().unwrap().push(refusal);
+    view["comments"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"no","thread":"task","actor":"commander","body":"Hold"}));
+    assert!(!clear(&view));
+    view["questions"].as_array_mut().unwrap().reverse();
     assert!(clear(&view));
     view["comments"][0]["body"] = json!("No");
     assert!(!clear(&view));
@@ -247,4 +261,37 @@ fn red_main_survives_a_green_rerun_until_human_clearance() {
     );
     fs::remove_file(hold.with_extension("red")).unwrap();
     assert_eq!(check_merged(&gh, &hold).unwrap()["merged"], MERGED);
+}
+
+#[test]
+fn changed_review_cannot_reuse_earlier_answers_or_evidence() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    let gh = GitHub {
+        repository: REPO,
+        executable: &dir.join("gh"),
+    };
+    let pr = pull(&gh, 7, HEAD).unwrap();
+    let read = || receipt(&gh, 7, HEAD, &pr);
+    let submit = |base: &str, body: &str, updated: &str| {
+        store(
+            dir,
+            "comments",
+            json!([{"id":12,"user":{"login":"spilist"},
+            "body":format!("Independent review · Ready\nReviewed head: {HEAD}\nBase: {base}\n\n{body}"),
+            "updated_at":updated},
+            {"id":13,"user":{"login":"worker"},"created_at":"2026-12-11T23:55:54Z",
+             "body":"External answered: #1 earlier evidence"}]),
+        );
+    };
+    submit(BASE, "**Blocker: first**", "2026-12-11T23:39:06Z");
+    let first = read().unwrap();
+    submit(BASE, "**Blocker: different**", "2026-12-11T23:57:09Z");
+    assert!(read().is_err(), "answer predates latest edit");
+    submit(BASE, "**Blocker: different**", "2026-12-11T23:39:06Z");
+    assert_ne!(first, read().unwrap(), "new content with same comment ID");
+    submit(MERGED, "No blocker.", "2026-12-11T23:39:06Z");
+    assert!(read().is_err(), "review of another base");
+    assert!(!dir.join("sent").exists());
 }

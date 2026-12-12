@@ -38,6 +38,23 @@ pub fn all_answered(blockers: u64, distinct_answers: u64) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn blocks_landing(related: bool, superseded: bool, unanswered: bool, current: bool, mending: bool) -> bool {
+    ((related && !superseded) && unanswered) && (current || mending)
+}
+
+/// Workspace questions arrive in asked order. Only a later decision on this report replaces one.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn latest_decision(earlier: Option<bool>, same_report: bool, superseded: bool, commander: bool, approved: bool) -> Option<bool> {
+    if (same_report && !superseded) && commander {
+        Some(approved)
+    } else {
+        earlier
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn decision_clear(pending: bool, screen: bool, requested: bool, approved: bool) -> bool {
     !pending && (!(screen || requested) || approved)
 }
@@ -325,6 +342,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "ci_failure" => ci_failure(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
         "ci_success" => ci_success(Case::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "all_answered" => all_answered(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "blocks_landing" => blocks_landing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "latest_decision" => latest_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "decision_clear" => decision_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "manual_clear" => manual_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "main_red" => main_red(&<Option<String>>::read(&args[0])).show(),

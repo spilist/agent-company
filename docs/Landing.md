@@ -48,7 +48,7 @@ Check the delivered report separately.
 Every ac worker CLI has permission for its own branch, PR and review replies unless the task explicitly restricts publication.
 Keep internal details out of public artifacts.
 Use the checks in `.agents/skills/member/SKILL.md`, a clean new branch named `worker/NAME` and a PR description in `.worker/pr.md` following `.github/PULL_REQUEST_TEMPLATE.md`.
-Use the executable from the worker prompt as `AC`.
+Use the executable and worker session name from the worker prompt as `AC` and `NAME`.
 Check that origin has one fetch and push URL for this repository.
 Run from the worker checkout in Bash.
 
@@ -69,15 +69,25 @@ Reuse the open PR for fixes.
 With its number as `PR`, run the following check on each new head.
 
 ```sh
-"$AC" worker review "$PR" "$head" > .worker/review.json
-cat .worker/review.json
+head=$(git rev-parse HEAD)
+deadline=$((SECONDS + 900))
+while true; do
+  if "$AC" worker review "$PR" "$head" > .worker/review.json 2>.worker/review.err; then
+    cat .worker/review.json
+    break
+  fi
+  cat .worker/review.err >&2
+  if ! grep -q 'No complete Independent review' .worker/review.err || (( SECONDS + 30 > deadline )); then break; fi
+  sleep 30
+done
 ```
 
-Recheck every 30 seconds for up to 15 minutes while waiting for an independent review.
-The command reads the latest complete Ready review for that full head from the repository's reviewer account (`spilist`).
+The loop waits up to 15 minutes and stops immediately for blockers or other errors.
+Only a successful check produces evidence.
+The command reads the latest complete Ready review for that full head and current base from the repository's reviewer account (`spilist`).
 This account also publishes PRs, so main must check provenance and the substance of answers during review.
 Treat a missing review, timeout or read failure as unknown.
-For each **Blocker** in review order, fix and push a new commit or give evidence in a subsequent PR author comment, one numbered answer per line.
+For each **Blocker** in review order, fix and push a new commit or give evidence in a PR author comment created after the latest review edit, one numbered answer per line.
 
 ```sh
 gh pr comment "$PR" --repo "$repo" --body-file .worker/answers.md
@@ -86,9 +96,24 @@ gh pr comment "$PR" --repo "$repo" --body-file .worker/answers.md
 For example, `External answered: #1 The linked test exercises the stopped path and verifies zero writes.`
 Only use an answer that the evidence supports.
 Repeat the check and append its successful JSON object unchanged to the report evidence.
-It binds the PR comment, reviewed head, blocker count and answers to the report commit.
+It binds the PR comment, review text digest, reviewed head, blocker count and answers to the report commit.
 Use `wait` with the commit on a real block, including unavailable publication or review, and give main the PR and missing evidence.
 An older report without this evidence needs a new worker report.
+
+## Repair after release
+
+For a failed check, conflict, changed base or stale review, the consumer uses `ac workspace describe assess` and `ac workspace apply` with verdict `reject`, the latest report ID, current expectation, summary and evidence identifying the fault, full checkpoint commit and PR.
+For a worker that used `wait`, first observe its resume condition, such as the missing review arriving.
+If still waiting after release, main uses `ac workspace describe revise` and `apply` with the existing title, requirements, consumer and a reason identifying the checkpoint.
+Check the task is ready.
+Use a fresh worker name and include the recovery instructions on the task thread before starting it.
+
+Manual start uses the current checkout head.
+The replacement worker reads the prior report and begins with `git switch -c "worker/$NAME" "$CHECKPOINT"` using that full commit, fetching the old PR branch first if needed.
+For a conflict or changed base, fetch main and merge it into this new branch.
+Resolve conflicts, run `make generate` if needed and repeat verification and publication.
+When only review was missing and the exact commit is unchanged, recover the review on the original PR and report its evidence.
+For changed work use a fresh PR and report, then main closes the superseded PR after confirming the replacement contains the work.
 
 ## Decision and merge
 
@@ -108,6 +133,8 @@ AC_WORKSPACE_ENDPOINT="$ENDPOINT" AC_SESSION_CREDENTIAL="$KEY" \
 ```
 
 Wait for the commander's affirmative option on that report.
+The latest unsuperseded commander question on the task for this report determines approval, in the order asked.
+An unanswered current question on or affecting the task still holds the merge.
 A refusal, an outstanding related question or a changed report stops the attempt.
 Resolve further commander instructions before proceeding.
 Use the report's PR number as `PR`.

@@ -45,8 +45,8 @@ fn receipt(gh: &GitHub, number: u64, head: &str, pr: &Value) -> Result<Value> {
     let items = gh.issue_comments(number)?;
     let author = field(&pr["user"], "login")?;
     let comments = external::comments_from_api(&items);
-    let review = external::review_for(head, None, &comments, author)
-        .ok_or("No complete Independent review · Ready for this head yet")?;
+    let review = external::review_for(head, Some(field(&pr["base"], "sha")?), &comments, author)
+        .ok_or("No complete Independent review · Ready for this head and base yet")?;
     let comment = &items[review.index];
     if comment["user"]["login"] != "spilist" {
         return Err("Unrecognized independent review account".into());
@@ -61,9 +61,10 @@ fn receipt(gh: &GitHub, number: u64, head: &str, pr: &Value) -> Result<Value> {
         )
         .into());
     }
+    let digest = crate::storage::digest(comments[review.index].body.as_bytes());
     Ok(json!({
         "reference": format!("https://github.com/{REPO}/pull/{number}#issuecomment-{id}"),
-        "observation": format!("Reviewed head: {head}, Blocker {}, answers {}",review.blockers,serde_json::to_string(&review.answers)?)
+        "observation": format!("Reviewed head: {head}, Blocker {}, answers {}, review SHA256 {digest}",review.blockers,serde_json::to_string(&review.answers)?)
     }))
 }
 
@@ -105,6 +106,14 @@ fn screen_files(gh: &GitHub, number: u64, pr: &Value) -> Result<bool> {
     Ok(false)
 }
 
+fn reserve(path: &Path, value: impl std::fmt::Display) -> Result<()> {
+    let mut file = fs::File::create_new(path)?;
+    writeln!(file, "{value}")?;
+    file.sync_all()?;
+    fs::File::open(path.parent().ok_or("Missing reservation directory")?)?.sync_all()?;
+    Ok(())
+}
+
 fn verify(gh: &GitHub, sha: &str, pr: Option<u64>, red: &Path) -> Result<String> {
     let event = if pr.is_some() { "pull_request" } else { "push" };
     let query = if pr.is_some() {
@@ -117,24 +126,17 @@ fn verify(gh: &GitHub, sha: &str, pr: Option<u64>, red: &Path) -> Result<String>
         &format!("actions/workflows/verify.yml/runs?event={event}&{query}&per_page=1"),
     )?;
     let run = &runs["workflow_runs"][0];
-    if pr.is_none()
-        && run["event"] == "push"
-        && run["head_branch"] == "main"
+    let conclusion = run["conclusion"].as_str().map(str::to_owned);
+    let current = run["event"] == event
+        && run["name"] == "Verify"
         && run["head_sha"] == sha
-        && run["conclusion"] == "failure"
-    {
-        let mut file = fs::File::create_new(red)?;
-        writeln!(file, "{sha}")?;
-        file.sync_all()?;
+        && run["status"] == "completed"
+        && (pr.is_some() || run["head_branch"] == "main");
+    if current && pr.is_none() && generated::main_red(&conclusion) {
+        reserve(red, sha)?;
         return Err("Main is red. Open a broken-main task and await human clearance".into());
     }
-    if run["event"] != event
-        || run["name"] != "Verify"
-        || run["head_sha"] != sha
-        || run["status"] != "completed"
-        || run["conclusion"] != "success"
-        || (pr.is_none() && run["head_branch"] != "main")
-    {
+    if !generated::ci_success(current, &conclusion) {
         return Err(format!(
             "Verify {event} for {sha} needs success, observed {} {}",
             run["status"], run["conclusion"]
@@ -202,39 +204,41 @@ fn decision(
     let target = json!({"kind":"task","id":task});
     let mut pending = false;
     let mut answer = None;
-    for q in rows(view, "questions")? {
-        if q["thread"] != task && !rows(q, "affects")?.contains(&target) {
-            continue;
-        }
-        if !q["superseded_by"].is_null() {
-            continue;
-        }
-        pending |= q["answer"].is_null() && (q["current"] == true || q["state"] == "mending");
-        if q["respondent"] == "commander"
-            && q["basis"]["task"]["report"] == report["id"]
-            && q["thread"] == task
-        {
-            answer = Some(q);
-        }
-    }
     let expected = format!("Install {}", field(report, "commit")?);
-    let approved = if let Some(q) = answer {
-        q["state"] == "answered"
+    for q in rows(view, "questions")? {
+        let direct = q["thread"] == task;
+        let related = direct || rows(q, "affects")?.contains(&target);
+        let superseded = !q["superseded_by"].is_null();
+        pending |= generated::blocks_landing(
+            related,
+            superseded,
+            q["answer"].is_null(),
+            q["current"] == true,
+            q["state"] == "mending",
+        );
+        let same = direct && q["basis"]["task"]["report"] == report["id"];
+        let approved = same
+            && q["state"] == "answered"
             && rows(q, "options")?.contains(&json!(expected))
             && rows(view, "comments")?.iter().any(|c| {
                 c["thread"] == task
                     && c["actor"] == "commander"
                     && c["id"] == q["answer"]
                     && c["body"] == expected
-            })
-    } else {
-        false
-    };
+            });
+        answer = generated::latest_decision(
+            answer,
+            same,
+            superseded,
+            q["respondent"] == "commander",
+            approved,
+        );
+    }
     Ok(generated::decision_clear(
         pending,
         screen,
         requested || answer.is_some(),
-        approved,
+        answer.unwrap_or(false),
     ))
 }
 
@@ -283,10 +287,7 @@ fn attempt(
     }
     let reservation =
         json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base});
-    let mut file = fs::File::create_new(pending)?;
-    writeln!(file, "{reservation}")?;
-    file.sync_all()?;
-    fs::File::open(pending.parent().ok_or("Missing reservation directory")?)?.sync_all()?;
+    reserve(pending, &reservation)?;
     let outcome = gh.merge_head(number, head);
     let sha = confirmed(gh, &reservation)?;
     if let Ok(Some(returned)) = outcome

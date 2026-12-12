@@ -20,6 +20,13 @@ def ciSuccess (current : Bool) (ci : Option String) : Bool := current && ci == s
 
 def allAnswered (blockers distinctAnswers : Nat) : Bool := blockers == distinctAnswers
 
+def blocksLanding (related superseded unanswered current mending : Bool) : Bool :=
+  related && !superseded && unanswered && (current || mending)
+
+/-- Workspace questions arrive in asked order. Only a later decision on this report replaces one. -/
+def latestDecision (earlier : Option Bool) (sameReport superseded commander approved : Bool) : Option Bool :=
+  if sameReport && !superseded && commander then some approved else earlier
+
 def decisionClear (pending screen requested approved : Bool) : Bool :=
   !pending && (!(screen || requested) || approved)
 
@@ -199,6 +206,8 @@ rust_module rules where
   emit_fn ciFailure
   emit_fn ciSuccess
   emit_fn allAnswered
+  emit_fn blocksLanding
+  emit_fn latestDecision
   emit_fn decisionClear
   emit_fn manualClear
   emit_fn mainRed

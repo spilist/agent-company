@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 pub struct Comment {
     pub body: String,
     pub author: String,
+    created: Option<i64>,
+    updated: Option<i64>,
 }
 
 /// Exact title the external reviewer puts in every gating review.
@@ -88,7 +90,9 @@ pub(super) fn review_for(
     let (blockers, samples) = count_blockers(&review.body);
     let mut answers = BTreeMap::new();
     for comment in &comments[index + 1..] {
-        if !author_matches(&comment.author, author) {
+        if !author_matches(&comment.author, author)
+            || !matches!((comment.created, review.updated), (Some(posted), Some(edited)) if posted > edited)
+        {
             continue;
         }
         for line in comment.body.lines() {
@@ -214,6 +218,12 @@ pub fn comments_from_api(comments: &[Value]) -> Vec<Comment> {
         .map(|c| Comment {
             body: c["body"].as_str().unwrap_or("").to_owned(),
             author: c["user"]["login"].as_str().unwrap_or("").to_owned(),
+            created: c["created_at"]
+                .as_str()
+                .and_then(crate::workspace::stats::seconds),
+            updated: c["updated_at"]
+                .as_str()
+                .and_then(crate::workspace::stats::seconds),
         })
         .collect()
 }
@@ -226,6 +236,8 @@ mod tests {
         Comment {
             body: body.to_owned(),
             author: author.to_owned(),
+            created: Some(2),
+            updated: Some(1),
         }
     }
 
