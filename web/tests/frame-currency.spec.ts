@@ -186,7 +186,7 @@ test('a missed refresh marks the cached quota bar stale until recovery', async (
 });
 
 for (const width of [390, 1280]) {
-  test(`Tokens and Machines open only on request, including in Terminals at ${width}px`, async ({ page }) => {
+  test(`Tokens and Machines open only on request, including in Terminals at ${width}px`, async ({ page }, info) => {
     const phone = width === 390;
     await page.setViewportSize({ width, height: phone ? 844 : 800 });
     await connectOverlord(page, route => route.fulfill({ json: { updated_at: Date.now(), accounts: [] } }));
@@ -204,6 +204,8 @@ for (const width of [390, 1280]) {
     await machines.click();
     await expect(usage).toBeHidden();
     await expect(inventory).toBeInViewport();
+    await expect(inventory).toContainText('Check the connection to Overlord.');
+    await page.screenshot({ path: info.outputPath(`machines-empty-${width}.png`) });
     await button(phone ? 'Boards and decisions' : 'Expand the sidebar').click();
     await expect(inventory).toBeHidden();
     await expect(usage).toBeHidden();

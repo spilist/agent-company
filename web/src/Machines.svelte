@@ -140,7 +140,7 @@
       </section>
     {/if}
   {:else}
-    <p>No CLI observations yet.</p>
+    <p>No CLI observations yet. Check the connection to Overlord.</p>
   {/if}
 </div>
 
