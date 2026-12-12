@@ -2,7 +2,8 @@
 profile: design
 ---
 
-Workers need a machine-local choice of CLI without asking main to pick one. The [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) describes the launcher. This is an incremental implementation: it binds Codex and Claude to their quota accounts, but cannot yet select Muse or start OpenCode automatically. The completion condition remains unmet until those paths and real scheduled launches are qualified.
+Workers need a machine-local choice of CLI without asking main to pick one. The [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) describes the launcher.
+The [native observation qualification](<reviews/Native Worker Observations.md>) covers the later Muse and OpenCode adapters and their remaining deployment limits.
 
 ## Existing practice
 
@@ -28,15 +29,21 @@ Round robin without quota or identity checks was considered; it would send work 
 | Serialize cursor updates | TLA+ | `Rotation.tla` models cursor locking; SQLite supplies the implementation boundary. | Concurrent starters against a temporary database. |
 | Interpret quota data, freshness and account identity | Handwritten | JSON and provider files are external, and the upstream feed does not promise availability or freshness. The twenty-minute cutoff is a conservative operational assumption, not an upstream guarantee. | Adapter tests for unknown, exhausted, stale and mismatched data; login change before launch. |
 | Preserve selected login at entry | Handwritten | Operating-system process environment and provider login files are outside the model. A login can still change between the final check and the CLI opening its credentials. | Account binding and environment tests. |
+| Decode CLI options and freeze a model per launch | Handwritten | Argument syntax, service environment and provider names are external. Existing Lean eligibility consumes the resulting launcher availability. | Cursor and argv process fixtures. |
+| Detect native sessions and collect usage | Handwritten | The vendored daemon reads OS process handles, terminal state, local provider files and provider output. | Native observer tests and daemon-to-selector fixtures. |
+| Decode the Muse balance | Handwritten | The provider defines the JSON object profile and the two required windows with reset times. The daemon advertises the quota collector separately. | Reject missing capability, incomplete or repeated windows and a null profile before launch. |
+| Bound local accounts in Overlord | Handwritten | The local cache accepts at most 32 accounts. Built-ins precede extensions so a full extension list cannot starve the native providers. Check for conflicting IDs before truncation. | Overflow fixture with and without a duplicate beyond the cutoff. |
+| Publish the daemon and retire the old observer | Handwritten | File replacement, the service manager and a live session require operator evidence. | Staged install, fresh Muse turn, refusal of a stale turn and rollback with the old observer. |
 
 ## Recommendation
 
-Use the local account IDs reported by Overlord for Codex and Claude, verify them against their login files, and fail closed on unknown quota. Configuration is read after the cursor lock is acquired; an operator edit during a start can race that start's already-read snapshot, while a later start reads the new configuration. A quota read after the collector has been idle can initially be stale; retry after Overlord refreshes. A separate Muse quota extension provides a local profile observation but does not establish account identity. OpenCode backed by a Codex account needs its own observer, launcher and account binding, and qualification on mc.
+Use the local account IDs reported by Overlord for Codex and Claude, verify them against their login files, and fail closed on unknown quota. Configuration is read after the cursor lock is acquired; an operator edit during a start can race that start's already-read snapshot, while a later start reads the new configuration. A quota read after the collector has been idle can initially be stale; retry after Overlord refreshes.
+The daemon binds both Muse allowances to a local profile fingerprint and reports separate Pi and OpenCode Go balances when they differ.
 
 ## Acceptance
 
 On each machine, use its own configuration and launch workers without AGENT from both manual and scheduled callers. Observe alternating usable accounts, a skipped exhausted account, and a disabled CLI remaining unselected. Verify the CLI's actual login and exercise a restart and concurrent starts. The present unit and model checks do not establish those real-machine observations.
 
-## Independent review
+## Initial independent review
 
-Two fresh reviewers examined commit `f420a142db219a5c90afbd2ec9262b412248f5ad`, one against the commander's original request and first use, the other against integration and failure ordering. Both blocked the full outcome: Muse and OpenCode are not selectable, idle quota refresh can make the first unattended start fail, and no real worker launch on the named machines has been qualified. The technical review also found the configuration-edit race, missing login failure detail, an expired reset accepted as current, and unsupported entries suppressing usable ones. The latter three adapter defects were repaired and the same technical reviewer checked those repairs; the other findings remain unmet, as stated above. The reviewers did not inspect actual mc behavior or run complete end-to-end tests.
+Two fresh reviewers examined commit `f420a142db219a5c90afbd2ec9262b412248f5ad`, one against the commander's original request and first use, the other against integration and failure ordering. Both blocked the full outcome: Muse and OpenCode are not selectable, idle quota refresh can make the first unattended start fail, and no real worker launch on the named machines has been qualified. The technical review also found the configuration-edit race, missing login failure detail, an expired reset accepted as current, and unsupported entries suppressing usable ones. The latter three adapter defects were repaired and the same technical reviewer checked those repairs; the [later trials](<reviews/Worker Discovery.md>) cover the subsequent changes. The reviewers did not inspect actual mc behavior or run complete end-to-end tests.

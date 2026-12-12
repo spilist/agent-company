@@ -19,6 +19,8 @@ pub enum Agent {
     Codex,
     Agy,
     Pi,
+    Muse,
+    OpenCode,
 }
 
 impl Agent {
@@ -28,6 +30,8 @@ impl Agent {
             Agent::Codex => "codex",
             Agent::Agy => "agy",
             Agent::Pi => "pi",
+            Agent::Muse => "muse",
+            Agent::OpenCode => "opencode",
         }
     }
 }
@@ -105,7 +109,12 @@ pub fn classify(exe: &str, args: &[String]) -> Option<Agent> {
     if a0 == "agy" || exe_b == "agy" {
         return Some(Agent::Agy);
     }
-    is_pi(a0, exe_b, args).then_some(Agent::Pi)
+    match (a0, exe_b) {
+        (_, file) if file.starts_with("muse-bin-") && sub != "usage" => Some(Agent::Muse),
+        ("muse", _) | (_, "muse") if sub != "usage" => Some(Agent::Muse),
+        ("opencode", _) | (_, "opencode") => Some(Agent::OpenCode),
+        _ => is_pi(a0, exe_b, args).then_some(Agent::Pi),
+    }
 }
 
 /// Breadth-first search below `root` (inclusive) for the first agent process.
@@ -159,6 +168,16 @@ mod tests {
         a.iter().map(|s| s.to_string()).collect()
     }
     #[test]
+    fn native_worker_commands() {
+        let exe = "/x/muse-bin-1.4.28-R1";
+        assert_eq!(classify(exe, &v(&[exe, "--yolo"])), Some(Agent::Muse));
+        assert_eq!(classify(exe, &v(&[exe, "usage"])), None);
+        assert_eq!(
+            classify("/x/opencode", &v(&["opencode", "--auto"])),
+            Some(Agent::OpenCode)
+        );
+    }
+    #[test]
     fn classify_agents() {
         let pi_cli = "/x/node_modules/@earendil-works/pi-coding-agent/dist/cli.js";
         let cases: &[(&str, &[&str], Option<Agent>)] = &[
@@ -188,10 +207,11 @@ mod tests {
     }
     #[test]
     fn argv_survives_arguments_larger_than_the_usual_buffer() {
-        // The shell stays alive (two commands), so its argv is the one inspected.
+        // Keep the shell waiting on its own input pipe without leaving a child behind.
         let long = "x".repeat(100_000);
         let mut child = std::process::Command::new("/bin/sh")
-            .args(["-c", "sleep 5; :", "overlord-test", &long])
+            .args(["-c", "read hold", "overlord-test", &long])
+            .stdin(std::process::Stdio::piped())
             .spawn()
             .unwrap();
         // Linux can still show the spawning process's command line for an instant after spawn.
@@ -205,7 +225,7 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
         let args = args.expect("argv of a live child");
-        assert_eq!(&args[1..4], &v(&["-c", "sleep 5; :", "overlord-test"])[..]);
+        assert_eq!(&args[1..4], &v(&["-c", "read hold", "overlord-test"])[..]);
         assert_eq!(args[4].len(), long.len());
     }
 }

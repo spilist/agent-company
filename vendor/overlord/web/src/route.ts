@@ -13,23 +13,37 @@ export interface DrawerRoute {
   tab: 'changes' | 'files';
   dir: string;
   diff: string;
+  since?: number;
 }
+
+function encodeDrawerQuery(params: URLSearchParams, drawer: DrawerRoute): void {
+  params.set('drawer', drawer.tab);
+  if (drawer.tab === 'files' && drawer.dir) params.set('dir', drawer.dir);
+  if (drawer.tab === 'changes' && drawer.diff) {
+    params.set('diff', drawer.diff);
+    if (drawer.since && drawer.since > 0) params.set('since', String(drawer.since));
+  }
+}
+
+/** `file=...[&line=N][&preview=1]`: the query naming an open file, as `parseFileQuery` reads it back. */
+export function fileSearch(file: { path: string; line?: number; preview?: boolean }): string {
+  const params = new URLSearchParams({ file: file.path });
+  if (file.line && file.line > 0) params.set('line', String(file.line));
+  if (file.preview) params.set('preview', '1');
+  return params.toString();
+}
+
+/** Encodes a file that belongs to no terminal into `/f/<host>?file=...`. */
+export const filePagePath = (host: string, file: FileRoute): string =>
+  `/f/${encodeURIComponent(host)}?${fileSearch(file)}`;
 
 function encodeOverlayQuery(
   file?: { path: string; line?: number; preview?: boolean } | null,
   drawer?: DrawerRoute | null,
 ): string {
+  if (file?.path) return fileSearch(file);
   const params = new URLSearchParams();
-  if (file?.path) {
-    params.set('file', file.path);
-    if (file.line && file.line > 0) params.set('line', String(file.line));
-    if (file.preview) params.set('preview', '1');
-    return params.toString();
-  }
-  if (!drawer) return '';
-  params.set('drawer', drawer.tab);
-  if (drawer.tab === 'files' && drawer.dir) params.set('dir', drawer.dir);
-  if (drawer.tab === 'changes' && drawer.diff) params.set('diff', drawer.diff);
+  if (drawer) encodeDrawerQuery(params, drawer);
   return params.toString();
 }
 
@@ -64,7 +78,35 @@ export function parseDrawerQuery(search: string): DrawerRoute | null {
   if (tab !== 'changes' && tab !== 'files') return null;
   const dir = tab === 'files' ? (params.get('dir')?.trim() ?? '') : '';
   const diff = tab === 'changes' ? (params.get('diff')?.trim() ?? '') : '';
-  return { tab, dir, diff };
+  const rawSince = tab === 'changes' && diff ? Number(params.get('since') ?? '0') : 0;
+  const since = Number.isInteger(rawSince) && rawSince > 0 ? rawSince : undefined;
+  return since ? { tab, dir, diff, since } : { tab, dir, diff };
+}
+
+export interface BoardLink {
+  href: string;
+  /** Whether `href` is the board page this page was opened from. */
+  returns: boolean;
+}
+
+/** Where the board item leads: the `?from=` address when, as the browser would resolve it, it lies
+ *  under the configured board address, and the board itself for any other address. */
+export function boardLink(board: string, search: string): BoardLink | null {
+  if (!board) return null;
+  let from = '';
+  try {
+    from = new URL(new URLSearchParams(search).get('from') ?? '').href;
+  } catch {
+    from = '';
+  }
+  const returns = from.startsWith(board);
+  return { href: returns ? from : board, returns };
+}
+
+/** Whether a direct load of a terminal puts the list under it in history: on a narrow screen,
+ *  unless a board page opened it, which is then what back returns to. */
+export function listUnderTerminal(wide: boolean, board: BoardLink | null, detail: boolean): boolean {
+  return !wide && !board?.returns && !detail;
 }
 
 /** Pushes or replaces browser history when the URL actually changes. */

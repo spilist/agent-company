@@ -1,5 +1,5 @@
 import { clock, STORE } from './format';
-import { api, number, parsePeers, parseSessions, record } from './protocol';
+import { api, number, parsePeers, parseSessions, record, text } from './protocol';
 import type { Peer, Session, Sessions, TailPeer } from './protocol';
 import { parseQuotas } from './quotas';
 import type { Quotas } from './quotas';
@@ -143,12 +143,20 @@ export function loadCachedQuotas(name: string): Quotas | null {
   }
 }
 
+let board = '';
+/** The board address the daemon was started with (`OVERLORD_BOARD`); known once the peers are loaded. */
+export function configuredBoard(): string {
+  return board;
+}
+
 export async function loadInitialPeers(isStopped: () => boolean): Promise<Peer[]> {
   // One lost request (a cold daemon, a network blip) must not leave a single-host
   // dashboard until the next manual reload: ask a few times before settling for it.
   for (let attempt = 0; attempt < 3 && !isStopped(); attempt++) {
     try {
-      return parsePeers(await api('', '/api/peers'));
+      const answer = await api('', '/api/peers');
+      board = text(record(answer)['board']);
+      return parsePeers(answer);
     } catch {
       if (attempt < 2) {
         await new Promise((resolve) => {

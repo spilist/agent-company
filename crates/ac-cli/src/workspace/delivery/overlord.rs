@@ -76,11 +76,15 @@ pub fn capabilities(base: &str) -> Result<Value> {
 }
 
 pub fn observes(caps: &Value, worker: &ac_agents::worker::Worker) -> bool {
+    builtin(caps, worker.name, "agent")
+}
+
+pub fn builtin(caps: &Value, id: &str, kind: &str) -> bool {
     caps["extensions"].as_array().is_some_and(|extensions| {
         extensions.iter().any(|e| {
-            e["id"] == worker.name
-                && e["kind"] == "agent"
-                && e["builtin"] == worker.builtin
+            e["id"] == id
+                && e["kind"] == kind
+                && e["builtin"] == true
                 && e["enabled"] == true
                 && e["missing_requires"].as_array().is_some_and(Vec::is_empty)
         })
