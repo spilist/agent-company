@@ -137,3 +137,20 @@ The [external review](https://github.com/spilist/agent-company/pull/284#issuecom
 The [resume timer](../../../crates/ac-cli/src/workspace/worker/resume.rs) launches work automatically outside the fresh seat loop.
 The board now reports whether a matching seat-loop start exists and avoids inferring a manual launch from its absence.
 The [resume fixture](../../../crates/ac-cli/src/workspace/command_test/worker_resume_test.rs) follows a real timer restart through delivery against a readable ledger and checks that the report survives without crediting seat pickup.
+
+## Selected rail label
+
+Selecting Terminals left only “erminals” legible.
+In the merged build at `a67b9534`, the [rail](../../../web/src/Sidebar.svelte) centered a bold, letter-spaced label over a three-pixel inset stripe (lines 188–191).
+The label started 0.44 pixels outside its button at 390 pixels and 0.25 outside at 1280.
+Removing the stripe alone left the same overflow.
+Removing bold alone left less than three pixels on the left at both widths.
+The Chromium probe used a temporary home and a path limited to the web tools, Node and system binaries in a work slot.
+
+The [phone fit test](../../../web/tests/first-screen.spec.ts) at line 289 checks unselected controls without an Overlord connection and permits one pixel of overflow on the right.
+The [disclosure test](../../../web/tests/frame-currency.spec.ts) at line 168 already selected Terminals at both widths but checked the list and panels alone.
+After the fonts load, the selected text must clear the stripe and stay inside its button.
+Checking that geometry failed at both widths before the change.
+Normal tracking and regular weight for pressed controls put the text 3 and 3.63 pixels inside the button, leaving a gap beside the two-pixel stripe.
+The other visible labels also fit, including Machines and Tokens, whose expanded state keeps its emphasis.
+The existing rail widths, scrolling, button targets and panel behavior are unchanged.

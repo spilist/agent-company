@@ -188,9 +188,21 @@ for (const width of [390, 1280]) {
     await expect(usage).toBeHidden();
     await tokens.click();
     await expect(usage).toBeInViewport();
-    await button('Terminals').click();
+    const terminals = button('Terminals');
+    await terminals.click();
     const list = page.getByLabel('Overlord terminals');
     await expect(list).toBeVisible();
+    await expect(terminals).toHaveAttribute('aria-pressed', 'true');
+    const label = terminals.getByText('Terminals', { exact: true });
+    await expect(label).toBeVisible();
+    const clearance = await label.evaluate(async el => {
+      await document.fonts.ready;
+      const button = el.closest('button')!.getBoundingClientRect();
+      const text = el.getBoundingClientRect();
+      return { left: text.left - button.left, right: button.right - text.right };
+    });
+    expect(clearance.left).toBeGreaterThanOrEqual(3);
+    expect(clearance.right).toBeGreaterThanOrEqual(0);
     await expect(usage).toBeHidden();
     await expect(inventory).toBeHidden();
     await machines.click();

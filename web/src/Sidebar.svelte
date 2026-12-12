@@ -185,10 +185,11 @@
   .rail-row :global(.quotas) { padding-inline: 0; }
   .display[popover] { inset: calc(var(--app-top, 0px) + var(--st) + 4px) auto auto var(--rail); width: var(--width-tokens); background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); }
   .toolbar .glyph { display: block; font-size: var(--fs-title); line-height: 1.1; }
-  .tab-label { display: block; font-size: 9px; line-height: 1.2; letter-spacing: .02em; color: var(--dim); white-space: nowrap; }
-  .toolbar button:is([aria-pressed='true'], [aria-expanded='true']) .tab-label { color: var(--fg); font-weight: 700; }
+  .tab-label { display: block; font-size: 9px; line-height: 1.2; color: var(--dim); white-space: nowrap; }
+  .toolbar button:is([aria-pressed='true'], [aria-expanded='true']) .tab-label { color: var(--fg); }
+  .toolbar button[aria-expanded='true'] .tab-label { font-weight: 700; }
   .toolbar svg { width: var(--width-icon); height: 20px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin: 0 auto; }
-  .toolbar button[aria-pressed='true'] { box-shadow: inset 3px 0 0 var(--fg); }
+  .toolbar button[aria-pressed='true'] { box-shadow: inset var(--g0) 0 0 var(--fg); }
   .toolbar .narrow { display: none; }
   @media (max-width: 899px) {
     .tab-label { font-size: 8px; }
