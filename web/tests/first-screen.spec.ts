@@ -198,7 +198,7 @@ test('toolbar labels are readable and Home returns to level 0 from any view', as
     await expect(toolbar.locator('.tab-label').first()).toContainText('Home');
     const labels = await toolbar.locator('.tab-label').evaluateAll(els => els.map(el => el.textContent?.trim()));
     expect(labels).toContain('Home'); expect(labels).toContain('Boards'); expect(labels).toContain('Recent');
-    expect(labels).toContain('Links'); expect(labels).toContain('Settings'); expect(labels).toContain('Collapse');
+    expect(labels).toContain('Links'); expect(labels).toContain('Settings'); await expect(page.getByLabel('Collapse the sidebar')).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 360 });
     await page.locator('.stage').evaluate(el => { el.scrollTop = el.scrollHeight; });
     await expect(page.getByLabel('New request', { exact: true })).not.toBeInViewport();
@@ -270,7 +270,12 @@ test('desktop collapsed sidebar still shows decisions in the stage', async ({ pa
     const at = await home.boundingBox();
     await page.getByRole('button', { name: 'Collapse the sidebar', exact: true }).click();
     expect(await home.boundingBox()).toEqual(at);
-    await expect(page.getByRole('button', { name: 'Expand the sidebar' })).toHaveText(/Expand/);
+    const expand = page.getByRole('button', { name: 'Expand the sidebar' });
+    await expect(expand).toHaveAttribute('aria-expanded', 'false');
+    const edge = (await page.locator('.side').boundingBox())!.width;
+    const handle = (await expand.boundingBox())!;
+    expect(handle.x).toBeLessThan(edge);
+    expect(handle.x + handle.width).toBeGreaterThan(edge);
     await page.setViewportSize({ width: 844, height: 390 });
     await page.evaluate(() => document.documentElement.style.setProperty('--sl', '47px'));
     const boards = page.getByRole('button', { name: 'Boards and decisions' });

@@ -544,7 +544,24 @@ def idleSeconds (reportAt now : Nat) : Nat := now - reportAt
 theorem idle_seconds_never_exceeds_now (reportAt now : Nat) : idleSeconds reportAt now ≤ now := by
   unfold idleSeconds; exact Nat.sub_le now reportAt
 
+/-- A conversation fold belongs to the commander and the exact messages seen.
+    Reopening keeps the revision so an earlier write cannot win again. -/
+def mayFold (commander sameMessages sameRevision : Bool) : Bool :=
+  commander && sameMessages && sameRevision
+
+def folded (done sameMessages : Bool) : Bool := done && sameMessages
+
+theorem stale_fold_refused (commander sameMessages sameRevision : Bool) :
+    mayFold commander sameMessages sameRevision = true ↔
+    commander = true ∧ sameMessages = true ∧ sameRevision = true := by
+  simp [mayFold, and_assoc]
+
+theorem changed_messages_visible (done : Bool) : folded done false = false := by
+  simp [folded]
+
 rust_module rules where
+  emit_fn mayFold
+  emit_fn folded
   emit_foreign Raised as Attention
   emit_foreign Level as Level
   emit_fn finished

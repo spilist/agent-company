@@ -24,6 +24,7 @@ use tower_http::{compression::CompressionLayer, services::ServeDir};
 
 mod clock;
 mod drafts;
+mod fold;
 pub(super) mod identity;
 mod push;
 use clock::every;
@@ -158,6 +159,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/sidebar", get(sidebar::snapshot))
         .route("/quotas", get(sidebar::quotas))
         .route("/terminal-open", post(terminal::open))
+        .route("/conversation-fold", put(fold::save))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
         .route("/commands", post(command))
@@ -351,6 +353,9 @@ async fn snapshot(
                     view["panes"][&thread.thread.id] = json!({"host":host,"pane":pane});
                 }
             }
+        }
+        if actor.0 == "commander" {
+            fold::annotate(&app.root, &mut view)?;
         }
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
         Ok(json!({"tag": tag, "view": view}))

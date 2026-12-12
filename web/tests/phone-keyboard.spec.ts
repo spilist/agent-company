@@ -172,6 +172,8 @@ test('the board keyboard and the phone menu dock at the visible bottom', async (
     await form.getByRole('button', { name: 'Send', exact: true }).tap();
     await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toHaveCount(0);
     await message(page).tap();
+    await expect(message(page)).toBeFocused();
+    await pane(page).getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
     await pane(page).locator('.vkb-letters .vkb-key').first().tap();
     await expect(message(page)).not.toHaveValue('');
   } finally { await context.close(); await f.close(); }

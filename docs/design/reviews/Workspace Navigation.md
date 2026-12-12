@@ -35,8 +35,18 @@ The terminal itself and the native phone keyboard are separate surfaces.
 | Jump to Waiting | Handwritten browser scroll to the first rendered waiting list | Tap from Goals with a long list |
 | Board input, scrolling and return address | Handwritten DOM layout, scroll containers and browser URL | Send, reply, return from a deep goal and inspect the terminal link |
 | Touch defaults | Handwritten listener on the mounted keyboard surface | Long hold, typing, context menu and editor selection |
+| Selection in Recent | Compose.lean chooses an own message only when a newer own message has not claimed that thread | Agent-only conversation, newer agent reply, repeated own messages and search |
+| Done and Reopen | Board.lean checks commander, message coverage and preference revision. ConversationFold.tla checks delayed writes | Two browsers, stale retry after Reopen, edited and new messages, refused worker |
+| Persistence and card placement | Handwritten SQLite transaction and DOM layout keep actionable cards and local drafts in view | Open the compact card and return, inspect obligations |
+| Terminal target | Handwritten presentation of the existing unique pane link or the existing temporary action in the same slot | Connected link, missing pane, uncertain opening and command copy |
+| Keyboard visibility | Handwritten primary pointer media query | Desktop and touch composer, opinion editor |
 
-The change uses existing journal decisions and introduces no new journal transition or concurrency rule.
+The commander asked for the completion control that legacy report_comments_web/client.js offered beside Reply.
+The new control records only a preference in workspace_conversation_folds, leaving journal transitions unchanged.
+The server compares the existing coverage digest, which excludes report and wait notices.
+Those notices remain available in Waiting and the report history.
+Reopening clears the stored digest and advances the revision.
+The server creates the table on initialization, so a store without preferences starts with every conversation open.
 A label alone would leave the rail moving and usage inaccessible while folded.
 A bottom row would consume the short dimension in landscape.
 The extra lines keep one quota reader and add checks at the browser boundary.

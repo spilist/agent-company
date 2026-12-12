@@ -55,7 +55,7 @@ test('opening on a phone warns on a lost response and navigates in the same tab 
     await page.route('**/t/local/42?*', route => route.fulfill({ contentType: 'text/html', body: '<title>Terminal</title>' }));
     await f.connect(page); await f.zoom(page, 'Everything else', thread);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    await expect(pane.getByText('This machine only')).toBeVisible();
+    await expect(pane.getByText('This machine only')).toHaveCount(0);
     await expect(pane.locator('code').filter({ hasText: 'aws sso login' })).toBeVisible();
     await pane.getByRole('button', { name: 'Open terminal' }).click();
     await expect(pane.getByRole('alert')).toContainText('A window may have opened');

@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { recent as showRecent } from './compose.generated.ts';
   import OverlordSidebar from './OverlordSidebar.svelte';
   import { parseQuotas, quotaRows, resetIn, type Quotas } from '../../vendor/overlord/web/src/quotas';
-  import { addressOf, lastWords, stamp, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
+  import { addressOf, stamp, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());
@@ -11,7 +12,16 @@
   const shown = $derived(data.boards.list.filter(b => !q || text(b).includes(q)));
   const group = (kind: Whiteboard['kind'], finished = false) => shown.filter(b => b.kind === kind && !!goal(b)?.closed === finished);
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
-  const recent = $derived(data.threads.map(t => ({ thread: t, said: lastWords(data, t) })).filter(r => r.said && (!q || `${threadTitle(data, r.thread)} ${r.said.line}`.toLowerCase().includes(q))).sort((a, b) => b.said!.at.localeCompare(a.said!.at)));
+  const recent = $derived.by(() => {
+    const threads = new Map(data.threads.map(t => [t.id, t]));
+    const seen = new Set<string>();
+    return data.comments.toReversed().flatMap(message => {
+      const thread = threads.get(message.thread);
+      if (!thread || !showRecent(message.actor === data.actor, seen.has(thread.id))) return [];
+      seen.add(thread.id);
+      return [{ thread, message }];
+    });
+  });
   const matches = $derived(q ? data.threads.flatMap(thread => {
     const matched = data.comments.filter(c => c.thread === thread.id).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
     return matched || threadTitle(data, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];
@@ -75,6 +85,9 @@
 {/snippet}
 
 <nav class="side" class:menu={!wide && menu} aria-label="Whiteboards">
+  {#if wide}
+    <button class="fold" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} title={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-expanded={expanded} onclick={toggle}><svg aria-hidden="true" viewBox="0 0 20 20"><path d={collapsed ? 'M7 4l6 6-6 6' : 'M13 4l-6 6 6 6'}/></svg></button>
+  {/if}
   {#if expanded}
     <div class="panel">
     {#if mode === 'boards'}<div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></div>{/if}
@@ -88,7 +101,7 @@
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
       {:else if view === 'recent'}
-        <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, said } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>{said!.who} · {stamp(said!.at)}: {said!.line}</span></a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
+        <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, message } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{message.body.trim().slice(0, 140) || 'Attached image'}</b><span>{thread.done ? '✓ Done · ' : ''}{stamp(message.recorded_at)}</span></a>{:else}<p class="muted">No messages from you yet.</p>{/each}</section>
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}
@@ -103,7 +116,6 @@
       <p class="tokens" id="token-usage" popover="auto" role="status">{quotaLine}</p>
     {/if}
     <button class="home" class:needs={!!data.decisions?.length} aria-label="Home" title={data.decisions?.length ? 'Home · Decisions waiting' : 'Home'} onclick={home}><span aria-hidden="true" class="glyph">⌂</span><span class="tab-label">Home</span></button>
-    <button class="wide" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-expanded={expanded} onclick={toggle}><span aria-hidden="true" class="glyph">{collapsed ? '▶' : '◀'}</span><span class="tab-label">{collapsed ? 'Expand' : 'Collapse'}</span></button>
     <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu && mode === 'boards' && view !== 'recent'} onclick={() => { if (menu && mode === 'boards' && view !== 'recent') { toggle(); } else { setMode('boards'); setView('boards'); if (!menu) toggle(); } }}><span aria-hidden="true" class="glyph">☰</span><span class="tab-label">Boards</span></button>
     {#if data.overlord}<button aria-label="Terminals" title="Terminals" aria-pressed={expanded && mode === 'terminals'} onclick={() => { setMode(expanded && mode === 'terminals' ? 'boards' : 'terminals'); if (!expanded) toggle(); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m5 0h5"/></svg><span class="tab-label">Terminals</span></button>{/if}
     <button aria-label="Recent" aria-pressed={expanded && mode === 'boards' && view === 'recent'} onclick={() => { search = ''; setView(expanded && mode === 'boards' && view === 'recent' ? 'boards' : 'recent'); setMode('boards'); if (!expanded) toggle(); }}><span aria-hidden="true" class="glyph">◷</span><span class="tab-label">Recent</span></button>
@@ -113,7 +125,9 @@
 </nav>
 
 <style>
-  .side { display: flex; min-height: 0; min-width: 0; background: var(--bg); }
+  .fold { position: absolute; z-index: 5; bottom: 10px; right: -12px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--bg); box-shadow: var(--shade); }
+  .fold svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 2; fill: none; }
+  .side { position: relative; display: flex; min-height: 0; min-width: 0; background: var(--bg); }
   .panel { border-right: 1px solid var(--line-strong); display: flex; flex-direction: column; min-width: 0; flex: 1; padding: var(--st) var(--sr) var(--sb) 0; }
   .find { padding: 8px 10px 4px; }
   .tokens { max-height: 25%; overflow: auto; margin: 0; padding: 6px 10px; font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.5; color: var(--dim); border-bottom: 1px solid var(--line); white-space: normal; overflow-wrap: anywhere; }
@@ -131,6 +145,7 @@
   .toolbar { order: -1; display: flex; flex-direction: column; gap: 2px; flex: 0 0 var(--rail); overflow-y: auto; padding: max(4px, var(--st)) 1px max(4px, var(--sb)) var(--sl); border-right: 1px solid var(--line); }
   .toolbar button { flex: none; background: none; min-height: var(--tap); border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; }
   .home { margin-top: auto; }
+  @media (min-width: 900px) { .toolbar { padding-bottom: 48px; } }
   .tokens[popover] { inset: calc(var(--workspace-top, 0px) + var(--st) + 4px) auto auto var(--rail); width: min(320px, 100% - var(--rail) - var(--sr)); max-height: 60dvh; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); }
   .toolbar .glyph { display: block; font-size: var(--fs-title); line-height: 1.1; }
   .tab-label { display: block; font-size: 9px; line-height: 1.2; letter-spacing: .02em; color: var(--dim); white-space: nowrap; }
@@ -141,7 +156,6 @@
   @media (max-width: 899px) {
     .side { position: sticky; top: var(--workspace-top, 0px); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
     .tab-label { font-size: 8px; }
-    .toolbar .wide { display: none; }
     .toolbar .narrow { display: flex; }
     .side.menu { position: fixed; left: 0; right: 0; z-index: 25; }
   }

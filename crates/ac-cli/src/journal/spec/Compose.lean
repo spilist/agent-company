@@ -141,8 +141,17 @@ def rustSource : String :=
 
 def bools : List Bool := [false, true]
 
+/-- Scan messages newest first. Only a message of mine can claim its conversation. -/
+def recent (own alreadyShown : Bool) : Bool := own && !alreadyShown
+
+theorem recent_is_mine_once (own alreadyShown : Bool) :
+    recent own alreadyShown = true ↔ own = true ∧ alreadyShown = false := by simp [recent]
+
 def tsSource : String :=
   "// Generated from journal/spec/Compose.lean.\n" ++
+  "export function recent(own: boolean, alreadyShown: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.flatMap fun o => bools.map fun a =>
+    toString (recent o a)) ++ "][Number(own) * 2 + Number(alreadyShown)]!;\n}\n" ++
   "export const keyActions = [" ++ String.intercalate ", " (bools.flatMap fun e => bools.flatMap fun m =>
     bools.flatMap fun s => bools.map fun c => "'" ++ (key e m s c).name ++ "'") ++ "] as const;\n" ++
   "export type KeyAction = typeof keyActions[number];\n" ++

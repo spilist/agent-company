@@ -44,7 +44,13 @@ The page is a left sidebar and a stage, the shape of overlord's, with a conversa
 The [navigation rail](<../docs/design/reviews/Workspace Navigation.md>) stays on the left when the sidebar opens, closes or switches between boards and terminals.
 Home returns to the top of the company even when the desktop stage has scrolled independently.
 On a phone, Boards opens the list over the stage.
-On desktop, Collapse and Expand change the width of that list.
+On desktop, use the arrow on the bottom edge of the list to collapse or expand it.
+The virtual keyboard control appears on touch devices.
+**Recent** lists each conversation once by your latest message, newest first. Find still searches everyone's words.
+As commander, select **Done** beside the conversation title to fold its card on the board.
+Select the one-line card to read it or **Reopen** to restore it across browsers.
+A new or edited message restores the card. A question needing you or a kept draft stays visible.
+This is a display preference. It leaves tasks, promises, delivery and reply obligations unchanged.
 When Overlord is configured, Tokens opens the current quota line on the folded rail and the expanded panel displays that same line directly.
 Escape dismisses the quota display before closing the conversation.
 Goals show the outstanding work and the date or time of a current wait or report.
@@ -277,8 +283,9 @@ Diff is in overlord: the file explorer here is commander-only and draws only its
 
 ## Open a receiver's terminal
 
-With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows **Open the terminal**, a link to `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, where `ADDRESS` is the conversation's own address.
-With no such pane, or several, it shows neither.
+With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows **Terminal**, a link to `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, where `ADDRESS` is the conversation's own address.
+If the receiver has no unique pane, the commander can use that spot to request a temporary terminal on this machine.
+A command to copy and warnings about an uncertain opening still appear below the controls.
 A stored path opens in the same tab with the same `from`, and **Terminals** in the header opens overlord's page with the current address as `from`.
 Overlord started with `OVERLORD_BOARD` set to this page's address shows an item that returns to `from`, and on a phone its back returns in one press.
 The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes only when a conversation's chosen pane does, and the page only draws it.

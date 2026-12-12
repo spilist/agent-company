@@ -56,7 +56,7 @@
   onDestroy(flush);
 </script>
 <label>{label}<textarea bind:this={editor!} value={shown} oninput={e => { value = e.currentTarget.value; remember(); }} {rows} maxlength="65536" inputmode={open ? 'none' : 'text'} {placeholder} {onpaste} onpointerdown={e => { flush(); if (e.pointerType === 'touch' && !open) { editor.inputMode = 'none'; open = true; reveal(); } }} onselect={remember} onclick={remember} onkeyup={remember} onkeydown={e => { flush(); onkeydown?.(e); }}></textarea></label>
-{#if !open}<button type="button" aria-label={label === 'Your answer' ? 'Toggle answer virtual keyboard' : `Toggle ${label} virtual keyboard`} aria-pressed={open} onclick={() => { if (open) { flush(); editor.blur(); } else { remember(); editor.blur(); } open = !open; if (open) reveal(); }}>⌨</button>{/if}
+{#if !open}<button type="button" class="keyboard-toggle" aria-label={label === 'Your answer' ? 'Toggle answer virtual keyboard' : `Toggle ${label} virtual keyboard`} aria-pressed={open} onclick={() => { if (open) { flush(); editor.blur(); } else { remember(); editor.blur(); } open = !open; if (open) reveal(); }}>⌨</button>{/if}
 {@render children?.()}
 {#if problem}<p role="alert">{problem}</p>{/if}
 {#if open}
@@ -65,4 +65,6 @@
   </div>
 {/if}
 
-<style>@media (max-width: 650px), (pointer: coarse) { textarea { font-size: var(--fs-input); } }</style>
+<style>
+  @media (pointer: fine) { button.keyboard-toggle[aria-pressed="false"] { display: none; } }
+  @media (max-width: 650px), (pointer: coarse) { textarea { font-size: var(--fs-input); } }</style>

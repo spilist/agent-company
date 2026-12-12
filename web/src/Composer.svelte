@@ -185,7 +185,7 @@
   <div class="row">
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images" onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />
     <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{uploading ? '…' : '＋'}</span></button>
-    <button type="button" aria-label="Toggle virtual keyboard" aria-pressed={keyboardOpen} onclick={() => { if (keyboardOpen) { keyboard?.flush(); editor.blur(); } else { rememberCursor(); editor.blur(); } keyboardOpen = !keyboardOpen; }}><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M7 15h10"/></svg></button>
+    <button type="button" class="keyboard-toggle" aria-label="Toggle virtual keyboard" aria-pressed={keyboardOpen} onclick={() => { if (keyboardOpen) { keyboard?.flush(); editor.blur(); } else { rememberCursor(); editor.blur(); } keyboardOpen = !keyboardOpen; }}><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M7 15h10"/></svg></button>
     <button class="write action" type="button" aria-label="Write" title="Write · Ctrl / ⌘ + Enter" disabled={!ready} onpointerdown={e => tipStart('write', e)} onpointerup={tipEnd} onpointercancel={tipEnd} onclick={e => actionClick(e, () => void write())}><span aria-hidden="true">✎</span><span class="tip" class:visible={tip === 'write'} role="tooltip">Write · Ctrl / ⌘ + Enter</span></button>
     <button class="send action" type="submit" aria-label={sendLabel} title={`Send ${total} · Ctrl / ⌘ + Shift + Enter${elsewhere ? ` · ${elsewhere} on other post-its` : ''}`} disabled={!outbox.online || outbox.sending || uploading || !loaded || !total} onpointerdown={e => tipStart('send', e)} onpointerup={tipEnd} onpointercancel={tipEnd} onclick={e => { if (longPress) { e.preventDefault(); longPress = false; } else tip = ''; }}><span aria-hidden="true">➤{#if total > 1}<sup>{total}</sup>{/if}</span><span class="tip" class:visible={tip === 'send'} role="tooltip">Send {total} · Ctrl / ⌘ + Shift + Enter{#if elsewhere} · {elsewhere} on other post-its{/if}</span></button>
   </div>
@@ -196,6 +196,8 @@
   {/if}
 </form>
 <style>
+  @media (pointer: fine) { button.keyboard-toggle[aria-pressed="false"] { display: none; } }
+
   .composer { position: relative; z-index: 3; background: var(--row); padding: 8px; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
   /* What is written scrolls above the input, so a long written message never pushes the input out of view. */
   .kept-list { background: var(--row); display: grid; gap: var(--g2); max-height: min(190px, calc(var(--visible-height, 100dvh) * .22)); overflow-y: auto; overscroll-behavior: contain; }
