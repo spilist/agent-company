@@ -53,19 +53,8 @@ install:
 	cargo install --locked --path crates/ac-cli $(if $(PREFIX),--root "$(PREFIX)",)
 
 .PHONY: overlord-web overlord-build install-overlord
-overlord-web:
-	cd vendor/overlord && $(NPM) ci --ignore-scripts --no-audit --no-fund && $(NPM) run build
-
-overlord-build: overlord-web
-	cd vendor/overlord && cargo build --locked --release --target-dir target
-
-# Publish only the executable. Service restart and observer handoff belong to the operator.
-install-overlord: overlord-build
-	@set -eu; bin="$${PREFIX:-$$HOME/.local}/bin"; mkdir -p "$$bin"; \
-	test ! -d "$$bin/overlord"; tmp=$$(mktemp "$$bin/.overlord.XXXXXXXX"); \
-	trap 'rm -f "$$tmp"' EXIT; \
-	install -m 755 vendor/overlord/target/release/overlord "$$tmp"; \
-	mv -f "$$tmp" "$$bin/overlord"
+overlord-web overlord-build install-overlord:
+	cargo run --locked --quiet --example overlord -- $@ $(NPM_VERSION)
 
 # Installs the checked-out revision on this host's workspace; see web/Workspace.md.
 upgrade:

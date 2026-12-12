@@ -25,8 +25,8 @@ crates/ac-cli/src/workspace/command_test/seat_holds.rs	1	replace process stubs w
 crates/ac-cli/src/workspace/command_test/seat_refusal.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/seat_tick_test.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/serve.rs	1	replace process stubs with Rust fixtures
-crates/ac-cli/src/workspace/command_test/settings.rs	2	replace process stubs with Rust fixtures
-crates/ac-cli/src/workspace/command_test/upgrade_test.rs	2	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/settings.rs	1	replace process stubs with Rust fixtures
+crates/ac-cli/src/workspace/command_test/upgrade_test.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/worker.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/worker_resume_test.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/conversation.sql	1	generate storage operations from formal schema
@@ -63,63 +63,54 @@ crates/ac-cli/src/workspace/wiki/schema.sql	1	generate storage operations from f
 crates/ac-cli/src/workspace/wiki_dismiss.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/wip.sql	1	generate storage operations from formal schema
 docs/design/Workspace Concept.html	1	retire executable prototype or use Svelte
-extensions/muse-quota/collect.py	1	seat-agents observers and quota
-extensions/muse-quota/extension.json	1	seat-agents observers and quota
-extensions/muse-quota/test_collect.py	1	seat-agents observers and quota
-extensions/muse/extension.json	1	seat-agents observers and quota
-extensions/muse/observe.py	1	seat-agents observers and quota
-extensions/muse/test_observe.py	1	seat-agents observers and quota
-extensions/opencode/extension.json	1	seat-agents observers and quota
-extensions/opencode/observe.py	1	seat-agents observers and quota
-extensions/opencode/test_observe.py	1	seat-agents observers and quota
 tools.mk	1	ws-work-rust-build-20261212
 tools/isolated.rs	1	replace launcher descriptor redirection and fixtures
 tools/isolated/tests.rs	3	replace launcher descriptor redirection and fixtures
-vendor/overlord/.githooks/pre-commit	1	seat-agents upstream review
-vendor/overlord/.githooks/pre-push	1	seat-agents upstream review
-vendor/overlord/.github/workflows/ci.yml	11	seat-agents upstream review
-vendor/overlord/.github/workflows/release.yml	5	seat-agents upstream review
-vendor/overlord/assets/pi-request-preview.ts	1	seat-agents upstream review
-vendor/overlord/crates/overlord-core/src/runner.rs	1	seat-agents upstream review
-vendor/overlord/package.json	9	seat-agents upstream review
-vendor/overlord/scripts/check-cognitive-complexity.ts	1	seat-agents upstream review
-vendor/overlord/scripts/check-oklch.sh	1	seat-agents upstream review
-vendor/overlord/scripts/deploy.sh	1	seat-agents upstream review
-vendor/overlord/scripts/install-voice.sh	1	seat-agents upstream review
-vendor/overlord/scripts/install.sh	1	seat-agents upstream review
-vendor/overlord/scripts/vendor-font.sh	1	seat-agents upstream review
-vendor/overlord/scripts/vendor-ghostty.sh	1	seat-agents upstream review
-vendor/overlord/scripts/vendor-symbols.sh	1	seat-agents upstream review
-vendor/overlord/scripts/voice-server.py	1	seat-agents upstream review
-vendor/overlord/src/daemon/tailnet.rs	1	seat-agents upstream review
-vendor/overlord/src/daemon/tests.rs	1	seat-agents upstream review
-vendor/overlord/src/procs.rs	1	seat-agents upstream review
-vendor/overlord/src/procs/linux.rs	1	seat-agents upstream review
-vendor/overlord/src/quota_collect/transport.rs	1	seat-agents upstream review
-vendor/overlord/src/quota_statusline.rs	1	seat-agents upstream review
-vendor/overlord/tests/ansi.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/controls.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/detail-logic.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/extensions.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/file-drawer.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/gestures.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/host-state.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/layout.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/links.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/live-screen.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/pane-tree.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/pi-request.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/preview.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/protocol.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/settings.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/telemetry.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/terminal-input.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/terminal-swipe.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/virtual-keyboard.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/vkb-arc-menu.test.ts	1	seat-agents upstream review
-vendor/overlord/tests/voice.test.ts	1	seat-agents upstream review
-vendor/overlord/web/vendor/ghostty-web-0.4.0/__vite-browser-external-2447137e.js	1	seat-agents upstream review
-vendor/overlord/web/vendor/ghostty-web-0.4.0/ghostty-web.js.gz	1	seat-agents upstream review
+vendor/overlord/.githooks/pre-commit	1	local Overlord migration
+vendor/overlord/.githooks/pre-push	1	local Overlord migration
+vendor/overlord/.github/workflows/ci.yml	11	local Overlord migration
+vendor/overlord/.github/workflows/release.yml	5	local Overlord migration
+vendor/overlord/assets/pi-request-preview.ts	1	local Overlord migration
+vendor/overlord/crates/overlord-core/src/runner.rs	1	local Overlord migration
+vendor/overlord/package.json	9	local Overlord migration
+vendor/overlord/scripts/check-cognitive-complexity.ts	1	local Overlord migration
+vendor/overlord/scripts/check-oklch.sh	1	local Overlord migration
+vendor/overlord/scripts/deploy.sh	1	local Overlord migration
+vendor/overlord/scripts/install-voice.sh	1	local Overlord migration
+vendor/overlord/scripts/install.sh	1	local Overlord migration
+vendor/overlord/scripts/vendor-font.sh	1	local Overlord migration
+vendor/overlord/scripts/vendor-ghostty.sh	1	local Overlord migration
+vendor/overlord/scripts/vendor-symbols.sh	1	local Overlord migration
+vendor/overlord/scripts/voice-server.py	1	local Overlord migration
+vendor/overlord/src/daemon/tailnet.rs	1	local Overlord migration
+vendor/overlord/src/daemon/tests.rs	1	local Overlord migration
+vendor/overlord/src/procs.rs	1	local Overlord migration
+vendor/overlord/src/procs/linux.rs	1	local Overlord migration
+vendor/overlord/src/quota_collect/transport.rs	1	local Overlord migration
+vendor/overlord/src/quota_statusline.rs	1	local Overlord migration
+vendor/overlord/tests/ansi.test.ts	1	local Overlord migration
+vendor/overlord/tests/controls.test.ts	1	local Overlord migration
+vendor/overlord/tests/detail-logic.test.ts	1	local Overlord migration
+vendor/overlord/tests/extensions.test.ts	1	local Overlord migration
+vendor/overlord/tests/file-drawer.test.ts	1	local Overlord migration
+vendor/overlord/tests/gestures.test.ts	1	local Overlord migration
+vendor/overlord/tests/host-state.test.ts	1	local Overlord migration
+vendor/overlord/tests/layout.test.ts	1	local Overlord migration
+vendor/overlord/tests/links.test.ts	1	local Overlord migration
+vendor/overlord/tests/live-screen.test.ts	1	local Overlord migration
+vendor/overlord/tests/pane-tree.test.ts	1	local Overlord migration
+vendor/overlord/tests/pi-request.test.ts	1	local Overlord migration
+vendor/overlord/tests/preview.test.ts	1	local Overlord migration
+vendor/overlord/tests/protocol.test.ts	1	local Overlord migration
+vendor/overlord/tests/settings.test.ts	1	local Overlord migration
+vendor/overlord/tests/telemetry.test.ts	1	local Overlord migration
+vendor/overlord/tests/terminal-input.test.ts	1	local Overlord migration
+vendor/overlord/tests/terminal-swipe.test.ts	1	local Overlord migration
+vendor/overlord/tests/virtual-keyboard.test.ts	1	local Overlord migration
+vendor/overlord/tests/vkb-arc-menu.test.ts	1	local Overlord migration
+vendor/overlord/tests/voice.test.ts	1	local Overlord migration
+vendor/overlord/web/vendor/ghostty-web-0.4.0/__vite-browser-external-2447137e.js	1	local Overlord migration
+vendor/overlord/web/vendor/ghostty-web-0.4.0/ghostty-web.js.gz	1	local Overlord migration
 web/look.mjs	1	Rust browser driver for installed captures
 web/package.json	2	Rust browser probes and lint driver
 web/playwright.config.ts	1	Rust browser probes and lint driver

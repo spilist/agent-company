@@ -33,6 +33,7 @@ Round robin without quota or identity checks was considered; it would send work 
 | Detect native sessions and collect usage | Handwritten | The vendored daemon reads OS process handles, terminal state, local provider files and provider output. | Native observer tests and daemon-to-selector fixtures. |
 | Decode the Muse balance | Handwritten | The provider defines the JSON object profile and the two required windows with reset times. The daemon advertises the quota collector separately. | Reject missing capability, incomplete or repeated windows and a null profile before launch. |
 | Bound local accounts in Overlord | Handwritten | The local cache accepts at most 32 accounts. Built-ins precede extensions so a full extension list cannot starve the native providers. Check for conflicting IDs before truncation. | Overflow fixture with and without a duplicate beyond the cutoff. |
+| Publish the daemon and retire the old observer | Handwritten | File replacement, the service manager and a live session require operator evidence. | Staged install, fresh Muse turn, refusal of a stale turn and rollback with the old observer. |
 
 ## Recommendation
 

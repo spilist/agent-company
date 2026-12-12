@@ -177,7 +177,7 @@ Svelte components, their referenced TypeScript, route and build entry points are
 No standalone ac installation script currently needs an exemption.
 Review changes within listed files, dynamic commands and imports for intent.
 Static recognition cannot prove what a computed command will execute or inspect hooks and private jobs outside the checkout.
-The upstream Overlord entries need upstream changes coordinated by the seat-agents task.
+The vendored Overlord entries track local migration independently of upstream releases.
 The repo-landing task owns the landing path and private scripts.
 
 ## Working

@@ -1,6 +1,6 @@
 One Overlord daemon observes the five [worker CLIs](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) without installing an observer per CLI.
 The seat loop still requires a matching, current balance.
-[This checkout](../../../vendor/overlord/AC-INTEGRATION.md) supplies the complete daemon, including independent Go profiles.
+The [Rust installer](../../../crates/ac-cli/examples/overlord.rs) supplies the complete daemon, including independent Go profiles.
 Upstream changes and releases have no role in the installation.
 
 ## Installed source and upgrade
@@ -13,6 +13,9 @@ Checking the other checkout's current branch or searching the executable for a b
 The original subtree at `d8f061b7` lacked changes in 90 paths from that deployment.
 Comparing `git diff -U0` with just file headers and added and removed lines (`grep -E '^(diff |[+-])'`) gave the same SHA-256 `401ccf9c0a7c7f4731e878c40309d6d22488f3f0f3823aa4ff9dc3911a08c847` for the deployed delta and the import from `0fa2b741:vendor/overlord` to `1bca6f6a:vendor/overlord`.
 The same comparison on the native adapter changes from `e15b38e7` to `e9ea46ce` matched the integration from `1bca6f6a` to `c9ec7b81`.
+The product sources remain in the subtree.
+The two terminal recordings are identical text with a `.txt` suffix.
+The standalone board, contrast and browser test programs from the retained build were excluded under the [language decision](../../Decisions.md#implementation-language), along with their test-only Playwright dependency.
 The shared App import keeps both board routing and ac push enrollment.
 The resulting tree retains the deployment's recent links, file navigation and preview, board return and fonts, light and dark modes, design atlas, terminal contrast and keyboard feedback.
 It also retains the ac pane tree, keyboard preview, guarded input and external push routes.

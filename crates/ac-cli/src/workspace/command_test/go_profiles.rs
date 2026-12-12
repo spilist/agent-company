@@ -142,7 +142,8 @@ fn muse_refresh_is_bound_to_the_login_across_failure_and_restart() {
         duplicate["accounts"][0]["windows"][1]["label"] = json!("window");
         stand.quotas(duplicate);
         refused(w, "0 exhausted");
-        fs::write(&cli, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::remove_file(&cli).unwrap();
+        fs::copy("/bin/false", &cli).unwrap();
         let failed = refresh(root);
         assert_eq!(failed["accounts"][0]["windows"], account["windows"]);
         assert!(failed["accounts"][0]["error"].is_string());

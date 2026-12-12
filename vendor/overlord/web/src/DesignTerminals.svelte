@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import claude from './recordings/claude.ans?raw';
-  import codex from './recordings/codex.ans?raw';
+  import claude from './recordings/claude.txt?raw';
+  import codex from './recordings/codex.txt?raw';
   import { createView, type SnapshotView } from './terminal';
 
   let claudeBox: HTMLDivElement;
