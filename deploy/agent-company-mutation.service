@@ -8,7 +8,7 @@ WorkingDirectory=%h/codes/agent-company
 EnvironmentFile=%h/.config/agent-company/mutation.env
 Environment=PATH=%h/.cargo/bin:%h/.elan/bin:/usr/local/bin:/usr/bin:/bin
 TimeoutStartSec=4h
-ExecStart=/usr/bin/flock -n %t/agent-company-mutation.lock /usr/bin/python3 tools/mutation/daily.py %h/.config/agent-company --ac %h/.local/share/agent-company/runtime/current/ac --publish
+ExecStart=%h/.local/share/agent-company/runtime/current/ac mutation daily %h/.config/agent-company --publish
 UMask=0077
 NoNewPrivileges=true
 

@@ -7,6 +7,7 @@ open AcConversations
 open Lean
 
 rust_module rules where
+  emit_fn launchHook
   emit_type Disposition
   emit_fn classify
   emit_type HeadAction
