@@ -1,0 +1,61 @@
+/** Keep the visible line in the pane through late images, reports, and composer resizes. */
+export function followConversation(content: HTMLElement, follow: (live: boolean) => void, decision: boolean) {
+  const box = content.parentElement!;
+  let live = !decision;
+  let anchor: Element | undefined;
+  let top = 0;
+  let lastScroll = box.scrollTop;
+  let height = box.clientHeight;
+
+  function remember() {
+    height = box.clientHeight;
+    lastScroll = box.scrollTop;
+    if (live) { anchor = undefined; return; }
+    const rect = box.getBoundingClientRect();
+    const focused = document.activeElement;
+    anchor = focused && content.contains(focused) && focused.matches('textarea:focus')
+      ? focused
+      : document.elementsFromPoint(rect.left + rect.width / 2, rect.top + 24)
+          .find(el => el !== content && content.contains(el));
+    top = anchor?.getBoundingClientRect().top ?? 0;
+  }
+
+  function scrolled() {
+    // Resizing the dock can clamp scrollTop in either mode without a scroll from the reader.
+    if (box.scrollTop === lastScroll || height !== box.clientHeight) return;
+    live = !decision && box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+    follow(live);
+    remember();
+  }
+
+  function layout() {
+    // The browser can move the scroll position before delivering the scroll event.
+    if (box.scrollTop !== lastScroll) scrolled();
+    if (live && !content.querySelector('textarea:focus, .keyboard')) box.scrollTop = box.scrollHeight;
+    else if (anchor && content.contains(anchor)) box.scrollTop += anchor.getBoundingClientRect().top - top;
+    remember();
+  }
+
+  follow(live);
+  layout();
+  const sizes = new ResizeObserver(layout);
+  sizes.observe(content);
+  sizes.observe(box);
+  box.addEventListener('scroll', scrolled);
+  return {
+    readDecision() {
+      decision = true;
+      live = false;
+      follow(false);
+      remember();
+    },
+    jump() {
+      decision = false;
+      live = true;
+      box.scrollTop = box.scrollHeight;
+      follow(true);
+      remember();
+    },
+    destroy() { sizes.disconnect(); box.removeEventListener('scroll', scrolled); },
+  };
+}

@@ -88,6 +88,19 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.goto('https://workspace.test/agent-company/');
   await page.getByLabel('Access key', { exact: true }).fill('test');
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  const usage = page.getByRole('button', { name: 'Tokens' });
+  await usage.tap();
+  await expect(page.locator('.tokens')).toBeInViewport();
+  await expect(page.locator('.tokens')).toContainText('Claude 5h 80% left');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.tokens')).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.getByLabel('Collapse the sidebar').click();
+  await usage.click();
+  await expect(page.locator('.tokens')).toBeInViewport();
+  await page.getByLabel('Expand the sidebar').click();
+  await expect(page.locator('.tokens')).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
   await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="machine|%1"]')).toBeVisible();
@@ -105,13 +118,13 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
   const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
   const form = page.getByRole('form', { name: 'New post-it composer' });
-  for (const height of [844, 664]) {
-  await page.setViewportSize({ width: 390, height });
+  for (const [width, height] of [[844, 390], [390, 844], [390, 664]]) {
+  await page.setViewportSize({ width, height });
   for (const element of [form, keyboard, form.getByLabel('New post-it'), form.getByRole('button', { name: 'Send', exact: true })]) {
     const bounds = await element.boundingBox();
     expect(bounds).not.toBeNull();
     expect(bounds!.x).toBeGreaterThanOrEqual(0);
-    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
     expect(bounds!.y).toBeGreaterThanOrEqual(0);
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(height);
   }
@@ -129,5 +142,23 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
   await keyboard.getByRole('button', { name: 'Backspace', exact: true }).click();
   await expect(editor).toHaveValue('A');
+  await page.getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('.note-content').first().click();
+  await page.getByLabel('Collapse the sidebar').click();
+  await usage.click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.tokens')).toBeHidden();
+  await expect(usage).toBeFocused();
+  await expect(page.getByLabel('Selected conversation')).toBeVisible();
+  await page.route('**/api/quotas', route => route.fulfill({ status: 403 }));
+  await page.reload();
+  await usage.click();
+  await expect(page.locator('.tokens')).toHaveText('Tokens: not connected');
+  const from = new URL(page.url());
+  await page.getByLabel('Terminals', { exact: true }).click();
+  await page.route('https://overlord.test/**', route => route.fulfill({ body: 'Terminal' }));
+  await page.locator('[data-tree-id="machine|%1"]').click();
+  await expect(page).toHaveURL(`https://overlord.test/t/machine/1?from=${encodeURIComponent(from.origin + from.pathname)}`);
   await context.close();
 });

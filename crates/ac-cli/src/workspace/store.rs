@@ -18,6 +18,7 @@ pub fn initialize(root: &Path) -> Result<()> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
+    tx.execute_batch(include_str!("conversation_fold.sql"))?;
     // The first retro follows the first scheduled KST time after install, so
     // the install time is fixed here, before the controller starts ticking.
     tx.execute(
@@ -39,6 +40,7 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
+    tx.execute_batch(include_str!("conversation_fold.sql"))?;
     let encoded = serde_json::to_string(request)?;
     if let Some(receipt) = replay(&tx, &request.key, &encoded)? {
         drop(tx);

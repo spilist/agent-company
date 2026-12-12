@@ -6,7 +6,7 @@
     "node": ">=26.14.0"
   },
   "scripts": {
-    "lint": "oxlint --deny-warnings src tests *.mjs *.ts && rev-dep config run --lint-config",
+    "lint": "node scripts/visual-rules.mjs && oxlint --deny-warnings src tests *.mjs *.ts && rev-dep config run --lint-config",
     "build": "node build.mjs",
     "journal": "node journal.mjs",
     "check": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings",

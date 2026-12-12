@@ -130,14 +130,14 @@
   {/each}
 </section>
 <style>
-  .links { padding-bottom: 24px; }
-  h1 { font-size: var(--fs-title); margin: 4px 0; }
-  h2 { margin: 18px 0 4px; font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: 2px; }
-  h3 { margin: 14px 0 0; font-size: var(--fs-ui); letter-spacing: .03em; }
-  .totals { margin: 4px 0; font-size: var(--fs-ui); }
-  .task summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 4px 0; cursor: pointer; overflow-wrap: anywhere; }
+  .links { padding-bottom: var(--g9); }
+  h1 { font-size: var(--fs-title); margin: var(--g1) 0; }
+  h2 { margin: var(--g8) 0 var(--g1); font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: var(--g0); }
+  h3 { margin: var(--g6) 0 0; font-size: var(--fs-ui); letter-spacing: .03em; }
+  .totals { margin: var(--g1) 0; font-size: var(--fs-ui); }
+  .task summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--g0); padding: var(--g1) 0; cursor: pointer; overflow-wrap: anywhere; }
   .task summary span { color: var(--dim); font-size: var(--fs-ui); }
-  .item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2px 14px; margin: 0; padding: 3px 0; overflow-wrap: anywhere; }
+  .item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--g0) var(--g6); margin: 0; padding: var(--g1) 0; overflow-wrap: anywhere; }
   .item span { color: var(--dim); font-size: var(--fs-ui); }
   .plain { font-weight: 700; color: var(--fg) !important; font-size: inherit !important; }
   @media (max-width: 650px) { .item { grid-template-columns: 1fr; } }

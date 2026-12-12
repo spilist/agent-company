@@ -32,33 +32,69 @@ When the workspace cannot be reached or refuses, Write keeps nothing: the text r
 Text typed and not yet written is remembered by that browser alone and shows nowhere once its conversation is closed.
 A key that ends an input-method composition writes and sends nothing.
 The [comment writing review](<../docs/design/reviews/Comment Writing.md>) records what two independent reviews found in these steps and how each finding was settled.
-A new post-it sent by itself opens its conversation.
+A new post-it sent by itself opens its conversation only on the board page where you pressed Send.
+Only the original send opens it. Retrying leaves the current board or conversation open, even after a reload.
 **Edit** on a sent message of your own replaces its text at once: the message shows the new text and **Edited**, **Original** opens the first text, and nobody but the author can do it.
 In that editor every save key saves the edit and sends nothing else, Escape leaves the edit and not the conversation, a blank or unchanged text is not sent, and a message that answers a question offers no edit.
-A conversation opens at its latest message and scrolls to a message just sent; written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.
+A conversation opens at its latest message unless a decision link names the reading position.
+At the bottom it follows messages and images as they arrive.
+Scroll up to keep reading in place and use **New messages** to return to the bottom.
+When you send a conversation message, its text and image previews appear there immediately as **Sending…**, then **Saved** until the workspace shows the matching comment.
+While reading above the bottom you can jump to the outgoing message with its status button.
+These labels describe the submission only.
+The delivery indicator reports what the receiver has seen.
+A refused message remains editable above the input with its reason.
+If the draft save fails after you reopen the conversation, the original text and pictures return before anything you have typed since.
+**Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input.
+In an open conversation the retry button appears just above the input, leaving the first message in a short conversation in place.
+A resize that brings the bottom into view while you read older messages does not restart automatic scrolling.
+Written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.
+The [reading review](<../docs/design/reviews/Conversation Reading.md>) records the browser observations and limits.
 On a touch screen every control of these steps is at least 44 px, and attached images show as small pictures before and after writing.
 A receiver that was already given the earlier text is given the correction once.
 Pasted or selected images can be attached to a message before it is written.
-The page is a left sidebar and a stage, the shape of overlord's, with a conversation docked to the right of the stage instead of covering it. The company is the stage at `/agent-company/`, where every repository is drawn as a rectangle with its open goals, beside the one whiteboard for everything else, which holds main, sessions and documents, and the decisions waiting for the commander from every repository come first, each naming its repository. A repository is the next level at `/agent-company/REPOSITORY`: its whiteboards are drawn as rectangles, one for each goal and one for each area of the `docs/Areas.yaml` of its checkout on this machine, and a checkout without that file has no areas. The conversations of a whiteboard sit inside it as small post-its with their last words, so which conversation belongs to which board reads at once; the server places each conversation on exactly one whiteboard, its goal's or the one for everything else, and the page only draws. A goal's whiteboard shows one square for each completion condition (■ met, □ not met, ◇ undecided, × dropped) and no count in words; an area names its goals, and no goal names its area yet, so the board of everything else says how many conversations and goals have no area, and nothing guesses one. The standing checks sit on the whiteboard of the area that owns them, the company's work, which they are evidence of in [Areas.yaml](<../docs/Areas.yaml>), and only a check that needs attention marks its rectangle. A whiteboard opens, zoomed in, at `/agent-company/REPOSITORY/mission:ID` or `/agent-company/REPOSITORY/area:REPOSITORY:ID`, or at `/agent-company/other` for the board of everything else, and a conversation under it at `.../BOARD/THREAD`; an address of the earlier shape, `/agent-company/mission:ID` or `/agent-company/mission:ID/THREAD`, is replaced by the address that names its repository: a goal's shows its conditions by the work that carries them, who works on each and the newest reports and wiki pages, then its post-its. The sidebar lists the decisions, the whiteboards, a **Recent** view of conversations by their last words, and the **Main links** page, which the server lists from the boards, each repository's documents and the wiki; it collapses to a rail, and on a phone it is a rail that opens over the page.
+The page is a left sidebar and a stage, the shape of overlord's, with a conversation docked to the right of the stage instead of covering it. The company is the stage at `/agent-company/`, where every repository is drawn as a rectangle with its open goals, beside the one whiteboard for everything else, which holds main, sessions and documents, and the decisions waiting for the commander from every repository come first, each naming its repository. A repository is the next level at `/agent-company/REPOSITORY`: its whiteboards are drawn as rectangles, one for each goal and one for each area of the `docs/Areas.yaml` of its checkout on this machine, and a checkout without that file has no areas. The conversations of a whiteboard sit inside it as small post-its with their last words, so which conversation belongs to which board reads at once; the server places each conversation on exactly one whiteboard, its goal's or the one for everything else, and the page only draws. A goal's whiteboard shows one square for each completion condition (■ met, □ not met, ◇ undecided, × dropped) and no count in words; an area names its goals, and no goal names its area yet, so the board of everything else says how many conversations and goals have no area, and nothing guesses one. The standing checks sit on the whiteboard of the area that owns them, the company's work, which they are evidence of in [Areas.yaml](<../docs/Areas.yaml>), and only a check that needs attention marks its rectangle. A whiteboard opens, zoomed in, at `/agent-company/REPOSITORY/mission:ID` or `/agent-company/REPOSITORY/area:REPOSITORY:ID`, or at `/agent-company/other` for the board of everything else, and a conversation under it at `.../BOARD/THREAD`; an address of the earlier shape, `/agent-company/mission:ID` or `/agent-company/mission:ID/THREAD`, is replaced by the address that names its repository: a goal's shows its conditions by the work that carries them, who works on each and the newest reports and wiki pages, then its post-its. The sidebar lists the whiteboards, a **Recent** view of conversations by their last words, and the **Main links** page, which the server lists from the boards, each repository's documents and the wiki; it collapses to a rail, and on a phone it is a rail that opens over the page.
+
+The [navigation rail](<../docs/design/reviews/Workspace Navigation.md>) stays on the left when the sidebar opens, closes or switches between boards and terminals.
+Home returns to the top of the company even when the desktop stage has scrolled independently.
+On a phone, Boards opens the list over the stage.
+On desktop, use the arrow on the bottom edge of the list to collapse or expand it.
+The virtual keyboard control appears on touch devices.
+**Recent** lists each conversation once by your latest message, newest first. Find still searches everyone's words.
+As commander, select **Done** beside the conversation title to fold its card on the board.
+Select the one-line card to read it or **Reopen** to restore it across browsers.
+A new or edited message restores the card. A question needing you or a kept draft stays visible.
+This is a display preference. It leaves tasks, promises, delivery and reply obligations unchanged.
+When Overlord is configured, Tokens opens the current quota line on the folded rail and the expanded panel displays that same line directly.
+Escape dismisses the quota display before closing the conversation.
+Goals show the outstanding work and the date or time of a current wait or report.
+The Waiting shortcut beside Goals scrolls to the first waiting list when present.
+Waiting shows elapsed time from the same journal report and identifies a missing time explicitly.
+The board input precedes its work history and stays behind an open conversation.
+After Send saves the draft, the virtual keys close on boards and on short screens if the field is still empty.
+Only the virtual keyboard surface suppresses the browser's touch and context menu defaults, leaving the editor available for text selection.
+
 A bound, authorized, running receiver interprets the preserved conversation into goals and work when needed and records its current understanding on the post-it.
 New input visibly ages that interpretation and any prior adopted knowledge.
 Changes to linked work or goals also mark an earlier interpretation visibly stale while preserving the original text and actual outcome.
 The server reports each conversation's standing, whether its interpretation is still current, and each question's and message's reading for the connected identity; the page shows them without deriving them.
 A post-it shows its title and the first line of the last thing said, who said it and when; opening a conversation retains the surrounding board and its arrangement. A conversation with work shows one line of it above its messages, the work's state and its latest report, which opens to the report, its evidence and the last assessment; there is no separate work tab.
 Search states its omitted scope.
-The sidebar starts with **Decisions**: every question that waits for the connected identity, the one that has waited longest first, each with its text, its choices as buttons, how long it has waited, the goal it belongs to or else its board, and a link to the post-it it was asked in.
-A written answer is given in the post-it, so a question without choices shows **Answer in the conversation** in their place.
-A choice pressed there is the same answer the post-it takes, so it is recorded in that conversation and the card leaves the list.
-One tap answers and cannot be withdrawn.
-When the server refuses the choice because the question changed or was answered elsewhere, the list is read again and the card's place says **This question changed; open the conversation**.
-Each decision card holds an opinion box beside its choices.
-A choice sends the opinion with the choice, and **Opinion only** leaves the decision open.
+The **Decisions** heading counts the cards in the current view.
+**Decisions** lists questions waiting for the connected identity, longest wait first.
+Each card shows up to three lines of the question, one link to the full decision, then the waiting time, repository at company level when known, and goal or board.
+**Read grounds** opens the conversation at the full question with its Markdown grounds, static evidence page and up to eight images expanded when present.
+A question without grounds uses **Open decision**.
+In the conversation, a choice sends the optional opinion with the answer, while **Opinion only** posts a comment and keeps the question open.
+A choice or written answer closes the question and removes it from the list.
+If the question changes before submission, the conversation shows its current state.
+The respondent can ask for a redo in the full view.
+A card being redone stays on the list, and the full view of the new question includes the redo reason.
+When a question replaces another, its card counts the wait from the original question.
+A question whose subject changed (a changed requirement, mission revision or adopted conclusion), that a later question replaced, or whose work was cancelled is not listed as a decision; the person responsible for asking again sees **Question must be asked again** beside the decisions.
 A new question replaces the open one in that conversation.
 The earlier message shows who replaced it, and a withdrawn question shows who withdrew it and why.
 When the withdrawn question is the last message, the post-it previews the withdrawal reason.
-A question may carry Markdown grounds and up to eight images, shown on the card and in full from **Read grounds large**; links in grounds open in a new tab and images enlarge on tap.
-A decision being redone stays on the list with a redoing badge and a link to the conversation, and the re-asked card names the redo reason and counts the wait from the original question; the respondent can ask for a redo from the card itself.
-A question whose subject changed (a changed requirement, mission revision or adopted conclusion), that a later question replaced, or whose work was cancelled is not listed as a decision; the changed one is shown beside the decisions as Question must be asked again, and a question asked again is listed last with its new waiting time.
 The waiting time compares the device's clock with the time the question was recorded, so a device clock that runs ahead shows a longer wait.
 A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it; the count beside **Decisions** counts the cards alone.
 With no question waiting the head reads **No decision is waiting for you.**
@@ -278,8 +314,9 @@ Diff is in overlord: the file explorer here is commander-only and draws only its
 
 ## Open a receiver's terminal
 
-With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows **Open the terminal**, a link to `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, where `ADDRESS` is the conversation's own address.
-With no such pane, or several, it shows neither.
+With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows **Terminal**, a link to `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, where `ADDRESS` is the conversation's own address.
+If the receiver has no unique pane, the commander can use that spot to request a temporary terminal on this machine.
+A command to copy and warnings about an uncertain opening still appear below the controls.
 A stored path opens in the same tab with the same `from`, and **Terminals** in the header opens overlord's page with the current address as `from`.
 Overlord started with `OVERLORD_BOARD` set to this page's address shows an item that returns to `from`, and on a phone its back returns in one press.
 The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes only when a conversation's chosen pane does, and the page only draws it.
@@ -288,7 +325,16 @@ A pane overlord is not certain of gets no link, as it gets no typed input.
 `AC_OVERLORD_PAGE` must be an exact origin as the browser origin is, or the server does not start.
 The page asks overlord nothing itself. When both settings are present, the sidebar also draws the imported Overlord pane tree for the local host. The browser polls the authenticated ac endpoint `/api/sidebar`; only the commander credential may read it, and the controller reads the local daemon. Selecting a pane opens Overlord in the same tab; terminal input and other machines are not integrated into this first shell.
 
-The composer offers Overlord's virtual keyboard through its keyboard button. It inserts into the current selection and keeps a pending Korean composition with the draft. The browser uses the system keyboard until the virtual keyboard is opened. The script policy permits the built Svelte bootstrap by hash and does not permit arbitrary inline scripts.
+Tap the composer on a phone to open Overlord's HTML keyboard, or use the keyboard button.
+In a conversation, pressing a letter shows it at the selection immediately, including the next Korean syllable.
+The keyboard resolves swipes, cancellations and overlapping presses before the letter becomes part of the draft.
+A cancelled press restores the prior text and selection.
+
+The browser groups changes to a conversation draft for up to 180 ms before saving to local storage.
+It saves the current Korean composition too, including when the page hides, the conversation closes or a Write starts or finishes.
+An abrupt process exit can lose the last unsaved changes.
+
+The script policy permits the built Svelte bootstrap by hash and does not permit arbitrary inline scripts.
 
 ## Implementation
 
@@ -298,7 +344,7 @@ The UI polls one consistent projection every three seconds while visible and kee
 A whiteboard's address is `/agent-company/BOARD` and a conversation's is `/agent-company/BOARD/CONVERSATION`, where `BOARD` is `mission:ID`, `area:ID` or `other`; level 0 is `/agent-company/`.
 Selecting a whiteboard or conversation changes the address, so reload, a sent link and the browser's back keep the place, and back climbs one level at a time.
 A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows level 0 with a not-found notice.
-The tab is titled "Agent Company" with a favicon of overlord's family, which gains overlord's red dot while a decision waits; the colour-mode button is in the sidebar's bottom row, as overlord's buttons are. Notifications are not touched here: overlord sends web-push (`src/push.rs`, `web/src/push.ts`, a service worker and a favicon dot), and ac would need the same subscription kept per device, a sender in its server for the events that raise a decision or need the commander, and a service worker served at its address, all behind overlord's own key handling.
+The tab is titled "Agent Company" with a favicon of overlord's family, which gains overlord's red dot while a decision waits; Settings on the rail includes the colour mode. Notifications are not touched here: overlord sends web-push (`src/push.rs`, `web/src/push.ts`, a service worker and a favicon dot), and ac would need the same subscription kept per device, a sender in its server for the events that raise a decision or need the commander, and a service worker served at its address, all behind overlord's own key handling.
 The page shows no time of its last update; it says so only when the connection is lost, and until the first answer about who is looking it draws an empty frame, so the access-key form appears only when the tailnet identity is not recognised.
 The server answers a path under `/agent-company` that is no file and no API route with the page, only for a request that accepts HTML.
 An address with a malformed percent-encoding does not open the page.
@@ -320,6 +366,7 @@ Required independent reviews and parent finding dispositions must be recorded be
 The [wiki contract](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) owns paths, provenance, content checks and recovery.
 
 A lost response retains the identical browser submission for retry.
+A manual retry leaves the current conversation or board open, even after a reload.
 A pending publication remains visible in the evidence; an authorized successor can use `reconcile` without the original publisher's credential.
 Reconciliation uses the original authority and binding and preserves file bytes; a replaced binding terminates the old attempt without adopting it.
 If input, reviewed evidence, context, authority or previous adoption changed, the old proposal cannot publish; begin a new proposal from the current conversation basis.
@@ -328,6 +375,8 @@ Historical files remain readable, while missing or externally changed files are 
 
 The [input-visibility design](<../docs/design/Input Delivery Visibility.md>) specifies separate evidence-backed status for a conversation input and its linked work.
 
-The [visual language](<../docs/design/Workspace Visual Language.md>) is overlord's: the page is dark and takes every colour, type size and control size from `src/tokens.css`, a copy of overlord's variables that names its commit.
-The commander's "스타일 자체는 오버로드 UI 스타일로" of 2026-12-09 replaced the white background he asked for on 2026-12-08.
-`/agent-company/design/` shows each board component from sample records, beside overlord's `/design`; a component's style uses a token and never a colour of its own, and a new token is first a value found in overlord's sheets.
+The board uses [Overlord’s palette and the workspace layout rules](<../docs/design/Workspace Visual Language.md>) from `src/tokens.css`.
+Open `/agent-company/design/?only=stack&theme=light` or choose Dark in the atlas to compare the request, decisions, goals and waiting rows together.
+Run `npm --prefix web run lint` to check component styles and `make web-verify` to check the rendered page.
+
+The [mobile conversation input diagnosis](<../docs/design/reviews/Mobile Conversation Input.md>) records the phone composer focus and sizing boundary.

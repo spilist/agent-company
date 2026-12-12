@@ -108,6 +108,8 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
     expect(submissions).toHaveLength(2); expect(submissions[1]).toEqual(submissions[0]);
     expect(f.show().threads).toHaveLength(1); expect(f.show().comments).toHaveLength(1); expect(f.show().journal.tasks).toHaveLength(0);
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: /^Open conversation:/ }).first().click();
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this thread draft.');
     await f.stop();
     await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 15000 });
@@ -245,13 +247,13 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('The submitted message.');
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await waiting;
-    const leaving = page.getByRole('group', { name: 'Written message', exact: true });
+    const leaving = page.getByRole('article', { name: 'Outgoing message' });
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
     if (switchContext) {
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
       await page.getByRole('button', { name: /^Open conversation: Make first use/ }).click();
       await expect(leaving).toContainText('The submitted message.');
-      await expect(leaving.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+      await expect(leaving.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
       await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A third draft from the reopened conversation.');
     } else await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Second unsent draft typed while waiting.');
     const expectedDraft = switchContext ? 'A third draft from the reopened conversation.' : 'Second unsent draft typed while waiting.';
@@ -429,6 +431,10 @@ test('An open conversation links to the pane of its receiver in overlord with th
     const link = pane.getByRole('link', { name: 'Open the terminal' });
     await expect(link).toHaveAttribute('href', `https://overlord.test/t/fix%2Fture/1%202?from=${from}`);
     await expect(link).not.toHaveAttribute('target');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await pane.locator('.owner').evaluate(el => { el.firstChild!.textContent = 'With main · A very long receiver name and checkout location (tmux pane) · '; });
+    const reachable = await link.evaluate(el => { const r = el.getBoundingClientRect(); const x = r.left + r.width / 2; const y = r.top + r.height / 2; return x >= 0 && x <= innerWidth && y >= 0 && y <= innerHeight && document.elementFromPoint(x, y) === el; });
+    expect(reachable, 'a long receiver cannot clip the terminal link').toBe(true);
     await expect(page.getByRole('link', { name: 'Terminals' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Terminals', exact: true })).toBeVisible();
     await expect(page.locator('iframe')).toHaveCount(0);

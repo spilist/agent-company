@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { recent as showRecent } from './compose.generated.ts';
   import OverlordSidebar from './OverlordSidebar.svelte';
   import { parseQuotas, quotaRows, resetIn, type Quotas } from '../../vendor/overlord/web/src/quotas';
-  import { addressOf, lastWords, stamp, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
+  import { addressOf, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());
@@ -11,7 +12,17 @@
   const shown = $derived(data.boards.list.filter(b => !q || text(b).includes(q)));
   const group = (kind: Whiteboard['kind'], finished = false) => shown.filter(b => b.kind === kind && !!goal(b)?.closed === finished);
   const needs = (board: Whiteboard) => notes(board).filter(t => t.status.needs_me).length;
-  const recent = $derived(data.threads.map(t => ({ thread: t, said: lastWords(data, t) })).filter(r => r.said && (!q || `${threadTitle(data, r.thread)} ${r.said.line}`.toLowerCase().includes(q))).sort((a, b) => b.said!.at.localeCompare(a.said!.at)));
+  const when = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const recent = $derived.by(() => {
+    const threads = new Map(data.threads.map(t => [t.id, t]));
+    const seen = new Set<string>();
+    return data.comments.toReversed().flatMap(message => {
+      const thread = threads.get(message.thread);
+      if (!thread || !showRecent(message.actor === data.actor, seen.has(thread.id))) return [];
+      seen.add(thread.id);
+      return [{ thread, message }];
+    });
+  });
   const matches = $derived(q ? data.threads.flatMap(thread => {
     const matched = data.comments.filter(c => c.thread === thread.id).flatMap(c => [c.body, c.amended?.original ?? '']).find(body => body.toLowerCase().includes(q));
     return matched || threadTitle(data, thread).toLowerCase().includes(q) ? [{ thread, matched }] : [];
@@ -20,7 +31,7 @@
     const start = Math.max(0, body.toLowerCase().indexOf(q) - 30);
     return `${start ? '…' : ''}${body.slice(start, start + 160)}`;
   };
-  const waiting = $derived(data.decisions?.length ?? 0);
+  const expanded = $derived(wide ? !collapsed : menu);
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   let quotas = $state<Quotas | null>(null);
   let quotaError = $state('');
@@ -71,11 +82,15 @@
 </script>
 
 {#snippet row(board: Whiteboard)}
-  <div class="board-entry"><a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>● </span>{/if}{#if goal(board)}<span class="number" aria-hidden="true">{data.goals.findIndex(g => g.mission === goal(board)!.mission) + 1}. </span>{/if}{board.title}</span></a></div>
+  <div class="board-entry"><a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>● </span>{/if}{board.title}</span></a></div>
 {/snippet}
 
-<nav class="side" class:collapsed class:menu aria-label="Whiteboards">
-  {#if !collapsed || menu}
+<nav class="side" class:menu={!wide && menu} aria-label="Whiteboards">
+  {#if wide}
+    <button class="fold" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} title={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-expanded={expanded} onclick={toggle}><svg aria-hidden="true" viewBox="0 0 20 20"><path d={collapsed ? 'M7 4l6 6-6 6' : 'M13 4l-6 6 6 6'}/></svg></button>
+  {/if}
+  {#if expanded}
+    <div class="panel">
     {#if mode === 'boards'}<div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></div>{/if}
     {#if quotaLine}<p class="tokens" role="status">{quotaLine}</p>{/if}
     <div class="list">
@@ -87,65 +102,64 @@
         {#if shown.length}<section aria-label="Matching boards"><h2>Matching boards</h2>{#each shown as board (board.key)}{@render row(board)}{/each}</section>{/if}
         <section aria-label="Matching conversations"><h2>Matching conversations</h2>{#each matches as { thread, matched } (thread.id)}<a class="last" href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if matched}<span>{excerpt(matched)}</span>{/if}</a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
       {:else if view === 'recent'}
-        <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, said } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b><span>{said!.who} · {stamp(said!.at)}: {said!.line}</span></a>{:else}<p class="muted">Nothing matches.</p>{/each}</section>
+        <section aria-label="Recent conversations"><h2>Recent</h2>{#each recent as { thread, message } (thread.id)}<a class="last" data-recent={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{message.body.trim().slice(0, 140) || 'Attached image'}</b><span>{thread.done ? '✓ Done · ' : ''}{when.format(new Date(message.recorded_at))}</span></a>{:else}<p class="muted">No messages from you yet.</p>{/each}</section>
       {:else}
         {#each [['Goals', 'goal'], ['Areas', 'area'], ['Everything else', 'other']] as [name, kind] (kind)}{@const boards = group(kind as Whiteboard['kind'])}{#if boards.length}<section aria-label={name}><h2>{name}</h2>{#each boards as board (board.key)}{@render row(board)}{/each}</section>{/if}{/each}
         {#if group('goal', true).length}<details><summary>{group('goal', true).length} finished or cancelled</summary>{#each group('goal', true) as board (board.key)}{@render row(board)}{/each}</details>{/if}
       {/if}
       {/if}
     </div>
+    </div>
   {/if}
   <div class="toolbar" role="toolbar" aria-label="Views">
-    <button aria-label="Home" title="Home" onclick={home}><span aria-hidden="true" class="glyph">⌂</span><span class="tab-label">Home</span></button>
-    <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu && mode === 'boards'} onclick={() => { if (menu && mode === 'boards') { toggle(); } else { setMode('boards'); if (!menu) toggle(); } }}><span aria-hidden="true" class="glyph">☰</span><span class="tab-label">Boards</span></button>
-    {#if data.overlord}<button aria-label="Terminals" title="Terminals" aria-pressed={mode === 'terminals'} onclick={() => { setMode(mode === 'boards' ? 'terminals' : 'boards'); if ((!wide && !menu) || (wide && collapsed)) toggle(); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m5 0h5"/></svg><span class="tab-label">Terminals</span></button>{/if}
-    <button aria-label="Recent" aria-pressed={mode === 'boards' && view === 'recent'} onclick={() => { setMode('boards'); setView(view === 'recent' ? 'boards' : 'recent'); }}><span aria-hidden="true" class="glyph">◷</span><span class="tab-label">Recent</span></button>
-    <button aria-label="Main links" aria-pressed={mode === 'boards' && view === 'links'} onclick={() => { setMode('boards'); setView(view === 'links' ? 'boards' : 'links'); }}><span aria-hidden="true" class="glyph">↗</span><span class="tab-label">Links</span></button>
+    {#if !expanded && quotaLine}
+      <button popovertarget="token-usage"><span class="glyph" aria-hidden="true">%</span><span class="tab-label">Tokens</span></button>
+      <p class="tokens" id="token-usage" popover="auto" role="status">{quotaLine}</p>
+    {/if}
+    <button class="home" class:needs={!!data.decisions?.length} aria-label="Home" title={data.decisions?.length ? 'Home · Decisions waiting' : 'Home'} onclick={home}><span aria-hidden="true" class="glyph">⌂</span><span class="tab-label">Home</span></button>
+    <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu && mode === 'boards' && view !== 'recent'} onclick={() => { if (menu && mode === 'boards' && view !== 'recent') { toggle(); } else { setMode('boards'); setView('boards'); if (!menu) toggle(); } }}><span aria-hidden="true" class="glyph">☰</span><span class="tab-label">Boards</span></button>
+    {#if data.overlord}<button aria-label="Terminals" title="Terminals" aria-pressed={expanded && mode === 'terminals'} onclick={() => { setMode(expanded && mode === 'terminals' ? 'boards' : 'terminals'); if (!expanded) toggle(); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m5 0h5"/></svg><span class="tab-label">Terminals</span></button>{/if}
+    <button aria-label="Recent" aria-pressed={expanded && mode === 'boards' && view === 'recent'} onclick={() => { search = ''; setView(expanded && mode === 'boards' && view === 'recent' ? 'boards' : 'recent'); setMode('boards'); if (!expanded) toggle(); }}><span aria-hidden="true" class="glyph">◷</span><span class="tab-label">Recent</span></button>
+    <button aria-label="Main links" aria-pressed={view === 'links'} onclick={() => { setMode('boards'); setView(view === 'links' ? 'boards' : 'links'); if (!wide && menu) toggle(); }}><span aria-hidden="true" class="glyph">↗</span><span class="tab-label">Links</span></button>
     <button aria-label="Settings" title="Settings" onclick={companyInfo}><span aria-hidden="true" class="glyph">⚙&#xFE0E;</span><span class="tab-label">Settings</span></button>
-    <button class="wide" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-pressed={collapsed} onclick={toggle}><span aria-hidden="true" class="glyph">{collapsed ? '▶' : '◀'}</span><span class="tab-label">Collapse</span></button>
-    {#if waiting}<span class="waiting-badge" role="img" aria-label={`${waiting} waiting`}>{waiting}</span>{/if}
   </div>
 </nav>
 
 <style>
-  .side { display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line-strong); background: var(--bg); }
-  .find { padding: 8px 10px 4px; }
-  .tokens { margin: 0; padding: 6px 10px; font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.5; color: var(--dim); border-bottom: 1px solid var(--line); white-space: normal; overflow-wrap: anywhere; }
-  .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 10px; }
-  h2 { margin: 8px 0 0; padding: 5px 10px; background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
-  .board, .last { display: grid; gap: 2px 8px; align-items: baseline; padding: 6px 10px; min-height: 44px; text-decoration: none; overflow-wrap: anywhere; }
-  .board-entry { margin: 0 0 4px; }
+  .fold { position: absolute; z-index: 5; bottom: 10px; right: -12px; display: grid; place-items: center; width: var(--width-fold); height: 30px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--bg); box-shadow: var(--shade); }
+  .fold svg { width: var(--width-icon); height: 17px; stroke: currentColor; stroke-width: 2; fill: none; }
+  .side { position: relative; display: flex; min-height: 0; min-width: 0; background: var(--bg); }
+  .panel { border-right: 1px solid var(--line-strong); display: flex; flex-direction: column; min-width: 0; flex: 1; padding: var(--space-inset-top) var(--sr) var(--space-inset) 0; }
+  .find { padding: var(--g3) var(--g4) var(--g1); }
+  .tokens { max-height: 25%; overflow: auto; margin: 0; padding: var(--g2) var(--g4); font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.5; color: var(--dim); border-bottom: 1px solid var(--line); white-space: normal; overflow-wrap: anywhere; }
+  .list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 var(--g4); }
+  h2 { margin: var(--g3) 0 0; padding: var(--g2) var(--g4); background: var(--row); font-size: var(--fs-ui); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
+  .board, .last { display: grid; gap: var(--g0) var(--g3); align-items: baseline; padding: var(--g2) var(--g4); min-height: 44px; text-decoration: none; overflow-wrap: anywhere; }
+  .board-entry { margin: 0 0 var(--g1); }
   .board { grid-template-columns: minmax(0, 1fr); }
   .here { box-shadow: inset 3px 0 var(--fg); font-weight: 700; background: var(--row); }
-  .number { margin-right: .3em; }
   .name { font-family: var(--sans); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
   .needs { color: var(--need); }
   .last span { color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  details { margin-top: 4px; color: var(--dim); }
-  summary { padding: 5px 10px; }
-  .toolbar { display: flex; gap: 2px; padding: 4px var(--sr) max(4px, var(--sb)) var(--sl); border-top: 1px solid var(--line-strong); background: var(--bg); }
-  .toolbar button { background: none; min-width: var(--tap); min-height: var(--tap); font-size: var(--fs-title); border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 4px 2px; }
+  details { margin-top: var(--g1); color: var(--dim); }
+  summary { padding: var(--g2) var(--g4); }
+  .toolbar { order: -1; display: flex; flex-direction: column; gap: var(--g0); flex: 0 0 var(--rail); overflow-y: auto; padding: var(--space-top) var(--space-hairline) var(--space-safe) var(--sl); border-right: 1px solid var(--line); }
+  .toolbar button { flex: none; background: none; min-height: var(--tap); border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-hairline); padding: 0; }
+  .home { margin-top: auto; }
+  @media (min-width: 900px) { .toolbar { padding-bottom: var(--g12); } }
+  .tokens[popover] { inset: calc(var(--workspace-top, 0px) + var(--st) + 4px) auto auto var(--rail); width: var(--width-tokens); max-height: 60dvh; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); }
   .toolbar .glyph { display: block; font-size: var(--fs-title); line-height: 1.1; }
   .tab-label { display: block; font-size: 9px; line-height: 1.2; letter-spacing: .02em; color: var(--dim); white-space: nowrap; }
   .toolbar button[aria-pressed='true'] .tab-label { color: var(--fg); font-weight: 700; }
-  .toolbar svg { width: 20px; height: 20px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin: 0 auto; }
-  .toolbar button[aria-pressed='true'] { box-shadow: inset 0 -3px 0 var(--fg); }
-  .toolbar .wide { margin-left: auto; }
-  .waiting-badge { font-size: var(--fs-meta); color: var(--need); font-weight: 700; align-self: center; margin-left: 4px; }
+  .toolbar svg { width: var(--width-icon); height: 20px; display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin: 0 auto; }
+  .toolbar button[aria-pressed='true'] { box-shadow: inset 3px 0 0 var(--fg); }
   .toolbar .narrow { display: none; }
   @media (max-width: 899px) {
-    .side { width: 46px; position: sticky; top: var(--workspace-top, 0px); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
-    .side:not(.menu) .find, .side:not(.menu) .tokens, .side:not(.menu) .list { display: none; }
-    .side .toolbar { flex-direction: column; border-top: 0; margin-top: auto; padding: 4px var(--sr) max(4px, var(--sb)) var(--sl); }
-    .toolbar button { min-width: var(--tap); padding: 0; }
+    .side { position: sticky; top: var(--workspace-top, 0px); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
     .tab-label { font-size: 8px; }
-    .toolbar .wide { display: none; }
     .toolbar .narrow { display: flex; }
-    .side.menu { position: fixed; top: var(--workspace-top, 0px); bottom: calc(var(--keyboard, 0px) + max(0px, env(safe-area-inset-bottom, 0px))); left: 0; right: 0; width: auto; height: auto; z-index: 25; }
-    .side.menu .toolbar { position: absolute; left: 0; bottom: 0; width: 46px; margin-top: 0; padding-bottom: max(4px, var(--sb)); z-index: 2; }
-    .side.menu .find, .side.menu .tokens, .side.menu .list { margin-left: 46px; }
+    .side.menu { position: fixed; left: 0; right: 0; z-index: 25; }
   }
-  @media (min-width: 900px) { .side.collapsed { width: 52px; } .side.collapsed .toolbar { flex-direction: column; border-top: 0; } .side.collapsed .toolbar .wide { margin-left: 0; } }
   /* A field under 16px makes iOS zoom on focus and every later tap lands offset; the search box is no exception. */
   @media (max-width: 650px), (pointer: coarse) { .find input { font-size: var(--fs-input); } }
 </style>

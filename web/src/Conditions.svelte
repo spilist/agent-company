@@ -27,7 +27,7 @@
   .conditions { font-size: var(--fs-body); }
   .row[data-level='attention'] .state { color: var(--err); }
   .row[data-level='attention'] .state, .row[data-level='attention'] b { font-weight: 700; }
-  .row { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0; padding: 2px 0 2px 4px; overflow-wrap: anywhere; }
+  .row { display: flex; flex-wrap: wrap; gap: var(--g0) var(--g3); margin: 0; padding: var(--g0) 0 var(--g0) var(--g1); overflow-wrap: anywhere; }
   .state { font: 600 var(--fs-tag)/1.4 var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--dim); }
   .muted { color: var(--dim); }
 </style>

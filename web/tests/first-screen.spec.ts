@@ -13,6 +13,70 @@ async function company(f: Fixture, page: Page) {
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
 }
 
+async function checkStack(page: Page, atlas = false) {
+  const stack = page.locator(atlas ? '[data-area="stack"] .board-stack' : 'main.workspace');
+  for (const selector of ['.composer .text', '[data-decision]', '[data-goal]', ...(atlas ? ['.waiting .row', '[data-owed]'] : [])]) {
+    await expect(stack.locator(selector).first()).toBeVisible();
+  }
+  const layout = await stack.evaluate(root => {
+    const style = getComputedStyle(root);
+    const left = root.getBoundingClientRect().left + parseFloat(style.paddingLeft);
+    const right = root.getBoundingClientRect().left + root.clientWidth - parseFloat(style.paddingRight);
+    const canvas = getComputedStyle(document.body).backgroundColor;
+    const sample = document.createElement('span');
+    sample.style.background = 'var(--row)';
+    root.append(sample);
+    const card = getComputedStyle(sample).backgroundColor;
+    sample.remove();
+    const errors: string[] = [];
+    if (Math.abs(root.getBoundingClientRect().right - root.parentElement!.getBoundingClientRect().right) > 1) errors.push('unused space outside the stack');
+    if (style.backgroundColor !== canvas) errors.push('stage background');
+    const peers = root.querySelectorAll('.composer, .composer .text, .composer .row, .board-section, .section-title, [data-decision], [data-goal], .waiting .row, [data-owed], .also, .changed');
+    for (const el of peers) {
+      const rect = el.getBoundingClientRect();
+      if (Math.abs(rect.left - left) > 1 || Math.abs(rect.right - right) > 1) errors.push(`${el.className} edges ${rect.left}–${rect.right}, expected ${left}–${right}`);
+      const paint = getComputedStyle(el);
+      if (el.matches('[data-decision], [data-goal], [data-owed]')) {
+        if (paint.backgroundColor !== card) errors.push(`${el.className} card background`);
+      } else if (!el.matches('.changed') && ![canvas, 'rgba(0, 0, 0, 0)'].includes(paint.backgroundColor)) {
+        errors.push(`${el.className} canvas background`);
+      }
+      if (paint.backgroundImage !== 'none') errors.push(`${el.className} background image`);
+    }
+    return { width: right - left, overflow: root.scrollWidth - root.clientWidth, errors };
+  });
+  if (page.viewportSize()!.width >= 1280) expect(layout.width).toBeGreaterThan(720);
+  expect(layout.overflow).toBe(0);
+  expect(layout.errors).toEqual([]);
+}
+
+test('the first screen in the atlas shares edges and surfaces at phone and desktop widths', async ({ browser }, info) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    for (const width of [390, 1280]) {
+      const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 800 }, hasTouch: width === 390 });
+      for (const theme of ['light', 'dark']) {
+        await page.goto(`${f.origin}/agent-company/design/?only=stack&capture=1&theme=${theme}`);
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        await checkStack(page, true);
+        await page.screenshot({ path: info.outputPath(`stack-${width}-${theme}.png`), fullPage: true });
+        const form = page.getByRole('form', { name: 'New request composer' });
+        if (width === 1280) {
+          await expect(form.getByRole('button', { name: 'Toggle virtual keyboard' })).toBeHidden();
+        } else {
+          await form.locator('.text').tap();
+          await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
+          await expect(form).toHaveCSS('position', 'fixed');
+          await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+          await expect(form).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
+        }
+      }
+      await page.close();
+    }
+  } finally { await f.close(); }
+});
+
 const order = async (page: Page) => page.evaluate(() => {
   const pick = (sel: string) => document.querySelector(`main ${sel}`);
   const seq = [pick('form[aria-label="New request composer"]'), pick('[aria-label="Decisions waiting for you"]'), pick('[aria-label="Goals"]'), pick('[aria-label="Waiting"]'), pick('[aria-label="Open promises"]'), pick('[aria-label="Whiteboards"]')];
@@ -68,10 +132,21 @@ test('goals show squares and standing words with no tap; decisions live in Decis
     await expect(goals).toContainText('Observe the journey');
     // A question makes a decision card; Waiting must not repeat it.
     const thread = f.show().threads[0].id;
-    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first?', options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Grounds for the choice.' });
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first?\n\n- Review the installation log\n- Check the path\n- Keep evidence\n- Contact the owner', options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Grounds for the choice.' });
     await page.goto(`${f.origin}/agent-company/`);
     await expect(page.locator('[data-decision]')).not.toHaveCount(0);
     await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toContainText('Which action first?');
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await checkStack(page);
+      const preview = page.locator('[data-decision] .ask').first();
+      expect(await preview.evaluate(el => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))).toBeLessThanOrEqual(3);
+      await page.locator('[data-decision] .grounds').first().click();
+      const detail = page.locator('[data-decision-target]').first();
+      await expect(detail.locator('.body-html').first()).toContainText('Contact the owner');
+      await expect(detail.locator('textarea').first()).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
+      await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    }
     // No genuine wait exists in this fixture, so Waiting must be hidden entirely.
     await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
     // Ready work is general status in Goals, not a wait.
@@ -115,6 +190,8 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await expect(waits.locator('.row', { hasText: 'Reported repair task' })).toContainText('fixture-claude');
     await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).toContainText('fixture-codex');
     await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).not.toContainText('fixture-claude');
+    await expect(waits.locator('.row[data-kind="work"]')).toHaveText([/Waiting \d+m/, /Waiting \d+m/]);
+    await expect(goals.locator('time')).toHaveCount(2);
     // One task, one row: work rows count matches the two genuine waits.
     const workRows = await waits.locator('.row[data-kind="work"]').count();
     expect(workRows, 'one row per genuinely waiting task').toBe(2);
@@ -180,6 +257,8 @@ test('a tall waiting list does not push Goals off the phone first screen', async
     expect(pos.g, 'goals after decisions').toBeGreaterThan(pos.d);
     expect(pos.w, 'waiting after goals').toBeGreaterThan(pos.g);
     expect(pos.o, 'owed after goals').toBeGreaterThan(pos.g);
+    await goals.getByRole('button', { name: 'Waiting ↓' }).tap();
+    await expect(waits.locator('.head')).toBeInViewport();
     void decisions; void waits; void owed;
   } finally { await context.close(); await f.close(); }
 });
@@ -194,7 +273,12 @@ test('toolbar labels are readable and Home returns to level 0 from any view', as
     await expect(toolbar.locator('.tab-label').first()).toContainText('Home');
     const labels = await toolbar.locator('.tab-label').evaluateAll(els => els.map(el => el.textContent?.trim()));
     expect(labels).toContain('Home'); expect(labels).toContain('Boards'); expect(labels).toContain('Recent');
-    expect(labels).toContain('Links'); expect(labels).toContain('Settings'); expect(labels).toContain('Collapse');
+    expect(labels).toContain('Links'); expect(labels).toContain('Settings'); await expect(page.getByLabel('Collapse the sidebar')).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 360 });
+    await page.locator('.stage').evaluate(el => { el.scrollTop = el.scrollHeight; });
+    await expect(page.getByLabel('New request', { exact: true })).not.toBeInViewport();
+    await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
+    await expect(page.getByLabel('New request', { exact: true })).toBeInViewport();
     // Links then Home: the first screen comes back in one tap.
     await toolbar.getByRole('button', { name: 'Main links', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Main links', exact: true })).toBeVisible();
@@ -257,7 +341,26 @@ test('desktop collapsed sidebar still shows decisions in the stage', async ({ pa
     await f.start();
     await f.connect(page);
     await expect(page.locator('main [data-decision], [data-decision]')).toHaveCount(0);
+    const home = page.getByRole('toolbar').getByLabel('Home', { exact: true });
+    const at = await home.boundingBox();
     await page.getByRole('button', { name: 'Collapse the sidebar', exact: true }).click();
+    expect(await home.boundingBox()).toEqual(at);
+    const expand = page.getByRole('button', { name: 'Expand the sidebar' });
+    await expect(expand).toHaveAttribute('aria-expanded', 'false');
+    const edge = (await page.locator('.side').boundingBox())!.width;
+    const handle = (await expand.boundingBox())!;
+    expect(handle.x).toBeLessThan(edge);
+    expect(handle.x + handle.width).toBeGreaterThan(edge);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.evaluate(() => document.documentElement.style.setProperty('--sl', '47px'));
+    const boards = page.getByRole('button', { name: 'Boards and decisions' });
+    expect((await boards.boundingBox())!.x).toBeGreaterThanOrEqual(47);
+    const narrow = await home.boundingBox();
+    await boards.click();
+    await expect(page.getByLabel('Find a conversation')).toBeVisible();
+    expect(await home.boundingBox()).toEqual(narrow);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Expand the sidebar', exact: true })).toBeVisible();
     // Even collapsed, the stage renders the decisions section (possibly empty).
     await expect(page.getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();

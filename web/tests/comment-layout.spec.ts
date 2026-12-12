@@ -115,6 +115,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(kept(page)).toHaveCount(0);
       expect(f.show().drafts).toEqual([]);
       const undo = button('Undo delete'); const u = await box(undo);
+      await expect(pane(page).locator('.thread-composer .kept-list')).toHaveCSS('background-color', await pane(page).evaluate(el => getComputedStyle(el).backgroundColor));
       if (touch) expect(Math.min(u.width, u.height), 'Undo delete').toBeGreaterThanOrEqual(44);
       await undo.click();
       await expect(kept(page)).toContainText('With a picture');

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { Thread, Workspace } from './workspace.ts';
+  import { terminalLink, type Thread, type Workspace } from './workspace.ts';
   let { data, thread, here, root, token, disabled }: { data: Workspace; thread: Thread; here: string; root: string; token: string; disabled: boolean } = $props();
+  const receiver = $derived(terminalLink(data, thread, here));
   let opening = $state(false);
   let uncertain = $state(false);
   let openingError = $state('');
@@ -53,20 +54,20 @@
     catch { if (command === value) { copiedCommand = ''; errorCommand = value; error = 'Copy failed. Select the command to copy it.'; } }
   }
 </script>
-{#if (data.actor === 'commander' && data.overlord) || command}
-  <div class="terminal-action">
-    {#if data.actor === 'commander' && data.overlord}
-      <button onclick={openTerminal} disabled={disabled || opening}>{opening ? 'Opening…' : 'Open terminal'}</button><span>This machine only</span>
-    {/if}
-    {#if command}<span>Terminal command</span><code>{command}</code><button onclick={copy}>{copiedCommand === command ? 'Copied' : 'Copy'}</button>{/if}
-    {#if uncertain}<p role="alert">A window may have opened. <a href={data.overlord}>Check Overlord</a> before opening another.</p>{/if}
-    {#if openingError}<p role="alert">{openingError}</p>{/if}
-    {#if error && errorCommand === command}<p role="alert">{error}</p>{/if}
-  </div>
+{#if receiver}
+  <a class="terminal" aria-label="Open the terminal" title="Open the receiver’s terminal" href={receiver}>Terminal</a>
+{:else if data.actor === 'commander' && data.overlord}
+  <button class="terminal" aria-label="Open terminal" title="Open a temporary terminal on this machine" onclick={openTerminal} disabled={disabled || opening}>{opening ? 'Opening…' : 'Terminal'}</button>
 {/if}
+{#if command}<div class="command"><span>Terminal command</span><code>{command}</code><button onclick={copy}>{copiedCommand === command ? 'Copied' : 'Copy'}</button></div>{/if}
+{#if uncertain}<p role="alert">A window may have opened. <a href={data.overlord}>Check Overlord</a> before opening another.</p>{/if}
+{#if openingError}<p role="alert">{openingError}</p>{/if}
+{#if error && errorCommand === command}<p role="alert">{error}</p>{/if}
 <style>
-  .terminal-action { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 4px 12px; font-size: var(--fs-ui); }
-  button { min-height: var(--tap); padding: 4px 10px; }
+  .terminal { grid-column: 2; grid-row: 1; display: inline-flex; align-items: center; text-decoration: none; background: var(--row); border-radius: var(--r); color: var(--fg); }
+  button, .terminal { min-height: var(--tap); padding: var(--g1) var(--g3); font-size: var(--fs-ui); }
+  .command, p { grid-column: 1 / -1; font-size: var(--fs-ui); }
+  .command { display: flex; align-items: center; flex-wrap: wrap; gap: var(--g2); }
   code { flex: 1 1 180px; min-width: 0; max-width: 100%; max-height: 6em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
   p { flex-basis: 100%; margin: 0; color: var(--need); overflow-wrap: anywhere; }
 </style>

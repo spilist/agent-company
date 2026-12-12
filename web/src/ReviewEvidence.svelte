@@ -14,4 +14,4 @@
     </details>
   {/each}
 {/if}
-<style>details { margin: 16px 0; font-size: var(--fs-ui); } summary { cursor: pointer; font-weight: 600; } code { overflow-wrap: anywhere; }</style>
+<style>details { margin: var(--g7) 0; font-size: var(--fs-ui); } summary { cursor: pointer; font-weight: 600; } code { overflow-wrap: anywhere; }</style>

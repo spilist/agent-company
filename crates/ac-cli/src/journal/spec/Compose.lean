@@ -123,7 +123,24 @@ def Amending.name : Amending → String
 def readable : String :=
   "Written text its author has not sent is a draft. A draft is kept outside the message record: it has no source and no digest, enters no conversation's coverage, starts no delivery, and is seen, changed, removed and sent only by the identity that wrote it. A change or removal names the revision it read and is refused when the draft changed since. A draft is sent by posting its message under the draft's id; it leaves exactly as stored and the post removes it. One identity keeps at most 200 drafts. A sent message is amended with a new nonblank text, and an answer to a question is never amended.\n"
 
+/-- A conversation fold belongs to the commander and the exact messages seen.
+    Reopening keeps the revision so an earlier write cannot win again. -/
+def mayFold (commander sameMessages sameRevision : Bool) : Bool :=
+  commander && sameMessages && sameRevision
+
+def folded (done sameMessages : Bool) : Bool := done && sameMessages
+
+theorem stale_fold_refused (commander sameMessages sameRevision : Bool) :
+    mayFold commander sameMessages sameRevision = true ↔
+    commander = true ∧ sameMessages = true ∧ sameRevision = true := by
+  simp [mayFold, and_assoc]
+
+theorem changed_messages_visible (done : Bool) : folded done false = false := by
+  simp [folded]
+
 rust_module rules where
+  emit_fn mayFold
+  emit_fn folded
   emit_fn draftLimit
   emit_type Draft
   emit_fn mine
@@ -141,8 +158,25 @@ def rustSource : String :=
 
 def bools : List Bool := [false, true]
 
+/-- A visible server comment replaces its local echo even if its receipt is still in flight. -/
+def echo (observed committed active : Bool) : String :=
+  if observed then "" else if committed then "Saved" else if active then "Sending…" else "Receipt unknown"
+
+theorem echo_disappears_exactly_on_observation (observed committed active : Bool) :
+    echo observed committed active = "" ↔ observed = true := by
+  cases observed <;> cases committed <;> cases active <;> decide
+
+/-- Scan messages newest first. Only a message of mine can claim its conversation. -/
+def recent (own alreadyShown : Bool) : Bool := own && !alreadyShown
+
+theorem recent_is_mine_once (own alreadyShown : Bool) :
+    recent own alreadyShown = true ↔ own = true ∧ alreadyShown = false := by simp [recent]
+
 def tsSource : String :=
   "// Generated from journal/spec/Compose.lean.\n" ++
+  "export function recent(own: boolean, alreadyShown: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.flatMap fun o => bools.map fun a =>
+    toString (recent o a)) ++ "][Number(own) * 2 + Number(alreadyShown)]!;\n}\n" ++
   "export const keyActions = [" ++ String.intercalate ", " (bools.flatMap fun e => bools.flatMap fun m =>
     bools.flatMap fun s => bools.map fun c => "'" ++ (key e m s c).name ++ "'") ++ "] as const;\n" ++
   "export type KeyAction = typeof keyActions[number];\n" ++
@@ -155,6 +189,10 @@ def tsSource : String :=
   "/** Whether a sent message takes a new text: never an answer, a blank text or the text it has. */\n" ++
   "export function amending(answer: boolean, blank: boolean, unchanged: boolean): Amending {\n" ++
   "  return amendings[Number(answer) * 4 + Number(blank) * 2 + Number(unchanged)]!;\n}\n" ++
+  "const echoes = [" ++ String.intercalate ", " (bools.flatMap fun o => bools.flatMap fun c =>
+    bools.map fun a => "'" ++ echo o c a ++ "'") ++ "] as const;\n" ++
+  "export function echo(observed: boolean, committed: boolean, active: boolean) {\n" ++
+  "  return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;\n}\n" ++
   "export const draftLimit = " ++ toString draftLimit ++ ";\n"
 
 end AcCompose

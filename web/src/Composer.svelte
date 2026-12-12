@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { onMount, onDestroy, tick } from 'svelte';
+  import { type Snippet, onMount, onDestroy } from 'svelte';
   import AnswerInput from './AnswerInput.svelte';
+  import { keyboardSurface } from './keyboard.ts';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import { written } from './input-status.ts';
   import { contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
-  let { context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {} }: { context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void } = $props();
+  let { recovery, context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {} }: { recovery?: Snippet; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void } = $props();
   let body = $state('');
   let tip = $state('');
   let tipTimer: ReturnType<typeof setTimeout> | undefined;
@@ -25,23 +26,91 @@
   let editor: HTMLTextAreaElement;
   let cursorStart = 0;
   let cursorEnd = 0;
-  // The composing syllable is shown inside the input at the caret, so it is never drawn away from where it will land.
-  const shown = $derived(body.slice(0, cursorStart) + composing + body.slice(composing ? cursorEnd : cursorStart));
-  $effect(() => { if (composing) void tick().then(() => editor.setSelectionRange(cursorStart + composing.length, cursorStart + composing.length)); });
-  function rememberCursor() { if (composing) return; cursorStart = editor.selectionStart; cursorEnd = editor.selectionEnd; }
-  function insert(text: string) {
-    if (text.includes('\x1b')) return;
-    text = text.slice(0, Math.max(0, 65536 - body.length + cursorEnd - cursorStart));
-    body = body.slice(0, cursorStart) + text + body.slice(cursorEnd);
-    cursorStart += text.length; cursorEnd = cursorStart;
-    void tick().then(() => { editor.setSelectionRange(cursorStart, cursorEnd); });
+  const shown = $derived(composing ? body.slice(0, cursorStart) + composing + body.slice(cursorEnd) : body);
+  let touch = false;
+  let inline = '';
+  let direction: HTMLTextAreaElement['selectionDirection'] = 'none';
+  function rememberCursor() {
+    if (!editor || inline) return;
+    cursorStart = editor.selectionStart;
+    cursorEnd = editor.selectionEnd;
+    direction = editor.selectionDirection;
   }
+
+  // Only the pending range differs from the draft. A cancelled contact restores the selected text.
+  function display(text: string) {
+    if (inline === text || !editor) return;
+    const end = inline ? cursorStart + inline.length : cursorEnd;
+    editor.setRangeText(text || body.slice(cursorStart, cursorEnd), cursorStart, end, 'end');
+    inline = text;
+    if (text) followEnd();
+    if (!text) editor.setSelectionRange(cursorStart, cursorEnd, direction);
+  }
+  function limited(text: string) {
+    return text.slice(0, Math.max(0, editor.maxLength - body.length + cursorEnd - cursorStart));
+  }
+  function preview(text: string | null) {
+    if (!editor) return;
+    if (text && document.activeElement !== editor) editor.focus({ preventScroll: true });
+    display(text === null ? composing : limited(text));
+  }
+  function compose(text: string) {
+    if (!editor || composing === text) return;
+    composing = limited(text);
+    display(composing);
+  }
+  function insert(text: string) {
+    if (text.includes('\x1b') || !editor) return;
+    text = limited(text);
+    if (!text || text !== inline) {
+      editor.setRangeText(text, cursorStart, inline ? cursorStart + inline.length : cursorEnd, 'end');
+    }
+    if (text) followEnd();
+    body = editor.value;
+    composing = inline = '';
+    rememberCursor();
+  }
+  function finishInput() {
+    keyboard?.clearActiveChars();
+    keyboard?.flush();
+  }
+  function toggleKeyboard() {
+    if (keyboardOpen) { finishInput(); editor.blur(); }
+    else {
+      rememberCursor();
+      editor.inputMode = 'none';
+      editor.focus({ preventScroll: true });
+    }
+    keyboardOpen = !keyboardOpen;
+  }
+  let capped = false;
+  function followEnd() {
+    if (capped && editor.selectionEnd === editor.textLength) editor.scrollTop = editor.scrollHeight;
+  }
+  function grow(node: HTMLTextAreaElement, _value: string) {
+    const automatic = CSS.supports('field-sizing: content');
+    function resize() {
+      if (automatic) return;
+      node.style.height = 'auto';
+      node.style.height = `${node.scrollHeight + node.offsetHeight - node.clientHeight}px`;
+    }
+    let width = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry && entry.contentRect.width !== width) { width = entry.contentRect.width; resize(); }
+      capped = node.offsetHeight >= Math.floor(parseFloat(getComputedStyle(node).maxHeight));
+      if (keyboardOpen && editor) followEnd();
+    });
+    observer.observe(node);
+    return { update: resize, destroy: () => observer.disconnect() };
+  }
+  const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   function boundary(at: number, direction: -1 | 1) {
-    const starts = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(body), part => part.index);
-    starts.push(body.length);
-    return direction < 0 ? starts.filter(index => index < at).at(-1) ?? 0 : starts.find(index => index > at) ?? body.length;
+    const part = graphemes.segment(body).containing(direction < 0 ? at - 1 : at);
+    if (!part) return direction < 0 ? 0 : body.length;
+    return direction < 0 ? part.index : part.index + part.segment.length;
   }
   function keyboardKey(key: string) {
+    display(composing);
     if (key === 'C-a') { cursorStart = 0; cursorEnd = body.length; editor.setSelectionRange(cursorStart, cursorEnd); control = false; return; }
     if (key === 'C-c' || key === 'C-x') {
       const captured = { body, start: cursorStart, end: cursorEnd };
@@ -77,7 +146,7 @@
     }
   }
 
-  onDestroy(() => { stopDock(); keyboard?.flush(); });
+  onDestroy(() => { loaded = false; stopDock(); flushDraft(); });
   let images = $state<ImageRef[]>([]);
   let loaded = $state(false);
   let uploading = $state(false);
@@ -87,23 +156,54 @@
   let editComposing = $state('');
   let editInput = $state<AnswerInput>();
   let removed = $state<Draft | null>(null);
-  let keeping = $state<{ id: string; body: string; images: ImageRef[] } | null>(null);
+  type Held = { id: string; body: string; images: ImageRef[] };
+  let keeping = $state<Held | null>(null);
   let unkept = $state('');
   let input: HTMLInputElement;
-  const key = $derived(`ac.compose.${context}`);
+  const key = $derived(outbox.actor === 'commander' ? `ac.compose.${context}` : `ac.compose.actor.${outbox.actor}.${context}`);
+  const previewed = (id: string) => outbox.outgoing.some(item => item.id === id);
   const mine = $derived(outbox.items.filter(item => contextOf(item.command) === context));
   const ready = $derived(loaded && !uploading && (!!body.trim() || !!composing || images.length > 0));
-  const arriving = $derived(keeping && !outbox.items.some(item => item.id === keeping!.id) ? keeping : null);
+  const arriving = $derived(keeping && !previewed(keeping.id) && !outbox.items.some(item => item.id === keeping!.id) ? keeping : null);
   const total = $derived(outbox.items.length + (ready ? 1 : 0) + (arriving ? 1 : 0));
   const elsewhere = $derived(outbox.items.length - mine.length);
   onMount(() => {
     try {
-      const draft = JSON.parse(localStorage.getItem(key) ?? '{}'); const left = draft.keeping && !outbox.items.some(item => item.id === draft.keeping.id) ? draft.keeping : null;
+      const draft = JSON.parse(localStorage.getItem(key) ?? '{}');
+      const held: Held | undefined = draft.keeping;
+      const writing = held && outbox.writes.get(held.id);
+      if (held && writing) {
+        keeping = held;
+        turn = finish(held, writing);
+      }
+      const left = held && !writing && !previewed(held.id) && !outbox.posted(held.id) && !outbox.items.some(item => item.id === held.id) ? held : null;
       body = [left?.body, draft.body].filter(Boolean).join('\n'); images = [...left?.images ?? [], ...draft.images ?? []];
     } catch { problem = 'The saved draft is unreadable. Its original storage has been retained.'; }
     loaded = true;
   });
-  $effect(() => { if (!loaded) return; if (body || composing || images.length || keeping) localStorage.setItem(key, JSON.stringify({ body: body.slice(0, cursorStart) + composing + body.slice(composing ? cursorEnd : cursorStart), images, keeping: keeping ?? undefined })); else localStorage.removeItem(key); });
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let previousKeep: typeof keeping;
+  let pendingSave: (() => void) | undefined;
+  function flushDraft() {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    pendingSave?.();
+    pendingSave = undefined;
+  }
+  $effect(() => {
+    if (!loaded) return;
+    // Keyboard teardown clears the live syllable before the parent is destroyed.
+    const storage = key;
+    const draft = { body: shown, images, keeping: keeping ?? undefined };
+    const empty = !draft.body && !draft.images.length && !draft.keeping;
+    pendingSave = () => {
+      if (empty) localStorage.removeItem(storage);
+      else localStorage.setItem(storage, JSON.stringify(draft));
+    };
+    if (!thread || empty || keeping !== previousKeep) flushDraft();
+    else saveTimer ??= setTimeout(flushDraft, 180);
+    previousKeep = keeping;
+  });
   // An open edit is saved before anything is sent, so sending never drops it; one that cannot be saved stops the send and says so here.
   $effect(() => { if (editing) return outbox.hold(async () => { const saved = await revise(); if (!saved) unkept = `Nothing was sent: this edit could not be saved. ${outbox.reason || 'Save or cancel it, then send again.'}`; return saved; }); });
   async function attach(files: File[]) {
@@ -114,15 +214,45 @@
   }
   // The text leaves the input at once and shows as being written until the workspace answers. Answers false only when it could not be kept; it then returns to the input, before anything typed since. A second press waits for the first.
   let turn: Promise<unknown> = Promise.resolve();
-  function write() { keyboard?.flush(); const next = turn.then(keep); turn = next; return next; }
-  async function keep() {
+  function write(posting = false) {
+    finishInput();
+    const epoch = outbox.connection;
+    const next = turn.then(() => loaded && epoch === outbox.connection && keep(posting));
+    turn = next;
+    return next;
+  }
+  async function prepareSend() {
+    const kept = await write(true);
+    if (kept && !ready && (!thread || matchMedia('(max-height: 500px)').matches)) keyboardOpen = false;
+    return kept;
+  }
+  async function keep(posting: boolean) {
     if (!ready) return !uploading;
     const held = { id: crypto.randomUUID(), body, images }; const ids = images.length ? images.map(i => i.id) : undefined;
-    keeping = held; body = ''; images = []; unkept = '';
-    const kept = await outbox.write(thread ? { operation: 'comment', thread, body: held.body, images: ids, ...(report ? { report } : {}) } : { operation: 'discuss', target, body: held.body, session: null, images: ids }, held.id);
+    keeping = held; cursorStart = cursorEnd = 0; body = ''; images = []; unkept = '';
+    const writing = outbox.write(thread ? { operation: 'comment', thread, body: held.body, images: ids, ...(report ? { report } : {}) } : { operation: 'discuss', target, body: held.body, session: null, images: ids }, held.id, posting);
+    outbox.writes.set(held.id, writing);
+    try { return await finish(held, writing); }
+    finally { outbox.writes.delete(held.id); }
+  }
+  async function finish(held: Held, writing: Promise<boolean>) {
+    const kept = await writing;
+    if (!loaded) return kept;
     keeping = null;
     if (kept) { removed = null; wrote(); }
-    else { body = [held.body, body].filter(Boolean).join('\n'); images = [...held.images, ...images]; unkept = `The written message was not kept; it is still in its input. ${outbox.reason}`; }
+    else {
+      keyboard?.clearActiveChars();
+      const prefix = held.body && shown ? held.body + '\n' : held.body;
+      cursorStart += prefix.length;
+      cursorEnd += prefix.length;
+      body = prefix + body;
+      if (editor) {
+        editor.setRangeText(prefix, 0, 0);
+        editor.setSelectionRange(cursorStart + inline.length, (inline ? cursorStart : cursorEnd) + inline.length, direction);
+      }
+      images = [...held.images, ...images];
+      unkept = `The written message was not kept; it is still in its input. ${outbox.reason}`;
+    }
     return kept;
   }
   // An emptied edit keeps the editor open: the written text is deleted only by Delete.
@@ -143,17 +273,21 @@
     const action = pressed(e);
     if (action === 'nothing') return;
     e.preventDefault();
-    void save().then(kept => { if (kept && action === 'send') void outbox.sendAll(); });
+    if (action === 'send') void outbox.sendAll(save === write ? prepareSend : save);
+    else void save();
   }
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
+<svelte:window onpagehide={flushDraft} />
+<svelte:document onvisibilitychange={() => { if (document.hidden) flushDraft(); }} />
 {#snippet thumb(id: string)}{#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer" aria-label="Enlarge attached image"><img src={url} alt="Attached" /></a>{:catch}<span class="muted">Image unavailable</span>{/await}{/snippet}
-<form class="composer" class:thread-composer={!!thread} class:board-keyboard={!thread && (keyboardOpen || sysDock)} aria-label={`${label} composer`} onfocusin={() => startDock()} onfocusout={() => { stopDock(); sysDock = false; }} onsubmit={e => { e.preventDefault(); void write().then(kept => { if (kept) void outbox.sendAll(); }); }}>
+<form class="composer" class:thread-composer={!!thread} class:board-keyboard={!thread && (keyboardOpen || sysDock)} aria-label={`${label} composer`} onfocusin={() => startDock()} onfocusout={() => { stopDock(); sysDock = false; }} onsubmit={e => { e.preventDefault(); void outbox.sendAll(prepareSend); }}>
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
     {#each mine as item (item.id)}
       {@const locked = outbox.locked === item.id}
       <div class="written" role="group" aria-label="Written message">
         <p class="state">{locked ? 'Sending' : written}</p>
+        {#if outbox.failures[item.id]}<p class="problem" role="alert">{outbox.failures[item.id]}</p>{/if}
         {#if editing === item.id}
           <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit written message" placeholder="" onkeydown={e => keyed(e, revise)} />
           <div class="acts"><button type="button" disabled={!revision.trim() && !editComposing && !item.command.images?.length} onclick={() => void revise()}>Save</button><button type="button" onclick={() => { editInput?.flush(); editing = ''; }}>Cancel</button></div>
@@ -167,39 +301,52 @@
     {#if arriving}<div class="written arriving" role="group" aria-label="Message being written"><p class="state">Writing…</p><p class="prose">{arriving.body}</p>{#if arriving.images.length}<div class="thumbs">{#each arriving.images as image (image.id)}{@render thumb(image.id)}{/each}</div>{/if}</div>{/if}
     {#if removed}<p class="undo" role="status">Written message deleted. <button type="button" onclick={() => void restore()}>Undo delete</button></p>{/if}
   </div>{/if}
-  <textarea class="text" aria-label={label} bind:this={editor!} value={shown} inputmode={keyboardOpen ? "none" : "text"} oninput={e => { body = e.currentTarget.value; rememberCursor(); }} onpointerdown={e => {
-    keyboard?.flush();
-    if (e.pointerType === 'touch' && !keyboardOpen) {
-      editor.inputMode = 'none';
-      keyboardOpen = true;
-    }
-  }} onselect={rememberCursor} onclick={rememberCursor} onkeyup={rememberCursor} rows="1" {placeholder} maxlength="65536" onpaste={paste} onkeydown={e => { keyboard?.flush(); keyed(e, write); }}></textarea>
+  {@render recovery?.()}
+  <textarea class="text" aria-label={label} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
+    onbeforeinput={finishInput} oninput={e => { body = e.currentTarget.value; rememberCursor(); }}
+    onpointerdown={e => {
+      finishInput();
+      touch = e.pointerType === 'touch';
+      if (touch) editor.inputMode = 'none';
+    }}
+    onselect={rememberCursor} onclick={() => {
+      rememberCursor();
+      if (touch && !keyboardOpen) toggleKeyboard();
+    }} onkeyup={rememberCursor} rows="1" {placeholder} maxlength="65536" onpaste={paste}
+    onkeydown={e => { finishInput(); keyed(e, write); }}></textarea>
   {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}><span>×</span></button></span>{/each}</div>{/if}
   <div class="row">
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images" onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />
     <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{uploading ? '…' : '＋'}</span></button>
-    <button type="button" aria-label="Toggle virtual keyboard" aria-pressed={keyboardOpen} onclick={() => { if (keyboardOpen) { keyboard?.flush(); editor.blur(); } else { rememberCursor(); editor.blur(); } keyboardOpen = !keyboardOpen; }}><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M7 15h10"/></svg></button>
+    <button type="button" class="keyboard-toggle" aria-label="Toggle virtual keyboard" aria-pressed={keyboardOpen} onclick={toggleKeyboard}><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M7 15h10"/></svg></button>
     <button class="write action" type="button" aria-label="Write" title="Write · Ctrl / ⌘ + Enter" disabled={!ready} onpointerdown={e => tipStart('write', e)} onpointerup={tipEnd} onpointercancel={tipEnd} onclick={e => actionClick(e, () => void write())}><span aria-hidden="true">✎</span><span class="tip" class:visible={tip === 'write'} role="tooltip">Write · Ctrl / ⌘ + Enter</span></button>
     <button class="send action" type="submit" aria-label={sendLabel} title={`Send ${total} · Ctrl / ⌘ + Shift + Enter${elsewhere ? ` · ${elsewhere} on other post-its` : ''}`} disabled={!outbox.online || outbox.sending || uploading || !loaded || !total} onpointerdown={e => tipStart('send', e)} onpointerup={tipEnd} onpointercancel={tipEnd} onclick={e => { if (longPress) { e.preventDefault(); longPress = false; } else tip = ''; }}><span aria-hidden="true">➤{#if total > 1}<sup>{total}</sup>{/if}</span><span class="tip" class:visible={tip === 'send'} role="tooltip">Send {total} · Ctrl / ⌘ + Shift + Enter{#if elsewhere} · {elsewhere} on other post-its{/if}</span></button>
   </div>
   {#if unkept}<p class="problem" role="status">{unkept}</p>{/if}
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   {#if keyboardOpen}
-    <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else if (images.length) problem = 'The clipboard was empty, so nothing was pasted.'; }).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={() => { keyboard?.flush(); keyboardOpen = false; editor.blur(); }} ontext={insert} onkey={keyboardKey} oncompose={(value: string) => composing = value} />
+    <div {@attach keyboardSurface}><VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else if (images.length) problem = 'The clipboard was empty, so nothing was pasted.'; }).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={toggleKeyboard} ontext={insert} onkey={keyboardKey} oncompose={compose} onpreview={thread ? preview : undefined} /></div>
   {/if}
 </form>
 <style>
-  .composer { position: relative; z-index: 3; background: var(--row); padding: 8px; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
+  @media (pointer: fine) { button.keyboard-toggle[aria-pressed="false"] { display: none; } }
+  .composer { position: relative; z-index: 3; padding: var(--g3) var(--g5); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
+  :global(.board-stack) > .composer { padding: 0; border: 0; }
   /* What is written scrolls above the input, so a long written message never pushes the input out of view. */
-  .kept-list { background: var(--row); display: grid; gap: var(--g2); max-height: min(190px, calc(var(--visible-height, 100dvh) * .22)); overflow-y: auto; overscroll-behavior: contain; }
+  .kept-list { display: grid; gap: var(--g2); max-height: min(190px, calc(var(--visible-height, 100dvh) * .22)); overflow-y: auto; overscroll-behavior: contain; }
   .kept-list.editing { max-height: min(520px, calc(var(--visible-height, 100dvh) * .7)); }
-  .thread-composer .kept-list { position: absolute; bottom: 100%; left: 0; right: 0; z-index: 2; }
-  .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: 6px 8px; }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; }.written .prose { margin: 2px 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }
-  .acts { display: flex; gap: var(--g2); }.acts button, .undo button { font-size: var(--fs-ui); padding: 1px 8px; }.written :global(textarea) { min-height: 60px; font-size: var(--fs-read); margin: 4px 0; }.undo { margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
+  .thread-composer :global(.vkb) { padding-bottom: 0; }
+  .thread-composer .kept-list { background: var(--bg); position: absolute; bottom: 100%; left: 0; right: 0; z-index: 2; }
+  .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: var(--g2) var(--g3); }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; }.written .prose { margin: var(--g0) 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }
+  .acts { display: flex; gap: var(--g2); }.acts button, .undo button { font-size: var(--fs-ui); padding: var(--space-hairline) var(--g3); }.written :global(textarea) { min-height: 60px; font-size: var(--fs-read); margin: var(--g1) 0; }.undo { padding: 0 var(--g5); margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
   .row { display: flex; gap: var(--g2); align-items: stretch; justify-content: flex-end; }.attach { margin-right: auto; }
-  .text { min-width: 0; min-height: 42px; max-height: min(168px, calc(var(--visible-height, 100dvh) * .22)); field-sizing: content; resize: none; font-size: var(--fs-read); line-height: 1.4; padding: 9px 10px; }
-  .send, .attach, .write { min-height: 42px; min-width: var(--tap); line-height: 1.15; }.attach { padding: 0 6px; font-size: var(--fs-title); color: var(--fg-muted); }.write, .send { padding: 2px 12px; font-size: var(--fs-body); }.send { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); } .action { position: relative; font-size: 20px; } .tip { display: none; position: absolute; bottom: calc(100% + 6px); right: 0; width: max-content; max-width: 80vw; padding: 5px 8px; background: var(--fg); color: var(--bg); font-size: var(--fs-ui); z-index: 10; } .action:hover .tip, .action:focus-visible .tip, .tip.visible { display: block; }.send:hover { background: var(--surface-hi); }
-  input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: 90px; overflow-y: auto; padding: 11px 11px 0 0; }.thumbs img { display: block; width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }.thumb { position: relative; display: block; }.unattach { position: absolute; top: -11px; right: -11px; width: 44px; height: 44px; padding: 0; display: flex; justify-content: center; align-items: center; background: transparent; }.unattach span { width: 22px; height: 22px; line-height: 22px; font-size: 16px; border-radius: 50%; background: var(--bg); }.problem { margin: 0; font-size: var(--fs-body); color: var(--err); }
+  .text { min-width: 0; min-height: 42px; max-height: min(168px, calc(var(--visible-height, 100dvh) * .22)); field-sizing: content; resize: none; font-size: var(--fs-read); line-height: 1.4; padding: var(--g4); }
+  .send, .attach, .write { min-height: 42px; min-width: var(--tap); line-height: 1.15; }.attach { padding: 0 var(--g2); font-size: var(--fs-title); color: var(--fg-muted); }.write, .send { padding: var(--g0) var(--g5); font-size: var(--fs-body); }.send { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); } .action { position: relative; font-size: 20px; } .tip { display: none; position: absolute; bottom: calc(100% + 6px); right: 0; width: max-content; max-width: var(--width-tip); padding: var(--g2) var(--g3); background: var(--fg); color: var(--bg); font-size: var(--fs-ui); z-index: 10; } .action:focus-visible .tip, .tip.visible { display: block; }.send:hover { background: var(--surface-hi); }
+  input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: 90px; overflow-y: auto; padding: var(--space-thumb) var(--space-thumb) 0 0; }.thumbs img { display: block; width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }.thumb { position: relative; display: block; }.unattach { position: absolute; top: calc(-1 * var(--space-thumb)); right: calc(-1 * var(--space-thumb)); width: var(--tap); height: 44px; padding: 0; display: flex; justify-content: center; align-items: center; background: transparent; }.unattach span { width: var(--width-dismiss); height: 22px; line-height: 22px; font-size: 16px; border-radius: 50%; background: var(--bg); }.problem { margin: 0; font-size: var(--fs-body); color: var(--err); }
+  @media (max-height: 500px) and (pointer: coarse) {
+    .board-keyboard :global(.vkb) { --kh: 44px; --kf: 16px; --khint: 9px; padding-bottom: var(--space-inset); }
+  }
+  @media (hover: hover) { .action:enabled:hover .tip { display: block; } .composer:has(textarea:focus) .action:hover .tip:not(.visible) { display: none; } }
   @media (max-width: 650px), (pointer: coarse) { .text, .written :global(textarea) { font-size: var(--fs-input); } }
-  @media (max-width: 650px), (pointer: coarse) { .board-keyboard { position: fixed; z-index: 25; left: 0; right: 0; bottom: var(--keyboard, 0px); max-height: var(--visible-height, 100dvh); overflow-y: auto; } .acts button, .undo button, .unattach, .send, .attach, .write, .row > button { min-height: var(--tap); min-width: var(--tap); }.text { min-height: var(--tap); }.acts { gap: var(--g4); } }
+  @media (max-width: 650px), (pointer: coarse) { .composer.board-keyboard { padding: var(--g3) var(--g5); border-top: 1px solid var(--line); background: var(--bg); position: fixed; z-index: 25; left: 0; right: 0; bottom: var(--keyboard, 0px); max-height: var(--visible-height, 100dvh); overflow-y: auto; } .acts button, .undo button, .unattach, .send, .attach, .write, .row > button { min-height: var(--tap); min-width: var(--tap); }.text { min-height: var(--tap); }.acts { gap: var(--g4); } }
 </style>

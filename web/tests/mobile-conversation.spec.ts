@@ -1,0 +1,259 @@
+import { expect, test, type Locator } from '@playwright/test';
+import { kept, message, open, pane, shot, started } from './comment-fixture.ts';
+
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+const title = 'Planning the next release and making the mobile conversation easier to read while typing';
+const height = (element: Locator) => element.evaluate(e => e.getBoundingClientRect().height);
+const select = (field: Locator, start: number, end: number) => field.evaluate((t: HTMLTextAreaElement, [a, b]) => {
+  t.setSelectionRange(a, b);
+  t.dispatchEvent(new Event('select', { bubbles: true }));
+}, [start, end] as const);
+const contact = (key: Locator, type: 'pointerdown' | 'pointerup' | 'pointercancel', pointerId = 7) =>
+  key.dispatchEvent(type, { pointerId, pointerType: 'touch', bubbles: true, cancelable: true });
+
+test('a tap targets Message, with the conversation and the growing field above the keys', async ({ page }, info) => {
+  const f = await started(page, [title]);
+  try {
+    await open(page, title);
+    const field = message(page);
+    const keyboard = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+    const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
+    await field.tap();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute('inputmode', 'none');
+    await expect(field).toHaveValue('');
+    const original = await field.elementHandle();
+    await field.evaluate(el => el.addEventListener('blur', () => el.setAttribute('data-blurred', 'yes')));
+    await key('h').tap();
+    await key('i').tap();
+    await expect(field).toHaveValue('hi');
+    await shot(page, info, 'phone-focused');
+    expect(await height(pane(page).locator('h2').first())).toBeLessThan(30);
+    expect(await height(pane(page).locator('.pane-body'))).toBeGreaterThan(300);
+    const gap = () => keyboard.locator('.vkb-bottom').evaluate(el => innerHeight - el.getBoundingClientRect().bottom);
+    expect(await gap()).toBeGreaterThanOrEqual(0);
+    expect(await gap()).toBeLessThanOrEqual(10);
+    await page.evaluate(() => document.documentElement.style.setProperty('--sb', '34px'));
+    expect(await gap()).toBeGreaterThanOrEqual(34);
+    expect(await gap()).toBeLessThanOrEqual(44);
+
+    await select(field, 1, 1);
+    await f.apply('fixture-codex', { operation: 'comment', thread: f.show().comments[0].thread, body: 'A reply while typing.' });
+    await expect(pane(page)).toContainText('A reply while typing.', { timeout: 15000 });
+    await key('a').tap();
+    await expect(field).toHaveValue('hai');
+    await select(field, 3, 3);
+    const small = await height(field);
+    for (let i = 0; i < 8; i++) await key('Enter').tap();
+    expect(await height(field)).toBeGreaterThan(small);
+    expect(await height(field)).toBeLessThanOrEqual(168);
+    await key('a').tap();
+    await expect.poll(() => field.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+    for (let i = 0; i < 9; i++) await key('Backspace').tap();
+    expect(await height(field)).toBe(small);
+    expect(await original!.evaluate(el => el === document.activeElement && !el.hasAttribute('data-blurred'))).toBe(true);
+    await pane(page).getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
+    await page.setViewportSize({ width: 390, height: 544 });
+    expect(await height(pane(page).locator('.pane-body'))).toBeGreaterThan(200);
+    expect(await field.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(544);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const draft = 'A line that wraps when the viewport becomes narrower than before.\nA new line';
+    await field.fill(draft);
+    await page.reload();
+    await expect(field).toHaveValue(draft);
+    const wide = await height(field);
+    expect(wide).toBeGreaterThan(small);
+    await page.setViewportSize({ width: 280, height: 844 });
+    await expect.poll(() => height(field)).toBeGreaterThan(wide);
+  } finally { await f.close(); }
+});
+
+test('the first frame of each touch shows its letter and caret, including live Hangul', async ({ page, browserName }) => {
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  const f = await started(page);
+  try {
+    await open(page, 'Alpha plan');
+    const field = message(page);
+    await field.tap();
+    const keyboard = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+    const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
+    const samples = await field.evaluateHandle((t: HTMLTextAreaElement) => {
+      const results: { type: string; ready: number; frame: number; text: string; selection: number[]; focused: boolean }[] = [];
+      let start = 0, ready = -1, pressed = false;
+      const replace = t.setRangeText.bind(t);
+      t.setRangeText = (text: string, from?: number, to?: number, mode?: SelectionMode) => {
+        if (from === undefined || to === undefined) replace(text);
+        else replace(text, from, to, mode);
+        if (pressed && ready < 0) ready = performance.now() - start;
+      };
+      document.addEventListener('pointerdown', e => {
+        pressed = true;
+        start = performance.now();
+        ready = -1;
+        requestAnimationFrame(() => results.push({
+          type: e.pointerType, ready, frame: performance.now() - start, text: t.value,
+          selection: [t.selectionStart, t.selectionEnd], focused: t === document.activeElement,
+        }));
+      }, true);
+      document.addEventListener('pointerup', () => pressed = false, true);
+      return results;
+    });
+    const names = ['ㅎ', 'ㅏ', 'ㄴ', 'ㄱ', 'ㅡ', 'ㄹ'];
+    const expected = ['ㅎ', '하', '한', '한ㄱ', '한그', '한글'];
+    const tap = async (name: string) => {
+      await key(name).tap();
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+    };
+    for (const name of names) await tap(name);
+    await tap('Switch language · hold or swipe up for Emoji / Math');
+    for (const name of 'keyboard') {
+      await tap(name);
+      expected.push(expected.at(-1) + name);
+    }
+    await key('a').click({ delay: 90 });
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+    const data = await samples.jsonValue();
+    data.splice(names.length, 1);
+    console.log(browserName, 'pointerdown to range and first frame (ms)', data.map(({ ready, frame }) => [ready, frame]));
+    expect(data.map(row => row.text)).toEqual([...expected, '한글keyboarda']);
+    for (const [index, row] of data.entries()) {
+      expect(row.type).toBe(index === expected.length ? 'mouse' : 'touch');
+      expect(row.ready).toBeGreaterThanOrEqual(0);
+      expect(row.selection).toEqual([row.text.length, row.text.length]);
+      expect(row.focused).toBe(true);
+    }
+    await expect(field).toHaveValue('한글keyboarda');
+  } finally { await f.close(); }
+});
+
+test('pending contacts are reversible and only released text enters the stored draft and Write', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  const f = await started(page);
+  try {
+    await open(page, 'Alpha plan');
+    const field = message(page);
+    await field.tap();
+    const keyboard = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+    const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
+    const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
+    const draft = () => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}').body, storage);
+    await field.fill('A selection B');
+    await select(field, 1, 12);
+    await contact(key('ㄱ'), 'pointerdown');
+    await expect(field).toHaveValue('AㄱB');
+    await contact(key('ㄱ'), 'pointercancel');
+    await expect(field).toHaveValue('A selection B');
+    expect(await field.evaluate((t: HTMLTextAreaElement) => [t.selectionStart, t.selectionEnd])).toEqual([1, 12]);
+    await contact(key('ㄱ'), 'pointerdown');
+    await contact(key('ㅏ'), 'pointerdown', 8);
+    await contact(key('ㄱ'), 'pointerup');
+    await contact(key('ㅏ'), 'pointerup', 8);
+    await key('ㄱ').tap();
+    await expect(field).toHaveValue('A각B');
+    await contact(key('ㅏ'), 'pointerdown');
+    await expect(field).toHaveValue('A가가B');
+    await expect.poll(draft).toBe('A각B');
+    await contact(key('ㅏ'), 'pointercancel');
+    await expect(field).toHaveValue('A각B');
+    await contact(key('ㅏ'), 'pointerdown');
+    await pane(page).getByRole('button', { name: 'Write', exact: true }).tap();
+    await contact(key('ㅏ'), 'pointerup');
+    await expect(kept(page)).toContainText('A각B');
+    await expect(field).toHaveValue('');
+    expect(f.show().drafts!.map(d => d.command.body)).toEqual(['A각B']);
+  } finally { await f.close(); }
+});
+
+test('a refused Write precedes Korean input typed meanwhile, including after a reload', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
+  const f = await started(page);
+  try {
+    const refusal = Promise.withResolvers<void>();
+    await page.route('**/api/drafts/**', async route => {
+      await refusal.promise;
+      await route.fulfill({ status: 503, json: { error: 'The store is busy.' } });
+    });
+    await open(page, 'Alpha plan');
+    const field = message(page);
+    await field.tap();
+    await field.fill('First');
+    await pane(page).getByRole('button', { name: 'Write', exact: true }).tap();
+    await expect(field).toHaveValue('');
+    const key = (name: string) => pane(page).getByRole('button', { name, exact: true });
+    await key('ㅎ').tap();
+    await key('ㅏ').tap();
+    await expect(field).toHaveValue('하');
+    await expect(field).toBeFocused();
+    refusal.resolve();
+    await expect(field).toHaveValue('First\n하');
+    await key('ㄴ').tap();
+    await expect(field).toHaveValue('First\n한');
+    await page.reload();
+    await expect(field).toHaveValue('First\n한');
+    expect(f.show().drafts).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test('a typing burst shares one draft save and leaving the conversation flushes the next one', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const f = await started(page);
+  try {
+    await open(page, 'Alpha plan');
+    const field = message(page);
+    await field.tap();
+    const keyboard = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+    const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
+    const writes = await page.evaluateHandle(storage => {
+      const saved: string[] = [];
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(name, value) {
+        if (name === storage) saved.push(JSON.parse(value).body);
+        set.call(this, name, value);
+      };
+      return saved;
+    }, 'ac.compose.thread.' + f.show().comments[0].thread);
+    await key('a').evaluate(async el => {
+      for (let i = 0; i < 6; i++) {
+        for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 4, pointerType: 'touch' }));
+        await Promise.resolve();
+      }
+    });
+    await expect(field).toHaveValue('aaaaaa');
+    await expect.poll(() => writes.jsonValue()).toEqual(['aaaaaa']);
+    await key('Switch language · hold or swipe up for Emoji / Math').tap();
+    await key('ㅎ').tap();
+    await expect(field).toHaveValue('aaaaaaㅎ');
+    await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+    expect(await writes.jsonValue()).toEqual(['aaaaaa', 'aaaaaaㅎ']);
+    await open(page, 'Alpha plan');
+    await expect(field).toHaveValue('aaaaaaㅎ');
+    expect(errors).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test('Backspace with another finger cannot commit or duplicate a pending letter', async ({ page }) => {
+  const f = await started(page);
+  try {
+    await open(page, 'Alpha plan');
+    const field = message(page);
+    await field.tap();
+    const key = (name: string) => pane(page).getByRole('button', { name, exact: true });
+    const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
+    for (const action of ['pointercancel', 'pointerup'] as const) {
+      await field.fill('ab');
+      await contact(key('z'), 'pointerdown');
+      await expect(field).toHaveValue('abz');
+      await contact(key('Backspace'), 'pointerdown', 8);
+      await contact(key('Backspace'), 'pointerup', 8);
+      await contact(key('z'), action);
+      const expected = action === 'pointercancel' ? 'a' : 'az';
+      expect(await field.inputValue()).toBe(expected);
+      expect(await field.evaluate((t: HTMLTextAreaElement) => t.selectionStart)).toBe(expected.length);
+      await expect.poll(() => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}').body, storage)).toBe(expected);
+      await page.reload();
+      await expect(field).toHaveValue(expected);
+      if (action === 'pointercancel') await field.tap();
+    }
+  } finally { await f.close(); }
+});
