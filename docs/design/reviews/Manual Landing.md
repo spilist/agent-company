@@ -79,7 +79,11 @@ This reproduced the reported defect without a production merge.
 |---|---|---|---|
 | Require the current tested pair, merge identity and all six merge conditions | Lean [currentTest and manualClear](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
 | Count distinct answers and apply pending questions, decision precedence and approval | Lean allAnswered, blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |
-| Observe each page of current and previous names and flag paths under `web/` for decisionClear | Handwritten screen_files in the manual adapter | The repository layout and GitHub rename fields supply a minimum screen signal, supplemented by main's judgment of other effects | Rename out of web and incomplete file list fixtures |
+| Stop before staging a fifth comparison | Lean captureRoom | Modeled disk bound | Translated rule comparison |
+| Claim and release the build slot, then publish the complete comparison | Handwritten capture adapter using the existing slot rules | Local build products and atomic directory rename | Local two-revision replay with a single reusable slot |
+| Require captures for web paths except Markdown and require an illustrated decision on a difference | Lean screenPath, screensReady, illustrated and decisionClear | Modeled with the existing question ordering | Translated rule comparison |
+| Observe both names, the complete PR file list, the Verify merge and tree, and the latest question's image IDs | Handwritten manual adapter | GitHub pagination, step names and workspace wire fields | Documentation, rename, missing evidence, replacement approval and recovery fixtures |
+| Build a pair, photograph the same fixture, compare RGB samples, generate difference images and verify their hashes against disk and the question | Handwritten [screen comparison](../../../crates/ac-cli/src/workspace/landing/screens.rs) | Local Git, process, browser, image and filesystem boundaries | Two-width replay, changed pixel, stale receipt, missing and wrong-sized PNGs |
 | Read comment order, author, timestamps and body digest | Handwritten review adapter | GitHub supplies comment identities and edits | Edited review and answer fixtures |
 | Persist a hold, send a pinned merge and confirm ordered parents | Handwritten manual adapter | Filesystem and remote effects under the single operator assumption | Lost reply, red main and reversed parent fixtures |
 | Read the PR association and the successful job's event identity | Handwritten [GitHub adapter](../../../crates/ac-cli/src/workspace/landing/manual.rs) | REST job and step fields are provider observations | Fake GitHub through the merge request boundary |
@@ -238,3 +242,46 @@ The controller test reads that condition again after restart.
 The positive path checks the installed revision before announcing success.
 The real web bootstrap and lock comparison run in the development checkout.
 These checks provide no evidence of a production installation.
+
+## Screen comparison
+
+At `c6d08631`, replaying the web names from PRs 272 and 277 through the [manual fixture](../../../crates/ac-cli/src/workspace/landing/manual_screen_tests.rs) produced `decision clear=false` and no merge request in either case.
+The same run with a guide outside the web tree reached the simulated merge.
+The isolated Rust launcher supplied a private HOME and restricted PATH in the worker slot.
+
+| Surface at that revision | Detection gap | Prevention |
+|---|---|---|
+| `manual.rs:117–140` | The path prefix included all documentation | Observe both names and keep a code rename in scope even when the destination is Markdown |
+| `manual.rs:348–355` | A web path alone became a screen effect | Compare complete paired captures of the verified integration before asking |
+| `manual_tests.rs:94` | The success fixture always had a rename out of web and an approval | Exercise documentation and equal images without any question, then a difference with a later unillustrated approval |
+| `manual.rs:392–416` | The parents alone could not establish the installed tree | Compare the tree of the actual merge with the photographed Verify tree on both confirmation paths |
+
+The [capture command](../../../crates/ac-cli/src/workspace/landing/screens/capture.rs) builds the first parent and the two-parent merge in successive disposable claims of a [work slot](<../../../crates/ac-cli/src/slots/Slot Contract.md>).
+It runs the existing [look driver](../../../web/look.mjs) against separate copies of one newly seeded workspace with the same sample repository.
+The sample covers level zero, a repository, a goal, a post-it, files and links at 390×844 touch and 1280×800.
+Missing or malformed images cannot establish equality.
+The comparison uses decoded opaque RGB bytes without a tolerance and records each input digest and exact count.
+The red markers extend three pixels around changes for visibility.
+The count excludes the extra marker area.
+
+On the first replay of PR 277 at `dcf8ee9f`, the phone files drawer differed by 41,620 pixels.
+The driver at `look.mjs:151–182` waited for visibility and photographed the drawer while it was moving.
+The [drawer](../../../web/src/RepositoryFiles.svelte) animates for 180 ms.
+Both product rule reports passed at different offsets.
+Applying zero animation and transition duration to both temporary builds and seeding after compilation gave twelve equal pairs.
+Adding a single fixed red pixel to the rendered page in a disposable integration produced exactly one changed pixel per image and six difference sheets.
+Installed photographs keep their normal behavior.
+This measures still images only.
+Main must check motion, other states, the rule reports and effects outside the sample separately.
+Dynamic content or an unsettled render can still produce a difference.
+Inspect the cause before asking and never discard differing pixels.
+
+Both independent design reviewers identified an approval without evidence as a counterexample.
+One also identified the recovery tree gap.
+The [procedure](../../Landing.md#decision-and-merge) now requires main's private comparison even with an affirmative answer for web code.
+Land recomputes the comparison before the final PR, workspace and review reads.
+The latest qualifying approval must include every generated sheet by content digest.
+An explicit decision, earlier refusal or pending question still binds on equal images.
+The hold and successful result carry the comparison through recovery.
+This assumes trusted local builds, driver and private evidence under one operator.
+The automatic provider remains outside this check and off pending its own qualification.

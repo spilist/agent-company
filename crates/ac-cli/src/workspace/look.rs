@@ -195,17 +195,18 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
     fs::create_dir_all(&out)?;
     let out = out.canonicalize()?;
     let scratch = scratch()?;
-    let result = serve_and_capture(&store, &ac, &assets, &out, &scratch);
+    let result = serve_and_capture(&store, &ac, &assets, &out, &scratch, None);
     let _ = fs::remove_dir_all(&scratch);
     result
 }
 
-fn serve_and_capture(
+pub(super) fn serve_and_capture(
     store: &Path,
     ac: &Path,
     assets: &Path,
     out: &Path,
     scratch: &Path,
+    repositories: Option<&Path>,
 ) -> Result<()> {
     let copy = scratch.join("store");
     copy_store(store, &copy)?;
@@ -222,7 +223,13 @@ fn serve_and_capture(
         .env("AC_OVERLORD", "")
         .env_remove("AC_OVERLORD_PAGE")
         .stdout(Stdio::piped());
-    if std::env::var_os("XDG_RUNTIME_DIR").is_none_or(|v| v.is_empty()) {
+    if let Some(file) = repositories {
+        command
+            .env_clear()
+            .env("HOME", scratch)
+            .env("AC_REPOSITORIES", file)
+            .env("XDG_RUNTIME_DIR", scratch);
+    } else if std::env::var_os("XDG_RUNTIME_DIR").is_none_or(|v| v.is_empty()) {
         // The disposable server writes reply routes here; it lives inside the
         // scratch directory and is removed with it.
         command.env("XDG_RUNTIME_DIR", scratch);

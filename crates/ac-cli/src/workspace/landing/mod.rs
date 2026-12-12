@@ -9,6 +9,7 @@ mod github_publish;
 pub mod installer;
 pub(super) mod manual;
 pub mod repair;
+pub(super) mod screens;
 pub mod supervisor;
 #[cfg(test)]
 mod tests;

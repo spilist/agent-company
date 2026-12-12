@@ -55,6 +55,30 @@ pub fn latest_decision(earlier: Option<bool>, same_report: bool, superseded: boo
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn capture_room(entries: u64) -> bool {
+    entries < 4
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn screen_path(web: bool, markdown: bool) -> bool {
+    web && !markdown
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn screens_ready(web: bool, changed: Option<bool>) -> bool {
+    !web || changed.is_some()
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn illustrated(changed: Option<bool>, attached: bool) -> bool {
+    !(changed == Some(true)) || attached
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn decision_clear(pending: bool, screen: bool, requested: bool, approved: bool) -> bool {
     !pending && (!(screen || requested) || approved)
 }
@@ -344,6 +368,10 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "all_answered" => all_answered(Case::read(&args[0]), Case::read(&args[1])).show(),
         "blocks_landing" => blocks_landing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "latest_decision" => latest_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "capture_room" => capture_room(Case::read(&args[0])).show(),
+        "screen_path" => screen_path(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "screens_ready" => screens_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "illustrated" => illustrated(Case::read(&args[0]), Case::read(&args[1])).show(),
         "decision_clear" => decision_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "manual_clear" => manual_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "main_red" => main_red(&<Option<String>>::read(&args[0])).show(),

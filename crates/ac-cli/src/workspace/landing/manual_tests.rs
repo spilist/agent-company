@@ -4,6 +4,7 @@ use std::os::unix::fs::symlink;
 const HEAD: &str = "1111111111111111111111111111111111111111";
 const BASE: &str = "2222222222222222222222222222222222222222";
 const MERGED: &str = "3333333333333333333333333333333333333333";
+const TREE: &str = "5555555555555555555555555555555555555555";
 const TRIAL: &str = "4444444444444444444444444444444444444444";
 
 fn ready_review(text: &str) -> String {
@@ -34,7 +35,8 @@ fn approve(view: &mut Value) {
 #[test]
 fn commander_must_approve_this_report() {
     let mut view = workspace();
-    let clear = |v: &Value| decision(v, "task", report(v, "task").unwrap(), true, false).unwrap();
+    let clear =
+        |v: &Value| decision(v, "task", report(v, "task").unwrap(), &Value::Null, true).unwrap();
     assert!(!clear(&view));
     approve(&mut view);
     assert!(clear(&view));
@@ -86,13 +88,9 @@ fn fake(dir: &Path) {
     store(
         dir,
         "commit",
-        json!({"sha":MERGED,"parents":[{"sha":BASE},{"sha":HEAD}]}),
+        json!({"sha":MERGED,"tree":{"sha":TREE},"parents":[{"sha":BASE},{"sha":HEAD}]}),
     );
-    store(
-        dir,
-        "files",
-        json!([{"filename":"docs/Guide.md","previous_filename":"web/page.svelte"}]),
-    );
+    store(dir, "files", json!([{"filename":"docs/Guide.md"}]));
     store(
         dir,
         "comments",
@@ -115,7 +113,7 @@ fn fake(dir: &Path) {
         dir,
         "jobs",
         json!({"total_count":2,"jobs":[{"name":"verify","head_sha":HEAD,"conclusion":"success",
-        "steps":[{"name":format!("Record tree for PR #7 base {BASE} merge {TRIAL}"),"conclusion":"success"}]},
+        "steps":[{"name":format!("Record tree for PR #7 base {BASE} merge {TRIAL}"),"conclusion":"success"},{"name":format!("Verified tree {TREE}"),"conclusion":"success"}]},
         {"name":"docs","head_sha":HEAD,"conclusion":"success"}]}),
     );
     store(
@@ -192,7 +190,7 @@ fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
         repository: REPO,
         executable: &dir.join("gh"),
     };
-    let run = |v: &Value| attempt(&gh, &dir.join("hold"), "task", 7, false, || Ok(v.clone()));
+    let run = |v: &Value| attempt(&gh, &dir.join("hold"), "task", 7, true, || Ok(v.clone()));
     let mut view = workspace();
     fake(dir);
     assert!(
@@ -336,7 +334,7 @@ fn red_main_survives_a_green_rerun_until_human_clearance() {
     store(
         dir,
         "commit",
-        json!({"sha":MERGED,"parents":[{"sha":HEAD},{"sha":BASE}]}),
+        json!({"sha":MERGED,"tree":{"sha":TREE},"parents":[{"sha":HEAD},{"sha":BASE}]}),
     );
     assert!(
         check_merged(&gh, &hold)
@@ -360,6 +358,18 @@ fn ordinary_answer_leaves_routine_and_approved_landing_clear() {
             .as_array_mut()
             .unwrap()
             .push(json!({"thread":"task","actor":"commander","id":"day","body":"Monday"}));
-        assert!(decision(&view, "task", report(&view, "task").unwrap(), screen, false).unwrap());
+        assert!(
+            decision(
+                &view,
+                "task",
+                report(&view, "task").unwrap(),
+                &Value::Null,
+                screen
+            )
+            .unwrap()
+        );
     }
 }
+
+#[path = "manual_screen_tests.rs"]
+mod screen_tests;
