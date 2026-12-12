@@ -11,7 +11,7 @@
   {@const task = data.journal.tasks.find(t => t.id === work.task)}
   {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === work.task)}
   <div class="record">
-    {label} · {work.automatic ? 'Automatic' : 'Manual'} · {stamp(work.reported_at)}
+    {label} · {work.automatic == null ? 'Origin unknown' : work.automatic ? 'Automatic' : 'Manual'} · {stamp(work.reported_at)}
     {#if thread}
       <button title={work.report} onclick={() => open(thread.id)}>{task?.revisions.at(-1)?.title ?? work.task}</button>
     {:else}

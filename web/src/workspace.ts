@@ -47,7 +47,7 @@ export interface Stats {
   totals: { tasks: number; sorties: number; delivered: number; waiting: number; uncertain: number; without_report: number; wasted: number; partial_reports: number; wait_gaps: number };
   tokens: string | null;
 }
-export interface MachineWork { task: string; report: string; reported_at: string; automatic: boolean }
+export interface MachineWork { task: string; report: string; reported_at: string; automatic: boolean | null }
 export interface Machine {
   host: string; local: boolean; checked_at: number | null; fresh: boolean;
   agents: { name: string; profile: 'recognized' | 'missing' | 'unverified' | 'go_login' | null; availability: string; pickup: 'off' | 'unobserved' | 'test_only' | 'in_use'; last: MachineWork | null; test: MachineWork | null }[];

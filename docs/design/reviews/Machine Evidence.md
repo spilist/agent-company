@@ -80,3 +80,12 @@ These checks cannot establish provider usage or a production task release.
 
 The two integration design reviews required a fresh, expiring cell, a check against mixed profiles, matching launch arguments and a separate operator handoff.
 The handoff stays in the workspace with the host-specific preflight and rollback instructions.
+
+## Missing launch evidence
+
+An integration review found that a failed read of confirmed starts could label a local delivery manual.
+The [history adapter](../../../crates/ac-cli/src/workspace/worker/machines/history.rs) substituted an empty set and the browser interpreted false as manual.
+In an isolated test, replacing the fixture ledger with unreadable bytes changed a confirmed automatic origin to false.
+The adapter now preserves a missing observation alongside the unchanged report.
+Only the local controller can confirm automatic launches, so remote manual reports are unaffected.
+The [history test](../../../crates/ac-cli/src/workspace/worker/machines/tests.rs) checks the transition and the browser checks the unknown label.

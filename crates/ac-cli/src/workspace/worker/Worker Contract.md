@@ -254,6 +254,7 @@ Tests display separately and never replace the latest real report.
 A wait, an uncertain report, a new assignee or an open pane cannot supply a delivery.
 The report link opens the task conversation.
 A report does not establish acceptance or slot release.
+A missing or unreadable seat ledger leaves the origin of a local delivery unknown.
 
 Only a confirmed local seat start for the same session and task can establish automatic use.
 Off takes precedence when the loop is disabled or a CLI is excluded.

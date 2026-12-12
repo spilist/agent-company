@@ -54,6 +54,13 @@ fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown()
     assert_eq!(json!(row.last)["task"], "2");
     assert_eq!(json!(row.test)["task"], "3");
     assert!(!row.automatic_work && !row.automatic_test);
+    let local = || history::collect(root, &journal, &sessions, "remote", &BTreeMap::new());
+    let origin = || json!(local()[&("remote".into(), "codex".into())].last)["automatic"].clone();
+    seat::record_start(root, "s", "2").unwrap();
+    seat::confirm_start(root, "s").unwrap();
+    assert_eq!(origin(), true);
+    fs::write(root.join("worker-resume.sqlite"), "unreadable").unwrap();
+    assert_eq!(origin(), serde_json::Value::Null);
     notes[0]["host"] = json!("local");
     fs::write(&path, serde_json::to_vec(&notes).unwrap()).unwrap();
     assert!(read().is_empty());

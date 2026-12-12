@@ -168,7 +168,11 @@ for (const width of [390, 1280]) {
       await expect(other).toContainText('Recognition unknown');
       await expect(other).not.toContainText('Go login');
       await expect(code).not.toContainText('Fit');
-      await code.getByRole('button', { name: 'Check the install guide' }).click();
+      write('worker-runs.json', [{ ...run, host: 'controller', test: false }]);
+      const local = page.getByRole('region', { name: 'controller' });
+      await expect(local).toContainText('Last report · Origin unknown', { timeout: 15000 });
+      await expect(code).not.toContainText('Check the install guide');
+      await local.getByRole('button', { name: 'Check the install guide' }).click();
       await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
     } finally { await f.close(); await page.close(); }
   });

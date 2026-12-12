@@ -106,7 +106,7 @@ pub(super) struct Work {
     task: String,
     report: String,
     reported_at: String,
-    automatic: bool,
+    automatic: Option<bool>,
 }
 
 #[derive(Clone, Default)]
@@ -148,7 +148,7 @@ pub(super) fn collect(
             .and_modify(|old: &mut Run| old.test = rules::test_marked(old.test, run.test))
             .or_insert(run);
     }
-    let automatic = confirmed(root).unwrap_or_default();
+    let starts = confirmed(root);
     let mut out = History::new();
     let engines: HashMap<_, _> = sessions.iter().map(|s| (&s.id, &s.engine)).collect();
     let mut reports = journal
@@ -178,13 +178,15 @@ pub(super) fn collect(
         }
         let automatic = rules::automatic_delivery(
             run.host == here,
-            automatic.contains(&(run.session.clone(), run.task.clone())),
+            starts
+                .as_ref()
+                .is_some_and(|s| s.contains(&(run.session.clone(), run.task.clone()))),
         );
         let work = Work {
             task: task.id.clone(),
             report: report.id.clone(),
             reported_at: report.recorded_at.clone(),
-            automatic,
+            automatic: (run.host != here || starts.is_some()).then_some(automatic),
         };
         let row = out.entry(key.clone()).or_default();
         let rank = ranks.entry(key).or_insert(0);
