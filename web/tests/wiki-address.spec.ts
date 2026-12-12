@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Fixture } from './workspace-fixture.ts';
 
@@ -34,6 +34,8 @@ test('a decision, a page name and a source question lead to the exact publicatio
     ask(other, '--grounds', `Read 「${title}」 first.`);
     const root = f.origin + '/agent-company/';
     const url = root + '?wiki=' + id;
+    const original = f.show().wiki.publications.find(p => p.id === id)!;
+    const published = await readFile(join(f.store, original.path), 'utf8');
     const card = page.locator('[data-decision]');
     const link = card.getByRole('link', { name: 'Wiki · ' + title });
     for (const width of [390, 1280]) {
@@ -52,6 +54,8 @@ test('a decision, a page name and a source question lead to the exact publicatio
       const download = article.getByRole('button', { name: 'Download Markdown ↗' });
       await download.scrollIntoViewIfNeeded();
       await expect(download).toBeInViewport();
+      const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+      expect(await readFile(await file.path(), 'utf8')).toBe(published);
       await page.goBack();
       await card.getByRole('link', { name: 'Read grounds' }).click();
       await expect(page.locator('.message .prose a')).toHaveAttribute('href', '/agent-company/?wiki=' + id);
@@ -95,8 +99,7 @@ test('a decision, a page name and a source question lead to the exact publicatio
     await card.getByRole('link', { name: /Conversation ·/ }).click();
     await expect(page.getByRole('region', { name: 'Conversation', exact: true })).toBeVisible();
     const snapshot = f.show();
-    const original = snapshot.wiki.publications.find(p => p.id === id)!;
-    original.state = 'pending';
+    snapshot.wiki.publications.find(p => p.id === id)!.state = 'pending';
     await page.route('**/api/state', route => route.fulfill({ json: snapshot }));
     await page.goto(url);
     await expect(page.getByText('Published page not found.')).toBeVisible();
