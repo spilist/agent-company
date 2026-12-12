@@ -1,5 +1,5 @@
 mod sources;
-pub(crate) use generated::{mutation_succeeded, publish_mutation};
+pub(crate) use generated::{mutation_failed, mutation_succeeded, publish_mutation};
 mod generated;
 mod length;
 pub mod relations;

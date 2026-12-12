@@ -111,6 +111,12 @@ pub fn publish_mutation(requested: bool, fresh: bool) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn mutation_failed(invalid: bool, unlisted: bool, stale: bool, incomplete: bool, empty: bool, errors: bool) -> bool {
+    ((((invalid || unlisted) || stale) || incomplete) || empty) || errors
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn mutation_succeeded(runner_ok: bool, fresh: bool, applied: bool, released: bool) -> bool {
     ((runner_ok && fresh) && applied) && released
 }
@@ -227,6 +233,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "source_allowed" => source_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "inventory_accepts" => inventory_accepts(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "publish_mutation" => publish_mutation(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "mutation_failed" => mutation_failed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "mutation_succeeded" => mutation_succeeded(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "length_accepts" => length_accepts(Case::read(&args[0]), Case::read(&args[1])).show(),
         "vocabulary" => vocabulary().show(),

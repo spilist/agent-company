@@ -17,6 +17,9 @@ theorem inventory_cannot_grow (found listed previous : Nat)
 
 def publishMutation (requested fresh : Bool) : Bool := requested && fresh
 
+def mutationFailed (invalid unlisted stale incomplete empty errors : Bool) : Bool :=
+  invalid || unlisted || stale || incomplete || empty || errors
+
 def mutationSucceeded (runnerOk fresh applied released : Bool) : Bool :=
   runnerOk && fresh && applied && released
 

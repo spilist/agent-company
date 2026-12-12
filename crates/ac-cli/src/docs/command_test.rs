@@ -304,7 +304,8 @@ fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
         &serde_json::json!({"before":base,"pull_request":{"base":{"sha":base}}}).to_string(),
     );
     assert!(check("push").status.success());
-    write("web/src/sneak.ts", "console.log(1)");
+    write("web/src/+page.ts", "console.log(1)");
+    write("probe.service", "[Service]\n  ExecStart=/bin/sh -c true\n");
     write("web/src/tool.mjs", "export default 1");
     write("worker", concat!("#!", "/bin/sh\n"));
     write("offender.py", "print(1)");
@@ -313,7 +314,8 @@ fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
     assert_eq!(output.status.code(), Some(1));
     for path in [
         "web/src/tool.mjs",
-        "web/src/sneak.ts",
+        "web/src/+page.ts",
+        "probe.service",
         "worker",
         "offender.py",
         "old.rs",
@@ -322,7 +324,7 @@ fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
     }
     write(
         list,
-        "old.rs\t2\ttest\nweb/src/sneak.ts\t1\ttest\nweb/src/tool.mjs\t1\ttest\nworker\t1\ttest\noffender.py\t1\ttest\n",
+        "old.rs\t2\ttest\nweb/src/+page.ts\t1\ttest\nprobe.service\t1\ttest\nweb/src/tool.mjs\t1\ttest\nworker\t1\ttest\noffender.py\t1\ttest\n",
     );
     git(&["add", "."]);
     git(&["commit", "-m", "grow"]);
@@ -333,7 +335,8 @@ fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
     git(&[
         "rm",
         "web/src/tool.mjs",
-        "web/src/sneak.ts",
+        "web/src/+page.ts",
+        "probe.service",
         "worker",
         "offender.py",
         "old.rs",

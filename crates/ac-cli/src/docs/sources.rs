@@ -163,8 +163,9 @@ fn violations(path: &str, executable: bool, bytes: &[u8]) -> Result<u64> {
     }
     Ok(match ext {
         "json" => commands(path, &text)?,
-        "service" => text
+        "service" | "timer" => text
             .lines()
+            .map(str::trim_start)
             .filter(|l| {
                 l.starts_with("Exec")
                     && !l.starts_with("ExecStart=%h/.local/share/agent-company/runtime/current/ac ")
@@ -176,7 +177,7 @@ fn violations(path: &str, executable: bool, bytes: &[u8]) -> Result<u64> {
             .count()
             .max(1) as u64,
         "md" | "txt" | "lock" | "toml" | "png" | "svg" | "woff2" | "webmanifest" | "yaml"
-        | "timer" | "css" => 0,
+        | "css" => 0,
         _ if matches!(
             path.rsplit('/').next(),
             Some("LICENSE" | "lean-toolchain" | ".node-version" | ".gitignore")
@@ -195,8 +196,8 @@ fn unlinked_typescript(files: BTreeMap<String, String>, counts: &mut Counts) {
         .filter(|p| {
             !p.ends_with(".ts")
                 || *p == "web/vite.config.ts"
-                || p.ends_with("/+layout.ts")
-                || p.ends_with("/+page.ts")
+                || (p.starts_with("web/src/routes/")
+                    && (p.ends_with("/+layout.ts") || p.ends_with("/+page.ts")))
         })
         .cloned()
         .collect();
@@ -207,7 +208,17 @@ fn unlinked_typescript(files: BTreeMap<String, String>, counts: &mut Counts) {
         let Some(text) = files.get(&path) else {
             continue;
         };
-        for spec in text.split(['\'', '"']) {
+        for (i, quote) in text.match_indices(['\'', '"']) {
+            let prefix = text[..i].trim_end();
+            if !["from", "import", "import(", "src="]
+                .iter()
+                .any(|token| prefix.ends_with(token))
+            {
+                continue;
+            }
+            let Some((spec, _)) = text[i + 1..].split_once(quote) else {
+                continue;
+            };
             if !spec.starts_with("./") && !spec.starts_with("../") && !spec.starts_with("/src/") {
                 continue;
             }

@@ -45,12 +45,14 @@ pub(super) fn publish(
     }
     let expected = &summary["expected_count"];
     let attempted = &summary["attempted"];
-    let failed = invalid
-        || unregistered > 0
-        || !stale.is_empty()
-        || expected != attempted
-        || expected == 0
-        || summary["errors"] != json!([]);
+    let failed = crate::docs::mutation_failed(
+        invalid,
+        unregistered > 0,
+        !stale.is_empty(),
+        expected != attempted,
+        expected == 0,
+        summary["errors"] != json!([]),
+    );
     let mut readings = vec![
         reading(
             "mutation survivors",

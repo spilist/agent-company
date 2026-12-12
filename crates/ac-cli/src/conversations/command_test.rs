@@ -268,6 +268,7 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         root.join(".tools/context-current"),
     )
     .unwrap();
+    symlink(env!("CARGO_BIN_EXE_ac"), root.join("ac")).unwrap();
     let binary = dir.join("ac-context");
     let seal = || {
         let hash = Sha256::digest(fs::read(&binary).unwrap());
@@ -290,7 +291,8 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
             .split_whitespace()
             .collect::<Vec<_>>();
         assert_eq!(args, ["ac", "conversations", "launch", provider]);
-        let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
+        let mut child = Command::new(args[0])
+            .env("PATH", root)
             .args(&args[1..])
             .current_dir(root.join("nested"))
             .env("HOME", root)
@@ -325,11 +327,35 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
             .success()
     );
     seal();
+    fs::create_dir(root.join("crates")).unwrap();
+    let mut manifest = String::new();
+    for file in [
+        "vendor/overlord/src/file_state/input_box/row.rs",
+        ".codex/hooks.json",
+        ".claude/settings.json",
+        "Makefile",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+    ] {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "").unwrap();
+        manifest.push_str(&format!("{:x}  {file}\n", Sha256::digest(b"")));
+    }
+    fs::write(dir.join("source.manifest"), manifest).unwrap();
     for agent in ["codex", "claude"] {
+        fs::write(root.join("Makefile"), "").unwrap();
         assert!(run(agent, "invalid").contains("may not be captured"));
         let event = json!({"hook_event_name":"UserPromptSubmit","session_id":agent,"turn_id":"t","prompt":"captured","transcript_path":root.join("transcript")});
         let result = run(agent, &event.to_string());
+        assert!(!result.contains("last verified"), "{agent}: {result}");
+        fs::write(root.join("Makefile"), "changed").unwrap();
+        let mut stale = event.clone();
+        stale["session_id"] = json!(format!("{agent}-stale"));
+        let result = run(agent, &stale.to_string());
         assert!(result.contains("last verified"), "{agent}: {result}");
+        assert!(run(agent, "invalid").contains("last verified"));
         let db =
             rusqlite::Connection::open(root.join("agent-company/codex-inputs.sqlite3")).unwrap();
         let text: String = db
@@ -340,6 +366,14 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
             )
             .unwrap();
         assert_eq!(text, "captured");
+        let count: i64 = db
+            .query_row(
+                "SELECT count(*) FROM input_event WHERE session=?1",
+                [format!("{agent}-stale")],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
     }
     assert!(!root.join("target").exists());
 }
