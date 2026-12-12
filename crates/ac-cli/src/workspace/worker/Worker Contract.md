@@ -55,6 +55,7 @@ The collector queries each distinct nonblank key once per refresh, with concurre
 Each response belongs to its own account, including failures.
 An older daemon can report only Pi, leaving OpenCode ineligible.
 The existing Overlord cache limit is 32 accounts including extensions.
+On overflow the daemon removes ambiguous IDs before taking the first 32 accounts, with built-ins first.
 
 A local SQLite cursor serializes selections by CLI name in registry order, starting after the last choice and wrapping once.
 An existing `~/.config/agent-company/worker-agents.json` or explicit `AC_WORKER_AGENTS` path instead sets the order and limits the choice to matching enabled entries, for example `[{"agent":"codex","account":"codex:ACCOUNT_ID","enabled":true}]`.
@@ -79,6 +80,7 @@ Its demand-driven collector normally refreshes every ten minutes and checks earl
 Overlord runs `muse usage --json` once per provider refresh under the daemon's HOME and PATH, with a five-second timeout and 64 KiB output limit.
 Because the response lacks an account identifier, the collector requires a stable local profile fingerprint across the read and both allowance windows.
 An error disqualifies retained windows.
+Automatic Muse selection also requires an enabled built-in `muse-quota` collector and exactly one `window` and one `weekly` balance with future reset times.
 ac matches that fingerprint to the starter's local profile and never launches a separate usage probe.
 A cold or failed feed may delay pickup until a later refresh.
 

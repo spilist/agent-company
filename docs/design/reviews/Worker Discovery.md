@@ -64,10 +64,7 @@ The repository now runs this test under `make worker-observers` with the same pl
 To run just the Go boundary test from a clean checkout, use the following commands.
 
 ```sh
-mkdir -p vendor/overlord/web/dist/assets
-touch vendor/overlord/web/dist/index.html
-cargo build --locked --manifest-path vendor/overlord/Cargo.toml
-AC_TEST_OVERLORD="$PWD/vendor/overlord/target/debug/overlord" cargo test --locked --test workspace-command distinct_go_profiles -- --ignored
+make worker-observers
 ```
 
 The two independent design critiques agreed on deduplication at the provider boundary and asked for the reversed balances and warm error sequence above.

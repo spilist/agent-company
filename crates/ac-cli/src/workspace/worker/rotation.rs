@@ -93,7 +93,10 @@ pub(super) fn select(store: &Path, base: &str) -> Result<(String, Binding, Optio
     let mut bindings = HashMap::new();
     let snapshot = overlord::quotas(base)?;
     for spec in WORKERS {
-        if !overlord::observes(&caps, spec) || skip.iter().any(|s| s == spec.name) {
+        if !overlord::observes(&caps, spec)
+            || (spec.provider == "muse" && !overlord::builtin(&caps, "muse-quota", "quota"))
+            || skip.iter().any(|s| s == spec.name)
+        {
             continue;
         }
         let Ok(binding) = Binding::discover(spec.name) else {
@@ -184,6 +187,16 @@ fn choose_with(
             return None;
         }
         let windows = account["windows"].as_array().filter(|w| !w.is_empty())?;
+        if account["provider"] == "muse"
+            && (windows.len() != 2
+                || !["window", "weekly"].iter().all(|label| {
+                    windows.iter().any(|w| {
+                        w["label"] == *label && w["resets_at"].as_u64().is_some_and(|t| t > 0)
+                    })
+                }))
+        {
+            return None;
+        }
         let mut positive = true;
         for window in windows {
             if let Some(reset) = window.get("resets_at").filter(|r| !r.is_null()) {

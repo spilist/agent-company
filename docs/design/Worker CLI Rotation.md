@@ -31,6 +31,8 @@ Round robin without quota or identity checks was considered; it would send work 
 | Preserve selected login at entry | Handwritten | Operating-system process environment and provider login files are outside the model. A login can still change between the final check and the CLI opening its credentials. | Account binding and environment tests. |
 | Decode CLI options and freeze a model per launch | Handwritten | Argument syntax, service environment and provider names are external. Existing Lean eligibility consumes the resulting launcher availability. | Cursor and argv process fixtures. |
 | Detect native sessions and collect usage | Handwritten | Upstream Rust reads OS process handles, terminal state, local provider files and provider output. | Native observer tests and daemon-to-selector fixtures. |
+| Decode the Muse balance | Handwritten | The provider defines the JSON object profile and the two required windows with reset times. The daemon advertises the quota collector separately. | Reject missing capability, incomplete or repeated windows and a null profile before launch. |
+| Bound local accounts in Overlord | Handwritten | The upstream cache accepts at most 32 accounts. Built-ins precede extensions so a full extension list cannot starve the native providers. Check for conflicting IDs before truncation. | Overflow fixture with and without a duplicate beyond the cutoff. |
 
 ## Recommendation
 

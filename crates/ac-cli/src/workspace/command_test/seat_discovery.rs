@@ -54,9 +54,15 @@ fi
     )
     .unwrap();
     fs::set_permissions(bin, PermissionsExt::from_mode(0o755)).unwrap();
-    stand.extensions(vec![
-        json!({"id":cli,"kind":"agent","builtin":true,"enabled":true,"missing_requires":[]}),
-    ]);
+    let mut extensions =
+        vec![json!({"id":cli,"kind":"agent","builtin":true,"enabled":true,"missing_requires":[]})];
+    let mut windows = json!([{"remaining":70}]);
+    if cli == "muse" {
+        extensions.push(json!({"id":"muse-quota","kind":"quota","builtin":true,"enabled":true,"missing_requires":[]}));
+        let reset = now / 1000 + 600;
+        windows = json!([{"label":"window","remaining":70,"resets_at":reset},{"label":"weekly","remaining":1,"resets_at":reset}]);
+    }
+    stand.extensions(extensions);
     let id = if cli == "muse" {
         "muse:ffbc2dfc402782325da7".to_owned()
     } else {
@@ -68,8 +74,7 @@ fi
             json!({"id":"go:pi","provider":"go","updated_at":now,"windows":[{"remaining":0}]}),
         );
     }
-    accounts
-        .push(json!({"id":id,"provider":provider,"updated_at":now,"windows":[{"remaining":70}]}));
+    accounts.push(json!({"id":id,"provider":provider,"updated_at":now,"windows":windows}));
     stand.quotas(json!({"accounts":accounts}));
 }
 
@@ -83,6 +88,7 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
             .env("HOME", root.join("wrong"))
             .env("PATH", "/usr/bin:/bin")
             .env("TMUX_PANE", "%5")
+            .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/changed")
             .output()
             .unwrap()
     };
@@ -95,7 +101,7 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
     let seen = fs::read_to_string(files.join("seen")).unwrap();
     let flags = match cli {
         "agy" => "--dangerously-skip-permissions\n-i".to_owned(),
-        "opencode" => "--model\nopencode-go/kimi-k3\n--auto\n--prompt".to_owned(),
+        "opencode" => "--model\nopencode-go/custom\n--auto\n--prompt".to_owned(),
         "muse" => {
             assert!(!root.join("checks").exists());
             format!("--yolo\n--workspace\n{}", tree.display())
