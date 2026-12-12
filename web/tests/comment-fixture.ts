@@ -13,11 +13,16 @@ export const send = (page: Page) => pane(page).locator('button.send');
 
 export async function started(page: Page, bodies = ['Alpha plan', 'Beta plan']) {
   const f = new Fixture();
-  await f.start();
-  for (const body of bodies) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' });
-  await f.connect(page);
-  await f.zoom(page);
-  return f;
+  try {
+    await f.start();
+    for (const body of bodies) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' });
+    await f.connect(page);
+    await f.zoom(page);
+    return f;
+  } catch (error) {
+    await f.close();
+    throw error;
+  }
 }
 /** A screenshot kept with the test's results and, when AC_SHOTS names a folder, there for the report. */
 export async function shot(page: Page, info: TestInfo, name: string) {

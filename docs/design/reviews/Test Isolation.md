@@ -62,6 +62,8 @@ Each surviving sandbox server had a temporary store with the preview test's repo
 The tracer followed all three after the harness exited.
 Closing the server before pending page routes completed produced two failed queries in three trials.
 Waiting for those handlers before closing the fixture let all three tests terminate successfully.
+A forced error in `connect` after [fixture startup](../../../web/tests/comment-fixture.ts) left the server and temporary directory alive because the caller had no fixture to close yet.
+The setup helper now closes on error. Repeating the forced error observed server exit and directory removal.
 The launcher also fails and tears down the namespace if a test leaves processes behind for three seconds after its leader exits.
 
 ## Rule placement

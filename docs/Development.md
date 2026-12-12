@@ -88,6 +88,7 @@ The [live workspace](../web/Workspace.md) connects browser intake, a durable ses
 ## Phone tests on macOS
 
 Run `make webkit-phone` from the repository root with the pinned Node.js version, npm, rustup, Xcode command line tools and Make on PATH.
+This separate macOS probe runs directly outside the Linux test launcher.
 This refreshes the web dependencies, builds the local CLI and workspace, installs the matching Playwright WebKit and runs the `phone-*.spec.ts` suite against temporary stores.
 The [Find probe](../web/tests/phone-find.spec.ts) prints the engine, touch targets and focus events and saves 390×844 screenshots under `target/web-test-results`.
 Set `AC_SHOTS` to a different absolute directory per revision to keep those screenshots across runs.
