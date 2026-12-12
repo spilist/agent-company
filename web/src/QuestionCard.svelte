@@ -6,7 +6,6 @@
   import { actorName, hasGrounds, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
   let { root, reading, data, question, send, disabled, visit, upload, loadImage, loadEvidence }: { reading?: { id: string }; root: string; data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
   let answer = $state('');
-  let keyboardOpen = $state(false);
   let composing = $state('');
   let draft = $state('');
   let answerInput = $state<AnswerInput>();
@@ -86,7 +85,7 @@
   }
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
-<section bind:this={card!} class="question board-card" class:keyboard-open={keyboardOpen} data-state={question.state} aria-label="Decision in this conversation">
+<section bind:this={card!} class="question board-card" data-state={question.state} aria-label="Decision in this conversation">
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
   {:else if question.state === 'withdrawn' && question.withdrawal}
     <p class="muted" role="status">Withdrawn by {actorName(data, question.withdrawal.actor)}</p>
@@ -118,9 +117,10 @@
   {#if question.state === 'yours'}
     <p class="eyebrow">YOUR DECISION</p>
     {#if redoReason}<p class="redone">Redo requested: {redoReason}</p>{/if}
+    <p class="muted">A choice includes your opinion. Send answer closes the question. Opinion only keeps it open.</p>
     <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void respondWithSelection(option)}>{option}</button>{/each}</div>
     <form onsubmit={e => { e.preventDefault(); answerInput?.flush(); void respond(answer); }}>
-      <AnswerInput bind:this={answerInput!} bind:value={answer} bind:composing bind:draft bind:open={keyboardOpen} placeholder="Your opinion (optional) — a choice sends it with your choice; alone a Send answer closes the question" onpaste={paste}>
+      <AnswerInput bind:this={answerInput!} bind:value={answer} bind:composing bind:draft placeholder="Your opinion (optional)" onpaste={paste}>
         {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{#await loadImage(image.id)}…{:then url}<img src={url} alt="Attached" />{:catch}Image unavailable{/await}<button type="button" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}>×</button></span>{/each}</div>{/if}
         <input bind:this={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images to the answer" onchange={() => { void attach([...input?.files ?? []]); if (input) input.value = ''; }} />
         <div class="actions"><button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{uploading ? '…' : '＋ Image'}</button><button type="button" class="opinion" disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)} onclick={() => void respondOpinionOnly()}>Opinion only</button><button disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)}>Send answer ↗</button></div>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
@@ -152,4 +152,4 @@
   .mend { margin-top: var(--g4); }
   .mend button { font-size: var(--fs-ui); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
   .actions { display: flex; justify-content: flex-end; gap: var(--g4); flex-wrap: wrap; }
-  @media (max-width: 650px), (pointer: coarse) { .options button, form button, .grounds-toggle, .mend button { min-height: var(--tap); } :global(.pane:has(.question.keyboard-open) > .composer) { display: none; } }</style>
+  @media (max-width: 650px), (pointer: coarse) { .options button, form button, .grounds-toggle, .mend button { min-height: var(--tap); } }</style>

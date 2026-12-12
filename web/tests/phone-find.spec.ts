@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { Fixture } from './workspace-fixture.ts';
 import { started, open, pane, shot } from './comment-fixture.ts';
 
 for (const trial of ['board tap', 'conversation reopen'] as const) {
@@ -95,3 +96,145 @@ for (const trial of ['board tap', 'conversation reopen'] as const) {
     } finally { await context.close(); await f.close(); }
   });
 }
+
+test.describe('first screen', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  for (const theme of ['light', 'dark'] as const) test(`standalone ${theme} keeps the full Boards menu and request dock clear of the system bars`, async ({ page, browserName }, info) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { value: true });
+      const native = window.matchMedia.bind(window);
+      window.matchMedia = query => native(query === '(display-mode: standalone)' ? 'all' : query);
+      localStorage.setItem('overlord:vkb:lang', 'ko');
+    });
+    // Supply the system insets before first layout, including direct env() consumers.
+    await page.route('**/*.css', async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/env\(safe-area-inset-(top|bottom)(?:,[^)]*)?\)/g,
+        (_, edge) => edge === 'top' ? '47px' : '34px');
+      await route.fulfill({ response, body });
+    });
+    const f = new Fixture();
+    try {
+      await f.start();
+      for (let i = 1; i <= 8; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Review the next change on the board · ' + i, session: 'fixture-codex' });
+      const areas = Array.from({ length: 23 }, (_, i) => ({
+        key: 'area:review-' + i, kind: 'area', repository: 'ac', title: 'Review area ' + (i + 1), threads: [], goals: [], readings: [],
+      }));
+      await page.route('**/api/state', async route => {
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+        const data = await response.json();
+        Object.assign(data.threads[0].status, { also_needs_me: true, label: 'Awaiting judgement' });
+        await route.fulfill({ response, json: { ...data, overlord: f.origin, boards: { ...data.boards, list: [...areas, ...data.boards.list] } }, headers: { ...response.headers(), etag: '' } });
+      });
+      await f.connect(page);
+      await expect(page.locator('meta[name=viewport]')).toHaveAttribute('content', /viewport-fit=cover/);
+      await expect(page.locator('html')).toHaveCSS('--st', '47px');
+      await expect(page.locator('html')).toHaveCSS('--sb', '34px');
+      expect(await page.evaluate(() => [innerHeight, visualViewport?.height, visualViewport?.offsetTop])).toEqual([844, 844, 0]);
+      const resize = (height: number, offsetTop = 0) => page.evaluate(([height, offsetTop]) => {
+        const view = window.visualViewport!;
+        Object.defineProperties(view, { height: { configurable: true, value: height }, offsetTop: { configurable: true, value: offsetTop } });
+        view.dispatchEvent(new Event('resize'));
+      }, [height, offsetTop]);
+      const toolbar = page.getByRole('toolbar', { name: 'Views' });
+      const stage = page.locator('.stage');
+      const form = stage.getByRole('form', { name: 'New request composer' });
+      const field = form.getByRole('textbox', { name: 'New request' });
+      const tap = async (name: string) => {
+        await toolbar.getByRole('button', { name, exact: true }).tap();
+        return toolbar.locator('button[aria-pressed=true]').evaluateAll(items => items.map(el => el.getAttribute('aria-label')));
+      };
+      const width = (await stage.boundingBox())!.width;
+      const heading = page.getByRole('heading', { name: 'Main links', exact: true });
+      const openBoardsFromLinks = async () => {
+        await stage.evaluate(el => el.scrollTo(0, 0));
+        expect(await tap('Main links')).toEqual(['Main links']);
+        await expect(heading).toBeInViewport({ ratio: 1 });
+        const behind = await stage.evaluate(el => el.scrollTop);
+        expect(await tap('Terminals')).toEqual(['Terminals']);
+        expect(await tap('Terminals')).toEqual(['Boards and decisions']);
+        return behind;
+      };
+      const behind = await openBoardsFromLinks();
+      const list = page.locator('.side.menu .list');
+      await list.evaluate(el => el.scrollTo(0, el.scrollHeight));
+      expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(100);
+      await page.evaluate(() => window.scrollTo(0, 148));
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      const capture = await shot(page, info, browserName + '-' + theme + '-boards');
+      const label = stage.locator('[data-also] b').first();
+      await expect(label).toHaveText('Awaiting judgement');
+      const lines = () => label.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      });
+      expect(await lines()).toBe(1);
+      expect((await stage.boundingBox())!.width).toBe(width);
+      expect(await stage.evaluate(el => el.scrollTop)).toBe(behind);
+      await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0);
+      expect(width).toBeGreaterThan(300);
+      await expect(stage).toHaveAttribute('inert', '');
+      expect(await toolbar.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      expect(await toolbar.getByRole('button', { name: 'Settings' }).evaluate(el => el.getBoundingClientRect().bottom)).toBe(810);
+      expect(await page.evaluate(() => {
+        const menu = document.querySelector('.side.menu')!;
+        return [8, 220, 500, 830].every(y => [12, 80, 370].every(x => menu.contains(document.elementFromPoint(x, y))));
+      })).toBe(true);
+
+      // Find can raise the system keyboard. Its dismissal can precede viewport recovery.
+      const find = page.getByRole('textbox', { name: 'Find a conversation' });
+      await find.tap();
+      await resize(542);
+      await expect(page.locator('body')).toHaveClass(/\bkb\b/);
+      expect(await toolbar.evaluate(el => el.getBoundingClientRect().bottom)).toBe(542);
+      expect(await lines()).toBe(1);
+      await find.blur();
+      expect(await toolbar.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      await resize(844);
+      await tap('Home');
+      await form.getByLabel('Attach images', { exact: true }).setInputFiles({
+        name: 'boards.png', mimeType: 'image/png', buffer: capture,
+      });
+      await expect(form.locator('.thumb img')).toBeVisible();
+      await field.tap();
+      const row = form.locator('.vkb-bottom');
+      await expect(row).toBeVisible();
+      await expect(field).toBeFocused();
+      await expect(field).toHaveAttribute('inputmode', 'none');
+      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      await page.evaluate(() => window.scrollTo(0, 390));
+      await stage.evaluate(el => el.scrollTo(0, 390));
+      await expect.poll(() => stage.evaluate(el => el.scrollTop)).toBeGreaterThan(300);
+      await page.waitForTimeout(550); // Allow the final iOS focus adjustment to run.
+      await shot(page, info, browserName + '-' + theme + '-request');
+      await expect(field).toBeFocused();
+      expect(await stage.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(47);
+      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      expect(await row.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBe(802);
+      expect(await stage.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual((await form.boundingBox())!.y + 1);
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      expect(await form.evaluate(el => [12, 195, 370].every(x => el.contains(document.elementFromPoint(x, 830))))).toBe(true);
+      // A delayed resize from a system keyboard must not lift the on-page keys.
+      await resize(674);
+      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      await resize(644, 47);
+      await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
+      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      await form.locator('.keyboard-toggle').tap();
+
+      // Reopen with the draft attached and check focus recovery.
+      await openBoardsFromLinks();
+      expect(await tap('Main links')).toEqual(['Main links']);
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await expect(field).not.toBeFocused();
+      await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
+      expect(await tap('Boards and decisions')).toEqual(['Boards and decisions']);
+      expect(await tap('Boards and decisions')).toEqual([]);
+      await expect(form.locator('.thumb img')).toBeVisible();
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+    } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
+  });
+});

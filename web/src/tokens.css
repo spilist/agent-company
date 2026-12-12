@@ -154,6 +154,7 @@
   --space-inset-top: var(--st);
   --space-inset: var(--sb);
   --space-top: max(var(--g1), var(--st));
+  --space-board-top: max(var(--g3), var(--st));
   --space-safe: max(var(--g1), var(--sb));
   --space-dock: calc(var(--g3) + var(--sb));
   --width-fold: 30px;
@@ -190,7 +191,7 @@
   background: var(--bg);
 }
 @media (max-width: 650px) {
-  .board-stack { padding: var(--g3) max(var(--g5), var(--sr)) var(--g9) var(--g5); }
+  .board-stack { padding: var(--space-board-top) max(var(--g5), var(--sr)) var(--g9) var(--g5); }
 }
 .board-section {
   padding: var(--g4) 0;

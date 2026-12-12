@@ -31,7 +31,10 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   function layout() {
     // The browser can move the scroll position before delivering the scroll event.
     if (box.scrollTop !== lastScroll) scrolled();
-    if (live && !content.querySelector('textarea:focus, .keyboard')) box.scrollTop = box.scrollHeight;
+    // Opening a dock reveals the new field. The old reading anchor must not undo that scroll.
+    const focused = content.querySelector('textarea:focus');
+    if (focused && focused !== anchor) return remember();
+    if (live && !focused && !content.querySelector('.keyboard-open')) box.scrollTop = box.scrollHeight;
     else if (anchor && content.contains(anchor)) box.scrollTop += anchor.getBoundingClientRect().top - top;
     remember();
   }

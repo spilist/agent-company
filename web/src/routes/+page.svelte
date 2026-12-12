@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { KeyboardDock } from '../keyboard.svelte.ts';
+  import { setContext, onMount, tick } from 'svelte';
   import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte';
   import PushSettings from '../PushSettings.svelte';
   import { loadLocalSettings, saveLocalSettings, pushSettingsToHosts, type AppSettings } from '../../../vendor/overlord/web/src/settings';
-  import { viewportLayout, summonsSystemKeyboard } from '../../../vendor/overlord/web/src/viewport';
+  import { attachViewportFit } from '../../../vendor/overlord/web/src/viewport';
   import { resolve } from '$app/paths';
   import Plots from '../Plots.svelte';
   import Promises from '../Promises.svelte';
@@ -24,10 +25,10 @@
   import ThreadPane from '../ThreadPane.svelte';
   import { actorName, addressOf, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type ImageRef, type Outbox, type Submission, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
+  const dock = setContext(KeyboardDock, new KeyboardDock());
   let data = $state<Workspace | null>(null);
   let token = $state('');
   let connected = $state(false);
-  let top = $state<HTMLElement>();
   let busy = $state(false);
   let activeSubmission = $state('');
   let loaded = $state(false);
@@ -110,6 +111,15 @@
   const address = $derived(!data ? root : place.length ? addressOf(data, root, place[0], place[1]) : repo ? repositoryAddress(root, repo) : root);
   const boardPage = () => selected ? undefined : `${view}:${address}:${location.href}`;
   const showNotice = $derived(error || connectionError || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission));
+  const covered = $derived(!wide && (!!selectedThread || !!filesRepo || menu));
+  $effect(() => {
+    if (dock.current && (needsLogin || (covered && !dock.pane))) {
+      const { flush } = dock.current;
+      flush();
+      dock.release(flush);
+    }
+  });
+  $effect(() => dock.measureBoard());
   const recovery = $derived(showNotice && !needsLogin && selectedThread && pending && !pending.committed);
   const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed));
   const repository = $derived(data?.repositories.find(r => r.slug === repo));
@@ -311,7 +321,7 @@
   }
   const toggleSide = () => { if (wide) collapsed = !collapsed; else menu = !menu; };
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
-  function scrollToStart() { scrollTo({ top: 0 }); document.querySelector('.stage')?.scrollTo(0, 0); }
+  function scrollToStart() { document.querySelector('.stage')?.scrollTo(0, 0); }
   function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollToStart(); }
   function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollToStart(); }
   function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollToStart(); }
@@ -349,42 +359,21 @@
     if (wiki !== null || !data || landing || address === location.pathname || (lost && !place.length)) return;
     lost = false; history[place[1] && here().at(-1) === place[1] ? 'replaceState' : 'pushState'](history.state, '', address);
   });
-  $effect(() => {
-    const element = top; if (!element) return;
-    const update = () => document.documentElement.style.setProperty('--workspace-top', `${element.offsetHeight}px`);
-    const observer = new ResizeObserver(update); observer.observe(element); update();
-    return () => { observer.disconnect(); document.documentElement.style.removeProperty('--workspace-top'); };
-  });
-  // An on-screen keyboard that overlays the page shrinks only the visual viewport.
-  // Standalone WebKit underreports that viewport by the status-bar inset at rest, so a short
-  // viewport is a keyboard only when a system-keyboard field is focused (overlord's own rule).
-  $effect(() => {
-    const view = window.visualViewport; if (!view) return;
-    let timers: ReturnType<typeof setTimeout>[] = [];
-    const update = () => {
-      const style = document.documentElement.style;
-      const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
-      const active = document.activeElement;
-      const editing = (active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement) && summonsSystemKeyboard(active);
-      // Overlord resets document scroll here because its fixed shell never scrolls; the phone document does scroll, so a reset would defeat the scroll. The sizing below still docks panes above the keyboard.
-      const fullHeight = standalone ? (matchMedia('(orientation: landscape)').matches ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : innerHeight;
-      const layout = viewportLayout({ standalone, editing, fullHeight, height: view.height, top: view.offsetTop });
-      if (standalone && !layout.keyboard) { style.setProperty('--visible-top', '0px'); style.setProperty('--visible-height', `${innerHeight}px`); style.setProperty('--keyboard', '0px'); return; }
-      style.setProperty('--visible-top', `${view.offsetTop}px`); style.setProperty('--visible-height', `${view.height}px`); style.setProperty('--keyboard', `${Math.max(0, innerHeight - view.offsetTop - view.height)}px`);
+  onMount(() => {
+    const detach = attachViewportFit();
+    return () => {
+      detach();
+      document.body.classList.remove('kb');
+      for (const name of ['--app-height', '--app-top']) document.documentElement.style.removeProperty(name);
     };
-    // iOS focus scrolling can finish after its initial resize events; refit like overlord does.
-    const refit = () => { timers.forEach(clearTimeout); update(); timers = [50, 150, 300, 500].map(d => setTimeout(update, d)); };
-    update();
-    view.addEventListener('resize', update); view.addEventListener('scroll', update);
-    window.addEventListener('resize', update); window.addEventListener('scroll', update);
-    document.addEventListener('focusin', refit); document.addEventListener('focusout', update);
-    return () => { timers.forEach(clearTimeout); view.removeEventListener('resize', update); view.removeEventListener('scroll', update); window.removeEventListener('resize', update); window.removeEventListener('scroll', update); document.removeEventListener('focusin', refit); document.removeEventListener('focusout', update); };
   });
 
   // While writing, the board menu must not hand focus to Find and raise the system keyboard.
-  // A composer counts as editing when its textarea is focused, holds text or composing,
-  // has an image attached, or its virtual keyboard is open (even when empty).
+  // On desktop, a focused field, draft, image or keyboard marks the active composer.
   function editingComposer(): HTMLTextAreaElement | null {
+    if (dock.current) return dock.current.editor;
+    // A saved draft alone must never summon the system keyboard on a phone.
+    if (matchMedia('(pointer: coarse)').matches) return null;
     const forms = Array.from(document.querySelectorAll('.composer'));
     // The focused textarea wins; the stage-top composer must not beat a ThreadPane composer the commander is already in.
     for (const form of forms) {
@@ -430,7 +419,7 @@
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell">
-  <div class="top" bind:this={top}>{#if data && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}</div>
+  <div class="top">{#if data && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}</div>
   {#if needsLogin || (!data && !resolving)}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
@@ -439,7 +428,7 @@
     {#if wiki !== null}<main class="stage" hidden={needsLogin}><WikiArticle {root} {data} id={wiki} {download} disabled={blocked} full /></main>{:else}
     <div hidden={needsLogin} class="frame" class:collapsed>
     {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
-    <main class="workspace stage board-stack" class:reading={!!selectedThread}>
+    <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered} style:--board-dock={dock.boardHeight + 'px'}>
       {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
       {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
@@ -472,25 +461,36 @@
     {/if}
     {/key}
   {/if}
+  {#if !dock.pane && !covered && !needsLogin && dock.current?.keys}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
   {#if (!data || needsLogin) && showNotice}<div class="detached-notice">{@render statusNotice()}</div>{/if}
 </div>
 
 <style>
-  .top { position: sticky; top: 0; z-index: 35; }
-  .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); align-items: start; }
+  :global(html:has(.shell)), :global(body:has(.shell)) { overflow: hidden; overscroll-behavior: none; }
+  .shell :global(.keyboard) { flex: none; padding: var(--g3) var(--g5) var(--space-dock); background: var(--bg); }
+  .shell :global(.keyboard .vkb) { padding-bottom: 0; }
+  .shell { position: relative; top: var(--app-top, 0px); height: var(--app-height, 100dvh); max-height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  .top { flex: none; }
+  .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; contain: layout; overflow: hidden; }
   .workspace > button { min-height: var(--tap); }
   .frame[hidden] { display: none; }
   .reading :global(.board-keyboard) { z-index: 4; }
-  .stage { grid-column: 2; min-width: 0; }
+  .stage { grid-column: 2; height: calc(100% - var(--board-dock)); min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .stage[inert] { overflow: hidden; }
+  @media (max-width: 899px) {
+    /* Keep the status bar outside the scrollport. A notice above the frame already takes this inset. */
+    .top:has(.notice) { padding-top: var(--space-inset-top); }
+    .stage { padding-top: var(--g3); }
+    .top:not(:has(.notice)) + .frame .stage { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock)); }
+  }
   @media (min-width: 900px) {
-    .frame { --rail: calc(var(--width-collapsed) + var(--sl)); grid-template-columns: var(--side-w, var(--width-sidebar)) minmax(0, 1fr) auto; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); grid-template-rows: minmax(0, 1fr); overflow: hidden; align-items: stretch; }
+    .frame { --rail: calc(var(--width-collapsed) + var(--sl)); grid-template-columns: var(--side-w, var(--width-sidebar)) minmax(0, 1fr) auto; }
     .frame.collapsed { grid-template-columns: var(--rail) minmax(0, 1fr) auto; }
-    .stage { overflow-y: auto; overscroll-behavior: contain; }
   }
   .files-bar { display: flex; justify-content: flex-end; margin: var(--g1) 0 var(--g3); }
   .files-bar button { min-height: var(--tap); padding: var(--g2) var(--g5); text-decoration: underline; text-underline-offset: .12em; }
   .scope, .main-wait { margin: var(--g3) 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--g2) var(--g3); border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
-  .welcome { max-width: var(--width-welcome); margin: var(--g11) auto; padding: 0 var(--g7); }.welcome h1 { font-size: var(--fs-title); margin: var(--g2) 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: var(--width-login); margin-top: var(--g8); }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
+  .welcome { overflow: auto; max-width: var(--width-welcome); margin: var(--g11) auto; padding: 0 var(--g7); }.welcome h1 { font-size: var(--fs-title); margin: var(--g2) 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: var(--width-login); margin-top: var(--g8); }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
   .company-settings h3 { font-size: var(--fs-body); margin: var(--g6) 0 var(--g1); color: var(--fg-muted); }.company-settings p, .company-settings details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-settings summary { cursor: pointer; }
   .notice { width: 100%; padding: var(--g2) var(--g4); background: var(--need-bg); color: var(--need); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }.notice button[type="button"] { min-height: var(--tap); }
   .notice.recovery { align-items: center; padding: var(--g1) var(--g2); flex-wrap: wrap; gap: var(--g1); }.notice.recovery p { flex: 1 1 130px; }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { recent as showRecent } from './compose.generated.ts';
   import OverlordSidebar from './OverlordSidebar.svelte';
   import { parseQuotas, quotaRows, resetIn, type Quotas } from '../../vendor/overlord/web/src/quotas';
@@ -31,6 +32,15 @@
     const start = Math.max(0, body.toLowerCase().indexOf(q) - 30);
     return `${start ? '…' : ''}${body.slice(start, start + 160)}`;
   };
+  // On a phone the menu covers Links. A tap on Links must reveal it again.
+  const linksActive = $derived(view === 'links' && (wide || !menu));
+  async function toggleLinks() {
+    setMode('boards');
+    setView(linksActive ? 'boards' : 'links');
+    if (!wide && menu) toggle();
+    await tick();
+    if (!wide && linksActive) document.querySelector('.stage .links h1')?.scrollIntoView({ block: 'start' });
+  }
   const expanded = $derived(wide ? !collapsed : menu);
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   let quotas = $state<Quotas | null>(null);
@@ -120,7 +130,7 @@
     <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu && mode === 'boards' && view !== 'recent'} onclick={() => { if (menu && mode === 'boards' && view !== 'recent') { toggle(); } else { setMode('boards'); setView('boards'); if (!menu) toggle(); } }}><span aria-hidden="true" class="glyph">☰</span><span class="tab-label">Boards</span></button>
     {#if data.overlord}<button aria-label="Terminals" title="Terminals" aria-pressed={expanded && mode === 'terminals'} onclick={() => { setMode(expanded && mode === 'terminals' ? 'boards' : 'terminals'); if (!expanded) toggle(); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m5 0h5"/></svg><span class="tab-label">Terminals</span></button>{/if}
     <button aria-label="Recent" aria-pressed={expanded && mode === 'boards' && view === 'recent'} onclick={() => { search = ''; setView(expanded && mode === 'boards' && view === 'recent' ? 'boards' : 'recent'); setMode('boards'); if (!expanded) toggle(); }}><span aria-hidden="true" class="glyph">◷</span><span class="tab-label">Recent</span></button>
-    <button aria-label="Main links" aria-pressed={view === 'links'} onclick={() => { setMode('boards'); setView(view === 'links' ? 'boards' : 'links'); if (!wide && menu) toggle(); }}><span aria-hidden="true" class="glyph">↗</span><span class="tab-label">Links</span></button>
+    <button aria-label="Main links" aria-pressed={linksActive} onclick={toggleLinks}><span aria-hidden="true" class="glyph">↗</span><span class="tab-label">Links</span></button>
     <button aria-label="Settings" title="Settings" onclick={companyInfo}><span aria-hidden="true" class="glyph">⚙&#xFE0E;</span><span class="tab-label">Settings</span></button>
   </div>
 </nav>
@@ -147,7 +157,7 @@
   .toolbar button { flex: none; background: none; min-height: var(--tap); border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-hairline); padding: 0; }
   .home { margin-top: auto; }
   @media (min-width: 900px) { .toolbar { padding-bottom: var(--g12); } }
-  .tokens[popover] { inset: calc(var(--workspace-top, 0px) + var(--st) + 4px) auto auto var(--rail); width: var(--width-tokens); max-height: 60dvh; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); }
+  .tokens[popover] { inset: calc(var(--app-top, 0px) + var(--st) + 4px) auto auto var(--rail); width: var(--width-tokens); max-height: 60dvh; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); }
   .toolbar .glyph { display: block; font-size: var(--fs-title); line-height: 1.1; }
   .tab-label { display: block; font-size: 9px; line-height: 1.2; letter-spacing: .02em; color: var(--dim); white-space: nowrap; }
   .toolbar button[aria-pressed='true'] .tab-label { color: var(--fg); font-weight: 700; }
@@ -155,10 +165,9 @@
   .toolbar button[aria-pressed='true'] { box-shadow: inset 3px 0 0 var(--fg); }
   .toolbar .narrow { display: none; }
   @media (max-width: 899px) {
-    .side { position: sticky; top: var(--workspace-top, 0px); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
     .tab-label { font-size: 8px; }
     .toolbar .narrow { display: flex; }
-    .side.menu { position: fixed; left: 0; right: 0; z-index: 25; }
+    .side.menu { position: absolute; inset: 0; z-index: 25; }
   }
   /* A field under 16px makes iOS zoom on focus and every later tap lands offset; the search box is no exception. */
   @media (max-width: 650px), (pointer: coarse) { .find input { font-size: var(--fs-input); } }
