@@ -20,13 +20,15 @@ for (const width of [390, 1280]) {
       await expect(cards).toContainText('replaces an earlier decision');
       await expect(cards).toHaveCount(1);
       await page.screenshot({ path: info.outputPath(`replacement-${width}.png`) });
-      await cards.getByRole('button', { name: 'Keep it', exact: true }).click();
+      await expect(cards.locator('button, textarea')).toHaveCount(0);
+      await cards.getByRole('link', { name: 'Open decision' }).click();
+      await page.locator('[data-decision-target]').getByRole('button', { name: 'Keep it', exact: true }).click();
       await expect(cards).toHaveCount(0);
       await page.goto(new URL(href!, page.url()).href);
       const old = page.locator(`[data-decision-target="${original}"]`);
       await expect(old).toContainText('fixture-codex replaced this decision');
       await expect(page.locator('[data-state="answered"].question')).toBeVisible();
-      await expect(old.getByRole('button')).toHaveCount(0);
+      await expect(old.locator('.question').getByRole('button')).toHaveCount(0);
       await page.screenshot({ path: info.outputPath(`answered-${width}.png`) });
       const question = await ask('Which tools should run?');
       const reason = 'Both tools can start automatically, as you clarified in the conversation.';
@@ -36,7 +38,7 @@ for (const width of [390, 1280]) {
       await expect(closed).toContainText('Withdrawn by fixture-codex');
       await expect(closed).toContainText(reason);
       await expect(closed).toBeInViewport();
-      await expect(closed.getByRole('button')).toHaveCount(0);
+      await expect(closed.locator('.question').getByRole('button')).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
       await page.screenshot({ path: info.outputPath(`withdrawn-${width}.png`) });
       await page.goto(`${f.origin}/agent-company/`);

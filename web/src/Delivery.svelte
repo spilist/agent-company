@@ -19,7 +19,7 @@
 </section>
 
 <style>
-  .delivery { border-top: 1px solid var(--line-strong); margin-top: 24px; padding-top: 16px; overflow-wrap: anywhere; }
-  .attempt { border-top: 1px solid var(--line); padding-top: 8px; }
-  p { margin: 8px 0; }
+  .delivery { border-top: 1px solid var(--line-strong); margin-top: var(--g9); padding-top: var(--g7); overflow-wrap: anywhere; }
+  .attempt { border-top: 1px solid var(--line); padding-top: var(--g3); }
+  p { margin: var(--g3) 0; }
 </style>

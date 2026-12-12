@@ -37,27 +37,27 @@
 </div>
 
 <style>
-  .plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: 22px 14px; align-items: start; padding: 20px 0 12px; }
-  .plot { position: relative; border: 2px solid var(--line-strong); border-radius: var(--r-l); padding: 12px; min-width: 0; }
-  @media (max-width: 650px) { .plots { grid-template-columns: minmax(0, 1fr); gap: 12px 0; padding: 12px 0 8px; } .plot { min-height: 0; } }
+  .plots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 480px), 1fr)); gap: var(--g9) var(--g6); align-items: start; padding: var(--g8) 0 var(--g5); }
+  .plot { position: relative; border: 2px solid var(--line-strong); border-radius: var(--r-l); padding: var(--g5); min-width: 0; }
+  @media (max-width: 650px) { .plots { grid-template-columns: minmax(0, 1fr); gap: var(--g5) 0; padding: var(--g5) 0 var(--g3); } .plot { min-height: 0; } }
   @media (min-width: 900px) and (max-width: 1600px) { .plots { grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr)); } .plot { min-height: 320px; } }
   @media (min-width: 1601px) { .plot { min-height: 320px; } }
   .plot.closed { border-width: 1px; }
-  h2 { display: table; position: relative; z-index: 1; max-width: calc(100% - 20px); margin: -12px 0 8px; padding: 0 6px; background: var(--bg); font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+  h2 { display: table; position: relative; z-index: 1; max-width: var(--width-heading); margin: calc(-1 * var(--g5)) 0 var(--g3); padding: 0 var(--g2); background: var(--bg); font-size: var(--fs-read); font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
   h2 a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
   h2 a:hover { text-decoration: underline; }
-  .number { margin-right: .3em; }
+  .number { margin-right: var(--space-number); }
   .flag { color: var(--need); }
-  .flag { margin-left: 6px; }
-  .repo-heading { display: flex; gap: 8px; align-items: baseline; }
+  .flag { margin-left: var(--g2); }
+  .repo-heading { display: flex; gap: var(--g3); align-items: baseline; }
   .repo-heading a { color: inherit; font-size: var(--fs-ui); }
-  h1 { margin: 4px 0 8px; font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
-  .line { margin: 4px 0 0; color: var(--dim); font-size: var(--fs-ui); }
-  .conditions { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 3px; font-size: var(--fs-ui); }
-  .conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: 5px; align-items: center; }
+  h1 { margin: var(--g1) 0 var(--g3); font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
+  .line { margin: var(--g1) 0 0; color: var(--dim); font-size: var(--fs-ui); }
+  .conditions { list-style: none; padding: 0; margin: var(--g2) 0; display: grid; gap: var(--g1); font-size: var(--fs-ui); }
+  .conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: var(--g2); align-items: center; }
   .conditions li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 8px; margin-top: 10px; }
-  .note { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: var(--tap); padding: 8px; border: 1px solid var(--line-strong); background: var(--row); color: var(--fg); font-size: var(--fs-ui); text-decoration: none; }
+  .notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: var(--g3); margin-top: var(--g4); }
+  .note { display: flex; flex-direction: column; gap: var(--g1); min-width: 0; min-height: var(--tap); padding: var(--g3); border: 1px solid var(--line-strong); background: var(--row); color: var(--fg); font-size: var(--fs-ui); text-decoration: none; }
   .note b, .note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note span { color: var(--dim); }
   .note.attention { border-color: var(--need); color: var(--need); }

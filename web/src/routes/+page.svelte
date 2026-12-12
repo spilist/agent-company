@@ -20,7 +20,7 @@
   import { updateFavicon } from '../favicon';
   import { loadOverlordFonts } from '../fonts';
   import ThreadPane from '../ThreadPane.svelte';
-  import { actorName, addressOf, keyOfTarget, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
+  import { actorName, addressOf, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type ImageRef, type Outbox, type Submission, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
   let data = $state<Workspace | null>(null);
   let token = $state('');
@@ -32,6 +32,7 @@
   let error = $state('');
   let connectionError = $state('');
   let tag = '';
+  let reading = $state<{ thread: string; id: string }>();
   let selected = $state('');
   // The whiteboard zoomed into, by its key; empty is level 0.
   let zoomed = $state('');
@@ -62,7 +63,12 @@
   // A change of what is written that is still on its way; a send waits for it, so a quick send leaves nothing behind.
   function settle(change: () => Promise<boolean>) { reason = ''; const work = change(); settling.add(work); void work.finally(() => settling.delete(work)); return work; }
   let sending = $state(false);
-  let alone = false;
+  let connection = 0;
+  let departing = $state<Submission[]>([]);
+  let saved = $state<Submission[]>([]);
+  let failures = $state<Record<string, string>>({});
+  const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, busy) : []);
+  const unsent = $derived(written.filter(w => !outgoing.some(row => row.id === w.id)));
   let refused = false;
   let landing = $state<string[] | null>(null);
   let lost = $state(false);
@@ -99,22 +105,35 @@
   const attentionCount = $derived(waiting + (data?.threads.filter(t => t.status.also_needs_me).length ?? 0));
   const place = $derived(selectedThread && data ? [placeOf(data, selectedThread), selectedThread.id] : zoomed ? [zoomed] : []);
   const address = $derived(!data ? root : place.length ? addressOf(data, root, place[0], place[1]) : repo ? repositoryAddress(root, repo) : root);
+  const boardPage = () => selected ? undefined : `${view}:${address}:${location.href}`;
+  const showNotice = $derived(error || connectionError || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission));
+  const recovery = $derived(showNotice && !needsLogin && selectedThread && pending && !pending.committed);
   const zoomedBoard = $derived(data?.boards.list.find(b => b.key === zoomed));
   const repository = $derived(data?.repositories.find(r => r.slug === repo));
   const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
   const outbox: Outbox = {
-    get items() { return written; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
-    write: (command, id = crypto.randomUUID()) => settle(async () => { const kept = await draft(id, 0, command); if (kept) written = [...written.filter(w => w.id !== id), kept]; return !!kept; }),
+    get actor() { return data!.actor; }, get connection() { return connection; },
+    writes: new Map(), posted: id => !!data?.comments.some(c => c.id === id),
+    get outgoing() { return outgoing; }, get failures() { return failures; },
+    get items() { return unsent; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
+    write: (command, id = crypto.randomUUID(), posting) => settle(async () => {
+      if (posting) departing = [{ key: id, command }];
+      const kept = await draft(id, 0, command);
+      if (kept) written = [...written.filter(w => w.id !== id), kept];
+      return !!kept;
+    }),
     revise: (id, body) => settle(async () => {
       const item = written.find(w => w.id === id);
       if (!item || outbox.locked === id) return false;
       const kept = item.command.body === body ? item : await draft(id, item.revision, { ...$state.snapshot(item.command), body });
+      if (kept) delete failures[id];
       if (kept) written = written.map(w => w.id === id ? kept : w);
       return !!kept;
     }),
     remove: id => settle(async () => {
       const item = written.find(w => w.id === id);
       if (!item || outbox.locked === id || !await draft(id, item.revision)) return false;
+      delete failures[id];
       written = written.filter(w => w.id !== id); return true;
     }),
     hold(save) { holds.add(save); return () => { holds.delete(save); }; },
@@ -128,25 +147,38 @@
   }
   // Keeps a draft with the workspace, or removes it when no command is given; a refusal leaves its reason for the input that asked and the current drafts are read again.
   async function draft(id: string, revision: number, command?: Draft['command']): Promise<Draft | null> {
+    const epoch = connection;
     try {
       const response = await fetch(`${endpoint}/drafts/${id}${command ? '' : `?revision=${revision}`}`, { method: command ? 'PUT' : 'DELETE', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: command && JSON.stringify({ revision, command }), signal: AbortSignal.timeout(15000) });
       const result = await response.json();
+      if (epoch !== connection) return null;
       ++draftEpoch;
       if (response.ok) return result;
       reason = result.error ?? 'The workspace refused it.'; void refresh();
-    } catch (cause) { reason = `The workspace could not be reached: ${cause instanceof Error ? cause.message : String(cause)}`; }
+    } catch (cause) { if (epoch === connection) reason = `The workspace could not be reached: ${cause instanceof Error ? cause.message : String(cause)}`; }
     return null;
   }
   // One send for everything written, in the order written, after every open edit is saved; an edit that cannot be saved stops the send, and its input says so. A refused message stays written and the rest still leave.
-  async function sendAll() {
-    if (sending) return;
+  async function sendAll(prepare?: () => Promise<boolean>) {
+    if (sending || blocked) return;
+    const epoch = connection;
+    const from = boardPage();
     sending = true;
     try {
-      for (const save of holds) if (!await save()) return;
+      if (prepare && !await prepare()) return;
+      for (const save of holds) if (epoch !== connection || !await save()) return;
       await Promise.all(settling);
-      alone = written.length === 1;
-      for (const item of $state.snapshot(written)) { refused = false; if (!await send(item.command, item.id) && !refused) break; }
-    } finally { sending = false; alone = false; }
+      if (epoch !== connection) return;
+      const openFrom = written.length === 1 && from === boardPage() ? from : undefined;
+      departing = $state.snapshot(written).map(({ id, command }) => ({ key: id, command }));
+      for (const { key, command } of departing) {
+        if (epoch !== connection) break;
+        refused = false;
+        delete failures[key];
+        if (!await send(command, key, openFrom) && !refused) break;
+        departing = departing.filter(item => item.key !== key);
+      }
+    } finally { departing = []; sending = false; }
   }
   async function refresh() {
     if (!token || refreshing) return;
@@ -161,9 +193,18 @@
       const snapshot: Workspace = unchanged || await response.json();
       if (controller.signal.aborted) return;
       tag = response.headers.get('ETag') ?? '';
-      if (needsLogin || snapshot.actor !== data?.actor) pending = loadPending(snapshot.actor);
+      if (needsLogin || snapshot.actor !== data?.actor) {
+        ++connection;
+        departing = []; saved = []; failures = {};
+        pending = loadPending(snapshot.actor);
+      }
+      saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
       if (drafted !== draftEpoch) refreshAfterCommit = true; else if (!unchanged) written = snapshot.drafts ?? [];
-      if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch) { localStorage.removeItem(`ac.pending.actor.${pending.actor}`); pending = null; }
+      if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch &&
+          (pending.input.command.operation !== 'comment' || snapshot.comments.some(c => c.id === pending!.input.key))) {
+        if (loadPending(pending.actor)?.input.key === pending.input.key) localStorage.removeItem(`ac.pending.actor.${pending.actor}`);
+        pending = null;
+      }
       data = snapshot; connected = true; needsLogin = false; connectionError = '';
     } catch (cause) {
       if (controller.signal.aborted) return;
@@ -181,35 +222,53 @@
   }
   async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await refresh(); }
   async function disconnect() {
-    observation?.abort(); connected = false; needsLogin = true; showCompany = false;
+    ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false;
     token = ''; sessionStorage.removeItem('ac.workspace.access');
   }
-  async function send(command: Record<string, unknown>, key: string = crypto.randomUUID()) {
+  async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), openFrom?: string) {
     if (blocked || !data) return false;
-    pending = { input: { key, command }, actor: data.actor, opens: alone && command.operation === 'discuss', previousComment: command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
+    pending = { input: { key, command }, actor: data.actor, previousComment: command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
     localStorage.setItem(`ac.pending.actor.${data.actor}`, JSON.stringify(pending));
-    return await retry();
+    return await retry(command.operation === 'discuss' ? openFrom : undefined);
   }
-  async function retry() {
+  async function retry(openFrom?: string) {
     if (!pending || pending.committed || busy || pending.actor !== data?.actor) return false;
     busy = true; error = '';
+    const epoch = connection;
     const submission = pending; activeSubmission = `${submission.actor}:${submission.input.key}`;
-    let rejectedCurrent = false;
-    const current = () => data?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
+    const current = () => epoch === connection && data?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
     try {
       const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(15000) });
       const result = await response.json();
       if (!response.ok) {
-        if ([400, 409, 422].includes(response.status)) { if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.removeItem(`ac.pending.actor.${submission.actor}`); if (current()) { rejectedCurrent = true; refused = true; pending = null; await refresh(); } }
-        throw new Error(result.error ?? 'The operation was rejected. Read the current conversation before trying again.');
+        const detail = result.error ?? 'The operation was rejected. Read the current conversation before trying again.';
+        if (![400, 409, 422].includes(response.status)) throw new Error(detail);
+        const key = submission.input.key;
+        if (loadPending(submission.actor)?.input.key === key) localStorage.removeItem(`ac.pending.actor.${submission.actor}`);
+        if (current()) {
+          refused = true;
+          pending = null;
+          departing = departing.filter(item => item.key !== key);
+          if (written.some(w => w.id === key && w.command.thread === selected)) failures[key] = detail;
+          else error = detail;
+          await refresh();
+        }
+        return false;
       }
-      if (data?.actor === submission.actor) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
-      if (current() && submission.opens) selected = result.result.thread;
+      if (current()) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
+      if (current() && openFrom && openFrom === boardPage()) selected = result.result.thread;
       submission.committed = true;
       if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission));
-      if (current()) { pending = { ...submission }; ++commitEpoch; refreshAfterCommit = true; await refresh(); }
+      if (current()) {
+        if (submission.input.command.operation === 'comment' && !data?.comments.some(c => c.id === submission.input.key)) saved.push(submission.input);
+        pending = { ...submission }; ++commitEpoch; refreshAfterCommit = true;
+        await refresh();
+      }
       return true;
-    } catch (cause) { if (current() || (rejectedCurrent && data?.actor === submission.actor)) error = cause instanceof Error ? cause.message : String(cause); return false; }
+    } catch (cause) {
+      if (current()) error = cause instanceof Error ? cause.message : String(cause);
+      return false;
+    }
     finally { busy = false; activeSubmission = ''; }
   }
   async function download(id: string, title: string) {
@@ -248,12 +307,16 @@
     return result;
   }
 
-  function open(id: string) { selected = id; menu = false; }
-  const toggleSide = () => { if (innerWidth >= 900) collapsed = !collapsed; else menu = !menu; };
+  function open(id: string, decision?: string) {
+    if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
+    reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
+  }
+  const toggleSide = () => { if (wide) collapsed = !collapsed; else menu = !menu; };
   function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
-  function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollTo({ top: 0 }); }
-  function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollTo({ top: 0 }); }
-  function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollTo({ top: 0 }); }
+  function scrollToStart() { scrollTo({ top: 0 }); document.querySelector('.stage')?.scrollTo(0, 0); }
+  function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollToStart(); }
+  function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollToStart(); }
+  function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollToStart(); }
   function goHome() { company(); view = 'boards'; sideMode = 'boards'; lost = false; ++sideKey; }
   $effect(() => { if (data && !data.overlord && sideMode !== 'boards') sideMode = 'boards'; });
   function visit(destination: Target) { zoomTo(keyOfTarget(data!, destination)); }
@@ -266,10 +329,10 @@
     const thread = id ? data!.threads.find(t => t.id === id) : undefined;
     const found = !!board && data!.boards.list.some(b => b.key === board && (!slug || b.repository === slug));
     lost = id ? !thread : !!board && !found;
-    if (thread) { open(thread.id); zoomed = placeOf(data!, thread); repo = repositoryOf(data!, zoomed); }
+    if (thread) { open(thread.id, decision ?? undefined); zoomed = placeOf(data!, thread); repo = repositoryOf(data!, zoomed); }
     else { selected = ''; zoomed = !id && found ? board : ''; repo = found ? repositoryOf(data!, board) : slug; }
     if (!lost) history.replaceState(history.state, '', decision ? `${address}?decision=${encodeURIComponent(decision)}` : address);
-    if (decision) tick().then(() => document.querySelector(`[data-decision="${CSS.escape(decision)}"], [data-decision-target="${CSS.escape(decision)}"]`)?.scrollIntoView({ block: 'start' }));
+    if (decision && !thread) tick().then(() => document.querySelector(`[data-decision="${CSS.escape(decision)}"]`)?.scrollIntoView({ block: 'start' }));
   }
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
@@ -360,38 +423,37 @@
       }
     });
   });
-
 </script>
-
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
-{#snippet statusNotice()}<div class="notice" role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
+{#snippet statusNotice()}<div class="notice" class:recovery role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
-  if (e.defaultPrevented) return;
+  if (e.defaultPrevented || (e.key === 'Escape' && document.querySelector('#token-usage')?.matches(':popover-open'))) return;
   if (e.key === 'Escape') { close(); showCompany = false; menu = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell">
-  <div class="top" bind:this={top}>{#if data && !needsLogin && (error || connectionError || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission))}{@render statusNotice()}{/if}</div>
+  <div class="top" bind:this={top}>{#if data && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}</div>
   {#if needsLogin || (!data && !resolving)}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
   {#if data}
+    {#key data.actor}
     <div hidden={needsLogin} class="frame" class:collapsed>
     {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
-    <main class="workspace stage">
+    <main class="workspace stage board-stack" class:reading={!!selectedThread}>
       {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
-      {#if written.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {written.length} written</button>{/if}
+      {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
       {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       {#if view === 'links'}
         {#if !zoomedBoard}
           <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
-          <Decisions {data} {root} {send} disabled={blocked} {open} {visit} {enter} repository={repo} />
+          <Decisions {data} {root} {open} {visit} {enter} repository={repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
         {/if}
         <Links {data} {root} zoom={zoomTo} />
       {:else if !zoomedBoard}
         <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
-        <Decisions {data} {root} {send} disabled={blocked} {open} {visit} {enter} repository={repo} />
+        <Decisions {data} {root} {open} {visit} {enter} repository={repo} />
         <Goals {data} {root} zoom={zoomTo} {enter} {repo} />
         <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
         <Retro {data} {open} />
@@ -405,33 +467,34 @@
       {/if}
     </main>
     {#if filesRepo && data.actor === 'commander'}<RepositoryFiles {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}
-    {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} home={goHome} />{/key}{/if}
+    {#if selectedThread}{#key selectedThread.id}<ThreadPane recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={() => { refreshAfterCommit = true; return refresh(); }} {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} home={goHome} />{/key}{/if}
     {#if showCompany}<SettingsModal {settings} syncNote="" desktop={wide} showPush={false} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings">{#if data.actor === 'commander'}<PushSettings {endpoint} {root} {token} overlord={data.overlord ?? undefined} />{/if}<h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void send({ operation: 'wip', limit: wipLimit, reason: wipReason }); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<h3>Daily retro</h3><p>Every {data.retro.time_kst} KST, every {data.retro.period_hours}h.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (retroHour !== undefined && retroMinute !== undefined && retroPeriod !== undefined && retroReason.trim()) void send({ operation: 'retro', hour: retroHour, minute: retroMinute, period_hours: retroPeriod, reason: retroReason }); }}><label>Hour KST (0 to 23)<input type="number" min="0" max="23" bind:value={retroHour} required /></label><label>Minute (0 to 59)<input type="number" min="0" max="59" bind:value={retroMinute} required /></label><label>Period hours (1 to 168)<input type="number" min="1" max="168" bind:value={retroPeriod} required /></label><label>Reason<input type="text" placeholder="Why this schedule" bind:value={retroReason} required maxlength="200" /></label><button>Save schedule</button></form>{:else}<p class="muted">Only the commander changes the schedule.</p>{/if}<h3>Seat loop</h3><p>{data.seat?.enabled ? 'On' : 'Off'}{data.seat?.skip.length ? `, skipping ${data.seat.skip.join(', ')}` : ''}{data.seat?.reason ? `, last: ${data.seat.reason}` : ', never ticked'}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (seatReason.trim()) if (seatReason.trim()) { void send({ operation: 'seat_loop', enabled: seatOn, skip: seatSkip.split(',').map(s => s.trim()).filter(Boolean), reason: seatReason, expected: seatVersion }).then(ok => { if (ok) seatDirty = false; }); } }}><label>On<input type="checkbox" bind:checked={seatOn} oninput={() => { seatDirty = true; }} /></label><label>Skip CLIs (comma separated)<input type="text" placeholder="muse,opencode" bind:value={seatSkip} oninput={() => { seatDirty = true; }} /></label><label>Reason<input type="text" placeholder="Why this change" bind:value={seatReason} required maxlength="200" /></label><button>Save seat loop</button></form>{:else}<p class="muted">Only the commander changes the seat loop.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
     </div>
+    {/key}
   {/if}
-  {#if (!data || needsLogin) && (error || connectionError || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission))}<div class="detached-notice">{@render statusNotice()}</div>{/if}
+  {#if (!data || needsLogin) && showNotice}<div class="detached-notice">{@render statusNotice()}</div>{/if}
 </div>
 
 <style>
   .top { position: sticky; top: 0; z-index: 35; }
-  .frame { display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: start; }
+  .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); align-items: start; }
   .workspace > button { min-height: var(--tap); }
   .frame[hidden] { display: none; }
-  .stage { min-width: 0; }
+  .reading :global(.board-keyboard) { z-index: 4; }
+  .stage { grid-column: 2; min-width: 0; }
   @media (min-width: 900px) {
-    .frame { grid-template-columns: var(--side-w, 340px) minmax(0, 1fr) auto; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); grid-template-rows: minmax(0, 1fr); overflow: hidden; align-items: stretch; }
-    .frame.collapsed { grid-template-columns: 52px minmax(0, 1fr) auto; }
+    .frame { --rail: calc(var(--width-collapsed) + var(--sl)); grid-template-columns: var(--side-w, var(--width-sidebar)) minmax(0, 1fr) auto; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); grid-template-rows: minmax(0, 1fr); overflow: hidden; align-items: stretch; }
+    .frame.collapsed { grid-template-columns: var(--rail) minmax(0, 1fr) auto; }
     .stage { overflow-y: auto; overscroll-behavior: contain; }
   }
-  .workspace { padding: 12px 16px 36px; }
-  .files-bar { display: flex; justify-content: flex-end; margin: 4px 0 8px; }
-  .files-bar button { min-height: var(--tap); padding: 6px 12px; text-decoration: underline; text-underline-offset: .12em; }
-  .scope, .main-wait { margin: 8px 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 8px; border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
-  .welcome { max-width: 880px; margin: 36px auto; padding: 0 16px; }.welcome h1 { font-size: var(--fs-title); margin: 6px 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: 430px; margin-top: 20px; }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
-  .company-settings h3 { font-size: var(--fs-body); margin: 14px 0 4px; color: var(--fg-muted); }.company-settings p, .company-settings details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-settings summary { cursor: pointer; }
-  .notice { width: 100%; padding: 6px 10px; background: var(--need-bg); color: var(--need); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }
-  .send-written { position: fixed; bottom: 12px; left: calc(var(--side-w, 340px) + 16px); z-index: 10; }
-  @media (max-width: 650px) { .send-written { display: none; } }
-  .detached-notice { position: fixed; bottom: 8px; left: 12px; right: 12px; z-index: 35; }
-  @media (max-width: 650px) { .workspace { padding: 8px 12px 24px; }.notice { flex-wrap: wrap; }.connect { flex-wrap: wrap; } }
+  .files-bar { display: flex; justify-content: flex-end; margin: var(--g1) 0 var(--g3); }
+  .files-bar button { min-height: var(--tap); padding: var(--g2) var(--g5); text-decoration: underline; text-underline-offset: .12em; }
+  .scope, .main-wait { margin: var(--g3) 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--g2) var(--g3); border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
+  .welcome { max-width: var(--width-welcome); margin: var(--g11) auto; padding: 0 var(--g7); }.welcome h1 { font-size: var(--fs-title); margin: var(--g2) 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: var(--width-login); margin-top: var(--g8); }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
+  .company-settings h3 { font-size: var(--fs-body); margin: var(--g6) 0 var(--g1); color: var(--fg-muted); }.company-settings p, .company-settings details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-settings summary { cursor: pointer; }
+  .notice { width: 100%; padding: var(--g2) var(--g4); background: var(--need-bg); color: var(--need); display: flex; align-items: flex-start; justify-content: space-between; gap: var(--g3); font-size: var(--fs-ui); }.notice p { margin: 0; overflow-wrap: anywhere; }.notice button { font-size: var(--fs-ui); flex-shrink: 0; }.notice button[type="button"] { min-height: var(--tap); }
+  .notice.recovery { align-items: center; padding: var(--g1) var(--g2); flex-wrap: wrap; gap: var(--g1); }.notice.recovery p { flex: 1 1 130px; }
+  .send-written { position: fixed; bottom: var(--g5); left: calc(var(--side-w, var(--width-sidebar)) + var(--g7)); z-index: 10; }
+  .detached-notice { position: fixed; bottom: var(--g3); left: var(--g5); right: var(--g5); z-index: 35; }
+  @media (max-width: 650px) { .send-written { display: none; } .notice, .connect { flex-wrap: wrap; } }
 </style>

@@ -58,9 +58,11 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     // A redo request shows as mending until the asker reposts.
     const third = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Send the new suffix now?', options: ['Send now'], respondent: 'commander', affects: [], supersedes: null });
     const thirdId = (third as { key: string }).key;
-    await f.apply('commander', { operation: 'request_mend', thread, question: thirdId, reason: 'The suffix is missing.' });
     await page.goto(`${f.origin}${address}?decision=${thirdId}`);
     const mending = pane.locator(`[data-decision-target="${thirdId}"]`);
+    await mending.getByRole('button', { name: 'Redo this decision instead' }).tap();
+    await mending.getByLabel('Why should this be redone?', { exact: true }).fill('The suffix is missing.');
+    await mending.getByRole('button', { name: 'Ask to redo' }).tap();
     await expect(mending.getByText(/is redoing this decision\./)).toBeVisible();
     await page.screenshot({ path: info.outputPath('decision-mending-390x844.png') });
   } finally { await phone.close(); await f.close(); }
@@ -109,12 +111,27 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     expect(firstLineTop).toBeGreaterThanOrEqual(-50);
     expect(firstLineTop).toBeLessThan(400);
     await page.screenshot({ path: info.outputPath('decision-evidence-390x844.png') });
-    // With Markdown grounds as well, level 0 still names the evidence page.
+
     const both = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Should I also move the backup?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Markdown note.', images: [], evidence_html });
     const bothId = (both as { key: string }).key;
     await page.goto(`${f.origin}/agent-company/`);
     const list = page.locator(`[data-decision="${bothId}"]`);
-    await expect(list.getByText(/evidence page/)).toBeVisible();
+    await expect(list).not.toContainText(/evidence page|Markdown note/);
+    await expect(list.locator('button, textarea')).toHaveCount(0);
+    await expect(page.locator(`[data-decision="${question}"]`)).toHaveCount(0);
+    await expect(list.getByRole('link', { name: 'Read grounds' })).toHaveCount(1);
+    await list.getByRole('link', { name: 'Read grounds' }).tap();
+    const combined = page.locator(`[data-decision-target="${bothId}"]`);
+    await expect(combined.getByText('Markdown note.')).toBeVisible();
+    await expect(combined.locator('iframe')).toHaveAttribute('srcdoc', /Evidence title/);
+    await combined.getByRole('button', { name: 'Hide grounds' }).tap();
+    const draft = combined.getByLabel('Your answer', { exact: true });
+    await draft.fill('Still considering it.');
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'A detail arrived while reading.' });
+    await expect(pane.getByText('A detail arrived while reading.')).toBeVisible();
+    await expect(draft).toBeFocused();
+    await expect(draft).toHaveValue('Still considering it.');
+    await expect(combined.locator('.grounds')).toHaveCount(0);
     await page.goto(`${f.origin}${address}?decision=${question}`);
     // A message arriving afterwards does not pull the view back to the bottom.
     await f.apply('commander', { operation: 'comment', thread, body: 'A later message.' });
@@ -123,4 +140,51 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     expect(afterTop).toBeGreaterThanOrEqual(-50);
     expect(afterTop).toBeLessThan(400);
   } finally { await phone.close(); await f.close(); }
+});
+
+test('opening grounds in the current conversation keeps the question visible as evidence arrives', async ({ page }) => {
+  const f = new Fixture();
+  let release!: () => void;
+  const held = new Promise<void>(resolve => release = resolve);
+  try {
+    await f.start();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Review the first run', session: 'fixture-codex' })).result.thread;
+    await f.enroll();
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Is the quick start ready?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, evidence_html: '<p>Quick start</p>' });
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    await page.locator(`[data-recent="${thread}"]`).click();
+    const plain = page.url();
+    const question = page.locator('[data-decision-target]');
+    await expect(question).toBeVisible();
+    const field = page.getByRole('textbox', { name: 'Message', exact: true });
+    await field.fill('Unfinished reply');
+    await page.route('**/evidence/**', async route => { await held; await route.continue(); });
+    await page.locator('[data-decision] .grounds').click();
+    await expect(question.getByText('Loading evidence…')).toBeInViewport();
+    const line = question.getByText('Is the quick start ready?', { exact: true });
+    await expect(line).toBeInViewport();
+    const top = (await line.boundingBox())!.y;
+    release();
+    await expect(question.locator('iframe.evidence-frame')).toBeVisible();
+    await expect.poll(async () => (await line.boundingBox())!.y).toBeCloseTo(top, 0);
+    await expect(field).toHaveValue('Unfinished reply');
+    const linked = page.url();
+    expect(linked).toContain('?decision=');
+    await page.locator(`[data-recent="${thread}"]`).click();
+    await expect(page).toHaveURL(plain);
+    const gap = () => page.locator('.pane-body').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+    await expect.poll(gap).toBeLessThanOrEqual(1);
+    await expect(field).toHaveValue('Unfinished reply');
+    await page.goBack();
+    await expect(page).toHaveURL(linked);
+    await expect(line).toBeInViewport();
+    await page.goForward();
+    await expect(page).toHaveURL(plain);
+    await expect.poll(gap).toBeLessThanOrEqual(1);
+    await page.reload();
+    await expect(field).toHaveValue('Unfinished reply');
+    await expect(question.locator('.grounds')).toHaveCount(0);
+  } finally { release(); await f.close(); }
 });

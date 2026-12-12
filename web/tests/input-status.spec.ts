@@ -75,7 +75,7 @@ test('the real controller changes the visible message state without navigation',
   } finally { await f.close(); }
 });
 
-test('a pre-commit poll cannot replace the saved indication before a post-commit observation', async ({ page }) => {
+test('a pre-commit poll cannot replace the saved indication before a post-commit observation', async ({ page, browserName }) => {
   test.setTimeout(45000);
   const f = new Fixture();
   let releaseOld = () => {}; let releaseNew = () => {};
@@ -87,10 +87,11 @@ test('a pre-commit poll cannot replace the saved indication before a post-commit
   try {
     await f.start(); await f.connect(page); const thread = await f.say(page, 'Earlier input'); await f.zoom(page, 'Everything else', thread);
     await page.route('**/api/state', async route => {
-      const response = await route.fetch();
+      // WebKit cannot fulfill a routed 304. Hold the same pre-commit state as a full response.
+      const reply = browserName === 'webkit' ? { json: f.show() } : { response: await route.fetch() };
       if (first) { first = false; oldStarted(); await oldGate; }
       else { newStarted(); await newGate; }
-      await route.fulfill({ response });
+      await route.fulfill(reply);
     });
     await oldRequest;
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('New saved input');
@@ -121,7 +122,7 @@ test('lost response keeps the prior message status even after the new message ap
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
     await expect(pane.getByText('Committed with lost receipt')).toBeVisible();
     await expect(pane.getByLabel('Latest input delivery')).toContainText('Message receipt unknown');
-    await expect(pane.getByLabel('Latest input delivery')).toContainText('Last saved message: Seen by fixture-codex');
+    await expect(pane.getByRole('article').filter({ hasText: 'Earlier input' }).getByLabel('Message delivery')).toContainText('Seen by fixture-codex');
   } finally { await f.close(); }
 });
 

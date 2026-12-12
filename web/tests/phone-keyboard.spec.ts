@@ -166,5 +166,17 @@ test('the board keyboard and the phone menu dock at the visible bottom', async (
     });
     expect(board.bottom, 'the board composer ends at the visible bottom').toBeLessThanOrEqual(844);
     expect(board.top, 'the board composer does not cover the board head').toBeGreaterThan(0);
+    const key = form.locator('.vkb-letters button').first();
+    const touch = await key.evaluate(el => el.dispatchEvent(new Event('touchstart', { bubbles: true, cancelable: true })));
+    expect(touch).toBe(false);
+    const note = form.getByRole('textbox', { name: 'New post-it', exact: true });
+    await note.fill('Editable text');
+    await note.selectText();
+    expect(await note.evaluate(el => (el as HTMLTextAreaElement).selectionEnd)).toBe(13);
+    await form.getByRole('button', { name: 'Send', exact: true }).tap();
+    await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toHaveCount(0);
+    await message(page).tap();
+    await pane(page).locator('.vkb-letters .vkb-key').first().tap();
+    await expect(message(page)).not.toHaveValue('');
   } finally { await context.close(); await f.close(); }
 });
