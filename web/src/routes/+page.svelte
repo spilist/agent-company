@@ -14,7 +14,7 @@
   import Retro from '../Retro.svelte';
   import Zoom from '../Zoom.svelte';
   import { restoreMenuFocus } from '../menu-focus';
-  import Sidebar from '../Sidebar.svelte';
+  import Sidebar, { type RailPanel } from '../Sidebar.svelte';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
   import Goals from '../Goals.svelte';
@@ -57,7 +57,7 @@
   $effect(() => { updateFavicon(waiting > 0); });
   const cycleTheme = () => { theme = nextTheme(theme); chooseTheme(theme); };
   let wide = $state(true);
-  $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) dock.current?.flush(); wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
+  $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) { dock.current?.flush(); dismissPanel(); } wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
   let collapsed = $state(false);
   let menu = $state(false);
   // Until the first answer about who is looking, an empty frame is drawn and not the access-key form.
@@ -318,21 +318,21 @@
   const upload = (file: File) => release.upload(file, endpoint, token);
   function open(id: string, decision?: string) {
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
-    tokensOpen = false;
+    dismissPanel();
     reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
-  let tokensOpen = $state(false);
-  const inlineTokens = $derived(!wide && !menu && !!data?.overlord);
-  $effect(() => { if (!inlineTokens) tokensOpen = false; });
-  function toggleTokens() { tokensOpen = !tokensOpen; }
-  const toggleSide = () => { if (wide) collapsed = !collapsed; else menu = !menu; };
+  let inlinePanel = $state<RailPanel>();
+  const popover = () => document.querySelector<HTMLElement>('.side :popover-open');
+  function dismissPanel() { inlinePanel = undefined; popover()?.hidePopover(); }
+  function togglePanel(panel: RailPanel) { inlinePanel = inlinePanel === panel ? undefined : panel; }
+  const toggleSide = () => { dismissPanel(); if (wide) collapsed = !collapsed; else menu = !menu; };
   function close() {
     const old = selected;
     selected = '';
-    tokensOpen = false;
+    dismissPanel();
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true }));
   }
-  function scrollToStart() { tokensOpen = false; document.querySelector('.stage')?.scrollTo(0, 0); }
+  function scrollToStart() { dismissPanel(); document.querySelector('.stage')?.scrollTo(0, 0); }
   function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollToStart(); }
   function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollToStart(); }
   function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollToStart(); }
@@ -342,7 +342,7 @@
   function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
   // An address names a repository first, or is one of the company's old board addresses; either way the page then replaces it with the address it draws.
   function arrive(parts: string[]) {
-    tokensOpen = false;
+    dismissPanel();
     const known = segmentOf(data!, parts[0]) === 'repository';
     const [slug, board, id] = known ? parts : ['', ...parts];
     const query = new URLSearchParams(location.search); const decision = query.get('decision');
@@ -393,9 +393,9 @@
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
 {#snippet statusNotice()}<div class="notice" class:recovery role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
-  if (readingPage || e.defaultPrevented || (e.key === 'Escape' && document.querySelector('#token-usage')?.matches(':popover-open'))) return;
+  if (readingPage || e.defaultPrevented || (e.key === 'Escape' && popover())) return;
   if (e.key === 'Escape' && showCompany) { showCompany = false; return; }
-  if (e.key === 'Escape' && tokensOpen) { tokensOpen = false; return; }
+  if (e.key === 'Escape' && inlinePanel) { dismissPanel(); return; }
   if (e.key === 'Escape') { close(); menu = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
@@ -407,8 +407,8 @@
   {#if data}
     {#key data.actor}
     {#if readingPage}<main class="stage reader-stage" hidden={needsLogin}>{#if !needsLogin}<Reader {root} {data} {token} {download} disabled={blocked} />{/if}</main>{:else}
-    <div hidden={needsLogin} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:quotas={!!data.overlord} class:withTokens={inlineTokens && tokensOpen}>
-    {#key sideKey}<Sidebar disclosure={inlineTokens ? { expanded: tokensOpen, toggle: toggleTokens } : undefined} {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => { tokensOpen = false; view = v; if (v === 'links') { selected = ''; scrollToStart(); } }} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
+    <div hidden={needsLogin} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!data.overlord || !!inlinePanel} class:withPanel={!!inlinePanel}>
+    {#key sideKey}<Sidebar disclosure={!wide && !menu ? { active: inlinePanel, toggle: togglePanel } : undefined} {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => { dismissPanel(); showCompany = !showCompany; }} setView={v => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered}>
       {#if view === 'links'}
         <Links {data} {root} zoom={zoomTo} />
@@ -450,21 +450,21 @@
   .top { flex: none; }
   .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; contain: layout; overflow: hidden; }
   .workspace > button { min-height: var(--tap); }
-  .frame.withTokens { grid-template-rows: min-content minmax(0, 1fr); }
+  .frame.withPanel { grid-template-rows: min-content minmax(0, 1fr); }
   @media (max-width: 899px) {
     .shell > .keyboard { padding: 0 0 var(--space-dock); }
     .frame:has(+ .keyboard) :global(.pane > .composer) { padding-bottom: var(--g2); }
     .shell > .keyboard :global(.vkb) { --kh-base: min(max(41px, 10.2cqi), max(26px, 5.4dvh)); --kf: clamp(14px, 3.6cqi, 18px); --khint: clamp(8px, 2.1cqi, 10px); }
     .frame .reading { grid-area: 1 / 2 / -1 / -1; }
-    .frame.quotas :global(.pane) { position: static; grid-area: -2 / 2; min-height: 0; min-width: 0; border-left: 0; }
+    .frame.railVisible :global(.pane) { position: static; grid-area: -2 / 2; min-height: 0; min-width: 0; border-left: 0; }
   }
   @media (max-width: 650px) and (max-height: 740px) {
-    .frame:has(+ .keyboard) :global(.token-row .tokens) { max-height: var(--tap); }
+    .frame:has(+ .keyboard) :global(.rail-row .display) { max-height: var(--tap); }
   }
   @media (min-width: 651px) and (max-width: 899px) {
-    .frame.withTokens:has(.reading) { grid-template-columns: var(--rail) minmax(0, 1fr) minmax(0, 1.2fr); }
-    .frame.withTokens:has(.reading) :global(.token-row) { grid-row: 1 / -1; }
-    .frame.withTokens :global(.pane) { grid-area: 1 / 3 / -1; }
+    .frame.withPanel:has(.reading) { grid-template-columns: var(--rail) minmax(0, 1fr) minmax(0, 1.2fr); }
+    .frame.withPanel:has(.reading) :global(.rail-row) { grid-row: 1 / -1; }
+    .frame.withPanel :global(.pane) { grid-area: 1 / 3 / -1; }
   }
   .frame[hidden] { display: none; }
   .reading :global(.board-keyboard) { z-index: 4; }
@@ -473,11 +473,11 @@
   @media (max-width: 899px) {
     .frame:not(:has(+ .keyboard)) .stage { --stage-inset: var(--space-inset); }
     .top:has(.notice) { padding-top: var(--space-inset-top); }
-    .top:has(.update) + .frame :global(:is(.pane > .owner, .side .toolbar, .side .panel, .token-row)) { padding-top: var(--g1); }
+    .top:has(.update) + .frame :global(:is(.pane > .owner, .side .toolbar, .side .panel, .rail-row)) { padding-top: var(--g1); }
     .frame .stage { padding-top: var(--g3); }
     .top:not(:has(.notice)) + .stage { margin-top: var(--space-inset-top); }
     .shell > .stage { margin-bottom: var(--space-inset); }
-    .top:not(:has(.notice)) + .frame:not(.withTokens) .stage,
+    .top:not(:has(.notice)) + .frame:not(.withPanel) .stage,
     .top:not(:has(.notice)) + .frame .reading { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock) - var(--stage-inset, 0px)); }
   }
   @media (min-width: 900px) {

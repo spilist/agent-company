@@ -1,10 +1,15 @@
+<script module lang="ts">
+  export type RailPanel = 'Tokens' | 'Machines';
+</script>
+
 <script lang="ts">
   import { recent as showRecent } from './compose.generated.ts';
   import OverlordSidebar from './OverlordSidebar.svelte';
+  import Machines from './Machines.svelte';
   import QuotaBar from '../../vendor/overlord/web/src/QuotaBar.svelte';
   import { parseQuotas, type Quotas } from '../../vendor/overlord/web/src/quotas';
   import { addressOf, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
-  let { disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { disclosure?: { expanded: boolean; toggle: () => void }; data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
+  let { disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
@@ -93,14 +98,13 @@
   <div class="board-entry"><a class="board" class:here={zoomed === board.key} aria-current={zoomed === board.key ? 'page' : undefined} href={addressOf(data, root, board.key)} onclick={e => inside(e, () => { setView('boards'); zoomTo(board.key); })}><span class="name">{#if needs(board)}<span class="needs" role="img" aria-label={`${needs(board)} need you`}>● </span>{/if}{board.title}</span></a></div>
 {/snippet}
 
-<nav class="side" class:spanning={disclosure?.expanded} class:menu={!wide && menu} aria-label="Whiteboards">
+<nav class="side" class:spanning={!!disclosure?.active} class:menu={!wide && menu} aria-label="Whiteboards">
   {#if wide}
     <button class="fold" aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} title={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'} aria-expanded={expanded} onclick={toggle}><svg aria-hidden="true" viewBox="0 0 20 20"><path d={collapsed ? 'M7 4l6 6-6 6' : 'M13 4l-6 6 6 6'}/></svg></button>
   {/if}
   {#if expanded}
     <div class="panel">
     {#if mode === 'boards'}<div class="find"><input aria-label="Find a conversation" placeholder="Find a conversation" bind:value={search} /></div>{/if}
-    {#if data.overlord}<div class="tokens" role="status">{@render tokens()}</div>{/if}
     <div class="list">
       {#if mode === 'terminals'}
         <h2 bind:this={terminalsHeading} tabindex="-1">Terminals</h2>
@@ -120,10 +124,16 @@
     </div>
   {/if}
   <div class="toolbar" role="toolbar" aria-label="Views">
-    {#if !expanded && data.overlord}
-      <button popovertarget={disclosure ? undefined : 'token-usage'} aria-expanded={disclosure?.expanded} onmousedown={e => { if (disclosure) e.preventDefault(); }} onclick={disclosure?.toggle}><span class="glyph" aria-hidden="true">%</span><span class="tab-label">Tokens</span></button>
-      {#if !disclosure}<div class="tokens" id="token-usage" popover="auto" role="status">{@render tokens()}</div>{/if}
-    {/if}
+    {#snippet control(name: RailPanel)}
+      <button popovertarget={disclosure ? undefined : name} aria-expanded={disclosure ? disclosure.active === name : undefined}
+        onmousedown={e => { if (disclosure) e.preventDefault(); }} onclick={() => disclosure?.toggle(name)}>
+        {#if name === 'Tokens'}<span class="glyph" aria-hidden="true">%</span>
+        {:else}<svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>{/if}
+        <span class="tab-label">{name}</span>
+      </button>
+    {/snippet}
+    {#if data.overlord}{@render control('Tokens')}{/if}
+    {#if data.seat?.machines}{@render control('Machines')}{/if}
     <button class="home" class:needs={!!data.decisions?.length} aria-label="Home" title={data.decisions?.length ? 'Home · Decisions waiting' : 'Home'} onclick={home}><span aria-hidden="true" class="glyph">⌂</span><span class="tab-label">Home</span></button>
     <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu && mode === 'boards' && view !== 'recent'} onclick={() => { if (menu && mode === 'boards' && view !== 'recent') { toggle(); } else { setMode('boards'); setView('boards'); if (!menu) toggle(); } }}><span aria-hidden="true" class="glyph">☰</span><span class="tab-label">Boards</span></button>
     {#if data.overlord}<button aria-label="Terminals" title="Terminals" aria-pressed={expanded && mode === 'terminals'} onclick={() => { setMode(expanded && mode === 'terminals' ? 'boards' : 'terminals'); if (!expanded) toggle(); }}><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m5 0h5"/></svg><span class="tab-label">Terminals</span></button>{/if}
@@ -131,9 +141,16 @@
     <button aria-label="Links" aria-pressed={linksActive} onclick={toggleLinks}><span aria-hidden="true" class="glyph">↗</span><span class="tab-label">Links</span></button>
     <button aria-label="Settings" title="Settings" onclick={companyInfo}><span aria-hidden="true" class="glyph">⚙&#xFE0E;</span><span class="tab-label">Settings</span></button>
   </div>
+  {#if !disclosure}
+    {#if data.overlord}<div class="display tokens" id="Tokens" popover="auto" role="status">{@render tokens()}</div>{/if}
+    {#if data.seat?.machines}<div class="display" id="Machines" popover="auto"><Machines {data} {open} /></div>{/if}
+  {/if}
 </nav>
-{#if disclosure?.expanded}
-  <div class="board-stack token-row"><div class="tokens" role="status">{@render tokens()}</div></div>
+{#if disclosure?.active}
+  <div class="board-stack rail-row">
+    {#if disclosure.active === 'Tokens'}<div class="display tokens" role="status">{@render tokens()}</div>
+    {:else}<div class="display"><Machines {data} {open} /></div>{/if}
+  </div>
 {/if}
 
 <style>
@@ -142,7 +159,7 @@
   .side { position: relative; display: flex; min-height: 0; min-width: 0; background: var(--bg); }
   .panel { border-right: 1px solid var(--line-strong); display: flex; flex-direction: column; min-width: 0; flex: 1; padding: var(--space-inset-top) var(--sr) var(--space-inset) 0; }
   .find { padding: var(--g3) var(--g4) var(--g1); }
-  .tokens { max-height: 25%; overflow: auto; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
+  .display { max-height: 60dvh; overflow: auto; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
   .tokens p { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
   .tokens .refresh, .tokens :global(.stale .name) { color: var(--err); }
   .tokens :global(.stale .label)::after { content: 'stale'; font-size: var(--fs-tag); color: var(--err); }
@@ -164,11 +181,9 @@
   .home { margin-top: auto; }
   @media (min-width: 900px) { .toolbar { padding-bottom: var(--g12); } }
   .side.spanning { grid-row: 1 / 3; }
-  .token-row { grid-area: 1 / 2; z-index: 1; padding-block: var(--space-inset-top) 0; }
-  .token-row .tokens { max-height: 60dvh; }
-  .token-row :global(.quotas) { padding-inline: 0; }
-  .panel .tokens :global(.quotas) { padding-right: var(--g0); }
-  .tokens[popover] { inset: calc(var(--app-top, 0px) + var(--st) + 4px) auto auto var(--rail); width: var(--width-tokens); max-height: 60dvh; background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); }
+  .rail-row { grid-area: 1 / 2; z-index: 1; padding-block: var(--space-inset-top) 0; }
+  .rail-row :global(.quotas) { padding-inline: 0; }
+  .display[popover] { inset: calc(var(--app-top, 0px) + var(--st) + 4px) auto auto var(--rail); width: var(--width-tokens); background: var(--bg); color: var(--fg); border: 1px solid var(--line-strong); border-radius: var(--r); }
   .toolbar .glyph { display: block; font-size: var(--fs-title); line-height: 1.1; }
   .tab-label { display: block; font-size: 9px; line-height: 1.2; letter-spacing: .02em; color: var(--dim); white-space: nowrap; }
   .toolbar button:is([aria-pressed='true'], [aria-expanded='true']) .tab-label { color: var(--fg); font-weight: 700; }

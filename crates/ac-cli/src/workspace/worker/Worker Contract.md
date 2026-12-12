@@ -34,7 +34,8 @@ Use `AGENT:MODEL` for one named start, for example `claude:sonnet`.
 Set `AC_WORKER_MODEL_CLAUDE=sonnet` in the workspace service environment for unattended Claude workers.
 The same convention applies to other uppercase CLI names.
 An explicit model overrides the environment.
-Each start records the chosen value before creating a window and passes it as one `--model` argument at entry.
+Each start records the chosen value before creating a window.
+Entry passes one `--model` argument except for automatic OpenCode database logins, which use the interactive configuration below.
 A new start resolves the setting again.
 Without an override, automatic OpenCode uses the Go model below and other launches follow the CLI default.
 Automatic OpenCode accepts only `opencode-go/NAME` because only that provider's usage was checked.
@@ -136,10 +137,10 @@ Claude Code shows a confirmation for its no-ask mode unless the user's settings 
 ## Decided
 
 A worker's CLI is always started in its no-ask mode, and what cannot be undone is raised as the commander's decision; in a product only the commander uses, such as ac developed with ac, anything else goes (workspace comment `fb12748a-e941-4059-9ee3-2649983791fd`).
-The launchers use `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, `opencode --auto --prompt` or [`agy --dangerously-skip-permissions -i`](https://antigravity.google/docs/learn/permissions-and-unattended-runs/).
+The launchers use `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, `opencode --auto --standalone --prompt` or [`agy --dangerously-skip-permissions -i`](https://antigravity.google/docs/learn/permissions-and-unattended-runs/).
 These workers have the access of the local user.
 To exit, ac sends `/exit` for Muse, Codex and Claude, `exit` for OpenCode and [Ctrl+D](https://antigravity.google/docs/cheatsheet/) for agy, with a matching idle session required.
-The agy and OpenCode launch arguments have only been exercised with stand-in executables here.
+The automated launcher tests use stand-ins for agy and OpenCode.
 What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
 
 ## Decided (seat loop)
@@ -165,8 +166,120 @@ The deployment fork requires the cursor immediately after the prompt with only w
 Bright text blocks guarded delivery even if it matches a known hint.
 
 OpenCode needs a recognized process holding its SQLite database and exactly one pane in that directory.
+For a standalone TUI with no database handle, a single direct child with the same executable running `serve --stdio` may hold that handle.
+A named start without a model and an automatic database-bound start both use standalone mode.
+OpenCode 2.5.1 rejects `--model` on the primary interactive command.
+For a database-bound start, entry supplies the saved model and limits enabled providers to OpenCode Go through process-local `OPENCODE_CONFIG_CONTENT`.
+Named starts with an explicit model and legacy automatic starts still require a CLI accepting `--model`.
 The observer matches a unique unarchived top-level `session_v2` row created since process start at second precision.
 It reads integer busy and idle times and leaves missing or ambiguous identity unconfirmed.
 A v1 database, resumed older sessions, nonstandard process names and multiple new rows can prevent registration.
 OpenCode does not supply a draft check for guarded delivery.
-A real Go login, the TUI flags, the session ID and exit behavior still need confirmation on an OpenCode host.
+Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
+
+## Machine evidence
+
+Select **Machines** on the left rail below Tokens, or read `.seat.machines` in `ac workspace show`.
+The controller samples its own CLI environment and the Overlord peer roster at startup and every five minutes when `AC_OVERLORD` is set.
+It replaces `STORE/worker-local.json` atomically on success.
+A failed roster read leaves the previous check time intact.
+Missing or stale readings leave recognition unknown.
+The table includes a CLI when at least one machine has an installed profile observation or a recorded delivery.
+Blank cells have neither a current profile observation nor a delivery.
+A machine heading opens its check time and missing executables, including CLIs absent everywhere.
+Each status shows the last real report date when available.
+Select a cell for the full timestamp, automatic pickup, tests and task links.
+The seat switch stays in Settings.
+The page refreshes when the source data change or when a check or quota window expires, even without journal traffic.
+
+Recognition requires an executable and a verifiable profile in the survey environment.
+The daemon and worker share a [read-only profile reader](../../../../../vendor/overlord/src/quota_collect/go_store.rs) for the default `~/.local/share/opencode/opencode.db`.
+When the credential table exists, exactly one active `opencode-go` entry of type `key` can bind a Go account.
+An inactive, ambiguous or malformed entry cannot borrow a balance from the old file.
+OAuth and external entries can show a stored login without granting automatic pickup.
+Only an absent database or absent credential table permits the legacy `auth.json` profile.
+The daemon uses the active key with the [Go usage endpoint](https://opencode.ai/docs/console/go/#usage).
+The worker compares the account digest and profile format again before spawning.
+Both the collector and the selector require the full set of rolling, weekly and monthly Go meters.
+A missing meter, failed refresh or invalid window prevents selection even if previously cached windows remain visible.
+
+Ready (`Fit` in the API) requires recognition, an enabled matching configuration, an observer, a current positive quota and no skip.
+The check and the quota sample each expire after twenty minutes, with at most two minutes of future clock skew.
+A reset ends the quota sample earlier.
+The board never invokes a coding CLI to obtain a quota.
+The survey and selector require both the built-in Muse observer and quota collector and use the same two daemon allowance windows.
+Ready describes rotation prerequisites at check time.
+A free slot, an enabled controller and actual work still have to be observed separately.
+
+### Peer readings
+
+The operator runs `ac worker survey` on each peer under the worker's own environment and local `AC_OVERLORD`.
+It returns a host name, source time in epoch milliseconds and CLI facts without paths, profile contents or account identifiers.
+Keep these readings private.
+The controller reads `STORE/worker-peers.json`, an object keyed by the exact peer names in the controller's Overlord roster.
+Both the key and each survey's host must match.
+An operator can schedule the following refresh every five minutes using the existing SSH routes with each worker's PATH and daemon address set on the peer.
+Set `PEER` to the roster name and `REMOTE` to its SSH destination.
+Serialize updates on the controller.
+
+```sh
+set -eu
+umask 077
+file="$STORE/worker-peers.json"
+previous="$file"
+if ! test -e "$file"; then previous=/dev/null; fi
+next=$(mktemp "$STORE/worker-peers.XXXXXX")
+reading=$(ssh -o BatchMode=yes "$REMOTE" 'ac worker survey')
+jq -se --arg name "$PEER" --argjson survey "$reading" '
+  if $survey.host == $name then (.[0] // {}) + {($name): $survey}
+  else error("Unexpected peer") end' "$previous" > "$next"
+mv "$next" "$file"
+```
+
+The controller never uses a survey to authorize a start.
+Automatic pickup is off on remote rows because the current loop owns only local launches.
+See [remote registration](../../../../../docs/Install.md#start-the-session-and-register-it) for manual work.
+A separate loop on another store would have independent reservations and could exceed a shared seat limit.
+
+### Work attribution
+
+At registration, `pass` reads the host directly from the same Overlord that observed the session and records that host, CLI, session and task in the `worker_runs` table of `worker-rotation.sqlite`.
+An observation failure is logged and does not stop an authorized worker.
+The operator can mark a test or identify a manually registered or historical session in `STORE/worker-runs.json`.
+Replace the complete array atomically and keep each input file below one MiB.
+For example, a test and a subsequent real task can share one session.
+
+```json
+[
+  {"host":"laptop","agent":"codex","session":"worker-a","task":"trial","test":true},
+  {"host":"laptop","agent":"codex","session":"worker-a","task":"review","test":false}
+]
+```
+
+Only the operator supplies manual host and test attribution.
+Conflicting locations for one session suppress its evidence, and any test mark for a session and task wins.
+An unreadable annotation file suppresses the history.
+The registered engine, task, sortie owner, report actor, sortie ID and basis must agree.
+Only a delivered report counts.
+Tests display separately and never replace the latest real report.
+A wait, an uncertain report, a new assignee or an open pane cannot supply a delivery.
+The report link opens the task conversation.
+A report does not establish acceptance or slot release.
+The report field `seat_start` is true for a confirmed local seat-loop start and false when no matching seat-loop record exists.
+Both automatic resumes and manual launches can lack that record.
+A missing or unreadable seat ledger leaves a local delivery's origin unknown (`null`).
+
+Only a confirmed local seat start for the same session and task can establish automatic use.
+Off takes precedence when the loop is disabled or a CLI is excluded.
+An enabled loop needs a successful authenticated tick in this serving process for the current settings version within the last thirty seconds.
+After a restart, failed preflight or stalled tick, pickup stays unobserved until the next successful check.
+In use means currently fit with a real automatic delivery in the retained history.
+Test only means only test deliveries have been observed automatically.
+Other enabled combinations are unobserved.
+Removing peer readings and annotations drops that evidence on the next page refresh.
+Local registration history stays with the store.
+The state tag counts immutable registrations and confirmed starts.
+Only requested starts can be removed.
+Changing a retained row or pruning either ledger would require a new invalidation rule.
+Manual annotations remain editable and the tag covers their contents.
+The [verification record](<../../../../../docs/design/reviews/Machine Evidence.md>) describes the checks and remaining operational limits.

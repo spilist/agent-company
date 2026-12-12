@@ -86,15 +86,20 @@ As commander, select **Done** beside the conversation title to fold its card on 
 Select the one-line card to read it or **Reopen** to restore it across browsers.
 A new or edited message restores the card. A question needing you or a kept draft stays visible.
 This is a display preference. It leaves tasks, promises, delivery and reply obligations unchanged.
-When Overlord is configured, tap Tokens on the phone rail to show the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte) above the board.
+
+Tap **Machines** on the left rail to check [CLI readiness and last work](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>).
+When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
+Neither table opens when you expand the sidebar or select Terminals.
+Choose the other button to switch tables.
+Desktop and the open phone menu use a popover.
+With the phone menu closed, the selected table opens above the board.
 It shares the board edges and has one divider below it.
 Opening and closing Tokens leaves the stage at its current scroll position, including any scrolling while the table was open.
 A conversation has its own column beside the bar in landscape and sits below it when rotated to portrait.
-The expanded sidebar shows usage inline and the folded desktop rail opens a popover.
 Each account row shows remaining allowance as a pie beside the time until reset for each period, followed by banked reset expiries.
 A live limit outside the fixed columns appears below its account when it has the least allowance remaining, including ties.
 A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
-Escape dismisses the quota display before closing the conversation.
+Escape dismisses either table before closing the conversation.
 Goals show the outstanding work and the date or time of a current wait or report.
 The Waiting shortcut beside Goals scrolls to the first waiting list when present.
 Waiting shows elapsed time from the same journal report and identifies a missing time explicitly.

@@ -72,6 +72,7 @@ test('the board and conversation follow the reported currency of an interpretati
 async function connectOverlord(page: Page, quotas: (route: Route) => Promise<void>) {
   const { data } = observation();
   data.overlord = 'https://overlord.test';
+  data.seat = { enabled: false, skip: [], version: 0, reason: null, machines: [] };
   await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
   await page.route('https://workspace.test/agent-company/**', async route => {
     const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
@@ -118,6 +119,7 @@ test('a missed refresh marks the cached quota bar stale until recovery', async (
     updated_at: Date.now(),
     accounts: [{ id: 'one', provider: 'codex', updated_at: Date.now(), windows: [{ label: '7d', remaining: 75, resets_at: null }] }],
   } }));
+  await page.getByRole('button', { name: 'Tokens' }).click();
   const pie = page.getByRole('img', { name: '75% remaining' });
   await expect(pie).toBeVisible();
   fail = true;
@@ -129,6 +131,51 @@ test('a missed refresh marks the cached quota bar stale until recovery', async (
   await expect(page.locator('.tokens')).not.toContainText('refresh failed');
   await expect(pie).toBeVisible();
 });
+
+for (const width of [390, 1280]) {
+  test(`Tokens and Machines open only on request, including in Terminals at ${width}px`, async ({ page }) => {
+    const phone = width === 390;
+    await page.setViewportSize({ width, height: phone ? 844 : 800 });
+    await connectOverlord(page, route => route.fulfill({ json: { updated_at: Date.now(), accounts: [] } }));
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const tokens = button('Tokens');
+    const machines = button('Machines');
+    const usage = page.locator('.tokens');
+    const inventory = page.getByText('No CLI observations yet.');
+    if (!phone) await button('Collapse the sidebar').click();
+    await expect(usage).toBeHidden();
+    await expect(inventory).toBeHidden();
+    expect(await tokens.evaluate(el => el.nextElementSibling?.textContent?.trim())).toBe('Machines');
+    await tokens.click();
+    await expect(usage).toBeInViewport();
+    await machines.click();
+    await expect(usage).toBeHidden();
+    await expect(inventory).toBeInViewport();
+    await button(phone ? 'Boards and decisions' : 'Expand the sidebar').click();
+    await expect(inventory).toBeHidden();
+    await expect(usage).toBeHidden();
+    await tokens.click();
+    await expect(usage).toBeInViewport();
+    await button('Terminals').click();
+    const list = page.getByLabel('Overlord terminals');
+    await expect(list).toBeVisible();
+    await expect(usage).toBeHidden();
+    await expect(inventory).toBeHidden();
+    await machines.click();
+    await expect(inventory).toBeInViewport();
+    await tokens.click();
+    await expect(inventory).toBeHidden();
+    await expect(usage).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(usage).toBeHidden();
+    await expect(list).toBeVisible();
+    await machines.click();
+    await page.setViewportSize({ width: phone ? 1280 : 390, height: 800 });
+    await expect(inventory).toBeHidden();
+    await page.setViewportSize({ width, height: 844 });
+    await expect(inventory).toBeHidden();
+  });
+}
 
 test('real Overlord pane tree and keyboard work with a board composer on a phone', async ({ browser }, info) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -200,7 +247,7 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await usage.tap();
   await page.getByRole('button', { name: 'Boards and decisions' }).tap();
-  await expect(bar).toHaveCount(1);
+  await expect(bar).toBeHidden();
   await page.getByRole('button', { name: 'Boards and decisions' }).tap();
   await expect(page.locator('.tokens')).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -208,12 +255,16 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await usage.click();
   await expect(page.locator('.tokens')).toBeInViewport();
   await page.getByLabel('Expand the sidebar').click();
+  await expect(bar).toBeHidden();
+  await usage.click();
   await checkQuotas();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
   await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="machine|%1"]')).toBeVisible();
   await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
+  await expect(bar).toBeHidden();
+  await usage.tap();
   await checkQuotas();
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
   await expect(page.getByLabel('Find a conversation')).toBeVisible();
@@ -286,6 +337,10 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.keyboard.press('Escape');
   await expect(page.locator('.tokens')).toBeHidden();
   await expect(usage).toBeFocused();
+  await page.getByRole('button', { name: 'Machines' }).click();
+  await expect(page.locator('.machines')).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.machines')).toBeHidden();
   await expect(page.getByLabel('Selected conversation')).toBeVisible();
   await page.route('**/api/quotas', route => route.fulfill({ status: 403 }));
   await page.reload();

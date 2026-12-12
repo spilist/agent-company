@@ -281,7 +281,24 @@ pub(super) fn seat_credential(store: &Path, key: &Path, main: &str) -> Option<Pa
     names_main(&fallback).then_some(fallback)
 }
 
-pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Option<Duration>> {
+// Only this serving process can attest to a recent authenticated tick.
+type Check = (PathBuf, u64, std::time::Instant);
+static CHECK: std::sync::Mutex<Option<Check>> = std::sync::Mutex::new(None);
+
+pub(super) fn checked_version(store: &Path) -> Option<u64> {
+    let check = CHECK.lock().ok()?;
+    let (root, version, at) = check.as_ref()?;
+    (root == store && super::rotation_generated::controller_recent(at.elapsed().as_secs()))
+        .then_some(*version)
+}
+
+fn tick(
+    store: &Path,
+    endpoint: &str,
+    key: &Path,
+    target: &str,
+    checked: &mut Option<u64>,
+) -> Result<Option<Duration>> {
     let db = storage::read_database(&store.join("journal.sqlite3"))
         .map_err(|error| fail(store, "read the journal", error))?;
     let seat_settings =
@@ -337,6 +354,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         Ok(view) => view,
         Err(error) => return Err(fail(store, "read state", error)),
     };
+    *checked = Some(seat_settings.version);
     let list = candidates(&view, &main);
     let landing = landing_count(&view) > 2;
     let act = generated::seat_act(true, landing, free, !list.is_empty());
@@ -457,7 +475,14 @@ pub fn configured(store: &Path, endpoint: &str) -> Result<Option<Duration>> {
     if target.is_empty() {
         return Err("AC_SEAT_TARGET cannot be empty".into());
     }
-    tick(store, endpoint, &key, &target)
+    let mut checked = None;
+    let result = tick(store, endpoint, &key, &target, &mut checked);
+    if let Ok(mut check) = CHECK.lock() {
+        *check = checked
+            .filter(|_| result.is_ok())
+            .map(|v| (store.to_owned(), v, std::time::Instant::now()));
+    }
+    result
 }
 
 #[cfg(test)]
