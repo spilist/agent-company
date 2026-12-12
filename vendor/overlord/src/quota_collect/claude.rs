@@ -55,17 +55,6 @@ fn claude_cached_usage(config: &Value, native_id: Option<&str>) -> Option<(Value
     Some((cached["utilization"].clone(), at))
 }
 
-fn live_claude_usage(
-    env: &Env,
-    pi: &Value,
-    run_rpc: impl FnOnce(&Path) -> Option<Value>,
-    run_oauth: impl FnOnce(&str) -> Option<Value>,
-) -> Option<Value> {
-    env.executable("claude")
-        .and_then(|bin| run_rpc(&bin))
-        .or_else(|| pi["access"].as_str().filter(|s| !s.is_empty()).and_then(run_oauth))
-}
-
 struct ClaudeSources<'a> {
     config: &'a Value,
     pi: &'a Value,
@@ -83,18 +72,24 @@ fn resolve_claude_usage(
         out["updated_at"] = json!(at);
         return Some(u);
     }
-    if let Some(u) = live_claude_usage(env, sources.pi, run_rpc, run_oauth) {
+    let bin = env.executable("claude");
+    if let Some(u) = bin.as_deref().and_then(run_rpc).or_else(|| {
+        sources.pi["access"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .and_then(run_oauth)
+    }) {
         return Some(u);
     }
     let cached = claude_cached_usage(sources.config, sources.native_id).map(|(u, at)| {
         out["updated_at"] = json!(at);
         u
     });
-    out["error"] = json!(if cached.is_some() {
-        "cached"
-    } else {
-        "usage unavailable"
-    });
+    if bin.is_none() && sources.native_id.is_some() {
+        out["error"] = super::missing_cli("claude");
+    } else if cached.is_some() {
+        out["error"] = json!("cached");
+    }
     cached
 }
 
@@ -124,7 +119,7 @@ where
         .as_ref()
         .map(|u| claude_windows(u, env.now_ms))
         .unwrap_or_default();
-    if windows.is_empty() {
+    if windows.is_empty() && (out["error"].is_null() || out["error"] == "cached") {
         out["error"] = json!("usage unavailable");
     }
     out["windows"] = Value::Array(windows);

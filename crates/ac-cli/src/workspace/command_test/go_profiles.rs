@@ -123,7 +123,14 @@ fn refused(w: &Workspace, reason: &str) {
     assert!(error.contains(reason), "{error}");
 }
 
+#[path = "service_path.rs"]
+mod service_path;
+
 fn refresh(root: &Path) -> Value {
+    refresh_with_path(root, &root.join("bin"))
+}
+
+fn refresh_with_path(root: &Path, path: &Path) -> Value {
     let cache = root.join(".overlord/quotas.json");
     if cache.exists() {
         let mut old: Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
@@ -135,7 +142,7 @@ fn refresh(root: &Path) -> Value {
     )
     .env_clear()
     .env("HOME", root)
-    .env("PATH", root.join("bin"))
+    .env("PATH", path)
     .env("OVERLORD_TMUX", "/bin/false")
     .args(["daemon", "--listen", "127.0.0.1:0", "--name", "fixture"])
     .spawn()
