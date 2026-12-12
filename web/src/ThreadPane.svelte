@@ -3,17 +3,20 @@
   import Conversation from './Conversation.svelte';
   import TerminalAction from './TerminalAction.svelte';
   import InputStatus from './InputStatus.svelte';
+  import { messageDelivery } from './input-status.ts';
   import WikiPanel from './WikiPanel.svelte';
   import Delivery from './Delivery.svelte';
   import TargetLinks from './TargetLinks.svelte';
   import Composer from './Composer.svelte';
   import MessageImage from './MessageImage.svelte';
-  import { actorName, frameOf, fileLink, parentTitle, terminalLink, threadTitle, reviewLine, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
+  import { actorName, frameOf, fileLink, parentTitle, terminalLink, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token, home }: { data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string; home: () => void } = $props();
   let mode = $state('conversation');
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
   let pane: HTMLElement;
+  const latest = $derived(data.comments.findLast(c => c.thread === thread.id && c.actor === 'commander'));
+  const local = $derived(pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id);
   const frame = $derived(frameOf(data, thread));
   const current = $derived(thread.interpretation?.current);
   const links = $derived(data.interpretations.filter(i => i.thread === thread.id || i.object === (thread.target.kind === 'main' || thread.target.kind === 'document' ? '' : thread.target.id)));
@@ -29,6 +32,11 @@
   });
   $effect(() => { if (loaded) localStorage.setItem(`ac.thread.mode.${thread.id}`, mode); });
 </script>
+{#snippet receipt(message: Comment)}
+  {#if message.actor === 'commander' && !(local && message.id === pending?.previousComment)}
+    <p class="receipt" aria-label={!local && message.id === latest?.id ? 'Latest input delivery' : 'Message delivery'}>{messageDelivery(data, thread, message)}{connected ? '' : ' · last observation'}</p>
+  {/if}
+{/snippet}
 <aside class="pane" aria-label="Selected conversation" bind:this={pane!}>
   <header><p class="parent">{thread.target.kind === 'mission' ? 'GOAL' : thread.target.kind.toUpperCase()} / {parentTitle(data, thread.target)}</p><div class="head-actions"><button aria-label="Home" title="Home" onclick={home}><span aria-hidden="true">⌂</span></button><button class="close" aria-label="Close conversation" onclick={close}>×</button></div></header>
   <h2 bind:this={heading!} tabindex="-1">{threadTitle(data, thread)}</h2>
@@ -56,6 +64,7 @@
               {:else}<p class="preview">No preview</p>{/if}
               {#each data.comments.filter(c => c.thread === thread.id && c.report === card.id) as reply (reply.id)}
                 <p class="reply"><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<br />{reply.body}{#each reply.images ?? [] as image (image.id)}<MessageImage {image} load={loadImage} />{/each}</p>
+                {@render receipt(reply)}
               {/each}
               <Composer context={`thread.${thread.id}.report.${card.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label={`Reply on report ${card.id}`} placeholder="Reply on this report…" report={card.id} sendLabel="Send reply" />
             </article>
@@ -64,15 +73,16 @@
       {/each}
       {#if thread.target.kind === 'document'}<p class="work-line">Document · {#if fileLink(data, thread.target.reference, here)}<a href={fileLink(data, thread.target.reference, here)}>{thread.target.reference}</a>{:else}<code>{thread.target.reference}</code>{/if} · version {thread.target.version}</p>{/if}
       {#if frame}<div class="interpretation" class:stale={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
-      <InputStatus {data} {thread} {connected} {pending} {busy} />
+      {#if local || !latest}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
       {#if data.delivery.attempts.some(a => a.thread === thread.id) || data.delivery.pending.some(p => p.thread === thread.id)}<details class="work-line"><summary>Delivery</summary><Delivery {data} {thread} /></details>{/if}
-      <Conversation {data} {thread} {send} {disabled} {upload} {loadImage} {loadEvidence} {visit} />
+      <Conversation {receipt} {data} {thread} {send} {disabled} {upload} {loadImage} {loadEvidence} {visit} />
     {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} {send} {open} />
     {/if}
   </div>
   <Composer context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />
 </aside>
 <style>
+  .receipt { color: var(--fg-muted); font-size: var(--fs-ui); line-height: 1.4; overflow-wrap: anywhere; margin: 4px 0; }
   .work-line { margin: 0 0 10px; font-size: var(--fs-ui); }.work-line summary { cursor: pointer; font-weight: 700; }
   .reports { margin: 0 0 10px; }.work-head { margin: 0 0 8px; font-size: var(--fs-ui); font-weight: 700; }
   .report-card { border: 1px solid var(--line-strong); background: var(--row); padding: 10px; margin: 0 0 10px; }
