@@ -71,25 +71,20 @@ pub fn quotas(base: &str) -> Result<Value> {
     read(base, "quotas")
 }
 
-pub fn muse_available(base: &str) -> Result<bool> {
-    extension_available(base, "muse")
+pub fn capabilities(base: &str) -> Result<Value> {
+    read(base, "capabilities")
 }
 
-pub fn opencode_available(base: &str) -> Result<bool> {
-    extension_available(base, "opencode")
-}
-
-fn extension_available(base: &str, id: &str) -> Result<bool> {
-    let caps: Value = read(base, "capabilities")?;
-    Ok(caps["extensions"].as_array().is_some_and(|extensions| {
+pub fn observes(caps: &Value, worker: &ac_agents::worker::Worker) -> bool {
+    caps["extensions"].as_array().is_some_and(|extensions| {
         extensions.iter().any(|e| {
-            e["id"] == id
+            e["id"] == worker.name
                 && e["kind"] == "agent"
-                && e["builtin"] == false
+                && e["builtin"] == worker.builtin
                 && e["enabled"] == true
                 && e["missing_requires"].as_array().is_some_and(Vec::is_empty)
         })
-    }))
+    })
 }
 
 pub fn host(base: &str) -> Result<String> {
@@ -141,6 +136,22 @@ fn post(base: &str, route: &str, body: Value) -> Result<Answer<Value>> {
         return Ok(Err(format!("overlord: {error}")));
     }
     Err(format!("overlord answered {status}: {error}").into())
+}
+
+pub fn exit_key(
+    base: &str,
+    pane: &str,
+    session: &str,
+    id: &str,
+    key: &str,
+) -> Result<Option<String>> {
+    Ok(post(
+        base,
+        "keys",
+        json!({"pane":pane,"key":key,"id":id,
+        "expect_session_id":session,"expect_idle":true}),
+    )?
+    .err())
 }
 
 pub fn keys(

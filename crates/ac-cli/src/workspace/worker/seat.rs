@@ -108,7 +108,7 @@ pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
-fn read_db(store: &Path) -> Option<Connection> {
+pub(super) fn read_db(store: &Path) -> Option<Connection> {
     let path = store.join("worker-resume.sqlite");
     if !path.exists() {
         return None;
@@ -323,6 +323,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         );
         return Ok(Some(Duration::from_secs(2)));
     }
+    super::usage::periodic(&seat_settings.skip);
     let slots_list = slots::list().map_err(|error| fail(store, "list slots", error))?;
     let capacity = slots::capacity().map_err(|error| fail(store, "list slots", error))?;
     let claimable: Vec<&Value> = slots_list["slots"]

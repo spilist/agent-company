@@ -9,3 +9,7 @@ was split from its controller to remove a type-only import cycle in ac's checker
 The ac-specific layout, API adapter and text editor adapter live outside this
 tree. Future updates should compare against this base and carry these changes
 forward deliberately; a generally useful fix can be offered upstream separately.
+
+The Go quota collector in this copy also carries [upstream PR 35](https://github.com/corca-ai/overlord/pull/35) at `9bc3772`.
+The ac build does not install the Overlord daemon.
+The [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) describes the runtime dependency.

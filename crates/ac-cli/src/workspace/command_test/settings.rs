@@ -191,10 +191,6 @@ fn init_check_ignores_a_machine_without_the_seat_loop() {
         "127.0.0.1:4817",
         "--overlord",
         "http://127.0.0.1:9",
-        "--cli",
-        "codex",
-        "--account",
-        "codex2",
     ]);
     assert!(ok, "init writes the file: {stdout}");
     let (_, stdout) = run(&["workspace", "init", &file, "--check"]);
@@ -202,7 +198,9 @@ fn init_check_ignores_a_machine_without_the_seat_loop() {
         !stdout.contains("seat loop") && !stdout.contains("AC_SEAT"),
         "a machine that does not want the loop passes: {stdout}"
     );
+    assert!(!stdout.contains("MISSING KEY CLIS") && !stdout.contains("MISSING KEY ACCOUNT"));
     let written = std::fs::read_to_string(&file).unwrap();
+    assert!(!written.contains("CLIS=") && !written.contains("ACCOUNT="));
     std::fs::write(&file, format!("{written}AC_SEAT_KEY=/tmp/nomodifier\n")).unwrap();
     let (ok, stdout) = run(&["workspace", "init", &file, "--check"]);
     assert!(!ok, "partial seat values fail: {stdout}");

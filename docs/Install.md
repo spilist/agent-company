@@ -129,7 +129,10 @@ ac slot list
 
 ## This machine's CLI and account
 
-Write down, for `NEW`, which coding CLIs it can run and under which account, because a worker's CLI is chosen by what the machine has and a commander's account limits differ by machine.
+The seat loop discovers installed CLIs and their logged-in accounts on `NEW`.
+[Automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) also requires an enabled Overlord observer and a matching positive usage reading.
+The Muse and OpenCode observers require separate installation on Linux.
+The OpenCode inventory entry for `mc` does not establish automatic pickup on macOS.
 Install a CLI only if the commander says to; most machines already have one.
 Find where it lives, because a non-interactive `ssh` shell and a login shell may not have it on `PATH`:
 
@@ -146,8 +149,8 @@ ssh NEW 'zsh -ic "command -v codex"'
 | `mcair` | Codex | `codex1`, the same account as `MAIN` |
 
 On `vinc` the `PATH` line for `~/.npm-global/bin` is only in `~/.zshrc` and `~/.bashrc`, so `command -v codex` finds nothing over plain `ssh`, while a tmux window's interactive shell finds it.
-`ac worker` and `ac worker enter` start the CLI through the pane's shell with only `PATH` and a few names kept, so the window must be started from an interactive shell, or `PATH` must be exported in the command that starts it.
-Each machine's own row also lives in its settings file (`CLIS` and `ACCOUNT` in `~/.config/agent-company/workspace.env`, written by `ac workspace init`); this page keeps the company copy until it can be read from the machines.
+Automatic starts use the starter's PATH, so make the executable visible to the workspace service as well as the interactive shell.
+`CLIS` and `ACCOUNT` in `workspace.env` are optional inventory labels and have no effect on rotation.
 
 ## Start the session and register it
 
@@ -240,11 +243,12 @@ ac slot release TOKEN
 
 The seat loop runs inside the workspace server process (`every` tick), so there is no separate timer or unit to install on any machine: when the server runs, the loop is ready, and the commander switch (`seat_loop` operation) turns it on or off. On macOS the server itself must run under launchd, like overlord does on Linux under systemd:
 
-- Keep the workspace under the user's home (`~/codes/agent-company`), the store under `~/Library/Application Support` or `~/.local/share/agent-company`, and `worker-agents.json` under `~/.config/agent-company`.
+- Keep the workspace under the user's home (`~/codes/agent-company`) and the store under `~/Library/Application Support` or `~/.local/share/agent-company`.
+  [Automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) discovers workers without an agent list.
 - Run overlord as a launchd user agent in `~/Library/LaunchAgents`, and the workspace server the same way. No `/usr/sbin/ac` binary is used; `ac` is the user-built `~/.cargo/bin/ac` on `PATH`.
 - `ac workspace init` writes the machine file the same way as Linux. Deltas: launchd reaps `~/Library/LaunchAgents` instead of `systemctl --user`, and `tailscale serve` permissions follow the macOS operator model.
 
-The loop needs both keys: `AC_SEAT_KEY` for starting and the resume key for following. A started worker whose resume key is absent would hold its slot forever, so the seat tick checks the resume key before starting and fails with the fix named. `ac workspace init --check` names a missing seat or resume key and an unreadable `worker-agents.json`. After a main rotation, each key file whose session is stale is followed by the store's own copy (`<STORE>/credentials/<main>.key`, minted with `ac workspace key STORE <main>`), so the loop follows the new main without a service restart. When that file does not exist yet, the tick states the reason and the check names it; run `ac workspace key STORE <main>` once, then restart the service. The launchd unit is `~/Library/LaunchAgents/com.agent-company.workspace.plist` running the workspace server the same way as the Linux service; nothing is installed on mc from here. Connecting mc is main's step; once connected, the same loop runs there under the launchd server. If `AC_SEAT_TARGET` goes stale, starts refuse and the loop backs off per task (8s, 1m, 5m, 15m); fix the target and the next tick after the backoff retries on its own — refusals are refunded, so no attempt is lost.
+The loop needs both keys: `AC_SEAT_KEY` for starting and the resume key for following. A started worker whose resume key is absent would hold its slot forever, so the seat tick checks the resume key before starting and fails with the fix named. `ac workspace init --check` names a missing seat or resume key and an unreadable optional `worker-agents.json`. After a main rotation, each key file whose session is stale is followed by the store's own copy (`<STORE>/credentials/<main>.key`, minted with `ac workspace key STORE <main>`), so the loop follows the new main without a service restart. When that file does not exist yet, the tick states the reason and the check names it; run `ac workspace key STORE <main>` once, then restart the service. The launchd unit is `~/Library/LaunchAgents/com.agent-company.workspace.plist` running the workspace server the same way as the Linux service; nothing is installed on mc from here. Connecting mc is main's step; once connected, the same loop runs there under the launchd server. If `AC_SEAT_TARGET` goes stale, starts refuse and the loop backs off per task (8s, 1m, 5m, 15m); fix the target and the next tick after the backoff retries on its own — refusals are refunded, so no attempt is lost.
 
 That is all mc needs for the same loop; enabling the loop itself is main's step (`AC_SEAT_KEY`/`AC_SEAT_TARGET` plus the resume key, then the commander switch), not this page's.
 

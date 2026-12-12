@@ -84,7 +84,7 @@ Marks: V read in `--help` here (Claude Code 2.1.340, Codex 0.174.0, Muse Code 1.
 |---|---|---|
 | 1 | By hand: `ac worker start TASK` starts one session for one named task in a slot and `ac worker pass` follows it to a report, closes it and releases the slot | rust 150, lean 30, rust-test 50, docs 30; measured rust 377, lean 112, rust-test 290, docs 32 |
 | 2 | The timer, the offered list, both capacity rules, the untaken-list rule, the check with its occurrence, and the import at exit | rust 100, lean 50, tla 60, rust-test 50, deploy 15, web 10 |
-| 3 | An ordered list `AC_WORKER_AGENTS`; an agent whose account has a window with nothing remaining is skipped until its `resets_at`, and an absent or failed reading is attempted | rust 30, lean 15 |
+| 3 | Superseded by [automatic rotation](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>), which requires fresh, positive usage evidence | rust 30, lean 15 |
 
 Step 1 is built as the [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) states, and what it observed corrects this note in three places.
 Overlord lists the agent's pid and start time while an agent runs in a pane, so the recorded shell facts match only before and after it, and `enter` records its child's pid for the time between.
