@@ -76,7 +76,7 @@
   <header class="owner"><p class="parent">{thread.target.kind === 'mission' ? 'GOAL' : thread.target.kind.toUpperCase()} / {parentTitle(data, thread.target)}</p>
     <TerminalAction {data} {thread} {here} {root} {token} {disabled} />
     <div class="head-actions">
-      {#if data.actor === 'commander'}<button class="done" disabled={saving || disabled} title={thread.done ? 'Reopen this conversation' : 'Mark this conversation done'} onclick={toggleDone}>{thread.done ? 'Reopen' : 'Done'}</button>{/if}
+      {#if data.actor === 'commander'}<button class="done" aria-busy={saving} disabled={saving || disabled} title={thread.done ? 'Reopen this conversation' : 'Mark this conversation done'} onclick={toggleDone}>{thread.done ? 'Reopen' : 'Done'}</button>{/if}
       <button aria-label="Home" title="Home" onclick={home}><span aria-hidden="true">⌂</span></button><button class="close" aria-label="Close conversation" onclick={close}>×</button></div></header>
   <h2 bind:this={heading!} tabindex="-1">{threadTitle(data, thread)}</h2>
   {#if foldError}<p class="failure" role="alert">{foldError}</p>{/if}

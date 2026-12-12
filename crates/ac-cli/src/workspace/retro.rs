@@ -380,6 +380,7 @@ fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Resul
             thread: thread.into(),
             body: body.into(),
             images: None,
+            image_releases: None,
             in_reply_to: None,
             outcome: None,
             reason: None,

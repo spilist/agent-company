@@ -3,7 +3,7 @@
   import { onMount, tick } from 'svelte';
   import AnswerInput from './AnswerInput.svelte';
   import TargetLinks from './TargetLinks.svelte';
-  import { actorName, hasGrounds, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
+  import { attachments, actorName, hasGrounds, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
   let { root, reading, data, question, send, disabled, visit, upload, loadImage, loadEvidence }: { reading?: { id: string }; root: string; data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
   let answer = $state('');
   let composing = $state('');
@@ -23,7 +23,17 @@
   let evidence = $state('');
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
-  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; loaded = true; });
+  const imageKey = $derived(`ac.answer.images.${data.actor}.${question.id}`);
+  onMount(() => {
+    answer = localStorage.getItem(`ac.answer.${question.id}`) ?? '';
+    images = JSON.parse(localStorage.getItem(imageKey) ?? '[]');
+    loaded = true;
+  });
+  $effect(() => {
+    if (!loaded) return;
+    if (images.length && !question.answer) localStorage.setItem(imageKey, JSON.stringify(images));
+    else localStorage.removeItem(imageKey);
+  });
   $effect(() => {
     if (reading?.id !== id) return;
     showGrounds = true;
@@ -39,8 +49,7 @@
   $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
   $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, draft || answer); });
   async function respond(body: string) {
-    const sent = images.map(i => i.id);
-    if (await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body, images: sent.length ? sent : undefined })) { if (answer === body) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); } images = []; }
+    if (await send({ operation: 'answer', thread: question.thread, question: question.id, basis: question.response_basis, body, ...attachments(images) })) { if (answer === body) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); } images = []; }
     else {
       const fresh = data.questions.find(q => q.id === question.id);
       problem = fresh?.state === 'mending' ? 'This question is being redone; open the conversation to see the new question.'
@@ -57,9 +66,8 @@
   async function respondOpinionOnly() {
     answerInput?.flush();
     const opinion = answer.trim();
-    const sent = images.map(i => i.id);
-    if (!opinion && !sent.length) return;
-    if (await send({ operation: 'comment', thread: question.thread, body: opinion, images: sent.length ? sent : undefined })) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); images = []; }
+    if (!opinion && !images.length) return;
+    if (await send({ operation: 'comment', thread: question.thread, body: opinion, ...attachments(images) })) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); images = []; }
   }
   async function requestMend() {
     mendInput?.flush();

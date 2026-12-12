@@ -57,7 +57,7 @@
 {#if receiver}
   <a class="terminal" aria-label="Open the terminal" title="Open the receiver’s terminal" href={receiver}>Terminal</a>
 {:else if data.actor === 'commander' && data.overlord}
-  <button class="terminal" aria-label="Open terminal" title="Open a temporary terminal on this machine" onclick={openTerminal} disabled={disabled || opening}>{opening ? 'Opening…' : 'Terminal'}</button>
+  <button class="terminal" aria-label="Open terminal" title="Open a temporary terminal on this machine" onclick={openTerminal} aria-busy={opening} disabled={disabled || opening}>{opening ? 'Opening…' : 'Terminal'}</button>
 {/if}
 {#if command}<div class="command"><span>Terminal command</span><code>{command}</code><button onclick={copy}>{copiedCommand === command ? 'Copied' : 'Copy'}</button></div>{/if}
 {#if uncertain}<p role="alert">A window may have opened. <a href={data.overlord}>Check Overlord</a> before opening another.</p>{/if}
