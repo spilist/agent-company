@@ -4,6 +4,7 @@
   import PushSettings from '../PushSettings.svelte';
   import { loadLocalSettings, saveLocalSettings, pushSettingsToHosts, type AppSettings } from '../../../vendor/overlord/web/src/settings';
   import { viewportLayout, summonsSystemKeyboard } from '../../../vendor/overlord/web/src/viewport';
+  import { snapshot } from '$app/navigation';
   import { resolve } from '$app/paths';
   import Plots from '../Plots.svelte';
   import Promises from '../Promises.svelte';
@@ -14,6 +15,7 @@
   import Decisions from '../Decisions.svelte';
   import Goals from '../Goals.svelte';
   import Waiting from '../Waiting.svelte';
+  import { rememberReading } from '../publicationReading.ts';
   import Links from '../Links.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
@@ -23,7 +25,6 @@
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte';
   import { actorName, addressOf, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type ImageRef, type Outbox, type Submission, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
-
   let data = $state<Workspace | null>(null);
   let token = $state('');
   let connected = $state(false);
@@ -41,6 +42,7 @@
   // The repository zoomed into, by its slug; empty with no whiteboard zoomed is the company.
   let repo = $state('');
   let view = $state<'boards' | 'recent' | 'links'>('boards');
+  snapshot({ id: 'links', capture: () => view === 'links', restore: links => { if (links) view = 'links'; } });
   let sideMode = $state<'boards' | 'terminals'>('boards');
   let sideKey = $state(0);
   let theme = $state<Theme>(storedTheme());
@@ -102,6 +104,7 @@
   const imageCache = new Map<string, Promise<string>>();
   const imageUrls = new Set<string>();
   const root = resolve('/');
+  $effect(() => { if (data && !needsLogin && wiki !== null) return rememberReading(data, root, wiki); });
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
   // Match the company-wide decisions and additional conversations shown for this identity.
@@ -438,31 +441,28 @@
     {#key data.actor}
     {#if wiki !== null}<main class="stage" hidden={needsLogin}><WikiArticle {root} {data} id={wiki} {download} disabled={blocked} full /></main>{:else}
     <div hidden={needsLogin} class="frame" class:collapsed>
-    {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
+    {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => { view = v; if (v === 'links') { selected = ''; scrollToStart(); } }} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread}>
-      {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
-      {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
-      {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
       {#if view === 'links'}
+        <Links {data} {root} zoom={zoomTo} />
+      {:else}
+        {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
+        {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
+        {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
         {#if !zoomedBoard}
           <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
           <Decisions {data} {root} {open} {visit} {enter} repository={repo} />
+          <Goals {data} {root} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
+          <Retro {data} {open} />
+          {#if !main?.session}<p class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
+          {#if data.wip.full}<p class="main-wait" role="status">WIP limit reached · Close a goal or raise the limit in settings.</p>{/if}
+          {#if repo && !repository}<p class="scope" role="status">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></p>{/if}
+          <Promises {data} {open} />
+          <Plots {data} {root} {open} zoom={zoomTo} {enter} {company} {repo} {outbox} {upload} {loadImage} />
+        {:else}
+          <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo) enter(repo); else company(); }} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
         {/if}
-        <Links {data} {root} zoom={zoomTo} />
-      {:else if !zoomedBoard}
-        <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
-        <Decisions {data} {root} {open} {visit} {enter} repository={repo} />
-        <Goals {data} {root} zoom={zoomTo} {enter} {repo} />
-        <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
-        <Retro {data} {open} />
-        {#if !main?.session}<p class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
-        {#if data.wip.full}<p class="main-wait" role="status">WIP limit reached · Close a goal or raise the limit in settings.</p>{/if}
-        {#if repo && !repository}<p class="scope" role="status">Not found: no repository is called {repo}. <button onclick={company}>Go to the company</button></p>{/if}
-        <Promises {data} {open} />
-        <Plots {data} {root} {open} zoom={zoomTo} {enter} {company} {repo} {outbox} {upload} {loadImage} />
-      {:else}
-        <Zoom {data} {root} board={zoomedBoard} up={() => { if (repo) enter(repo); else company(); }} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} />
       {/if}
     </main>
     {#if filesRepo && data.actor === 'commander'}<RepositoryFiles {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}
