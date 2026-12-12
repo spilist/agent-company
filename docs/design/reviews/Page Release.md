@@ -95,9 +95,17 @@ Synchronizing only those boundaries left four WebKit probes at 184 or 185.
 The 28.796875 px notice moved scrollTop from 186 to 214 and back to 185 because WebKit truncated the writes.
 Rounding the displacement equally in both directions lets withdrawal undo the shift.
 
+Review of the first repair identified another ordering.
+Scrolling up from live as the notice appeared, before the scroll event, still returned to the bottom in both Chromium probes.
+The resize guard ignored the upward scroll just as it had ignored the explicit restore.
+The browser can clamp a scroll to a lower maximum when the pane grows.
+A position above that maximum must reach the reader even during a resize.
+This distinction lets the existing scroll notification carry the restore without a second layout flush.
+
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 | --- | --- | --- | --- |
-| Synchronize reader layout and round conversation shifts at both boundaries | Handwritten | DOM rectangles, scroll quantization and resize delivery depend on the browser | The phone forces early blur and desktop forces thumbnail growth. Both compare the message identity, viewport top and exact scroll after layout, then send the draft once. |
+| Synchronize layout before saving and round conversation shifts at both boundaries | Handwritten | DOM rectangles and scroll quantization depend on the browser | The phone forces early blur and compares the message identity, viewport top and exact scroll after layout before sending the draft once. |
+| Ignore a resize clamp only at a lower scroll limit | Handwritten | Scroll and resize delivery depend on the browser | Scroll up from live during notice insertion and grow the desktop thumbnail in the restore frame. The [fixture](../../../web/tests/release-fixture.ts) controls the two orderings separately. |
 
 The board and article use different anchors and have no conversation follower.
 The live bottom and an explicit jump still belong to the reader.

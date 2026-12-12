@@ -1,6 +1,6 @@
 const layouts = new WeakMap<Element, () => void>();
 
-/** A release can save or restore before the browser delivers a pending resize. */
+/** A release can save before the browser delivers a pending resize. */
 export function syncConversationLayout(box: Element) {
   layouts.get(box)?.();
 }
@@ -35,9 +35,11 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   }
 
   function scrolled() {
-    // Resizing the dock can clamp scrollTop in either mode without a scroll from the reader.
-    if (box.scrollTop === lastScroll || height !== box.clientHeight) return;
-    live = !decision && box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+    if (box.scrollTop === lastScroll) return;
+    const atBottom = box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+    // A resize can clamp to a lower maximum. A scroll above it is still a reading position.
+    if (height !== box.clientHeight && atBottom && box.scrollTop < lastScroll) return;
+    live = !decision && atBottom;
     follow(live);
     remember();
   }

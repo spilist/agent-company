@@ -36,7 +36,6 @@ function position(selector: string) {
 function restore(selector: string, saved: ReturnType<typeof position>) {
   const box = document.querySelector(selector);
   if (!box || !saved) return;
-  syncConversationLayout(box);
   const article = box.querySelector('.reader .markdown');
   const block = article && saved.block !== undefined && article.children[saved.block];
   if (block && saved.offset !== undefined) {
