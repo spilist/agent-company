@@ -441,13 +441,7 @@ fn serve(
             None,
         )?
     {
-        match overlord::keys(
-            &host.base,
-            pane,
-            Some(&session.provider_session),
-            &id,
-            &text,
-        ) {
+        match overlord::deliver(&host.base, pane, &session.provider_session, &id, &text) {
             Ok(None) => {}
             Ok(Some(refusal)) => match undo::undo(db, &session.id, &id) {
                 Ok(delivery) => {

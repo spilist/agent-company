@@ -159,9 +159,19 @@ pub fn keys(
         body["expect_session_id"] = json!(session);
         body["expect_idle"] = json!(true);
     }
-    match post(base, "keys", body) {
+    Ok(post(base, "keys", body)?.err())
+}
+
+pub(super) fn deliver(
+    base: &str,
+    pane: &str,
+    session: &str,
+    id: &str,
+    text: &str,
+) -> Result<Option<String>> {
+    match keys(base, pane, Some(session), id, text) {
         Err(error) if unheard(error.as_ref()) => Ok(Some("overlord: connection refused".into())),
-        answer => Ok(answer?.err()),
+        answer => answer,
     }
 }
 
