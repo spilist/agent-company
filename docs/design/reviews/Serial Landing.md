@@ -75,6 +75,9 @@ The split input probe used a temporary home and a path containing only the fixtu
 The isolated server test uses the [test launcher](../../../tools/isolated.rs), a local Git origin and synthetic browser output.
 A wrong PR merge stops before building.
 Failed builds release the slot and staging directory.
+An additional probe caught two repeated browser errors on inherited stderr and two repeated installation errors from a late question.
+The automatic driver now runs with bounded output and time, and the supervisor reports installation errors through the same hold log.
+The fixture counts polls while the question is open and checks that installation waits until withdrawal.
 The driver withdraws Verify during capture, and the queue leaves both the reservation and merge request absent.
 Restoring Verify lets twelve identical pairs reach the installed revision without a restart.
 A separate [submission test](../../../crates/ac-cli/src/workspace/landing/manual_screen_tests.rs) changes a single pixel and requires the illustrated answer for the integration head.

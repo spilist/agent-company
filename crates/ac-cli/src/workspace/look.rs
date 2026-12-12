@@ -202,13 +202,19 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
     result
 }
 
+pub(super) struct Fixture<'a> {
+    pub repositories: &'a Path,
+    pub checkout: &'a Path,
+    pub automatic: bool,
+}
+
 pub(super) fn serve_and_capture(
     store: &Path,
     ac: &Path,
     assets: &Path,
     out: &Path,
     scratch: &Path,
-    fixture: Option<(&Path, &Path)>,
+    fixture: Option<Fixture<'_>>,
 ) -> Result<()> {
     let copy = scratch.join("store");
     copy_store(store, &copy)?;
@@ -225,11 +231,15 @@ pub(super) fn serve_and_capture(
         .env("AC_OVERLORD", "")
         .env_remove("AC_OVERLORD_PAGE")
         .stdout(Stdio::piped());
-    if let Some((file, _)) = fixture {
+    let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
+    if automatic {
+        command.stderr(Stdio::null());
+    }
+    if let Some(fixture) = &fixture {
         command
             .env_clear()
             .env("HOME", scratch)
-            .env("AC_REPOSITORIES", file)
+            .env("AC_REPOSITORIES", fixture.repositories)
             .env("XDG_RUNTIME_DIR", scratch);
     } else if std::env::var_os("XDG_RUNTIME_DIR").is_none_or(|v| v.is_empty()) {
         // The disposable server writes reply routes here; it lives inside the
@@ -241,18 +251,21 @@ pub(super) fn serve_and_capture(
     let outcome = (|| -> Result<()> {
         let _lines = wait_listening(stdout)?;
         let token = key_text(ac, &copy)?;
-        let web = web_dir(fixture.map(|(_, repo)| repo))?;
-        let status = Command::new("node")
+        let web = web_dir(fixture.map(|f| f.checkout))?;
+        let mut driver = Command::new("node");
+        driver
             .arg(web.join("look.mjs"))
             .current_dir(&web)
             .env("AC_LOOK_ORIGIN", &origin)
             .env("AC_LOOK_OUTDIR", out)
-            .env("AC_LOOK_TOKEN", &token)
-            .status()?;
+            .env("AC_LOOK_TOKEN", &token);
+        if automatic {
+            super::landing::bounded_for(driver, &[], Duration::from_secs(300))
+                .map_err(|e| format!("Screen browser failed. {e}"))?;
+            return Ok(());
+        }
+        let status = driver.status()?;
         if !status.success() {
-            if fixture.is_some() {
-                return Err(format!("The comparison driver exited with {status}").into());
-            }
             return Err(format!(
                 "The capture script exited with {status}; the photographs in {} are incomplete",
                 out.display()

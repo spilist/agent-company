@@ -174,7 +174,7 @@ Only after assessment remove the local worker branch and comparison folder and c
 The service logs a queue hold once while the reason and integration or report stay the same.
 Polling continues and a restart logs the current hold again.
 An unavailable slot or failed build leaves the comparison pending.
-Each automatic Cargo or npm step has fifteen minutes.
+Each automatic Cargo or npm step has fifteen minutes and each browser run has five minutes.
 Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-entry limit and any abandoned slot.
 Pause the queue before manual recovery with `ac worker screens` on the exact trusted trial.
 The queue never replaces an existing comparison.

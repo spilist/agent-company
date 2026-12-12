@@ -294,7 +294,13 @@ fn step(
     let tx = if serial {
         tx.execute("INSERT OR IGNORE INTO landing_install_fence(task,report,merged_commit) VALUES(?1,?2,?3)", params![work.task, work.report, work.commit])?;
         tx.commit()?;
-        observed = serial::advance(root, actor, &work)?;
+        observed = match serial::advance(root, actor, &work) {
+            Ok(facts) => facts,
+            Err(error) => {
+                *hold = Some(format!("Queue report {} held. {error}", work.report));
+                return Ok(());
+            }
+        };
         *hold = observed["hold_reason"].as_str().map(str::to_owned);
         journal::store::begin(&mut db)?
     } else {

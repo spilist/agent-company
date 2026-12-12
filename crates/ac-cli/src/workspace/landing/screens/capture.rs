@@ -158,7 +158,11 @@ fn compare(repo: &Path, pair: &Pair, automatic: bool) -> Result<Value> {
             &checkout.join("workspace"),
             &out_path.join(side),
             scratch.path(),
-            Some((&repositories, repo)),
+            Some(look::Fixture {
+                repositories: &repositories,
+                checkout: repo,
+                automatic,
+            }),
         )?;
     }
     tmp.close()?;

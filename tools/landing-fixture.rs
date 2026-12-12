@@ -90,6 +90,9 @@ fn github(dir: &Path, args: &[&str]) {
             [],
         ) => "ci",
         ("GET", "actions/workflows/verify.yml/runs?event=push&branch=main&per_page=1", []) => {
+            if dir.join("count-polls").exists() {
+                writeln!(append(&dir.join("polls")), "poll").unwrap();
+            }
             "main"
         }
         ("GET", "actions/runs/9/jobs?per_page=100", []) => "jobs",
@@ -310,6 +313,11 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
                 root.join("builtin-checkout/web/look.mjs")
             );
             let out = std::path::PathBuf::from(env::var_os("AC_LOOK_OUTDIR").unwrap());
+            if root.join("pause-driver").exists() {
+                writeln!(append(&root.join("failed-drivers")), "driver").unwrap();
+                eprintln!("fixture browser unavailable");
+                exit(1);
+            }
             fs::create_dir_all(&out).unwrap();
             for file in fs::read_dir(root.join("photos")).unwrap() {
                 let file = file.unwrap();

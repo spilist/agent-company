@@ -19,6 +19,16 @@ fn wait(root: &Path, phase: &str, check: impl Fn() -> bool) {
     }
 }
 
+fn twice(root: &Path, marker: &str) {
+    wait(root, marker, || {
+        fs::read_to_string(root.join(marker))
+            .unwrap_or_default()
+            .lines()
+            .count()
+            >= 2
+    });
+}
+
 fn web_trial(root: &Path, repo: &Path, merged: &str) {
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let captures = repo.join(".git/ac-screens");
@@ -33,13 +43,7 @@ fn web_trial(root: &Path, repo: &Path, merged: &str) {
         repo,
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
     );
-    wait(root, "repeated build failure", || {
-        fs::read_to_string(root.join("failed-builds"))
-            .unwrap_or_default()
-            .lines()
-            .count()
-            >= 2
-    });
+    twice(root, "failed-builds");
     unsent();
     let photos = root.join("photos");
     fs::create_dir(&photos).unwrap();
@@ -65,7 +69,11 @@ fn web_trial(root: &Path, repo: &Path, merged: &str) {
     }
     fs::copy(root.join("ci"), root.join("green")).unwrap();
     fs::write(root.join("paused"), r#"{"workflow_runs":[]}"#).unwrap();
+    fs::write(root.join("pause-driver"), "").unwrap();
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), root.join("screen-ac")).unwrap();
+    twice(root, "failed-drivers");
+    unsent();
+    fs::remove_file(root.join("pause-driver")).unwrap();
     wait(root, "Verify changed during capture", || {
         log().contains("No Verify pull_request run")
     });
@@ -74,6 +82,13 @@ fn web_trial(root: &Path, repo: &Path, merged: &str) {
         log().matches("Screen build failed at cargo build").count(),
         1
     );
+    assert_eq!(
+        log().matches("fixture browser unavailable").count(),
+        0,
+        "{}",
+        log()
+    );
+    assert_eq!(log().matches("Screen browser failed").count(), 1);
     assert_eq!(fs::read_dir(&captures).unwrap().count(), 1);
     let slots: Value =
         serde_json::from_slice(&fs::read(root.join("builtin-slots/state.json")).unwrap()).unwrap();
@@ -275,7 +290,28 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         assert_eq!(branches().lines().count(), index + 1);
         let sent: Value = serde_json::from_slice(&fs::read(root.join("sent")).unwrap()).unwrap();
         assert_eq!(sent["sha"], head);
+        let task = "ws-first-task";
+        if index == 0 {
+            let basis = w.show()["threads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["id"] == task)
+                .unwrap()["basis"]
+                .clone();
+            w.apply("pause-install", "worker-b", json!({"operation":"question","thread":task,"basis":basis,"body":"Install now?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+        }
         green(&merged);
+        if index == 0 {
+            let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
+            let reason = "Installation decision no longer clear";
+            wait(&root, "late question", || log().contains(reason));
+            fs::write(root.join("count-polls"), "").unwrap();
+            twice(&root, "polls");
+            assert!(!w.store.join("landing-install.json").exists() && hold.exists());
+            w.apply("clear-install", "worker-b", json!({"operation":"withdraw_question","thread":task,"question":"pause-install","reason":"Settled"}));
+            assert_eq!(log().matches(reason).count(), 1);
+        }
         wait(&root, "installation", || {
             !hold.exists() && fs::read_to_string(&revision).ok() == Some(merged.clone())
         });
