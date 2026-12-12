@@ -39,7 +39,8 @@
   let opened: Visit | undefined;
   // SvelteKit reports same-tab activation, including pointer clicks that never focus the link.
   beforeNavigate(navigation => {
-    const target = navigation.type === 'link' && navigation.event.target;
+    if (navigation.type !== 'link') return;
+    const target = navigation.event.target;
     const link = target instanceof Element && target.closest('a');
     const href = link && documents.contains(link) && link.getAttribute('href');
     opened = href ? { actor: data.actor, href } : undefined;
@@ -49,6 +50,8 @@
     if (!visit || visit.actor !== data.actor) return;
     const file = documents.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(visit.href)}"]`);
     if (!file) return;
+    // Forward can leave this list again without another click.
+    opened = visit;
     for (let parent = file.closest('details'); parent; parent = parent.parentElement?.closest('details') ?? null) parent.open = true;
     file.focus({ preventScroll: true });
     file.scrollIntoView({ block: 'center' });

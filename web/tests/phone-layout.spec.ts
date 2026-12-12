@@ -473,8 +473,7 @@ test.describe('phone workspace', () => {
 });
 
 for (const width of [390, 1280]) test(`Back restores a document activated without focus at ${width}px`, async ({ browser }) => {
-  const phone = width === 390;
-  const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: phone, isMobile: phone });
+  const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width === 390, isMobile: width === 390 });
   const page = await context.newPage();
   const f = new Fixture();
   try {
@@ -486,7 +485,6 @@ for (const width of [390, 1280]) test(`Back restores a document activated withou
     await tree.getByText('Documents', { exact: true }).click();
     await tree.getByText('design', { exact: true }).click();
     const guide = tree.getByRole('link', { name: 'Workspace Visual Language.md' });
-    // HTML activation follows the link without assigning it pointer focus.
     await expect(guide).not.toBeFocused();
     await guide.evaluate((link: HTMLElement) => link.click());
     await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
@@ -495,5 +493,8 @@ for (const width of [390, 1280]) test(`Back restores a document activated withou
     await expect(guide).toBeFocused();
     await page.goForward();
     await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
+    await page.goBack();
+    await expect(guide).toBeInViewport();
+    await expect(guide).toBeFocused();
   } finally { await context.close(); await f.close(); }
 });

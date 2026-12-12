@@ -91,3 +91,8 @@ The endpoint returned HTTP 409 on macOS, where descriptor-based reads are unsupp
 On that host the [test fixture](../../../web/tests/workspace-fixture.ts) supplies HTML only for the selected file’s exact request. The listing, link activation, Back and Forward still use the application.
 These checks do not establish device behavior or checkout reads on macOS.
 Independent review remains useful because the result depends on browser navigation and focus behavior.
+
+At `98acc917`, a reviewer extended each trial with a second Back after Forward.
+Both widths failed on Chromium and WebKit. The first return had consumed the saved address, and Forward left the list without another click to supply it.
+The list now retains a matching visit through history traversal and replaces it on the next link navigation.
+The four trials check row visibility and focus on both returns. A cached page checks against the account currently rendered by that page.

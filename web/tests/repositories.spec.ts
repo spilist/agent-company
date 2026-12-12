@@ -115,6 +115,9 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       await page.screenshot({ path: info.outputPath('return.png') });
       await page.goForward();
       await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
+      await page.goBack();
+      await expect(guide).toBeInViewport();
+      await expect(guide).toBeFocused();
     } finally { await f.close(); }
   });
 });
