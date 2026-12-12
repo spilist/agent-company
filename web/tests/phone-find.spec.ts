@@ -442,3 +442,32 @@ test('an open written edit and a pending conversation change both defer reload',
     await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible();
   } finally { await f.close(); }
 });
+
+test.describe('phone menu over a conversation', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  test('Find never exposes keys wired to a hidden Message', async ({ page }, info) => {
+    const f = new Fixture();
+    try {
+      await standalone(page, f, 'light');
+      await page.locator('.decision .grounds').first().tap();
+      const draft = pane(page).getByRole('textbox', { name: 'Message', exact: true });
+      const menu = page.getByRole('button', { name: 'Boards and decisions' });
+      const find = page.getByRole('textbox', { name: 'Find a conversation' });
+      const keys = page.getByRole('group', { name: 'Virtual keyboard' });
+      await draft.tap();
+      for (const name of ['ㅎ', 'ㅏ']) await keys.getByRole('button', { name, exact: true }).tap();
+      await menu.tap();
+      await expect(find).toBeVisible();
+      await find.tap();
+      await find.fill('Alpha');
+      await shot(page, info, 'covered');
+      await expect(keys).toHaveCount(0);
+      await expect(find).toBeFocused();
+      await expect(draft).toHaveValue('하');
+      await menu.tap();
+      await expect(draft).toBeFocused();
+      await keys.getByRole('button', { name: 'ㄴ', exact: true }).tap();
+      await expect(draft).toHaveValue('하ㄴ');
+    } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
+  });
+});

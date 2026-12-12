@@ -211,3 +211,11 @@ The active composer now reserves reading space and only a fixed board composer c
 Switching the keyboard between phone and desktop commits pending composition before moving the keys.
 The isolated catalogue keeps local rendering.
 An OS keyboard raised by Find still uses the separate viewport fit.
+
+At 99ca2cd8 independent review found that opening Boards over a conversation left its keyboard below Find.
+The pane exemption for a covered board at `routes/+page.svelte:124,440` kept rendering keys outside the menu overlay.
+The earlier Find test checked focus on menu open but never tapped Find while the draft was hidden.
+In both browsers a tap on a consonant after entering a search changed the hidden draft and left the search untouched.
+Opening the menu now commits the pending syllable and suspends the panel until the editor is visible.
+The [menu probe](../../../web/tests/phone-find.spec.ts) checks the covered state and types again after returning.
+The panel check also requires actual buttons at both edges and checks that the rail and stage regain their previous heights.

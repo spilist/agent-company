@@ -294,7 +294,11 @@ async function panel(page: Page, field: Locator) {
       // Overlord leaves three pixels on each side. A wide wrapper with narrow keys fails.
       widths: rows.map(r => [r.left, r.right]),
       bottom: rows[2].bottom,
-      hits: rows.every(r => [4, innerWidth - 4].every(x => el.contains(document.elementFromPoint(x, r.top + r.height / 2)))),
+      hits: rows.every((r, i) => [12, innerWidth - 12].every(x => {
+        const y = r.top + r.height / (i === 1 ? 6 : 2);
+        const button = document.elementFromPoint(x, y)?.closest('button');
+        return button && el.contains(button);
+      })),
     };
   });
   expect(bounds).toEqual({
@@ -355,10 +359,13 @@ test.describe('standalone keyboard', () => {
 
       const board = await f.fresh(page);
       const field = board.getByRole('textbox', { name: 'New post-it' });
+      const heights = () => page.locator('.toolbar, .stage').evaluateAll(nodes => nodes.map(node => node.clientHeight));
+      const before = await heights();
       await capture('board', field);
       await page.locator('.vkb-letters button').first().tap();
       await expect(field).not.toHaveValue('');
       await close(board.locator('.keyboard-toggle'));
+      await expect.poll(heights).toEqual(before);
       await expect(field).not.toHaveValue('');
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });

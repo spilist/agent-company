@@ -178,6 +178,8 @@ The field stays in context and scrolls into view once when the keyboard opens.
 Use Hide keyboard beside an answer or edit to return to the conversation without submitting.
 Recovery actions stay available when the ordinary Message controls are hidden.
 Covering the board releases its keyboard.
+Opening the phone menu over a conversation commits any pending syllable and removes the panel while the editor is covered.
+Returning to that conversation restores the editor and its keys.
 For a system keyboard, a focused system input and a height loss greater than both 120 px and one fifth of the full height select the visible rectangle even in standalone mode.
 When the browser resizes the whole page the frame already fits the shorter page.
 At normal scale the fit also corrects browser focus panning in standalone mode or while editing a system field.

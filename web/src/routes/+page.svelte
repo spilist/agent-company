@@ -326,7 +326,7 @@
   const inlineTokens = $derived(!wide && !menu && !!data?.overlord);
   $effect(() => { if (!inlineTokens) tokensOpen = false; });
   function toggleTokens() { tokensOpen = !tokensOpen; }
-  const toggleSide = () => { if (wide) collapsed = !collapsed; else menu = !menu; };
+  const toggleSide = () => { if (wide) collapsed = !collapsed; else { if (!menu) dock.current?.flush(); menu = !menu; } };
   function close() {
     const old = selected;
     selected = '';
@@ -437,7 +437,7 @@
     {/if}
     {/key}
   {/if}
-  {#if !needsLogin && (dock.pane || !covered) && dock.host === 'shell' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
+  {#if !needsLogin && (!menu || wide) && (dock.pane || !covered) && dock.host === 'shell' && dock.current}<div class="keyboard">{@render dock.current.keys()}</div>{/if}
   {#if (!data || needsLogin) && showNotice}<div class="detached-notice">{@render statusNotice()}</div>{/if}
 </div>
 
