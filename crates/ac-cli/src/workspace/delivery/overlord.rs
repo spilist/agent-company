@@ -138,6 +138,10 @@ fn post(base: &str, route: &str, body: Value) -> Result<Answer<Value>> {
     Err(format!("overlord answered {status}: {error}").into())
 }
 
+fn unheard(error: &(dyn std::error::Error + 'static)) -> bool {
+    matches!(error.downcast_ref(), Some(ureq::Error::Io(io)) if io.kind() == std::io::ErrorKind::ConnectionRefused)
+}
+
 pub fn exit_key(
     base: &str,
     pane: &str,
@@ -169,6 +173,19 @@ pub fn keys(
     Ok(post(base, "keys", body)?.err())
 }
 
+pub(super) fn deliver(
+    base: &str,
+    pane: &str,
+    session: &str,
+    id: &str,
+    text: &str,
+) -> Result<Option<String>> {
+    match keys(base, pane, Some(session), id, text) {
+        Err(error) if unheard(error.as_ref()) => Ok(Some("overlord: connection refused".into())),
+        answer => answer,
+    }
+}
+
 #[derive(Debug)]
 pub enum CreateError {
     Down(String),
@@ -198,8 +215,7 @@ pub fn create(
 ) -> std::result::Result<String, CreateError> {
     let body = json!({"request_id":request,"kind":"window","target":target,"cwd":cwd});
     let ask = || post(base, "terminal-create", body.clone());
-    let unheard = |error: &ureq::Error| matches!(error, ureq::Error::Io(io) if io.kind() == std::io::ErrorKind::ConnectionRefused);
-    let answer = ask().or_else(|error| match error.downcast_ref().is_some_and(unheard) {
+    let answer = ask().or_else(|error| match unheard(error.as_ref()) {
         true => Ok(Err(format!("nothing listens at {base}"))),
         false => ask(),
     });
@@ -220,4 +236,32 @@ pub fn close(base: &str, pane: &str) -> Result<()> {
     post(base, "keys", json!({"pane":pane,"key":"C-b"}))??;
     post(base, "keys", json!({"pane":pane,"text":"x"}))??;
     Ok(())
+}
+
+#[path = "../../../../../vendor/overlord/src/file_state/input_box/row.rs"]
+mod row;
+
+pub(super) fn prompt_shape(base: &str, pane: &str) -> Option<String> {
+    let number = pane.strip_prefix('%')?.parse::<u64>().ok()?;
+    let frame: Value = read(base, &format!("screen?pane=%25{number}&ansi=1")).ok()?;
+    let x = frame["cursor"]["x"].as_u64()?;
+    let y = frame["cursor"]["y"].as_u64()?;
+    let cells = row::row_cells(frame["text"].as_str()?, u32::try_from(y).ok()?);
+    let marker = match cells.as_slice() {
+        [('❯', _), ('\u{a0}', _), ..] => "chevron-nbsp",
+        [('›', _), (' ', _), ..] => "angle-space",
+        [('❯' | '›', _), ..] => "other-gap",
+        _ => "other-row",
+    };
+    let mut ink = "empty";
+    for &(c, dim) in cells.iter().skip(2) {
+        if !c.is_whitespace() {
+            if !dim {
+                ink = "plain";
+                break;
+            }
+            ink = "dim";
+        }
+    }
+    Some(format!("cursor({x},{y}) marker={marker} trailing={ink}"))
 }

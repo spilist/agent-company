@@ -28,6 +28,9 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
     if !generated::sendable(generated::receiver(true, true, flying, &facts), true) {
         return Ok(());
     }
+    let unread = store::pending(&tx, Some(&main))?
+        .iter()
+        .any(|p| !p.commander.is_empty());
     let id = store::identity()?;
     let mut text = String::from(
         "Unanswered commander messages on the workspace page. Reply on each conversation:\n",
@@ -45,7 +48,7 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
         let age = previous
             .as_ref()
             .map_or(0, |(_, _, age)| u64::try_from((*age).max(0)).unwrap_or(0));
-        if !generated::nudge_due(true, changed, age) {
+        if !generated::nudge_due(true, unread, changed, age) {
             continue;
         }
         let thread = reply.thread.replace('\'', "'\\''");
@@ -66,10 +69,10 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
         tx.execute("INSERT INTO workspace_nudges(thread,session,fingerprint,attempt,sent_at) VALUES (?1,?2,?3,?4,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(thread) DO UPDATE SET session=excluded.session,fingerprint=excluded.fingerprint,attempt=excluded.attempt,sent_at=excluded.sent_at", params![thread, main, fingerprint, id])?;
     }
     tx.commit()?;
-    if let Some(refusal) = overlord::keys(
+    if let Some(refusal) = overlord::deliver(
         base,
         &matching[0].pane,
-        Some(&session.provider_session),
+        &session.provider_session,
         &id,
         &text,
     )? {
