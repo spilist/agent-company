@@ -210,3 +210,55 @@ pub fn close(base: &str, pane: &str) -> Result<()> {
     post(base, "keys", json!({"pane":pane,"text":"x"}))??;
     Ok(())
 }
+
+pub(super) fn prompt_shape(base: &str, pane: &str) -> Option<String> {
+    let number = pane.strip_prefix('%')?.parse::<u64>().ok()?;
+    let frame: Value = read(base, &format!("screen?pane=%25{number}&ansi=1")).ok()?;
+    let x = frame["cursor"]["x"].as_u64()?;
+    let y = frame["cursor"]["y"].as_u64()?;
+    let row = frame["text"]
+        .as_str()?
+        .split('\n')
+        .nth(usize::try_from(y).ok()?)?;
+    Some(format!("cursor({x},{y}) {}", row_shape(row)))
+}
+
+fn row_shape(row: &str) -> String {
+    let mut input = row.chars();
+    let mut cells = std::iter::from_fn(|| {
+        loop {
+            match input.next()? {
+                '\x1b' => {
+                    if input.next()? != '[' {
+                        return None;
+                    }
+                    input.find(|c| ('\x40'..='\x7e').contains(c))?;
+                }
+                c => return Some(c),
+            }
+        }
+    });
+    let marker = match (cells.next(), cells.next()) {
+        (Some('❯'), Some('\u{a0}')) => "claude",
+        (Some('›'), Some(' ')) => "codex",
+        (Some('❯' | '›'), _) => "other-gap",
+        _ => "other-row",
+    };
+    let ink = cells.any(|c| !c.is_whitespace());
+    format!("marker={marker} trailing_ink={ink}")
+}
+
+#[cfg(test)]
+#[test]
+fn diagnostics_keep_shape_only() {
+    for draft in ["private", "\x1b[7mprivate\x1b[0m"] {
+        assert_eq!(
+            row_shape(&format!("\x1b[39m❯\u{a0}{draft}")),
+            "marker=claude trailing_ink=true"
+        );
+    }
+    assert_eq!(
+        row_shape("❯\u{a0}\x1b[7m \x1b[0m"),
+        "marker=claude trailing_ink=false"
+    );
+}

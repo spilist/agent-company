@@ -179,7 +179,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       expect(now.amended!.original).toBe('Alpha plan');
       expect(now.source).toEqual(original.source);
       expect(now.acknowledged_by, 'the receiver holds the earlier text').toEqual([]);
-      expect(view.delivery.pending.filter(p => p.thread === original.thread)).toEqual([{ thread: original.thread, session: 'fixture-codex', count: 1 }]);
+      expect(view.delivery.pending.filter(p => p.thread === original.thread)).toEqual([{ thread: original.thread, session: 'fixture-codex', count: 1, commander: [original.id] }]);
       const status = pane(page).getByLabel('Latest input delivery');
       await expect(status, 'the workspace delivers; only the author sends').toContainText('Not delivered: AC_OVERLORD is not set');
       await expect(status).not.toContainText(/not sent/i);

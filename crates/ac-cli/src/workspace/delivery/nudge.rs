@@ -28,6 +28,9 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
     if !generated::sendable(generated::receiver(true, true, flying, &facts), true) {
         return Ok(());
     }
+    let unread = store::pending(&tx, Some(&main))?
+        .iter()
+        .any(|p| !p.commander.is_empty());
     let id = store::identity()?;
     let mut text = String::from(
         "Unanswered commander messages on the workspace page. Reply on each conversation:\n",
@@ -45,7 +48,7 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
         let age = previous
             .as_ref()
             .map_or(0, |(_, _, age)| u64::try_from((*age).max(0)).unwrap_or(0));
-        if !generated::nudge_due(true, changed, age) {
+        if !generated::nudge_due(true, unread, changed, age) {
             continue;
         }
         let thread = reply.thread.replace('\'', "'\\''");

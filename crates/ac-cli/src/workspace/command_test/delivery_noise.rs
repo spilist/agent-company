@@ -345,3 +345,51 @@ fn a_wait_record_stays_visible_in_the_journal() {
     assert_eq!(task["summary"], "Waiting for commander instruction");
     assert_eq!(task["resume_when"], "commander writes");
 }
+
+#[test]
+fn an_answer_reaches_main_while_the_worker_send_is_still_outstanding() {
+    let (w, stand, thread) = started(vec![]);
+    main_and_worker(&w, &thread);
+    let asked = w.apply("ask-main", "worker-c", json!({
+        "operation":"question","thread":thread,"basis":w.show()["threads"][0]["basis"],
+        "body":"Which route?","respondent":"commander","options":[],"affects":[],"supersedes":null
+    }))["result"].clone();
+    let (listener, remote, slow) =
+        Overlord::unreachable(vec![pane("%2", "codex", "fixture-b", "idle", json!({}))]);
+    slow.holds(true);
+    Overlord::run(listener, slow.clone());
+    stand.set_peers(vec![json!({"name":"worker","url":remote})]);
+    slow.asked();
+    let start = Instant::now();
+    w.apply(
+        "answer-main",
+        "commander",
+        json!({
+            "operation":"answer","thread":thread,"question":"ask-main",
+            "basis":asked["response_basis"],"body":"Main route"
+        }),
+    );
+    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
+    let typed = stand.post(200, 0);
+    slow.holds(false);
+    assert!(typed["text"].as_str().unwrap().contains("> Main route"));
+    assert_eq!(typed["expect_session_id"], "fixture-c");
+    let view = w.show();
+    assert!(
+        view["delivery"]["attempts"][0]["problem"].is_null(),
+        "main must beat the worker's transport timeout"
+    );
+    stand.set(vec![pane(
+        "%1",
+        "codex",
+        "fixture-c",
+        "working",
+        json!({"latest_request":typed["text"]}),
+    )]);
+    until("main received the decision", || seen(&w, 1).then_some(()));
+    eprintln!(
+        "decision observed with stalled worker in {:?}",
+        start.elapsed()
+    );
+    assert!(start.elapsed() < Duration::from_secs(60));
+}
