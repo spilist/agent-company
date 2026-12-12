@@ -10,6 +10,7 @@
   import Promises from '../Promises.svelte';
   import Retro from '../Retro.svelte';
   import Zoom from '../Zoom.svelte';
+  import { restoreMenuFocus } from '../menu-focus';
   import Sidebar from '../Sidebar.svelte';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
@@ -317,11 +318,21 @@
 
   function open(id: string, decision?: string) {
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
+    tokensOpen = false;
     reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
+  let tokensOpen = $state(false);
+  const inlineTokens = $derived(!wide && !menu && !!data?.overlord);
+  $effect(() => { if (!inlineTokens) tokensOpen = false; });
+  function toggleTokens() { tokensOpen = !tokensOpen; }
   const toggleSide = () => { if (wide) collapsed = !collapsed; else menu = !menu; };
-  function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
-  function scrollToStart() { document.querySelector('.stage')?.scrollTo(0, 0); }
+  function close() {
+    const old = selected;
+    selected = '';
+    tokensOpen = false;
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true }));
+  }
+  function scrollToStart() { tokensOpen = false; document.querySelector('.stage')?.scrollTo(0, 0); }
   function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollToStart(); }
   function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollToStart(); }
   function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollToStart(); }
@@ -331,6 +342,7 @@
   function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
   // An address names a repository first, or is one of the company's old board addresses; either way the page then replaces it with the address it draws.
   function arrive(parts: string[]) {
+    tokensOpen = false;
     const known = segmentOf(data!, parts[0]) === 'repository';
     const [slug, board, id] = known ? parts : ['', ...parts];
     const query = new URLSearchParams(location.search); const decision = query.get('decision');
@@ -368,53 +380,19 @@
     };
   });
 
-  // While writing, the board menu must not hand focus to Find and raise the system keyboard.
-  // On desktop, a focused field, draft, image or keyboard marks the active composer.
-  function editingComposer(): HTMLTextAreaElement | null {
-    if (dock.current) return dock.current.editor;
-    // A saved draft alone must never summon the system keyboard on a phone.
-    if (matchMedia('(pointer: coarse)').matches) return null;
-    const forms = Array.from(document.querySelectorAll('.composer'));
-    // The focused textarea wins; the stage-top composer must not beat a ThreadPane composer the commander is already in.
-    for (const form of forms) {
-      const ta = form.querySelector<HTMLTextAreaElement>('textarea');
-      if (ta && document.activeElement === ta) return ta;
-    }
-    for (const form of forms) {
-      const ta = form.querySelector<HTMLTextAreaElement>('textarea');
-      if (!ta) continue;
-      if (ta.value.trim() !== '') return ta;
-      if (form.querySelector('.thumb')) return ta;
-      if (form.querySelector('[role="group"][aria-label="Virtual keyboard"]')) return ta;
-    }
-    return null;
-  }
   let prevMenu = false;
   $effect(() => {
     const cur = menu;
     const wasOpen = prevMenu;
     prevMenu = cur;
-    void tick().then(() => {
-      const search = document.querySelector<HTMLInputElement>('input[aria-label="Find a conversation"]');
-      const editing = editingComposer();
-      if (cur) {
-        if (!wasOpen && editing) {
-          if (document.activeElement === search) search?.blur();
-          editing.focus({ preventScroll: true });
-        }
-      } else if (wasOpen && editing) {
-        const active = document.activeElement;
-        // Only return to the composer when focus is still with the menu, search, body,
-        // or the composer itself, so a tap on stage content is never yanked back.
-        if (active === document.body || active === search || active instanceof HTMLButtonElement || !!active?.closest?.('.composer')) editing.focus({ preventScroll: true });
-      }
-    });
+    void tick().then(() => restoreMenuFocus(cur, wasOpen, dock.current?.editor));
   });
 </script>
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
 {#snippet statusNotice()}<div class="notice" class:recovery role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
   if (wiki !== null || e.defaultPrevented || (e.key === 'Escape' && document.querySelector('#token-usage')?.matches(':popover-open'))) return;
+  if (e.key === 'Escape' && tokensOpen) { tokensOpen = false; return; }
   if (e.key === 'Escape') { close(); showCompany = false; menu = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
@@ -426,8 +404,8 @@
   {#if data}
     {#key data.actor}
     {#if wiki !== null}<main class="stage" hidden={needsLogin}><WikiArticle {root} {data} id={wiki} {download} disabled={blocked} full /></main>{:else}
-    <div hidden={needsLogin} class="frame" class:collapsed>
-    {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
+    <div hidden={needsLogin} class="frame" class:collapsed class:withTokens={inlineTokens && tokensOpen}>
+    {#key sideKey}<Sidebar disclosure={inlineTokens ? { expanded: tokensOpen, toggle: toggleTokens } : undefined} {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => { tokensOpen = false; view = v; }} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered} style:--board-dock={dock.boardHeight + 'px'}>
       {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
       {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
@@ -473,6 +451,15 @@
   .top { flex: none; }
   .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; contain: layout; overflow: hidden; }
   .workspace > button { min-height: var(--tap); }
+  .frame.withTokens { grid-template-rows: min-content minmax(0, 1fr); }
+  @media (max-width: 899px) {
+    .frame .reading { grid-area: 1 / 2 / -1 / -1; visibility: hidden; }
+    .frame :global(.pane) { position: static; grid-area: -2 / 2; min-height: 0; min-width: 0; border-left: 0; }
+  }
+  @media (min-width: 651px) and (max-width: 899px) {
+    .frame.withTokens:has(.reading) { grid-template-columns: var(--rail) minmax(0, 1fr) minmax(0, 1.2fr); }
+    .frame.withTokens :global(.pane) { grid-area: 1 / 3 / -1; }
+  }
   .frame[hidden] { display: none; }
   .reading :global(.board-keyboard) { z-index: 4; }
   .stage { grid-column: 2; height: calc(100% - var(--board-dock)); min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -481,7 +468,7 @@
     /* Keep the status bar outside the scrollport. A notice above the frame already takes this inset. */
     .top:has(.notice) { padding-top: var(--space-inset-top); }
     .stage { padding-top: var(--g3); }
-    .top:not(:has(.notice)) + .frame .stage { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock)); }
+    .top:not(:has(.notice)) + .frame:not(.withTokens) .stage { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock)); }
   }
   @media (min-width: 900px) {
     .frame { --rail: calc(var(--width-collapsed) + var(--sl)); grid-template-columns: var(--side-w, var(--width-sidebar)) minmax(0, 1fr) auto; }

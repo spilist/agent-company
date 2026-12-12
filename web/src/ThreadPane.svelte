@@ -156,6 +156,8 @@
   @media (max-width: 650px), (pointer: coarse) { .close, .head-actions button { min-width: var(--tap); min-height: var(--tap); } }
   @media (max-width: 899px) {
     .pane { width: 100%; }
+    header { padding-top: var(--space-top); }
+    :global(.withTokens) header { padding-top: var(--g1); }
     .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer:not(:has(.recovery))) { display: none; }
     .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer > :not(.recovery)) { display: none; }
     .pane:has(> :global(.composer .vkb)) .reader { min-height: min(120px, 12.5%); }
