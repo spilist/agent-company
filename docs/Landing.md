@@ -180,7 +180,21 @@ For a runner failure on PR CI, inspect `gh run view "$RUN" --log-failed` and rer
 Return test failures to the worker.
 
 After successful push verification, install from the clean primary checkout.
+Run `make upgrade` through the block below.
+It refreshes the pinned tools, runs npm ci with the committed web lockfile in a private staging directory, rebuilds the formal tools and context hook and builds the locked Rust release.
+The staged web build leaves modules linked from active workers in place.
+One operator runs upgrades serially.
+The next attempt removes any interrupted stage.
+The installer saves the affected units in `runtime/upgrade-units` before stopping them and includes them on retries even when they are no longer active.
+Restore any missing units before retrying.
+The **Workspace upgrade** condition reflects `runtime/upgrade-pending` from preparation through confirmation.
+If the build, service checks or revision comparison fails, make exits unsuccessfully and the condition remains.
+Only a successful upgrade of the intended revision clears the pending marker and prints the installed revision.
+An older controller first gains this board indication on installing a build that understands the marker.
 On any failure preserve the hold and inspect the [upgrade and rollback instructions](../web/Workspace.md).
+If the controller itself is down, restore service first and inspect `$STORE/runtime/upgrade-pending` locally.
+Resolve missing units or dependencies and repeat the block for the held merge.
+Never infer installation from a moved release link or a passed PR alone.
 
 ```sh
 merged=$("$AC" worker merged | jq -er .merged)
@@ -190,10 +204,7 @@ git fetch origin main
 test "$(git rev-parse FETCH_HEAD)" = "$merged"
 git merge --ff-only "$merged"
 test "$(git rev-parse HEAD)" = "$merged"
-make formal
-cargo build --locked
-make context-hook-build
-make upgrade
+AC_UPGRADE_REVISION="$merged" make upgrade
 test "$(cat "$STORE/runtime/current/revision")" = "$merged"
 "$AC" workspace look "$STORE" "$CAPTURES"
 ```

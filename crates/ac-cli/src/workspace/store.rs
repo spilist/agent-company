@@ -265,7 +265,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     let possible_answers = super::brief::possible_answers(&tx, viewer, &journal, every, asked)?;
     let mut goals = super::board::goals(&journal, every, asked);
     let decisions = super::board::decisions(&journal, every, asked);
-    let mut conditions = super::readings::all(&tx)?;
+    let mut conditions = standing(&tx, root)?;
     super::duty::attach(&tx, &mut conditions)?;
     super::board::order(&mut conditions);
     let frames: Vec<Frame> = frames
@@ -392,10 +392,16 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     })
 }
 
+fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
+    let mut conditions = super::readings::all(db)?;
+    conditions.extend(super::upgrade::pending(root));
+    Ok(conditions)
+}
+
 pub fn tag(root: &Path, view: &str) -> Result<String> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
-    let conditions = serde_json::to_string(&super::readings::all(&tx)?)?;
+    let conditions = serde_json::to_string(&standing(&tx, root)?)?;
     let count = serde_json::to_string(&super::duty::count(&tx)?)?;
     let overdue = super::promises::overdue_tag(&tx)?;
     let schedules = serde_json::to_string(&super::schedule::project(&tx)?)?;

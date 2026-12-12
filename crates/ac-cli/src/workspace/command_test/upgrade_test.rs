@@ -299,6 +299,15 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     let failed = upgrade("fedcba9876543210");
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("nothing was removed"));
+    let script = std::fs::read_to_string(&fake).unwrap();
+    std::fs::write(
+        &fake,
+        script.replace("list-units) printf", "list-units) exit 0; printf"),
+    )
+    .unwrap();
+    let retry = upgrade("fedcba9876543210");
+    assert!(!retry.status.success());
+    assert!(String::from_utf8_lossy(&retry.stderr).contains("agent-company-workspace.service"));
     assert_eq!(
         names("runtime/releases"),
         ["0123456789abcdef", "fedcba9876543210", "old-b"]
@@ -324,6 +333,7 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         String::from_utf8_lossy(&converged.stderr)
     );
     let converged_current = std::fs::read_link(store.join("runtime/current")).unwrap();
+    assert!(!store.join("runtime/upgrade-units").exists());
     let healed = std::fs::read_to_string(&settings).unwrap();
     assert!(healed.contains(&format!(
         "\nASSETS={}",
@@ -334,3 +344,6 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
         converged_current.join("workspace").display()
     )));
 }
+
+#[path = "upgrade_make.rs"]
+mod upgrade_make;

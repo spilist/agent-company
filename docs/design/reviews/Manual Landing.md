@@ -129,3 +129,32 @@ Replaying the 109,919-byte response for trial merge `aaf78514` through `worker m
 The compact Git commit endpoint returned the identical SHA and ordered parents in 2,634 bytes.
 Both the first confirmation and recovery use that endpoint.
 The fixture requires the Git commit route, and reversed parents still hold installation.
+
+## Upgrade after a lockfile change
+
+After PR 246 the operator saw “Rolldown failed to resolve import mermaid” and the private chain still finished successfully.
+I reproduced the missing import with a private HOME and a PATH limited to the Node installation and system tools.
+I installed the lockfile from `1cb8e9af` and built the web sources from `0589e87b`.
+A fresh npm ci with the latter lockfile then built the static site in a separate directory.
+The old installation still lacked Mermaid.
+The private chain was inspected only.
+
+At `2b27e44e`, Makefile lines 56–60 built the workspace against existing modules.
+The sharing check at lines 79–88 compared tracked lockfiles without checking which one was installed.
+A private script printed its failure in a successful shell branch.
+The existing upgrade test started with built assets, leaving both dependency preparation and the outer exit status outside its scope.
+
+### Installation rule placement
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| Refresh pinned tools and build with private locked dependencies | Handwritten Makefile | Reads Git, tool versions, installed files and command exits | Changed tool and web pins, live link and stale share fixtures |
+| Retain affected units across retries | Handwritten upgrade adapter | Observes and controls systemd and persists the previously active names before stopping them | Failed unit absent from a later active list |
+| Confirm the requested revision before announcing installation | Handwritten Makefile | Requires successful child exit and an exact filesystem reading | Failed child after switch and successful child with wrong revision |
+| Expose the unresolved marker on the board until confirmed recovery | Handwritten snapshot and polling tag | Local file observation remains available across service restarts | Restart, conditional poll, text board and successful retry |
+
+Two design reviewers asked for installed lock evidence, bounded staging, pinned tool checks, saved unit names and a single success announcement.
+The [guide](../../Landing.md) covers retained state and recovery.
+The process tests run the actual Makefile with disposable commands and exercise the real controller.
+The systemd boundary uses a fake service manager.
+A live upgrade remains an operator action.

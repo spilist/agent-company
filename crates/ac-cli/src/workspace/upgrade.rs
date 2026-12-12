@@ -1,4 +1,7 @@
-use super::{Result, settings_write};
+use super::{
+    Result, settings_write,
+    types::{Condition, Level},
+};
 use std::{
     collections::BTreeMap,
     fs,
@@ -101,6 +104,33 @@ fn install_path_ac(path: &Path, source: &Path, backup: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn pending(store: &Path) -> Option<Condition> {
+    let marker = match fs::read_to_string(store.join("runtime/upgrade-pending")) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => String::new(),
+    };
+    let (since, revision) = marker
+        .trim()
+        .split_once(' ')
+        .filter(|(_, revision)| super::landing::oid(revision))
+        .unwrap_or(("", "unknown revision"));
+    Some(Condition {
+        session: "installer".into(),
+        subject: "Workspace upgrade".into(),
+        level: Level::Attention,
+        reported: Level::Attention,
+        stale: false,
+        summary: format!(
+            "Installation incomplete for {revision}. Check make upgrade before continuing."
+        ),
+        since: since.into(),
+        observed_at: since.into(),
+        valid_seconds: 0,
+        occurrence: None,
+    })
+}
+
 pub fn run(args: &[&str]) -> Result<()> {
     let [store, settings, assets, revision] = args else {
         return Err(HELP.into());
@@ -143,10 +173,25 @@ pub fn run(args: &[&str]) -> Result<()> {
     if !listed.status.success() {
         return Err("The user units could not be listed".into());
     }
-    let units: Vec<String> = String::from_utf8_lossy(&listed.stdout)
+    let mut units: Vec<String> = String::from_utf8(listed.stdout)?
         .lines()
         .filter_map(|line| line.split_whitespace().next().map(str::to_string))
         .collect();
+    let required = runtime.join("upgrade-units");
+    if required.try_exists()? {
+        for unit in serde_json::from_slice::<Vec<String>>(&fs::read(&required)?)? {
+            if !unit.starts_with("agent-company-") {
+                return Err("Invalid pending workspace unit".into());
+            }
+            if !units.contains(&unit) {
+                units.push(unit);
+            }
+        }
+    }
+    let saved = tempfile::NamedTempFile::new_in(&runtime)?;
+    serde_json::to_writer(saved.as_file(), &units)?;
+    saved.as_file().sync_all()?;
+    saved.persist(&required)?;
     let all = |verb: &str| -> Result<bool> {
         let mut args = vec![verb];
         args.extend(units.iter().map(String::as_str));
@@ -259,7 +304,11 @@ pub fn run(args: &[&str]) -> Result<()> {
     for old in made.iter().rev().skip(BACKUPS) {
         fs::remove_dir_all(old)?;
     }
-    println!("Installed {revision}; backup at {}.", backup.display());
+    if fs::read_to_string(runtime.join("current/revision"))?.trim() != *revision {
+        return Err("Current workspace revision differs from the upgrade target".into());
+    }
+    fs::remove_file(required)?;
+    println!("Backup at {}.", backup.display());
     for line in super::extension::sync(checkout.as_deref().map(Path::new), revision) {
         println!("{line}");
     }
