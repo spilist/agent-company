@@ -1,0 +1,87 @@
+---
+profile: design
+---
+
+The number of test lines shrank by counting lines, which is a proxy.
+The commander said the number is a proxy and asked whether a better method exists, and approved running a mutation test once a day.
+Mutation replaces counting with a direct observation: break each translated rule once, run the check, and record whether anything noticed.
+Survivors are rules that nothing guards.
+Tests that catch no mutant alone are dead weight.
+The daily run must not slow `make verify`, and its result must reach the board.
+
+## Existing practice
+
+The legacy runtime at `~/.cache/ceal-orchestration` has no Lean or TLA+ source.
+A `find` for `*.lean` and `*.tla` there returns nothing.
+Its `bin/deploy-now.sh` lines 82–93 isolate a revision in a detached checkout.
+Here the [slot contract](<../../crates/ac-cli/src/slots/Slot Contract.md>) owns checkout selection and release.
+Ceal runs a scheduled deeper check outside per-commit verification.
+Its coverage floor workflow (`ceal/.github/workflows/coverage-floor.yml`, line 10) uses a daily cron (`17 3 * * *`) declared as a scheduled deeper check exempt from per-commit parity, with the schedule recorded in `.agents/quality-adapter.yaml`.
+That separation is taken from it: the mutation run is a scheduled deeper check, not part of `make verify`.
+Ac does not adopt the workflow shape, because the board lives on the loopback workspace and a hosted run cannot post its readings there.
+The daily job runs on the host that runs the controller, inside a disposable claimed work slot pinned to the merged revision, and posts `observe` readings itself.
+
+In this repository, reviewers already ran ad-hoc mutants in scratch copies and recorded survivors as findings.
+Those runs are the first evidence this design codifies; the table below cites them by file and line.
+
+## Comparison
+
+| Option | Capability and tradeoffs | Evidence |
+|---|---|---|
+| A scheduled host job that mutates each translated rule body once, runs the owning compare, records survivors against a registry, and posts `observe` readings | One command per rule with named survivors, board subjects under `conditions`, zero cost on per-commit verification, registry rows are the reason survivors remain | `crates/ac-cli/src/testing/lean.rs` compares every translated rule over enumerated samples by rule name; running one domain compare after one mutation takes seconds (measured in this task: `docs` compare under 3 seconds compile+test, `workspace` compare 4.3 seconds pre-built) |
+| Mutate on every pull request | Immediate feedback per change | It taxes every change's verification time, exactly the quantity condition 4 protects; the commander named once a day as the cadence |
+| Aeneas, Rust to Lean | Proves properties of running Rust with no translator to trust | Rejected in [Proofs Replace Tests](<Proofs Replace Tests.md>): it goes from code to model, the direction the commander rejected, and the theorems would be restated over monadic output |
+| Keep counting lines | Cheap | A proxy, as the commander said; it never says which rule is unguarded or which test is redundant |
+
+## Smaller alternative
+
+Considered: the single one-off audit that this task performs anyway, recorded in the registry with no daily job.
+Dropped because the judge is a daily result seen on the board; a one-off audit cannot see tomorrow's regressions.
+The daily job is the smallest form of that audit that can run every day.
+
+## Rule placement
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| The survivor registry and mutation runner | Handwritten | Mutation and Cargo require file and process access | Check the runner status on unregistered survivors and stale registry entries |
+| Publication of a completed run and propagation of failures | Handwritten | The launcher handles atomic file replacement and process exit codes around the existing slot and workspace commands | [Service and board probes](<reviews/Mutation Publication.md>) |
+
+## Recommendation
+
+The [timer](../../deploy/agent-company-mutation.timer) starts the [service](../../deploy/agent-company-mutation.service) daily on the controller host.
+It and `make mutation` share a nonblocking lock and [launcher](../../tools/mutation/daily.py).
+Each run claims a disposable slot as `daily-mutation` at the local merged `main` revision for the service or committed `HEAD` for a manual check.
+The launcher builds the Lean specs there with `make formal`, runs the probes there, and releases that claim even on failure.
+An abrupt stop such as the four-hour timeout can leave a claim held.
+Before the next run main holds the shared lock with `flock -n "$XDG_RUNTIME_DIR/agent-company-mutation.lock" sh` and confirms the unit, manual runs and their children have stopped.
+In that shell main identifies the abandoned claim in `ac slot list`, runs `ac slot release TOKEN --discard` for that disposable claim only, then exits the shell to unlock.
+
+The service retains `mutation-report.json` and `mutation-observe.json` under `~/.config/agent-company`.
+A manual run saves both under the invoking checkout’s `.worker` and does not publish.
+Each run writes a fresh request key and publishes the request file atomically in a temporary directory.
+Only a completed request from this run can replace the saved request and reach the board.
+An unregistered survivor is published and fails the unit even if applying the readings succeeds.
+A failed apply or slot release also fails the unit.
+Retry an uncertain apply with the saved request unchanged before the next run.
+Survivors must appear in `tools/mutation/registry.json` with a reason.
+
+After merge main registers a dedicated session for mutation readings because each observe replaces the session’s previous set.
+Set `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL` (the absolute path to its credential file) in `~/.config/agent-company/mutation.env` and match the host’s slot settings.
+The unit assumes the checkout at `~/codes/agent-company`, the installed workspace runtime, and working Cargo and Lean toolchains.
+From the checkout, main runs `systemctl --user link "$PWD/deploy/agent-company-mutation.service" "$PWD/deploy/agent-company-mutation.timer"`, then `systemctl --user daemon-reload` and `systemctl --user enable --now agent-company-mutation.timer`.
+Translated rules keep no dedicated tests: the shared compare per spec already names each rule, and daily mutants only prove the compare is intact.
+Handwritten tests that only restate a translated output are deleted; the ones kept name their boundary in the registry.
+Reconsider a Cargo-level mutation tool only if the operator set here misses a class of survivors for a full cycle.
+
+## Acceptance
+
+`make verify` stays unchanged: no diff in the `verify` target or in `.github/workflows/verify.yml` triggers.
+`make mutation` runs once and publishes a report; daily result appears under `conditions` on the board after `ac workspace apply` of the generated observe request.
+The registry names every surviving mutant with a reason, and every handwritten test that catches no mutant alone with its verdict; tests named for deletion are removed, and the affected suites pass without them.
+
+## Measured acceptance
+
+First full run (this change): 500 mutants attempted across 269 rules from 8 specs, 500 killed, 0 survived, 0 errors, exit 0, distributed journal 385, workspace/duty 28, issues 26, conversations 19, docs 16, slots 14, workspace/schedule 9, company 3.
+Per-mutant rebuild+test costs seconds, so a full daily run completes well below the 24-hour budget, while the per-commit `make verify` is untouched.
+The audit measured solo kills for the four duplicated tests before deletion and all are 0; after deletion `audit-result.json` records the outcomes as 0 without repeating the retired probes, while the preserved registry records the pre-deletion measurement and comparisons.
+The registry (`tools/mutation/registry.json`) names every handwritten test that catches no mutant alone with its verdict; tests named for deletion are deleted in this change (seat_act tests, schedule emitted-rules differential, landing tails, issues check coverage), and the affected domains pass without them.

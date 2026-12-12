@@ -221,12 +221,6 @@ fn sha_test_failure_retries_without_rerun_and_red_waits() {
     let mut missing = sha_state(Some("success"));
     missing["review"] = json!(null);
     assert_eq!(sha_action(missing, false), "wait");
-    assert!(super::generated::rerun_allowed(0));
-    assert!(!super::generated::rerun_allowed(1));
-    assert!(super::generated::conflict_resume_allowed(2));
-    assert!(!super::generated::conflict_resume_allowed(3));
-    assert!(super::generated::review_allowed(1));
-    assert!(!super::generated::review_allowed(2));
 }
 
 #[test]

@@ -90,6 +90,7 @@ A path names what a file is: `generated.rs` and `spec/generated/` are emitted fr
 `tests.rs` holds unit tests, and `command_test.rs` with its `command_test/` folder runs the built `ac` as a separate process.
 A `model_tests.rs` compares hand-emitted Rust with a Lean evaluator and remains only in a domain that has not moved to [translated rules](<design/Proofs Replace Tests.md>).
 `make verify` checks proof builds, generated freshness, the bounded TLA+ models, Rust, document profiles and relations, awiki, structure, and the Svelte build and browser boundary.
+Daily mutant runs run separately from per-change verification; only one separate run mutates each translated rule once and records survivors, as described in [Mutation Checking](<design/Mutation Checking.md>).
 A deliberately broken variant of a TLA+ model is a config named `MODEL-VARIANT.cfg` beside it whose first line is `\* violates INVARIANT`.
 `make model-check` and `make test D=` fail unless TLC reports that invariant violated for it, so an invariant that stops rejecting its variant fails the gate.
 Generated freshness is checked there once per formal domain.

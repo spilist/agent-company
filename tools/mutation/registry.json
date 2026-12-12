@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "survivors": [],
+  "tests": [
+    {
+      "test": "company::every_translated_rule_matches_its_lean_definition_on_every_sample",
+      "solo_kills": 3,
+      "verdict": "keep",
+      "reason": "Shared compare; kills every mutant of its spec alone."
+    },
+    {
+      "test": "conversations::every_translated_rule_matches_its_lean_definition_on_every_sample",
+      "solo_kills": 19,
+      "verdict": "keep",
+      "reason": "Shared compare; kills every mutant of its spec alone."
+    },
+    {
+      "test": "docs::every_translated_rule_matches_its_lean_definition_on_every_sample",
+      "solo_kills": 16,
+      "verdict": "keep",
+      "reason": "Shared compare; kills every mutant of its spec alone."
+    },
+    {
+      "test": "issues::every_translated_rule_matches_its_lean_definition_on_every_sample",
+      "solo_kills": 26,
+      "verdict": "keep",
+      "reason": "Shared compare; kills every mutant of its spec alone."
+    },
+    {
+      "test": "workspace::every_translated_rule_matches_its_lean_definition_on_every_sample",
+      "solo_kills": 385,
+      "verdict": "keep",
+      "reason": "Shared compare; kills every mutant of the journal spec alone."
+    },
+    {
+      "test": "slots::every_translated_rule_matches_its_lean_definition_on_every_sample",
+      "solo_kills": 14,
+      "verdict": "keep",
+      "reason": "Shared compare; kills every mutant of its spec alone."
+    },
+    {
+      "test": "workspace::duty::every_translated_rule_matches_its_lean_definition_on_every_sample",
+      "solo_kills": 28,
+      "verdict": "keep",
+      "reason": "Shared compare; kills every mutant of its spec alone."
+    },
+    {
+      "test": "workspace::schedule::every_translated_rule_matches_its_lean_definition_on_every_sample",
+      "solo_kills": 9,
+      "verdict": "keep",
+      "reason": "Shared compare; kills every mutant of its spec alone."
+    },
+    {
+      "test": "workspace::model_tests::provider_kind_matches_lean_for_boundaries_and_all_ascii_pairs",
+      "solo_kills": 3,
+      "verdict": "keep",
+      "reason": "Translates provider_kind, absent from cases; kills its mutants alone until converted."
+    },
+    {
+      "test": "issues::tests::draft_facts_rejects_duplicate_acceptance_and_wrong_column",
+      "solo_kills": 0,
+      "verdict": "keep",
+      "reason": "Not a rule-output test after trim: it grades draft_facts parsing boundaries (duplicate acceptance and wrong column) that no rule mutant can name; kept without any rule assertion."
+    },
+    {
+      "test": "workspace::landing::tests::sha_test_failure_retries_without_rerun_and_red_waits",
+      "solo_kills": 0,
+      "verdict": "keep-trimmed",
+      "reason": "tail asserts on rerun_allowed/conflict_resume_allowed/review_allowed caught no mutant alone; deleted; remaining SHA-gate assertions test the handwritten action wrapper."
+    },
+    {
+      "test": "workspace::worker::seat::tests::seat_act_disabled_never_starts_even_with_work",
+      "solo_kills": 0,
+      "verdict": "delete",
+      "reason": "Asserted a translated seat_act output; the shared compare kills every seat_act mutant alone. Measured before deletion by the audit (2 probes, no solo kill); the post-deletion audit lists zero probes by design."
+    },
+    {
+      "test": "workspace::worker::seat::tests::landing_outranks_start",
+      "solo_kills": 0,
+      "verdict": "delete",
+      "reason": "Asserted a translated seat_act output; the shared compare kills every seat_act mutant alone. Measured before deletion by the audit (2 probes, no solo kill); the post-deletion audit lists zero probes by design."
+    },
+    {
+      "test": "workspace::schedule::model_tests::emitted_schedule_rules_match_lean",
+      "solo_kills": 0,
+      "verdict": "delete",
+      "reason": "Duplicated every schedule mutant already caught by the shared compare; file removed together with its mod declaration. Lean schedule-eval stays as the evaluator surface. Measured before deletion by the audit (7 probes, no solo kill); the post-deletion audit lists zero probes by design."
+    },
+    {
+      "test": "workspace::duty::model_tests::all_stated_products_are_valid_and_equivalent",
+      "solo_kills": null,
+      "verdict": "keep",
+      "reason": "Untranslated duty keys and encounter-outage behavior cannot be compared yet; it uses the duty-eval evaluator and stays until translated."
+    },
+    {
+      "test": "docs::relations::model_tests::emitted_inference_matches_lean",
+      "solo_kills": null,
+      "verdict": "keep",
+      "reason": "Subject is the handwritten inference algorithm, not a translated output; kind_inverse and policy are incidental call sites."
+    },
+    {
+      "test": "workspace::delivery::render::tests::a_message_too_long_waits_for_the_first_person_to_land",
+      "solo_kills": null,
+      "verdict": "keep",
+      "reason": "Subject is the handwritten renderer; budget and limit helpers participate in block assembly."
+    },
+    {
+      "test": "workspace::delivery::store::tests::outbox_nudges_that_do_not_fit_stay_without_reordering",
+      "solo_kills": null,
+      "verdict": "keep",
+      "reason": "Subject is the handwritten store; occupied helps stage the fixture."
+    }
+  ]
+}
