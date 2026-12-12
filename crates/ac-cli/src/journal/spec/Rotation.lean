@@ -76,7 +76,66 @@ theorem rotation_wraps_from_second_to_first (a b : String) (distinct : a ≠ b) 
     choose (some b) [⟨a, true, true⟩, ⟨b, true, true⟩] = some a := by
   simp [choose, finish, distinct]
 
+/-- A start or a later assignment alone is never evidence of completed work. -/
+structure Delivery where
+  uniqueHost : Bool
+  matchingHost : Bool
+  matchingEngine : Bool
+  matchingTask : Bool
+  matchingOwner : Bool
+  matchingSortie : Bool
+  delivered : Bool
+  deriving Repr, DecidableEq
+
+def attributed (d : Delivery) : Bool :=
+  d.uniqueHost && d.matchingHost && d.matchingEngine && d.matchingTask &&
+  d.matchingOwner && d.matchingSortie && d.delivered
+
+def testMarked (existing additional : Bool) : Bool := existing || additional
+
+def automaticDelivery (localHost confirmed : Bool) : Bool := localHost && confirmed
+
+def controllerRecent (ageSeconds : Nat) : Bool := ageSeconds < 30
+
+def replaceLast (d : Delivery) (test : Bool) (previous reported : Nat) : Bool :=
+  attributed d && !test && previous < reported
+
+theorem test_never_replaces_work (d : Delivery) (previous reported : Nat) :
+    replaceLast d true previous reported = false := by simp [replaceLast]
+
+theorem another_engine_never_counts (d : Delivery) (h : d.matchingEngine = false) :
+    attributed d = false := by simp [attributed, h]
+
+inductive Pickup where
+  | off | unobserved | testOnly | inUse
+  deriving Repr, DecidableEq
+
+def pickup (enabled ready fit automaticWork automaticTest : Bool) : Pickup :=
+  if !enabled then .off
+  else if !ready then .unobserved
+  else if fit && automaticWork then .inUse
+  else if automaticTest && !automaticWork then .testOnly
+  else .unobserved
+
+theorem disabled_overrides_history (fit work test : Bool) :
+    pickup false true fit work test = .off := by simp [pickup]
+
+theorem stalled_controller_cannot_claim_use (fit work test : Bool) :
+    pickup true false fit work test = .unobserved := by simp [pickup]
+
+theorem use_requires_fit_and_automatic_work (enabled ready fit work test : Bool) :
+    pickup enabled ready fit work test = .inUse → ready = true ∧ fit = true ∧ work = true := by
+  cases ready <;> cases enabled <;> cases fit <;> cases work <;> cases test <;> decide
+
 rust_module rules where
+  emit_type Delivery
+  emit_fn attributed
+  emit_fn testMarked
+  emit_fn automaticDelivery
+  emit_fn controllerRecent
+  emit_fn replaceLast
+  emit_type Pickup "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn pickup
   emit_type Candidate
   emit_fn enabledForRotation
   emit_fn recentReading

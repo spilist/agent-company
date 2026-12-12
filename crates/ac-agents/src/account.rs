@@ -36,8 +36,44 @@ fn nonempty_absolute(value: Option<std::ffi::OsString>, name: &str) -> Result<Op
     Ok(Some(path))
 }
 
+#[derive(Debug)]
+pub struct GoLogin;
+
+impl std::fmt::Display for GoLogin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OpenCode Go login found. Daemon cannot read its usage. Use manual pickup.")
+    }
+}
+
+impl std::error::Error for GoLogin {}
+
+fn check_opencode_store(home: &Path) -> Result<()> {
+    use rusqlite::{Connection, OpenFlags};
+    let path = home.join(".local/share/opencode/opencode.db");
+    if !path.try_exists()? {
+        return Ok(());
+    }
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(std::time::Duration::ZERO)?;
+    if !db.table_exists(None, "credential")? {
+        return Ok(());
+    }
+    let active: i64 = db.query_row(
+        "SELECT count(*) FROM credential WHERE integration_id='opencode-go' AND active=1",
+        [],
+        |row| row.get(0),
+    )?;
+    if active == 1 {
+        return Err(GoLogin.into());
+    }
+    Err("Cannot verify a single active OpenCode Go login".into())
+}
+
 fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<String> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
+    if agent == "opencode" {
+        check_opencode_store(home)?;
+    }
     let path = match config {
         Some(dir) => dir.join(
             Path::new(spec.profile)

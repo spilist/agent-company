@@ -168,6 +168,8 @@ fn pickup_with(cli: &str, discover: bool, before_enable: impl FnOnce(&Workspace,
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
     let taken = w.show();
+    let row = &taken["seat"]["machines"][0]["agents"][0];
+    assert_eq!(row["pickup"], "unobserved");
     let task = taken["journal"]["tasks"]
         .as_array()
         .unwrap()
@@ -175,30 +177,33 @@ fn pickup_with(cli: &str, discover: bool, before_enable: impl FnOnce(&Workspace,
         .find(|t| t["id"] == TASK)
         .unwrap();
     assert_eq!(task["state"]["phase"], "running");
-    assert_eq!(
-        task["sorties"].as_array().unwrap().last().unwrap()["owner"],
-        entry_name
-    );
-    let sortie = task["sorties"].as_array().unwrap().last().unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let latest = task["sorties"].as_array().unwrap().last().unwrap();
+    assert_eq!(latest["owner"], entry_name);
+    let sortie = &latest["id"];
     w.apply(
         "seat-report",
         &entry_name,
         json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Seat loop started me and I reported.","evidence":[{"reference":"fixture","observation":"One loop start reported"}]}),
     );
     let reported = w.show();
+    let codex = &reported["seat"]["machines"][0]["agents"][0];
+    assert_eq!(codex["pickup"], "in_use", "{codex}");
+    assert_eq!(codex["last"]["task"], TASK);
     assert_eq!(
-        reported["journal"]["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["id"] == TASK)
-            .unwrap()["state"]["phase"],
+        reported["journal"]["tasks"][0]["state"]["phase"],
         "reported"
     );
     w.stop();
+    for missing in ["key", "target"] {
+        std::fs::write(root.join("seat-missing"), missing).unwrap();
+        w.start();
+        let paused = w.show();
+        assert_eq!(paused["seat"]["enabled"], true);
+        let row = &paused["seat"]["machines"][0]["agents"][0];
+        assert_eq!(row["last"]["task"], TASK);
+        assert_eq!(row["pickup"], "unobserved", "{missing}");
+        w.stop();
+    }
 }
 
 #[test]

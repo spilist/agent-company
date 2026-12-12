@@ -1,4 +1,4 @@
-//! OpenCode v2 stores busy and idle timestamps in the database held by the TUI.
+//! OpenCode v2 stores busy and idle timestamps in the database held by the TUI or its private server.
 //! A directory by itself cannot identify a live session.
 use super::{Observation, State, Task};
 use crate::procs::{self, Agent};
@@ -22,7 +22,10 @@ pub(super) fn observe(pid: i32, cwd: &str, agents: &[(i32, Agent, String, String
     {
         return None;
     }
-    let files = procs::open_files_matching(pid, database);
+    let mut files = procs::open_files_matching(pid, database);
+    if files.is_empty() {
+        files = procs::open_files_matching(standalone_server(pid)?, database);
+    }
     let path = files.first()?;
     if files.iter().any(|p| p != path) || !path.is_file() {
         return None;
@@ -31,6 +34,21 @@ pub(super) fn observe(pid: i32, cwd: &str, agents: &[(i32, Agent, String, String
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
     db.busy_timeout(Duration::ZERO).ok()?;
     current(&db, cwd, started)
+}
+
+fn standalone_server(pid: i32) -> Option<i32> {
+    if !procs::argv(pid)?.iter().skip(1).any(|arg| arg == "--standalone") {
+        return None;
+    }
+    let exe = procs::exe_path(pid)?;
+    let mut servers = procs::children(pid).into_iter().filter(|child| {
+        procs::exe_path(*child).as_ref() == Some(&exe)
+            && procs::argv(*child).is_some_and(
+                |args| matches!(args.as_slice(), [_, command, mode, ..] if command == "serve" && mode == "--stdio"),
+            )
+    });
+    let child = servers.next()?;
+    servers.next().is_none().then_some(child)
 }
 
 fn millis(value: u64) -> u64 {

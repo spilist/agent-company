@@ -80,6 +80,9 @@ impl Worker {
         if let Some(model) = model {
             start.argv.splice(1..1, ["--model".into(), model.into()]);
         }
+        if self.name == "opencode" && model.is_none() {
+            start.argv.insert(2, "--standalone".into());
+        }
         start
     }
 

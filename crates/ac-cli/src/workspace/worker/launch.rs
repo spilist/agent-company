@@ -74,6 +74,8 @@ fn model_is_one_argument_even_when_the_cli_has_a_default() {
         }
     }
     let opencode = ac_agents::worker::worker("opencode").unwrap();
+    let named = opencode.start(Path::new("/tree"), Path::new("/prompt"), None);
+    assert_eq!(&named.argv[1..4], ["--auto", "--standalone", "--prompt"]);
     assert!(model(opencode, Some("other/foo"), true).is_err());
     assert_eq!(
         model(opencode, Some("opencode-go/foo"), true)

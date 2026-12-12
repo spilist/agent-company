@@ -61,6 +61,11 @@ pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
     Ok(Some(entries))
 }
 
+pub(super) fn observable(caps: &Value, spec: &ac_agents::worker::Worker) -> bool {
+    overlord::observes(caps, spec)
+        && (spec.provider != "muse" || overlord::builtin(caps, "muse-quota", "quota"))
+}
+
 pub(super) fn inventory() -> Value {
     let caps = super::base()
         .ok()
@@ -73,9 +78,9 @@ pub(super) fn inventory() -> Value {
                 let model = launch::model(worker, None, true);
                 serde_json::json!({
                     "agent": worker.name,
-                    "recognized": profile.is_ok(),
+                    "recognized": profile.is_ok() || profile.as_ref().is_err_and(|e| e.is::<ac_agents::account::GoLogin>()),
                     "problem": profile.err().map(|e| e.to_string()),
-                    "observer": caps.as_ref().map(|c| overlord::observes(c, worker)),
+                    "observer": caps.as_ref().map(|c| observable(c, worker)),
                     "model": model.as_ref().ok().and_then(|m|m.as_deref()),
                     "model_error": model.err().map(|e|e.to_string())
                 })
@@ -93,10 +98,7 @@ pub(super) fn select(store: &Path, base: &str) -> Result<(String, Binding, Optio
     let mut bindings = HashMap::new();
     let snapshot = overlord::quotas(base)?;
     for spec in WORKERS {
-        if !overlord::observes(&caps, spec)
-            || (spec.provider == "muse" && !overlord::builtin(&caps, "muse-quota", "quota"))
-            || skip.iter().any(|s| s == spec.name)
-        {
+        if !observable(&caps, spec) || skip.iter().any(|s| s == spec.name) {
             continue;
         }
         let Ok(binding) = Binding::discover(spec.name) else {
@@ -136,6 +138,67 @@ fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
     choose_with(store, path, quotas, || Ok(vec![]), |_| true, |_| None)
 }
 
+#[derive(serde::Serialize, Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Quota {
+    pub positive: bool,
+    pub updated_at: u64,
+    pub reset_at: Option<u64>,
+}
+
+impl Quota {
+    pub(super) fn fresh(&self, now: u64) -> bool {
+        rotation_generated::recent_reading(now.saturating_sub(self.updated_at))
+            && rotation_generated::clock_within_tolerance(self.updated_at.saturating_sub(now))
+            && self.reset_at.is_none_or(|at| now < at)
+    }
+}
+
+pub(super) fn observed(accounts: &[Value], entry: &Entry, now: u64) -> Option<Quota> {
+    let mut matching = accounts
+        .iter()
+        .filter(|account| account["id"].as_str() == Some(&entry.account));
+    let account = matching.next()?;
+    if matching.next().is_some()
+        || !account["error"].is_null()
+        || account["provider"].as_str() != Some(worker(&entry.agent)?.provider)
+    {
+        return None;
+    }
+    let windows = account["windows"].as_array().filter(|w| !w.is_empty())?;
+    if account["provider"] == "muse"
+        && (windows.len() != 2
+            || !["window", "weekly"].iter().all(|label| {
+                windows
+                    .iter()
+                    .any(|w| w["label"] == *label && w["resets_at"].as_u64().is_some_and(|t| t > 0))
+            }))
+    {
+        return None;
+    }
+    let mut positive = true;
+    let mut reset_at = None;
+    for window in windows {
+        if let Some(reset) = window.get("resets_at").filter(|r| !r.is_null()) {
+            let seconds = reset.as_u64()?;
+            if seconds != 0 {
+                let at = seconds.checked_mul(1000)?;
+                reset_at = Some(reset_at.map_or(at, |old: u64| old.min(at)));
+            }
+        }
+        let remaining = window["remaining"]
+            .as_f64()
+            .filter(|n| (0.0..=100.0).contains(n))?;
+        positive &= remaining > 0.0;
+    }
+    let q = Quota {
+        positive,
+        updated_at: account["updated_at"].as_u64()?,
+        reset_at,
+    };
+    q.fresh(now).then_some(q)
+}
+
 fn choose_with(
     store: &Path,
     path: &Path,
@@ -166,52 +229,6 @@ fn choose_with(
     let accounts = quotas["accounts"]
         .as_array()
         .ok_or("Overlord returned no account quota list")?;
-    // None means unknown; Some(false) is an observed exhausted window.
-    let observed = |entry: &Entry| -> Option<bool> {
-        let mut matching = accounts
-            .iter()
-            .filter(|account| account["id"].as_str() == Some(&entry.account));
-        let account = matching.next()?;
-        if matching.next().is_some()
-            || !account["error"].is_null()
-            || account["provider"].as_str() != Some(worker(&entry.agent)?.provider)
-        {
-            return None;
-        }
-        // An old cache is not evidence of remaining credit. Overlord normally refreshes every
-        // ten minutes while in use; a twenty-minute bound tolerates one delayed refresh.
-        if !account["updated_at"].as_u64().is_some_and(|updated| {
-            rotation_generated::recent_reading(now.saturating_sub(updated))
-                && rotation_generated::clock_within_tolerance(updated.saturating_sub(now))
-        }) {
-            return None;
-        }
-        let windows = account["windows"].as_array().filter(|w| !w.is_empty())?;
-        if account["provider"] == "muse"
-            && (windows.len() != 2
-                || !["window", "weekly"].iter().all(|label| {
-                    windows.iter().any(|w| {
-                        w["label"] == *label && w["resets_at"].as_u64().is_some_and(|t| t > 0)
-                    })
-                }))
-        {
-            return None;
-        }
-        let mut positive = true;
-        for window in windows {
-            if let Some(reset) = window.get("resets_at").filter(|r| !r.is_null()) {
-                let seconds = reset.as_u64()?;
-                if seconds != 0 && seconds.checked_mul(1000)? <= now {
-                    return None;
-                }
-            }
-            let remaining = window["remaining"]
-                .as_f64()
-                .filter(|n| (0.0..=100.0).contains(n))?;
-            positive &= remaining > 0.0;
-        }
-        Some(positive)
-    };
     let (mut unknown, mut exhausted) = (0, 0);
     tx.execute_batch("CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK(id = 1), agent TEXT NOT NULL, account TEXT NOT NULL);")?;
     let last: Option<String> = tx
@@ -222,7 +239,7 @@ fn choose_with(
     let candidates: Vec<_> = entries
         .iter()
         .map(|entry| {
-            let quota = observed(entry);
+            let quota = observed(accounts, entry, now).map(|q| q.positive);
             if entry.enabled {
                 match quota {
                     None => unknown += 1,

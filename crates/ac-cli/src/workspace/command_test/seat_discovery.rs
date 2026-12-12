@@ -211,3 +211,74 @@ fn invalid_automatic_model_is_excluded_before_cursor_commit() {
         stand.extensions(vec![caps("opencode")]);
     });
 }
+
+#[test]
+fn stored_go_login_cannot_borrow_legacy_usage() {
+    let w = Workspace::empty();
+    let root = w.directory.path();
+    let stand = Overlord::start(&w, vec![]);
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(root.join("agents.json"), "[]").unwrap();
+    install(root, &stand, "opencode");
+    let probe = |verb: &str, path: &Path| {
+        let result = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["worker", verb])
+            .env_clear()
+            .env("HOME", root)
+            .env("PATH", path)
+            .env(
+                "AC_OVERLORD",
+                fs::read_to_string(root.join("overlord")).unwrap(),
+            )
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let json: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert!(!json.to_string().contains("private"));
+        if verb == "survey" {
+            json["agents"]["opencode"].clone()
+        } else {
+            json.as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["agent"] == "opencode")
+                .unwrap()
+                .clone()
+        }
+    };
+    assert_eq!(probe("survey", &bin)["quota"]["positive"], true);
+    let data = root.join(".local/share/opencode");
+    let db = rusqlite::Connection::open(data.join("opencode.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE credential(integration_id TEXT, active INTEGER);
+        INSERT INTO credential VALUES ('other-private',1),('opencode-go',0);",
+    )
+    .unwrap();
+    assert_eq!(probe("survey", &bin)["profile"], "unverified");
+    db.execute_batch("INSERT INTO credential VALUES ('opencode-go',1)")
+        .unwrap();
+    assert_eq!(probe("survey", root)["profile"], "missing");
+    let login = probe("survey", &bin);
+    assert_eq!(login["profile"], "go_login");
+    assert_eq!(login["quota"], Value::Null);
+    fs::remove_file(data.join("auth.json")).unwrap();
+    assert_eq!(probe("survey", &bin), login);
+    let listed = probe("list", &bin);
+    assert_eq!(listed["recognized"], true);
+    assert!(
+        listed["problem"]
+            .as_str()
+            .unwrap()
+            .contains("manual pickup")
+    );
+    db.execute_batch("INSERT INTO credential VALUES ('opencode-go',1)")
+        .unwrap();
+    assert_eq!(probe("survey", &bin)["profile"], "unverified");
+    assert!(!w.store.join("worker-rotation.sqlite").exists());
+    assert!(stand.posts(201).is_empty());
+}

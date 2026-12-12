@@ -47,6 +47,11 @@ export interface Stats {
   totals: { tasks: number; sorties: number; delivered: number; waiting: number; uncertain: number; without_report: number; wasted: number; partial_reports: number; wait_gaps: number };
   tokens: string | null;
 }
+export interface MachineWork { task: string; report: string; reported_at: string; seat_start: boolean | null }
+export interface Machine {
+  host: string; local: boolean; checked_at: number | null; fresh: boolean;
+  agents: { name: string; profile: 'recognized' | 'missing' | 'unverified' | 'go_login' | null; availability: string; pickup: 'off' | 'unobserved' | 'test_only' | 'in_use'; last: MachineWork | null; test: MachineWork | null }[];
+}
 export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   stats?: Stats;
@@ -64,7 +69,7 @@ export interface Workspace {
   main_conversation?: string | null;
   wip: { max_open_goals: number; open_goals: number; full: boolean };
   retro: { time_kst: string; period_hours: number; latest: { id: string; thread: string; window_start: string; window_end: string; next_proposal: string } | null };
-  seat?: { enabled: boolean; skip: string[]; version: number; reason: string | null };
+  seat?: { machines?: Machine[]; enabled: boolean; skip: string[]; version: number; reason: string | null };
   /** One-place briefing a returning main reads: instructions by standing, with open work, promises and waiting reports. */
   main_brief?: { possible_answers?: { thread: string; question: string; comment: string; body: string }[]; main_session: string | null; instructions: { id: string; thread: string; body: string; standing: 'valid' | 'superseded' | 'uncertain'; reason: string; digest: string; recorded_at: string }[]; superseded_texts: { id: string; thread: string; body: string; digest: string; reason: string }[]; open_work: { id: string; title: string; phase: string }[]; open_promises: { id: string; thread: string; body: string; deadline: string }[]; waiting_delivery: { thread: string; session: string; count: number }[]; waiting_tasks: string[] };
 }
