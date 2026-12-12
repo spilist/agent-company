@@ -137,6 +137,8 @@ The translator has an arm only for what a converted rule uses, so a rule that ne
 The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
 
+Use the [landing guide](Landing.md) for worker publication, review, main approval checks, merge and installation.
+
 ## Writing work
 
 The prompts in `.github/ISSUE_TEMPLATE/` and `.github/PULL_REQUEST_TEMPLATE.md` connect intent, evidence, and consumer acceptance.
@@ -193,7 +195,9 @@ Work that needs its own copy of a repository, such as a review, a probe or an im
 A claim lasts until `ac slot release TOKEN`; when no slot is free, `ac slot list` shows each holder and its token, and a clean slot whose holder has stopped can be released by anyone.
 A clean tree is also the normal state of work waiting for review, so confirm with the holder or its delegator before releasing another's claim.
 A slot's `scratch` folder holds its temporary stores, and the next claim empties it.
-In a slot, `make web-share` links each installed web package of the main checkout instead of installing them again.
+In a slot, `make web-share` links packages from the main checkout when its installed lockfile matches the slot.
+The `web-bootstrap` target records the lockfile in `node_modules/.ac-lock` after installation.
+When that evidence is missing or stale, the slot installs its own dependencies.
 Never link `web/node_modules` itself: SvelteKit writes a checkout's generated configuration and types into `web/node_modules/$app`, so through such a link the Svelte check resolves imports against the other checkout's sources, and the web targets refuse it.
 In a slot, `make tools-share` likewise links the main checkout's `.tools/bin` and `.tools/lib` into the slot's own `.tools`.
 Never link `.tools` itself: a hook build writes its generation there and selects it, so through such a link a slot's `make verify` replaces the main checkout's hook with its branch's, and the hook build and `make doctor` refuse it.

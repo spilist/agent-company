@@ -208,6 +208,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         typed
     };
     let prompt = std::fs::read_to_string(format!("{files}/prompt.txt")).unwrap();
+    assert!(prompt.contains("push your own worker branch") && prompt.contains("Reviewed head, Blocker count"));
     assert!(!prompt.contains("commander.key") && prompt.contains("credentials/w5.key"));
     assert_eq!(
         worker(&w, "%9", &["enter", "w5"]).status().unwrap().code(),

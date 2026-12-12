@@ -303,7 +303,7 @@ jobs:
         run: |
           echo "::error::The verify aggregate requires a successful web job; web: ${{ needs.web.result }}."
           exit 1
-      - name: Record the verified tree
+      - name: "Record tree for PR #${{ github.event.number }} base ${{ github.event.pull_request.base.sha }} merge ${{ github.sha }}"
         if: github.event_name == 'pull_request' && needs.plan.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}

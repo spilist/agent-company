@@ -29,14 +29,17 @@ COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
 .PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-share web-own tools-share tools-own web-browser web-browser-deps webkit-phone company-view web-verify model-check test journal-view workspace-view
 
-bootstrap: hooks .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
+.PHONY: bootstrap-tools
+bootstrap: hooks bootstrap-tools
+	$(MAKE) web-bootstrap web-browser
+	$(MAKE) context-hook-build
+
+bootstrap-tools: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
 	rustup toolchain install --no-self-update
 	@case "$$(elan --version 2>/dev/null)" in 'elan $(ELAN_VERSION) '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
 	elan toolchain install "$$(cat lean-toolchain)"
 	$(MAKE) doctor
-	$(MAKE) web-bootstrap web-browser
-	$(MAKE) context-hook-build
 
 hooks:
 	@current="$$(git config --get core.hooksPath || :)"; \
@@ -54,10 +57,39 @@ install:
 
 # Installs the checked-out revision on this host's workspace; see web/Workspace.md.
 upgrade:
-	@test -z "$$(git status --porcelain)" || { echo 'Commit or discard changes before installing.' >&2; exit 1; }
-	cargo build --release --locked -p ac-cli
-	$(MAKE) workspace-view
-	target/release/ac workspace upgrade "$${AC_STORE:-$$HOME/.local/share/agent-company}" "$${AC_SETTINGS:-$$HOME/.config/agent-company/workspace.env}" web/dist/workspace "$$(git rev-parse HEAD)"
+	@set -eu; \
+	store="$${AC_STORE:-$$HOME/.local/share/agent-company}"; \
+	test -f "$$store/journal.sqlite3"; \
+	mkdir -p "$$store/runtime"; \
+	pending="$$store/runtime/upgrade-pending"; \
+	rev=$$(git rev-parse HEAD); \
+	date -u "+%Y-%m-%dT%H:%M:%SZ $$rev" > "$$pending.new"; \
+	mv "$$pending.new" "$$pending"; \
+	test "$$rev" = "$${AC_UPGRADE_REVISION:-$$rev}"; \
+	status=$$(git status --porcelain); \
+	test -z "$$status" || { echo 'Commit or discard changes before installing.' >&2; exit 1; }; \
+	test ! -L .tools; \
+	stage=.tools/upgrade-stage; \
+	rm -rf "$$stage"; mkdir -p "$$stage"; \
+	trap 'rm -rf "$$stage"' EXIT; \
+	git archive --output="$$stage/source.tar" "$$rev" web vendor/overlord/web; \
+	tar -xf "$$stage/source.tar" -C "$$stage"; \
+	if ! cmp -s tools.mk .tools/upgrade-tools.mk || ! $(MAKE_COMMAND) doctor; then \
+		$(MAKE_COMMAND) -B bootstrap-tools; \
+		cp tools.mk .tools/upgrade-tools.mk; \
+	else $(MAKE_COMMAND) bootstrap-tools; fi; \
+	$(NPM) --prefix "$$stage/web" ci --ignore-scripts; \
+	$(MAKE_COMMAND) formal; \
+	$(MAKE_COMMAND) context-hook-build; \
+	cargo build --release --locked -p ac-cli; \
+	$(NPM) --prefix "$$stage/web" run workspace; \
+	status=$$(git status --porcelain); test -z "$$status"; \
+	test "$$(git rev-parse HEAD)" = "$$rev"; \
+	target/release/ac workspace upgrade "$$store" "$${AC_SETTINGS:-$$HOME/.config/agent-company/workspace.env}" "$$stage/web/dist/workspace" "$$rev"; \
+	test "$$(cat "$$store/runtime/current/revision")" = "$$rev"; \
+	rm -rf "$$stage"; trap - EXIT; \
+	rm "$$pending"; \
+	echo "Installed $$rev"
 
 doctor: tools-own
 	@command -v java >/dev/null || { echo 'Install Java 11 or newer for TLC. See docs/Development.md#setup.' >&2; exit 1; }
@@ -71,8 +103,9 @@ doctor: tools-own
 	@lean --version
 	@test "$$(node --version)" = "v$$(cat .node-version)" || { echo 'Install the Node.js version in .node-version.' >&2; exit 1; }
 
-web-bootstrap:
+web-bootstrap: web-own
 	$(NPM) --prefix web ci --ignore-scripts
+	cp web/package-lock.json web/node_modules/.ac-lock
 
 # SvelteKit writes a checkout's generated config and types into web/node_modules/$$app, so a worktree
 # links each installed package of the main checkout and never the folder itself.
@@ -80,9 +113,12 @@ web-share:
 	@main="$$(dirname "$$(git rev-parse --path-format=absolute --git-common-dir)")/web"; \
 	if [ -L web/node_modules ]; then unlink web/node_modules; fi; \
 	if [ "$$main" -ef web ]; then echo 'This is the main checkout; run make web-bootstrap.' >&2; exit 1; fi; \
-	test -d "$$main/node_modules/.bin" || { echo "Run make web-bootstrap in $$main first." >&2; exit 1; }; \
-	cmp -s "$$main/package-lock.json" web/package-lock.json || { echo "$$main installs other packages; run make web-bootstrap here." >&2; exit 1; }; \
-	if [ -d web/node_modules/.bin ] && [ ! -L web/node_modules/.bin ]; then echo 'web/node_modules is already its own install.' >&2; exit 1; fi; \
+	if [ -d web/node_modules/.bin ] && [ ! -L web/node_modules/.bin ]; then \
+		cmp -s web/node_modules/.ac-lock web/package-lock.json || $(MAKE_COMMAND) web-bootstrap; exit $$?; \
+	fi; \
+	if ! test -d "$$main/node_modules/.bin" || ! cmp -s "$$main/node_modules/.ac-lock" web/package-lock.json; then \
+		$(MAKE_COMMAND) web-bootstrap; exit $$?; \
+	fi; \
 	mkdir -p web/node_modules; \
 	for entry in "$$main"/node_modules/* "$$main"/node_modules/.bin; do name="$$(basename "$$entry")"; \
 		case "$$name" in '$$app'|node_modules) continue ;; esac; ln -sfn "$$entry" "web/node_modules/$$name"; done

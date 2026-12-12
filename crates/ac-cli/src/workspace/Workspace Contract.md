@@ -285,6 +285,11 @@ Rollback to an older release and backup requires preservation and reconciliation
 
 ## Standing conditions
 
+The local installer owns a persistent **Workspace upgrade** condition while `runtime/upgrade-pending` exists or cannot be read.
+The snapshot and its polling tag read that file directly, including after a restart.
+This condition has no reporting interval, expiry or duty occurrence.
+The [upgrade procedure](../../../../docs/Landing.md#installation-and-recovery) owns its recovery.
+
 `observe` replaces the authenticated identity's set of standing readings; the [design](<../../../../docs/design/Board Conditions.md>) records the choice.
 It requires a registered identity, so the commander credential cannot report, and an identity can change only the readings stored under its own name.
 A report carries `valid_seconds` from 1 to 86400, optionally `unknown_seconds` from 1 to 86400, and at most fifty readings, each with a distinct one-line `subject` of at most 120 characters, a `level` of `ok`, `attention` or `unknown`, and a one-line `summary` of at most 300 characters that may be empty.
