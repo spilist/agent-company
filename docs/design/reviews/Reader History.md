@@ -56,3 +56,11 @@ That skipped the exact record index and lost the revision, even though an explic
 Review exposed the gap in testing only the ID and a checkout path.
 The adapter now includes exact records in the index observation and the trial follows the stored path and reads the earlier text.
 Checkout paths still use the repository being read.
+
+## Explicit relative paths
+
+At 11dae953 the inline adapter stripped the leading `./` before the checkout resolver could use the source directory.
+The second checkout trial covered a rooted span and a relative Markdown link but missed the relative span.
+Opening it from a nested guide produced a root path and a 409 instead of the review text.
+The [trial](../../../web/tests/company-stats.spec.ts) now follows the span and checks the rendered body and repository path.
+The adapter preserves explicit relative paths for the Markdown resolver while unprefixed paths keep the checkout root.

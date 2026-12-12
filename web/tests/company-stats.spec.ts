@@ -418,6 +418,9 @@ test('root paths and relative links stay in the checkout being read', async ({ p
 	try {
 		await f.start();
 		const docs = join(f.directory, 'overlord', 'docs');
+		mkdirSync(join(docs, 'design', 'reviews'), { recursive: true });
+		await writeFile(join(docs, 'design', 'Guide.md'), '`./reviews/Reader History.md`');
+		await writeFile(join(docs, 'design', 'reviews', 'Reader History.md'), 'The passage stays in view.');
 		await writeFile(join(docs, 'Install.md'), 'Second checkout instructions.');
 		await writeFile(join(docs, 'Panes.md'), '`docs/Install.md` and docs/Install.md and [relative](../docs/Install.md)');
 		await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'Second checkout' });
@@ -430,6 +433,10 @@ test('root paths and relative links stay in the checkout being read', async ({ p
 		}
 		await references.first().click();
 		await expect(page.locator('.markdown')).toHaveText('Second checkout instructions.');
+		await page.goto(f.origin + '/agent-company/?read=file&repo=overlord&path=docs%2Fdesign%2FGuide.md');
+		await page.getByRole('link', { name: './reviews/Reader History.md' }).click();
+		await expect(page.locator('.markdown')).toHaveText('The passage stays in view.');
+		await expect(page.locator('.reader .status')).toHaveText('Checkout · overlord / docs/design/reviews/Reader History.md');
 	} finally { await f.close(); }
 });
 
