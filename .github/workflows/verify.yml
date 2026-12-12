@@ -142,16 +142,17 @@ jobs:
       - uses: ./.github/actions/verify-setup
         with:
           lean: 'true'
+          node: 'true'
       - name: Install the pinned Lean toolchain
         run: cargo xtask ci-lean
       - name: Lean proofs for Rust tests
         run: cargo xtask formal
-      - name: Hooks, formatting, Clippy and Rust tests
+      - name: Hooks, formatting, Clippy, Rust tests and native observers
         run: cargo xtask ci-rust
         env:
           RUST_TEST_THREADS: 8
 
-  # Documentation, Python observers and structural checks. A docs-only pull
+  # Documentation and structural checks. A docs-only pull
   # request runs only this job.
   docs:
     needs: [plan]
@@ -169,7 +170,7 @@ jobs:
         with:
           lean: 'true'
           node: 'true'
-      - name: Documentation, structural checks and observer tests
+      - name: Documentation and structural checks
         run: cargo xtask ci-docs
 
   web:

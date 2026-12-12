@@ -3,6 +3,7 @@ mod ci;
 mod formal;
 mod generated;
 mod hook;
+mod overlord;
 mod pins;
 #[path = "../prepare.rs"]
 mod prepare;
@@ -19,6 +20,14 @@ type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + 
 
 fn command(program: &str) -> Command {
     let mut cmd = Command::new(program);
+    for key in env::vars_os().map(|(key, _)| key) {
+        if key == "CARGO_MANIFEST_DIR"
+            || key == "CARGO_MANIFEST_PATH"
+            || key.as_encoded_bytes().starts_with(b"CARGO_PKG_")
+        {
+            cmd.env_remove(key);
+        }
+    }
     let mut paths = vec![env::current_dir().unwrap().join(".tools/bin")];
     if let Some(home) = env::var_os("HOME") {
         paths.push(PathBuf::from(home).join(".elan/bin"));
@@ -78,6 +87,22 @@ fn context() -> Result {
 }
 
 fn docs() -> Result {
+    let build = output(command("cargo").args([
+        "build",
+        "--locked",
+        "--quiet",
+        "--bin",
+        "ac",
+        "--message-format=json-render-diagnostics",
+    ]))?;
+    let mut binary = None;
+    for line in build.lines() {
+        let artifact: serde_json::Value = serde_json::from_str(line)?;
+        if artifact["reason"] == "compiler-artifact" && artifact["target"]["name"] == "ac" {
+            binary = artifact["executable"].as_str().map(str::to_owned);
+        }
+    }
+    let binary = binary.ok_or("Cargo did not report the ac executable")?;
     for args in [
         "sources",
         "check docs .github .agents AGENTS.md README.md crates/ac-cli/src",
@@ -86,7 +111,7 @@ fn docs() -> Result {
         "check --profile files --lengths docs",
         "graph docs .github AGENTS.md README.md crates/ac-cli/src",
     ] {
-        run(ac().arg("docs").args(args.split_whitespace()))?;
+        run(command(&binary).arg("docs").args(args.split_whitespace()))?;
     }
     run(command("awiki").args(["lint", "-root", ".", "-recursive"]))
 }
@@ -173,6 +198,10 @@ fn suite(program: &str, hosted: bool) -> Result<Command> {
 
 fn rust_tests(args: &[&str], hosted: bool) -> Result {
     helper("landing-fixture")?;
+    test_with_runner(args, hosted, &[])
+}
+
+fn test_with_runner(args: &[&str], hosted: bool, wrapper: &[&str]) -> Result {
     let mut cmd = command("cargo");
     cmd.args(["test", "--locked"]);
     if !hosted {
@@ -182,12 +211,15 @@ fn rust_tests(args: &[&str], hosted: bool) -> Result {
             .lines()
             .find_map(|line| line.strip_prefix("host: "))
             .ok_or("No Rust host")?;
-        let runner = serde_json::to_string(&env::current_dir()?.join("target/isolated"))?;
+        let path = env::current_dir()?.join("target/isolated");
+        let mut runner = vec![path.to_str().ok_or("Invalid checkout path")?];
+        runner.extend_from_slice(wrapper);
+        let runner = serde_json::to_string(&runner)?;
         cmd.args([
             "--target",
             host,
             "--config",
-            &format!("target.{host}.runner=[{runner}]"),
+            &format!("target.{host}.runner={runner}"),
         ]);
     } else if env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
         return Err("Direct test execution requires GitHub Actions".into());
@@ -254,21 +286,6 @@ fn check_rust() -> Result {
     ])
 }
 
-fn observers(hosted: bool) -> Result {
-    for dir in ["muse", "muse-quota", "opencode"] {
-        run(suite("python3", hosted)?
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .args([
-                "-m",
-                "unittest",
-                "discover",
-                "-s",
-                &format!("extensions/{dir}"),
-            ]))?;
-    }
-    Ok(())
-}
-
 fn phase(name: &str, f: impl FnOnce() -> Result) -> Result {
     eprintln!("== {name} ==");
     let start = Instant::now();
@@ -281,11 +298,11 @@ fn verify_rust(hosted: bool) -> Result {
     phase("Hook tests", || hook::test(hosted))?;
     phase("Context hook", context)?;
     phase("Rust format and Clippy", check_rust)?;
-    phase("Rust tests", || rust_tests(&[], hosted))
+    phase("Rust tests", || rust_tests(&[], hosted))?;
+    phase("Native worker observers", || overlord::observers(hosted))
 }
 
-fn verify_docs(hosted: bool) -> Result {
-    phase("Observer tests", || observers(hosted))?;
+fn verify_docs() -> Result {
     phase("Documentation", docs)?;
     run(ac()
         .args(["company", "describe", "--json"])
@@ -300,7 +317,7 @@ fn verify() -> Result {
     phase("Generated freshness", || formal::each("check-generated"))?;
     phase("TLC models and broken variants", formal::models)?;
     verify_rust(false)?;
-    verify_docs(false)?;
+    verify_docs()?;
     phase("Web verification", || web::verify(false))
 }
 
@@ -341,6 +358,12 @@ fn main() -> Result {
             }
             run(&mut cmd)
         }
+        ["overlord-web"] => overlord::dashboard(),
+        ["overlord-build"] => overlord::build(),
+        ["install-overlord", prefix @ ..] if prefix.len() <= 1 => {
+            overlord::stage(prefix.first().copied())
+        }
+        ["worker-observers"] => overlord::observers(false),
         ["upgrade"] => prepare::upgrade(),
         ["tools-share"] => prepare::tools_share(),
         ["web-share"] => prepare::share(),
@@ -391,7 +414,7 @@ fn main() -> Result {
         }
         ["ci-docs"] => {
             pins::bootstrap()?;
-            verify_docs(true)
+            verify_docs()
         }
         ["ci-web"] => web::verify(true),
         ["--help" | "-h"] => {

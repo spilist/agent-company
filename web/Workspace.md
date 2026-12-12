@@ -243,7 +243,7 @@ On a reply, supply `in_reply_to` with the commander message ID; use `outcome: "d
 
 ## Deliver input through overlord
 
-The controller types a conversation's unread input into the receiver's CLI through the [overlord](https://github.com/corca-ai/overlord) daemon on its own host; the [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns the rules and the [adoption design](<../docs/design/Overlord Adoption.md>) the choice.
+The controller types a conversation's unread input into the receiver's CLI through the [vendored Overlord](../docs/Install.md#overlord) daemon on its own host; the [delivery contract](<../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) owns the rules and the [adoption design](<../docs/design/Overlord Adoption.md>) the choice.
 Set `AC_OVERLORD=http://127.0.0.1:7378` in `~/.config/agent-company/workspace.env` and restart the controller; without it nothing is delivered and pending input reads "Not delivered: AC_OVERLORD is not set".
 A receiver is a registered session whose `provider_session` is the id overlord reports for its pane on the default tmux server; no pane, host, unit or credential is configured for it, and overlord alone knows each agent CLI.
 Overlord lists Claude Code with its session id about two seconds after it starts.
@@ -347,7 +347,11 @@ It builds the release and runs `ac workspace upgrade` from the new executable, w
 The upgrade also atomically replaces the executable found as `ac` on PATH with the release binary; its previous contents and PATH location are kept in the backup. The invoking account needs write access to that directory. When PATH has no `ac`, install it before using the reply hook.
 It then removes every release except the new one and the one it replaced, and every such backup except the three newest, so repeated upgrades do not grow the disk; after a failure it removes nothing.
 A page that was already open reads the previous snapshot shape and must be reloaded after an upgrade that changes it, as the revision that replaced `task_labels` with each goal's `work` did.
-To roll back, stop the units, restore the copied entries over the store and point `runtime/current` and `AC_ASSETS` at the release named in the backup's `previous-release`.
+To roll back a published upgrade, stop the units and preserve any newer writes before restoring the copied entries over the store.
+Point `runtime/current` at the release named in the backup's `previous-release`.
+Restore the backup's `workspace.env` to the original settings path so both asset settings match the release.
+If present, atomically restore `path-ac` at the path recorded in `path-ac-location`, preserving its executable mode.
+Restart the previously active units and check the served revision.
 
 Use [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) to proxy only the repository path to the loopback service, retaining `/agent-company` on the upstream request:
 
@@ -447,7 +451,16 @@ On a phone, tap **Contents** to expand it.
 Use **← Links** to return to the list after opening a title there.
 Direct visits offer **← Boards**.
 Share the browser address `/agent-company/?wiki=PUBLICATION_ID` to keep that revision, including after a later publication.
-**Conversation** opens its source. Each **Decisions Made** entry links the question and its recorded answer back to the decision in that conversation.
+Follow a link in the article to read another publication, a repository document, a conversation or a decision in the same column.
+Use **Back** and **Forward** in the reader or your browser to return to the previous passage during a reading session.
+**Conversation** opens the source messages. **Decisions Made** opens the recorded question and answer. Use **Open in conversation** for attachments and replies.
+**Linked from** lists referring published articles and, for a publication, decisions and conversations that link to it. It does not scan checkouts.
+
+| Rule | Owner | Observation |
+|---|---|---|
+| Follow an explicit destination and infer only a unique title | [Repository.inferPage](../crates/ac-cli/src/journal/spec/Repository.lean) and the [reader index](src/readerLinks.ts) | The index counts distinct published heads and listed document addresses. An explicit publication ID keeps its revision. |
+| Resolve references and backlinks | The [Rust renderer](../crates/ac-cli/src/workspace/wiki/view.rs) preserves relative Markdown targets as inert data. The reader matches browser URLs and text in the sanitized DOM. | The commander can follow Markdown and YAML paths in registered checkouts. A GitHub document link opens the working copy and keeps the cited URL available. Code blocks and unrelated sites stay unchanged. |
+| Restore a visit | [Browser history](src/Reader.svelte) and [layout measurements](src/release.svelte.ts) | The [reader test](tests/company-stats.spec.ts) and [history review](<../docs/design/reviews/Reader History.md>) cover separate visits, late file responses, repeated titles and diagrams. |
 Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.
 Agents prepare and publish conclusions through authenticated `propose`, `review`, `disposition` and `publish` operations; the human need not fill in publication metadata.
 A conclusion proposed while its task still runs is Knowledge "In progress" at once, and one proposed after acceptance is settled and replaces it; the status line says which, and a newer message shows an in-progress conclusion outdated like any other.

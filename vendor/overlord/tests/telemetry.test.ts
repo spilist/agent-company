@@ -60,8 +60,21 @@ const account = (id: string, provider = 'codex', updated_at = now) => ({
 const snapshot = (accounts: unknown[]) => parseQuotas({ updated_at: now, accounts });
 
 test('quota snapshots survive localStorage serialization and reload without losing account metadata', () => {
-  const parsed = snapshot([account('one', 'google')]);
-  assert.deepEqual(parseQuotas(JSON.parse(JSON.stringify(parsed))), parsed);
+  for (const muse of [
+    {
+      ...account('muse', 'muse'),
+      windows: [
+        { label: 'window', remaining: 42 },
+        { label: 'weekly', remaining: 7 },
+      ],
+    },
+    { ...account('muse', 'muse'), windows: [], error: 'usage unavailable' },
+  ]) {
+    const parsed = snapshot([account('one', 'google'), account('local'), muse]);
+    const restored = parseQuotas(JSON.parse(JSON.stringify(parsed)));
+    assert.deepEqual(restored, parsed);
+    assert.deepEqual(codexAccountNumbers({ local: restored }, now), { local: 1 });
+  }
 });
 
 test('shared quotas remain visible across host addresses without changing the host account badge', () => {
@@ -178,10 +191,10 @@ test('pace colors classify into three discrete steps: fast, on-pace, and slow', 
   assert.equal(quotaHeadroom(onPace, now), 1);
   assert.equal(quotaHeadroom(slow, now), 1.4);
   const color = quotaColors([fast, onPace, slow], now);
-  assert.equal(color(fast), 'oklch(0.60 0.085 28)');
-  assert.equal(color(onPace), 'oklch(0.56 0.008 250)');
-  assert.equal(color(slow), 'oklch(0.60 0.085 225)');
-  assert.equal(quotaColors([fast], now)(fast), 'oklch(0.60 0.085 28)');
+  assert.equal(color(fast), 'var(--quota-low)');
+  assert.equal(color(onPace), 'var(--quota-even)');
+  assert.equal(color(slow), 'var(--quota-high)');
+  assert.equal(quotaColors([fast], now)(fast), 'var(--quota-low)');
   assert.equal(color({ ...fast, resetsAt: null }), 'var(--dim)');
   assert.equal(quotaHeadroom({ ...fast, resetsAt: now / 1000 }, now), null);
   const end = Date.UTC(2026, 2, 31) / 1000;

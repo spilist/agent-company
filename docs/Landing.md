@@ -211,6 +211,10 @@ Only after recording that clearance remove the red marker and repeat verificatio
 For a runner failure on PR CI, inspect `gh run view "$RUN" --log-failed` and rerun failed jobs once with `gh run rerun "$RUN" --failed`.
 Return test failures to the worker.
 
+The previous CLI can show a completed success for an older push while the merge has no result yet.
+Compare `gh run list --workflow verify.yml --event push --branch main --limit 1 --json headSha,status,conclusion` with the merge and repeat `"$AC" worker merged` until it confirms that exact commit.
+An older success never authorizes installation.
+
 After successful push verification, install from the clean primary checkout.
 Run `./install.sh` through the block below, including for the first upgrade from a Make-based release.
 Keep the automatic provider off throughout the transition because the old service still invokes Make.
@@ -234,7 +238,38 @@ If the controller itself is down, restore service first and inspect `$STORE/runt
 Resolve missing units or dependencies and repeat the block for the held merge.
 Never infer installation from a moved release link or a passed PR alone.
 
+### First switch from Make
+
+Use Bash in the primary checkout with the variables from **Start or resume**.
+Keep worker checkouts in place and complete the [native observer handoff](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>) first if still outstanding.
+Before this first switch, save the old release, settings, PATH executable and active unit names in a private directory.
+Record its printed path with the hold in the workspace and keep it across retries.
+Keep the settings and unit list stable through the switch.
+
 ```sh
+set -euo pipefail
+test -x "$STORE/runtime/current/ac"
+test ! -e "$STORE/runtime/upgrade-units"
+mkdir -p "$STORE/backups"
+recovery=$(mktemp -d "$STORE/backups/build-switch.XXXXXXXX")
+printf '%s\n' "$recovery"
+readlink -f "$STORE/runtime/current" > "$recovery/release"
+cp -p "$STORE/runtime/current/revision" "$recovery/revision"
+cp -p "$AC_SETTINGS" "$recovery/workspace.env"
+type -P ac > "$recovery/path"
+cp -pL "$(cat "$recovery/path")" "$recovery/ac"
+systemctl --user list-units --plain --no-legend --state=active 'agent-company-*' |
+  awk '{print $1}' > "$recovery/units"
+grep -Fxq agent-company-workspace.service "$recovery/units"
+```
+
+### Install the held merge
+
+Run this for the first switch, for subsequent releases and for retries.
+Start in a fresh Bash session with **Start or resume** if a failed command ended the previous one.
+
+```sh
+set -euo pipefail
 merged=$("$AC" worker merged | jq -er .merged)
 test "$(git branch --show-current)" = main
 test -z "$(git status --porcelain)"
@@ -244,14 +279,81 @@ git merge --ff-only "$merged"
 test "$(git rev-parse HEAD)" = "$merged"
 AC_UPGRADE_REVISION="$merged" ./install.sh
 test "$(cat "$STORE/runtime/current/revision")" = "$merged"
+"$AC" workspace look "$ENDPOINT" "$KEY"
+CAPTURES=$(mktemp -d)
 "$AC" workspace look "$STORE" "$CAPTURES"
 ```
 
-Set `CAPTURES` to a fresh temporary directory before running the block.
 Inspect the [installed photographs](Development.md#looking-at-the-installed-build) and confirm the consumer outcome.
 Use `"$AC" workspace describe assess` and the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli) with the current task expectation, report ID, verdict, summary and observed evidence.
 Only the named consumer assesses.
 After recording the confirmed installation and resolving any stop, run `rm .git/ac-landing-pending` and follow [branch and temporary file cleanup](Development.md#working).
+
+### Recover the first switch
+
+Keep the landing hold, any red marker and the upgrade markers until their normal resolution.
+Set `recovery` to the saved path if resuming in another shell.
+If preparation failed before unit shutdown and the old service still answers, confirm it with the following checks and retry **Install the held merge** after fixing the reported cause.
+
+```sh
+cmp "$recovery/revision" "$STORE/runtime/current/revision"
+cmp "$recovery/workspace.env" "$AC_SETTINGS"
+cmp "$recovery/ac" "$(cat "$recovery/path")"
+"$AC" workspace look "$ENDPOINT" "$KEY"
+```
+
+If units stopped or any installed component changed, restore the previous service as follows.
+This build migration changes no store schema.
+Keep the live journal and newer writes in place.
+For a separate data migration, reconcile later writes before any [store restoration](../web/Workspace.md).
+
+```sh
+set -euo pipefail
+previous=$(cat "$recovery/release")
+cmp "$recovery/revision" "$previous/revision"
+test -x "$previous/ac"
+mapfile -t units < "$recovery/units"
+grep -Fxq agent-company-workspace.service "$recovery/units"
+systemctl --user stop "${units[@]}"
+dest=$(cat "$recovery/path")
+tmp=$(mktemp "$dest.XXXXXXXX")
+cp -p "$recovery/ac" "$tmp"
+mv -Tf "$tmp" "$dest"
+tmp=$(mktemp "$AC_SETTINGS.XXXXXXXX")
+cp -p "$recovery/workspace.env" "$tmp"
+mv -Tf "$tmp" "$AC_SETTINGS"
+link=$(mktemp -d "$STORE/runtime/restore.XXXXXXXX")
+ln -s "$previous" "$link/current"
+mv -Tf "$link/current" "$STORE/runtime/current"
+rmdir "$link"
+systemctl --user start "${units[@]}"
+for unit in "${units[@]}"; do systemctl --user is-active --quiet "$unit"; done
+cmp "$recovery/revision" "$STORE/runtime/current/revision"
+"$AC" workspace look "$ENDPOINT" "$KEY"
+```
+
+If readiness takes time, recheck each unit and the live board.
+Leave the primary checkout on the held merge so the next attempt uses `./install.sh`.
+After the first successful assessment, remove the private recovery directory and captures.
+The normal upgrade backups have their own retention limit.
+
+### Workers already running
+
+The installed service version does not choose the gate in a worker checkout.
+On a branch still carrying its root Makefile, keep using `make verify` with its own hooks.
+To update a clean worker branch after the switch, use the following sequence in its slot.
+
+```sh
+git fetch origin main
+git merge origin/main
+cargo xtask tools-share
+cargo xtask web-share
+cargo xtask verify
+```
+
+Resolve any merge conflicts before running the Cargo commands.
+Keep the Rust targets when porting recipe changes and regenerate changed contracts with `cargo xtask generate`.
+Report the actual gate and obtain fresh review and CI for the updated head.
 
 ## Open work
 

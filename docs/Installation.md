@@ -13,7 +13,7 @@ Install these yourself; ac installs none of them.
 - [rustup](https://rustup.rs) and a C compiler.
 - Node.js with npm; the walk used 24.22.3 and the repository pins the version in `.node-version`.
 - tmux 3.2 or newer, and jq.
-- [Overlord](https://github.com/corca-ai/overlord); [Install](Install.md#overlord) builds it from source and runs it as a service.
+- Build [Overlord from this checkout](Install.md#overlord) and run it as a service.
 - Claude Code, logged in to your account; Codex has a worker adapter and was not walked.
 - Read access to the ac repository on GitHub, which is private.
 

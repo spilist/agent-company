@@ -325,6 +325,25 @@ fn red_main_survives_a_green_rerun_until_human_clearance() {
         "head_branch":"main","status":"completed","conclusion":result}]}),
         )
     };
+    let stale = check_merged(&gh, &hold).unwrap_err().to_string();
+    assert!(stale.contains(&format!("No matching Verify push run for {MERGED}")));
+    assert!(stale.contains(BASE) && !stale.contains("success"));
+    store(dir, "main", json!({"workflow_runs":[]}));
+    assert!(
+        check_merged(&gh, &hold)
+            .unwrap_err()
+            .to_string()
+            .contains("No Verify push run found")
+    );
+    store(
+        dir,
+        "main",
+        json!({"workflow_runs":[{"event":"push","name":"Verify","head_sha":MERGED,
+        "head_branch":"main","status":"in_progress","conclusion":null}]}),
+    );
+    let waiting = check_merged(&gh, &hold).unwrap_err().to_string();
+    assert!(waiting.contains(MERGED) && waiting.contains("in_progress"));
+    assert!(hold.exists() && !hold.with_extension("red").exists());
     push("failure");
     assert!(check_merged(&gh, &hold).is_err());
     push("success");

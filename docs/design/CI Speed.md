@@ -54,13 +54,15 @@ The workflow needs only read access for that comparison.
 | --- | --- | --- | --- |
 | Scope, duplicate push, Lean seed, required job results, cache retention | [Lean](../../crates/ac-cli/src/docs/spec/Contract.lean) | The docs translator emits [checked Rust](../../tools/xtask/generated.rs) for use before setting up Lean | Translation comparison |
 | Direct Cargo dispatch and installation shell permission | [Lean](../../crates/ac-cli/src/docs/spec/Contract.lean) | The [scanner](../../crates/ac-cli/src/docs/sources.rs) observes YAML fields, file modes, paths and executable bytes | Source inventory fixtures and translation comparison |
-| Paths, Git ancestry, job evidence and cache metadata | Handwritten | Git and hosted API observations | Scope fixtures and hosted workflow |
+| Paths, Git ancestry, job evidence, observed run identity and cache metadata | Handwritten | Git and hosted API observations and diagnostics | Scope and [landing fixtures](../../crates/ac-cli/src/workspace/landing/manual_tests.rs), hosted workflow |
+| Documentation executable and scan batches | Handwritten | Cargo reports the path and available host parallelism bounds independent file scans | [Serial equivalence and history tests](../../crates/ac-cli/src/docs/public/tests.rs), focused timings |
+| Dashboard build and native observer test dispatch | Handwritten | npm, Cargo and local namespace setup within the selected Rust job | `cargo xtask worker-observers` and hosted Rust log |
 | Target execution, hook dispatch, tool downloads, sharing, isolation and TLC scheduling | Handwritten | Operating system process, filesystem and archive behavior | Local gate and temporary repository tests |
 | Pending marker, staging and installation | Handwritten | The shell must record a pending upgrade even if the Rust tool cannot compile | [Disposable upgrade tests](../../crates/ac-cli/src/workspace/command_test/upgrade_build.rs) |
 
 ## Recommendation
 
-Classify the change in a plan job; run formal proofs with model checks, Rust, documentation with the Python observers, and web in parallel jobs; aggregate them under the same `verify` check name; run only the documentation job for docs-only pull requests; skip draft pull requests; never cancel main runs; skip a main push only when its merged tree equals the tree its green pull-request run verified and run full CI otherwise; cache Playwright browsers by the package lock, installing only system libraries on a hit.
+Classify the change in a plan job; run formal proofs with model checks, Rust with native observers, documentation, and web in parallel jobs; aggregate them under the same `verify` check name; run only the documentation job for docs-only pull requests; skip draft pull requests; never cancel main runs; skip a main push only when its merged tree equals the tree its green pull-request run verified and run full CI otherwise; cache Playwright browsers by the package lock, installing only system libraries on a hit.
 
 ## Acceptance
 

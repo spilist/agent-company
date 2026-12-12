@@ -23,13 +23,19 @@ Git permits deliberate bypass with `--no-verify`, so this is a local guard rathe
 
 `cargo xtask install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
 Run it again after updating the checkout, or use `cargo xtask install /chosen/directory` to install under that directory's `bin`.
+For the daemon, `cargo xtask overlord-web` builds the dashboard with the npm lockfile and `cargo xtask overlord-build` embeds it in the locked Rust release.
+Use `cargo xtask install-overlord "$PWD/target/staged"` to build and install only `bin/overlord` under that prefix.
+Omitting the argument uses `PREFIX` or defaults to `~/.local`.
+Use a staging prefix for an existing service and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
+Neither `cargo xtask install` nor `./install.sh` restarts Overlord.
+Run `cargo xtask worker-observers` for the native suite and daemon-to-seat tests included in the Rust job.
 Verification builds and runs the checkout directly, so an older installed binary cannot mask a source change.
 
 The [tool archive recipes](../tools/xtask/pins.rs) pin versions and SHA-256 digests; binaries install under `.tools/bin` and elan uses its standard user directory without changing shell profiles.
 Cargo-deny has no upstream Intel macOS archive for the selected release, so that recipe installs the exact locked crate release into `.tools`.
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
-The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`tools/xtask/ci.rs`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust, documentation with the Python observers, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
+The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`tools/xtask/ci.rs`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust with native observers, documentation, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
 Run `cargo xtask ci-test` for the local scope, aggregate and cache cases.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 
@@ -39,11 +45,11 @@ Linux verification needs Bubblewrap and strace at their standard paths under `/u
 Run `cargo xtask isolation-test` to check these prerequisites and the refusal of deliberate access to disposable operator files, clients and sockets.
 A missing prerequisite stops verification. On macOS, `cargo xtask verify` stops at the platform check before running tests. Run the full gate on a Linux host.
 
-`cargo xtask verify` runs the hook tests, Cargo test binaries, Python observer suites and Playwright through [the test launcher](../tools/isolated.rs).
+`cargo xtask verify` runs the hook tests, Cargo test binaries, native observer tests and Playwright through [the test launcher](../tools/isolated.rs).
 Use `cargo xtask rust-test --test workspace-command upgrade_test` after `cargo xtask formal` for a focused run or `cargo xtask isolated && target/isolated target/debug/ac --help` from the checkout root for a worker trial.
 `cargo xtask test ...`, `cargo xtask hook-test` and `cargo xtask web-verify` use the same launcher for those tests.
 The Rust test targets and hosted CI build [the landing fixture](../tools/landing-fixture.rs) and use the current [preparation code](../tools/prepare.rs) compiled into the runner.
-Raw `cargo test`, `npm test`, Python invocations and arbitrary worker commands bypass the runner.
+Raw `cargo test`, `npm test` and arbitrary worker commands bypass the runner.
 The hosted workflow compiles the launcher tests but runs the suites directly because its disposable runners have no operator store, services or panes and need no change to their namespace policy.
 Compilation, proof and model tools, repository checks such as `ac docs check` and `ac company describe`, package tools and advisory downloads remain trusted host operations with their normal caches.
 
@@ -188,7 +194,7 @@ Svelte components, their referenced TypeScript, route and build entry points are
 Only the root [install.sh](../install.sh) is eligible for the installation shell exception.
 Review changes within listed files, dynamic commands and imports for intent.
 Static recognition cannot prove what a computed command will execute or inspect hooks and private jobs outside the checkout.
-The upstream Overlord entries need upstream changes coordinated by the seat-agents task.
+The vendored Overlord entries track local migration independently of upstream releases.
 
 ## Working
 

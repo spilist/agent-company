@@ -48,3 +48,43 @@ Manual landing still checks the current pair before merging.
 Job selection still uses the translated rule, and cache seeding only follows a proved skip.
 The fixture covers the planner with recorded response shapes.
 Only a future main push can demonstrate the hosted skip after this change.
+
+## Waiting for the merge run
+
+With a confirmed merge and an older green push, the previous `ac worker merged` reported `needs success, observed "completed" "success"`.
+The [fixture](../../../tools/landing-fixture.rs) supplied the merge parents and the previous push to the CLI in a slot with a temporary HOME and PATH limited to the fixture and system binaries.
+At `22ebf3d5`, [manual verification](../../../crates/ac-cli/src/workspace/landing/manual.rs) lines 141–166 fetched the latest main push, combined identity and completion into one input to the success rule, then printed just the status and conclusion on rejection.
+The refusal was correct.
+Its diagnostic omitted which commit had passed.
+The red-main test started with a matching failure, missing the earlier interval.
+
+[The test](../../../crates/ac-cli/src/workspace/landing/manual_tests.rs) now starts with a stale success, no run and an unfinished matching run before testing failure and recovery.
+An unrelated success must identify both commits and retain the hold without setting the red marker.
+The repaired CLI showed the expected and observed commits separately, an empty result as missing and a queued run with its own status.
+The same formatter covers pre-merge observations.
+PR association and aggregate failures have separate diagnostics and the [planner](../../../tools/xtask/ci.rs) falls back to full verification.
+The fixture establishes the message and hold behavior locally, independently of when GitHub schedules the push.
+
+## Focused verification time
+
+The earlier 1.95 second measurement at `2fd04df8` predates the public history and worktree scan added by `1d075599`.
+On the integrated checkout, timing the [source inventory](../../../crates/ac-cli/src/docs/sources.rs) and the two [public scans](../../../crates/ac-cli/src/docs/public/mod.rs) separately gave 0.51, 3.93 and 3.20 seconds respectively.
+Other documentation checks through five Cargo launches and awiki took 1.34 seconds and starting a warm runner took 0.09 seconds.
+This accounts for a substantial additional cost even on an unchanged tree.
+The earlier 15.84 second run has no phase trace, so its exact split is unknown.
+
+Alternating direct Cargo with the nested command revealed a separate conditional cost.
+Cargo verbose output identified changes to `CARGO_MANIFEST_DIR` and then `CARGO_PKG_NAME` as reasons to rebuild ring and its dependents.
+The rebuild took 10.55 seconds on one transition.
+A repeated invocation alone missed the problem.
+The [runner](../../../tools/xtask/main.rs) strips its own package metadata from child commands and asks Cargo once for the freshly built CLI path.
+A subsequent direct Cargo build finished in 0.11 seconds without rebuilding ring.
+
+Each file has independent matches for a given settings snapshot.
+The [scanner](../../../crates/ac-cli/src/docs/public/scan.rs) distributes these reads of file contents across at most sixteen threads, retaining input order, per-file line numbers and configured labels.
+The worktree scan flushes batches at 2,048 files or eight MiB of input.
+Both history and worktree still run, including the per-parent inventory checks and cleaned-up commits.
+Pre-push shares the history implementation and keeps its existing scope.
+Instrumented history and worktree scans took 0.88 and 0.34 seconds.
+Two warm runs of `cargo xtask docs-verify` with one build took 2.43 and 2.53 seconds.
+A missing base revision, an extra executable copy of the installer under another name and a workflow shell command each failed the source check.
