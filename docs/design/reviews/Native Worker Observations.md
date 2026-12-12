@@ -29,7 +29,7 @@ Check usage on each machine even if `ac worker list` recognizes the CLI and the 
 Those checks can pass while the daemon cannot run the CLI.
 For example, [Codex](../../../vendor/overlord/src/quota_collect/codex.rs) can find an account in the local profile and return `usage unavailable` before sending any request.
 
-1. Record the local account timestamp from the daemon's `/api/quotas` and check the running daemon's PATH separately from the starter's.
+1. Identify the local profile and check the running daemon's PATH separately from the starter's.
    Inspect only PATH, keeping other environment values private.
    The [collector](../../../vendor/overlord/src/quota_collect/mod.rs) searches `$HOME/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` before the inherited PATH.
    Check which executable wins and whether its interpreter resolves there too, particularly for a Node installation managed by a version manager.
@@ -39,11 +39,14 @@ For example, [Codex](../../../vendor/overlord/src/quota_collect/codex.rs) can fi
    Use literal paths, since shell startup files do not configure these services.
    Reload the unit and restart the service or reload the LaunchAgent, then recheck the running PATH and peer list.
    Restore the saved configuration and repeat the reload and health checks if the change breaks service.
-3. Read `/api/quotas` on that machine again after the restart.
+3. Confirm the replacement daemon is serving on that machine, then read its `/api/quotas`.
    The [request](../../../vendor/overlord/src/daemon/routes.rs) signals demand and returns the current cache immediately.
-   Allow the [background collector](../../../vendor/overlord/src/quota.rs) its normal ten-minute interval and read again to check the result.
-   In `accounts`, require a single match for the local profile, a newer account `updated_at`, a null error and valid, current windows.
+   Record the matching local account's `updated_at` from this first **post-restart** response as the baseline.
+   The old daemon may have saved a successful reading during the edit.
+   Poll through the [collector's](../../../vendor/overlord/src/quota.rs) ten-minute interval plus collection time.
+   Require exactly one matching row in `accounts` with an account timestamp strictly newer than that baseline, a null error and valid, current windows.
    Ignore shared accounts and the outer timestamp.
+   If no baseline or qualifying update appears, leave recovery unconfirmed.
    A zero balance can confirm collection while preventing [automatic rotation](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
    If the executable resolves but limits are missing, check the CLI's own sign-in and usage status in the relevant user session before changing any login.
 
@@ -51,6 +54,8 @@ A disposable daemon with an isolated home and a fixture Codex profile returned n
 Adding only the CLI directory produced a five-hour window with 88% remaining through the local API.
 Removing that directory and forcing another collection preserved the 88% window and its old timestamp alongside an error.
 Checking for a window alone would have accepted the failed refresh.
+A restart with the successful cache still current also returned 88% without an error even though the replacement lacked the CLI.
+The post-restart baseline excluded this inherited reading.
 This exercise covers the daemon boundary, leaving live account access and actual pickup to the installation owner.
 
 ### Existing Linux service
