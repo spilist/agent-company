@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
-import { started, open, pane, shot } from './comment-fixture.ts';
-import { afterLayout, blurOnNotice, growThumbnailOnReload, readingPosition } from './release-fixture.ts';
+import { started, open, pane, shot, afterLayout, blurOnNotice, growThumbnailOnReload, readingPosition } from './comment-fixture.ts';
 
 for (const trial of ['board tap', 'conversation reopen'] as const) {
   test(`writing keeps focus out of Find on a ${trial}`, async ({ browser }, info) => {

@@ -107,7 +107,7 @@ Synchronizing before restore updates that live bottom first.
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 | --- | --- | --- | --- |
 | Synchronize layout before saving and round conversation shifts at both boundaries | Handwritten | DOM rectangles and scroll quantization depend on the browser | The phone forces early blur and compares the message identity, viewport top and exact scroll after layout before sending the draft once. |
-| Ignore a resize clamp only at a lower scroll limit | Handwritten | Scroll and resize delivery depend on the browser | Scroll up from live during notice insertion and grow the desktop thumbnail in the restore frame. The [fixture](../../../web/tests/release-fixture.ts) controls the two orderings separately. |
+| Ignore a resize clamp only at a lower scroll limit | Handwritten | Scroll and resize delivery depend on the browser | Scroll up from live during notice insertion and grow the desktop thumbnail in the restore frame. The [fixture](../../../web/tests/comment-fixture.ts) controls the two orderings separately. |
 
 The board and article use different anchors and have no conversation follower.
 The live bottom and an explicit jump still belong to the reader.
