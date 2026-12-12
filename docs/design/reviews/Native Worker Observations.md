@@ -94,10 +94,10 @@ Typing `Type @ to search and insert workspace file paths` and pressing Ctrl+A pr
 The guarded keys request returned 200 and joined an unsent draft.
 
 The safe invariant is that matching words never establish an empty composer.
-The [input check](../../../vendor/overlord/src/file_state/input_box.rs#L25) now shares the existing prompt, cursor and dim attribute checks with Codex and Claude.
+The [input check](../../../vendor/overlord/src/file_state/input_box.rs) at line 25 now shares the existing prompt, cursor and dim attribute checks with Codex and Claude.
 Replaying the same session steps returned 409 for the matching text, 409 for another draft and 200 for an empty prompt.
 A bright placeholder can delay delivery.
-The [regression test](../../../vendor/overlord/src/file_state/input_box.rs#L51) replaces a positive bright-hint assertion with paired bright and dim cases.
+The [regression test](../../../vendor/overlord/src/file_state/input_box.rs) at line 51 replaces a positive bright-hint assertion with paired bright and dim cases.
 The earlier unrelated draft and cursor movement tests missed this collision.
 The daemon rechecks the screen on guarded input, so the consumer exercises the same rule as session observation.
 OpenCode, Pi and agy lack this composer signal and remain outside this check.
