@@ -1,26 +1,49 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { readDecision, readThread, type readerLinks } from './readerLinks.ts';
+  import { repositoryRequest } from './repositoryRequest.ts';
+  import ReaderRecord from './ReaderRecord.svelte';
   import WikiContents from './WikiContents.svelte';
   import { publicationLabel } from './publicationReading.ts';
   import ReviewEvidence from './ReviewEvidence.svelte';
   import { conversation, publication, wikiAddress } from './wikiLinks.ts';
   import type { Workspace } from './workspace.ts';
-  let { root, data, id, download, disabled, full = false }: {
-    root: string; data: Workspace; id: string; download: (id: string, title: string) => Promise<void>; disabled: boolean; full?: boolean;
+  let { root, data, id, download, disabled, reader }: {
+    root: string; data: Workspace; id: string; download: (id: string, title: string) => Promise<void>; disabled: boolean; reader?: {
+      url: URL; links: ReturnType<typeof readerLinks>; token: string; ready: (el: HTMLElement) => void | (() => void);
+      fromLinks: boolean; back: boolean; forward: boolean;
+    };
   } = $props();
   const page = $derived(publication(data, id));
-  const title = $derived(page?.title);
-  const sourceThread = $derived(page && conversation(data, root, page.thread));
-  let fromLinks = $state(false);
+  const full = $derived(!!reader);
+  const query = $derived(reader?.url.searchParams);
+  const isFile = $derived(query?.get('read') === 'file');
+  const path = $derived(query?.get('path') ?? '');
+  const repo = $derived(query?.get('repo') ?? '');
+  const citation = $derived(query?.get('source'));
+  const address = $derived(isFile ? root + '?' + new URLSearchParams({ read: 'file', repo, path }) : wikiAddress(root, id));
+  const incoming = $derived(reader && (isFile || page) ? reader.links.backlinks(address) : []);
+  let file = $state.raw<{ html?: string; text?: string; error?: string }>();
+  const title = $derived(isFile ? path.split('/').at(-1)?.replace(/\.md$/i, '') : page?.title);
+  const html = $derived(isFile ? file?.html : page?.observation === 'matching' ? page.html : null);
+  const content = $derived(html && reader
+    ? (isFile ? reader.links.render(html, { repo, path }) : reader.links.article(html)).html : html);
+  const available = $derived(data.actor === 'commander' && data.repositories.some(r => r.slug === repo && r.checkout) && /\.(md|markdown|ya?ml)$/i.test(path));
+  const token = $derived(reader?.token);
   let headings = $state.raw<HTMLElement[]>([]);
-  onMount(() => {
-    if (!full) return;
-    const url = new URL(location.href);
-    if (url.searchParams.get('from') === 'links') {
-      url.searchParams.delete('from');
-      history.replaceState({ ...history.state, fromLinks: true }, '', url);
+  $effect(() => {
+    if (!isFile || !token) return;
+    if (!available) {
+      file = { error: 'Document unavailable.' };
+      return;
     }
-    fromLinks = history.state?.fromLinks === true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void repositoryRequest(root, token, repo, 'repo-file', { path }, signal).then(result => {
+      if (!signal.aborted) file = { html: String(result.html ?? ''), text: String(result.text ?? '') };
+    }).catch(cause => {
+      if (!signal.aborted) file = { error: cause instanceof Error ? cause.message : String(cause) };
+    });
+    return () => controller.abort();
   });
 
   function outline(article: HTMLElement) {
@@ -50,16 +73,41 @@
     return () => controller.abort();
   }
 </script>
-<div class:board-stack={full} class:reader={full} class:outlined={headings.length > 1}>
-  {#if full}
+<div data-sveltekit-reload class:board-stack={full} class:reader={full} class:outlined={headings.length > 1}>
+  {#if reader}
     <nav aria-label="Wiki navigation">
-      <a data-sveltekit-reload href={fromLinks ? root + '?links' : root}>← {fromLinks ? 'Links' : 'Boards'}</a>
-      {#if sourceThread}<a data-sveltekit-reload href={sourceThread.href}>Conversation ↗</a>{/if}
+      <a data-sveltekit-reload href={reader.fromLinks ? root + '?links' : root}>← {reader.fromLinks ? 'Links' : 'Boards'}</a>
+      {#if reader.back || reader.forward}
+        <div>
+          <button aria-label="Back" title="Back" disabled={!reader.back} onclick={() => history.back()}>←</button>
+          <button aria-label="Forward" title="Forward" disabled={!reader.forward} onclick={() => history.forward()}>→</button>
+        </div>
+      {/if}
+      {#if page}<a data-reader href={readThread(root, page.thread)}>Conversation</a>{/if}
     </nav>
     {#if headings.length > 1}<WikiContents {headings} />{/if}
   {/if}
-  {#if page}
-    <article class="publication" aria-label="Published conclusion">
+  {#snippet markdown()}
+    {#if content}
+      {#key content}<div class="markdown" {@attach outline} {@attach diagrams}>{@html content}</div>{/key}
+    {/if}
+  {/snippet}
+  {#if reader && isFile}
+    <article tabindex="-1" aria-label="Repository document" {@attach file && reader.ready}>
+      <p class="status">Checkout · {repo} / {path}</p>
+      {#if citation && reader.links.resolve(citation)?.href === address + '&source=' + encodeURIComponent(citation)}
+        <a href={citation}>Cited version on GitHub ↗</a>
+      {/if}
+      <h1>{title}</h1>
+      {#if !file}<p role="status">Loading…</p>
+      {:else if file.error}<p role="alert">{file.error}</p>
+      {:else if content}{@render markdown()}
+      {:else}<pre>{file.text}</pre>{/if}
+    </article>
+  {:else if reader && query?.has('read')}
+    <article tabindex="-1" {@attach reader.ready}><ReaderRecord {data} {root} url={reader.url} /></article>
+  {:else if page}
+    <article class="publication" aria-label="Published conclusion" tabindex="-1" {@attach reader?.ready}>
       {#if full && page.head}
         {#if !page.current || page.progress}<p class="status" class:warning={!page.current}>{publicationLabel(page)}</p>{/if}
       {:else}
@@ -67,14 +115,14 @@
       {/if}
       {#if full}<h1>{page.title}</h1>{:else}<h3><a data-sveltekit-reload href={wikiAddress(root, page.id)}>{page.title} ↗</a></h3>{/if}
       {#if page.observation === 'matching' && page.html != null}
-        {#key page.html}<div class="markdown" {@attach outline} {@attach diagrams}>{@html page.html}</div>{/key}
+        {@render markdown()}
         {#if page.decisions.length}
           <section aria-label="Decisions Made">
             <h2>Decisions Made</h2>
             {#each page.decisions as decision (decision.question)}
               {@const source = conversation(data, root, decision.thread, decision.question)}
               <div class="answer">
-                <strong>{#if source}<a data-sveltekit-reload href={source.href}>{decision.question_body}</a>{:else}{decision.question_body}{/if}</strong>
+                <strong>{#if source}<a data-reader={full ? true : undefined} data-sveltekit-reload href={full ? readDecision(root, decision.question) : source.href}>{decision.question_body}</a>{:else}{decision.question_body}{/if}</strong>
                 <p>{decision.answer_body}</p>
               </div>
             {/each}
@@ -88,6 +136,12 @@
   {:else}
     <p role="status">Published page not found.</p>
   {/if}
+  {#if incoming.length}
+    <section aria-label="Linked from" class="incoming">
+      <h2>Linked from</h2>
+      {#each incoming as link (link.href)}<a data-reader href={link.href}>{link.title}</a>{/each}
+    </section>
+  {/if}
 </div>
 <style>
   .reader { display: grid; grid-template-columns: minmax(0, 1fr); max-width: var(--width-reading); margin: 0 auto; padding-top: 0; }
@@ -98,9 +152,17 @@
     .outlined { grid-template-columns: minmax(0, 1fr) var(--width-outline); max-width: var(--width-reader); column-gap: var(--g12); }
     .reader :global(.markdown :is(h1, h2, h3, h4, h5, h6)) { scroll-margin-top: calc(var(--tap) + var(--g7)); }
   }
-  nav { display: flex; grid-column: 1 / -1; justify-content: space-between; position: sticky; top: 0; z-index: 2; background: var(--bg); box-shadow: inset 0 -1px var(--line); }
+  nav { display: grid; grid-template-columns: 1fr auto 1fr; grid-column: 1 / -1; position: sticky; top: 0; z-index: 2; background: var(--bg); box-shadow: inset 0 -1px var(--line); }
   nav a { display: flex; align-items: center; min-height: var(--tap); }
+  nav a:first-child { justify-self: start; }
+  nav a:last-child:not(:first-child) { grid-column: 3; justify-self: end; }
+  nav div { display: flex; }
+  nav button { background: none; min-width: var(--tap); font-size: var(--fs-title); }
   article { overflow-wrap: anywhere; }
+  article:focus { outline: none; }
+  .incoming { grid-column: 1; margin-top: var(--g9); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  .incoming a { display: block; padding: var(--g4) 0; }
+  pre { white-space: pre-wrap; }
   h1, h2, h3 { font-size: var(--fs-title); line-height: 1.4; margin: var(--g4) 0 var(--g8); }
   h1 { font-size: calc(var(--fs-read) * 1.6); }
   h3 { font-size: var(--fs-read); }
@@ -108,7 +170,7 @@
   .warning { color: var(--need); }
   .markdown, .answer { font: var(--fs-read)/1.8 var(--sans); color: var(--prose); }
   .markdown :global(pre) { white-space: pre-wrap; }
-  .markdown :global(table) { display: block; overflow-x: auto; border-collapse: collapse; }
+  .markdown :global(table) { overflow-wrap: normal; display: block; overflow-x: auto; border-collapse: collapse; }
   .markdown :global(:is(td, th)) { padding: var(--g2) var(--g3); border: 1px solid var(--line-strong); text-align: left; }
   .markdown :global(:is(h2, h3)) { margin-top: var(--g10); line-height: 1.4; }
   .answer { white-space: pre-wrap; border-top: 1px solid var(--line); padding-top: var(--g5); }
