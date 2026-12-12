@@ -148,8 +148,19 @@ The pane and textarea stayed put.
 Hiding only that block in Chromium restored the original position with the retry button still visible.
 The earlier tests on separate branches covered either the permanent status area or the new placement without measuring both together.
 
-The previous message now keeps its delivery information in place through receipt recovery, including when the message is a report reply.
-The fallback above the conversation still covers a first submission without a previous message.
+The first repair at `46eaab73` replaced the previous message's receipt with the pending state.
+WebKit moved an older line by one pixel on confirmation.
+Rounding the scroll adjustment failed to prevent a 33.59 pixel displacement in Chromium before the observer ran.
+In a conversation started by an agent, the first successful retry replaced the empty input status above the conversation with the shorter Delivery summary.
+The first message moved up 28.39 pixels on both screens.
+The test had only covered a conversation started by the commander.
+
+Each recorded message now keeps its own delivery information in place, including a report reply.
+The pending state follows the conversation, so it cannot resize an earlier message.
+The Delivery summary keeps its line even before delivery records arrive and stays hidden until then.
+[Reading checks](../../../web/tests/reading.spec.ts) now exercise recovery for both authors.
+The [input status test](../../../web/tests/input-status.spec.ts) checks the earlier receipt on the message itself.
+WebKit rejects an intercepted HTTP 304, so its test holds the pre-commit snapshot and Chromium keeps the original network response.
 Board cards keep their separate compact status, and the page retains its own notice when no conversation is open.
 The reading check passed through loss and retry with the first message at y=164 on phone and y=136.19 on desktop.
 A separate 390×844 touch check kept the keyboard open and the later draft intact.

@@ -46,6 +46,7 @@
   let loaded = $state(false);
   let heading: HTMLHeadingElement;
   let pane: HTMLElement;
+  const hasDelivery = $derived(data.delivery.attempts.some(a => a.thread === thread.id) || data.delivery.pending.some(p => p.thread === thread.id));
   const latest = $derived(data.comments.findLast(c => c.thread === thread.id && c.actor === 'commander'));
   const local = $derived(pending?.actor === data.actor && pending.input.command.operation === 'comment' && pending.input.command.thread === thread.id);
   const frame = $derived(frameOf(data, thread));
@@ -65,9 +66,7 @@
   $effect(() => { if (loaded) localStorage.setItem(`ac.thread.mode.${thread.id}`, mode); });
 </script>
 {#snippet receipt(message: Comment)}
-  {#if local && message.id === pending?.previousComment}
-    <InputStatus {data} {thread} {connected} {pending} {busy} />
-  {:else if message.actor === 'commander'}
+  {#if message.actor === 'commander'}
     <p class="receipt" aria-label={!local && message.id === latest?.id ? 'Latest input delivery' : 'Message delivery'}>{messageDelivery(data, thread, message)}{connected ? '' : ' · last observation'}</p>
   {/if}
 {/snippet}
@@ -112,9 +111,9 @@
       {/each}
       {#if thread.target.kind === 'document'}<p class="work-line">Document · {#if fileLink(data, thread.target.reference, here)}<a href={fileLink(data, thread.target.reference, here)}>{thread.target.reference}</a>{:else}<code>{thread.target.reference}</code>{/if} · version {thread.target.version}</p>{/if}
       {#if frame}<div class="interpretation" class:stale={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
-      {#if !latest || (local && !pending?.previousComment)}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
-      {#if data.delivery.attempts.some(a => a.thread === thread.id) || data.delivery.pending.some(p => p.thread === thread.id)}<details class="work-line"><summary>Delivery</summary><Delivery {data} {thread} /></details>{/if}
+      <details class="work-line" class:empty={!hasDelivery}><summary>Delivery</summary>{#if hasDelivery}<Delivery {data} {thread} />{/if}</details>
       <Conversation {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {send} {disabled} {upload} {loadImage} {loadEvidence} {visit} />
+      {#if local}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
       </div>
     {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} {send} {open} />
     {/if}
@@ -127,6 +126,7 @@
 </aside>
 <style>
   .receipt { color: var(--fg-muted); font-size: var(--fs-ui); line-height: 1.4; overflow-wrap: anywhere; margin: var(--g1) 0; }
+  .work-line.empty { visibility: hidden; }
   .work-line { margin: 0 0 var(--g4); font-size: var(--fs-ui); }.work-line summary { cursor: pointer; font-weight: 700; }
   .reports { margin: 0 0 var(--g4); }.work-head { margin: 0 0 var(--g3); font-size: var(--fs-ui); font-weight: 700; }
   .report-card { border: 1px solid var(--line-strong); background: var(--row); padding: var(--g4); margin: 0 0 var(--g4); }

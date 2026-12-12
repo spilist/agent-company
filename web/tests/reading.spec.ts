@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import type { Fixture } from './workspace-fixture.ts';
+import { Fixture } from './workspace-fixture.ts';
 import { message, open, pane, send, shot, started } from './comment-fixture.ts';
 
 function gate() {
@@ -189,10 +189,17 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
     } finally { await f.close(); }
   });
 
-  test('an unknown receipt offers a same-key retry without clearing later input', async ({ page }, info) => {
-    const f = await started(page);
+  for (const author of ['commander', 'fixture-codex']) test(`an unknown receipt in a thread started by ${author} offers a same-key retry without clearing later input`, async ({ page }, info) => {
+    const f = new Fixture();
     const keys: string[] = [];
     try {
+      await f.start();
+      const start = (actor: string, body: string) => f.apply(actor, { operation: 'discuss', target: { kind: 'main' }, body, session: 'fixture-codex' });
+      await start('commander', 'Beta plan');
+      await f.enroll();
+      await start(author, 'Alpha plan');
+      await f.connect(page);
+      await f.zoom(page);
       await open(page, 'Alpha plan');
       const original = pane(page).locator('.conversation .message').first();
       const position = await y(original);
@@ -213,7 +220,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       await expect(log.getByText('Recoverable')).toHaveCount(1);
       await message(page).fill('Later draft');
       await stable();
-      await shot(page, info, `recovery-${width}`);
+      await shot(page, info, `recovery-${author}-${width}`);
       await page.getByRole('button', { name: 'Retry saved submission' }).click();
       await expect(log.getByRole('status')).toHaveCount(0);
       await expect(log.getByText('Recoverable')).toHaveCount(1);
