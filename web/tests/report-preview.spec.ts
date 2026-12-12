@@ -1,14 +1,22 @@
-import { test, expect } from '@playwright/test';
+import { test as base, expect } from '@playwright/test';
 import { pane, shot, sizes, started } from './comment-fixture.ts';
+
+const test = base.extend<{ fixture: Awaited<ReturnType<typeof started>> }>({
+  fixture: async ({ page }, use) => {
+    const f = await started(page);
+    try { await use(f); } finally {
+      try { await page.unrouteAll({ behavior: 'wait' }); } finally { await f.close(); }
+    }
+  },
+});
 
 const commit = '0123456789abcdef0123456789abcdef01234567';
 
 for (const [name, width, height, touch] of sizes) test.describe(name, () => {
   test.use({ viewport: { width, height }, hasTouch: touch });
 
-  test('a report card previews its own commit or fails visibly, and replies on it bind to that report', async ({ page }, info) => {
+  test('a report card previews its own commit or fails visibly, and replies on it bind to that report', async ({ page, fixture: f }, info) => {
     test.setTimeout(60000);
-    const f = await started(page);
     await f.enroll();
     // A report with a commit, and a report without one: each card draws only its own state.
     const withCommit = (await f.apply('fixture-codex', { operation: 'open', title: 'Report with a screen change', body: 'Report with a screen change.', requirements: 'Show the screen.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
