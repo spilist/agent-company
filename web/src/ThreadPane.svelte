@@ -11,16 +11,17 @@
   import MessageImage from './MessageImage.svelte';
   import { actorName, frameOf, fileLink, parentTitle, terminalLink, threadTitle, reviewLine, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token, home }: { data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string; home: () => void } = $props();
-  let body: HTMLElement;
+  let reader: ReturnType<typeof followConversation>;
   let live = $state(true);
   let unread = $state(false);
   const outgoing = $derived(outbox.outgoing.filter(item => item.command.thread === thread.id));
   function track(content: HTMLElement) {
     unread = false;
-    return followConversation(content, following => {
+    reader = followConversation(content, following => {
       live = following;
       if (live) unread = false;
     });
+    return reader;
   }
   let mode = $state('conversation');
   let loaded = $state(false);
@@ -48,7 +49,7 @@
   <TerminalAction {data} {thread} {here} {root} {token} {disabled} />
   <nav aria-label="Conversation views">{#each [['conversation','Conversation'],['knowledge','Knowledge']] as [key,label]}<button class:active={mode === key} aria-pressed={mode === key} onclick={() => mode = key}>{label}</button>{/each}</nav>
   <div class="reader">
-  <div class="pane-body" bind:this={body!}>
+  <div class="pane-body">
     {#if mode === 'conversation'}
       <div use:track>
       {#each tasks as one (one.id)}
@@ -86,7 +87,7 @@
     {/if}
   </div>
   {#if mode === 'conversation' && !live && (unread || outgoing.length)}
-    <div class="jump" role="status"><button onclick={() => body.scrollTop = body.scrollHeight}>{outgoing.at(-1)?.label ?? 'New messages'} ↓</button></div>
+    <div class="jump" role="status"><button onclick={() => reader.jump()}>{outgoing.at(-1)?.label ?? 'New messages'} ↓</button></div>
   {/if}
   </div>
   <Composer context={`thread.${thread.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label="Message" placeholder="Continue this conversation…" />

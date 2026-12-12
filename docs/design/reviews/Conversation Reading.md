@@ -48,6 +48,13 @@ The mounted input restores refused text and images ahead of newer work.
 Holding Write, queuing Send and changing identity also showed the old author's text under the new identity.
 The page separates local records by actor and checks the connection before dispatching a queued write and between posts in a batch.
 
+The first full verification caught two places where the new resize handler overrode an explicit reveal.
+A [decision address](../../../web/tests/decision-rich.spec.ts) happened to reach the bottom before evidence loaded.
+Following the extra 601 pixels then moved the decision from 249 pixels down the screen to 352 pixels above it.
+An explicit jump now relinquishes the decision's scroll ownership.
+Tapping a [virtual keyboard key](../../../web/tests/decisions.spec.ts) moved focus off the textarea, which let the extra 54 pixels of keyboard height push the answer out of view.
+The keyboard itself now keeps control through the resize.
+
 ## Detection and limits
 
 The old sending check measured composer geometry and eventually found the sent body.

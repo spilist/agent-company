@@ -1,7 +1,8 @@
 /** Keep the visible line in the pane through late images, reports, and composer resizes. */
 export function followConversation(content: HTMLElement, follow: (live: boolean) => void) {
   const box = content.parentElement!;
-  let live = !new URLSearchParams(location.search).has('decision');
+  let decision = new URLSearchParams(location.search).has('decision');
+  let live = !decision;
   let anchor: Element | undefined;
   let top = 0;
   let lastScroll = box.scrollTop;
@@ -10,7 +11,7 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   function remember() {
     height = box.clientHeight;
     lastScroll = box.scrollTop;
-    if (live) return;
+    if (live) { anchor = undefined; return; }
     const rect = box.getBoundingClientRect();
     const focused = document.activeElement;
     anchor = focused && content.contains(focused) && focused.matches('textarea:focus')
@@ -23,7 +24,7 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   function scrolled() {
     // A shrinking editor can clamp scrollTop before the keyboard shrinks the pane in the same frame.
     if (box.scrollTop === lastScroll || (live && height !== box.clientHeight)) return;
-    live = box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+    live = !decision && box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
     follow(live);
     remember();
   }
@@ -31,7 +32,7 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   function layout() {
     // The browser can move the scroll position before delivering the scroll event.
     if (box.scrollTop !== lastScroll) scrolled();
-    if (live && !content.querySelector('textarea:focus')) box.scrollTop = box.scrollHeight;
+    if (live && !content.querySelector('textarea:focus, .keyboard')) box.scrollTop = box.scrollHeight;
     else if (anchor && content.contains(anchor)) box.scrollTop += anchor.getBoundingClientRect().top - top;
     remember();
   }
@@ -42,5 +43,14 @@ export function followConversation(content: HTMLElement, follow: (live: boolean)
   sizes.observe(content);
   sizes.observe(box);
   box.addEventListener('scroll', scrolled);
-  return { destroy() { sizes.disconnect(); box.removeEventListener('scroll', scrolled); } };
+  return {
+    jump() {
+      decision = false;
+      live = true;
+      box.scrollTop = box.scrollHeight;
+      follow(true);
+      remember();
+    },
+    destroy() { sizes.disconnect(); box.removeEventListener('scroll', scrolled); },
+  };
 }
