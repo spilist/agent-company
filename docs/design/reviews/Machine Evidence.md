@@ -46,3 +46,37 @@ Live trials and activation still require separate operational evidence.
 The [PR review](https://github.com/spilist/agent-company/pull/276#issuecomment-7644250381) identified repeated history decoding on conditional reads.
 The adapter now counts the append-only sets of registrations and confirmed starts.
 The [tag test](../../../crates/ac-cli/src/workspace/worker/machines/tests.rs) checks that registration and confirmation change the tag while replay and removal of an unconfirmed request preserve it.
+
+## Stored OpenCode login
+
+The first survey displayed “Cannot verify CLI profile” for an installed OpenCode 2.5.1 with a Go login.
+The cheapest check was to compare the CLI's own provider listing with the survey in the same environment.
+The listing showed Go and the local database had an active connection, while the legacy file was absent.
+That evidence establishes a stored login.
+Provider acceptance and remaining usage require independent observations.
+
+The [worker definition](../../../crates/ac-agents/src/worker.rs) at line 50 names the legacy JSON profile.
+The [quota collector](../../../vendor/overlord/src/quota_collect/go.rs) at line 8 reads the same format.
+The [account reader](../../../crates/ac-agents/src/account.rs) at line 39 used to treat failure to obtain a quota identity as the only possible observation.
+The original inventory test removed the JSON file without a newer database present.
+It missed the case where the CLI had migrated and the two readers agreed on an obsolete profile.
+
+The reader now checks the default SQLite store read-only and asks for the active Go count without selecting credential values.
+A credential table identifies the newer format.
+No row in it supplies a binding for automatic selection or for rechecking a queued launch.
+The existing Lean eligibility rule therefore excludes this login even with a positive legacy balance.
+The [command fixture](../../../crates/ac-cli/src/workspace/command_test/seat_discovery.rs) exercises list and survey with both stores present, with the old file removed, and with missing, inactive and ambiguous evidence.
+The browser fixture checks the separate manual guidance on a fresh peer and its disappearance on expiry.
+The login and quota adapters for other CLIs retain their own formats.
+Support for other OpenCode store locations and a verified usage adapter require separate provider evidence.
+
+A separate [session observer](../../../vendor/overlord/src/file_state/opencode.rs) also needed a v2 check.
+In standalone mode the TUI can delegate the database handle to a direct server child.
+A disposable standalone TUI with a loopback fixture returned no session ID when only the TUI's handles were checked.
+Following a unique same-executable server child yielded the matching top-level session.
+The normal path still uses the TUI's own handle when present.
+The [launcher test](../../../crates/ac-cli/src/workspace/worker/launch.rs) checks the corresponding model-free arguments.
+These checks cannot establish provider usage or a production task release.
+
+The two integration design reviews required a fresh, expiring cell, a check against mixed profiles, matching launch arguments and a separate operator handoff.
+The handoff stays in the workspace with the host-specific preflight and rollback instructions.

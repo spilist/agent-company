@@ -125,7 +125,7 @@ for (const width of [390, 1280]) {
       const write = (name: string, record: unknown) => writeFileSync(join(f.store, name), JSON.stringify(record));
       const checked_at = Date.now();
       const codex = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: checked_at, reset_at: null } };
-      const opencode = { ...codex, observer: false };
+      const opencode = { profile: 'go_login', observer: false, configured: false, quota: null };
       write('worker-local.json', [{ host: 'controller', checked_at, agents: { codex } }, ['laptop', 'offline']]);
       const laptop = { host: 'laptop', checked_at, agents: { codex, opencode } };
       write('worker-peers.json', { laptop });
@@ -147,7 +147,9 @@ for (const width of [390, 1280]) {
       const other = peer.getByRole('group', { name: 'opencode', exact: true });
       await expect(code).toContainText('Test · Manual', { timeout: 15000 });
       await expect(code).toContainText('No verified report');
-      await expect(other).toContainText('Observer unavailable');
+      await expect(other).toContainText('OpenCode Go login found. Daemon cannot read its usage. Use manual pickup.');
+      await expect(other).not.toContainText('Fit');
+      await expect(other).toContainText('Pickup · Off');
       await expect(other).not.toContainText('Check the install guide');
       await expect(page.getByRole('region', { name: 'controller' })).not.toContainText('Check the install guide');
       await expect(page.getByRole('region', { name: 'offline' })).toContainText('No check recorded');
@@ -158,12 +160,13 @@ for (const width of [390, 1280]) {
       expect(await peer.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
       await shot(page, info, `machines-${width}`);
       const expires = Date.now() + 7000;
-      write('worker-peers.json', { laptop: { ...laptop, checked_at: expires - 1_200_000, agents: { ...laptop.agents, opencode: codex } } });
-      await expect(other).toContainText('Fit');
+      write('worker-peers.json', { laptop: { ...laptop, checked_at: expires - 1_200_000, agents: laptop.agents } });
+      await expect(code).toContainText('Fit');
       // With the exact same file and journal, the open board must age out.
       await expect(peer).toContainText('Stale', { timeout: 15000 });
       await expect(code).toContainText('Recognition unknown');
-      await expect(other).not.toContainText('Recognized');
+      await expect(other).toContainText('Recognition unknown');
+      await expect(other).not.toContainText('Go login');
       await expect(code).not.toContainText('Fit');
       await code.getByRole('button', { name: 'Check the install guide' }).click();
       await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();

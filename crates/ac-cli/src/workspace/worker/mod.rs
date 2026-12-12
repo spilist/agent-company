@@ -80,7 +80,8 @@ mod seat_skip;
 mod trust_alert;
 mod usage;
 
-const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT] TARGET
+const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT[:MODEL]] TARGET
+       ac worker list
        ac worker pass STORE ENDPOINT KEY NAME
        ac worker enter NAME
        ac worker review PR HEAD
@@ -92,6 +93,9 @@ review reads the independent review on spilist/agent-company. land is a manual m
 merge from the primary checkout, leaving .git/ac-landing-pending until installation.
 merged checks that reservation and the exact push CI. See docs/Landing.md.
 
+list reads local CLI logins and daemon capabilities without starting a worker or moving the cursor.
+MODEL overrides AC_WORKER_MODEL_<CLI> (uppercase), then the CLI default. Automatic OpenCode
+requires an opencode-go model.
 start claims a work slot labelled NAME in the checkout of the repository TASK belongs to, as this
 machine's repositories.json maps it, whatever the directory it runs in, records the start in the slot,
 asks the overlord daemon at AC_OVERLORD for a window beside pane TARGET and types this program's
@@ -171,19 +175,23 @@ fn start(
     }
     source(&view, &json!(task))?;
     conversation(&view, &json!(task), name)?;
-    let (selected, binding) = if requested.is_empty() {
-        let (agent, bound) = rotation::select(&store, &base)?;
-        (Some(agent), Some(bound))
+    let (requested, explicit) = requested
+        .split_once(':')
+        .map_or((requested, None), |(a, m)| (a, Some(m)));
+    let (selected, binding, model) = if requested.is_empty() && explicit.is_none() {
+        let (agent, bound, model) = rotation::select(&store, &base)?;
+        (Some(agent), Some(bound), model)
     } else {
-        (None, None)
+        let worker = ac_agents::worker::worker(requested).ok_or("AGENT is not a known agent")?;
+        let model = launch::model(worker, explicit, false)?;
+        if ac_agents::agent(requested).is_none()
+            && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
+        {
+            return Err(format!("Refused: this Overlord needs an enabled built-in {requested} observer; no slot was claimed").into());
+        }
+        (None, None, model)
     };
     let agent = selected.as_deref().unwrap_or(requested);
-    let worker = ac_agents::worker::worker(agent).ok_or("AGENT is not a known agent")?;
-    if ac_agents::agent(agent).is_none()
-        && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
-    {
-        return Err(format!("Refused: enable the {agent} agent observation extension in overlord before starting a worker; no slot was claimed").into());
-    }
     let slug = repository(&view, &json!(task))?;
     let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
         format!(
@@ -267,9 +275,6 @@ fn start(
         ));
     }
     fs::write(files.join("prompt.txt"), prompt).map_err(StartFailure::held)?;
-    let begun =
-        begin(&json!(agent), &tree, &files, binding.is_some()).map_err(StartFailure::held)?;
-    let cwd = begun.cwd.to_string_lossy();
     let request = format!(
         "acw-{:x}",
         std::time::UNIX_EPOCH
@@ -286,6 +291,11 @@ fn start(
     if let Some(binding) = binding {
         record["account_binding"] = serde_json::to_value(binding).map_err(StartFailure::held)?;
     }
+    if let Some(model) = model {
+        record["model"] = json!(model);
+    }
+    let begun = begin(&record, &tree, &files).map_err(StartFailure::held)?;
+    let cwd = begun.cwd.to_string_lossy();
     let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
     save(&record).map_err(StartFailure::held)?;
     let pane = match overlord::create(&base, &request, target, &cwd) {
@@ -400,12 +410,7 @@ fn enter(name: &str) -> Result<()> {
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
     }
-    let start = begin(
-        &record["agent"],
-        &tree,
-        &files,
-        !record["account_binding"].is_null(),
-    )?;
+    let start = begin(&record, &tree, &files)?;
     std::env::set_current_dir(&start.cwd)?;
     let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
         None
@@ -447,6 +452,7 @@ fn enter(name: &str) -> Result<()> {
 pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
+        ["list"] => rotation::inventory(),
         ["start", store, endpoint, key, name, task, agent, target] => start(
             Path::new(store),
             endpoint,

@@ -24,28 +24,42 @@ On a new machine ac needs no per-CLI configuration.
 Use the company settings seat switch to turn on pickup and its **Skip CLIs** field to exclude names.
 The skip list applies to every unnamed selection.
 Codex and Claude may still require [slot trust](../../../../../docs/Install.md).
-The [Muse](#muse-observation-installation) and [OpenCode](#opencode-observation-installation) observers are separate Overlord extensions.
-They require Linux, and a missing, disabled or incomplete observer excludes its worker.
+Run `AC_OVERLORD=http://127.0.0.1:7378 ac worker list` in the service environment before enabling pickup.
+Each row shows whether ac found the executable and a readable login profile (`recognized`), whether the local daemon advertises an enabled native adapter (`observer`, null if unavailable), and any automatic model override or error.
+The command reads no quota, claims no slot and leaves the cursor untouched.
+It describes the caller's PATH and profile directories.
+Recognition alone does not prove a usable balance, an unexpired login or an observable active session.
+
+Use `AGENT:MODEL` for one named start, for example `claude:sonnet`.
+Set `AC_WORKER_MODEL_CLAUDE=sonnet` in the workspace service environment for unattended Claude workers.
+The same convention applies to other uppercase CLI names.
+An explicit model overrides the environment.
+Each start records the chosen value before creating a window and passes it as one `--model` argument at entry.
+A new start resolves the setting again.
+Without an override, automatic OpenCode uses the Go model below and other launches follow the CLI default.
+Automatic OpenCode accepts only `opencode-go/NAME` because only that provider's usage was checked.
+An invalid setting excludes the affected automatic candidate before the cursor advances.
+Availability of a specific model within a subscription remains the CLI's decision.
 
 | Worker | Login and usage required for rotation |
 |---|---|
 | codex | Codex account ID under CODEX_HOME or the default profile, matching Overlord's codex account |
 | claude | Claude account UUID under CLAUDE_CONFIG_DIR or the default profile, matching Overlord's claude account |
 | muse | Default local profile and both allowance windows from `muse usage --json` |
-| opencode | OpenCode Go login matching the go account in Overlord, with [Go model](https://opencode.ai/docs/console/go/) `opencode-go/kimi-k3` passed on automatic starts |
+| opencode | OpenCode Go login matching the go account in Overlord, with [Go model](https://opencode.ai/docs/console/go/) `opencode-go/kimi-k3` by default on automatic starts |
 | agy | Active Google account in `~/.gemini/google_accounts.json` matching Overlord's google account |
 
-When Pi and OpenCode use separate Go logins, install an Overlord daemon with [multi-account collection](https://github.com/corca-ai/overlord/pull/35).
+The [vendored collector](../../../../../vendor/overlord/src/quota_collect/go.rs) reports Pi and OpenCode separately when they use different Go logins.
 Updating ac alone leaves the running daemon unchanged.
 The collector queries each distinct nonblank key once per refresh, with concurrent requests for distinct profiles.
 Each response belongs to its own account, including failures.
 An older daemon can report only Pi, leaving OpenCode ineligible.
 The existing Overlord cache limit is 32 accounts including extensions.
+On overflow the daemon removes ambiguous IDs before taking the first 32 accounts, with built-ins first.
 
 A local SQLite cursor serializes selections by CLI name in registry order, starting after the last choice and wrapping once.
 An existing `~/.config/agent-company/worker-agents.json` or explicit `AC_WORKER_AGENTS` path instead sets the order and limits the choice to matching enabled entries, for example `[{"agent":"codex","account":"codex:ACCOUNT_ID","enabled":true}]`.
-For feed-backed workers use the exact quota ID from Overlord.
-Use discovery for Muse because its local profile fingerprint differs from Overlord's shared `muse:local` label.
+Use the exact local account ID from Overlord or leave discovery enabled.
 The optional file saves previous enablement by path, CLI and account for skip restoration.
 Removing the file during discovery discards that saved state.
 An old saved value with no account does not authorize enabling a worker after upgrade.
@@ -63,13 +77,14 @@ When none qualifies, no slot is claimed and the seat loop retries with its exist
 
 On the enabled loop the seat timer also touches Overlord every five minutes while idle.
 Its demand-driven collector normally refreshes every ten minutes and checks earlier near a reset.
-Muse has no account identifier in its usage response, so ac probes under the worker HOME and PATH, checks the profile fingerprint around the probe and ignores shared `muse:local` readings.
-The controller retains one Muse sample or failure for five minutes, invalidated by a different profile fingerprint.
-The probe has a five-second timeout and a 64 KiB output limit.
-A separate hand-start process does its own check.
-An outage of the quota feed still permits independently observed Muse when the observer is available.
+Overlord runs `muse usage --json` once per provider refresh under the daemon's HOME and PATH, with a five-second timeout and 64 KiB output limit.
+Because the response lacks an account identifier, the collector requires a stable local profile fingerprint across the read and both allowance windows.
+An error disqualifies retained windows.
+Automatic Muse selection also requires an enabled built-in `muse-quota` collector and exactly one `window` and one `weekly` balance with future reset times.
+ac matches that fingerprint to the starter's local profile and never launches a separate usage probe.
+A cold or failed feed may delay pickup until a later refresh.
 
-The [worker registry](../../../../ac-agents/src/worker.rs) owns the name, observation kind, profile and JSON pointer, quota provider, arguments and exit input.
+The [worker registry](../../../../ac-agents/src/worker.rs) owns the name, profile and JSON pointer, quota provider, arguments and exit input.
 Add a row for another CLI whose login file and quota follow these conventions.
 A new usage protocol or session observer requires its own adapter.
 Worker launch support alone does not implement transcript import or folder trust editing.
@@ -121,10 +136,10 @@ Claude Code shows a confirmation for its no-ask mode unless the user's settings 
 ## Decided
 
 A worker's CLI is always started in its no-ask mode, and what cannot be undone is raised as the commander's decision; in a product only the commander uses, such as ac developed with ac, anything else goes (workspace comment `fb12748a-e941-4059-9ee3-2649983791fd`).
-The launchers use `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, `opencode --auto --prompt` or [`agy --dangerously-skip-permissions -i`](https://antigravity.google/docs/learn/permissions-and-unattended-runs/).
+The launchers use `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, `opencode --auto --standalone --prompt` or [`agy --dangerously-skip-permissions -i`](https://antigravity.google/docs/learn/permissions-and-unattended-runs/).
 These workers have the access of the local user.
 To exit, ac sends `/exit` for Muse, Codex and Claude, `exit` for OpenCode and [Ctrl+D](https://antigravity.google/docs/cheatsheet/) for agy, with a matching idle session required.
-The agy and OpenCode launch arguments have only been exercised with stand-in executables here.
+The automated launcher tests use stand-ins for agy and OpenCode.
 What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
 
 ## Decided (seat loop)
@@ -135,14 +150,29 @@ A timer is the controller's `every` clock, not an OS timer: the workspace server
 
 The offered list, capacity, the check and its occurrence, the transcript import and the retry that looks for the slot's shell pane belong to the design's later steps.
 
-## Muse observation installation
+## Native observation
 
-After reviewing the extension and adapter, install the repository's `extensions/muse` with `overlord ext add /path/to/agent-company/extensions/muse`, run `overlord ext check muse`, and enable it with `overlord ext enable muse`. Reload the daemon's extensions through `POST /api/ext/reload` or restart that daemon, then verify that `/api/capabilities` lists the enabled `muse` agent with no missing requirements. `ac worker start` refuses Muse before claiming a slot when that capability is absent. The extension needs Linux `/proc`, Python 3 and tmux, and observes Muse Code 1.4.28's local session registry and log. Recheck these assumptions after a Muse upgrade. Installation affects the selected overlord configuration; test with a separate `OVERLORD_CONFIG_DIR`, `OVERLORD_SOCK` and tmux server first. `make upgrade` syncs the two muse files from the installed revision onto machines that registered muse, and says when `extension.json` changed; the manifest change still needs the manual reload above, while `observe.py` reaches the daemon on its next poll.
+Install the [daemon built by this checkout](<../../../../../docs/design/reviews/Native Worker Observations.md>) before upgrading ac.
+The built-in Muse, Muse quota and OpenCode adapters supersede older extension files at startup and reload.
+The existing enabled flags still apply.
+No per-CLI observer installation or Python runtime is needed.
+Use the same HOME and CLI paths for both services.
 
-## OpenCode observation installation
+Muse Code 1.4.28 holds a registry entry identifying its PID and a lock identifying the same session.
+The daemon reads up to 1 MiB of the log tail and uses the pane title from the normal scan.
+A pending question, an open turn, a spinner or a missing title prevents an idle decision.
+The deployment fork requires the cursor immediately after the prompt with only whitespace or a dim placeholder after it.
+Bright text blocks guarded delivery even if it matches a known hint.
 
-After reviewing the extension and adapter, install the repository's `extensions/opencode` with `overlord ext add /path/to/agent-company/extensions/opencode`, run `overlord ext check opencode`, and enable it with `overlord ext enable opencode`. Reload the daemon's extensions through `POST /api/ext/reload` or restart that daemon, then verify that `/api/capabilities` lists the enabled `opencode` agent with no missing requirements. `ac worker start` refuses OpenCode before claiming a slot when that capability is absent. The extension needs Linux `/proc`, Python 3, tmux and Python's `sqlite3`, and observes OpenCode 2.x's session database. Installation affects the selected overlord configuration; test with a separate `OVERLORD_CONFIG_DIR`, `OVERLORD_SOCK` and tmux server first. What it reads: the session database path resolves as `$OPENCODE_DB` else `$XDG_DATA_HOME/opencode/opencode.db`, else the first `opencode-*.db` in that folder; the session row is the top-level unarchived row whose `directory` is the pane's working directory, and it is exact only when an OpenCode process runs in the pane tree and exactly one row claims that directory. On the 2.x `session_v2` table, busy and idle come from `time_busy` and `time_idle` with OpenCode's own rule (a session runs while `time_busy` is after `time_idle`), idle also reports `task.finished_at`, and `pending_questions` is always 0. On the 1.x `session` table, which carries no busy or idle columns, the extension reports nothing, so such a session never registers.
-What is not verified on any real OpenCode binary here, and what main must confirm on mc after the extension is connected: the process name the pane tree shows (`opencode` on `/proc`, or a runtime name); the channel database filename and whether the database and the pane directory match string for string; that `--auto` starts the TUI with no permission question and that no folder trust dialog appears (the pass reports an undetected dialog as `Unseen` forever, since no trust signal is wired); that the exit text `exit` leaves the TUI; and that the reported session id is the one `opencode export` names for the same slot. Only the Go login above is covered by rotation. Other OpenCode providers require a named start. No OpenCode exists on this machine, so the process test uses a fake `opencode` in the same argv shape and the unit tests build fake `session_v2`, `session` and missing databases; the real binary check above remains main's.
+OpenCode needs a recognized process holding its SQLite database and exactly one pane in that directory.
+For a standalone TUI with no database handle, a single direct child with the same executable running `serve --stdio` may hold that handle.
+A named start without a model uses standalone mode.
+Model-specific starts still require a CLI accepting `--model`.
+The observer matches a unique unarchived top-level `session_v2` row created since process start at second precision.
+It reads integer busy and idle times and leaves missing or ambiguous identity unconfirmed.
+A v1 database, resumed older sessions, nonstandard process names and multiple new rows can prevent registration.
+OpenCode does not supply a draft check for guarded delivery.
+Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
 
 ## Machine evidence
 
@@ -155,11 +185,18 @@ No verified report means the available evidence cannot establish delivery.
 The page refreshes when the source data change or when a check or quota window expires, even without journal traffic.
 
 Recognition requires an executable and a verifiable profile in the survey environment.
+OpenCode can also show a stored Go login with no readable usage.
+The v2 credential table in the default local OpenCode database identifies that format, even alongside an older profile file.
+The account adapter checks only for one active Go entry, without reading credential values.
+An inactive, ambiguous or unreadable v2 profile remains unverified.
+The daemon reads Go usage only for legacy profile bindings.
+Neither the login indication nor a legacy balance establishes a match for a v2 connection.
+Keep those starts manual and check the observer separately.
 Fit requires recognition, an enabled matching configuration, an observer, a current positive quota and no skip.
 The check and the quota sample each expire after twenty minutes, with at most two minutes of future clock skew.
 A reset ends the quota sample earlier.
 The board never invokes a coding CLI to obtain a quota.
-Muse needs the running controller's cached usage sample, so a separate survey process reports its quota as unknown.
+The survey and selector require both the built-in Muse observer and quota collector and use the same two daemon allowance windows.
 Fit describes rotation prerequisites at check time.
 A free slot, an enabled controller and actual work still have to be observed separately.
 

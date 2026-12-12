@@ -340,7 +340,7 @@ fn tick(
         );
         return Ok(Some(Duration::from_secs(2)));
     }
-    super::usage::periodic(&seat_settings.skip);
+    super::usage::periodic();
     let slots_list = slots::list().map_err(|error| fail(store, "list slots", error))?;
     let capacity = slots::capacity().map_err(|error| fail(store, "list slots", error))?;
     let claimable: Vec<&Value> = slots_list["slots"]

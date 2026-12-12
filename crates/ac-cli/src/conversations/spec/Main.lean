@@ -38,7 +38,7 @@ def main (args : List String) : IO UInt32 := do
   | ["check-generated"] =>
     for (path, content) in artifacts do
       if (← IO.FS.readFile path) != content then
-        (← IO.getStderr).putStrLn s!"{path}: must match its specification. Run make generate and review the diff."
+        (← IO.getStderr).putStrLn s!"{path}: must match its specification. Run cargo xtask generate and review the diff."
         return 1
     return 0
   | ["cases"] =>

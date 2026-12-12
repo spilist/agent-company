@@ -435,7 +435,7 @@ test.describe('touch composer during delivery', () => {
       await earlier.evaluate(el => el.scrollIntoView({ block: 'start' }));
       const position = () => earlier.evaluate(el => el.getBoundingClientRect().top - el.closest('.pane-body')!.getBoundingClientRect().top);
       const before = await position();
-      const keys = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+      const keys = page.getByRole('group', { name: 'Virtual keyboard' });
       for (const name of ['h', 'i']) await keys.getByRole('button', { name, exact: true }).tap();
       await expect(field).toHaveValue('hi');
       await field.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(1, 1));

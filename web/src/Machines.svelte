@@ -2,7 +2,7 @@
   import type { Machine, MachineWork, Workspace } from './workspace.ts';
   let { data, open }: { data: Workspace; open: (id: string) => void } = $props();
   const pickup = { off: 'Off', unobserved: 'Unobserved', test_only: 'Test only', in_use: 'In use' };
-  const profile = { recognized: 'Recognized', missing: 'CLI missing from PATH', unverified: 'Cannot verify CLI profile' };
+  const profile = { go_login: 'OpenCode Go login found. Daemon cannot read its usage. Use manual pickup.', recognized: 'Recognized', missing: 'CLI missing from PATH', unverified: 'Cannot verify CLI profile' };
   const stamp = (at: number | string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const machines: Machine[] = $derived(data.seat?.machines ?? []);
 </script>

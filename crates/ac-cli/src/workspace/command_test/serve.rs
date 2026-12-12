@@ -145,6 +145,7 @@ impl Workspace {
             server.env("AC_WORKER_AGENTS", root.join("agents.json"));
             if root.join("discovery").exists() {
                 server.env_remove("AC_WORKER_AGENTS");
+                server.env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom");
                 server.env(
                     "PATH",
                     format!("{}:/usr/bin:/bin", root.join("bin").display()),

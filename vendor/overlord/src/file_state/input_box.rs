@@ -10,7 +10,8 @@ fn prompt(agent: Agent) -> Option<(char, char)> {
     match agent {
         Agent::Claude => Some(('❯', '\u{a0}')),
         Agent::Codex => Some(('›', ' ')),
-        Agent::Agy | Agent::Pi => None,
+        Agent::Muse => Some(('❯', ' ')),
+        Agent::Agy | Agent::Pi | Agent::OpenCode => None,
     }
 }
 
@@ -44,6 +45,21 @@ mod tests {
             mouse: false,
             mode: String::new(),
         }
+    }
+
+    #[test]
+    fn muse_rejects_bright_hint_text_even_at_the_start_of_the_draft() {
+        let clear = |s, x| input_clear(Agent::Muse, &screen(&[s], x, 0));
+        let hint = "❯ Type @ to search and insert workspace file paths";
+        assert_eq!(clear(hint, 2), Some(false));
+        assert_eq!(
+            clear("❯ \x1b[2mType @ to search and insert workspace file paths", 2),
+            Some(true)
+        );
+        assert_eq!(clear(hint, 4), Some(false));
+        assert_eq!(clear("❯ My draft", 2), Some(false));
+        assert_eq!(clear("❯ ", 2), Some(true));
+        assert_eq!(input_clear(Agent::OpenCode, &screen(&["❯ "], 2, 0)), None);
     }
 
     const RULE: &str = "\x1b[37m────────\x1b[39m";

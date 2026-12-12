@@ -9,7 +9,7 @@ pub(super) fn format_output(
     if !stale || matches!(moment, Moment::Boundary | Moment::Stop) {
         return output.into();
     }
-    let warning = "Agent Company used the last verified context-hook version while sources have changed; rebuild with make context-hook-build.";
+    let warning = "Agent Company used the last verified context-hook version while sources have changed; rebuild with cargo xtask context-hook-build.";
     let recovered = format!(
         "Recovery was produced by the previous verified build; current source changes are not included.\n{output}"
     );

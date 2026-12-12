@@ -1,4 +1,4 @@
-use super::generated::{inventory_accepts, source_allowed};
+use super::generated::{inventory_accepts, source_allowed, workflow_allowed};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -70,8 +70,11 @@ fn read_list(bytes: &[u8]) -> Result<Counts> {
 }
 
 fn rust_calls(text: &str) -> u64 {
+    static SHELL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r#"\b(?:command|suite|run)\s*\(\s*"(?:/(?:usr/(?:local/)?)?bin/)?(?:sh|bash|zsh|fish|pwsh)"\s*[,)]"#).unwrap()
+    });
     let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-    let mut n = text.matches(concat!("#!", "/")).count();
+    let mut n = text.matches(concat!("#!", "/")).count() + SHELL.find_iter(text).count();
     if !compact.contains("Command::new") && !compact.contains("\"-c\"") {
         return n as u64;
     }
@@ -127,8 +130,42 @@ fn commands(path: &str, text: &str) -> Result<u64> {
     Ok(0)
 }
 
+fn workflow(text: &str) -> Result<u64> {
+    fn inspect(value: &Value) -> u64 {
+        match value {
+            Value::Array(rows) => rows.iter().map(inspect).sum(),
+            Value::Object(entries) => {
+                let direct = entries
+                    .get("run")
+                    .and_then(Value::as_str)
+                    .is_some_and(|command| {
+                        command.strip_prefix("cargo xtask ").is_some_and(|target| {
+                            target == "web-browser --with-deps"
+                                || (!target.is_empty()
+                                    && target.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+                        })
+                    });
+                u64::from(!workflow_allowed(
+                    entries.contains_key("run"),
+                    direct,
+                    entries.contains_key("shell"),
+                )) + entries.values().map(inspect).sum::<u64>()
+            }
+            _ => 0,
+        }
+    }
+    let data: Value = serde_saphyr::from_str(text).map_err(|e| e.to_string())?;
+    Ok(inspect(&data))
+}
+
 fn violations(path: &str, executable: bool, bytes: &[u8]) -> Result<u64> {
     if path == super::public::HOOK && executable && bytes == super::public::DISPATCH.as_bytes() {
+        return Ok(0);
+    }
+    if path == ".githooks/pre-commit"
+        && executable
+        && bytes == concat!("#!", "/usr/bin/env -S cargo xtask pre-commit\n").as_bytes()
+    {
         return Ok(0);
     }
     let ext = Path::new(path)
@@ -137,6 +174,16 @@ fn violations(path: &str, executable: bool, bytes: &[u8]) -> Result<u64> {
         .unwrap_or("");
     let text = String::from_utf8_lossy(bytes);
     if path == FILE && !executable {
+        return Ok(0);
+    }
+    if source_allowed(
+        false,
+        false,
+        path == "install.sh"
+            && executable
+            && bytes.starts_with(concat!("#!", "/bin/sh\n").as_bytes()),
+        false,
+    ) {
         return Ok(0);
     }
     if executable || bytes.starts_with(b"#!") && !bytes.starts_with(b"#![") {
@@ -172,6 +219,11 @@ fn violations(path: &str, executable: bool, bytes: &[u8]) -> Result<u64> {
                     && !l.starts_with("ExecStart=%h/.local/share/agent-company/runtime/current/ac ")
             })
             .count() as u64,
+        "yml" | "yaml"
+            if path.starts_with(".github/workflows/") || path.starts_with(".github/actions/") =>
+        {
+            workflow(&text)?
+        }
         "yml" | "yaml" if path.contains(".github/") => text
             .lines()
             .filter(|l| l.trim_start_matches([' ', '-']).starts_with("run:"))
@@ -354,4 +406,22 @@ pub(super) fn check() -> Result<bool> {
         }
     }
     Ok(super::public::verify(&base)? && ok)
+}
+
+#[test]
+fn workflow_only_accepts_direct_build_calls_and_the_install_exception_is_exact() {
+    let check = |cmd: &str| workflow(&format!("steps:\n  - run: {cmd}\n")).unwrap();
+    assert_eq!(check("cargo xtask ci-rust"), 0);
+    for bad in [
+        "cargo xtask verify && true",
+        "|\n      cargo xtask verify\n      true",
+        "sh other",
+        "cargo xtask ${{ inputs.name }}",
+    ] {
+        assert_eq!(check(bad), 1);
+    }
+    assert_eq!(workflow("steps: [{run: 'echo extra'}]").unwrap(), 1);
+    let script = include_bytes!("../../../../install.sh");
+    assert_eq!(violations("install.sh", true, script).unwrap(), 0);
+    assert_eq!(violations("other/install.sh", true, script).unwrap(), 1);
 }

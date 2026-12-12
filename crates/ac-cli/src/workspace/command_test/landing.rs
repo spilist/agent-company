@@ -119,8 +119,9 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
     };
     git(&["init", "-q"]);
+    super::upgrade_test::installer(&repo);
     fs::write(repo.join("input"), "one").unwrap();
-    git(&["add", "input"]);
+    git(&["add", "input", "install.sh"]);
     git(&[
         "-c",
         "user.name=Test",
@@ -132,7 +133,7 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
     ]);
     let head = git(&["rev-parse", "HEAD"]);
     fs::write(repo.join("input"), "two").unwrap();
-    git(&["add", "input"]);
+    git(&["add", "input", "install.sh"]);
     git(&[
         "-c",
         "user.name=Test",
@@ -149,14 +150,8 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
         fs::write(path, text).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
     };
-    executable(
-        &bin.join("make"),
-        &format!(
-            "#!/bin/sh\ntest \"$1\" = upgrade || exit 2\ntest \"$AC_SETTINGS\" = '{}' || exit 3\nmkdir -p \"$AC_STORE/runtime/current\"\nprintf '%s' '{}' > \"$AC_STORE/runtime/current/revision\"\n",
-            w.directory.path().join("nondefault-settings.env").display(),
-            merged
-        ),
-    );
+    fs::write(w.store.join("check-settings"), "").unwrap();
+    super::upgrade_test::fixture_link(&bin.join("cargo"));
     executable(
         &w.directory.path().join("fake-systemd-run"),
         "#!/bin/sh\nshift 3\nexport \"${1#--setenv=}\"; export \"${2#--setenv=}\"; export \"${3#--setenv=}\"\nshift 3\nexec \"$@\"\n",

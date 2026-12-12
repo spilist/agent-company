@@ -72,7 +72,7 @@ fn sources() -> Result<String> {
     files.extend(
         [
             "vendor/overlord/src/file_state/input_box/row.rs",
-            "Makefile",
+            "tools/xtask/main.rs",
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",
@@ -199,7 +199,7 @@ fn run(provider: &str, pending: bool) -> Result<()> {
 fn warning(message: &str) {
     println!(
         "{}",
-        serde_json::json!({"systemMessage":format!("{message} Run make context-hook-build.")})
+        serde_json::json!({"systemMessage":format!("{message} Run cargo xtask context-hook-build.")})
     );
 }
 
@@ -285,7 +285,9 @@ pub(super) fn build() -> Result<()> {
         return Err("strip failed".into());
     }
     if sources()? != before {
-        return Err("Hook sources changed during build; retry make context-hook-build.".into());
+        return Err(
+            "Hook sources changed during build; retry cargo xtask context-hook-build.".into(),
+        );
     }
     for (name, body) in [
         ("source.manifest", before),

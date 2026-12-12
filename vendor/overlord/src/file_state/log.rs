@@ -1,7 +1,11 @@
 use super::activity::{ActivityUpdate, extract_activity, is_generic_activity};
-use super::parse::{assistant_response, is_assistant_turn_stop, is_interrupt, is_local_input, timestamp, user_request};
+use super::links::{MAX_TRACKED_LINKS, extract_from_event_tools, extract_from_text, push_recent};
+use super::parse::{
+    assistant_raw_text, assistant_response, is_assistant_turn_stop, is_interrupt, is_local_input, timestamp,
+    user_request,
+};
 use super::sessions::is_rollout;
-use super::{CHUNK, LIVE_RECORD, MAX_RECORD, RECOVER, State, TAIL, Task};
+use super::{CHUNK, LIVE_RECORD, MAX_RECORD, RECOVER, RecentLink, State, TAIL, Task};
 use crate::fs_util::{FileStat, LineFramer};
 use crate::procs::Agent;
 use serde_json::Value;
@@ -31,6 +35,7 @@ pub(super) struct Log {
     pub(super) turn_ended: Option<u64>,
     pub(super) turn_id: Option<String>,
     pub(super) questions: crate::questions::Questions,
+    pub(super) recent_links: Vec<RecentLink>,
 }
 
 impl Log {
@@ -50,6 +55,9 @@ impl Log {
         };
         self.latest_request = Some(request);
         self.latest_response = None;
+        for link in &mut self.recent_links {
+            link.current_turn = false;
+        }
         if matches!(v["type"].as_str(), Some("user" | "message")) && !is_local_input(v) {
             self.activity = Some("Thinking…".into());
             self.last_stop_error = false;
@@ -166,6 +174,12 @@ impl Log {
             return;
         };
         self.questions.observe(&v);
+        if let Some(raw) = assistant_raw_text(&v) {
+            push_recent(&mut self.recent_links, extract_from_text(&raw), MAX_TRACKED_LINKS);
+        }
+        if v["isSidechain"] != true && v["isMeta"] != true {
+            push_recent(&mut self.recent_links, extract_from_event_tools(&v), MAX_TRACKED_LINKS);
+        }
         if let Some(response) = assistant_response(&v) {
             self.latest_response = Some(response);
         }
@@ -222,6 +236,7 @@ impl Log {
         self.latest_response = None;
         self.activity = None;
         self.questions = crate::questions::Questions::default();
+        self.recent_links.clear();
         self.framer.reset_skipping();
         self.offset = len - TAIL;
     }

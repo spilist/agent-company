@@ -15,7 +15,6 @@ mod describe;
 mod drafts;
 mod duty;
 mod evidence;
-mod extension;
 mod generated;
 
 pub(crate) fn return_rules(db: &rusqlite::Connection) -> Result<()> {
@@ -213,12 +212,9 @@ pub fn run(args: &[String]) -> Result<()> {
         ["look", first, second] if Path::new(first).is_dir() => look::run(&[first, second])?,
         ["look", store] => look::run(&[store])?,
         ["landing-github-provider"] => landing::github_provider::run()?,
-        ["landing-install-job", store, checkout, commit] => landing::installer::fenced_job(
-            Path::new(store),
-            Path::new(checkout),
-            commit,
-            Path::new("make"),
-        )?,
+        ["landing-install-job", store, checkout, commit] => {
+            landing::installer::fenced_job(Path::new(store), Path::new(checkout), commit)?
+        }
         ["landing-install-start", store, report, checkout, commit] => {
             let unit = landing::installer::launch(
                 Path::new(store),

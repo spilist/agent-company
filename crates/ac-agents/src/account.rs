@@ -36,8 +36,44 @@ fn nonempty_absolute(value: Option<std::ffi::OsString>, name: &str) -> Result<Op
     Ok(Some(path))
 }
 
+#[derive(Debug)]
+pub struct GoLogin;
+
+impl std::fmt::Display for GoLogin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OpenCode Go login found. Daemon cannot read its usage. Use manual pickup.")
+    }
+}
+
+impl std::error::Error for GoLogin {}
+
+fn check_opencode_store(home: &Path) -> Result<()> {
+    use rusqlite::{Connection, OpenFlags};
+    let path = home.join(".local/share/opencode/opencode.db");
+    if !path.try_exists()? {
+        return Ok(());
+    }
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    db.busy_timeout(std::time::Duration::ZERO)?;
+    if !db.table_exists(None, "credential")? {
+        return Ok(());
+    }
+    let active: i64 = db.query_row(
+        "SELECT count(*) FROM credential WHERE integration_id='opencode-go' AND active=1",
+        [],
+        |row| row.get(0),
+    )?;
+    if active == 1 {
+        return Err(GoLogin.into());
+    }
+    Err("Cannot verify a single active OpenCode Go login".into())
+}
+
 fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<String> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
+    if agent == "opencode" {
+        check_opencode_store(home)?;
+    }
     let path = match config {
         Some(dir) => dir.join(
             Path::new(spec.profile)
@@ -48,6 +84,9 @@ fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<Stri
     };
     let metadata =
         std::fs::metadata(&path).map_err(|_| "Cannot read the CLI account configuration")?;
+    if !metadata.is_file() {
+        return Err("CLI account configuration must be a file".into());
+    }
     if metadata.len() > 1024 * 1024 {
         return Err("CLI account configuration exceeds 1 MiB".into());
     }
@@ -55,6 +94,9 @@ fn read_identity(agent: &str, home: &Path, config: Option<&Path>) -> Result<Stri
     let value: Value =
         serde_json::from_slice(&bytes).map_err(|_| "Cannot parse the CLI account configuration")?;
     let digest = if spec.identity.is_empty() {
+        if !value.is_object() {
+            return Err("CLI profile must be a JSON object".into());
+        }
         // Muse usage has no account id. Bind the local profile across probe and launch.
         Sha256::digest(&bytes)
     } else {
@@ -195,6 +237,9 @@ mod tests {
             read_identity("claude", dir.path(), None).unwrap(),
             "claude:1b746b8b0a0c647f3686"
         );
+        assert!(read_identity("muse", dir.path(), None).is_err());
+        std::fs::create_dir_all(dir.path().join(".config/muse")).unwrap();
+        std::fs::write(dir.path().join(".config/muse/auth.json"), "null").unwrap();
         assert!(read_identity("muse", dir.path(), None).is_err());
     }
 

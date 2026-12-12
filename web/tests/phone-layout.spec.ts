@@ -53,7 +53,7 @@ test('writing keeps its text while the board refreshes', async ({ browser }) => 
   try {
     await open(page, 'Alpha plan');
     await message(page).tap();
-    const kbd = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+    const kbd = page.getByRole('group', { name: 'Virtual keyboard' });
     await expect(kbd).toBeVisible();
     await kbd.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     await kbd.getByRole('button', { name: 'ㅏ', exact: true }).tap();
@@ -272,7 +272,7 @@ test.describe('phone workspace', () => {
       await answer.tap();
       await docked(page);
       expect(await answer.evaluate(el => getComputedStyle(el, '::placeholder').color)).toBe('rgba(0, 0, 0, 0)');
-      const keys = pane(page).locator('.vkb-bottom');
+      const keys = page.locator('.vkb-bottom');
       await expect(keys).toBeVisible();
       await shot(page, info, browserName + '-decision');
       await expect(answer).toBeFocused();
@@ -291,7 +291,7 @@ test.describe('phone workspace', () => {
       expect(await page.evaluate(() => scrollY)).toBe(0);
       await expect(pane(page).getByRole('button', { name: 'Move now' })).toBeInViewport({ ratio: 1 });
       await expect(answer).toBeFocused();
-      await pane(page).locator('.vkb-letters button').first().tap();
+      await page.locator('.vkb-letters button').first().tap();
       await expect(answer).toHaveValue('q');
       await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
       await expect(keys).toHaveCount(0);
@@ -302,7 +302,7 @@ test.describe('phone workspace', () => {
       const redo = pane(page).getByLabel('Why should this be redone?', { exact: true });
       await redo.tap();
       await expect(keys).toHaveCount(1);
-      await pane(page).locator('.vkb-letters button').first().tap();
+      await page.locator('.vkb-letters button').first().tap();
       await expect(redo).toHaveValue('q');
       await expect(answer).toHaveValue('q');
       await pane(page).getByRole('button', { name: 'Cancel', exact: true }).tap();
@@ -332,7 +332,7 @@ test.describe('phone workspace', () => {
         await expect(kept(page)).toHaveCount(i + 1);
       }
       await attachImage(page);
-      const keys = pane(page).locator('.vkb-bottom');
+      const keys = page.locator('.vkb-bottom');
       await docked(page);
       const position = await keys.boundingBox();
       const first = kept(page).first();
@@ -427,7 +427,7 @@ test.describe('phone workspace', () => {
       await field.fill('Check this message.\nA second line\nA third line');
       await attachImage(page);
       await field.tap();
-      await expect(pane(page).locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
       const line = pane(page).locator('article.message .prose').last();
       const start = await scroll(box);
       const top = (await line.boundingBox())!.y;
@@ -454,12 +454,12 @@ test.describe('phone workspace', () => {
       await shot(page, info, browserName + '-reading-focused');
       const longDraft = 'Long draft\n'.repeat(12);
       await field.fill(longDraft);
-      await pane(page).locator('.vkb-letters button').first().tap();
+      await page.locator('.vkb-letters button').first().tap();
       await expect(field).toHaveValue(longDraft + 'q');
       await expect.poll(() => field.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
       await expect(pane(page).locator('.thumb img')).toBeInViewport({ ratio: 1 });
       expect(await box.evaluate(el => el.clientHeight)).toBeGreaterThan(100);
-      await expect(pane(page).locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
       for (const direction of [-1, 1]) {
         await box.evaluate((el, sign) => el.scrollTo(0, sign * el.scrollHeight), direction);
         await moveReader(direction);

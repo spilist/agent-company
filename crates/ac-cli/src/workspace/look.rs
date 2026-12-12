@@ -30,7 +30,7 @@ Photographs and the rule list go to OUTDIR (default ./look-<date>).
 The copy lives in a temporary directory outside STORE and is removed when the
 command ends; the production store and the production service are never
 written or restarted. The capture script is web/look.mjs of the ac checkout
-run from, or the directory named by AC_LOOK_WEB_DIR; run `make web-bootstrap`
+run from, or the directory named by AC_LOOK_WEB_DIR; run `cargo xtask web-bootstrap`
 there first, or the command says so and stops without touching anything.";
 
 const UNCOPIED: [&str; 5] = [
@@ -118,7 +118,7 @@ fn web_dir() -> Result<PathBuf> {
             Some(parent) => dir = parent.to_path_buf(),
             None => {
                 return Err(
-                    "Run `ac workspace look` from the ac checkout (make web-bootstrap there first), or set AC_LOOK_WEB_DIR to its web directory"
+                    "Run `ac workspace look` from the ac checkout (cargo xtask web-bootstrap there first), or set AC_LOOK_WEB_DIR to its web directory"
                         .into(),
                 );
             }
@@ -158,7 +158,7 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
     let assets = runtime.join("workspace");
     if !ac.is_file() || !assets.join("index.html").is_file() {
         return Err(format!(
-            "No installed build at {}; install the build first (make upgrade)",
+            "No installed build at {}; install the build first (./install.sh)",
             runtime.display()
         )
         .into());

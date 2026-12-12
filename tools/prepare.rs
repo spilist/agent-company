@@ -3,45 +3,73 @@ use std::{
     env, fs, io,
     os::unix::fs::symlink,
     path::{Path, PathBuf},
-    process::Command,
 };
 
-type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+use crate::{Result, git, web::npm};
 
 fn run(program: &str, args: &[&str]) -> Result {
-    let status = Command::new(program).args(args).status()?;
-    if !status.success() {
-        return Err(format!("{program} {} failed with {status}", args.join(" ")).into());
+    crate::run(crate::command(program).args(args))
+}
+
+pub fn own_tools() -> Result {
+    if Path::new(".tools").is_symlink() {
+        return Err(
+            "A linked .tools would replace another checkout's hook. Run cargo xtask tools-share."
+                .into(),
+        );
     }
     Ok(())
 }
 
-fn git(args: &[&str]) -> Result<String> {
-    let output = Command::new("git").args(args).output()?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
+pub fn tools_share() -> Result {
+    let primary = primary()?.join(".tools");
+    let local = Path::new(".tools");
+    if local.is_symlink() {
+        fs::remove_file(local)?;
     }
-    Ok(String::from_utf8(output.stdout)?.trim_end().to_owned())
+    if !primary.join("bin").is_dir() || !primary.join("lib").is_dir() {
+        return Err("Run cargo xtask bootstrap in the primary checkout first.".into());
+    }
+    fs::create_dir_all(local)?;
+    if local.canonicalize()? == primary.canonicalize()?
+        || ["bin", "lib"].iter().any(|p| {
+            let path = local.join(p);
+            path.exists() && !path.is_symlink()
+        })
+    {
+        return Err("This checkout already has its own tools.".into());
+    }
+    for dir in ["bin", "lib"] {
+        let link = local.join(dir);
+        if link.is_symlink() {
+            fs::remove_file(&link)?;
+        }
+        symlink(primary.join(dir), link)?;
+    }
+    Ok(())
 }
 
-fn npm(version: &str, web: &str, args: &[&str]) -> Result {
-    let pin = format!("--package=npm@{version}");
-    let mut command = vec!["exec", "--yes", &pin, "--", "npm", "--prefix", web];
-    command.extend(args);
-    run("npm", &command)
+pub fn web() -> Result {
+    npm("web", &["ci", "--ignore-scripts"])?;
+    fs::copy("web/package-lock.json", "web/node_modules/.ac-lock")?;
+    Ok(())
 }
 
-fn share(make: &str) -> Result {
-    let primary = Path::new(&git(&[
+fn primary() -> Result<PathBuf> {
+    Ok(Path::new(&git(&[
         "rev-parse",
         "--path-format=absolute",
         "--git-common-dir",
     ])?)
     .parent()
     .ok_or("Missing Git directory")?
-    .join("web");
+    .to_owned())
+}
+
+pub fn share() -> Result {
+    let primary = primary()?.join("web");
     if primary.canonicalize()? == Path::new("web").canonicalize()? {
-        return Err("This is the main checkout. Run make web-bootstrap.".into());
+        return Err("This is the main checkout. Run cargo xtask web-bootstrap.".into());
     }
     let local = Path::new("web/node_modules");
     if local.is_symlink() {
@@ -52,14 +80,10 @@ fn share(make: &str) -> Result {
     let matches = |dir: &Path| fs::read(dir.join(".ac-lock")).is_ok_and(|bytes| bytes == lock);
     let bin = local.join(".bin");
     if bin.is_dir() && !bin.is_symlink() {
-        return if matches(local) {
-            Ok(())
-        } else {
-            run(make, &["web-bootstrap"])
-        };
+        return if matches(local) { Ok(()) } else { web() };
     }
     if !installed.join(".bin").is_dir() || !matches(&installed) {
-        return run(make, &["web-bootstrap"]);
+        return web();
     }
     fs::create_dir_all(local)?;
     for entry in fs::read_dir(installed)? {
@@ -88,7 +112,7 @@ fn clean(revision: &str) -> Result {
 const STAGE: &str = ".tools/upgrade-stage";
 const WEB: &str = ".tools/upgrade-stage/web";
 
-fn install(make: &str, version: &str, store: &Path, revision: &str) -> Result {
+fn install(store: &Path, revision: &str) -> Result {
     run(
         "git",
         &[
@@ -103,19 +127,12 @@ fn install(make: &str, version: &str, store: &Path, revision: &str) -> Result {
         "tar",
         &["-xf", ".tools/upgrade-stage/source.tar", "-C", STAGE],
     )?;
-    let pins = fs::read("tools.mk")?;
-    let previous = ".tools/upgrade-tools.mk";
-    if fs::read(previous).is_ok_and(|bytes| bytes == pins) && run(make, &["doctor"]).is_ok() {
-        run(make, &["bootstrap-tools"])?;
-    } else {
-        run(make, &["-B", "bootstrap-tools"])?;
-        fs::write(previous, pins)?;
-    }
-    npm(version, WEB, &["ci", "--ignore-scripts"])?;
-    run(make, &["formal"])?;
-    run(make, &["context-hook-build"])?;
+    run("cargo", &["xtask", "bootstrap-tools"])?;
+    npm(WEB, &["ci", "--ignore-scripts"])?;
+    run("cargo", &["xtask", "formal"])?;
+    run("cargo", &["xtask", "context-hook-build"])?;
     run("cargo", &["build", "--release", "--locked", "-p", "ac-cli"])?;
-    npm(version, WEB, &["run", "workspace"])?;
+    npm(WEB, &["run", "workspace"])?;
     clean(revision)?;
     let settings = location("AC_SETTINGS", ".config/agent-company/workspace.env")?;
     run(
@@ -142,7 +159,10 @@ fn location(name: &str, default: &str) -> Result<PathBuf> {
     }
 }
 
-fn upgrade(make: &str, version: &str) -> Result {
+pub fn upgrade() -> Result {
+    let Ok(target) = env::var("AC_INSTALL_REVISION") else {
+        return run("./install.sh", &[]);
+    };
     let store = location("AC_STORE", ".local/share/agent-company")?;
     let pending = store.join("runtime/upgrade-pending");
     let marker = fs::read_to_string(&pending)?;
@@ -150,7 +170,9 @@ fn upgrade(make: &str, version: &str) -> Result {
         .trim_end()
         .split_once(' ')
         .ok_or("Missing upgrade revision")?;
-    if env::var_os("AC_UPGRADE_REVISION").is_some_and(|r| !r.is_empty() && r != revision) {
+    if target != revision
+        || env::var_os("AC_UPGRADE_REVISION").is_some_and(|r| !r.is_empty() && r != revision)
+    {
         return Err("Requested upgrade revision differs from checkout".into());
     }
     clean(revision)?;
@@ -165,28 +187,11 @@ fn upgrade(make: &str, version: &str) -> Result {
         _ => (),
     }
     fs::create_dir_all(STAGE)?;
-    let installed = install(make, version, &store, revision);
+    let installed = install(&store, revision);
     let cleanup = fs::remove_dir_all(STAGE);
     installed?;
     cleanup?;
     fs::remove_file(pending)?;
     println!("Installed {revision}");
     Ok(())
-}
-
-fn main() -> Result {
-    let args: Vec<_> = env::args().collect();
-    let [_, action, make, version] = &args[..] else {
-        return Err("Expected action, Make command and npm version".into());
-    };
-    match action.as_str() {
-        "upgrade" => upgrade(make, version),
-        "web-share" => share(make),
-        "web-bootstrap" => {
-            npm(version, "web", &["ci", "--ignore-scripts"])?;
-            fs::copy("web/package-lock.json", "web/node_modules/.ac-lock")?;
-            Ok(())
-        }
-        _ => Err("Unknown preparation action".into()),
-    }
 }

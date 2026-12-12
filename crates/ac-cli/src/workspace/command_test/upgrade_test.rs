@@ -1,6 +1,14 @@
 use super::*;
 
-fn fixture_link(file: &Path) {
+pub(super) fn installer(repo: &Path) {
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../install.sh"),
+        repo.join("install.sh"),
+    )
+    .unwrap();
+}
+
+pub(super) fn fixture_link(file: &Path) {
     std::os::unix::fs::symlink(
         concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/landing-fixture"),
         file,
@@ -8,48 +16,11 @@ fn fixture_link(file: &Path) {
     .unwrap();
 }
 
-fn git_repo(root: &std::path::Path, files: &[(&str, &str)]) -> String {
-    std::fs::create_dir_all(root).unwrap();
-    let run = |args: &[&str]| {
-        assert!(
-            Command::new("git")
-                .args(args)
-                .current_dir(root)
-                .status()
-                .unwrap()
-                .success()
-        );
-    };
-    run(&["init", "-q"]);
-    run(&["config", "user.email", "t@example.test"]);
-    run(&["config", "user.name", "Fixture"]);
-    for (path, bytes) in files {
-        let full = root.join(path);
-        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
-        std::fs::write(&full, bytes).unwrap();
-    }
-    run(&["add", "extensions/muse"]);
-    run(&["commit", "-qm", "ext"]);
-    let out = Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .current_dir(root)
-        .output()
-        .unwrap();
-    String::from_utf8(out.stdout).unwrap().trim().to_owned()
-}
-
 #[test]
-fn upgrade_syncs_muse_extension_to_the_installed_revision() {
+fn upgrade_requires_the_controller_and_a_matching_staged_revision() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    let repo = root.join("repo");
-    let rev = git_repo(
-        &repo,
-        &[
-            ("extensions/muse/extension.json", "{\"v\":1}"),
-            ("extensions/muse/observe.py", "v1\n"),
-        ],
-    );
+    let rev = "0123456789abcdef";
     let store = root.join("store");
     std::fs::create_dir_all(&store).unwrap();
     std::fs::write(store.join("journal.sqlite3"), "journal").unwrap();
@@ -62,21 +33,9 @@ fn upgrade_syncs_muse_extension_to_the_installed_revision() {
     fixture_link(&fake);
     let units = root.join("units");
     std::fs::write(&units, "empty").unwrap();
-    let overlord = root.join("overlord");
-    let installed = overlord.join("extensions/muse");
-    std::fs::create_dir_all(&installed).unwrap();
-    std::fs::write(
-        overlord.join("extensions.json"),
-        "{\"extensions\":{\"muse\":{\"enabled\":true}}}",
-    )
-    .unwrap();
-    std::fs::write(installed.join("observe.py"), "stale\n").unwrap();
-    std::fs::write(installed.join("extension.json"), "{\"v\":1}").unwrap();
-    let upgrade = |rev: &str| {
+    let upgrade = || {
         Command::new(env!("CARGO_BIN_EXE_ac"))
-            .current_dir(&repo)
             .env("AC_SYSTEMCTL", &fake)
-            .env("OVERLORD_CONFIG_DIR", &overlord)
             .env("PATH", "/usr/bin:/bin")
             .args(["workspace", "upgrade"])
             .args([&store, &settings, &assets])
@@ -84,7 +43,7 @@ fn upgrade_syncs_muse_extension_to_the_installed_revision() {
             .output()
             .unwrap()
     };
-    let absent = upgrade(&rev);
+    let absent = upgrade();
     assert!(
         !absent.status.success(),
         "upgrade accepted an empty active unit list"
@@ -92,59 +51,33 @@ fn upgrade_syncs_muse_extension_to_the_installed_revision() {
     assert!(String::from_utf8_lossy(&absent.stderr).contains("agent-company-workspace.service"));
     assert!(!store.join("runtime/current").exists());
     std::fs::write(&units, "watcher").unwrap();
-    assert!(!upgrade(&rev).status.success());
+    assert!(!upgrade().status.success());
     assert!(!store.join("runtime/current").exists());
     std::fs::write(&units, "controller").unwrap();
-    let damaged = store.join("runtime/releases").join(&rev);
+    let damaged = store.join("runtime/releases").join(rev);
     std::fs::create_dir_all(&damaged).unwrap();
     std::fs::write(damaged.join("ac"), "fixture").unwrap();
     std::fs::write(damaged.join("revision"), "wrong").unwrap();
-    assert!(!upgrade(&rev).status.success());
+    assert!(!upgrade().status.success());
     assert!(!store.join("runtime/current").exists());
     assert!(!store.join("backups").exists());
     std::fs::remove_dir_all(damaged).unwrap();
-    let done = upgrade(&rev);
+    let done = upgrade();
     let out = String::from_utf8_lossy(&done.stdout);
     assert!(
         done.status.success(),
         "{}",
         String::from_utf8_lossy(&done.stderr)
     );
-    assert_eq!(
-        std::fs::read_to_string(installed.join("observe.py")).unwrap(),
-        "v1\n"
-    );
-    assert_eq!(
-        std::fs::read_to_string(installed.join("extension.json")).unwrap(),
-        "{\"v\":1}"
-    );
     assert!(
-        !out.contains("reload"),
-        "no reload without manifest change: {out}"
+        out.contains("Backup at ") && !out.contains("Installed "),
+        "{out}"
     );
     assert!(
         !std::fs::read_to_string(&settings)
             .unwrap()
             .contains("AC_REPOSITORY"),
         "the checkout an upgrade ran from is never saved as the repository"
-    );
-    let rev2 = git_repo(
-        &repo,
-        &[
-            ("extensions/muse/extension.json", "{\"v\":2}"),
-            ("extensions/muse/observe.py", "v1\n"),
-        ],
-    );
-    let changed = upgrade(&rev2);
-    let changed_out = String::from_utf8_lossy(&changed.stdout);
-    assert!(changed.status.success());
-    assert!(
-        changed_out.contains("reload"),
-        "manifest change is named: {changed_out}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(installed.join("extension.json")).unwrap(),
-        "{\"v\":2}"
     );
 }
 
@@ -369,5 +302,5 @@ fn upgrade_backs_up_what_changes_switches_the_release_and_keeps_two_releases_and
     )));
 }
 
-#[path = "upgrade_make.rs"]
-mod upgrade_make;
+#[path = "upgrade_build.rs"]
+mod upgrade_build;

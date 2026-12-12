@@ -126,10 +126,23 @@ fn sandbox(targets: &Targets) -> io::Result<Command> {
     if cwd == root.join("web") {
         browser(&mut cmd, targets)?;
     }
-    // Reserve stdout for the audit stream. Forward both test streams to stderr.
-    cmd.args(["--remount-ro", "/", "--", "/bin/sh", "-c",
-        r#"exec /usr/bin/strace -f -q --seccomp-bpf -s 4096 -e trace=%file,connect -o /proc/self/fd/3 -- "$@" 3>&1 >&2"#,
-        "isolated"]);
+    cmd.args([
+        "--remount-ro",
+        "/",
+        "--",
+        "/usr/bin/strace",
+        "-f",
+        "-q",
+        "--seccomp-bpf",
+        "-s",
+        "4096",
+        "-e",
+        "trace=%file,connect",
+        "-o",
+        "/proc/self/fd/1",
+        "--",
+    ])
+    .arg(root.join("target/test-output"));
     Ok(cmd)
 }
 

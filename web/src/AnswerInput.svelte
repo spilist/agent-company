@@ -78,7 +78,7 @@
 </div>
 {@render children?.()}
 {#if problem}<p role="alert">{problem}</p>{/if}
-{#if open && dock.local}{@render keys()}{/if}
+{#if open && dock.host === 'local'}{@render keys()}{/if}
 {#snippet keys()}
   <div {@attach keyboardSurface}>
   <VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(value.slice(start, end)).catch(() => problem = 'Clipboard access was not available.'); }} onpaste={pasteClipboard} onhide={hide} ontext={insert} onkey={key} oncompose={(text: string) => composing = text} />

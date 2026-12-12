@@ -38,6 +38,7 @@ enum Profile {
     Recognized,
     Missing,
     Unverified,
+    GoLogin,
 }
 
 fn now() -> u64 {
@@ -56,10 +57,11 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     let mut agents = BTreeMap::new();
     for spec in WORKERS {
         let binding = Binding::discover(spec.name);
-        let observer = caps.as_ref().map(|caps| overlord::observes(caps, spec));
+        let observer = caps.as_ref().map(|caps| rotation::observable(caps, spec));
         let profile = match &binding {
             Ok(b) if b.verify().is_ok() => Profile::Recognized,
             Err(e) if e.to_string() == "Worker CLI is not installed" => Profile::Missing,
+            Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
             _ => Profile::Unverified,
         };
         let entry = binding.ok().map(|b| rotation::Entry {
@@ -68,22 +70,16 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             enabled: true,
         });
         let configured = config.as_ref().map(|entries| {
-            entries.as_ref().is_none_or(|entries| {
-                entries.iter().any(|e| {
-                    e.agent == spec.name
-                        && e.enabled
-                        && entry.as_ref().is_some_and(|b| b.account == e.account)
+            super::launch::model(spec, None, true).is_ok()
+                && entries.as_ref().is_none_or(|entries| {
+                    entries.iter().any(|e| {
+                        e.agent == spec.name
+                            && e.enabled
+                            && entry.as_ref().is_some_and(|b| b.account == e.account)
+                    })
                 })
-            })
         });
-        let quota = entry.and_then(|entry| {
-            if spec.name == "muse" {
-                let sample = super::usage::cached(&entry.account)?;
-                rotation::observed(&[sample], &entry, checked_at)
-            } else {
-                rotation::observed(accounts, &entry, checked_at)
-            }
-        });
+        let quota = entry.and_then(|entry| rotation::observed(accounts, &entry, checked_at));
         agents.insert(
             spec.name.to_owned(),
             Reading {
@@ -176,7 +172,7 @@ fn availability(
     }
     match (r.configured, r.observer, &r.quota) {
         (None, _, _) => "Unreadable configuration",
-        (Some(false), _, _) => "Disabled or account mismatch",
+        (Some(false), _, _) => "Disabled, account mismatch or invalid model",
         (_, None, _) => "Observer unknown",
         (_, Some(false), _) => "Observer unavailable",
         (_, _, None) => "Quota unknown",
@@ -288,7 +284,7 @@ pub(crate) fn project(
                     );
                     Agent {
                         name,
-                        profile: read.map(|r| r.profile),
+                        profile: read.filter(|_| fresh).map(|r| r.profile),
                         availability: availability(read, skipped, fresh, time, fit),
                         pickup,
                         last: records.last,

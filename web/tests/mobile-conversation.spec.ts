@@ -16,7 +16,7 @@ test('a tap targets Message, with the conversation and the growing field above t
   try {
     await open(page, title);
     const field = message(page);
-    const keyboard = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+    const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
     const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
     await field.tap();
     await expect(field).toBeFocused();
@@ -75,7 +75,7 @@ test('the first frame of each touch shows its letter and caret, including live H
     await open(page, 'Alpha plan');
     const field = message(page);
     await field.tap();
-    const keyboard = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+    const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
     const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
     const samples = await field.evaluateHandle((t: HTMLTextAreaElement) => {
       const results: { type: string; ready: number; frame: number; text: string; selection: number[]; focused: boolean }[] = [];
@@ -133,7 +133,7 @@ test('pending contacts are reversible and only released text enters the stored d
     await open(page, 'Alpha plan');
     const field = message(page);
     await field.tap();
-    const keyboard = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+    const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
     const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
     const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
     const draft = () => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? '{}').body, storage);
@@ -179,7 +179,7 @@ test('a refused Write precedes Korean input typed meanwhile, including after a r
     await field.fill('First');
     await pane(page).getByRole('button', { name: 'Write', exact: true }).tap();
     await expect(field).toHaveValue('');
-    const key = (name: string) => pane(page).getByRole('button', { name, exact: true });
+    const key = (name: string) => page.getByRole('group', { name: 'Virtual keyboard' }).getByRole('button', { name, exact: true });
     await key('ㅎ').tap();
     await key('ㅏ').tap();
     await expect(field).toHaveValue('하');
@@ -202,7 +202,7 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
     await open(page, 'Alpha plan');
     const field = message(page);
     await field.tap();
-    const keyboard = pane(page).getByRole('group', { name: 'Virtual keyboard' });
+    const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
     const key = (name: string) => keyboard.getByRole('button', { name, exact: true });
     const writes = await page.evaluateHandle(storage => {
       const saved: string[] = [];
@@ -238,7 +238,7 @@ test('Backspace with another finger cannot commit or duplicate a pending letter'
     await open(page, 'Alpha plan');
     const field = message(page);
     await field.tap();
-    const key = (name: string) => pane(page).getByRole('button', { name, exact: true });
+    const key = (name: string) => page.getByRole('group', { name: 'Virtual keyboard' }).getByRole('button', { name, exact: true });
     const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
     for (const action of ['pointercancel', 'pointerup'] as const) {
       await field.fill('ab');

@@ -75,9 +75,10 @@ fn builtin_provider_flow(mode: u8) {
     fs::create_dir(&repo).unwrap();
     run(&repo, &["init", "-q"]);
     run(&repo, &["branch", "-M", "main"]);
+    super::upgrade_test::installer(&repo);
     let commit = |value: &str| {
         fs::write(repo.join("input"), value).unwrap();
-        run(&repo, &["add", "input"]);
+        run(&repo, &["add", "input", "install.sh"]);
         run(
             &repo,
             &[
@@ -216,12 +217,7 @@ print(json.dumps(result))
             mode
         ),
     );
-    executable(
-        &bin.join("make"),
-        &format!(
-            "#!/bin/sh\nif [ \"$1\" = upgrade ]; then mkdir -p \"$AC_STORE/runtime/current\"; printf '%s' '{merged}' > \"$AC_STORE/runtime/current/revision\"; fi\n"
-        ),
-    );
+    super::upgrade_test::fixture_link(&bin.join("cargo"));
     executable(
         &root.join("fake-systemd-run"),
         "#!/bin/sh\nshift 6\nexec \"$@\"\n",
@@ -533,9 +529,10 @@ fn two_builtin_prs_merge_concurrently_and_install_serially() {
     fs::create_dir(&repo).unwrap();
     run(&repo, &["init", "-q"]);
     run(&repo, &["branch", "-M", "main"]);
+    super::upgrade_test::installer(&repo);
     let commit = |value: &str| {
         fs::write(repo.join("input"), value).unwrap();
-        run(&repo, &["add", "input"]);
+        run(&repo, &["add", "input", "install.sh"]);
         run(
             &repo,
             &[
@@ -677,13 +674,8 @@ print(json.dumps(result))
         "#!/usr/bin/env python3\nimport json,sys\nreq=json.load(sys.stdin)\nassert 'requirements' in req and 'evidence' in req and 'diff' in req\nprint(json.dumps({'verdict':'pass','detail':'fake reviewer pass','conditions':[{'condition':'fake condition','verdict':'pass','basis':'observed'}]}))\n",
     );
     // Serial-install gate: upgrade waits for the gate file, so merges can both land first.
-    executable(
-        &bin.join("make"),
-        &format!(
-            "#!/bin/sh\nif [ \"$1\" = upgrade ]; then while [ ! -e \"{gate}\" ]; do sleep 0.05; done; mkdir -p \"$AC_STORE/runtime/current\"; printf '%s' \"$(git rev-parse HEAD)\" > \"$AC_STORE/runtime/current/revision\"; fi\n",
-            gate = gate.to_string_lossy()
-        ),
-    );
+    fs::write(w.store.join("serial"), "").unwrap();
+    super::upgrade_test::fixture_link(&bin.join("cargo"));
     executable(
         &root.join("fake-systemd-run"),
         "#!/bin/sh\nshift 6\nexec \"$@\"\n",

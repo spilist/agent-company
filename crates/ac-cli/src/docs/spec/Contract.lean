@@ -4,6 +4,30 @@ namespace AcDocs
 
 open Lean
 
+def ciSkip (push latestGreen sameTree : Bool) : Bool :=
+  push && latestGreen && sameTree
+
+def ciRun (draft skip : Bool) : Bool :=
+  !draft && !skip
+
+def ciSeed (skip changedOrUnknown : Bool) : Bool :=
+  skip && changedOrUnknown
+
+def docsOnly (pull known nonempty plain : Bool) : Bool :=
+  pull && known && nonempty && plain
+
+def jobPasses (run docsProfile docsJob success skipped : Bool) : Bool :=
+  success || (skipped && (!run || (docsProfile && !docsJob)))
+
+def workflowAllowed (hasRun directCargo shellOverride : Bool) : Bool :=
+  !shellOverride && (!hasRun || directCargo)
+
+def dashboardFits (compressed : Nat) : Bool :=
+  0 < compressed && compressed ≤ 102400
+
+def pruneCache (main lean verify closedPull : Bool) (newer : Nat) : Bool :=
+  closedPull || (main && ((lean && 2 ≤ newer) || (verify && 1 ≤ newer)))
+
 def sourceAllowed (rust formal installShell svelte : Bool) : Bool :=
   rust || formal || installShell || svelte
 

@@ -12,7 +12,7 @@ def main (args : List String) : IO UInt32 := do
   | ["generate"] => IO.FS.writeFile path source; return 0
   | ["check-generated"] =>
     if (← IO.FS.readFile path) == source then return 0
-    (← IO.getStderr).putStrLn s!"{path}: must match its specification. Run make generate."
+    (← IO.getStderr).putStrLn s!"{path}: must match its specification. Run cargo xtask generate."
     return 1
   | ["cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("company", rules)])).compress
