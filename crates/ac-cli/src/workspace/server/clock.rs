@@ -8,7 +8,7 @@ pub(super) fn every(
     seconds: u64,
     store: PathBuf,
     work: &'static str,
-    pass: impl Fn(&Path) -> Result<Option<Duration>> + Send + 'static,
+    mut pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
 ) {
     std::thread::spawn(move || {
         let mut rest: Option<(_, SystemTime, Option<SystemTime>)> = None;
@@ -30,6 +30,16 @@ pub(super) fn every(
             std::thread::sleep(Duration::from_secs(seconds));
         }
     });
+}
+
+pub(super) fn landing(root: &Path) {
+    let mut last_hold = None;
+    every(
+        2,
+        root.to_owned(),
+        "integrate reported work",
+        move |store| super::super::landing::supervisor::configured(store, &mut last_hold),
+    );
 }
 
 pub(super) fn delivery(root: &Path, overlord: Option<String>, endpoint: String) {

@@ -19,6 +19,89 @@ fn wait(root: &Path, phase: &str, check: impl Fn() -> bool) {
     }
 }
 
+fn twice(root: &Path, marker: &str) {
+    wait(root, marker, || {
+        fs::read_to_string(root.join(marker))
+            .unwrap_or_default()
+            .lines()
+            .count()
+            >= 2
+    });
+}
+
+fn web_trial(root: &Path, repo: &Path, merged: &str) {
+    let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
+    let captures = repo.join(".git/ac-screens");
+    let unsent = || {
+        assert!(!repo.join(".git/ac-landing-pending").exists());
+        assert!(!root.join("sent").exists());
+    };
+    wait(root, "wrong trial", || log().contains("differ from Verify"));
+    unsent();
+    assert!(!captures.exists() && !root.join("failed-builds").exists());
+    run(
+        repo,
+        &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
+    );
+    twice(root, "failed-builds");
+    unsent();
+    let photos = root.join("photos");
+    fs::create_dir(&photos).unwrap();
+    for (size, w, h) in [("390x844-touch", 390, 844), ("1280x800", 1280, 800)] {
+        let mut data = vec![];
+        let mut encoder = png::Encoder::new(&mut data, w, h);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder
+            .write_header()
+            .unwrap()
+            .write_image_data(&vec![0; (3 * w * h) as usize])
+            .unwrap();
+        for page in [
+            "level0",
+            "repository",
+            "goal-board",
+            "postit",
+            "files",
+            "links",
+        ] {
+            fs::write(photos.join(format!("{page}-{size}.png")), &data).unwrap();
+        }
+    }
+    fs::copy(root.join("ci"), root.join("green")).unwrap();
+    fs::write(root.join("paused"), r#"{"workflow_runs":[]}"#).unwrap();
+    fs::write(root.join("pause-driver"), "").unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), root.join("screen-ac")).unwrap();
+    twice(root, "failed-drivers");
+    unsent();
+    fs::remove_file(root.join("pause-driver")).unwrap();
+    wait(root, "Verify changed during capture", || {
+        log().contains("No Verify pull_request run")
+    });
+    unsent();
+    assert_eq!(
+        log().matches("Screen build failed at cargo build").count(),
+        1
+    );
+    assert_eq!(
+        log().matches("fixture browser unavailable").count(),
+        0,
+        "{}",
+        log()
+    );
+    assert_eq!(log().matches("Screen browser failed").count(), 1);
+    assert_eq!(fs::read_dir(&captures).unwrap().count(), 1);
+    let slots: Value =
+        serde_json::from_slice(&fs::read(root.join("builtin-slots/state.json")).unwrap()).unwrap();
+    assert!(
+        slots["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["holder"].is_null())
+    );
+    fs::rename(root.join("green"), root.join("ci")).unwrap();
+}
+
 #[test]
 fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
     let mut w = workspace();
@@ -26,11 +109,16 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
     let repo = root.join("builtin-checkout");
     let bin = root.join("builtin-bin");
     fs::create_dir_all(repo.join("tools")).unwrap();
+    fs::create_dir(repo.join("web")).unwrap();
+    fs::write(repo.join("web/look.mjs"), "").unwrap();
+    fs::write(repo.join("web/package.json"), "{}").unwrap();
     fs::create_dir(&bin).unwrap();
     for file in [
         "builtin-bin/git",
         "builtin-bin/gh",
         "builtin-bin/cargo",
+        "builtin-bin/npm",
+        "builtin-bin/node",
         "fake-systemd-run",
         "unit-status",
     ] {
@@ -51,8 +139,9 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
     let mut reports = Vec::new();
     for name in ["manual", "first", "second"] {
         git(&["switch", "-qc", name, "main"]);
-        fs::write(repo.join(name), name).unwrap();
-        git(&["add", name]);
+        let file = if name == "second" { "web/second" } else { name };
+        fs::write(repo.join(file), name).unwrap();
+        git(&["add", file]);
         git(&["commit", "-qm", name]);
         let commit = git(&["rev-parse", "HEAD"]);
         let task = if name == "manual" {
@@ -82,7 +171,11 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         );
     }
     git(&["switch", "-q", "main"]);
-    let save = |file: &str, data: Value| fs::write(root.join(file), data.to_string()).unwrap();
+    let save = |file: &str, data: Value| {
+        let tmp = root.join("staging");
+        fs::write(&tmp, data.to_string()).unwrap();
+        fs::rename(tmp, root.join(file)).unwrap();
+    };
     save("repositories.json", json!({"ac":repo}));
     for file in ["serial-queue", "builtin-landing"] {
         fs::write(root.join(file), "").unwrap();
@@ -115,16 +208,15 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
             "merge",
         ]);
         let owner = json!({"full_name":"spilist/agent-company"});
-        let mut pr = json!({"number":7,"node_id":"pr","state":"open","mergeable":true,"draft":false,
+        let pr = json!({"number":7,"node_id":"pr","state":"open","mergeable":true,"draft":false,
             "head":{"ref":branch,"sha":head,"repo":owner},"base":{"ref":"main","sha":base,"repo":owner},
             "changed_files":1,"user":{"login":"worker"}});
         save("pr", pr.clone());
-        save("files", json!([{"filename":"input","status":"added"}]));
-        save(
-            "comments",
-            json!([{"id":12,"user":{"login":"spilist"},
-            "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]),
-        );
+        let filename = if index == 0 { "first" } else { "web/second" };
+        save("files", json!([{"filename":filename,"status":"added"}]));
+        let comments = json!([{"id":12,"user":{"login":"spilist"},
+            "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]);
+        save("comments", comments.clone());
         save(
             "ci",
             json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":head,
@@ -148,27 +240,31 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
             );
         };
         green(&base);
-        pr["merged"] = json!(true);
-        pr["merge_commit_sha"] = json!(merged);
-        save("merged", pr);
+        let mut closed = pr.clone();
+        closed["merged"] = json!(true);
+        closed["merge_commit_sha"] = json!(merged);
+        save("merged", closed);
         save(
             "commit",
             json!({"sha":merged,"tree":{"sha":tree},"parents":[{"sha":base},{"sha":head}]}),
         );
-        fs::copy(root.join("pr"), root.join(branch)).unwrap();
+        if index == 1 {
+            git(&["push", "origin", &format!("{head}:refs/pull/7/merge")]);
+        }
+        save(branch, pr);
+        if index == 1 {
+            web_trial(&root, &repo, &merged);
+        }
         wait(&root, "merge", || root.join("sent").exists());
         git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
-        w.stop();
-        let comments = fs::read(root.join("comments")).unwrap();
         if index == 0 {
+            w.stop();
             save(
                 "comments",
                 json!([{"id":12,"user":{"login":"spilist"},
                 "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\n**Blocker** late finding")}]),
             );
-        }
-        w.start();
-        if index == 0 {
+            w.start();
             wait(&root, "late blocker held", || {
                 fs::read_to_string(root.join("server.stderr"))
                     .unwrap_or_default()
@@ -176,19 +272,46 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
             });
             assert!(hold.exists());
             assert!(!w.store.join("landing-install.json").exists());
-            fs::write(root.join("comments"), comments).unwrap();
+            save("comments", comments);
+        } else {
+            let saved: Value = serde_json::from_slice(&fs::read(&hold).unwrap()).unwrap();
+            let screens = &saved["screens"];
+            assert_eq!(screens["merge"], merged);
+            assert_eq!(screens["outcome"], "no visible change");
+            assert_eq!(screens["photos"].as_array().unwrap().len(), 12);
         }
         wait(&root, "old push held", || {
             fs::read_to_string(root.join("server.stderr"))
                 .unwrap_or_default()
-                .contains("No matching Verify push")
+                .contains(&format!("No matching Verify push run for {merged}"))
         });
         assert!(hold.exists());
         assert_ne!(fs::read_to_string(&revision).ok(), Some(merged.clone()));
         assert_eq!(branches().lines().count(), index + 1);
         let sent: Value = serde_json::from_slice(&fs::read(root.join("sent")).unwrap()).unwrap();
         assert_eq!(sent["sha"], head);
+        let task = "ws-first-task";
+        if index == 0 {
+            let basis = w.show()["threads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["id"] == task)
+                .unwrap()["basis"]
+                .clone();
+            w.apply("pause-install", "worker-b", json!({"operation":"question","thread":task,"basis":basis,"body":"Install now?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+        }
         green(&merged);
+        if index == 0 {
+            let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
+            let reason = "Installation decision no longer clear";
+            wait(&root, "late question", || log().contains(reason));
+            fs::write(root.join("count-polls"), "").unwrap();
+            twice(&root, "polls");
+            assert!(!w.store.join("landing-install.json").exists() && hold.exists());
+            w.apply("clear-install", "worker-b", json!({"operation":"withdraw_question","thread":task,"question":"pause-install","reason":"Settled"}));
+            assert_eq!(log().matches(reason).count(), 1);
+        }
         wait(&root, "installation", || {
             !hold.exists() && fs::read_to_string(&revision).ok() == Some(merged.clone())
         });
@@ -198,7 +321,7 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         }
         base = merged;
     }
-    assert!(repo.join("first").exists() && repo.join("second").exists());
+    assert!(repo.join("first").exists() && repo.join("web/second").exists());
     assert!(!repo.join("manual").exists());
     let view = w.show();
     assert!(

@@ -320,7 +320,15 @@ pub(super) fn submit(
         merge: &tested.merge,
         tree: &tested.tree,
     };
-    let screens = screens::read(pending.parent().ok_or("No hold directory")?, &pair, screen)?;
+    let git = pending.parent().ok_or("No hold directory")?;
+    if integration.is_some() && screens::missing(git, &pair, screen)? {
+        verify(gh, base, None, &red)?;
+        receipt(gh, number, head, &pr)?;
+        screens::prepare(git, number, &pair)
+            .map_err(|e| format!("Screen comparison for {} failed. {e}", pair.merge))?;
+        return Ok(json!({"captured":pair.merge}));
+    }
+    let screens = screens::read(git, &pair, screen)?;
     verify(gh, base, None, &red)?;
     let first_review = receipt(gh, number, head, &pr)?;
     let latest = pull(gh, number, head)?;
@@ -349,7 +357,12 @@ pub(super) fn submit(
         reviewed,
         latest["head"]["sha"] == head,
     ) {
-        return Err(format!("Merge held. Report unchanged={}, decision clear={clear}, base verified={same_base}, mergeable={mergeable}, review evidence matches={reviewed}",current == original).into());
+        let evidence = if screens.is_null() {
+            String::new()
+        } else {
+            format!(". See .git/ac-screens/{}/screens.json", pair.merge)
+        };
+        return Err(format!("Merge held. Report unchanged={}, decision clear={clear}, base verified={same_base}, mergeable={mergeable}, review evidence matches={reviewed}{evidence}",current == original).into());
     }
     let refreshed = refreshed.ok_or("Missing final review")?.evidence;
     let mut reservation = json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base,"review":refreshed,"screens":screens});
