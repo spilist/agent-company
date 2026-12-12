@@ -136,10 +136,27 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
   try {
     await f.start(); await f.connect(page);
     const thread = await f.say(page);
-    const owner = pane(page).locator('.owner'); const before = (await owner.boundingBox())!;
-    const views = (await pane(page).getByRole('navigation', { name: 'Conversation views', exact: true }).boundingBox())!;
-    await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes: { [thread]: { host: 'fixture', pane: '%1' } } } }); });
+    const owner = pane(page).locator('.owner');
+    const full = (await owner.boundingBox())!;
     const link = pane(page).getByRole('link', { name: 'Open the terminal', exact: true });
+    // Enabling the quota rail changes the pane width. Observe that change separately from the terminal arriving.
+    let linked = false;
+    await page.route('**/api/state*', async route => {
+      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+      const panes = linked ? { [thread]: { host: 'fixture', pane: '%1' } } : {};
+      await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes } });
+    });
+    const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+    await expect(tokens).toBeVisible();
+    await expect(link).toHaveCount(0);
+    const before = (await owner.boundingBox())!;
+    const rail = (await tokens.boundingBox())!;
+    expect(before.x).toBeGreaterThanOrEqual(rail.x + rail.width);
+    expect(before.x + before.width).toBe(full.x + full.width);
+    expect([before.y, before.height]).toEqual([full.y, full.height]);
+    const views = (await pane(page).getByRole('navigation', { name: 'Conversation views', exact: true }).boundingBox())!;
+    linked = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(link).toBeVisible();
     await expect(pane(page).getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
     await expect(owner).not.toContainText('tmux pane');

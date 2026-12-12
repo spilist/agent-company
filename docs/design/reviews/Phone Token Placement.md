@@ -70,3 +70,17 @@ The folded desktop keyboard check now opens Tokens with Enter before checking fo
 WebKit left the button inactive after pointer activation.
 The pointer path still opens the bar in the earlier folded-rail check.
 All four frame tests passed in macOS WebKit with these changes.
+
+## Terminal link and rail width
+
+On the combined phone layout the [terminal link test](../../../web/tests/comment-keep.spec.ts) at lines 134–165 changed two inputs at once.
+The [page](../../../web/src/routes/+page.svelte) at lines 408 and 455 makes room for the rail when Overlord becomes available.
+The [terminal action](../../../web/src/TerminalAction.svelte) separately shows the link when the thread gains a pane.
+At 390 px the owner header shifted from x 1 and width 389 to x 46 and width 344.
+Its height stayed 48 px.
+
+The old check attributed the width change to the link.
+Enabling the rail alone reproduced the horizontal change while keeping the right edge, height and top fixed.
+Adding the link then preserved the entire header rectangle in two isolated runs.
+The test now checks each transition, the original 44 px hit target and the separation from the view buttons.
+This checks browser geometry, independent of native phone behavior.
