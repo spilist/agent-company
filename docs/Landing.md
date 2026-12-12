@@ -5,7 +5,10 @@ Leave the [automatic provider](../crates/ac-cli/src/workspace/landing/Provider.m
 
 ## Start or resume
 
-Use the [development setup](Development.md#setup), Git, jq and an authenticated gh with access to the repository and Actions.
+Complete the [development setup](Development.md#setup) once before starting workers.
+Use Git, jq and an authenticated gh with access to the repository and Actions.
+While workers link to the primary checkout, avoid running `make bootstrap` or `make web-bootstrap` there because both replace its installed packages.
+For captures that need new dependencies, use `AC_LOOK_WEB_DIR` with a separately prepared slot's web directory.
 In Bash, set `ME` to the registered main session, `TASK` to a ready ac task ID, `NAME` to a fresh worker name, `AGENT` to an available CLI and `TARGET` to the pane beside which to start it.
 Use the controller's slot count and Overlord settings.
 

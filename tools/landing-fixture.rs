@@ -36,7 +36,7 @@ fn github(dir: &Path, args: &[&str]) {
                 "pr"
             }
         }
-        ("GET", p, []) if p.starts_with("git/commits/") => "commit",
+        ("GET", "git/commits/3333333333333333333333333333333333333333", []) => "commit",
         (
             "GET",
             "pulls/7/files?per_page=100&page=1",
@@ -48,11 +48,11 @@ fn github(dir: &Path, args: &[&str]) {
             }
             "comments"
         }
-        ("GET", p, [])
-            if p.starts_with("actions/workflows/verify.yml/runs?event=pull_request&head_sha=") =>
-        {
-            "ci"
-        }
+        (
+            "GET",
+            "actions/workflows/verify.yml/runs?event=pull_request&head_sha=1111111111111111111111111111111111111111&per_page=1",
+            [],
+        ) => "ci",
         ("GET", "actions/workflows/verify.yml/runs?event=push&branch=main&per_page=1", []) => {
             "main"
         }
@@ -74,6 +74,11 @@ fn systemctl(dir: &Path, args: &[&str]) {
     let mode = fs::read_to_string(dir.join("units")).unwrap();
     let controller = "agent-company-workspace.service";
     let watcher = "agent-company-watch@a.service";
+    let expected = if mode == "controller" {
+        &[controller][..]
+    } else {
+        &[controller, watcher][..]
+    };
     match args {
         [
             "--user",
@@ -91,7 +96,7 @@ fn systemctl(dir: &Path, args: &[&str]) {
             }
             _ => panic!("unknown service fixture"),
         },
-        ["--user", "is-active", "--quiet", unit] => {
+        ["--user", "is-active", "--quiet", unit] if expected.contains(unit) => {
             let first = fs::read_to_string(log)
                 .unwrap()
                 .matches("is-active --quiet agent-company-watch")
@@ -108,7 +113,7 @@ fn systemctl(dir: &Path, args: &[&str]) {
                 exit(3);
             }
         }
-        ["--user", "stop" | "start", _, ..] => (),
+        ["--user", "stop" | "start", units @ ..] if units == expected => (),
         _ => panic!("unexpected systemctl arguments {args:?}"),
     }
 }
