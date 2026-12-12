@@ -1,5 +1,6 @@
 import { record, text, number } from './protocol';
-type Provider = 'codex' | 'claude' | 'google' | 'go';
+const providers = ['codex', 'claude', 'google', 'go', 'muse'] as const;
+type Provider = (typeof providers)[number];
 export interface QuotaWindow {
   label: string;
   remaining: number;
@@ -20,7 +21,6 @@ export interface Quotas {
   sharedAccounts: QuotaAccount[];
   updatedAt: number;
 }
-const providers: readonly string[] = ['codex', 'claude', 'google', 'go'];
 function nullableTime(v: unknown): number | null {
   if (v == null) return null;
   const n = number(v);
@@ -32,7 +32,7 @@ function parseQuotaAccounts(value: unknown): QuotaAccount[] {
   return value.map((value): QuotaAccount => {
     const a = record(value),
       provider = text(a['provider']);
-    if (!providers.includes(provider)) throw Error('invalid quota provider');
+    if (!providers.some((name) => name === provider)) throw Error('invalid quota provider');
     if (!Array.isArray(a['windows']) || a['windows'].length > 32) throw Error('invalid quota windows');
     const banked = nullableTime(a['banked']);
     if (banked !== null && !Number.isSafeInteger(banked)) throw Error('invalid banked resets');
@@ -204,8 +204,8 @@ export function quotaColors(_windows: readonly QuotaWindow[], now: number): (win
   return (window) => {
     const score = quotaHeadroom(window, now);
     if (score === null) return 'var(--dim)';
-    if (score < 0.8) return 'oklch(0.60 0.085 28)';
-    if (score > 1.25) return 'oklch(0.60 0.085 225)';
-    return 'oklch(0.56 0.008 250)';
+    if (score < 0.8) return 'var(--quota-low)';
+    if (score > 1.25) return 'var(--quota-high)';
+    return 'var(--quota-even)';
   };
 }

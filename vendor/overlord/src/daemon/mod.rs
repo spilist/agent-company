@@ -62,7 +62,13 @@ struct Http {
     tailnet_cache: Mutex<Option<(Instant, Value)>>,
     allowed_hosts: HashSet<String>,
     allowed_origins: HashSet<String>,
+    /// The board page the dashboard links back to, when one is configured.
+    board: Option<String>,
+    /// The origin of that page: the one site allowed to load the fonts from here.
+    board_origin: Option<String>,
     access: peer::Access,
+    /// The path segment that every address under `/view/` and `/ext/` carries.
+    view_key: String,
 }
 
 fn build_allowed_sets(cfg: &Config) -> (HashSet<String>, HashSet<String>) {
@@ -106,6 +112,7 @@ fn build_http(cfg: Config, states: States) -> Arc<Http> {
         .filter(|(name, _)| name != &cfg.name)
         .map(|(_, url)| url.clone())
         .collect();
+    let board = http_util::configured_board();
     Arc::new(Http {
         access: peer::Access::from_env(&cfg.listen),
         cfg,
@@ -120,6 +127,9 @@ fn build_http(cfg: Config, states: States) -> Arc<Http> {
         tailnet_cache: Mutex::new(None),
         allowed_hosts,
         allowed_origins,
+        board_origin: board.as_deref().and_then(http_util::board_origin),
+        board,
+        view_key: routes::new_view_key(),
     })
 }
 

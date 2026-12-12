@@ -207,6 +207,7 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await page.setViewportSize({ width: 390, height: 844 });
 		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 		await toggle.click();
+		await expect(contents.locator('#sections')).not.toHaveCSS('box-shadow', 'none');
 		await recovery.click();
 		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 		await expect(toggle).toContainText('Recovery');

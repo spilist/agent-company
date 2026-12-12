@@ -5,7 +5,7 @@ const PI: &str = "go:a32cbbb15464f731c6c2";
 const OPEN_CODE: &str = "go:1a40d318853e04e906f7";
 
 #[test]
-#[ignore = "set AC_TEST_OVERLORD to the built vendored daemon"]
+#[ignore = "run make worker-observers to build the vendored daemon"]
 fn distinct_go_profiles_reach_the_seat_selector() {
     pickup_with("opencode", true, |w, stand| {
         let root = w.directory.path();
@@ -52,28 +52,7 @@ printf '{{"usage":{{"rolling":{{"percent":%s}}}}}}' "$used"
     )
     .unwrap();
     fs::set_permissions(curl, PermissionsExt::from_mode(0o755)).unwrap();
-    let cache = root.join(".overlord/quotas.json");
-    if cache.exists() {
-        let mut old: Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
-        old["updated_at"] = json!(0);
-        fs::write(&cache, old.to_string()).unwrap();
-    }
-    let mut daemon = Command::new(std::env::var_os("AC_TEST_OVERLORD").unwrap())
-        .env_clear()
-        .env("HOME", root)
-        .env("PATH", root.join("bin"))
-        .env("OVERLORD_TMUX", "/bin/false")
-        .args(["daemon", "--listen", "127.0.0.1:0", "--name", "fixture"])
-        .spawn()
-        .unwrap();
-    let snapshot = (0..200).find_map(|_| {
-        std::thread::sleep(std::time::Duration::from_millis(25));
-        let value: Value = serde_json::from_slice(&fs::read(&cache).ok()?).ok()?;
-        (value["updated_at"].as_u64()? > 0).then_some(value)
-    });
-    let _ = daemon.kill();
-    daemon.wait().unwrap();
-    let result = snapshot.expect("collector did not publish a fresh cache");
+    let result = refresh(root);
     let accounts = result["accounts"].as_array().unwrap();
     assert_eq!(
         accounts
@@ -106,4 +85,89 @@ fn refused(w: &Workspace, reason: &str) {
     assert_eq!(output.status.code(), Some(2));
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains(reason), "{error}");
+}
+
+fn refresh(root: &Path) -> Value {
+    let cache = root.join(".overlord/quotas.json");
+    if cache.exists() {
+        let mut old: Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+        old["updated_at"] = json!(0);
+        fs::write(&cache, old.to_string()).unwrap();
+    }
+    let mut daemon = Command::new(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/overlord/target/debug/overlord"),
+    )
+    .env_clear()
+    .env("HOME", root)
+    .env("PATH", root.join("bin"))
+    .env("OVERLORD_TMUX", "/bin/false")
+    .args(["daemon", "--listen", "127.0.0.1:0", "--name", "fixture"])
+    .spawn()
+    .unwrap();
+    let snapshot = (0..200).find_map(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        let value: Value = serde_json::from_slice(&fs::read(&cache).ok()?).ok()?;
+        (value["updated_at"].as_u64()? > 0).then_some(value)
+    });
+    let _ = daemon.kill();
+    daemon.wait().unwrap();
+    snapshot.expect("collector did not publish a fresh cache")
+}
+
+#[test]
+#[ignore = "run make worker-observers to build the vendored daemon"]
+fn muse_refresh_is_bound_to_the_login_across_failure_and_restart() {
+    pickup_with("muse", true, |w, stand| {
+        let root = w.directory.path();
+        let cli = root.join("bin/muse");
+        let good = fs::read_to_string(&cli).unwrap();
+        let first = refresh(root);
+        let account = &first["accounts"][0];
+        assert_eq!(account["id"], "muse:ffbc2dfc402782325da7");
+        assert_eq!(account["windows"][1]["remaining"], 1.0);
+        let agent =
+            json!({"id":"muse","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]});
+        stand.quotas(first.clone());
+        stand.extensions(vec![agent.clone()]);
+        refused(w, "0 exhausted");
+        stand.extensions(vec![agent, json!({"id":"muse-quota","kind":"quota","builtin":true,"enabled":true,"missing_requires":[]})]);
+        let mut partial = first.clone();
+        partial["accounts"][0]["windows"]
+            .as_array_mut()
+            .unwrap()
+            .pop();
+        stand.quotas(partial);
+        refused(w, "0 exhausted");
+        let mut duplicate = first.clone();
+        duplicate["accounts"][0]["windows"][1]["label"] = json!("window");
+        stand.quotas(duplicate);
+        refused(w, "0 exhausted");
+        fs::remove_file(&cli).unwrap();
+        fs::copy("/bin/false", &cli).unwrap();
+        let failed = refresh(root);
+        assert_eq!(failed["accounts"][0]["windows"], account["windows"]);
+        assert!(failed["accounts"][0]["error"].is_string());
+        stand.quotas(failed);
+        refused(w, "0 exhausted");
+        let profile = root.join(".config/muse/auth.json");
+        let original = fs::read(&profile).unwrap();
+        fs::write(
+            &cli,
+            good.replace(
+                "echo probe",
+                "echo '{}' > \"$HOME/.config/muse/auth.json\"\necho probe",
+            ),
+        )
+        .unwrap();
+        let changed = refresh(root);
+        assert!(changed["accounts"][0]["error"].is_string());
+        stand.quotas(first);
+        refused(w, "0 exhausted");
+        fs::write(profile, original).unwrap();
+        fs::write(&cli, good).unwrap();
+        let recovered = refresh(root);
+        assert!(recovered["accounts"][0]["error"].is_null());
+        stand.quotas(recovered);
+        fs::remove_file(root.join("checks")).unwrap();
+    });
 }
