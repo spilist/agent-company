@@ -84,9 +84,8 @@
     }
     keyboardOpen = !keyboardOpen;
   }
-  let capped = false;
   function followEnd() {
-    if (capped && editor.selectionEnd === editor.textLength) editor.scrollTop = editor.scrollHeight;
+    if (editor.selectionEnd === editor.textLength) editor.scrollTop = editor.scrollHeight;
   }
   function grow(node: HTMLTextAreaElement, _value: string) {
     const automatic = CSS.supports('field-sizing: content');
@@ -98,7 +97,6 @@
     let width = 0;
     const observer = new ResizeObserver(([entry]) => {
       if (entry && entry.contentRect.width !== width) { width = entry.contentRect.width; resize(); }
-      capped = node.offsetHeight >= Math.floor(parseFloat(getComputedStyle(node).maxHeight));
       if (keyboardOpen && editor) followEnd();
     });
     observer.observe(node);
@@ -347,8 +345,9 @@
   .kept-list.editing { max-height: min(520px, calc(var(--app-height, 100dvh) * .7)); }
   .thread-composer :global(.vkb) { padding-bottom: 0; }
   .board-keyboard :global(.vkb) { padding-bottom: var(--space-inset); }
-  @media (max-width: 650px) {
-    .thread-composer:has(.thumbs):has(:global(.vkb)) .text { max-height: min(108px, calc(var(--app-height, 100dvh) * .16)); }
+  @media (max-width: 899px) {
+    .thread-composer:has(:global(.vkb)) > .thumbs { min-height: calc(var(--width-thumb) + var(--space-thumb)); }
+    .thread-composer:has(:global(.vkb)) .kept-list:not(.editing) { position: static; min-height: var(--tap); }
   }
   .thread-composer .kept-list { background: var(--bg); position: absolute; bottom: 100%; left: 0; right: 0; z-index: 2; }
   .written { border: 1px dashed var(--fg); border-radius: var(--r-l); background: var(--bg); padding: var(--g2) var(--g3); }.state { margin: 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg); text-decoration: underline; }.written .prose { margin: var(--g0) 0; font-size: var(--fs-body); }.arriving .prose { color: var(--dim); }

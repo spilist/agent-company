@@ -57,6 +57,9 @@ test.describe('phone workspace', () => {
       const behind = await scroll(stage);
       const box = pane(page).locator('.pane-body');
       const field = message(page);
+      await field.fill('Earlier draft\n'.repeat(15));
+      await field.press('Control+Enter');
+      await expect(kept(page)).toHaveCount(1);
       await field.fill('Check this message.\nA second line\nA third line');
       await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles({
         name: 'attachment.png', mimeType: 'image/png', buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 160, height: 80 } }),
@@ -88,6 +91,9 @@ test.describe('phone workspace', () => {
       await expect.poll(() => scroll(box)).toBeLessThan(previous - 24);
       await shot(page, info, browserName + '-reading-focused');
       await field.fill('Long draft\n'.repeat(12));
+      await pane(page).locator('.vkb-letters button').first().tap();
+      await expect.poll(() => field.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThanOrEqual(1);
+      await expect(pane(page).locator('.thumb img')).toBeInViewport({ ratio: 1 });
       expect(await box.evaluate(el => el.clientHeight)).toBeGreaterThan(100);
       await expect(pane(page).locator('.vkb-bottom')).toBeInViewport({ ratio: 1 });
       for (const direction of [-1, 1]) {
@@ -142,16 +148,23 @@ test.describe('phone workspace', () => {
       await expect(kept(page)).toHaveCount(1);
       await noHints();
       const button = send(page);
+      const submissions = await button.evaluateHandle(el => {
+        const events: Event[] = [];
+        el.closest('form')!.addEventListener('submit', event => events.push(event));
+        return events;
+      });
       await button.focus();
       await noHints();
       await button.dispatchEvent('pointerdown', { pointerType: 'touch' });
       await page.waitForTimeout(550);
       await button.dispatchEvent('pointerup', { pointerType: 'touch' });
       await button.dispatchEvent('click', { detail: 1 });
+      expect(await submissions.evaluate(events => events.length)).toBe(0);
       await noHints();
       await expect(kept(page)).toHaveCount(1);
       await shot(page, info, browserName + '-touch-send');
       await button.tap();
+      expect(await submissions.evaluate(events => events.length)).toBe(1);
       await expect(kept(page)).toHaveCount(0);
       await expect(pane(page).locator('article.message').filter({ hasText: 'A draft for the team' })).toHaveCount(1);
       await noHints();

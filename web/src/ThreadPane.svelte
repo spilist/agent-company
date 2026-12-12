@@ -153,6 +153,7 @@
   @media (max-width: 650px), (pointer: coarse) { .close, .head-actions button { min-width: var(--tap); min-height: var(--tap); } }
   @media (max-width: 899px) {
     .pane { width: 100%; }
+    .pane:has(> :global(.composer .vkb)) .reader { min-height: min(120px, 12.5%); }
   }
   @media (min-width: 1200px) { .pane { position: static; width: var(--width-split); max-width: none; height: 100%; min-height: 0; z-index: auto; } }
 </style>

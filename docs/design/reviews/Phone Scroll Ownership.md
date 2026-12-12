@@ -43,4 +43,8 @@ Chromium dispatches touches through the browser protocol.
 Mobile WebKit uses scripted reader movement because Playwright exposes neither a swipe nor a wheel there.
 Both engines check taps, a held action, disabled Send, active hover rules and a desktop mouse control.
 Independent design review called for the crowded reader and preservation of hold cancellation.
-The final review covers these interactions and the shared viewport change.
+Shipment review added a long written message to the same fixture and counted actual form submissions.
+At 074cd4d the absolutely positioned list in `Composer.svelte:353` covered the swipe target in both engines.
+The separate keyboard and written-message checks had missed their combined height.
+With the list in the layout, a grid track could also cap the textarea before its CSS maximum, leaving the end of a long draft out of view.
+The combined check now requires more than 100 px of hit-tested reader space, a fully visible thumbnail and bottom row of keys, the end of the draft in view after typing, and zero submissions on hold followed by one on the next tap.

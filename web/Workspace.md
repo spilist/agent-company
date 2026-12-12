@@ -119,6 +119,8 @@ The frame fills the remaining height and anchors the rail, board keyboard, menu,
 Below 900 px a conversation covers the board and the stage becomes inert.
 Closing it returns to the same board position.
 Long drafts, written messages and attachment lists have their own bounded space inside the composer.
+With the on-page keyboard open, the pane reserves one eighth of its height for the reader up to 120 px.
+The written list shares composer space while typing a new message, and editing a written item expands it over the reader.
 A swipe in the reader stops at its ends.
 
 [Overlord's viewport fit](../vendor/overlord/web/src/viewport.ts) sets the shell height and top from the visual viewport, with a dynamic viewport fallback.
