@@ -11,18 +11,17 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::Path;
 
+const REPLAY: &str = "SELECT request,receipt FROM workspace_requests WHERE key=?1";
+
 fn submit(db: &Connection, root: &Path, request: &Request) -> Result<()> {
     let encoded = serde_json::to_string(request)?;
-    if storage::replay::<Value>(
-        db,
-        "SELECT request,receipt FROM workspace_requests WHERE key=?1",
-        &request.key,
-        &encoded,
-    )?
-    .is_some()
-    {
+    if storage::replay::<Value>(db, REPLAY, &request.key, &encoded)?.is_some() {
         return Ok(());
     }
+    record(db, root, request, &encoded)
+}
+
+fn record(db: &Connection, root: &Path, request: &Request, encoded: &str) -> Result<()> {
     let at: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
         r.get(0)
     })?;
@@ -37,16 +36,9 @@ fn submit(db: &Connection, root: &Path, request: &Request) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn comment(
-    db: &Connection,
-    root: &Path,
-    main: &str,
-    work: &Work,
-    body: String,
-) -> Result<()> {
-    let digest = storage::digest(format!("{}:{}", work.task, work.report).as_bytes());
-    let request = Request {
-        key: format!("repair-{}", &digest[..32]),
+fn task_comment(key: String, main: &str, work: &Work, body: String) -> Request {
+    Request {
+        key,
         actor: main.into(),
         acting: None,
         command: Command::Comment {
@@ -59,7 +51,18 @@ pub(super) fn comment(
             reason: None,
             report: None,
         },
-    };
+    }
+}
+
+pub(super) fn comment(
+    db: &Connection,
+    root: &Path,
+    main: &str,
+    work: &Work,
+    body: String,
+) -> Result<()> {
+    let digest = storage::digest(format!("{}:{}", work.task, work.report).as_bytes());
+    let request = task_comment(format!("repair-{}", &digest[..32]), main, work, body);
     submit(db, root, &request)
 }
 
@@ -81,22 +84,37 @@ pub(super) fn review_comment(
     let digest = storage::digest(
         format!("{}:{}:{}:{}", work.task, work.report, work.commit, detail).as_bytes(),
     );
-    let request = Request {
-        key: format!("landing-review-{}", &digest[..32]),
-        actor: main.into(),
-        acting: None,
-        command: Command::Comment {
-            thread: work.task.clone(),
-            body,
-            images: None,
-            image_releases: None,
-            in_reply_to: None,
-            outcome: None,
-            reason: None,
-            report: None,
-        },
-    };
-    submit(db, root, &request)
+    let key = format!("landing-review-{}", &digest[..32]);
+    // Match the persisted original. Amendments are separate and stay in place.
+    let original: Option<(String, bool)> = db
+        .query_row(
+            "SELECT actor, json_type(source,'$.record.main') IS 'true'
+             FROM workspace_comments WHERE id=?1 AND thread=?2 AND body=?3",
+            params![key, work.task, body],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let author = original.as_ref().map_or(main, |(actor, _)| actor.as_str());
+    let request = task_comment(key, author, work, body);
+    let encoded = serde_json::to_string(&request)?;
+    let receipt = storage::replay::<Value>(db, REPLAY, &request.key, &encoded)?;
+    // Only a new request can write, always as the current main.
+    match (original, receipt) {
+        (None, None) => record(db, root, &request, &encoded),
+        (Some((_, was_main)), Some(receipt))
+            if super::generated::review_replay(
+                was_main,
+                receipt["boundary"] == "authenticated_workspace",
+                receipt["actor"] == request.actor,
+                receipt["key"] == request.key,
+                receipt["result"]["comment"] == request.key,
+                receipt["result"]["thread"] == work.task,
+            ) =>
+        {
+            Ok(())
+        }
+        _ => Err(storage::DIFFERENT_INPUT.into()),
+    }
 }
 
 pub(super) fn rounds(db: &Connection, table: &str, task: &str) -> Result<u64> {

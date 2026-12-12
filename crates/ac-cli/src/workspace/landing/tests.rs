@@ -56,6 +56,117 @@ fn recover_failed_merge(dir: &Path, provider: &Path, script: &str) -> String {
 }
 
 #[test]
+fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipts() {
+    use crate::{storage, workspace::store};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let apply = |key: &str, command: Value| {
+        let request =
+            serde_json::from_value(json!({"actor":"commander","key":key,"command":command}))
+                .unwrap();
+        store::apply(root, &request, "authenticated_workspace").unwrap();
+    };
+    apply(
+        "register",
+        json!({"operation":"register","session":"former","engine":"codex","provider_session":"fixture","label":"Former"}),
+    );
+    apply(
+        "open",
+        json!({"operation":"open","title":"Review","body":"Check","requirements":"Check","session":"former","consumer":"commander"}),
+    );
+    let work = Work {
+        task: "ws-open-task".into(),
+        ..work()
+    };
+    let db = storage::database(&root.join("journal.sqlite3")).unwrap();
+    let snapshot: String = db
+        .query_row(
+            "SELECT digest FROM workspace_comments WHERE id='open'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let source = json!({"session":"ac.workspace","event":"open","snapshot":snapshot});
+    let post = |actor: &str, detail: &str, verdict: &str| {
+        repair::review_comment(
+            &db,
+            root,
+            actor,
+            &work,
+            &json!({"review_detail":detail,"review":verdict}),
+        )
+    };
+    // A participant can submit the exact key and text before becoming main.
+    post("former", "worker text", "pass").unwrap();
+    apply(
+        "main",
+        json!({"operation":"commission","role":"main","sessions":["former"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture"}),
+    );
+    apply(
+        "bind",
+        json!({"operation":"bind","commission":"main","generation":0,"session":"former","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}),
+    );
+    post("former", "main text", "pass").unwrap();
+    for result in [
+        post("former", "worker text", "pass"),
+        post("successor", "worker text", "pass"),
+        post("successor", "main text", "blocker"),
+    ] {
+        assert_eq!(result.unwrap_err().to_string(), storage::DIFFERENT_INPUT);
+    }
+    post("successor", "main text", "pass").unwrap();
+    let key: String = db
+        .query_row(
+            "SELECT id FROM workspace_comments WHERE body LIKE '%main text'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let delete = "DELETE FROM workspace_comments WHERE id=?1";
+    let mutations: &[&[&str]] = &[
+        &[
+            "UPDATE workspace_requests SET receipt=json_set(receipt,'$.result.thread','other') WHERE key=?1",
+        ],
+        &["UPDATE workspace_comments SET body='other' WHERE id=?1"],
+        &["UPDATE workspace_comments SET thread='other' WHERE id=?1"],
+        &["DELETE FROM workspace_requests WHERE key=?1"],
+        &[delete],
+        &[
+            delete,
+            "UPDATE workspace_requests SET receipt='{}' WHERE key=?1",
+        ],
+    ];
+    for changes in mutations {
+        db.execute_batch("SAVEPOINT damage").unwrap();
+        for statement in *changes {
+            assert_eq!(db.execute(statement, [&key]).unwrap(), 1);
+        }
+        for main in ["former", "successor"] {
+            assert_eq!(
+                post(main, "main text", "pass").unwrap_err().to_string(),
+                storage::DIFFERENT_INPUT,
+                "{main} {changes:?}"
+            );
+        }
+        db.execute_batch("ROLLBACK TO damage; RELEASE damage")
+            .unwrap();
+    }
+    let amendment = serde_json::from_value(json!({"key":"edit","actor":"former","command":{
+        "operation":"amend","thread":work.task,"comment":key,"body":"Clarified"}}))
+    .unwrap();
+    store::apply(root, &amendment, "authenticated_workspace").unwrap();
+    post("successor", "main text", "pass").unwrap();
+    assert_eq!(
+        crate::workspace::amendments::latest(&db, &key)
+            .unwrap()
+            .unwrap()
+            .body,
+        "Clarified"
+    );
+}
+
+#[test]
 fn opens_tests_exact_integration_then_merges_and_installs() {
     let dir = tempfile::tempdir().unwrap();
     let provider = provider(dir.path());

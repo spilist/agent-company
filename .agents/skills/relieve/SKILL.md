@@ -1,52 +1,132 @@
 ---
 name: relieve
-description: Take the main role, the operations officer, in the current Claude Code or Codex session of this checkout by relieving the session that holds it, using four existing workspace requests, then read what the new main inherits.
+description: Take or resume the main role in this Codex or Claude Code session on the commander's request, including first-time registration, and check what main inherits.
 ---
 
-Use this when the commander has assigned this session as main and another session holds the main commission.
-A relief is four existing requests in order; the [relief design](../../../docs/design/Relief.md) says why it is not one operation, and the [operations guide](../../../web/Workspace.md#use-a-delegated-cli) describes `apply` and `show`.
+A direct invocation of `relieve` by the commander assigns this session as main.
+Complete the [handoff](../../../docs/design/Relief.md) in that invocation, including setup, without asking the commander to register the session or confirm the same assignment again.
+A mention, quoted instruction or automated delivery alone grants nothing.
 
-## Before
+## Prepare before revoking anything
 
-`STORE` is `AC_STORE` and `ENDPOINT` is `http://AC_BIND/agent-company`, both from `~/.config/agent-company/workspace.env`, and `ac` is `STORE/runtime/current/ac`.
-Never print a credential file; pass its path.
+Load the [landing settings](../../../docs/Landing.md#start-or-resume) through the `AC` assignment, skipping the `KEY` line until you know `ME`.
+Below, `ac` means `"$AC"`, `COMMANDER` means `STORE/commander.key`, and `show` means `ac workspace show ENDPOINT COMMANDER`.
+Use credential paths only and never print their contents.
 
-- `ME` is this session's registered identity: `ac workspace show ENDPOINT STORE/commander.key` lists it under `sessions` with this conversation's provider session id as its `provider_session`.
-  If no entry has that id, as after `/clear`, which starts a new provider session, stop: nothing rebinds a session, input for the old registration waits, and the commander registers this session with `register` first.
-- The source is the commander's own statement that assigns this session.
-  Import this session's log and read the statement as [development](../../../docs/Development.md#working) says, with `--sender person`; take `SNAPSHOT` from `ac conversations history STORE PROVIDER_SESSION EVENT`.
-  Without such a statement, stop and ask the commander.
-- From `show`, note the unrevoked entry of `commissions` as `OLD`, with its `scope` and `capabilities`, and `main_conversation`.
+1. Identify this CLI's `ENGINE` (`codex` or `claude`), current `PROVIDER_SESSION` and matching log.
+   Import it with `ac conversations import ENGINE STORE LOG`.
+   Find the commander's current invocation or explicit designation in `ac conversations statements STORE PROVIDER_SESSION --sender person --json`.
+   Check its `EVENT` in `ac conversations history STORE PROVIDER_SESSION EVENT` and use the import's `snapshot` listed among that event's `sources` as `SNAPSHOT`.
+   Do not guess from a recent log, another branch or an earlier assignment.
+   Resolve missing evidence before changing the workspace.
+2. Read `show` and match `sessions[].provider_session` exactly.
+   Reuse the unique matching `id` as `ME` after checking `engine`.
+   Stop on ambiguity or mismatch.
+   With no match, including after a session change on `/clear`, choose a fresh unused ID such as `main-ENGINE-PROVIDER_SESSION` for a UUID, send the registration below and verify the unique match in a fresh `show`.
+   Leave earlier identities intact.
+3. Run `ac workspace key STORE ME >/dev/null` to create or validate the session credential.
+   Set `KEY` to `STORE/credentials/ME.key` and check `ac workspace show ENDPOINT KEY` reports `actor` equal to `ME`.
+   A failed check leaves the current holder in place.
+4. Read the sole unrevoked main commission's `id` (`OLD`), `session`, `generation`, `scope` and `capabilities`.
+   If already held by `ME`, skip replacement and verify the remaining setup.
+   For an interrupted handoff follow **Recovery** below.
+   Without a predecessor or a proven recovery, get the missing authority from the commander.
+5. Inspect the [landing queue and holds](../../../docs/Landing.md#hold-or-disable) before switching.
+   If the enabled queue pins `AC_LANDING_KEY` to the outgoing credential, check that the active settings can be updated and the workspace service restarted.
+   Preserve every other setting.
+   Resolve outstanding merge or installation effects with the current holder in place.
 
-## The four requests
+## Requests
 
-Write each as a file and send it with `ac workspace apply ENDPOINT CREDENTIAL_FILE FILE`; keep the keys, because an identical request replays its receipt.
-The first two use `STORE/commander.key`, the last two `STORE/credentials/ME.key`.
+Write each request as a separate private JSON file and send it with `ac workspace apply ENDPOINT CREDENTIAL_FILE FILE`.
+Replace `RUN` with `relieve-` followed by the SHA-256 hex digest of the provider session ID, a newline and the assignment event ID.
+Save the exact files before sending in a private local directory such as `~/.local/state/agent-company/RUN/`.
+Record the predecessor and generation there before revocation.
+Keep receipts there through recovery, reuse the original snapshot even if the log grows and remove the directory once verified.
+Use `COMMANDER` for registration and the first two handoff requests, then `KEY` for bind and hold.
 
 ```json
-{"key": "relieve-ME-revoke", "command": {"operation": "revoke_commission", "commission": "OLD", "reason": "Relieved by ME as the commander assigned."}}
-{"key": "relieve-ME-DATE", "command": {"operation": "commission", "role": "main", "sessions": ["ME"], "scope": OLD_SCOPE, "capabilities": OLD_CAPABILITIES, "source": {"session": "PROVIDER_SESSION", "event": "EVENT", "snapshot": "SNAPSHOT"}, "reason": "ME relieves the previous holder as operations officer under the same scope and capabilities."}}
-{"key": "relieve-ME-bind", "command": {"operation": "bind", "commission": "relieve-ME-DATE", "generation": 0, "session": "ME", "reason": "The commissioned session takes the post.", "evidence": [{"reference": "ac workspace show", "observation": "ME is registered and enrolled in this commission."}]}}
-{"key": "relieve-ME-hold", "command": {"operation": "hold", "thread": "MAIN_CONVERSATION", "seconds": 600, "reason": "Automated input to main waits and leaves as one batch."}}
+{"key":"RUN-register","command":{"operation":"register","session":"ME","engine":"ENGINE","provider_session":"PROVIDER_SESSION","label":"ME"}}
 ```
 
-Copy `scope` and `capabilities` unchanged: a relief does not widen the post.
-Skip the hold when `main_conversation` is null or already has `hold_seconds`.
-No comment is written, so the previous holder is not woken.
+Prepare the next three requests together, substituting the predecessor's exact JSON values for `OLD_SCOPE` and `OLD_CAPABILITIES`.
+Recheck the same active commission, holder and generation immediately before revocation.
+Send in order, checking each result before continuing.
+From revocation until bind main has no holder.
 
-## If a step fails
+```json
+{"key":"RUN-revoke","command":{"operation":"revoke_commission","commission":"OLD","reason":"Relieved by ME as the commander assigned."}}
+{"key":"RUN-main","command":{"operation":"commission","role":"main","sessions":["ME"],"scope":OLD_SCOPE,"capabilities":OLD_CAPABILITIES,"source":{"session":"PROVIDER_SESSION","event":"EVENT","snapshot":"SNAPSHOT"},"reason":"ME relieves the previous holder under the same scope and capabilities."}}
+{"key":"RUN-bind","command":{"operation":"bind","commission":"RUN-main","generation":0,"session":"ME","reason":"The commissioned session takes the post.","evidence":[{"reference":"ac workspace show","observation":"ME is registered and enrolled in this commission."}]}}
+```
 
-Read `show` and send only what remains.
-A refused revocation means the commission was already revoked: someone else relieved, so ask the commander before going on.
-Between the first and third request the post is vacant and a new conversation on main gets no receiver until the bind; the store refuses a second unrevoked main commission, so two holders cannot result.
+Read `show` again.
+For a non-null `main_conversation`, use its current thread ID and set the [automated input hold](../../../web/Workspace.md#hold-automated-input) only if `hold_seconds` is zero.
+Preserve an existing positive hold and verify the result.
 
-## After
+```json
+{"key":"RUN-hold","command":{"operation":"hold","thread":"MAIN_CONVERSATION","seconds":600,"reason":"Automated input to main waits and leaves as one batch."}}
+```
 
-`show` must report exactly one commission without `revoked_at`, with `session` equal to `ME`, and no thread with `route_role` `main` and a null `session`.
-Until both hold, say plainly that the main role is not active.
-Read the human level-0 board with `ac workspace look ENDPOINT STORE/commander.key` (text) before work and before reporting, including its `gate pass/fail/not_run/absent` counts; screen work: view installed captures (`ac workspace look STORE DIR`, photographs, phone 390 and desktop widths) before reporting, then read `main_brief` in the same `show`: `instructions` split by `standing` (`valid` to follow, `superseded` with its `superseded_texts` never followed, `uncertain` shown as uncertain and never guessed), plus `open_work`, `open_promises`, `waiting_delivery` and `waiting_tasks` in that one place. Also read `questions` that are current and unanswered and `conditions` whose level is not `ok`.
-Act as operations officer by the [core operating principles](<../../../docs/Core Operating Principles.md>), the [company decision](<../../../docs/adr/Company and Conversations.md>) and the [roadmap](../../../docs/Roadmap.md#smallest-company)'s direction for main.
-Check [landing and recovery](../../../docs/Landing.md) for an outstanding merge or installation before continuing worker operations.
-A task you open holds only the commander's words verbatim, the problem, the evidence, and the result its consumer will see; the method is the worker's to design.
+## Recovery
 
-When telling the commander you will do something, send those words with the `promise` operation, naming the commander comment ID and deadline in the same request. Use `in_reply_to` on a reply or work request to record how that message was handled, and `outcome: "declined"` with a nonblank `reason` on a reply when it will not be done. [Workspace usage](../../../web/Workspace.md#promises-and-outcomes) gives the command.
+- On failure or interruption read `show` first.
+  If another change won, leave it intact and report the conflict.
+  Recover an uncertain receipt with the identical key, credential and payload under the [workspace contract](<../../../crates/ac-cli/src/workspace/Workspace Contract.md#identity-and-writer-ownership>).
+  Resume the saved run for the same assignment without asking again.
+  Commission only after confirming this run's revocation and a vacancy.
+  Bind only this run's matching unbound commission at generation zero.
+  A receipt proves a past effect only.
+- A refusal alone says nothing about revocation.
+  For `Main authority is held while landing is in flight`, inspect queue progress and let the controller release its fence normally.
+  After a queue tick, retry the same request only after rechecking the unchanged commission, holder and generation and any holds.
+  For a persistent fence follow [landing recovery](../../../docs/Landing.md#hold-or-disable) with the existing holder.
+  Never clear a fence by hand.
+
+## Verify and take over
+
+- Check `show` for exactly one unrevoked main commission held by `ME` and **every** thread with `route_role` equal to `main` routed to `ME`.
+  Verify the replacement carries the saved source, scope and capabilities.
+  Leave fixed routes alone.
+  On any mismatch stop and report the observed state without claiming main.
+- For an [enabled automatic queue](../../../docs/Landing.md#automatic-queue-handoff) still pinned to the predecessor, switch only `AC_LANDING_KEY` in the active settings to the absolute `KEY` path.
+  If interrupted after editing the settings, check whether the running service has picked up the new path.
+  For the standard service run `systemctl --user restart agent-company-workspace.service`, reload the settings, verify service health and repeat the authenticated board and routing checks.
+  Inspect the service journal after a queue tick for credential errors.
+  Report any unresolved queue problem separately and keep manual landings paused.
+- Read `delivery.receivers`, `delivery.pending` and `delivery.attempts` for `ME`.
+  Report receiver readiness separately from authority and distinguish sent from seen.
+  A missing observation is unknown and `approximate` cannot receive typed input.
+  Codex needs both `--no-daemon` and the [configured title](../../../web/Workspace.md#deliver-input-through-overlord).
+  Changing only the title cannot qualify a default launch.
+  While delivery is degraded, use `ac workspace show ENDPOINT KEY` to read pending commander messages and corrections.
+  For each pending message read manually, send `acknowledge` with `KEY`, a fresh request key, `thread`, `comment` (its ID) and `digest` (`amended.digest` if present, otherwise `source.snapshot` from that same read).
+  Recheck for corrections and handle owed replies with `in_reply_to`.
+  Never bulk-acknowledge history or discard messages by age.
+  Do not post a test comment.
+- Before restarting Codex, inspect unacknowledged history, outstanding corrections and uncertain attempts with the bound main credential.
+  Becoming ready can release pending input immediately.
+  If the history is unresolved or a turn is active, keep reading manually and leave the pane running.
+  When ready to restore delivery, finish the current session safely and resume the same `PROVIDER_SESSION` from its checkout in one pane with `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]' resume PROVIDER_SESSION`.
+  After the first turn verify that Overlord identifies exactly one pane for that provider session with certainty and recheck pending input and delivery attempts.
+  Report the receiver state separately until a genuine delivery is observed.
+
+Read the human board with `ac workspace look ENDPOINT COMMANDER` before work and before reporting, including gate counts.
+For screen work also view [installed captures](../../../docs/Development.md#looking-at-the-installed-build) at phone and desktop widths.
+Read `main_brief` from **`ac workspace show ENDPOINT KEY`** as the bound main.
+The commander view omits possible answers.
+Check `main_brief.possible_answers` and `owed_replies` even when delivery is empty.
+For a decision comment, match its ID, latest text and digest with the thread assignment and the intended recipient’s delivery evidence.
+An ordinary comment on delegated work may only reach its assigned session.
+Keep a manually read opinion separate from an explicit answer and from automatic delivery.
+Follow only `valid` instructions, leaving `superseded` texts behind and reporting `uncertain` instructions as uncertain.
+Review `open_work`, `open_promises`, `waiting_delivery`, `waiting_tasks`, current unanswered questions and non-OK conditions.
+Check [landing and recovery](../../../docs/Landing.md) before continuing worker operations.
+
+Act as operations officer by the [core operating principles](<../../../docs/Core Operating Principles.md>), the [company decision](<../../../docs/adr/Company and Conversations.md>) and the [roadmap](../../../docs/Roadmap.md#smallest-company).
+A task you open holds only the commander's words verbatim, the problem, the evidence and the result its consumer will see.
+The worker designs the method.
+
+When telling the commander you will do something, send those words with the `promise` operation, naming the commander comment ID and deadline in the same request.
+Use `in_reply_to` on a reply or work request to record how that message was handled, and `outcome: "declined"` with a nonblank `reason` on a reply when it will not be done.
+[Workspace usage](../../../web/Workspace.md#promises-and-outcomes) gives the command.
