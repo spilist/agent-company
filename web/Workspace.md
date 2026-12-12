@@ -16,6 +16,24 @@ Register an existing session with the commander credential before routing work t
 The browser keeps the capability for its tab; Disconnect clears it while retaining drafts.
 Keep commander and session credentials in private files; do not paste them into requests, issues, source files or URLs.
 
+## Page updates
+
+Settings shows the full Git revision of the loaded client.
+A visible tab or home-screen app checks the served revision every three seconds and on return, including reconnect and page restoration.
+Allow one successful response after the next check.
+After a failed check it keeps the page and tries again.
+A tab opened before these checks shipped needs one manual reload.
+
+An idle page reloads at its current address, restoring the board and conversation reading positions.
+While typing, **New version ready** appears until you send or leave the field.
+Finish or cancel an open message edit or redo form first.
+The page waits for uploads and writes and checks the version again before reloading.
+For a screenshot, attach it while viewing the page you want to report.
+The recorded client release identifies the page that attached the file, even if you send the draft on a later release.
+An imported image by itself cannot establish the release at capture.
+
+## Writing
+
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, and a whiteboard has only **New post-it**, which opens an input inside that whiteboard; an answer to a decision takes pasted or attached images like any message, and they stay with the recorded answer.
 No input floats over the page.

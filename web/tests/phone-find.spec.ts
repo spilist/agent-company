@@ -238,3 +238,71 @@ test.describe('first screen', () => {
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 });
+
+for (const width of [390, 1280]) test.describe(`client release at ${width}`, () => {
+  const phone = width === 390;
+  test.use({ viewport: { width, height: phone ? 844 : 800 }, isMobile: phone, hasTouch: phone });
+
+  test('a release change waits for editing and restores the reading position and unsent image', async ({ page }, info) => {
+    if (phone) await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { value: true });
+      const native = window.matchMedia.bind(window);
+      window.matchMedia = query => native(query === '(display-mode: standalone)' ? 'all' : query);
+    });
+    const f = await started(page);
+    try {
+      const before = (await (await page.request.get(f.origin + '/agent-company/_app/version.json')).json()).version;
+      expect(before).toMatch(/^[a-f0-9]{40}$/);
+      const thread = f.show().comments[0].thread;
+      await f.apply('commander', { operation: 'comment', thread, body: 'Reading\n'.repeat(100) });
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await open(page, 'Alpha plan');
+      const box = pane(page).locator('.pane-body');
+      const field = pane(page).getByLabel('Message', { exact: true });
+      const notice = page.getByText('New version ready', { exact: true });
+      const shotFile = { name: 'before.png', mimeType: 'image/png', buffer: await page.screenshot() };
+      await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles(shotFile);
+      await expect(pane(page).locator('.thumb img')).toBeVisible();
+      await field.fill('Still writing');
+      await expect.poll(() => box.evaluate(el => el.scrollHeight)).toBeGreaterThan(1000);
+      await box.evaluate(el => el.scrollTop = 186);
+      const url = page.url();
+      let changed = true;
+      let navigations = 0;
+      page.on('request', request => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) { changed = false; navigations++; } });
+      await page.route('**/_app/version.json', route => changed
+        ? route.fulfill({ json: { version: 'a'.repeat(40) } })
+        : route.continue());
+      await expect(notice).toBeVisible({ timeout: 6000 });
+      await expect(field).toBeFocused();
+      await shot(page, info, `release-${width}-editing`);
+      changed = false;
+      await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
+      await expect(notice).toHaveCount(0);
+      expect(navigations).toBe(0);
+      changed = true;
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await expect(notice).toBeVisible();
+      await field.blur();
+      await expect.poll(() => navigations).toBe(1);
+      await expect(field).toHaveValue('Still writing');
+      await expect(pane(page).locator('.thumb img')).toBeVisible();
+      await expect(page).toHaveURL(url);
+      await expect.poll(() => box.evaluate(el => el.scrollTop)).toBe(186);
+      await field.fill('Send once');
+      changed = true;
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await expect(notice).toBeVisible();
+      await page.route('**/api/commands', async route => {
+        await page.waitForTimeout(350);
+        expect(navigations).toBe(1);
+        await route.continue();
+      });
+      const send = pane(page).locator('button.send');
+      if (phone) await send.tap(); else await send.click();
+      await expect.poll(() => navigations).toBe(2);
+      await expect(field).toHaveValue('');
+      expect(f.show().comments.filter(c => c.body === 'Send once').map(c => c.images[0].client_release)).toEqual([before]);
+    } finally { await f.close(); }
+  });
+});
