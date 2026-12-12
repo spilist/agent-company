@@ -167,6 +167,8 @@ Automatic starts use the starter's PATH, while the Overlord daemon uses its own 
 Keep the executable and its runtime visible to both services and repeat the [local quota check](<design/reviews/Native Worker Observations.md#service-path-and-usage>) when a CLI or runtime moves.
 `CLIS` and `ACCOUNT` in `workspace.env` are optional inventory labels and have no effect on rotation.
 
+Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) to refresh the peer reading and identify each manually registered trial on the board.
+
 ## Start the session and register it
 
 `ac worker start` and `ac worker pass` start a window through the overlord of the machine they run on and write the credential into that machine's workspace store, so they cannot start a session on `NEW` from `MAIN` yet; the steps below do by hand what they do.

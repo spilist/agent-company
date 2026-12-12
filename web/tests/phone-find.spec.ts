@@ -199,7 +199,7 @@ test.describe('first screen', () => {
       expect(await page.evaluate(() => scrollY)).toBe(0);
       expect(await panel.evaluate(el => [12, 195, 370].every(x => el.contains(document.elementFromPoint(x, 830))))).toBe(true);
       const tokens = toolbar.getByRole('button', { name: 'Tokens' });
-      const table = page.locator('.token-row .tokens');
+      const table = page.locator('.rail-row .tokens');
       await field.fill('Review the page');
       const place = await stage.evaluate(el => el.scrollTop);
       await tokens.tap();
@@ -262,7 +262,7 @@ test.describe('first screen', () => {
       await tokens.tap();
       expect(await tap('Links')).toEqual(['Links']);
       await expect(heading).toBeInViewport({ ratio: 1 });
-      await expect(page.locator('.token-row, .pane, .vkb, .workspace .composer')).toHaveCount(0);
+      await expect(page.locator('.rail-row, .pane, .vkb, .workspace .composer')).toHaveCount(0);
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 });

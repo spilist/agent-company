@@ -1,3 +1,6 @@
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { shot } from './comment-fixture.ts';
 import { expect, test, type Page } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
@@ -112,3 +115,92 @@ test('an edit started before another writer saves is refused and keeps the other
     await fixture.close();
   }
 });
+
+for (const width of [390, 1280]) {
+  test(`machine evidence stays with its CLI at ${width}px`, async ({ browser }, info) => {
+    test.setTimeout(60000);
+    const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390, isMobile: width === 390 });
+    const f = new Fixture();
+    try {
+      await f.start();
+      const write = (name: string, record: unknown) => writeFileSync(join(f.store, name), JSON.stringify(record));
+      const checked_at = Date.now();
+      const codex = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: checked_at, reset_at: null } };
+      const missing = { profile: 'missing', observer: false, configured: false, quota: null };
+      const claude = { ...codex, quota: { ...codex.quota, positive: false } };
+      const opencode = { ...codex, quota: null };
+      write('worker-local.json', [{ host: 'local', checked_at, agents: { codex, claude, muse: codex, agy: missing } }, ['laptop', 'server']]);
+      const laptop = { host: 'laptop', checked_at, agents: { codex, opencode } };
+      const server = { host: 'server', checked_at, agents: { codex, opencode: missing } };
+      write('worker-peers.json', { laptop, server });
+      await f.connect(page);
+      await f.say(page);
+      await f.enroll();
+      const session = 'fixture-codex';
+      const task = (await f.apply(session, { operation: 'open', title: 'Check the install guide', body: 'Read it.', requirements: 'Check prerequisites.', session, consumer: 'commander' })).result.object;
+      const basis = () => f.thread(task).basis.task!.expected;
+      const take = await f.apply(session, { operation: 'take', task, expected: basis() });
+      await f.apply(session, { operation: 'report', task, expected: basis(), sortie: take.result.key, summary: 'Checked.', evidence: [{ reference: 'guide', observation: 'Reviewed.' }] });
+      const run = { session, host: 'laptop', agent: 'codex', task, test: true };
+      write('worker-runs.json', [run]);
+      await page.goto(`${f.origin}/agent-company/`);
+      const toggle = page.getByRole('button', { name: 'Machines', exact: true });
+      await expect(page.locator('main').getByText('Machines and CLIs')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Tokens' })).toHaveCount(0);
+      await expect(toggle).toBeInViewport();
+      await toggle.click();
+      const table = page.getByRole('table', { name: 'Machines and CLIs' });
+      const cell = (name: string) => table.getByRole('button', { name: new RegExp('^' + name + ',') });
+      const code = cell('laptop Codex');
+      const other = cell('laptop OpenCode');
+      const local = cell('local Codex');
+      const detail = page.getByRole('region', { name: 'CLI details' });
+      await expect(code).toContainText('Test only', { timeout: 15000 });
+      await expect(code.locator('time')).toHaveCount(0);
+      await expect(code).toContainText('Ready');
+      await expect(page.locator('.machines header')).toContainText('Auto off');
+      await expect(other).toHaveText('No usage data');
+      await expect(cell('server Codex')).toHaveText('Ready');
+      await expect(cell('server OpenCode')).toHaveText('Missing');
+      await expect(cell('local Claude')).toHaveText('At limit');
+      await expect(table.getByRole('row', { name: /agy/i })).toHaveCount(0);
+      await expect(table.getByRole('row', { name: /^OpenCode/ }).locator('td').first()).toBeEmpty();
+      await table.getByRole('columnheader').getByRole('button', { name: /^local / }).click();
+      await expect(page.getByRole('region', { name: 'Machine details' })).toContainText('Missing from PATH · agy');
+      await code.click();
+      await expect(detail).toContainText('Test ·');
+      await expect(detail).toContainText('Check the install guide');
+      await code.click();
+      const refreshed = { ...laptop, agents: { codex, opencode: { ...opencode, quota: codex.quota } } };
+      write('worker-peers.json', { laptop: refreshed, server });
+      write('worker-runs.json', [{ ...run, test: false }]);
+      const reported = f.show().journal.tasks.find(t => t.id === task)!.reports.at(-1)!.recorded_at;
+      await expect(code.locator('time')).toHaveAttribute('datetime', reported, { timeout: 15000 });
+      await expect(code.locator('time')).toBeInViewport();
+      await expect(code.locator('time')).toHaveText(/\d{2}:\d{2}/);
+      await expect(code).not.toContainText('Test only');
+      await expect(other).toHaveText('Ready');
+      await expect(table.locator('time')).toHaveCount(1);
+      expect(await table.evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.parentElement!.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
+      await page.mouse.move(0, 0);
+      await shot(page, info, `machines-${width}`);
+      const expires = Date.now() + 7000;
+      write('worker-peers.json', { laptop: { ...refreshed, checked_at: expires - 1_200_000 }, server });
+      await expect(code).toContainText('Ready');
+      // With the exact same file and journal, the open board must age out.
+      await expect(code).toContainText('Stale', { timeout: 15000 });
+      await expect(code.locator('time')).toHaveAttribute('datetime', reported);
+      await expect(other).toHaveCount(0);
+      await expect(code).not.toContainText('Ready');
+      write('worker-runs.json', [{ ...run, host: 'local', test: false }]);
+      await expect(local.locator('time')).toHaveAttribute('datetime', reported, { timeout: 15000 });
+      await expect(code).toHaveCount(0);
+      await local.click();
+      await expect(detail).toContainText('Last report');
+      await expect(detail).toContainText('Start unknown');
+      await detail.getByRole('button', { name: 'Check the install guide' }).click();
+      await expect(table).toBeHidden();
+      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
+    } finally { await f.close(); await page.close(); }
+  });
+}

@@ -47,6 +47,9 @@ if [ "$1 $2" = "usage --json" ]; then
   echo probe >> "$HOME/checks"
   echo '{{"allowance":{allowance}}}'
 else
+  if [ -n "$OPENCODE_CONFIG_CONTENT" ]; then
+    printf '%s' "$OPENCODE_CONFIG_CONTENT" > .worker/config
+  fi
   printf '%s\n' "$HOME" "$PWD" "$@" > .worker/seen
 fi
 "#
@@ -61,6 +64,9 @@ fi
         extensions.push(json!({"id":"muse-quota","kind":"quota","builtin":true,"enabled":true,"missing_requires":[]}));
         let reset = now / 1000 + 600;
         windows = json!([{"label":"window","remaining":70,"resets_at":reset},{"label":"weekly","remaining":1,"resets_at":reset}]);
+    }
+    if cli == "opencode" {
+        windows = go_windows();
     }
     stand.extensions(extensions);
     let id = if cli == "muse" {
@@ -78,6 +84,10 @@ fi
     stand.quotas(json!({"accounts":accounts}));
 }
 
+fn go_windows() -> Value {
+    json!([{"label":"5h","remaining":70},{"label":"7d","remaining":30},{"label":"month","remaining":50}])
+}
+
 pub(super) fn enter(root: &Path, cli: &str, name: &str) {
     let tree = root.join("slots/1/tree");
     let files = tree.join(".worker");
@@ -92,6 +102,21 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
             .output()
             .unwrap()
     };
+    let store = root.join(".local/share/opencode/opencode.db");
+    if cli == "opencode" && store.exists() {
+        let db = rusqlite::Connection::open(&store).unwrap();
+        let change = |key: &str| {
+            db.execute(
+                "UPDATE credential SET value=?1 WHERE integration_id='opencode-go' AND active=1",
+                [json!({"type":"key","key":key}).to_string()],
+            )
+            .unwrap();
+        };
+        change("another");
+        assert!(!enter().status.success());
+        assert!(!files.join("entered").exists());
+        change("account-private");
+    }
     let output = enter();
     assert!(
         output.status.success(),
@@ -101,6 +126,15 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
     let seen = fs::read_to_string(files.join("seen")).unwrap();
     let flags = match cli {
         "agy" => "--dangerously-skip-permissions\n-i".to_owned(),
+        "opencode" if store.exists() => {
+            let config: Value =
+                serde_json::from_slice(&fs::read(files.join("config")).unwrap()).unwrap();
+            assert_eq!(
+                config,
+                json!({"model":"opencode-go/custom","enabled_providers":["opencode-go"]})
+            );
+            "--auto\n--standalone\n--prompt".to_owned()
+        }
         "opencode" => "--model\nopencode-go/custom\n--auto\n--prompt".to_owned(),
         "muse" => {
             assert!(!root.join("checks").exists());
@@ -202,7 +236,9 @@ fn invalid_automatic_model_is_excluded_before_cursor_commit() {
         let caps = |id: &str| json!({"id":id,"kind":"agent","builtin":true,"enabled":true,"missing_requires":[]});
         stand.extensions(vec![caps("opencode"), caps("codex")]);
         let quota = |provider: &str| json!({"id":format!("{provider}:1a40d318853e04e906f7"),"provider":provider,"updated_at":now,"windows":[{"remaining":10}]});
-        stand.quotas(json!({"accounts":[quota("go"),quota("codex")]}));
+        let mut go = quota("go");
+        go["windows"] = go_windows();
+        stand.quotas(json!({"accounts":[go,quota("codex")]}));
         // The probe has no checkout mapping. Stop after selection and before a slot.
         let selected = attempt();
         assert!(String::from_utf8_lossy(&selected.stderr).contains("no checkout"));
@@ -210,4 +246,88 @@ fn invalid_automatic_model_is_excluded_before_cursor_commit() {
         assert!(stand.posts(201).is_empty());
         stand.extensions(vec![caps("opencode")]);
     });
+}
+
+#[test]
+fn stored_go_login_cannot_borrow_legacy_usage() {
+    let w = Workspace::empty();
+    let root = w.directory.path();
+    let stand = Overlord::start(&w, vec![]);
+    let bin = root.join("bin");
+    fs::create_dir(&bin).unwrap();
+    fs::write(root.join("agents.json"), "[]").unwrap();
+    install(root, &stand, "opencode");
+    let probe = |verb: &str, path: &Path| {
+        let result = Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["worker", verb])
+            .env_clear()
+            .env("HOME", root)
+            .env("PATH", path)
+            .env(
+                "AC_OVERLORD",
+                fs::read_to_string(root.join("overlord")).unwrap(),
+            )
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let json: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert!(!json.to_string().contains("private"));
+        if verb == "survey" {
+            json["agents"]["opencode"].clone()
+        } else {
+            json.as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["agent"] == "opencode")
+                .unwrap()
+                .clone()
+        }
+    };
+    assert_eq!(probe("survey", &bin)["quota"]["positive"], true);
+    let data = root.join(".local/share/opencode");
+    let db = rusqlite::Connection::open(data.join("opencode.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE credential(integration_id TEXT, active INTEGER, value TEXT);
+        INSERT INTO credential VALUES ('other-private',1,'{}'),('opencode-go',0,'{}');",
+    )
+    .unwrap();
+    assert_eq!(probe("survey", &bin)["profile"], "unverified");
+    db.execute_batch("INSERT INTO credential VALUES ('opencode-go',1,'bad')")
+        .unwrap();
+    assert_eq!(probe("survey", root)["profile"], "missing");
+    let set = |value: Value| {
+        db.execute(
+            "UPDATE credential SET value=?1 WHERE active=1 AND integration_id='opencode-go'",
+            [value.to_string()],
+        )
+        .unwrap();
+    };
+    for invalid in [json!({"type":"key","key":" "}), json!({"type":"other"})] {
+        set(invalid);
+        let invalid_read = probe("survey", &bin);
+        assert_eq!(invalid_read["profile"], "unverified");
+        assert_eq!(invalid_read["quota"], Value::Null);
+    }
+    set(json!({"type":"oauth"}));
+    assert_eq!(probe("survey", &bin)["profile"], "go_login");
+    set(json!({"type":"key","key":"different-private"}));
+    let login = probe("survey", &bin);
+    assert_eq!(login["profile"], "recognized");
+    assert_eq!(login["quota"], Value::Null);
+    fs::remove_file(data.join("auth.json")).unwrap();
+    assert_eq!(probe("survey", &bin), login);
+    let listed = probe("list", &bin);
+    assert_eq!(listed["recognized"], true);
+    assert_eq!(listed["problem"], Value::Null);
+    set(json!({"type":"key","key":"account-private"}));
+    assert_eq!(probe("survey", &bin)["quota"]["positive"], true);
+    db.execute_batch("INSERT INTO credential VALUES ('opencode-go',1,'{}')")
+        .unwrap();
+    assert_eq!(probe("survey", &bin)["profile"], "unverified");
+    assert!(!w.store.join("worker-rotation.sqlite").exists());
+    assert!(stand.posts(201).is_empty());
 }
