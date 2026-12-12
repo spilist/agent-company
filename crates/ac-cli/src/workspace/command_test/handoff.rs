@@ -5,6 +5,26 @@ fn read(w: &Workspace, thread: &str, actor: &str, key: &str) {
 }
 
 #[test]
+fn handoff_legacy_acknowledgement_without_a_digest_keeps_the_message_pending() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    read(&w, &thread, "worker-a", "legacy-read");
+    w.apply("bind-b", "worker-b", binding(1, "worker-b"));
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let changed = db.execute(
+        "UPDATE workspace_requests SET request=json_remove(request,'$.command.digest') WHERE key='legacy-read'",
+        [],
+    ).unwrap();
+    assert_eq!(changed, 1);
+    let view = w.show();
+    assert_eq!(
+        view["delivery"]["pending"][0]["commander"],
+        json!(["intent"])
+    );
+    assert_eq!(view["owed_replies"][0]["session"], "worker-b");
+}
+
+#[test]
 fn handoff_preserves_exact_receipts_and_separate_reply_debt() {
     let w = Workspace::new();
     let thread = start(&w);

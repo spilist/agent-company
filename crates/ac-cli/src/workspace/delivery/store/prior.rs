@@ -69,7 +69,7 @@ WITH sources AS MATERIALIZED (
     CROSS JOIN json_each(d.document,'$.messages') msg
 ), evidence AS MATERIALIZED (
     SELECT c.id,c.latest_digest,h.session,h.attempt,h.sequence,
-           prior_evidence(a.amendment=c.latest AND h.digest=c.latest_digest,
+           prior_evidence(a.amendment=c.latest AND COALESCE(h.digest=c.latest_digest,0),
                  h.hand,h.attempt IS NOT NULL,COALESCE(h.identity,0),
                  h.continuous,h.observed,h.hook) AS kind
     FROM sources h JOIN delivery_posts c ON c.id=h.comment AND c.thread=h.thread

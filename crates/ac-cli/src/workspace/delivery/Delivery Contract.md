@@ -10,6 +10,7 @@ A new comment, an amendment without a matching receipt and input posted during a
 
 The [recipient rules](../../journal/spec/Delivery/Recipient.lean) use [binding history](main_history.sql) in request order.
 For a text still held by a former main, the evidence is either a hand acknowledgement of its exact digest during that tenure or a retained attempt on the same main route.
+A legacy hand acknowledgement without a digest cannot establish the text received and leaves the message eligible.
 The attempt must carry that message and digest, match the indexed attempt identity, thread, session and generation, and name the registered provider session.
 Each bind or revocation increments the generation on a continuous main route.
 Returning a conversation from a worker starts a new route.

@@ -81,3 +81,12 @@ The stress fixture uses 1,500 automated posts and 1,500 earlier attempts in one 
 It also checks that contradictory attempt IDs, thread IDs, session IDs, provider IDs, generations and text digests leave input eligible.
 Three isolated debug CLI reads on that workload took a median 17.92 seconds at `17129801` and 0.94 seconds with the new query.
 Both runs left the single unread commander message pending.
+
+## Older journals
+
+Earlier acknowledgement requests can lack a digest.
+The original fixture always used the current request shape.
+Removing just the digest from the stored request made the next snapshot fail with a null argument to the generated evidence predicate.
+SQLite equality with an absent digest yields null.
+The adapter now passes false for that comparison, so an older request cannot establish the current text.
+The process regression requires a readable snapshot, pending input and a reply still owed by the successor.
