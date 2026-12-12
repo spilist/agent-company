@@ -53,6 +53,12 @@ git config --get user.name; git config --get user.email
 
 Overlord is how ac finds and types into the coding CLI in a tmux window; it runs once per machine.
 
+Before installing, locate each CLI intended for automatic pickup and any interpreter it needs.
+For example, run `command -v codex` and, for a Node-based installation, `command -v node` in the shell that will run the [installer](../vendor/overlord/scripts/install.sh).
+On Linux the installer copies that shell's PATH into the user unit, so add any missing trusted absolute directories before running it.
+On macOS the installer writes no PATH into the LaunchAgent, even if both commands succeed in the shell.
+After installation, [check the daemon's search path and verify a local quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>) before enabling pickup on either platform.
+
 ```sh
 mkdir -p ~/src && cd ~/src
 git clone https://github.com/spilist/agent-company.git
@@ -157,7 +163,8 @@ ssh NEW 'zsh -ic "command -v codex"'
 | `mcair` | Codex | `codex1`, the same account as `MAIN` |
 
 On `vinc` the `PATH` line for `~/.npm-global/bin` is only in `~/.zshrc` and `~/.bashrc`, so `command -v codex` finds nothing over plain `ssh`, while a tmux window's interactive shell finds it.
-Automatic starts use the starter's PATH, so make the executable visible to the workspace service as well as the interactive shell.
+Automatic starts use the starter's PATH, while the Overlord daemon uses its own PATH to run usage probes.
+Keep the executable and its runtime visible to both services and repeat the [local quota check](<design/reviews/Native Worker Observations.md#service-path-and-usage>) when a CLI or runtime moves.
 `CLIS` and `ACCOUNT` in `workspace.env` are optional inventory labels and have no effect on rotation.
 
 ## Start the session and register it
