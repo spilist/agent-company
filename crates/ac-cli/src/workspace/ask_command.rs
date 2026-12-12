@@ -61,14 +61,104 @@ fn question_stale(endpoint: &str, credential: &Path, thread: &str, id: &str) -> 
     })
 }
 
-pub fn run(
+pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
+    let mut options: Vec<String> = Vec::new();
+    let mut images: Vec<String> = Vec::new();
+    let mut image_files: Vec<String> = Vec::new();
+    let mut about = None;
+    let mut grounds: Option<String> = None;
+    let mut grounds_file: Option<String> = None;
+    let mut evidence_file: Option<String> = None;
+    let mut i = 0;
+    while i < tail.len() {
+        if tail[i] != "--option"
+            && tail[i] != "--about"
+            && tail[i] != "--grounds"
+            && tail[i] != "--grounds-file"
+            && tail[i] != "--evidence-file"
+            && tail[i] != "--image"
+            && tail[i] != "--image-file"
+        {
+            return Err(format!("Unknown ask argument: {}", tail[i]).into());
+        }
+        if i + 1 >= tail.len() {
+            return Err(format!("{} requires a value", tail[i]).into());
+        }
+        match tail[i] {
+            "--option" => options.push(tail[i + 1].to_string()),
+            "--about" => {
+                if about.is_some() {
+                    return Err("Give --about only once".into());
+                }
+                about = Some(match tail[i + 1].split_once(':') {
+                    Some(("wiki", id)) if !id.is_empty() => types::QuestionSubject::Wiki(id.into()),
+                    Some(("thread", id)) if !id.is_empty() => {
+                        types::QuestionSubject::Thread(id.into())
+                    }
+                    _ => {
+                        return Err(
+                            "Use --about wiki:PUBLICATION_ID or --about thread:THREAD_ID".into(),
+                        );
+                    }
+                });
+            }
+            "--grounds" => grounds = Some(tail[i + 1].to_string()),
+            "--grounds-file" => grounds_file = Some(tail[i + 1].to_string()),
+            "--evidence-file" => evidence_file = Some(tail[i + 1].to_string()),
+            "--image" => images.push(tail[i + 1].to_string()),
+            "--image-file" => image_files.push(tail[i + 1].to_string()),
+            _ => unreachable!(),
+        }
+        i += 2;
+    }
+    if options.len() > 8 {
+        return Err(
+            "Keep a question to at most eight alternatives; written answers are always available"
+                .into(),
+        );
+    }
+    if grounds.is_some() && grounds_file.is_some() {
+        return Err("Pass either --grounds or --grounds-file, not both".into());
+    }
+    let grounds_text = match (&grounds, &grounds_file) {
+        (Some(text), None) => Some(text.clone()),
+        (None, Some(path)) => Some(
+            std::fs::read_to_string(path)
+                .map_err(|e| format!("Cannot read --grounds-file {path}: {e}"))?,
+        ),
+        _ => None,
+    };
+    let evidence_text = match &evidence_file {
+        Some(path) => Some(
+            std::fs::read_to_string(path)
+                .map_err(|e| format!("Cannot read --evidence-file {path}: {e}"))?,
+        ),
+        None => None,
+    };
+    if let Some(text) = &evidence_text
+        && text.len() > 262144
+    {
+        return Err("Question evidence page must contain at most 262144 bytes; split it into Markdown grounds and images instead".into());
+    }
+    send(
+        thread,
+        body,
+        &options,
+        about,
+        grounds_text.as_deref(),
+        evidence_text.as_deref(),
+        (&images, &image_files),
+    )
+}
+
+fn send(
     thread: &str,
     body: &str,
     options: &[String],
+    about: Option<types::QuestionSubject>,
     grounds: Option<&str>,
     evidence_html: Option<&str>,
-    images: &[String],
-    image_files: &[String],
+    (images, image_files): (&[String], &[String]),
 ) -> Result<()> {
     crate::journal::store::validate_key(thread)?;
     let (endpoint, credential) = reply_config::read(thread)?;
@@ -98,6 +188,9 @@ pub fn run(
     let (sent_basis, sent_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
     let send = |basis: serde_json::Value, supersedes: &Option<String>| {
         let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":"commander", "affects":[], "supersedes":supersedes});
+        if let Some(subject) = &about {
+            command["about"] = serde_json::to_value(subject)?;
+        }
         if let Some(grounds) = grounds {
             command["grounds"] = serde_json::json!(grounds);
         }

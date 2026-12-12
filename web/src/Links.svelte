@@ -17,7 +17,6 @@
   const retro = $derived(threadOf('ws-work-regroup-daily-retro-20261210'));
   const retroHref = $derived(retro ? addressOf(data, root, placeOf(data, retro), retro.id) : undefined);
   const prompts = $derived((data.links ?? []).filter(link => link.group === 'Prompts'));
-  const wiki = $derived(data.wiki.publications.filter(p => p.head));
   const vocabulary = $derived((data.links ?? []).find(link => link.title === 'Company Vocabulary'));
   const openWaits = $derived((stats?.tasks ?? []).flatMap(task => task.sorties.slice(-1).filter(sortie => sortie.ended_by === 'wait').map(sortie => ({ task: task.task, sortie: sortie.sortie, reports: sortie.reports }))));
 </script>
@@ -72,9 +71,6 @@
     <h3>9시 회고</h3>
     {#if retroHref}<p class="item"><a href={retroHref}>Daily retrospective task</a><span>The 9am post-it is not built yet; this task carries the daily 24-hour retrospective work.</span></p>
     {:else}<p class="muted">9시 회고: the daily 9am retrospective is not built yet and no task conversation exists here.</p>{/if}
-    {#each wiki as p (p.id)}
-      <p class="item"><span>{p.title}</span><span>{p.path}</span></p>
-    {/each}
     <h3>Prompts</h3>
     {#if prompts.length}
       {#each prompts as link (link.group + link.title)}
@@ -125,7 +121,7 @@
     <h2>{group}</h2>
     {#each links as link (link.group + (link.board ?? link.page ?? link.path ?? link.title))}
       {@const target = href(link)}
-      <p class="item">{#if target}<a href={target} onclick={e => inside(e, link)}>{link.title}</a>{:else}<span class="plain">{link.title}</span>{/if}<span>{link.text}</span></p>
+      <p class="item">{#if target}<a data-sveltekit-reload={link.group === 'Wiki'} href={target} onclick={e => inside(e, link)}>{link.title}</a>{:else}<span class="plain">{link.title}</span>{/if}<span>{link.text}</span></p>
     {/each}
   {/each}
 </section>

@@ -355,6 +355,8 @@ test('desktop collapsed sidebar still shows decisions in the stage', async ({ pa
     await page.evaluate(() => document.documentElement.style.setProperty('--sl', '47px'));
     const boards = page.getByRole('button', { name: 'Boards and decisions' });
     expect((await boards.boundingBox())!.x).toBeGreaterThanOrEqual(47);
+    await expect(page.locator('.side')).toBeInViewport({ ratio: 1 });
+    await expect(home).toBeInViewport({ ratio: 1 });
     const narrow = await home.boundingBox();
     await boards.click();
     await expect(page.getByLabel('Find a conversation')).toBeVisible();
