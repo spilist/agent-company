@@ -65,10 +65,14 @@ fn refused(mut start: Command, says: &str) {
     );
 }
 
-fn pass(w: &Workspace) -> Value {
+fn pass_command(w: &Workspace) -> Command {
     let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
     let args = ["pass", store, &w.endpoint, key.to_str().unwrap(), "w5"];
-    let output = worker(w, "", &args).output().unwrap();
+    worker(w, "", &args)
+}
+
+fn pass(w: &Workspace) -> Value {
+    let output = pass_command(w).output().unwrap();
     let standing: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
     let fine = !standing.is_null() && standing["act"] != "look";
     let said = String::from_utf8_lossy(&output.stderr);
@@ -363,20 +367,26 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
 
     std::fs::write(format!("{home}/tree/left.txt"), "").unwrap();
     stands(vec![agent("idle", json!({}))], "left_work");
-    stand.set(vec![shell(&home, json!({}))]);
-    stand.then(vec![]);
-    assert_eq!(
-        pass(&w),
-        Value::Null,
-        "a pane that changed before the close is not closed"
-    );
+    let (listener, base, closing) = Overlord::unreachable(vec![shell(&home, json!({}))]);
+    closing.then(vec![]);
+    Overlord::run(listener, closing.clone());
+    let mut changed = pass_command(&w);
+    changed.env("AC_OVERLORD", &base);
+    refused(changed, "The pane changed; nothing was closed");
+    {
+        let seen = closing.0.lock().unwrap();
+        assert_eq!(seen.observations, 2);
+        assert!(seen.posts.is_empty());
+    }
     assert_eq!(typed().len(), 2);
-    stands(vec![shell(&home, json!({}))], "ended");
+    closing.set(vec![shell(&home, json!({}))]);
+    let ended = pass_command(&w).env("AC_OVERLORD", &base).output().unwrap();
+    assert_eq!(super::super::success(ended)["standing"], "ended");
     let close = [
         json!({"pane":"%5","key":"C-b"}),
         json!({"pane":"%5","text":"x"}),
     ];
-    assert_eq!(typed()[2..], close);
+    assert_eq!(closing.posts(200), close);
     stands(vec![], "left_work");
     std::fs::remove_file(format!("{home}/tree/left.txt")).unwrap();
     let before_release = w.show()["journal"]["tasks"][0].clone();
