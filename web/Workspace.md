@@ -360,6 +360,7 @@ Required independent reviews and parent finding dispositions must be recorded be
 The [wiki contract](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) owns paths, provenance, content checks and recovery.
 
 A lost response retains the identical browser submission for retry.
+A manual retry leaves the current conversation or board open, even after a reload.
 A pending publication remains visible in the evidence; an authorized successor can use `reconcile` without the original publisher's credential.
 Reconciliation uses the original authority and binding and preserves file bytes; a replaced binding terminates the old attempt without adopting it.
 If input, reviewed evidence, context, authority or previous adoption changed, the old proposal cannot publish; begin a new proposal from the current conversation basis.

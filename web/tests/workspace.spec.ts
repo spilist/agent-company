@@ -108,6 +108,8 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
     expect(submissions).toHaveLength(2); expect(submissions[1]).toEqual(submissions[0]);
     expect(f.show().threads).toHaveLength(1); expect(f.show().comments).toHaveLength(1); expect(f.show().journal.tasks).toHaveLength(0);
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: /^Open conversation:/ }).first().click();
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this thread draft.');
     await f.stop();
     await expect(page.getByText('Disconnected · showing last observation')).toBeVisible({ timeout: 15000 });
