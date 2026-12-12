@@ -1,4 +1,9 @@
-use super::{Result, delivery, lifecycle, threads, types::Thread};
+use super::{
+    Result,
+    board::generated as board,
+    delivery, lifecycle, threads,
+    types::{QuestionView, Target, Thread},
+};
 use crate::journal::{self, generated::Phase};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -41,7 +46,16 @@ pub struct OpenPromise {
 }
 
 #[derive(Serialize)]
+pub struct PossibleAnswer {
+    thread: String,
+    question: String,
+    comment: String,
+    body: String,
+}
+
+#[derive(Serialize)]
 pub struct Brief {
+    pub possible_answers: Vec<PossibleAnswer>,
     pub main_session: Option<String>,
     pub instructions: Vec<Instruction>,
     pub superseded_texts: Vec<SupersededText>,
@@ -121,7 +135,64 @@ fn amendments(db: &Connection, id: &str) -> Result<Vec<(String, String, String)>
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-pub fn project(db: &Connection, journal: &journal::Journal) -> Result<Brief> {
+pub fn possible_answers(
+    db: &Connection,
+    viewer: Option<&str>,
+    journal: &journal::Journal,
+    threads: &[Thread],
+    questions: &[QuestionView],
+) -> Result<Vec<PossibleAnswer>> {
+    let main = lifecycle::main_session(db)?;
+    let mut offers = Vec::new();
+    for q in questions {
+        let task = match threads
+            .iter()
+            .find(|t| t.id == q.question.thread)
+            .map(|t| &t.target)
+        {
+            Some(Target::Task { id }) => journal.tasks.iter().find(|t| t.id == *id),
+            _ => None,
+        };
+        if !board::review_answers(
+            viewer.is_some() && viewer == main.as_deref(),
+            q.question.respondent == "commander",
+            q.state,
+            task.map(|t| t.state.phase),
+        ) {
+            continue;
+        }
+        let mut stmt = db.prepare(
+            "SELECT c.id, c.actor, json_extract(r.request,'$.command.operation'), c.thread, c.sequence, asked.sequence, c.body, c.digest
+             FROM workspace_comments asked JOIN workspace_comments c ON c.thread=asked.thread AND c.sequence>asked.sequence
+             JOIN workspace_requests r ON r.key=c.id WHERE asked.id=?1 ORDER BY c.sequence"
+        )?;
+        let mut rows = stmt.query([&q.question.id])?;
+        while let Some(row) = rows.next()? {
+            if board::possible_answer(
+                row.get::<_, String>(1)? == "commander",
+                row.get::<_, String>(2)? == "comment",
+                row.get::<_, String>(3)? == q.question.thread,
+                row.get::<_, i64>(4)? > row.get::<_, i64>(5)?,
+            ) {
+                let comment = row.get::<_, String>(0)?;
+                let (body, _) = latest_text(db, &comment, (&row.get(6)?, &row.get(7)?))?;
+                offers.push(PossibleAnswer {
+                    thread: q.question.thread.clone(),
+                    question: q.question.id.clone(),
+                    comment,
+                    body,
+                });
+            }
+        }
+    }
+    Ok(offers)
+}
+
+pub fn project(
+    db: &Connection,
+    journal: &journal::Journal,
+    possible_answers: Vec<PossibleAnswer>,
+) -> Result<Brief> {
     let main_session = lifecycle::main_session(db)?;
     let mut instructions = Vec::new();
     let mut superseded_texts = Vec::new();
@@ -262,6 +333,7 @@ pub fn project(db: &Connection, journal: &journal::Journal) -> Result<Brief> {
         Vec::new()
     };
     Ok(Brief {
+        possible_answers,
         main_session,
         instructions,
         superseded_texts,

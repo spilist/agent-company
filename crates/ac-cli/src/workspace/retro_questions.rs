@@ -1,4 +1,4 @@
-use super::{Result, conversation, operations, types::Question};
+use super::{Result, board::generated::unsettled, conversation, operations, types::Question};
 use rusqlite::{Connection, params};
 
 /// The latest unanswered, unsuperseded retro decision, if any.
@@ -11,10 +11,7 @@ pub fn open_retro_question(db: &Connection) -> Result<Option<String>> {
     let mut latest = None;
     for id in ids {
         let view = conversation::question(db, &id, None)?;
-        if view.answer.is_none()
-            && view.superseded_by.is_none()
-            && view.question.actor == "controller"
-        {
+        if unsettled(view.state) && view.question.actor == "controller" {
             latest = Some(id);
         }
     }
@@ -37,7 +34,7 @@ pub fn ask_retro(
     conversation::validate_links(db, &[])?;
     if let Some(id) = supersedes {
         let old = conversation::question(db, id, None)?;
-        if old.superseded_by.is_some() {
+        if !unsettled(old.state) {
             return Err("Replace only an unsuperseded question in this conversation".into());
         }
     }
@@ -58,6 +55,7 @@ pub fn ask_retro(
         images: vec![],
         evidence_html: String::new(),
         mending: false,
+        withdrawal: None,
     };
     let doc = serde_json::to_value(&q)?;
     db.execute(
