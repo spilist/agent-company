@@ -162,7 +162,7 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
     await expect(page.getByText('Reusable installation judgment · Independent critique incomplete', { exact: true })).toBeVisible();
     await page.getByText('Reusable installation judgment · Independent critique incomplete', { exact: true }).click();
     await expect(page.locator('.proposal .markdown pre code')).toHaveCount(4);
-    await expect(page.locator('.proposal .language-mermaid')).toHaveCount(0);
+    await expect(page.locator('.proposal .markdown code[class]')).toHaveCount(0);
     const record = (context: string, lens: string, blocked = false) => ({ operation: 'review', thread, proposal: proposal.key, review: { digest: proposal.result.digest, basis, context, lens, verdict: blocked ? 'block' : 'pass', complete: true, available: true, unread: 'Real provider and human acceptance excluded', evidence: [{ reference: 'fixture-reviewed-subject', observation: 'Read the exact content and complete prefix' }], findings: blocked ? [{ id: 'late-finding', description: 'A newly delivered blocker must remain visible.', evidence: [{ reference: 'fixture-blocker', observation: 'The open pane must update its review evidence.' }] }] : [] } });
     await f.apply('fixture-codex', record('independent-intent','intent'));
     await f.apply('fixture-codex', record('independent-state','state'));
@@ -177,6 +177,7 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
     const article = page.getByRole('article', { name: 'Published conclusion' });
     await expect(article.getByRole('img')).toHaveCount(2);
     await expect(article.locator('pre').nth(1)).toContainText('Could not draw this diagram. Showing the source.\ninvalid diagram');
+    await expect(article.locator('pre code[class]')).toHaveCount(1);
     await expect(article.locator('pre code').last()).toHaveText('flowchart TD\nC --> D');
     await expect(page.getByRole('button', { name: 'Publish conclusion', exact: true })).toHaveCount(0);
     const downloadPromise = page.waitForEvent('download');
