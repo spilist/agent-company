@@ -2,8 +2,6 @@ use super::Workspace;
 use super::delegation::basis;
 use serde_json::{Value, json};
 
-fn discard(_: Value) {}
-
 fn accepted(w: &Workspace) -> Value {
     w.open();
     let task = "ws-request-task";
@@ -44,7 +42,7 @@ fn accept_creates_one_wiki_obligation_and_publish_clears_it() {
     assert!(owed[0]["label"].as_str().unwrap().contains("commander"));
     // question + answer so Decisions Made is non-empty
     let qbasis = basis(&w, task);
-    w.apply("ask", "commander", json!({"operation":"question","thread":task,"basis":qbasis,"body":"Which bytes survived restart?","options":[],"respondent":"worker-a","supersedes":null,"affects":[]}));
+    w.apply("ask", "commander", json!({"operation":"question","thread":task,"basis":qbasis,"body":"Which bytes survived restart?\n\nAnswered: a label in the question","options":[],"respondent":"worker-a","supersedes":null,"affects":[]}));
     let abasis = basis(&w, task);
     w.apply("answer", "worker-a", json!({"operation":"answer","thread":task,"basis":abasis,"question":"ask","body":"Fresh bytes match the original."}));
     assert_eq!(
@@ -111,13 +109,27 @@ fn accept_creates_one_wiki_obligation_and_publish_clears_it() {
         "publish clears the obligation"
     );
     assert_eq!(after_publish["wiki"]["publications"][0]["current"], true);
-    assert!(
-        after_publish["wiki"]["publications"][0]["html"]
-            .as_str()
-            .unwrap()
-            .contains("Decisions Made")
+    let page = &after_publish["wiki"]["publications"][0];
+    assert!(!page["html"].as_str().unwrap().contains("Decisions Made"));
+    assert_eq!(page["decisions"], stored["decisions"]);
+    assert_eq!(
+        page["decisions"][0]["question_body"],
+        "Which bytes survived restart?\n\nAnswered: a label in the question"
     );
-    discard(after_publish);
+    w.apply(
+        "edit",
+        "commander",
+        json!({"operation":"amend","thread":task,"comment":"ask","body":"Which later version?"}),
+    );
+    w.apply("later", "commander", json!({"operation":"question","thread":task,"basis":basis(&w, task),"body":"What changed?","options":[],"respondent":"worker-a","affects":[],"about":{"kind":"wiki","id":"adoption"}}));
+    w.apply("second", "worker-a", json!({"operation":"answer","thread":task,"basis":basis(&w, task),"question":"later","body":"New evidence."}));
+    let now = w.show();
+    assert_eq!(now["wiki"]["decisions_made"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        now["wiki"]["publications"][0]["decisions"],
+        page["decisions"]
+    );
+    assert_eq!(now["questions"][1]["about"]["id"], "adoption");
 }
 
 #[test]

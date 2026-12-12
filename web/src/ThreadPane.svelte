@@ -60,7 +60,7 @@
   // that cannot be reached through the file screen fails visibly, and a reachable commit
   // opens its own preview. It never borrows another commit's preview.
   const preview = (commit: string | null) => !commit ? { kind: 'none' as const } : !data.files ? { kind: 'failed' as const } : { kind: 'ready' as const, url: `${data.files}?commit=${encodeURIComponent(commit)}` };
-  onMount(() => { mode = localStorage.getItem(`ac.thread.mode.${thread.id}`) ?? 'conversation'; loaded = true;
+  onMount(() => { mode = new URLSearchParams(location.search).has('conversation') ? 'conversation' : localStorage.getItem(`ac.thread.mode.${thread.id}`) ?? 'conversation'; loaded = true;
     // Opening a conversation is ready to type on a keyboard device; on a touch screen focusing the input would raise the keyboard unasked, so the title takes focus there.
     (matchMedia('(pointer: coarse)').matches ? heading : pane.querySelector<HTMLElement>('textarea[aria-label="Message"]') ?? heading)?.focus({ preventScroll: true });
   });
@@ -114,10 +114,10 @@
       {#if thread.target.kind === 'document'}<p class="work-line">Document · {#if fileLink(data, thread.target.reference, here)}<a href={fileLink(data, thread.target.reference, here)}>{thread.target.reference}</a>{:else}<code>{thread.target.reference}</code>{/if} · version {thread.target.version}</p>{/if}
       {#if frame}<div class="interpretation" class:stale={!current}><p class="eyebrow">{current ? 'CURRENT INTERPRETATION' : 'EARLIER INTERPRETATION · NEW CONTEXT'}</p><p>{frame.summary}</p><p class="next">Next: {frame.next}</p>{#if frame.links.length}<TargetLinks {data} targets={frame.links} {visit} label="Related context" />{/if}</div>{/if}
       <details class="work-line" class:empty={!hasDelivery}><summary>Delivery</summary>{#if hasDelivery}<Delivery {data} {thread} />{/if}</details>
-      <Conversation {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {send} {disabled} {upload} {loadImage} {loadEvidence} {visit} />
+      <Conversation {root} {receipt} {reading} {data} {thread} {outgoing} arrived={() => unread = !live} {send} {disabled} {upload} {loadImage} {loadEvidence} {visit} />
       {#if local}<InputStatus {data} {thread} {connected} {pending} {busy} />{/if}
       </div>
-    {:else if mode === 'knowledge'}<WikiPanel {data} {thread} {disabled} {download} {send} {open} />
+    {:else if mode === 'knowledge'}<WikiPanel {root} {data} {thread} {disabled} {download} {send} {open} />
     {/if}
   </div>
   {#if mode === 'conversation' && !live && (unread || outgoing.length)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wikiAddress } from './wikiLinks.ts';
   import Squares from './Squares.svelte';
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
@@ -10,8 +11,8 @@
   // What the goal's work last produced: its newest reports and the wiki pages its conversations published.
   const products = $derived.by(() => {
     const tasks = new Set(goal?.work.map(w => w.task));
-    const reports = data.journal.tasks.filter(t => tasks.has(t.id)).flatMap(t => t.reports.map(r => ({ at: r.recorded_at, kind: 'Report', title: t.revisions.at(-1)!.title, text: r.summary, thread: threadOf(t.id)?.id })));
-    const pages = data.wiki.publications.filter(p => p.head && board.threads.includes(p.thread)).map(p => ({ at: p.prepared_at, kind: 'Wiki', title: p.title, text: p.path, thread: p.thread }));
+    const reports = data.journal.tasks.filter(t => tasks.has(t.id)).flatMap(t => t.reports.map(r => ({ at: r.recorded_at, kind: 'Report' as const, title: t.revisions.at(-1)!.title, text: r.summary, thread: threadOf(t.id)?.id })));
+    const pages = data.wiki.publications.filter(p => p.head && p.state === 'published' && board.threads.includes(p.thread)).map(p => ({ at: p.prepared_at, kind: 'Wiki' as const, title: p.title, text: p.status, id: p.id }));
     return [...reports, ...pages].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
   });
   const ago = (at: string) => new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' });
@@ -31,7 +32,7 @@
     {/each}
     {#if products.length}
       <h2 class="secondary">Recent</h2>
-      <ul class="products">{#each products as product (product.kind + product.at + product.title)}<li><time datetime={product.at}>{ago(product.at)}</time> <b>{product.kind}</b> {#if product.thread}<a href={addressOf(data, root, board.key, product.thread)} onclick={e => inside(e, () => open(product.thread!))}>{product.title}</a>{:else}{product.title}{/if}<span title={product.text}>{firstLine(product.text)}</span></li>{/each}</ul>
+      <ul class="products">{#each products as product (product.kind + product.at + product.title)}<li><time datetime={product.at}>{ago(product.at)}</time> <b>{product.kind}</b> {#if product.kind === 'Wiki'}<a data-sveltekit-reload href={wikiAddress(root, product.id)}>{product.title}</a>{:else if product.thread}<a href={addressOf(data, root, board.key, product.thread)} onclick={e => inside(e, () => open(product.thread!))}>{product.title}</a>{:else}{product.title}{/if}<span title={product.text}>{firstLine(product.text)}</span></li>{/each}</ul>
     {/if}
     {#if data.wiki.owed.some(o => board.threads.includes(o.thread))}
       <h2>Wiki owed</h2>

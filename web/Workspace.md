@@ -82,7 +82,11 @@ A post-it shows its title and the first line of the last thing said, who said it
 Search states its omitted scope.
 The **Decisions** heading counts the cards in the current view.
 **Decisions** lists questions waiting for the connected identity, longest wait first.
-Each card shows up to three lines of the question, one link to the full decision, then the waiting time, repository at company level when known, and goal or board.
+Each card shows up to three lines of the question, a direct link to its subject when known, a link to the full decision, then the waiting time, repository at company level when known, and goal or board.
+Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID` or `--about thread:THREAD_ID` to name the subject.
+Use the `id` of a published entry in `wiki.publications` or a conversation in `threads` from `ac workspace show`.
+An explicit subject takes precedence. Otherwise a distinct page title in the question or grounds supplies the link.
+An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.
 **Read grounds** opens the conversation at the full question with its Markdown grounds, static evidence page and up to eight images expanded when present.
 A question without grounds uses **Open decision**.
 In the conversation, a choice sends the optional opinion with the answer, while **Opinion only** posts a comment and keeps the question open.
@@ -401,6 +405,9 @@ Run `make web-verify` for the Svelte check, all builds and real browser boundari
 
 ## Publish a conclusion
 
+Select a published title in **Knowledge**, **Main links** or the goal’s recent work to read the page at full width.
+Share the browser address `/agent-company/?wiki=PUBLICATION_ID` to keep that revision, including after a later publication.
+**Conversation** opens its source. Each **Decisions Made** entry links the question and its recorded answer back to the decision in that conversation.
 Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.
 Agents prepare and publish conclusions through authenticated `propose`, `review`, `disposition` and `publish` operations; the human need not fill in publication metadata.
 A conclusion proposed while its task still runs is Knowledge "In progress" at once, and one proposed after acceptance is settled and replaces it; the status line says which, and a newer message shows an in-progress conclusion outdated like any other.

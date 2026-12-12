@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$(git rev-parse --show-toplevel)/.codex/context-hook.sh\"",
+            "command": "ac conversations launch codex",
             "timeout": 15,
             "onFailure": "block"
           }
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$(git rev-parse --show-toplevel)/.codex/context-hook.sh\"",
+            "command": "ac conversations launch codex",
             "timeout": 30,
             "onFailure": "block"
           }
@@ -31,7 +31,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$(git rev-parse --show-toplevel)/.codex/pending-hook.sh\" codex",
+            "command": "ac conversations pending codex",
             "timeout": 5
           }
         ]
@@ -42,7 +42,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"$(git rev-parse --show-toplevel)/.codex/pending-hook.sh\" codex",
+            "command": "ac conversations pending codex",
             "timeout": 5
           }
         ]
