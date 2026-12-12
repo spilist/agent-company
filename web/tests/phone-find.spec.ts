@@ -119,6 +119,17 @@ test.describe('first screen', () => {
     try {
       await f.start();
       for (let i = 1; i <= 8; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Review the next change on the board · ' + i, session: 'fixture-codex' });
+      const thread = f.show().comments[0].thread;
+      await f.enroll();
+      await f.frame(thread);
+      await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(35) });
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Review the whole page?', options: ['Review now', 'Later'], respondent: 'commander', affects: [], supersedes: null });
+      await page.route('**/api/quotas', route => route.fulfill({ json: {
+        updated_at: Date.now(),
+        accounts: ['codex', 'codex', 'claude'].map((provider, i) => ({
+          id: String(i), provider, updated_at: Date.now(), windows: [{ label: '7d', remaining: i * 40, resets_at: null }],
+        })),
+      } }));
       const areas = Array.from({ length: 23 }, (_, i) => ({
         key: 'area:review-' + i, kind: 'area', repository: 'ac', title: 'Review area ' + (i + 1), threads: [], goals: [], readings: [],
       }));
@@ -152,12 +163,19 @@ test.describe('first screen', () => {
         await stage.evaluate(el => el.scrollTo(0, 0));
         expect(await tap('Links')).toEqual(['Links']);
         await expect(heading).toBeInViewport({ ratio: 1 });
-        const behind = await stage.evaluate(el => el.scrollTop);
         expect(await tap('Terminals')).toEqual(['Terminals']);
         expect(await tap('Terminals')).toEqual(['Boards and decisions']);
-        return behind;
       };
-      const behind = await openBoardsFromLinks();
+      // Links has no decisions. Exercise the covered Links path separately from
+      // the status line under the menu on the board.
+      await openBoardsFromLinks();
+      await expect(stage.locator('[data-also]')).toHaveCount(0);
+      expect(await tap('Links')).toEqual(['Links']);
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      expect(await tap('Links')).toEqual([]);
+      await expect(field).toBeVisible();
+      const behind = await stage.evaluate(el => el.scrollTop);
+      expect(await tap('Boards and decisions')).toEqual(['Boards and decisions']);
       const list = page.locator('.side.menu .list');
       await list.evaluate(el => el.scrollTo(0, el.scrollHeight));
       expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(100);
@@ -217,6 +235,19 @@ test.describe('first screen', () => {
       expect(await stage.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual((await form.boundingBox())!.y + 1);
       expect(await page.evaluate(() => scrollY)).toBe(0);
       expect(await form.evaluate(el => [12, 195, 370].every(x => el.contains(document.elementFromPoint(x, 830))))).toBe(true);
+      const tokens = toolbar.getByRole('button', { name: 'Tokens' });
+      const table = page.locator('.token-row .tokens');
+      await field.fill('Review the page');
+      const place = await stage.evaluate(el => el.scrollTop);
+      await tokens.tap();
+      await expect(field).toBeFocused();
+      await expect(table).toBeInViewport({ ratio: 1 });
+      expect((await table.boundingBox())!.y).toBe(47);
+      expect((await stage.boundingBox())!.height).toBeGreaterThan(0);
+      expect(await row.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBe(802);
+      await tokens.tap();
+      await expect(field).toHaveValue('Review the page');
+      expect(await stage.evaluate(el => el.scrollTop)).toBe(place);
       // A delayed resize from a system keyboard must not lift the on-page keys.
       await resize(674);
       expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
@@ -229,12 +260,42 @@ test.describe('first screen', () => {
       await openBoardsFromLinks();
       expect(await tap('Links')).toEqual(['Links']);
       await expect(heading).toBeInViewport({ ratio: 1 });
-      await expect(field).not.toBeFocused();
+      await expect(field).toHaveCount(0);
+      await expect(page.locator('input:focus, textarea:focus')).toHaveCount(0);
       await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
       expect(await tap('Boards and decisions')).toEqual(['Boards and decisions']);
       expect(await tap('Boards and decisions')).toEqual([]);
       await expect(form.locator('.thumb img')).toBeVisible();
+      await expect(field).not.toBeFocused();
+      await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
       expect(await page.evaluate(() => scrollY)).toBe(0);
+
+      await page.locator('.decision .grounds').first().tap();
+      const opinion = pane(page).getByLabel('Your answer', { exact: true });
+      await opinion.tap();
+      const bottom = pane(page).locator('.vkb-bottom');
+      await expect(bottom).toBeVisible();
+      const behindPane = await stage.evaluate(el => el.scrollTop);
+      await tokens.tap();
+      await expect(table).toBeInViewport({ ratio: 1 });
+      await expect(opinion).toBeFocused();
+      await expect(opinion).toBeInViewport({ ratio: 1 });
+      await expect(pane(page).getByRole('button', { name: 'Hide keyboard', exact: true })).toBeInViewport({ ratio: 1 });
+      await expect(pane(page).getByRole('button', { name: 'Send answer ↗' })).toBeInViewport({ ratio: 1 });
+      expect(await bottom.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBe(802);
+      const reader = pane(page).locator('.pane-body');
+      const before = await reader.evaluate(el => el.scrollTop);
+      await reader.evaluate(el => el.scrollBy(0, -80));
+      await expect.poll(() => reader.evaluate(el => el.scrollTop)).toBeLessThan(before - 40);
+      expect(await stage.evaluate(el => el.scrollTop)).toBe(behindPane);
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      await tokens.tap();
+      await pane(page).locator('.vkb-letters button').first().tap();
+      await expect(opinion).not.toHaveValue('');
+      await tokens.tap();
+      expect(await tap('Links')).toEqual(['Links']);
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.token-row, .pane, .vkb, .workspace .composer')).toHaveCount(0);
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 });

@@ -127,7 +127,7 @@ The frame fills the remaining height and anchors the rail, board keyboard, menu,
 | Conversation | The [reader](src/ThreadPane.svelte) inside the pane | The header, tabs, [composer](src/Composer.svelte) and on-page keyboard |
 | Menu or files | The open list or file contents | The frame and the covered board |
 
-Below 900 px a conversation covers the board and the stage becomes inert. The rail stays accessible beside it.
+Below 900 px a conversation covers the board and the stage becomes inert. When quota usage is configured, the rail stays accessible beside it. Otherwise the conversation uses the full width.
 Closing it returns to the same board position.
 On the phone, the status bar inset stays outside scrolling board content even after a long scroll.
 The open menu covers the frame without changing the board width.

@@ -407,7 +407,7 @@
   {#if data}
     {#key data.actor}
     {#if wiki !== null}<main class="stage" hidden={needsLogin}><WikiArticle {root} {data} id={wiki} {download} disabled={blocked} full /></main>{:else}
-    <div hidden={needsLogin} class="frame" class:collapsed class:withTokens={inlineTokens && tokensOpen}>
+    <div hidden={needsLogin} class="frame" class:collapsed class:quotas={!!data.overlord} class:withTokens={inlineTokens && tokensOpen}>
     {#key sideKey}<Sidebar disclosure={inlineTokens ? { expanded: tokensOpen, toggle: toggleTokens } : undefined} {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => { tokensOpen = false; view = v; if (v === 'links') { selected = ''; scrollToStart(); } }} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered} style:--board-dock={dock.boardHeight + 'px'}>
       {#if view === 'links'}
@@ -453,11 +453,12 @@
   .workspace > button { min-height: var(--tap); }
   .frame.withTokens { grid-template-rows: min-content minmax(0, 1fr); }
   @media (max-width: 899px) {
-    .frame .reading { grid-area: 1 / 2 / -1 / -1; visibility: hidden; }
-    .frame :global(.pane) { position: static; grid-area: -2 / 2; min-height: 0; min-width: 0; border-left: 0; }
+    .frame .reading { grid-area: 1 / 2 / -1 / -1; }
+    .frame.quotas :global(.pane) { position: static; grid-area: -2 / 2; min-height: 0; min-width: 0; border-left: 0; }
   }
   @media (min-width: 651px) and (max-width: 899px) {
     .frame.withTokens:has(.reading) { grid-template-columns: var(--rail) minmax(0, 1fr) minmax(0, 1.2fr); }
+    .frame.withTokens:has(.reading) :global(.token-row) { grid-row: 1 / -1; }
     .frame.withTokens :global(.pane) { grid-area: 1 / 3 / -1; }
   }
   .frame[hidden] { display: none; }
@@ -467,10 +468,11 @@
   @media (max-width: 899px) {
     /* Keep the status bar outside the scrollport. A notice above the frame already takes this inset. */
     .top:has(.notice) { padding-top: var(--space-inset-top); }
-    .stage { padding-top: var(--g3); }
+    .frame .stage { padding-top: var(--g3); }
     .top:not(:has(.notice)) + .stage { margin-top: var(--space-inset-top); }
-    .shell > .stage { padding-bottom: var(--space-inset); }
-    .top:not(:has(.notice)) + .frame:not(.withTokens) .stage { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock)); }
+    .shell > .stage { margin-bottom: var(--space-inset); }
+    .top:not(:has(.notice)) + .frame:not(.withTokens) .stage,
+    .top:not(:has(.notice)) + .frame .reading { margin-top: var(--space-inset-top); height: calc(100% - var(--space-inset-top) - var(--board-dock)); }
   }
   @media (min-width: 900px) {
     .frame { --rail: calc(var(--width-collapsed) + var(--sl)); grid-template-columns: var(--side-w, var(--width-sidebar)) minmax(0, 1fr) auto; }

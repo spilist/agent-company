@@ -69,5 +69,5 @@
   time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: var(--width-clock); }
   .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); margin-top: var(--g2); padding: var(--g1) 0 var(--g1) var(--g5); border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
   .also b { color: var(--need); font-weight: 600; }
-  @media (max-width: 650px), (pointer: coarse) { .facts span { display: flex; align-items: center; gap: var(--g2); }.facts a { display: inline-flex; align-items: center; min-height: var(--tap); }.also { padding-top: var(--g6); padding-bottom: var(--g6); } }
+  @media (max-width: 650px), (pointer: coarse) { .facts span { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: var(--g2); }.facts a { display: inline-flex; align-items: center; min-height: var(--tap); }.also { padding-top: var(--g6); padding-bottom: var(--g6); } }
 </style>

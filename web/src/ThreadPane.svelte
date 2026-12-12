@@ -157,10 +157,10 @@
   @media (max-width: 899px) {
     .pane { width: 100%; }
     header { padding-top: var(--space-top); }
-    :global(.withTokens) header { padding-top: var(--g1); }
     .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer:not(:has(.recovery))) { display: none; }
     .pane:has(.pane-body :global(.keyboard-open)) > :global(.composer > :not(.recovery)) { display: none; }
     .pane:has(> :global(.composer .vkb)) .reader { min-height: min(120px, 12.5%); }
   }
+  @media (max-width: 650px) { :global(.withTokens) header { padding-top: var(--g1); } }
   @media (min-width: 1200px) { .pane { position: static; width: var(--width-split); max-width: none; height: 100%; min-height: 0; z-index: auto; } }
 </style>
