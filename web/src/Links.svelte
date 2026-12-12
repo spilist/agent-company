@@ -127,7 +127,7 @@
 </section>
 <style>
   .links { padding-bottom: var(--g9); }
-  h1 { font-size: var(--fs-title); margin: var(--g1) 0; }
+  h1 { font-size: var(--fs-title); margin: var(--g1) 0; scroll-margin-top: var(--g1); }
   h2 { margin: var(--g8) 0 var(--g1); font-size: var(--fs-read); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding-bottom: var(--g0); }
   h3 { margin: var(--g6) 0 0; font-size: var(--fs-ui); letter-spacing: .03em; }
   .totals { margin: var(--g1) 0; font-size: var(--fs-ui); }

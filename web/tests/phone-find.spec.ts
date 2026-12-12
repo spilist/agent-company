@@ -104,9 +104,16 @@ test.describe('first screen', () => {
     await page.emulateMedia({ colorScheme: theme });
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'standalone', { value: true });
-      // A stale visual viewport must not lift the on-page keyboard.
-      Object.defineProperty(window, 'visualViewport', { value: Object.assign(new EventTarget(), { height: 644, offsetTop: 47, scale: 1 }) });
+      const native = window.matchMedia.bind(window);
+      window.matchMedia = query => native(query === '(display-mode: standalone)' ? 'all' : query);
       localStorage.setItem('overlord:vkb:lang', 'ko');
+    });
+    // Supply the system insets before first layout, including direct env() consumers.
+    await page.route('**/*.css', async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(/env\(safe-area-inset-(top|bottom)(?:,[^)]*)?\)/g,
+        (_, edge) => edge === 'top' ? '47px' : '34px');
+      await route.fulfill({ response, body });
     });
     const f = new Fixture();
     try {
@@ -118,52 +125,53 @@ test.describe('first screen', () => {
       await page.route('**/api/state', async route => {
         const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
         const data = await response.json();
+        Object.assign(data.threads[0].status, { also_needs_me: true, label: 'Awaiting judgement' });
         await route.fulfill({ response, json: { ...data, overlord: f.origin, boards: { ...data.boards, list: [...areas, ...data.boards.list] } }, headers: { ...response.headers(), etag: '' } });
       });
       await f.connect(page);
-      await page.evaluate(() => {
-        document.documentElement.style.setProperty('--st', '47px');
-        document.documentElement.style.setProperty('--sb', '34px');
-      });
+      await expect(page.locator('meta[name=viewport]')).toHaveAttribute('content', /viewport-fit=cover/);
+      await expect(page.locator('html')).toHaveCSS('--st', '47px');
+      await expect(page.locator('html')).toHaveCSS('--sb', '34px');
+      expect(await page.evaluate(() => [innerHeight, visualViewport?.height, visualViewport?.offsetTop])).toEqual([844, 844, 0]);
+      const resize = (height: number, offsetTop = 0) => page.evaluate(([height, offsetTop]) => {
+        const view = window.visualViewport!;
+        Object.defineProperties(view, { height: { configurable: true, value: height }, offsetTop: { configurable: true, value: offsetTop } });
+        view.dispatchEvent(new Event('resize'));
+      }, [height, offsetTop]);
       const toolbar = page.getByRole('toolbar', { name: 'Views' });
       const stage = page.locator('.stage');
       const form = stage.getByRole('form', { name: 'New request composer' });
       const field = form.getByRole('textbox', { name: 'New request' });
-      await form.getByLabel('Attach images', { exact: true }).setInputFiles({
-        name: 'capture.png', mimeType: 'image/png', buffer: await page.screenshot({ clip: { x: 0, y: 0, width: 160, height: 130 } }),
-      });
-      await expect(form.locator('.thumb img')).toBeVisible();
-      await field.tap();
-      const row = form.locator('.vkb-bottom');
-      await expect(row).toBeVisible();
-      await stage.evaluate(el => el.scrollTo(0, 390));
-      await expect.poll(() => stage.evaluate(el => el.scrollTop)).toBeGreaterThan(300);
-      await page.waitForTimeout(550); // Allow the final iOS focus adjustment to run.
-      await shot(page, info, browserName + '-' + theme + '-request');
-      await expect(field).toBeFocused();
-      expect(await stage.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(47);
-      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
-      expect(await row.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBe(802);
-      expect(await stage.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual((await form.boundingBox())!.y + 1);
-      expect(await page.evaluate(() => scrollY)).toBe(0);
-      await form.locator('.keyboard-toggle').tap();
-
       const tap = async (name: string) => {
         await toolbar.getByRole('button', { name, exact: true }).tap();
         return toolbar.locator('button[aria-pressed=true]').evaluateAll(items => items.map(el => el.getAttribute('aria-label')));
       };
       const width = (await stage.boundingBox())!.width;
       const heading = page.getByRole('heading', { name: 'Main links', exact: true });
-      await stage.evaluate(el => el.scrollTo(0, 0));
-      expect(await tap('Main links')).toEqual(['Main links']);
-      await expect(heading).toBeInViewport({ ratio: 1 });
-      const behind = await stage.evaluate(el => el.scrollTop);
-      expect(await tap('Terminals')).toEqual(['Terminals']);
-      expect(await tap('Terminals')).toEqual(['Boards and decisions']);
+      const openBoardsFromLinks = async () => {
+        await stage.evaluate(el => el.scrollTo(0, 0));
+        expect(await tap('Main links')).toEqual(['Main links']);
+        await expect(heading).toBeInViewport({ ratio: 1 });
+        const behind = await stage.evaluate(el => el.scrollTop);
+        expect(await tap('Terminals')).toEqual(['Terminals']);
+        expect(await tap('Terminals')).toEqual(['Boards and decisions']);
+        return behind;
+      };
+      const behind = await openBoardsFromLinks();
       const list = page.locator('.side.menu .list');
       await list.evaluate(el => el.scrollTo(0, el.scrollHeight));
       expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(100);
-      await shot(page, info, browserName + '-' + theme + '-boards');
+      await page.evaluate(() => window.scrollTo(0, 148));
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      const capture = await shot(page, info, browserName + '-' + theme + '-boards');
+      const label = stage.locator('[data-also] b').first();
+      await expect(label).toHaveText('Awaiting judgement');
+      const lines = () => label.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      });
+      expect(await lines()).toBe(1);
       expect((await stage.boundingBox())!.width).toBe(width);
       expect(await stage.evaluate(el => el.scrollTop)).toBe(behind);
       await expect(page.locator('[role="tooltip"]:visible')).toHaveCount(0);
@@ -175,6 +183,50 @@ test.describe('first screen', () => {
         const menu = document.querySelector('.side.menu')!;
         return [8, 220, 500, 830].every(y => [12, 80, 370].every(x => menu.contains(document.elementFromPoint(x, y))));
       })).toBe(true);
+
+      // Find can raise the system keyboard. Its dismissal can precede viewport recovery.
+      const find = page.getByRole('textbox', { name: 'Find a conversation' });
+      await find.tap();
+      await resize(542);
+      await expect(page.locator('body')).toHaveClass(/\bkb\b/);
+      expect(await toolbar.evaluate(el => el.getBoundingClientRect().bottom)).toBe(542);
+      expect(await lines()).toBe(1);
+      await find.blur();
+      expect(await toolbar.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      await resize(844);
+      await tap('Home');
+      await form.getByLabel('Attach images', { exact: true }).setInputFiles({
+        name: 'boards.png', mimeType: 'image/png', buffer: capture,
+      });
+      await expect(form.locator('.thumb img')).toBeVisible();
+      await field.tap();
+      const row = form.locator('.vkb-bottom');
+      await expect(row).toBeVisible();
+      await expect(field).toBeFocused();
+      await expect(field).toHaveAttribute('inputmode', 'none');
+      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      await page.evaluate(() => window.scrollTo(0, 390));
+      await stage.evaluate(el => el.scrollTo(0, 390));
+      await expect.poll(() => stage.evaluate(el => el.scrollTop)).toBeGreaterThan(300);
+      await page.waitForTimeout(550); // Allow the final iOS focus adjustment to run.
+      await shot(page, info, browserName + '-' + theme + '-request');
+      await expect(field).toBeFocused();
+      expect(await stage.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(47);
+      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      expect(await row.evaluate(el => Math.round(el.getBoundingClientRect().bottom))).toBe(802);
+      expect(await stage.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual((await form.boundingBox())!.y + 1);
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+      expect(await form.evaluate(el => [12, 195, 370].every(x => el.contains(document.elementFromPoint(x, 830))))).toBe(true);
+      // A delayed resize from a system keyboard must not lift the on-page keys.
+      await resize(674);
+      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      await resize(644, 47);
+      await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
+      expect(await form.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
+      await form.locator('.keyboard-toggle').tap();
+
+      // Reopen with the draft attached and check focus recovery.
+      await openBoardsFromLinks();
       expect(await tap('Main links')).toEqual(['Main links']);
       await expect(heading).toBeInViewport({ ratio: 1 });
       await expect(field).not.toBeFocused();
@@ -183,6 +235,6 @@ test.describe('first screen', () => {
       expect(await tap('Boards and decisions')).toEqual([]);
       await expect(form.locator('.thumb img')).toBeVisible();
       expect(await page.evaluate(() => scrollY)).toBe(0);
-    } finally { await f.close(); }
+    } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 });

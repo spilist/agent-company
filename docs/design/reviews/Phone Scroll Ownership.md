@@ -97,8 +97,9 @@ The bounded layout lasts for the entire edit, and the same hit checks run again 
 ## First screen and Boards
 
 The two dark iPhone images on 1c78cdcd show the underlying page reduced to a column, a short rail with Boards and Links both selected, and a floating New request keyboard with content below it.
-At 0fa2b74 the fixed menu left the phone grid in `routes/+page.svelte` without its first in-flow item, and `Sidebar.svelte:158–161` did not anchor it to both vertical edges.
-The shared frame gives the stage its own explicit grid column and the menu all four edges.
+The earlier e15b38e page left the stage column to grid auto-placement when the fixed menu left the flow.
+The 0fa2b74 release already places the stage in column 2 at `routes/+page.svelte:484`.
+The shared frame keeps that placement and anchors the menu to all four edges.
 The [first-screen walk](../../../web/tests/phone-find.spec.ts) checks the full menu at twelve points, the rail foot, an independently scrolled board, unchanged width, and the bottom of the first request with an image and a stale standalone visual viewport.
 The clipped menu and floating field were visible in the original images but absent from the emulated walk on e606873.
 
@@ -114,8 +115,68 @@ The final walk checks one pressed view per step, recovery of Links in one tap, n
 Run the walk in light and dark mode with a long board, a long menu and a request attachment.
 Compare the full screen above the first text and below the final key.
 The simulated insets and visual viewport exercise the layout contract.
-The Mac WebKit walk uses an iPhone profile without overriding the visual viewport, display mode or insets.
+The first Mac WebKit walk used an iPhone profile without overriding the visual viewport, display mode or insets.
 It reproduced the doubled selection and extra bottom padding on 0fa2b74, but the rail and keyboard both reached the bottom and the stage kept its width.
 At 65e020e on the 390×664 profile, the selected Links heading was present at 763 px after reopening, below the viewport.
 Explicit phone activation now reveals the heading, and the test checks its viewport intersection.
 The Mac walk cannot establish what the real system keyboard, changing visual viewport, safe areas or installed home-screen mode do on an iPhone.
+
+## Identifying the page in the photos
+
+The server revision alone cannot identify an already open page.
+The first photograph shows a numbered goal and two horizontal selection marks.
+Those details match e15b38e at `Sidebar.svelte:74,132`.
+The retained 0fa2b74 release stylesheet has a left selection bar matching `Sidebar.svelte:155`.
+The second photo includes the per-task member and judge lines from the earlier `Goals.svelte`.
+This narrows the likely page family without identifying the exact client revision or proving a cache failure.
+
+The second Mac run used Playwright WebKit 27.2 with the iPhone 13 touch profile, screen and viewport both 390×844, in light and dark.
+A disposable fixture served the retained 0fa2b74 assets, a rebuild of e15b38e and the candidate against the same synthetic data.
+HOME was temporary and PATH contained Node and system binaries.
+The manifest requests standalone display and `app.html:5` sets `viewport-fit=cover`.
+Before layout the walk substituted 47 and 34 px for the top and bottom CSS environment values, including the direct bottom read in the old menu.
+It checked the computed `--st` and `--sb` from `tokens.css:113–116`, reported standalone through both JavaScript signals and initially left the visual viewport untouched.
+These inputs simulate the application’s readings, without native iOS window management or system keyboard animation.
+
+| Observation after scrolling | e15b38e | 0fa2b74 | Candidate |
+| --- | --- | --- | --- |
+| Stage width with Boards open | 46 px | 344 px | 344 px |
+| Width of the status row and line count of “Awaiting judgement” | 22 px, 14 lines | 320 px, 1 line | 320 px, 1 line |
+| Bottom of the menu | 810 px | 844 px | 844 px |
+| Selected views | Boards and Links | Boards and Links | Boards |
+| Window and stage offsets after a 390 px scroll attempt on each with New request focused | 390 and 0 | 390 and 0 | 0 and 390 |
+| Bottom of the composer and last key row | 844 and 774 px | 844 and 774 px | 844 and 802 px |
+
+At e15b38e `routes/+page.svelte:417–420` let the board take the vacant 46 px rail column.
+The menu at `Sidebar.svelte:144–146` subtracted the bottom inset outside the menu as well as padding the rail inside it.
+Scrolling the document 148 px after scrolling the list to the end exposed the narrow text in that gap.
+With Find focused and a simulated 542 px visual viewport the old menu ended at 508 px, matching the photograph.
+The candidate reached 542 px and recovered to 844 on blur before the viewport recovered.
+A separate attempt to tap Home while Find was still focused missed on all three builds as the rail moved during blur.
+The ordered walk dismisses Find before tapping Home.
+Follow-up for the phone navigation owner is to check a native Home tap during Find dismissal if that movement recurs.
+
+## Distinguishing the keyboard cases
+
+The walk attached its Boards capture to New request, tapped the field and checked focus and the bottom hit targets after the last 500 ms refit.
+On e15b38e the first tap could also open the conversation beneath the moving field, requiring close and a second tap.
+With standalone enabled, even a reported visual height of 674 px or 644 px at offset 47 left the on-page keyboard at the bottom on all three builds.
+The photographed 170 px of exposed board remains unexplained in this mode.
+
+A separate dark control disabled both standalone signals and deliberately supplied a 674 px visual viewport at offset zero on the same 844 px screen.
+At 0fa2b74 `routes/+page.svelte:368–375` converted that difference to `--keyboard: 170px` and `Composer.svelte:351` lifted the fixed form.
+Both earlier builds drew the form from 187 to 674 px and the final key row ended at 604 px, with board content below.
+The candidate sized its whole shell to 674 px, leaving empty space below the simulated viewport.
+This tests the sensitivity to the reported mode and height.
+It cannot establish that the phone supplied those values or that the candidate would fill a misreported browser viewport.
+
+The smallest useful phone observation is one screenshot of the focused request after fully closing and reopening the home-screen app and repeating the scroll with an attachment.
+The Tokens button at the top of the rail distinguishes the newer page when usage is available.
+If the gap persists, a single inspector sample should compare both standalone flags, inner height, visual viewport height and offset, document scroll, the fitted CSS height or keyboard offset and the form bottom.
+A 170 px computed inset points to viewport sizing, while zero inset and a shifted form would implicate positioning or panning.
+
+The earlier check supplied insets after connection, started with an artificially short viewport and measured only the stage width.
+The [first-screen test](../../../web/tests/phone-find.spec.ts) now checks the real status text wrapping, menu coverage, Find focus and blur, the attached capture and the bottom hit targets with a full viewport before simulating stale sizes.
+The added status row exposed a separate rounding issue in both engines.
+The Links heading began at 46.516 px against a 47 px scrollport edge.
+Using its existing 4 px margin as scroll margin in `Links.svelte` moved the heading to 50.516 px and preserved the full intersection check.

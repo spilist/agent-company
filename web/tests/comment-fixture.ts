@@ -27,8 +27,9 @@ export async function started(page: Page, bodies = ['Alpha plan', 'Beta plan']) 
 }
 /** A screenshot kept with the test's results and, when AC_SHOTS names a folder, there for the report. */
 export async function shot(page: Page, info: TestInfo, name: string) {
-  await page.screenshot({ path: info.outputPath(`${name}.png`) });
+  const capture = await page.screenshot({ path: info.outputPath(`${name}.png`) });
   if (process.env.AC_SHOTS) await page.screenshot({ path: `${process.env.AC_SHOTS}/${name}.png` });
+  return capture;
 }
 /** Whether an element lies wholly inside the visible page. */
 export const onScreen = (page: Page, selector: ReturnType<Page['locator']>) => selector.evaluate(el => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 0.5 && r.left >= 0 && r.right <= innerWidth + 0.5; });
