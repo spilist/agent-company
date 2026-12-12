@@ -29,14 +29,17 @@ COMPANY_SOURCE ?= docs/Company Vocabulary.yaml
 
 .PHONY: broken-models upgrade bootstrap install hooks hook-test context-hook-build doctor structural formal generate rules format-docs docs-verify verify web-bootstrap web-share web-own tools-share tools-own web-browser web-browser-deps webkit-phone company-view web-verify model-check test journal-view workspace-view
 
-bootstrap: hooks .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
+.PHONY: bootstrap-tools
+bootstrap: hooks bootstrap-tools
+	$(MAKE) web-bootstrap web-browser
+	$(MAKE) context-hook-build
+
+bootstrap-tools: .tools/bin/awiki .tools/bin/nose .tools/bin/cargo-shear .tools/bin/cargo-deny .tools/bin/elan-init .tools/lib/tla2tools.jar
 	@command -v rustup >/dev/null || { echo 'Install rustup before make bootstrap. See docs/Development.md#setup.' >&2; exit 1; }
 	rustup toolchain install --no-self-update
 	@case "$$(elan --version 2>/dev/null)" in 'elan $(ELAN_VERSION) '*) ;; *) .tools/bin/elan-init -y --default-toolchain none --no-modify-path ;; esac
 	elan toolchain install "$$(cat lean-toolchain)"
 	$(MAKE) doctor
-	$(MAKE) web-bootstrap web-browser
-	$(MAKE) context-hook-build
 
 hooks:
 	@current="$$(git config --get core.hooksPath || :)"; \
@@ -58,10 +61,18 @@ overlord-web overlord-build install-overlord:
 
 # Installs the checked-out revision on this host's workspace; see web/Workspace.md.
 upgrade:
-	@test -z "$$(git status --porcelain)" || { echo 'Commit or discard changes before installing.' >&2; exit 1; }
-	cargo build --release --locked -p ac-cli
-	$(MAKE) workspace-view
-	target/release/ac workspace upgrade "$${AC_STORE:-$$HOME/.local/share/agent-company}" "$${AC_SETTINGS:-$$HOME/.config/agent-company/workspace.env}" web/dist/workspace "$$(git rev-parse HEAD)"
+	@set -eu; \
+	store="$${AC_STORE:-$$HOME/.local/share/agent-company}"; \
+	test -f "$$store/journal.sqlite3"; \
+	mkdir -p "$$store/runtime"; \
+	pending="$$store/runtime/upgrade-pending"; \
+	rev=$$(git rev-parse HEAD); \
+	date -u "+%Y-%m-%dT%H:%M:%SZ $$rev" > "$$pending.new"; \
+	mv "$$pending.new" "$$pending"; \
+	status=$$(git status --porcelain); \
+	test -z "$$status" || { echo 'Commit or discard changes before installing.' >&2; exit 1; }
+	$(MAKE) -B target/prepare
+	target/prepare upgrade "$(MAKE_COMMAND)" "$(NPM_VERSION)"
 
 doctor: tools-own
 	@command -v java >/dev/null || { echo 'Install Java 11 or newer for TLC. See docs/Development.md#setup.' >&2; exit 1; }
@@ -75,21 +86,11 @@ doctor: tools-own
 	@lean --version
 	@test "$$(node --version)" = "v$$(cat .node-version)" || { echo 'Install the Node.js version in .node-version.' >&2; exit 1; }
 
-web-bootstrap:
-	$(NPM) --prefix web ci --ignore-scripts
+web-bootstrap: web-own target/prepare
+	target/prepare web-bootstrap "$(MAKE_COMMAND)" "$(NPM_VERSION)"
 
-# SvelteKit writes a checkout's generated config and types into web/node_modules/$$app, so a worktree
-# links each installed package of the main checkout and never the folder itself.
-web-share:
-	@main="$$(dirname "$$(git rev-parse --path-format=absolute --git-common-dir)")/web"; \
-	if [ -L web/node_modules ]; then unlink web/node_modules; fi; \
-	if [ "$$main" -ef web ]; then echo 'This is the main checkout; run make web-bootstrap.' >&2; exit 1; fi; \
-	test -d "$$main/node_modules/.bin" || { echo "Run make web-bootstrap in $$main first." >&2; exit 1; }; \
-	cmp -s "$$main/package-lock.json" web/package-lock.json || { echo "$$main installs other packages; run make web-bootstrap here." >&2; exit 1; }; \
-	if [ -d web/node_modules/.bin ] && [ ! -L web/node_modules/.bin ]; then echo 'web/node_modules is already its own install.' >&2; exit 1; fi; \
-	mkdir -p web/node_modules; \
-	for entry in "$$main"/node_modules/* "$$main"/node_modules/.bin; do name="$$(basename "$$entry")"; \
-		case "$$name" in '$$app'|node_modules) continue ;; esac; ln -sfn "$$entry" "web/node_modules/$$name"; done
+web-share: target/prepare
+	target/prepare web-share "$(MAKE_COMMAND)" "$(NPM_VERSION)"
 
 web-own:
 	@test ! -L web/node_modules || { echo 'web/node_modules links to another checkout, so checks would read that checkout'"'"'s sources. Run make web-share.' >&2; exit 1; }
@@ -235,7 +236,7 @@ broken-models: .tools/lib/tla2tools.jar
 
 # Runs one domain's proofs, generated-freshness check, models and Rust tests: make test D=slots.
 # A nested domain is named by its path, as in D=workspace/duty.
-test: target/isolated .tools/lib/tla2tools.jar
+test: target/isolated target/prepare target/landing-fixture .tools/lib/tla2tools.jar
 	@test -d "crates/ac-cli/src/$(D)" || { echo 'Set D to a folder of crates/ac-cli/src, such as D=slots.' >&2; exit 1; }
 	@spec="crates/ac-cli/src/$(D)/spec"; if [ -d "$$spec" ]; then set -e; \
 		(cd "$$spec" && lake build); \
@@ -266,7 +267,9 @@ worker-observers: target/isolated overlord-web
 isolation-host:
 	@test "$(TOOL_OS)" = unknown-linux-gnu || { echo 'Test isolation requires Linux, Bubblewrap and strace. Run make verify on a Linux host.' >&2; exit 1; }
 
-target/isolated: tools/isolated.rs rust-toolchain.toml | isolation-host
+target/isolated: | isolation-host
+
+target/isolated target/prepare target/landing-fixture: target/%: tools/%.rs rust-toolchain.toml
 	@mkdir -p target
 	rustc --edition=2024 -Dwarnings -O $< -o $@
 
@@ -274,10 +277,10 @@ target/isolation-tests: tools/isolated.rs tools/isolated/tests.rs target/isolate
 	rustc --edition=2024 -Dwarnings --test $< -o $@
 
 isolation-test: target/isolation-tests
-	rustfmt --edition 2024 --check tools/isolated.rs
+	rustfmt --edition 2024 --check tools/isolated.rs tools/prepare.rs tools/landing-fixture.rs
 	target/isolation-tests --test-threads=4
 
-rust-test: target/isolated
+rust-test: target/isolated target/prepare target/landing-fixture
 	$(CARGO_TEST) $(TEST_ARGS)
 
 verify: isolation-test

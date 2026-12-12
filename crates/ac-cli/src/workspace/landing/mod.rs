@@ -7,6 +7,7 @@ mod github;
 pub mod github_provider;
 mod github_publish;
 pub mod installer;
+pub(super) mod manual;
 pub mod repair;
 pub mod supervisor;
 #[cfg(test)]

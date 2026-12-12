@@ -65,7 +65,8 @@ mod launch;
 mod reclaim;
 mod sweep;
 use launch::{KEPT, begin};
-use reclaim::{base, conversation, held, named, repository, source};
+pub(super) use reclaim::repository;
+use reclaim::{base, conversation, held, named, source};
 mod pass;
 use pass::pass;
 pub(super) mod resume;
@@ -82,6 +83,13 @@ const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT[:
        ac worker list
        ac worker pass STORE ENDPOINT KEY NAME
        ac worker enter NAME
+       ac worker review PR HEAD
+       ac worker land ENDPOINT KEY TASK PR routine|decision
+       ac worker merged
+
+review reads the independent review on spilist/agent-company. land is a manual main-only
+merge from the primary checkout, leaving .git/ac-landing-pending until installation.
+merged checks that reservation and the exact push CI. See docs/Landing.md.
 
 list reads local CLI logins and daemon capabilities without starting a worker or moving the cursor.
 MODEL overrides AC_WORKER_MODEL_<CLI> (uppercase), then the CLI default. Automatic OpenCode
@@ -224,6 +232,9 @@ fn start(
     let mut prompt = format!(
         "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
     );
+    if slug == "ac" {
+        prompt.push_str("Unless the task forbids publication, you are authorized and expected to push your own worker branch to spilist/agent-company, open its PR, and answer its review there. Follow docs/Landing.md and report the PR, Reviewed head, Blocker count and answers. Only main merges and installs.\n");
+    }
     if let Some((report, _, Some(commit))) = resume {
         prompt.push_str(&format!("This checkout starts at checkpoint {commit} from {report}; read the task conversation and retain that work.\n"));
     }
@@ -458,6 +469,11 @@ pub fn run(args: &[String]) -> Result<()> {
         .map_err(|failure| failure.message)?,
         ["pass", store, endpoint, key, name] => pass(Path::new(store), endpoint, key, name)?,
         ["enter", name] => return enter(name),
+        ["review", pr, head] => super::landing::manual::review(pr.parse()?, head)?,
+        ["land", endpoint, key, task, pr, mode] => {
+            super::landing::manual::land(endpoint, Path::new(key), task, pr.parse()?, mode)?
+        }
+        ["merged"] => super::landing::manual::merged()?,
         ["--help" | "-h"] => {
             println!("{HELP}");
             return Ok(());

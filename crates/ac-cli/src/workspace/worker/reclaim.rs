@@ -347,7 +347,7 @@ pub(super) fn source(view: &Value, task: &Value) -> Result<Value> {
 }
 
 /// The repository a task's worker starts in: the task's own, else its goal's, else the home one.
-pub(super) fn repository(view: &Value, task: &Value) -> Result<String> {
+pub(in crate::workspace) fn repository(view: &Value, task: &Value) -> Result<String> {
     let task =
         named(&view["journal"]["tasks"], "id", task).ok_or("The workspace has no such task")?;
     let mission = named(&view["journal"]["missions"], "id", &task["mission"]);
