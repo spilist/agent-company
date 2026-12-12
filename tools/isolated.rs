@@ -26,14 +26,17 @@ fn require(path: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn readonly(cmd: &mut Command, path: &Path) {
+fn readonly(cmd: &mut Command, path: &Path, targets: &Targets) -> io::Result<()> {
+    targets.check_mount(path)?;
     cmd.arg("--ro-bind").arg(path).arg(path);
+    Ok(())
 }
 
-fn browser(cmd: &mut Command, root: &Path, home: &Path) -> io::Result<()> {
+fn browser(cmd: &mut Command, targets: &Targets) -> io::Result<()> {
+    let root = &targets.root;
     let build = root.join("web/build");
     cmd.arg("--tmpfs").arg(&build);
-    readonly(cmd, &build.join("company.json"));
+    readonly(cmd, &build.join("company.json"), targets)?;
     let results = root.join("target/web-test-results");
     if results.is_symlink() || root.join("target").is_symlink() {
         return Err(io::Error::other(
@@ -44,15 +47,17 @@ fn browser(cmd: &mut Command, root: &Path, home: &Path) -> io::Result<()> {
     cmd.arg("--bind").arg(&results).arg(&results);
     let bin = root.join("web/node_modules/.bin");
     if bin.is_symlink() {
-        readonly(cmd, bin.canonicalize()?.parent().unwrap());
+        readonly(cmd, bin.canonicalize()?.parent().unwrap(), targets)?;
     }
     let browsers = env::var_os("PLAYWRIGHT_BROWSERS_PATH")
         .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".cache/ms-playwright"));
+        .unwrap_or_else(|| targets.home.join(".cache/ms-playwright"));
     let node = env::split_paths(&env::var_os("PATH").unwrap_or_default())
         .map(|dir| dir.join("node"))
         .find(|file| file.is_file())
         .ok_or_else(|| io::Error::other("test isolation requires node"))?;
+    targets.check_mount(&browsers)?;
+    targets.check_mount(&node)?;
     cmd.env("PLAYWRIGHT_BROWSERS_PATH", "/browsers")
         .arg("--ro-bind")
         .arg(browsers)
@@ -63,7 +68,8 @@ fn browser(cmd: &mut Command, root: &Path, home: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn sandbox(root: &Path, home: &Path) -> io::Result<Command> {
+fn sandbox(targets: &Targets) -> io::Result<Command> {
+    let root = &targets.root;
     require("/usr/bin/bwrap")?;
     require("/usr/bin/strace")?;
     let cwd = env::current_dir()?;
@@ -95,10 +101,10 @@ fn sandbox(root: &Path, home: &Path) -> io::Result<Command> {
     }
     for path in ["/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64"] {
         if Path::new(path).exists() {
-            readonly(&mut cmd, Path::new(path));
+            readonly(&mut cmd, Path::new(path), targets)?;
         }
     }
-    readonly(&mut cmd, root);
+    readonly(&mut cmd, root, targets)?;
     if root.join(".worker").is_dir() {
         cmd.arg("--tmpfs").arg(root.join(".worker"));
     }
@@ -111,14 +117,14 @@ fn sandbox(root: &Path, home: &Path) -> io::Result<Command> {
         if !git.status.success() || !path.is_absolute() {
             return Err(io::Error::other("could not locate worktree Git metadata"));
         }
-        readonly(&mut cmd, path);
+        readonly(&mut cmd, path, targets)?;
     }
     for client in CLIENTS {
         cmd.args(["--ro-bind", "/usr/bin/false"])
             .arg(format!("/guard/{client}"));
     }
     if cwd == root.join("web") {
-        browser(&mut cmd, root, home)?;
+        browser(&mut cmd, targets)?;
     }
     // Reserve stdout for the audit stream. Forward both test streams to stderr.
     cmd.args(["--remount-ro", "/", "--", "/bin/sh", "-c",
@@ -130,31 +136,37 @@ fn sandbox(root: &Path, home: &Path) -> io::Result<Command> {
 struct Targets {
     root: PathBuf,
     home: PathBuf,
+    live: Vec<PathBuf>,
     paths: Vec<PathBuf>,
     ports: Vec<u16>,
 }
 
 impl Targets {
-    fn new(root: PathBuf, home: PathBuf) -> Self {
-        let mut paths = vec![
+    fn new(root: PathBuf, home: PathBuf) -> io::Result<Self> {
+        let mut paths = vec!["/run/user".into(), "/var/run/user".into()];
+        let mut live = vec![
             home.join(".config"),
             home.join(".codex"),
             home.join(".claude"),
-            "/run/user".into(),
-            "/var/run/user".into(),
+            home.join(".config/agent-company"),
+            home.join(".config/overlord"),
+            home.join(".local/share/agent-company"),
         ];
-        for base in [&home, Path::new(PRIVATE)] {
-            for name in [
-                ".cargo/bin/ac",
-                ".local/bin/ac",
-                ".local/bin/tmux",
-                ".local/bin/overlord",
-                ".config/agent-company",
-                ".config/overlord",
-                ".local/share/agent-company",
-            ] {
-                paths.push(base.join(name));
-            }
+        for name in [
+            ".cargo/bin/ac",
+            ".local/bin/ac",
+            ".local/bin/tmux",
+            ".local/bin/overlord",
+        ] {
+            paths.push(home.join(name));
+            paths.push(Path::new(PRIVATE).join(name));
+        }
+        for name in [
+            ".config/agent-company",
+            ".config/overlord",
+            ".local/share/agent-company",
+        ] {
+            paths.push(Path::new(PRIVATE).join(name));
         }
         for key in [
             "AC_STORE",
@@ -162,23 +174,29 @@ impl Targets {
             "OVERLORD_CONFIG_DIR",
             "OVERLORD_SOCK",
         ] {
-            if let Some(path) = env::var_os(key)
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-            {
-                paths.push(path);
+            if let Some(path) = env::var_os(key).filter(|s| !s.is_empty()) {
+                live.push(std::path::absolute(path)?);
             }
         }
         if let Ok(value) = env::var("TMUX")
             && value.starts_with('/')
         {
-            paths.push(value.split(',').next().unwrap().into());
+            live.push(value.split(',').next().unwrap().into());
         }
         if let Some(config) = env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
         {
-            paths.extend([config.join("agent-company"), config.join("overlord")]);
+            live.extend([config.join("agent-company"), config.join("overlord")]);
+        }
+        paths.extend(live.iter().cloned());
+        // Resolve aliases on the host, before any test can read from a bind.
+        for path in &mut live {
+            match path.canonicalize() {
+                Ok(resolved) => *path = resolved,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e),
+            }
         }
         let mut ports = vec![4817, 7377, 7378];
         for key in ["AC_BIND", "AC_OVERLORD", "AC_OVERLORD_PAGE"] {
@@ -197,12 +215,27 @@ impl Targets {
                 }
             }
         }
-        Self {
+        Ok(Self {
             root,
             home,
+            live,
             paths,
             ports,
+        })
+    }
+
+    fn check_mount(&self, source: &Path) -> io::Result<()> {
+        let mount = source.canonicalize()?;
+        for path in &self.live {
+            if path.starts_with(&mount) || mount.starts_with(path) {
+                return Err(io::Error::other(format!(
+                    "refused operator path {} overlapping test mount {}",
+                    path.display(),
+                    mount.display()
+                )));
+            }
         }
+        Ok(())
     }
 
     fn violation(&self, line: &str) -> Option<String> {
@@ -336,14 +369,15 @@ fn run() -> io::Result<()> {
         .unwrap()
         .to_owned();
     let home = env::home_dir().ok_or_else(|| io::Error::other("missing HOME"))?;
-    let mut child = sandbox(&root, &home)?
+    let targets = Targets::new(root, home)?;
+    let mut child = sandbox(&targets)?
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()?;
     let trace = BufReader::new(child.stdout.take().unwrap());
     let (tx, rx) = mpsc::channel();
-    let reader = std::thread::spawn(move || audit(trace, Targets::new(root, home), tx));
+    let reader = std::thread::spawn(move || audit(trace, targets, tx));
     // EOF drops the sender. The leader's exit starts a deadline for strace
     // to reap all other processes, including any forgotten servers.
     if rx.recv().is_ok()

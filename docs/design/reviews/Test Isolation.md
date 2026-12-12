@@ -41,6 +41,11 @@ The planted test was removed.
 The [retained probes](../../../tools/isolated/tests.rs) exercise descendants that ignore errors, unchanged decoy files, an uncontacted Unix listener, private sockets, missing tools and missing trace output.
 The invariant is that a successful child cannot turn an observed forbidden access into a successful verification.
 
+A synthetic store and settings path beneath the checkout exposed a gap in that invariant.
+With a read-only checkout, a child could still print the decoy file before the trace caused the command to fail.
+The launcher now checks operator paths against bind sources before spawning a child, resolving existing symlinks.
+The retained overlap test requires a named refusal and checks that the child never printed its startup marker.
+
 The legacy `bin/test_page_proofs.py` lines 120–144 used temporary HOME and stand-in commands.
 Ceal's `scripts/ops/sign-blob.ts` lines 531–535 refused to run an offline test without namespace isolation, and `.github/workflows/linux-user-systemd.yml` lines 123–126 identified the host dependency.
 The launcher combines those practices for the Rust, hook, observer and web test boundaries.
@@ -74,7 +79,7 @@ A mount namespace alone would hide an ignored attempt from the verification resu
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| Select the platform and separate local suites from the host | Handwritten | Make dispatch and kernel namespaces must work before the product build. | Darwin dispatch, missing tool and private socket probes |
+| Select the platform and refuse test mounts that overlap operator state | Handwritten | Make dispatch and kernel namespaces must work before the product build. | Darwin dispatch, missing tool, mount overlap and private socket probes |
 | Recognize operator paths, clients and endpoints | Handwritten | The translator lacks native path handling and parsing of strace records against host settings. | Ignored writes, executions and connections against decoys |
 | Require zero status from both the leader and sandbox, a complete trace without refusals and timely shutdown | Handwritten | A model assuming exit reports and pipe closure cannot establish whether the OS delivered them. | Successful child, missing trace, unsuccessful child and leftover server |
 | Select fixture resources and close them | Handwritten | These are filesystem, subprocess and browser handles. | Workspace commands and report preview |

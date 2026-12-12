@@ -183,7 +183,7 @@ fn leftover_cannot_hold_the_output_pipe_open() {
 fn missing_guard_or_trace_and_child_failure_are_fatal() {
     assert!(require("/dev/null").is_err());
     let (tx, _) = mpsc::channel();
-    let targets = Targets::new("/repo".into(), "/home/operator".into());
+    let targets = Targets::new("/repo".into(), "/home/operator".into()).unwrap();
     assert!(
         audit(io::empty(), targets, tx)
             .unwrap_err()
@@ -191,4 +191,29 @@ fn missing_guard_or_trace_and_child_failure_are_fatal() {
             .contains("incomplete")
     );
     assert!(!isolated().arg("false").output().unwrap().status.success());
+}
+
+#[test]
+fn overlapping_state_stops_before_the_command_can_read_it() {
+    let binary = env::current_exe().unwrap();
+    let target = binary.parent().unwrap();
+    for (key, path) in [
+        ("AC_STORE", target),
+        ("AC_SETTINGS", &binary),
+        ("OVERLORD_CONFIG_DIR", target),
+    ] {
+        let output = isolated()
+            .env(key, path)
+            .args(["sh", "-c", "echo child-ran"])
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success()
+                && !log.contains("child-ran")
+                && log.contains("overlapping test mount")
+                && log.contains(&path.display().to_string()),
+            "{log}"
+        );
+    }
 }

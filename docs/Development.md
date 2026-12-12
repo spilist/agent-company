@@ -42,6 +42,7 @@ The hosted workflow compiles the launcher tests but runs the suites directly bec
 Compilation, proof and model tools, repository checks such as `ac docs check` and `ac company describe`, package tools and advisory downloads remain trusted host operations with their normal caches.
 
 The launcher gives each suite private processes, loopback, temporary files and HOME, with no inherited service settings, terminal input, runtime sockets or operator home mount.
+The launcher rejects configured operator state that overlaps a test mount before it starts the test. Keep the store and settings outside the checkout and shared dependency directories.
 It mounts the checkout and Git metadata read-only, hides worker files, and supplies browser packages and the browser cache read-only for web tests.
 Only the Playwright results directory is writable on the host during those tests.
 Use explicit fixture directories, ephemeral ports and the checkout binary in tests.
