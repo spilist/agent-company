@@ -24,37 +24,50 @@ fn seed(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn run(command: &mut Command) -> Result<()> {
+fn run(root: &Path, program: &str, args: &[&str], automatic: bool) -> Result<()> {
+    let mut command = Command::new(program);
+    command.current_dir(root).args(args);
+    if automatic {
+        let limit = std::time::Duration::from_secs(900);
+        super::super::bounded_for(command, &[], limit)
+            .map_err(|e| format!("Screen build failed at {program} {}. {e}", args[0]))?;
+        return Ok(());
+    }
     if !command.stdout(Stdio::null()).status()?.success() {
         return Err(format!("Screen build failed at {:?}", command.get_program()).into());
     }
     Ok(())
 }
 
-fn build(out: &Path, revision: &str) -> Result<()> {
-    let claim = slots::claim(Path::new("."), &format!("screens-{revision}"), revision)?;
+fn build(repo: &Path, out: &Path, revision: &str, automatic: bool) -> Result<()> {
+    let claim = slots::claim(repo, &format!("screens-{revision}"), revision)?;
     let token = claim["token"].as_str().ok_or("Missing screen slot token")?;
-    let built = stage(&claim, out);
+    let built = stage(&claim, out, automatic);
     slots::release(token, true).map_err(|e| format!("Release screen slot {token}: {e}"))?;
     built
 }
 
-fn stage(claim: &Value, out: &Path) -> Result<()> {
+fn stage(claim: &Value, out: &Path, automatic: bool) -> Result<()> {
     let root = Path::new(claim["tree"].as_str().ok_or("Missing screen checkout")?);
     if root.join("web/node_modules").is_symlink() {
         return Err("Screen build needs private web dependencies".into());
     }
-    run(Command::new("cargo").current_dir(root).args([
-        "build",
-        "--quiet",
-        "--locked",
-        "--bin",
-        "ac",
-        "--target-dir",
-        "target",
-    ]))?;
+    run(
+        root,
+        "cargo",
+        &[
+            "build",
+            "--quiet",
+            "--locked",
+            "--bin",
+            "ac",
+            "--target-dir",
+            "target",
+        ],
+        automatic,
+    )?;
     for args in [&["ci", "--ignore-scripts"][..], &["run", "workspace"]] {
-        run(Command::new("npm").current_dir(root.join("web")).args(args))?;
+        run(&root.join("web"), "npm", args, automatic)?;
     }
     fs::create_dir(out)?;
     fs::copy(root.join("target/debug/ac"), out.join("ac"))?;
@@ -82,7 +95,8 @@ pub fn capture(merge: &str) -> Result<Value> {
     if !super::super::oid(merge) || !Path::new(".git").is_dir() {
         return Err("Use a full merge commit ID in the primary checkout".into());
     }
-    let ids = slots::line(Path::new("."), &["show", "-s", "--format=%H %P %T", merge])?;
+    let repo = std::env::current_dir()?;
+    let ids = slots::line(&repo, &["show", "-s", "--format=%H %P %T", merge])?;
     let [actual, base, head, tree] = &*ids.split_whitespace().collect::<Vec<_>>() else {
         return Err("Fetch the two-parent merge commit first".into());
     };
@@ -95,12 +109,27 @@ pub fn capture(merge: &str) -> Result<Value> {
         merge,
         tree,
     };
-    let parent = Path::new(".git/ac-screens");
-    fs::create_dir_all(parent)?;
-    if !super::generated::capture_room(fs::read_dir(parent)?.count() as u64) {
+    compare(&repo, &pair, false)
+}
+
+pub(in crate::workspace::landing) fn prepare(git: &Path, number: u64, pair: &Pair) -> Result<()> {
+    let repo = git.parent().ok_or("Missing primary checkout")?;
+    super::super::serial::fetch_ref(repo, &format!("refs/pull/{number}/merge"))?;
+    let ids = slots::line(repo, &["show", "-s", "--format=%H %P %T", "FETCH_HEAD"])?;
+    if ids != [pair.merge, pair.base, pair.head, pair.tree].join(" ") {
+        return Err("Fetched merge, parents or tree differ from Verify".into());
+    }
+    compare(repo, pair, true)?;
+    Ok(())
+}
+
+fn compare(repo: &Path, pair: &Pair, automatic: bool) -> Result<Value> {
+    let parent = repo.join(".git/ac-screens");
+    fs::create_dir_all(&parent)?;
+    if !super::generated::capture_room(fs::read_dir(&parent)?.count() as u64) {
         return Err("Review and remove completed comparisons under .git/ac-screens first".into());
     }
-    let dir = parent.join(merge);
+    let dir = parent.join(pair.merge);
     if dir.exists() {
         return Err(format!("Inspect existing evidence at {}", dir.display()).into());
     }
@@ -115,9 +144,9 @@ pub fn capture(merge: &str) -> Result<Value> {
     fs::write(repository.join("README.md"), "First use\n")?;
     let repositories = root.join("repositories.json");
     fs::write(&repositories, json!({"ac":repository}).to_string())?;
-    for (side, revision) in [("before", *base), ("after", merge)] {
+    for (side, revision) in [("before", pair.base), ("after", pair.merge)] {
         let checkout = root.join(side);
-        build(&checkout, revision)?;
+        build(repo, &checkout, revision, automatic)?;
     }
     seed(&store)?;
     for side in ["before", "after"] {
@@ -129,11 +158,15 @@ pub fn capture(merge: &str) -> Result<Value> {
             &checkout.join("workspace"),
             &out_path.join(side),
             scratch.path(),
-            Some(&repositories),
+            Some(look::Fixture {
+                repositories: &repositories,
+                checkout: repo,
+                automatic,
+            }),
         )?;
     }
     tmp.close()?;
-    let evidence = super::record(&out_path, &pair)?;
+    let evidence = super::record(&out_path, pair)?;
     fs::rename(out.path(), &dir)?;
-    Ok(json!({"directory": dir, "screens":evidence}))
+    Ok(json!({"directory": dir.strip_prefix(repo)?, "screens":evidence}))
 }

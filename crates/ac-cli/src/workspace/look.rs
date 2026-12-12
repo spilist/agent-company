@@ -100,7 +100,7 @@ fn wait_listening(stdout: std::process::ChildStdout) -> Result<Receiver<String>>
     Err("The disposable server did not start listening within 15 seconds".into())
 }
 
-fn web_dir() -> Result<PathBuf> {
+fn web_dir(checkout: Option<&Path>) -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("AC_LOOK_WEB_DIR") {
         let dir = PathBuf::from(dir);
         if dir.join("look.mjs").is_file() {
@@ -108,13 +108,15 @@ fn web_dir() -> Result<PathBuf> {
         }
         return Err(format!("AC_LOOK_WEB_DIR {} holds no look.mjs", dir.display()).into());
     }
-    let mut dir = std::env::current_dir()?;
+    let mut dir = checkout
+        .map(Path::to_owned)
+        .map_or_else(std::env::current_dir, Ok)?;
     loop {
         let web = dir.join("web");
         if web.join("look.mjs").is_file() && web.join("package.json").is_file() {
             return Ok(web);
         }
-        match dir.parent() {
+        match dir.parent().filter(|_| checkout.is_none()) {
             Some(parent) => dir = parent.to_path_buf(),
             None => {
                 return Err(
@@ -200,13 +202,19 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
     result
 }
 
+pub(super) struct Fixture<'a> {
+    pub repositories: &'a Path,
+    pub checkout: &'a Path,
+    pub automatic: bool,
+}
+
 pub(super) fn serve_and_capture(
     store: &Path,
     ac: &Path,
     assets: &Path,
     out: &Path,
     scratch: &Path,
-    repositories: Option<&Path>,
+    fixture: Option<Fixture<'_>>,
 ) -> Result<()> {
     let copy = scratch.join("store");
     copy_store(store, &copy)?;
@@ -223,11 +231,15 @@ pub(super) fn serve_and_capture(
         .env("AC_OVERLORD", "")
         .env_remove("AC_OVERLORD_PAGE")
         .stdout(Stdio::piped());
-    if let Some(file) = repositories {
+    let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
+    if automatic {
+        command.stderr(Stdio::null());
+    }
+    if let Some(fixture) = &fixture {
         command
             .env_clear()
             .env("HOME", scratch)
-            .env("AC_REPOSITORIES", file)
+            .env("AC_REPOSITORIES", fixture.repositories)
             .env("XDG_RUNTIME_DIR", scratch);
     } else if std::env::var_os("XDG_RUNTIME_DIR").is_none_or(|v| v.is_empty()) {
         // The disposable server writes reply routes here; it lives inside the
@@ -239,14 +251,20 @@ pub(super) fn serve_and_capture(
     let outcome = (|| -> Result<()> {
         let _lines = wait_listening(stdout)?;
         let token = key_text(ac, &copy)?;
-        let web = web_dir()?;
-        let status = Command::new("node")
+        let web = web_dir(fixture.map(|f| f.checkout))?;
+        let mut driver = Command::new("node");
+        driver
             .arg(web.join("look.mjs"))
             .current_dir(&web)
             .env("AC_LOOK_ORIGIN", &origin)
             .env("AC_LOOK_OUTDIR", out)
-            .env("AC_LOOK_TOKEN", &token)
-            .status()?;
+            .env("AC_LOOK_TOKEN", &token);
+        if automatic {
+            super::landing::bounded_for(driver, &[], Duration::from_secs(300))
+                .map_err(|e| format!("Screen browser failed. {e}"))?;
+            return Ok(());
+        }
+        let status = driver.status()?;
         if !status.success() {
             return Err(format!(
                 "The capture script exited with {status}; the photographs in {} are incomplete",

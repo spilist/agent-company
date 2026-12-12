@@ -65,7 +65,12 @@ pub(super) fn task_repository(db: &Connection, task: &Value) -> Result<String> {
 }
 
 /// Prefer an active reservation across restarts, including while the install unit runs.
-pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>> {
+fn tick(
+    root: &Path,
+    provider: &Path,
+    key: &Path,
+    hold: &mut Option<String>,
+) -> Result<Option<Duration>> {
     let token = fs::read_to_string(key)?;
     let actor = credentials::authenticate(root, token.trim())
         .ok_or("Invalid landing supervisor credential")?;
@@ -191,7 +196,7 @@ pub fn tick(root: &Path, provider: &Path, key: &Path) -> Result<Option<Duration>
     }
     tx.commit()?;
     for (_, work) in candidates {
-        step(root, provider, key, &actor, work, serial)?;
+        step(root, provider, key, &actor, work, serial, hold)?;
     }
     if serial {
         return Ok(Some(Duration::from_secs(5)));
@@ -220,6 +225,7 @@ fn step(
     actor: &str,
     work: Work,
     serial: bool,
+    hold: &mut Option<String>,
 ) -> Result<()> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     {
@@ -288,7 +294,14 @@ fn step(
     let tx = if serial {
         tx.execute("INSERT OR IGNORE INTO landing_install_fence(task,report,merged_commit) VALUES(?1,?2,?3)", params![work.task, work.report, work.commit])?;
         tx.commit()?;
-        observed = serial::advance(root, actor, &work)?;
+        observed = match serial::advance(root, actor, &work) {
+            Ok(facts) => facts,
+            Err(error) => {
+                *hold = Some(format!("Queue report {} held. {error}", work.report));
+                return Ok(());
+            }
+        };
+        *hold = observed["hold_reason"].as_str().map(str::to_owned);
         journal::store::begin(&mut db)?
     } else {
         freeze(&tx, root, actor, &observed)?;
@@ -432,12 +445,20 @@ fn step(
     Ok(())
 }
 
-pub fn configured(root: &Path) -> Result<Option<Duration>> {
+pub fn configured(root: &Path, last_hold: &mut Option<String>) -> Result<Option<Duration>> {
     let Some(provider) = std::env::var_os("AC_LANDING_PROVIDER").map(PathBuf::from) else {
         return Ok(Some(Duration::MAX));
     };
     let key = std::env::var_os("AC_LANDING_KEY")
         .map(PathBuf::from)
         .ok_or("Set AC_LANDING_KEY to the current main credential")?;
-    tick(root, &provider, &key)
+    let mut hold = None;
+    let result = tick(root, &provider, &key, &mut hold);
+    if hold != *last_hold {
+        if let Some(reason) = &hold {
+            eprintln!("{reason}");
+        }
+        *last_hold = hold;
+    }
+    result
 }

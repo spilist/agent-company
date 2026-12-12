@@ -14,6 +14,18 @@ fn append(path: &Path) -> fs::File {
         .unwrap()
 }
 
+fn record_request(dir: &Path, name: &str) -> ! {
+    let path = dir.join(name);
+    let pending = path.with_extension("pending");
+    let mut file = fs::File::create_new(&pending).unwrap();
+    if path.exists() {
+        io::copy(&mut fs::File::open(&path).unwrap(), &mut file).unwrap();
+    }
+    io::copy(&mut io::stdin(), &mut file).unwrap();
+    fs::rename(pending, path).unwrap();
+    exit(1);
+}
+
 fn github(dir: &Path, args: &[&str]) {
     let [
         "api",
@@ -45,10 +57,7 @@ fn github(dir: &Path, args: &[&str]) {
             }
             return;
         }
-        ("POST", "pulls", ["--input", "-"]) if queue => {
-            io::copy(&mut io::stdin(), &mut append(&dir.join("created"))).unwrap();
-            exit(1);
-        }
+        ("POST", "pulls", ["--input", "-"]) if queue => record_request(dir, "created"),
         ("GET", query, []) if queue && query.starts_with("git/commits/") => "commit",
         ("GET", query, [])
             if queue
@@ -81,6 +90,9 @@ fn github(dir: &Path, args: &[&str]) {
             [],
         ) => "ci",
         ("GET", "actions/workflows/verify.yml/runs?event=push&branch=main&per_page=1", []) => {
+            if dir.join("count-polls").exists() {
+                writeln!(append(&dir.join("polls")), "poll").unwrap();
+            }
             "main"
         }
         ("GET", "actions/runs/9/jobs?per_page=100", []) => "jobs",
@@ -92,8 +104,7 @@ fn github(dir: &Path, args: &[&str]) {
                 "hold"
             };
             assert!(dir.join(hold).metadata().unwrap().len() > 0);
-            io::copy(&mut io::stdin(), &mut append(&dir.join("sent"))).unwrap();
-            exit(1);
+            record_request(dir, "sent");
         }
         _ => panic!("unexpected gh request {args:?}"),
     };
@@ -281,11 +292,59 @@ fn build(program: &str, args: &[&str]) {
     }
 }
 
+fn screen(root: &Path, program: &str, args: &[&str]) {
+    match (program, args) {
+        ("cargo", ["build", ..]) => {
+            if !root.join("screen-ac").exists() {
+                writeln!(append(&root.join("failed-builds")), "build").unwrap();
+                exit(1);
+            }
+            fs::create_dir_all("target/debug").unwrap();
+            std::os::unix::fs::symlink(root.join("screen-ac"), "target/debug/ac").unwrap();
+        }
+        ("npm", ["ci", "--ignore-scripts"]) => (),
+        ("npm", ["run", "workspace"]) => {
+            fs::create_dir_all("dist/workspace").unwrap();
+            fs::write("dist/workspace/index.html", "<head></head>").unwrap();
+        }
+        ("node", [driver]) => {
+            assert_eq!(
+                Path::new(driver),
+                root.join("builtin-checkout/web/look.mjs")
+            );
+            let out = std::path::PathBuf::from(env::var_os("AC_LOOK_OUTDIR").unwrap());
+            if root.join("pause-driver").exists() {
+                writeln!(append(&root.join("failed-drivers")), "driver").unwrap();
+                eprintln!("fixture browser unavailable");
+                exit(1);
+            }
+            fs::create_dir_all(&out).unwrap();
+            for file in fs::read_dir(root.join("photos")).unwrap() {
+                let file = file.unwrap();
+                fs::copy(file.path(), out.join(file.file_name())).unwrap();
+            }
+            if out.ends_with("after") {
+                fs::rename(root.join("paused"), root.join("ci")).unwrap();
+            }
+        }
+        _ => panic!("unexpected screen command {program} {args:?}"),
+    }
+}
+
 fn main() {
     let argv: Vec<_> = env::args().collect();
     let path = Path::new(&argv[0]);
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
     match path.file_name().unwrap().to_str().unwrap() {
+        program @ ("cargo" | "npm" | "node")
+            if env::var_os("SERIAL_FIXTURE").is_some() && !args.starts_with(&["xtask"]) =>
+        {
+            screen(
+                Path::new(&env::var_os("SERIAL_FIXTURE").unwrap()),
+                program,
+                &args,
+            )
+        }
         "slow-systemd" => {
             std::process::Command::new("sleep")
                 .arg("10")

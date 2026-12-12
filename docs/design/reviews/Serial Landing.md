@@ -58,3 +58,33 @@ The GitHub merge request pins the head only.
 A race with another writer can leave a merge on main that fails readback and requires reconciliation.
 Still captures do not exercise interactions.
 The worker must classify those effects and main must provide the grounds and decision.
+
+## First automatic comparison
+
+The first web landing exposed a gap between the [screen gate](<Manual Landing.md#screen-comparison>) and its producer.
+The queue must use the comparison of the exact verified integration before merging and must keep polling while an approval is missing.
+At revision `da50ba72` three observations explained why a routine change still needed attention.
+
+| Surface | Observation and detection gap | Repair and check |
+|---|---|---|
+| [GitHub double](../../../tools/landing-fixture.rs) lines 49 and 95 | With stdin paused, the PR marker existed at zero bytes and a JSON reader failed. The [queue test](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) at lines 96–98 treated existence as completion. The fixture broke its own invariant. | Stage both PR and merge requests next to their destinations and rename after EOF. A split input probe observed neither marker early in 100 runs per marker and read the full body each time. The test also publishes changing API responses by rename. |
+| [Submission](../../../crates/ac-cli/src/workspace/landing/manual.rs) lines 312–323 | The queue passed web changes to a reader that correctly required pictures. Only the worker command produced them. The server fixture used a nonweb path and the manual tests supplied the pictures. | After Verify and Ready review, check the fetched merge, parents and tree before invoking the [shared capture](../../../crates/ac-cli/src/workspace/landing/screens/capture.rs) from the configured checkout. A fresh pass validates the evidence and rechecks authorization. A missing trial can be produced, while a damaged one stays held. |
+| [Serial polling](../../../crates/ac-cli/src/workspace/landing/serial.rs) lines 214 and 313 | Both PR and report errors went directly to stderr on every pass. The journal repeated the same missing comparison request and in-progress CI reading. Tests checked presence alone. | The supervisor remembers the last hold for the lifetime of its polling loop and clears it on progress. The fixture observes two failed builds, one diagnostic and a later distinct Verify hold. |
+
+The split input probe used a temporary home and a path containing only the fixture and system tools.
+The isolated server test uses the [test launcher](../../../tools/isolated.rs), a local Git origin and synthetic browser output.
+A wrong PR merge stops before building.
+Failed builds release the slot and staging directory.
+An additional probe caught two repeated browser errors on inherited stderr and two repeated installation errors from a late question.
+The automatic driver now runs with bounded output and time, and the supervisor reports installation errors through the same hold log.
+The fixture counts polls while the question is open and checks that installation waits until withdrawal.
+The driver withdraws Verify during capture, and the queue leaves both the reservation and merge request absent.
+Restoring Verify lets twelve identical pairs reach the installed revision without a restart.
+A separate [submission test](../../../crates/ac-cli/src/workspace/landing/manual_screen_tests.rs) changes a single pixel and requires the illustrated answer for the integration head.
+An explicit decision remains binding even without a difference.
+
+A disposable replay of the first web trial with the real capture command and browser produced twelve equal pairs with zero rule failures on both sides.
+This checks the producer separately from the server fixture.
+The combined live GitHub and service path still needs observation after installation.
+Manual submission continues to require operator capture, and other providers keep their own workflow.
+The [landing guide](../../Landing.md#hold-or-disable) covers interruption and cleanup.
