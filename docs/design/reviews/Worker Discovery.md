@@ -59,7 +59,9 @@ With positive Pi and exhausted OpenCode the unnamed starter reports one exhauste
 When OpenCode fails after success, its old windows survive with an error and the starter refuses them.
 After recovery, exhausted Pi and positive OpenCode reach worker entry through the seat loop.
 The agent observer, provider responses and OpenCode executable are simulated.
-To run the extra test from the repository root, build the daemon with the same placeholder assets used by its Rust CI in a clean checkout.
+The [native observer qualification](<Native Worker Observations.md>) covers the later daemon changes.
+The repository now runs this test under `make worker-observers` with the same placeholder assets used by Rust CI.
+To run just the Go boundary test from a clean checkout, use the following commands.
 
 ```sh
 mkdir -p vendor/overlord/web/dist/assets

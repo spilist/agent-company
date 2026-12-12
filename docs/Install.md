@@ -131,7 +131,14 @@ ac slot list
 
 The seat loop discovers installed CLIs and their logged-in accounts on `NEW`.
 [Automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) also requires an enabled Overlord observer and a matching positive usage reading.
-The Muse and OpenCode observers require separate installation on Linux.
+Use an [Overlord build with native observers](<design/reviews/Native Worker Observations.md>) before upgrading ac.
+To list recognized CLI names without starting workers, run this in the workspace service environment.
+
+```sh
+AC_OVERLORD=http://127.0.0.1:7378 ac worker list | jq -r '.[] | select(.recognized) | .agent'
+```
+
+Inspect the complete output for observer and model errors.
 The OpenCode inventory entry for `mc` does not establish automatic pickup on macOS.
 Install a CLI only if the commander says to; most machines already have one.
 Find where it lives, because a non-interactive `ssh` shell and a login shell may not have it on `PATH`:

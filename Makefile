@@ -243,6 +243,14 @@ test: .tools/lib/tla2tools.jar
 mutation:
 	/usr/bin/flock -n /run/user/$(shell id -u)/agent-company-mutation.lock python3 tools/mutation/daily.py .worker
 
+.PHONY: worker-observers
+worker-observers:
+	mkdir -p vendor/overlord/web/dist/assets
+	test -f vendor/overlord/web/dist/index.html || touch vendor/overlord/web/dist/index.html
+	cargo test --locked --manifest-path vendor/overlord/Cargo.toml -- muse opencode native_worker_commands
+	cargo build --locked --manifest-path vendor/overlord/Cargo.toml
+	AC_TEST_OVERLORD="$(CURDIR)/vendor/overlord/target/debug/overlord" cargo test --locked --test workspace-command seat_tick_test::go_profiles -- --ignored
+
 verify:
 	@echo "== Doctor =="; time $(MAKE) doctor
 	@echo "== Lean =="; time $(MAKE) formal
@@ -259,9 +267,7 @@ verify:
 	@echo "== Rust format and Clippy =="; time cargo fmt --all -- --check
 	@time cargo clippy --locked --all-targets -- -D warnings
 	@echo "== Rust tests =="; time cargo test --locked
-	@echo "== Muse observer =="; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse
-	@echo "== Muse quota =="; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse-quota
-	@echo "== OpenCode observer =="; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/opencode
+	@echo "== Native worker observers =="; time $(MAKE) worker-observers
 	@echo "== Documentation =="; time $(MAKE) docs-verify
 	cargo run --locked --quiet -- company describe --json > /dev/null
 	@echo "== Structural checks =="; time $(MAKE) structural

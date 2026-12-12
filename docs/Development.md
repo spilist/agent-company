@@ -25,7 +25,7 @@ The [tool archive recipes](../tools.mk) pin versions and SHA-256 digests; binari
 Cargo-deny has no upstream Intel macOS archive for the selected release, so that recipe installs the exact locked crate release into `.tools`.
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
-The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`.github/scripts/ci-scope.sh`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust, documentation with the Python observers, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
+The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`.github/scripts/ci-scope.sh`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust, documentation, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 
 ## Versions

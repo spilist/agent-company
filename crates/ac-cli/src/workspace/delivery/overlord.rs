@@ -80,7 +80,7 @@ pub fn observes(caps: &Value, worker: &ac_agents::worker::Worker) -> bool {
         extensions.iter().any(|e| {
             e["id"] == worker.name
                 && e["kind"] == "agent"
-                && e["builtin"] == worker.builtin
+                && e["builtin"] == true
                 && e["enabled"] == true
                 && e["missing_requires"].as_array().is_some_and(Vec::is_empty)
         })

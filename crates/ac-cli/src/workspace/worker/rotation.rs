@@ -1,5 +1,5 @@
 use super::Result;
-use super::{overlord, rotation_generated, seat, seat_settings, usage};
+use super::{launch, overlord, rotation_generated, seat, seat_settings};
 use ac_agents::{
     account::Binding,
     worker::{WORKERS, worker},
@@ -61,18 +61,37 @@ pub(super) fn configured(path: &Path) -> Result<Option<Vec<Entry>>> {
     Ok(Some(entries))
 }
 
-pub(super) fn select(store: &Path, base: &str) -> Result<(String, Binding)> {
+pub(super) fn inventory() -> Value {
+    let caps = super::base()
+        .ok()
+        .and_then(|base| overlord::capabilities(&base).ok());
+    Value::Array(
+        WORKERS
+            .iter()
+            .map(|worker| {
+                let profile = Binding::discover(worker.name);
+                let model = launch::model(worker, None, true);
+                serde_json::json!({
+                    "agent": worker.name,
+                    "recognized": profile.is_ok(),
+                    "problem": profile.err().map(|e| e.to_string()),
+                    "observer": caps.as_ref().map(|c| overlord::observes(c, worker)),
+                    "model": model.as_ref().ok().and_then(|m|m.as_deref()),
+                    "model_error": model.err().map(|e|e.to_string())
+                })
+            })
+            .collect(),
+    )
+}
+
+pub(super) fn select(store: &Path, base: &str) -> Result<(String, Binding, Option<String>)> {
     let path = seat::agents_path()?;
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
     let skip = seat_settings::settings(&db)?.skip;
     let config = configured(&path)?;
     let caps = overlord::capabilities(base)?;
     let mut bindings = HashMap::new();
-    let mut accounts = overlord::quotas(base)
-        .ok()
-        .and_then(|mut q| q["accounts"].take().as_array().cloned())
-        .unwrap_or_default();
-    accounts.retain(|a| a["provider"] != "muse");
+    let snapshot = overlord::quotas(base)?;
     for spec in WORKERS {
         if !overlord::observes(&caps, spec) || skip.iter().any(|s| s == spec.name) {
             continue;
@@ -87,14 +106,10 @@ pub(super) fn select(store: &Path, base: &str) -> Result<(String, Binding)> {
         }) {
             continue;
         }
-        if spec.name == "muse"
-            && let Some(sample) = usage::muse(&binding)
-        {
-            accounts.push(sample);
+        if let Ok(model) = launch::model(spec, None, true) {
+            bindings.insert(spec.name, (binding, model));
         }
-        bindings.insert(spec.name, binding);
     }
-    let snapshot = serde_json::json!({"accounts":accounts});
     let choice = choose_with(
         store,
         &path,
@@ -103,14 +118,14 @@ pub(super) fn select(store: &Path, base: &str) -> Result<(String, Binding)> {
         |entry| {
             bindings
                 .get(entry.agent.as_str())
-                .is_some_and(|b| b.account() == entry.account && b.verify().is_ok())
+                .is_some_and(|(b, _)| b.account() == entry.account && b.verify().is_ok())
         },
-        |agent| bindings.get(agent).map(|b| b.account().to_string()),
+        |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
     )?;
-    let binding = bindings
+    let (binding, model) = bindings
         .remove(choice.as_str())
         .ok_or("The selected account could not be bound")?;
-    Ok((choice, binding))
+    Ok((choice, binding, model))
 }
 
 #[cfg(test)]
