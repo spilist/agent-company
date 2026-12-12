@@ -57,7 +57,7 @@
 <style>
   @keyframes files-in { from { transform: translateX(100%); } to { transform: none; } }
   @keyframes files-in-phone { from { transform: translateY(100%); } to { transform: none; } }
-  .file-preview { position: fixed; inset: var(--workspace-top, 0px) 0 0 auto; z-index: 40; width: var(--width-files); height: calc(100dvh - var(--workspace-top, 0px)); display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: var(--fs-ui) var(--mono); border-left: 1px solid var(--line-strong); animation: files-in .18s ease-out; }
+  .file-preview { position: absolute; inset: 0 0 0 auto; z-index: 40; width: var(--width-files); display: flex; flex-direction: column; background: var(--bg); color: var(--fg); font: var(--fs-ui) var(--mono); border-left: 1px solid var(--line-strong); animation: files-in .18s ease-out; }
   header { display: flex; align-items: center; gap: var(--g3); }
   header button { min-height: 44px; min-width: var(--tap); padding: 0 var(--g4); }
   header { padding: var(--g4) var(--g5); border-bottom: 1px solid var(--line); }
@@ -75,6 +75,7 @@
   .markdown { padding: var(--g5); overflow-wrap: anywhere; font: var(--fs-read)/1.6 var(--sans); }
   pre { flex: 1; margin: 0; padding: var(--g4) var(--g5); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; font: var(--fs-ui)/1.5 var(--mono); }
   @media (max-width: 650px) {
-    .file-preview { inset: 0; width: 100vw; height: 100dvh; border-left: 0; animation: files-in-phone .18s ease-out; }
+    header { padding-top: var(--space-board-top); }
+    .file-preview { inset: 0; width: 100vw; border-left: 0; animation: files-in-phone .18s ease-out; }
   }
 </style>

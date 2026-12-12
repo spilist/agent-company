@@ -151,3 +151,56 @@ fn task_sources_missing_input_db_is_unknown_with_cause_not_a_fence() {
     assert_eq!(v["nearest_captured_input"]["state"], "unknown");
     assert_eq!(v["nearest_captured_input"]["cause"], "read_error");
 }
+
+#[test]
+fn the_same_image_retains_each_attaching_release_in_the_message_and_work_source() {
+    let w = Workspace::new();
+    let thread = start(&w);
+    let image = upload_image(&w);
+    let picture = |releases: Value| {
+        json!({
+            "operation":"comment", "thread":thread, "body":"", "images":[image["id"]],
+            "image_releases":releases
+        })
+    };
+    w.reject("missing-release", "commander", picture(json!([])));
+    w.reject(
+        "invalid-release",
+        "commander",
+        picture(json!(["not a revision"])),
+    );
+    let releases = ["a".repeat(40), "b".repeat(40)];
+    for (i, release) in releases.iter().enumerate() {
+        w.apply(
+            &format!("picture-{i}"),
+            "commander",
+            picture(json!([release])),
+        );
+    }
+    let (_, task) = create_work(&w, &thread);
+    let view = w.show();
+    let source = view["work_sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["task"] == task)
+        .unwrap();
+    for (i, release) in releases.iter().enumerate() {
+        let id = format!("picture-{i}");
+        let comment = view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap();
+        let event = source["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["id"] == id)
+            .unwrap();
+        assert_eq!(event["content"][0], comment["images"][0]);
+        assert_eq!(comment["images"][0]["id"], image["id"]);
+        assert_eq!(comment["images"][0]["client_release"], *release);
+    }
+}

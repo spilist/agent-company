@@ -419,6 +419,7 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         outcome,
         reason,
         report,
+        ..
     } = &request.command
     else {
         return Err("A comment is required".into());

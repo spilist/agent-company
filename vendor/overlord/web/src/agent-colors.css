@@ -1,0 +1,7 @@
+#listpane,
+.quotas {
+  --agent-claude: oklch(0.66 0.06 45);
+  --agent-codex: oklch(0.66 0.06 168);
+  --agent-pi: oklch(0.66 0.06 300);
+  --agent-agy: oklch(0.66 0.06 245);
+}

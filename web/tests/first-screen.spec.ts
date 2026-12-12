@@ -280,8 +280,8 @@ test('toolbar labels are readable and Home returns to level 0 from any view', as
     await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(page.getByLabel('New request', { exact: true })).toBeInViewport();
     // Links then Home: the first screen comes back in one tap.
-    await toolbar.getByRole('button', { name: 'Main links', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Main links', exact: true })).toBeVisible();
+    await toolbar.getByRole('button', { name: 'Links', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Links', exact: true })).toBeVisible();
     await toolbar.getByRole('button', { name: 'Home', exact: true }).click();
     await expect(page.getByRole('form', { name: 'New request composer', exact: true })).toBeVisible();
   } finally { await f.close(); }

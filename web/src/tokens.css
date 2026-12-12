@@ -154,10 +154,11 @@
   --space-inset-top: var(--st);
   --space-inset: var(--sb);
   --space-top: max(var(--g1), var(--st));
+  --space-board-top: max(var(--g3), var(--st));
   --space-safe: max(var(--g1), var(--sb));
   --space-dock: calc(var(--g3) + var(--sb));
   --width-fold: 30px;
-  --width-tokens: min(320px, 100% - var(--rail) - var(--sr));
+  --width-tokens: min(320px, 100vw - var(--width-rail) - var(--sl) - var(--sr));
   --width-sidebar: 340px;
   --width-rail: 46px;
   --width-collapsed: 52px;
@@ -173,6 +174,9 @@
   --width-dismiss: calc(var(--tap) / 2);
   --width-icon: 20px;
   --width-file-icon: 14px;
+  --width-reading: 740px;
+  --width-outline: 300px;
+  --width-reader: calc(var(--width-reading) + var(--width-outline) + var(--g12));
   --width-wiki: 200px;
   --width-wiki-enlarged: 125%;
   --width-welcome: 880px;
@@ -190,7 +194,7 @@
   background: var(--bg);
 }
 @media (max-width: 650px) {
-  .board-stack { padding: var(--g3) max(var(--g5), var(--sr)) var(--g9) var(--g5); }
+  .board-stack { padding: var(--space-board-top) max(var(--g5), var(--sr)) var(--g9) var(--g5); }
 }
 .board-section {
   padding: var(--g4) 0;
