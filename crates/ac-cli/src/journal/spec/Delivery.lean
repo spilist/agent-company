@@ -1,5 +1,6 @@
 import Lean
 import Translate
+
 namespace AcDelivery
 
 /-- A debt gate may block only while the advertised escape command is available. -/

@@ -9,3 +9,6 @@ was split from its controller to remove a type-only import cycle in ac's checker
 The ac-specific layout, API adapter and text editor adapter live outside this
 tree. Future updates should compare against this base and carry these changes
 forward deliberately; a generally useful fix can be offered upstream separately.
+
+The ANSI row reader in `src/file_state/input_box/row.rs` is shared with the ac delivery diagnostic.
+Overlord alone decides whether input is clear.

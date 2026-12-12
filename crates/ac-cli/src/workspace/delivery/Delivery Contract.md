@@ -35,7 +35,9 @@ A latest amendment that cannot be read fails the claim; the original is not type
 ## Record, send and seen
 
 The attempt, with its provider session, and the acknowledgement of its messages for that session commit before `POST /api/keys`, which carries `X-Overlord`, no `Origin`, the delivery as `id`, `submit`, `expect_session_id` and `expect_idle` under a ten-second limit.
-Overlord answers 409 when it would not type, whatever its reason; only then, and only for the controller run that asked, the attempt and its acknowledgements are removed and the messages are pending again for the next reading.
+Overlord answers 409 when it would not type.
+A refused TCP connection also establishes that the request could not reach the listener.
+In these two cases the controller run that asked takes back the attempt and its acknowledgements, so the messages are pending again for the next reading.
 A refusal takes back only the text its attempt gave: the receiver then holds what that attempt corrected, or nothing for a first text, so the next reading sends it again, a correction as a correction.
 If the take-back of a refused attempt itself fails, the attempt stays sent and not seen, the record still names the attempted text as held, and the text is never sent again on its own; the controller records in delivery words that the text was not delivered when the recording write succeeds, and when that write also fails nothing is recorded and the page still reads that attempt as delivered and not yet seen.
 Only an amendment with a changed text makes the message outstanding again; a fresh comment is typed alone and names the earlier message as not typed here.
@@ -43,11 +45,11 @@ A later text the receiver acknowledged in that moment stays held; an acknowledge
 The ten-second limit is shorter than the thirty seconds an attempt is in flight, so a refusal is read while no other attempt of that session can have been recorded.
 The current observation identifies the refused messages and digests, and pending rows list the selected commander comment IDs for each recipient.
 A change in receiver state, refusal or refused batch is logged by the workspace service, so the next observation cannot erase the only evidence.
-For an unclear input the controller also requests a subsequent ANSI frame from that host and logs only cursor coordinates, prompt class and whether trailing content was present, or that the sample was unavailable.
+For an unclear input the controller also requests a subsequent ANSI frame from that host and logs only cursor coordinates, prompt class and whether trailing content was empty, dim or plain, or that the sample was unavailable.
 That sample may differ from the frame Overlord checked and never authorizes a send.
 The [wake investigation](<../../../../../docs/design/reviews/Main Wake.md>) describes the gap and its reproduction limits.
 While a draft sits in the input box this repeats, one record and one removal per reading, which is accepted.
-Any other answer, no answer, and a controller stop after the record leave the attempt sent and not seen, with the failure stored on it and shown on the page, and it is never typed again; its sender or a person posts again, and the author of a correction amends once more with a changed text.
+Any other answer, an uncertain transport failure, and a controller stop after the record leave the attempt sent and not seen, with the failure stored on it and shown on the page, and it is never typed again; its sender or a person posts again, and the author of a correction amends once more with a changed text.
 The latest attempt of a session is seen when a pane that runs its session, not approximate, shows a `latest_request` containing its id, however late; the receiver acknowledges nothing.
 Overlord cuts `latest_request` to 240 characters, so the id leads the text; a person who types the id into that pane also marks it seen, which only shortens the thirty seconds and is accepted.
 ac holds nothing about a particular agent CLI: detection, state, session ids, the input box and what a provider wraps around a paste are overlord's, and every 409 is treated alike.

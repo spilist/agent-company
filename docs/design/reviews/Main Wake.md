@@ -52,6 +52,10 @@ A mismatch on a verified empty frame warrants an Overlord adapter investigation 
 The isolated process tests use a stand-in Overlord and the real controller.
 The busy, refusal and recovery case in command_test/nudge.rs reached a matching latest request in 10.6 seconds for a comment and a decision answer.
 The stalled worker case in command_test/delivery_noise.rs reached that observation in 6.3 seconds.
+The fresh timing review found another failure order.
+Dropping the listener after its idle reading and before the guarded POST reproduced a retained acknowledgement with an empty pending list and a connection refused error.
+The reconnect test in command_test/delivery_noise.rs now sees the pending input and exactly one guarded send after the listener returns.
+A timeout or lost response remains uncertain.
 The phone test in web/tests/input-status.spec.ts exercises owner acknowledgement while main waits, a lost host, a refusal and recovery.
 These are fixture observations, with no claim about installed delivery, arbitrary queue depth or how long a human draft remains open.
 
@@ -63,4 +67,17 @@ These are fixture observations, with no claim about installed delivery, arbitrar
 
 Two fresh design critiques blocked on recipient continuity and serialized polling.
 The revision keeps guarded sends, separates the main poll and tests both boundaries.
-Independent implementation review is warranted because a duplicate send or a mistaken receipt could hide a missed decision.
+The implementation review passed phone presentation and blocked on reconnect and diagnostic coverage.
+The repair tests an ANSI frame with an unsent draft and shares the vendored row reader to distinguish dim placeholders from plain content.
+The two server clocks partition scheduling by current main membership, while the same transactional claim decides eligibility on either clock.
+The page joins the current main to its projected pending IDs, matching attempts or current acknowledgements and applies the existing status rule separately for each recipient.
+
+## Isolated terminal check
+
+With a private tmux socket, temporary HOME, loopback model endpoint, separate daemon, separate workspace store and a background shell, the installed Overlord binary reported a single exact idle session.
+The first probe had left the sleep in the foreground and observed busy throughout.
+On the second run, an unsent draft caused the historical refusal and remained intact.
+After clearing that fixture draft the page comment and decision answer appeared together in a user record of the actual terminal transcript in 2.52 seconds.
+The workspace observed the request in 4.52 seconds.
+A second background run after sharing the row parser recorded a plain draft at cursor column 24, then saw the same sequence in 2.76 and 4.78 seconds.
+The loopback endpoint served no model, so this proves entry into the session only.

@@ -123,10 +123,10 @@ A receiver is a registered session whose `provider_session` is the id overlord r
 Overlord lists Claude Code with its session id about two seconds after it starts.
 Overlord requires a Codex receiver to be started as `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'`, because it learns the thread only at its first turn and is certain of it only while the pane title names it.
 Every two seconds, while input waits or a typed text is unseen, the controller reads overlord's sessions and types only when exactly one pane runs the session, certainly identified, idle, with no question open and an empty input box.
+Anything else leaves the input pending, and the page and `delivery.receivers` in `ac workspace show` say why; a person's draft in the input box is such a reason, and the controller asks again at the next reading.
 The conversation shows delivery beside each commander message, including a report reply.
 When a decision also goes to main, the answer shows both receipts independently.
-A waiting input retries automatically when the receiver becomes ready.
-Anything else leaves the input pending, and the page and `delivery.receivers` in `ac workspace show` say why; a person's draft in the input box is such a reason, and the controller asks again at the next reading.
+The controller retries a refused connection automatically when the receiver becomes ready.
 The typed text is the message: the line `Agent Company delivery ID`, the conversation, then each unread message with its author, time and id above its quoted body, at most fifty messages and 12 KiB.
 The receiver reads nothing back and acknowledges nothing; the messages count as delivered when the text is recorded as sent, and that text is never typed again.
 A session receives no second text until the first is seen in the provider's own record or thirty seconds pass.

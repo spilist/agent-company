@@ -117,6 +117,7 @@ fn commander_input_wakes_main_after_a_guard_refusal_without_a_reminder_taking_it
     );
     stand.rounds();
     assert!(stand.posts(200).is_empty());
+    stand.screen("history\n\x1b[39m❯\u{a0}\x1b[38;5;2mPRIVATE-DRAFT");
     stand.answers(Some((409, "agent input is not clear")));
     stand.set(main("idle", json!({})));
     for i in 0..2 {
@@ -142,9 +143,9 @@ fn commander_input_wakes_main_after_a_guard_refusal_without_a_reminder_taking_it
     assert!(
         log.contains("page-comment")
             && log.contains("decision")
-            && log.contains("subsequent_prompt=")
+            && log.contains("subsequent_prompt=cursor(2,1) marker=chevron-nbsp trailing=plain")
     );
-    assert!(!log.contains("Page answer"));
+    assert!(!log.contains("Page answer") && !log.contains("PRIVATE-DRAFT"));
     stand.answers(None);
     let sent = stand.post(200, 0);
     let text = sent["text"].as_str().unwrap();

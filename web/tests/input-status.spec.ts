@@ -253,6 +253,12 @@ test('a decision shows main and owner delivery independently beside the answer o
     const messages = [{ id: answer.id, digest: answer.source.snapshot }];
     view.delivery.receivers = [{ ...receiver, receiver: 'ready', label: 'Waiting to deliver', detail: 'overlord: agent input is not clear', refused: messages }];
     await expect(receipt).toContainText('input is not clear');
+    const nearby = view.comments[0];
+    view.delivery.pending = [{ thread: id, session: main, count: 2, commander: [nearby.id, answer.id] }];
+    view.delivery.receivers[0].refused = [...messages, { id: nearby.id, digest: 'older-text' }];
+    const other = mine.filter({ hasText: 'Owner only' }).getByLabel('Message delivery');
+    await expect(other).toContainText('Main · Waiting to deliver');
+    await expect(other).not.toContainText('input is not clear');
     await receipt.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('waiting.png') });
     view.delivery.pending = [];
