@@ -42,8 +42,19 @@ struct Sample {
     account: Option<Value>,
 }
 
+static CACHE: Mutex<Option<Sample>> = Mutex::new(None);
+
+pub(super) fn cached(profile: &str) -> Option<Value> {
+    CACHE
+        .try_lock()
+        .ok()?
+        .as_ref()
+        .filter(|s| s.profile == profile)?
+        .account
+        .clone()
+}
+
 pub(super) fn muse(binding: &Binding) -> Option<Value> {
-    static CACHE: Mutex<Option<Sample>> = Mutex::new(None);
     let mut slot = CACHE.lock().ok()?;
     if let Some(sample) = slot.as_ref()
         && sample.profile == binding.account()

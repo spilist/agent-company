@@ -177,7 +177,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             }
         }
     }
-    let sessions = journal::store::query(
+    let sessions: Vec<Session> = journal::store::query(
         &tx,
         "SELECT document FROM workspace_sessions ORDER BY id",
         [],
@@ -335,6 +335,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     let seat = {
         let status = super::worker::seat::status(root, &tx);
         super::types::SeatStatus {
+            machines: super::worker::machines::project(root, &journal, &sessions, &status),
             enabled: status.enabled,
             skip: status.skip,
             version: status.version,
@@ -408,6 +409,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
     let overdue = super::promises::overdue_tag(&tx)?;
     let schedules = serde_json::to_string(&super::schedule::project(&tx)?)?;
     let perf = serde_json::to_string(&super::perf::status(root))?;
+    let machines = super::worker::machines::tag(root);
     let devices = format!("{:?}", super::push::devices::count_readonly(root));
     let files: Vec<_> = tx
         .prepare("SELECT json_extract(document,'$.path') FROM workspace_publications")?
@@ -423,7 +425,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{perf}{devices}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{perf}{machines}{devices}{files:?}")
             .as_bytes(),
     ))
 }
