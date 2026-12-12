@@ -276,3 +276,17 @@ The independent daemon continues to use its own assets.
 The existing offline journal tests reproduced both failures locally and both passed after moving the import.
 The generated workspace CSS still contained the compiled Overlord layer.
 The browser checks cover this small repair directly, with the refreshed PR review covering the change in context.
+
+## Workspace theme integration
+
+The phone workspace must keep mouse hover styles inactive and give the open Wiki contents menu a shadow.
+The theme import in 922aa2e1 brought back an older [layout](../../../web/src/routes/+layout.svelte) with two unguarded hover rules.
+The [phone keyboard test](../../../web/tests/phone-keyboard.spec.ts) found an active `button:hover` at 390 pixels.
+The shared theme needs only its import and system listener, leaving the workspace pointer guard intact.
+
+The new [contents menu](../../../web/src/WikiContents.svelte) still used the old workspace shadow name.
+The [shared theme](../../../vendor/overlord/web/src/theme.css) supplies a color under that name, while [workspace tokens](../../../web/src/tokens.css) supply a full shadow under `--popover-shadow`.
+In the isolated 390-pixel browser fixture, substituting that token changed the computed shadow from `none` to a shadow with a 4-pixel vertical offset and 14-pixel blur.
+The sidebar and conversation menu already used the full shadow.
+The [publication test](../../../web/tests/company-stats.spec.ts) could still jump to a heading without the shadow, so it now checks the rendered menu before jumping.
+These checks exercise the browser styling boundary alongside independent review of the integrated page.
