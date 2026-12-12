@@ -71,7 +71,8 @@ observe() {
   api sessions | jq -e --slurpfile old "$save/before" --arg source "$1" --argjson after "$2" '
     [.sessions[] | select(.pane == $old[0].pane and .session_id == $old[0].session_id
       and .agent == "muse" and .state_source == $source and .state_approx == false
-      and (.state_at | type == "number") and .state_at > $after)] | length == 1'
+      and .state == "idle" and (.task.started_at | type == "number") and .task.started_at > $after
+      and (.task.finished_at | type == "number") and .task.finished_at >= .task.started_at)] | length == 1'
 }
 health() {
   running && api peers | jq -S . | cmp - "$save/peers"
@@ -118,16 +119,19 @@ Move the old directory outside discovery only after proof.
 Keep the enablement settings for rollback.
 
 ```bash
-if ! (native "$after" && mv "$ext/muse" "$save/muse" && native "$after"); then
+if ! (native "$after" && mv "$ext/muse" "$save/muse" && sleep 1 && native "$after" &&
+      api quotas | jq -e '.accounts | map({provider,error,windows})'); then
   rollback
   exit 1
 fi
-api quotas | jq '.accounts | map({provider,error,windows})'
 ```
 
 Check the expected accounts and allowances before enabling workers.
 Then follow the [workspace upgrade](../../../web/Workspace.md#run-behind-tailscale) with `make upgrade` and inspect `ac worker list` in the service environment.
-If the workspace upgrade fails, restore ac from its own backup as described there before reverting the daemon.
+If the workspace upgrade fails, stop before reverting the daemon and determine which ac files were published.
+If failure preceded backup and publication, verify that the original units have restarted and leave their files in place.
+After publication follow the linked recovery steps using that upgrade's backup, including its settings and PATH executable.
+Verify the old workspace before reverting the daemon.
 For a daemon rollback run `rollback` in the prepared shell.
 If the shell is lost, set `save` to the printed directory and restore the variable and function definitions above without repeating staging or publication.
 Keep the echo session alive until both installations have been checked.
@@ -145,6 +149,21 @@ The Python wrapper count stayed at three through verification, archive, registry
 Restoring the directory and previous binary returned `ext_cli` for the same session and advanced the count to four.
 The board link on the staged dashboard pointed to the configured destination in Chromium at widths 390 and 1280.
 This rehearsal exercised executable and observer changes, leaving the real unit, workspace and seat switch untouched.
+
+### Handoff and quota counterexamples
+
+A native ID plus a recent timestamp proved insufficient in the rehearsal.
+With the temporary log moved away, [the observer](../../../vendor/overlord/src/file_state/muse.rs) returned working, the current time and a null task.
+That result passed the original check.
+The new check requires a completed idle task that began after the cutoff and waits beyond the 800 ms scan cache after archiving.
+The exact session, source and timestamps all matter.
+
+The dashboard initially reported a disconnected Codex account despite a 76% balance when Muse reported an error.
+The [shared parser](../../../vendor/overlord/web/src/quotas.ts) rejected the entire snapshot because its provider list lacked Muse.
+The daemon-to-seat fixture checked the selection path alone.
+Both views now accept the local Muse observation while retaining their existing subscription rows.
+The separate shared-account filter still limits peer broadcasts to the existing dashboard providers.
+The [phone fixture](../../../web/tests/frame-currency.spec.ts) checks a failed Muse account beside fresh and stale balances.
 
 ## Measurements and limits
 

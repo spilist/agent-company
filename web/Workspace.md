@@ -270,7 +270,11 @@ It builds the release and runs `ac workspace upgrade` from the new executable, w
 The upgrade also atomically replaces the executable found as `ac` on PATH with the release binary; its previous contents and PATH location are kept in the backup. The invoking account needs write access to that directory. When PATH has no `ac`, install it before using the reply hook.
 It then removes every release except the new one and the one it replaced, and every such backup except the three newest, so repeated upgrades do not grow the disk; after a failure it removes nothing.
 A page that was already open reads the previous snapshot shape and must be reloaded after an upgrade that changes it, as the revision that replaced `task_labels` with each goal's `work` did.
-To roll back, stop the units, restore the copied entries over the store and point `runtime/current` and `AC_ASSETS` at the release named in the backup's `previous-release`.
+To roll back a published upgrade, stop the units and preserve any newer writes before restoring the copied entries over the store.
+Point `runtime/current` at the release named in the backup's `previous-release`.
+Restore the backup's `workspace.env` to the original settings path so both asset settings match the release.
+If present, atomically restore `path-ac` at the path recorded in `path-ac-location`, preserving its executable mode.
+Restart the previously active units and check the served revision.
 
 Use [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) to proxy only the repository path to the loopback service, retaining `/agent-company` on the upstream request:
 

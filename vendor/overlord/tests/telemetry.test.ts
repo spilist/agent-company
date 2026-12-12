@@ -60,8 +60,15 @@ const account = (id: string, provider = 'codex', updated_at = now) => ({
 const snapshot = (accounts: unknown[]) => parseQuotas({ updated_at: now, accounts });
 
 test('quota snapshots survive localStorage serialization and reload without losing account metadata', () => {
-  const parsed = snapshot([account('one', 'google')]);
-  assert.deepEqual(parseQuotas(JSON.parse(JSON.stringify(parsed))), parsed);
+  for (const muse of [
+    { ...account('muse', 'muse'), windows: [{ label: 'window', remaining: 42 }, { label: 'weekly', remaining: 7 }] },
+    { ...account('muse', 'muse'), windows: [], error: 'usage unavailable' },
+  ]) {
+    const parsed = snapshot([account('one', 'google'), account('local'), muse]);
+    const restored = parseQuotas(JSON.parse(JSON.stringify(parsed)));
+    assert.deepEqual(restored, parsed);
+    assert.deepEqual(codexAccountNumbers({ local: restored }, now), { local: 1 });
+  }
 });
 
 test('shared quotas remain visible across host addresses without changing the host account badge', () => {

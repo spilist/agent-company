@@ -1,5 +1,6 @@
 import { record, text, number } from './protocol';
-type Provider = 'codex' | 'claude' | 'google' | 'go';
+const providers = ['codex', 'claude', 'google', 'go', 'muse'] as const;
+type Provider = (typeof providers)[number];
 export interface QuotaWindow {
   label: string;
   remaining: number;
@@ -20,7 +21,6 @@ export interface Quotas {
   sharedAccounts: QuotaAccount[];
   updatedAt: number;
 }
-const providers: readonly string[] = ['codex', 'claude', 'google', 'go'];
 function nullableTime(v: unknown): number | null {
   if (v == null) return null;
   const n = number(v);
@@ -32,7 +32,7 @@ function parseQuotaAccounts(value: unknown): QuotaAccount[] {
   return value.map((value): QuotaAccount => {
     const a = record(value),
       provider = text(a['provider']);
-    if (!providers.includes(provider)) throw Error('invalid quota provider');
+    if (!providers.some((name) => name === provider)) throw Error('invalid quota provider');
     if (!Array.isArray(a['windows']) || a['windows'].length > 32) throw Error('invalid quota windows');
     const banked = nullableTime(a['banked']);
     if (banked !== null && !Number.isSafeInteger(banked)) throw Error('invalid banked resets');
