@@ -51,12 +51,6 @@ impl Workspace {
                 server.env("AC_WORKER_RESUME_TARGET", "%1");
                 server.env("AC_SLOTS", self.directory.path().join("slots"));
                 server.env("AC_SLOT_COUNT", "5");
-                server.env("HOME", self.directory.path());
-                server.env("CODEX_HOME", self.directory.path().join("codex-home"));
-                server.env(
-                    "AC_WORKER_AGENTS",
-                    self.directory.path().join("agents.json"),
-                );
             }
             if self.directory.path().join("seat-enabled").exists() {
                 let missing = std::fs::read_to_string(self.directory.path().join("seat-missing"))
@@ -74,12 +68,6 @@ impl Workspace {
                 }
                 server.env("AC_SLOTS", self.directory.path().join("slots"));
                 server.env("AC_SLOT_COUNT", "5");
-                server.env("HOME", self.directory.path());
-                server.env("CODEX_HOME", self.directory.path().join("codex-home"));
-                server.env(
-                    "AC_WORKER_AGENTS",
-                    self.directory.path().join("agents.json"),
-                );
             }
             if self.directory.path().join("repair-provider").exists() {
                 server.env(
@@ -126,9 +114,6 @@ impl Workspace {
                 if root.join("builtin-resume").exists() {
                     server.env("AC_WORKER_RESUME_KEY", self.credential("worker-b"));
                     server.env("AC_WORKER_RESUME_TARGET", "%1");
-                    server.env("HOME", root);
-                    server.env("CODEX_HOME", root.join("codex-home"));
-                    server.env("AC_WORKER_AGENTS", root.join("agents.json"));
                 }
             }
             if self.directory.path().join("managed-landing").exists() {
@@ -154,6 +139,10 @@ impl Workspace {
                 server.env("PATH", path);
             }
             let root = self.directory.path();
+            // Any fixture with a daemon can now survey worker configuration at startup.
+            server.env("HOME", root);
+            server.env("CODEX_HOME", root.join("codex-home"));
+            server.env("AC_WORKER_AGENTS", root.join("agents.json"));
             if root.join("discovery").exists() {
                 server.env_remove("AC_WORKER_AGENTS");
                 server.env(
