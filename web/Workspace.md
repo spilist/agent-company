@@ -91,6 +91,7 @@ It shares the board edges and has one divider below it.
 Opening and closing Tokens leaves the stage at its current scroll position, including any scrolling while the table was open.
 A conversation has its own column beside the bar in landscape and sits below it when rotated to portrait.
 The expanded sidebar shows usage inline and the folded desktop rail opens a popover.
+A [new provider](<../docs/design/reviews/Quota Providers.md>) or an additional field in a valid snapshot leaves the configured rows visible.
 Each account row shows remaining allowance as a pie beside the time until reset for each period, followed by banked reset expiries.
 A live limit outside the fixed columns appears below its account when it has the least allowance remaining, including ties.
 A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
