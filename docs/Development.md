@@ -25,7 +25,7 @@ The [tool archive recipes](../tools.mk) pin versions and SHA-256 digests; binari
 Cargo-deny has no upstream Intel macOS archive for the selected release, so that recipe installs the exact locked crate release into `.tools`.
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
-The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`.github/scripts/ci-scope.sh`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust, documentation with the Python observers, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
+The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`.github/scripts/ci-scope.sh`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust, documentation, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 
 ## Isolated tests
@@ -34,10 +34,10 @@ Linux verification needs Bubblewrap and strace at their standard paths under `/u
 Run `make isolation-test` to check these prerequisites and the refusal of deliberate access to disposable operator files, clients and sockets.
 A missing prerequisite stops verification. On macOS, `make verify` stops at the platform check before running tests. Run the full gate on a Linux host.
 
-`make verify` runs the hook tests, Cargo test binaries, Python observer suites and Playwright through [the test launcher](../tools/isolated.rs).
+`make verify` runs the hook tests, Cargo test binaries, native observer tests and Playwright through [the test launcher](../tools/isolated.rs).
 Use `make rust-test TEST_ARGS='--test workspace-command upgrade_test'` after `make formal` for a focused run or `make target/isolated && target/isolated target/debug/ac --help` from the checkout root for a worker trial.
 `make test D=...`, `make hook-test` and `make web-verify` use the same launcher for those tests.
-Raw `cargo test`, `npm test`, Python invocations and arbitrary worker commands bypass the Make recipes.
+Raw `cargo test`, `npm test` and arbitrary worker commands bypass the Make recipes.
 The hosted workflow compiles the launcher tests but runs the suites directly because its disposable runners have no operator store, services or panes and need no change to their namespace policy.
 Compilation, proof and model tools, repository checks such as `ac docs check` and `ac company describe`, package tools and advisory downloads remain trusted host operations with their normal caches.
 

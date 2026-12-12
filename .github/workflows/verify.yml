@@ -187,8 +187,10 @@ jobs:
         run: cargo test --locked
         env:
           RUST_TEST_THREADS: 8
+      - name: Native worker observers
+        run: make worker-observers CARGO_TEST="cargo test --locked"
 
-  # Documentation, Python observers and structural checks. A docs-only pull
+  # Documentation and structural checks. A docs-only pull
   # request runs only this job.
   docs:
     needs: [plan]
@@ -220,12 +222,6 @@ jobs:
           cargo run --locked --quiet -- company describe --json > /dev/null
       - name: Structural checks
         run: make structural
-      - name: Python observers
-        shell: bash
-        run: |
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/muse-quota
-          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s extensions/opencode
 
   web:
     needs: [plan]

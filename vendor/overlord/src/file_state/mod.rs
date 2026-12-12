@@ -8,6 +8,8 @@ mod dialog;
 mod input_box;
 pub(crate) mod links;
 mod log;
+mod muse;
+mod opencode;
 mod parse;
 mod sessions;
 mod tracker;

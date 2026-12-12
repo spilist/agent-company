@@ -1,6 +1,6 @@
 //! Machine-local settings: one file per machine, written by `ac workspace init`.
 
-use super::{Result, extension, settings_write};
+use super::{Result, settings_write};
 use std::{
     collections::BTreeMap,
     fs,
@@ -335,7 +335,6 @@ pub(super) fn check(path: &Path) -> usize {
         problems.push(format!("UNVERIFIED TAILNET and MACHINE against tailscale in {}: `tailscale status --json` did not answer. Fix: join this machine to the tailnet and run `ac workspace init {} --check` again.", path.display(), path.display()));
     }
     problems.extend(crate::workspace::worker::seat_settings::init_problems(&all));
-    problems.extend(extension::check_problems(path, &all));
     if let (Some(address), Some(tailnet)) = (inputs.get("OVERLORD"), inputs.get("TAILNET"))
         && let Some(peers) = overlord_peers(address)
         && peers.is_empty()
