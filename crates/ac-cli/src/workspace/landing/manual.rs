@@ -351,7 +351,7 @@ fn confirmed(gh: &GitHub, reservation: &Value) -> Result<String> {
         );
     }
     let sha = field(&pr, "merge_commit_sha")?;
-    let commit = get(gh, &format!("commits/{sha}"))?;
+    let commit = get(gh, &format!("git/commits/{sha}"))?;
     let parents = rows(&commit, "parents")?;
     if commit["sha"] != sha
         || parents.len() != 2

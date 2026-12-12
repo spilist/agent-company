@@ -75,7 +75,7 @@ cd "$(dirname "$0")"
 case "$5 $6" in
  "GET repos/spilist/agent-company/pulls/7")
    if test -f sent; then cat merged; else cat pr; fi ;;
- "GET "*/commits/*) cat commit ;;
+ "GET "*/git/commits/*) cat commit ;;
  "GET "*/files\?*)
    test "$7" = --jq
    test "$8" = 'map({filename, previous_filename})'

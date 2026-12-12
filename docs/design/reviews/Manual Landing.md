@@ -79,6 +79,7 @@ This reproduced the reported defect without a production merge.
 |---|---|---|---|
 | Require the current tested pair, merge identity and all six merge conditions | Lean [currentTest and manualClear](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
 | Count distinct answers and apply pending questions, decision precedence and approval | Lean allAnswered, blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |
+| Observe each page of current and previous names and flag paths under `web/` for decisionClear | Handwritten screen_files in the manual adapter | The repository layout and GitHub rename fields supply a minimum screen signal, supplemented by main's judgment of other effects | Rename out of web and incomplete file list fixtures |
 | Read comment order, author, timestamps and body digest | Handwritten review adapter | GitHub supplies comment identities and edits | Edited review and answer fixtures |
 | Persist a hold, send a pinned merge and confirm ordered parents | Handwritten manual adapter | Filesystem and remote effects under the single operator assumption | Lost reply, red main and reversed parent fixtures |
 | Read the PR association and the successful job's event identity | Handwritten [GitHub adapter](../../../crates/ac-cli/src/workspace/landing/manual.rs) | REST job and step fields are provider observations | Fake GitHub through the merge request boundary |
@@ -121,4 +122,10 @@ The GitHub adapter now requests just the current and previous filenames through 
 The same page yielded 1,363 bytes and identical name pairs.
 The fixture requires both fields in the request and still detects a rename out of the web tree.
 The file count, pagination and output limit remain in force.
-Other responses in this replay fit the limit.
+
+The same risk affected confirmation after the merge request.
+At `793e5538`, `manual.rs:354` requested the full commit, including patches.
+Replaying the 109,919-byte response for trial merge `aaf78514` through `worker merged` in the isolated fixture returned the same error and retained the hold.
+The compact Git commit endpoint returned the identical SHA and ordered parents in 2,634 bytes.
+Both the first confirmation and recovery use that endpoint.
+The fixture requires the Git commit route, and reversed parents still hold installation.
