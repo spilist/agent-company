@@ -1,7 +1,7 @@
 use super::{Journal, Path, Result, Session, load, rules, seat, storage};
 use crate::journal::types::Outcome;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 const DB: &str = "worker-rotation.sqlite";
 
@@ -55,8 +55,7 @@ pub(super) fn save(root: &Path, name: &str, record: &serde_json::Value, host: &s
 
 fn local_runs(root: &Path) -> Result<Vec<Run>> {
     let db = storage::read_database(&root.join(DB))?;
-    let mut stmt =
-        db.prepare("SELECT session,task,agent,host FROM worker_runs ORDER BY session")?;
+    let mut stmt = db.prepare("SELECT session,task,agent,host FROM worker_runs")?;
     Ok(stmt
         .query_map([], |r| {
             Ok(Run {
@@ -70,7 +69,7 @@ fn local_runs(root: &Path) -> Result<Vec<Run>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
-fn confirmed(root: &Path) -> Option<BTreeSet<(String, String)>> {
+fn confirmed(root: &Path) -> Option<HashSet<(String, String)>> {
     let db = seat::read_db(root)?;
     let mut stmt = db
         .prepare("SELECT name,task FROM seat_starts WHERE state='confirmed'")
@@ -82,7 +81,24 @@ fn confirmed(root: &Path) -> Option<BTreeSet<(String, String)>> {
 }
 
 pub(super) fn inputs(root: &Path) -> impl Serialize {
-    (annotations(root), local_runs(root).ok(), confirmed(root))
+    // Registrations and confirmed starts only accumulate. Only a requested
+    // start can be deleted. Count the two sets without decoding every row
+    // or invalidating the page on unrelated seat heartbeat writes.
+    let registrations = storage::read_database(&root.join(DB)).ok().and_then(|db| {
+        db.query_row("SELECT count(*) FROM worker_runs", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .ok()
+    });
+    let starts = seat::read_db(root).and_then(|db| {
+        db.query_row(
+            "SELECT count(*) FROM seat_starts WHERE state='confirmed'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .ok()
+    });
+    (annotations(root), registrations, starts)
 }
 
 #[derive(Clone, Debug, Serialize)]

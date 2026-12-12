@@ -42,3 +42,7 @@ The consumer review led to unknown recognition on stale rows and explicit wordin
 The state review led to checks for late registration, confirmation and expiry without writes.
 The reviewers inspected the source and screenshots and did not independently run the scenarios.
 Live trials and activation still require separate operational evidence.
+
+The [PR review](https://github.com/spilist/agent-company/pull/276#issuecomment-7644250381) identified repeated history decoding on conditional reads.
+The adapter now counts the append-only sets of registrations and confirmed starts.
+The [tag test](../../../crates/ac-cli/src/workspace/worker/machines/tests.rs) checks that registration and confirmation change the tag while replay and removal of an unconfirmed request preserve it.

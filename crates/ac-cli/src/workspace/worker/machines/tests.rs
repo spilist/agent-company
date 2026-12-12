@@ -105,5 +105,11 @@ fn late_registration_and_confirmation_invalidate_the_board() {
     assert_ne!(before, registered);
     seat::confirm_start(root, "s").unwrap();
     assert_ne!(registered, tag(root));
-    assert_eq!(tag(root), tag(root));
+    let delivered = tag(root);
+    history::save(root, "s", &json!({"task":"t","agent":"codex"}), "local").unwrap();
+    seat::confirm_start(root, "s").unwrap();
+    seat::record_start(root, "another", "another").unwrap();
+    assert_eq!(delivered, tag(root));
+    seat::forget_requested(root, "another");
+    assert_eq!(delivered, tag(root));
 }

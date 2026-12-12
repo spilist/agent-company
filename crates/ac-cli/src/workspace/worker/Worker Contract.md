@@ -227,4 +227,8 @@ Test only means only test deliveries have been observed automatically.
 Other enabled combinations are unobserved.
 Removing peer readings and annotations drops that evidence on the next page refresh.
 Local registration history stays with the store.
+The state tag counts immutable registrations and confirmed starts.
+Only requested starts can be removed.
+Changing a retained row or pruning either ledger would require a new invalidation rule.
+Manual annotations remain editable and the tag covers their contents.
 The [verification record](<../../../../../docs/design/reviews/Machine Evidence.md>) describes the checks and remaining operational limits.
