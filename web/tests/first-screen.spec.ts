@@ -29,6 +29,10 @@ async function checkStack(page: Page, atlas = false) {
     const card = getComputedStyle(sample).backgroundColor;
     sample.remove();
     const errors: string[] = [];
+    if (Math.abs(root.getBoundingClientRect().right - root.parentElement!.getBoundingClientRect().right) > 1) errors.push('unused space outside the stack');
+    for (const input of root.querySelectorAll('.opinion')) {
+      if (getComputedStyle(input).backgroundColor !== canvas) errors.push('opinion field background');
+    }
     if (style.backgroundColor !== canvas) errors.push('stage background');
     const peers = root.querySelectorAll('.composer, .composer .text, .composer .row, .board-section, .section-title, [data-decision], [data-goal], .waiting .row, [data-owed], .also, .changed');
     for (const el of peers) {
@@ -60,8 +64,11 @@ test('the first screen in the atlas shares edges and surfaces at phone and deskt
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         await checkStack(page, true);
         await page.screenshot({ path: info.outputPath(`stack-${width}-${theme}.png`), fullPage: true });
-        if (width === 390) {
-          const form = page.getByRole('form', { name: 'New request composer' });
+        const form = page.getByRole('form', { name: 'New request composer' });
+        if (width === 1280) {
+          await form.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+          await checkStack(page, true);
+        } else {
           await form.locator('.text').tap();
           await expect(form).toHaveCSS('position', 'fixed');
           await page.evaluate(() => scrollTo(0, document.body.scrollHeight));

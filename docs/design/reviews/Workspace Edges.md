@@ -59,3 +59,24 @@ First-screen images are attached to the workspace task `ws-work-visual-rules-202
 | --- | --- | --- |
 | level0-1280x800.png | 53c53b63ebbebc2f218468847839ce4ef3e693f4691303320dfcc7a0b09c943c | 476d7039991f46fc851a1f88813922392c910d565aa0ac9652a0740697f221e6 |
 | level0-390x844-touch.png | 1bc0392a788c3c3ac1e5de3756a49f9e12bf2334470b0a3f0c2bdfad47d2918b | 7a74d21ec237c779d1e9047799962a93618587917fd8d390383644c2290fc274 |
+
+## Keyboard and recovery checks
+
+Review of `7c60cd3` identified two states the original comparison missed.
+The visual review passed the reported first screen and raised the draft overlay.
+The enforcement review deferred pending a desktop keyboard check.
+Both concerns reproduced.
+
+- At 1280 the keyboard changed the atlas input edges from 32–1248 to 44–1236.
+  The keyboard class was active even when the media query left the form inline.
+  Apply the dock inset only with fixed positioning and check the edges again after the keyboard opens.
+- After deleting a draft at 390×664 the absolutely positioned Undo status showed conversation text underneath it.
+  Only the inline composer should show its surroundings through it.
+  Paint the overlay with the pane background and verify that colour during deletion in `comment-layout.spec.ts`.
+  A second capture over the same long scrolled message confirmed readable text.
+- A stack limited by the existing 880 px welcome token passed the original minimum-width assertion, and a row-coloured opinion passed the composer check.
+  The browser now checks the parent’s right edge and opinion field colour.
+  Replanting the two changes separately failed on unused space and field background respectively.
+
+The first-screen captures above precede these keyboard and overlay corrections.
+All four resting atlas images had identical SHA-256 values after the corrections.
