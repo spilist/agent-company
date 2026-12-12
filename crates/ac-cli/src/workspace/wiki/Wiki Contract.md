@@ -76,6 +76,12 @@ The browser shows uncovered messages after the adopted prefix and distinguishes 
 Files remain historical when knowledge becomes outdated; changed, missing or unreadable files remain unverified.
 The authenticated download checks stored bytes but does not claim that a historical revision is current.
 
+A published page is addressed by publication ID. Only matching bytes of a published revision supply the article.
+For the page’s decisions, the projection reads answers and question amendments in the source conversation before the proposal request.
+Only an exact match of the generated appendix at the end of the reviewed file lets the browser replace that appendix with linked questions and answers.
+Otherwise the article retains its original Markdown rendering. The verified download always retains the original bytes.
+Later answers and amendments remain visible in the conversation.
+
 Markdown uses pulldown-cmark and ammonia for rendering.
 Scripts, active attributes, images, relative destinations and non-HTTP links are removed from the rendered view; exact source remains available as escaped text or a verified Markdown download.
 In a published conclusion, Knowledge preserves the `language-mermaid` class on code and loads the local [diagram renderer](../../../../../web/src/wikiDiagram.ts) only for a marked code block.
