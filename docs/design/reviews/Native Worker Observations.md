@@ -41,12 +41,19 @@ For example, [Codex](../../../vendor/overlord/src/quota_collect/codex.rs) can fi
    Restore the saved configuration and repeat the reload and health checks if the change breaks service.
 3. Confirm the replacement daemon is serving on that machine, then read its `/api/quotas`.
    The [request](../../../vendor/overlord/src/daemon/routes.rs) signals demand and returns the current cache immediately.
-   Record the matching local account's `updated_at` from this first **post-restart** response as the baseline.
-   The old daemon may have saved a successful reading during the edit.
+   Use the first **post-restart** response as the baseline.
+   A failed request, malformed response or duplicate match leaves recovery unconfirmed.
    Poll through the [collector's](../../../vendor/overlord/src/quota.rs) ten-minute interval plus collection time.
-   Require exactly one matching row in `accounts` with an account timestamp strictly newer than that baseline, a null error and valid, current windows.
+   Require exactly one matching row in the local `accounts` array with a null error and valid, current windows.
+   Check the account's `updated_at` against the appropriate baseline below.
    Ignore shared accounts and the outer timestamp.
-   If no baseline or qualifying update appears, leave recovery unconfirmed.
+   If no qualifying update appears, leave recovery unconfirmed.
+
+   | First response from the replacement | Required evidence in a later response |
+   |---|---|
+   | One matching local account | A strictly newer account timestamp, since the old daemon may have saved a successful reading during the edit. |
+   | Valid local list with no match, including an empty list | A newly appearing match sampled at or after the replacement process started. |
+
    A zero balance can confirm collection while preventing [automatic rotation](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
    If the executable resolves but limits are missing, check the CLI's own sign-in and usage status in the relevant user session before changing any login.
 
@@ -56,6 +63,7 @@ Removing that directory and forcing another collection preserved the 88% window 
 Checking for a window alone would have accepted the failed refresh.
 A restart with the successful cache still current also returned 88% without an error even though the replacement lacked the CLI.
 The post-restart baseline excluded this inherited reading.
+With no cache and a delayed fixture CLI, the first response contained an empty list and the next collection published the matching window.
 This exercise covers the daemon boundary, leaving live account access and actual pickup to the installation owner.
 
 ### Existing Linux service
