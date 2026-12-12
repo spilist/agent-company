@@ -71,3 +71,47 @@ test('the company gathers every repository, a repository zooms in at its own add
     await expect(tree).toBeVisible();
   } finally { await f.close(); }
 });
+
+for (const width of [390, 1280]) test.describe(`document folders at ${width}px`, () => {
+  const phone = width === 390;
+  test.use({ viewport: { width, height: phone ? 844 : 800 }, hasTouch: phone, isMobile: phone, colorScheme: phone ? 'dark' : 'light' });
+
+  test('open a nested design and return to its row', async ({ page }, info) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      await f.connect(page);
+      await page.getByRole('button', { name: 'Links', exact: true }).click();
+      const tree = page.getByRole('navigation', { name: 'Reading' });
+      await tree.getByText('Documents', { exact: true }).click();
+      const root = tree.getByText('ac / docs', { exact: true });
+      const design = tree.getByText('design', { exact: true });
+      const guide = tree.getByRole('link', { name: 'Workspace Visual Language.md' });
+      await expect(design).toBeVisible();
+      await expect(guide).toBeHidden();
+      await root.click();
+      await expect(design).toBeHidden();
+      await root.click();
+      await tree.getByText('adr', { exact: true }).click();
+      const decision = tree.getByRole('link', { name: 'State Ownership.md' });
+      await expect(decision).toHaveAccessibleDescription(/SQLite owns/);
+      const name = (await decision.getByText('State Ownership.md').boundingBox())!;
+      const preview = (await decision.getByText(/SQLite owns/).boundingBox())!;
+      expect(preview.height).toBeLessThan(2 * name.height);
+      expect(preview.x - (phone ? name.x : name.x + name.width)).toBeLessThan(name.height);
+      await expect(guide).toBeHidden();
+      expect(await tree.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      await page.screenshot({ path: info.outputPath('folders.png') });
+      await design.click();
+      await expect(guide).toBeVisible();
+      if (phone) await guide.tap();
+      else await guide.click();
+      await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Checkout · ac / docs/design/Workspace Visual Language.md');
+      await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
+      await page.goBack();
+      await expect(guide).toBeInViewport();
+      await expect(guide).toBeFocused();
+      await page.screenshot({ path: info.outputPath('return.png') });
+    } finally { await f.close(); }
+  });
+});

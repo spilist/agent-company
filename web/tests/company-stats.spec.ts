@@ -148,7 +148,7 @@ test('Links puts the latest publication in the first viewport and remembers veri
 			await expect(list).toBeHidden();
 			await tree.getByText('Wiki', { exact: true }).click();
 			await tree.getByText('Documents', { exact: true }).click();
-			await tree.getByText('ac / docs', { exact: true }).click();
+			await expect(tree.getByText('ac / docs', { exact: true })).toBeVisible();
 			await expect(tree.getByRole('link', { name: 'Decisions.md', exact: true })).toHaveAttribute('href', '/agent-company/?read=file&repo=ac&path=docs%2FDecisions.md');
 		}
 		const matching = { ...article };
