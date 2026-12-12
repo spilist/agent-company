@@ -479,6 +479,7 @@ for (const width of [390, 1280]) test(`Back restores a document activated withou
   const f = new Fixture();
   try {
     await f.start();
+    await f.documentPreview(page);
     await f.connect(page);
     await page.getByRole('button', { name: 'Links', exact: true }).click();
     const tree = page.getByRole('navigation', { name: 'Reading' });
@@ -492,5 +493,7 @@ for (const width of [390, 1280]) test(`Back restores a document activated withou
     await page.goBack();
     await expect(guide).toBeInViewport();
     await expect(guide).toBeFocused();
+    await page.goForward();
+    await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
   } finally { await context.close(); await f.close(); }
 });

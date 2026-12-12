@@ -86,5 +86,8 @@ The repository checks also exercise modified clicks and a shared file address ac
 
 The page snapshot owns the selected view, the directory disclosures own visibility, and the [reader](../../../web/src/Reader.svelte) already follows the event target for passage history.
 The static Links exit still starts a fresh list.
-These checks establish the browser interaction in the fixture. They do not establish physical device behavior.
+The four phone and desktop navigation cases use the [checkout file endpoint](../../../crates/ac-cli/src/workspace/server/repo_files.rs) on Linux.
+The endpoint returned HTTP 409 on macOS, where descriptor-based reads are unsupported.
+On that host the [test fixture](../../../web/tests/workspace-fixture.ts) supplies HTML only for the selected file’s exact request. The listing, link activation, Back and Forward still use the application.
+These checks do not establish device behavior or checkout reads on macOS.
 Independent review remains useful because the result depends on browser navigation and focus behavior.

@@ -80,6 +80,7 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
     const f = new Fixture();
     try {
       await f.start();
+      await f.documentPreview(page);
       await f.connect(page);
       await page.getByRole('button', { name: 'Links', exact: true }).click();
       const tree = page.getByRole('navigation', { name: 'Reading' });
@@ -112,6 +113,8 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       await expect(guide).toBeInViewport();
       await expect(guide).toBeFocused();
       await page.screenshot({ path: info.outputPath('return.png') });
+      await page.goForward();
+      await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
     } finally { await f.close(); }
   });
 });

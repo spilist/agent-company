@@ -82,6 +82,13 @@ export class Fixture {
     return JSON.parse(execFileSync(binary, ['workspace', ...args], { encoding: 'utf8' }));
   }
   show(): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'show', `${this.origin}/agent-company`, join(this.store, 'commander.key')], { encoding: 'utf8' })); }
+  async documentPreview(page: Page) {
+    // The checkout file endpoint requires Linux. Keep the real listing, URL and navigation on macOS.
+    if (process.platform !== 'darwin') return;
+    const query = new URLSearchParams({ repo: 'ac', path: 'docs/design/Workspace Visual Language.md' });
+    await page.route(this.origin + '/agent-company/api/repo-file?' + query, route =>
+      route.fulfill({ json: { html: '<h2>Shared edges and surfaces</h2>' } }));
+  }
   async connect(page: Page) {
     await page.goto(`${this.origin}/agent-company/`);
     await page.getByLabel('Access key', { exact: true }).fill(this.token);
