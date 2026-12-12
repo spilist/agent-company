@@ -35,3 +35,15 @@ The existing worker lifecycle tests cover prompt delivery, while installation an
 Two independent read-only design reviewers requested explicit worker publication authority, recovery across relief and positive main verification.
 Two fresh shipment reviewers of `d6fb6bf` requested the edit and base checks above, directory sync for both holds, modeled question selection, bounded review polling and a replacement worker procedure.
 The implementation and guide incorporate these changes.
+
+## Ordinary questions
+
+The independent review on PR 229 found that an answered scheduling question could hold a routine merge.
+At `89880a9f`, the workspace adapter passed every commander question about the report to the precedence rule, even when its options had no installation choice.
+The existing conflicting-answer fixture used two installation questions and missed this input class.
+The smallest check, `ordinary_answer_leaves_routine_and_approved_landing_clear`, failed on the routine case.
+The rule now requires the exact install option before replacing a previous decision.
+The fixture covers ordinary answers on routine work and after explicit approval.
+A separate pending-question check still holds unresolved related work.
+The same review prompted a check of the actual merge parents before installation.
+The hold survives a mismatch, which an operator must reconcile.

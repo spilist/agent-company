@@ -133,7 +133,7 @@ AC_WORKSPACE_ENDPOINT="$ENDPOINT" AC_SESSION_CREDENTIAL="$KEY" \
 ```
 
 Wait for the commander's affirmative option on that report.
-The latest unsuperseded commander question on the task for this report determines approval, in the order asked.
+The latest unsuperseded commander question offering the exact install option on this task and report determines approval, in the order asked.
 An unanswered current question on or affecting the task still holds the merge.
 A refusal, an outstanding related question or a changed report stops the attempt.
 Resolve further commander instructions before proceeding.
@@ -147,6 +147,7 @@ gh pr checks "$PR" --watch
 Land rechecks the main identity, reported commit and passing local gate, PR identity, exact review evidence, decisions, green latest main push and the PR head's [Verify](../.github/workflows/verify.yml) run.
 It requires the successful verify aggregate and a successful docs job on the PR to exclude a skipped draft build.
 It writes one durable hold before requesting a merge with GitHub's head SHA precondition and reads the actual merge commit back.
+Both land and merged verify the actual merge parents against the reserved base and head before installation.
 Main must serialize changes to the report, decisions and base through the operation.
 GitHub's merge API cannot atomically guard those alongside the head.
 Repeat the full process for dependent branches in order.

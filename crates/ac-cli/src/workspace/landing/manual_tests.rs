@@ -74,6 +74,7 @@ cd "$(dirname "$0")"
 case "$5 $6" in
  "GET repos/spilist/agent-company/pulls/7")
    if test -f sent; then cat merged; else cat pr; fi ;;
+ "GET "*/commits/*) cat commit ;;
  "GET "*/files\?*) cat files ;;
  "GET "*/comments\?*) cat comments ;;
  "GET "*/verify.yml/runs\?event=pull_request*) cat ci ;;
@@ -98,6 +99,11 @@ esac
     pr["merged"] = json!(true);
     pr["merge_commit_sha"] = json!(MERGED);
     store(dir, "merged", pr);
+    store(
+        dir,
+        "commit",
+        json!({"sha":MERGED,"parents":[{"sha":BASE},{"sha":HEAD}]}),
+    );
     store(
         dir,
         "files",
@@ -235,7 +241,7 @@ fn red_main_survives_a_green_rerun_until_human_clearance() {
         executable: &dir.join("gh"),
     };
     let hold = dir.join("hold");
-    store(dir, "hold", json!({"pr":7,"head":HEAD}));
+    store(dir, "hold", json!({"pr":7,"head":HEAD,"base":BASE}));
     store(dir, "sent", json!({}));
     let push = |result: &str| {
         store(
@@ -261,6 +267,17 @@ fn red_main_survives_a_green_rerun_until_human_clearance() {
     );
     fs::remove_file(hold.with_extension("red")).unwrap();
     assert_eq!(check_merged(&gh, &hold).unwrap()["merged"], MERGED);
+    store(
+        dir,
+        "commit",
+        json!({"sha":MERGED,"parents":[{"sha":HEAD},{"sha":BASE}]}),
+    );
+    assert!(
+        check_merged(&gh, &hold)
+            .unwrap_err()
+            .to_string()
+            .contains("Merge parents")
+    );
 }
 
 #[test]
@@ -294,4 +311,22 @@ fn changed_review_cannot_reuse_earlier_answers_or_evidence() {
     submit(MERGED, "No blocker.", "2026-12-11T23:39:06Z");
     assert!(read().is_err(), "review of another base");
     assert!(!dir.join("sent").exists());
+}
+
+#[test]
+fn ordinary_answer_leaves_routine_and_approved_landing_clear() {
+    for screen in [false, true] {
+        let mut view = workspace();
+        if screen {
+            approve(&mut view);
+        }
+        let ordinary = json!({"thread":"task","respondent":"commander","state":"answered",
+            "basis":{"task":{"report":"report"}},"options":["Monday","Tuesday"],"answer":"day"});
+        view["questions"].as_array_mut().unwrap().push(ordinary);
+        view["comments"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"thread":"task","actor":"commander","id":"day","body":"Monday"}));
+        assert!(decision(&view, "task", report(&view, "task").unwrap(), screen, false).unwrap());
+    }
 }

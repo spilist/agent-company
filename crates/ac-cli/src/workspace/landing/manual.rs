@@ -217,9 +217,9 @@ fn decision(
             q["state"] == "mending",
         );
         let same = direct && q["basis"]["task"]["report"] == report["id"];
-        let approved = same
+        let install_option = same && rows(q, "options")?.contains(&json!(expected));
+        let approved = install_option
             && q["state"] == "answered"
-            && rows(q, "options")?.contains(&json!(expected))
             && rows(view, "comments")?.iter().any(|c| {
                 c["thread"] == task
                     && c["actor"] == "commander"
@@ -231,6 +231,7 @@ fn decision(
             same,
             superseded,
             q["respondent"] == "commander",
+            install_option,
             approved,
         );
     }
@@ -313,7 +314,19 @@ fn confirmed(gh: &GitHub, reservation: &Value) -> Result<String> {
             "Merge unconfirmed. Keep landing held and recheck with ac worker merged".into(),
         );
     }
-    Ok(field(&pr, "merge_commit_sha")?.into())
+    let sha = field(&pr, "merge_commit_sha")?;
+    let commit = get(gh, &format!("commits/{sha}"))?;
+    let parents = rows(&commit, "parents")?;
+    if commit["sha"] != sha
+        || parents.len() != 2
+        || parents[0]["sha"] != field(reservation, "base")?
+        || parents[1]["sha"] != field(reservation, "head")?
+    {
+        return Err(
+            "Merge parents differ from the reserved base and head. Keep landing held".into(),
+        );
+    }
+    Ok(sha.into())
 }
 
 pub fn land(endpoint: &str, key: &Path, task: &str, number: u64, mode: &str) -> Result<Value> {

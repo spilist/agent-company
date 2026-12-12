@@ -24,8 +24,8 @@ def blocksLanding (related superseded unanswered current mending : Bool) : Bool 
   related && !superseded && unanswered && (current || mending)
 
 /-- Workspace questions arrive in asked order. Only a later decision on this report replaces one. -/
-def latestDecision (earlier : Option Bool) (sameReport superseded commander approved : Bool) : Option Bool :=
-  if sameReport && !superseded && commander then some approved else earlier
+def latestDecision (earlier : Option Bool) (sameReport superseded commander installOption approved : Bool) : Option Bool :=
+  if sameReport && !superseded && commander && installOption then some approved else earlier
 
 def decisionClear (pending screen requested approved : Bool) : Bool :=
   !pending && (!(screen || requested) || approved)
