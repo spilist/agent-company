@@ -32,10 +32,20 @@ When the workspace cannot be reached or refuses, Write keeps nothing: the text r
 Text typed and not yet written is remembered by that browser alone and shows nowhere once its conversation is closed.
 A key that ends an input-method composition writes and sends nothing.
 The [comment writing review](<../docs/design/reviews/Comment Writing.md>) records what two independent reviews found in these steps and how each finding was settled.
-A new post-it sent by itself opens its conversation.
+A new post-it sent by itself opens its conversation if you have stayed on its page.
 **Edit** on a sent message of your own replaces its text at once: the message shows the new text and **Edited**, **Original** opens the first text, and nobody but the author can do it.
 In that editor every save key saves the edit and sends nothing else, Escape leaves the edit and not the conversation, a blank or unchanged text is not sent, and a message that answers a question offers no edit.
-A conversation opens at its latest message and scrolls to a message just sent; written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.
+A conversation opens at its latest message unless a decision link names the reading position.
+At the bottom it follows messages and images as they arrive.
+Scroll up to keep reading in place and use **New messages** to return to the bottom.
+When you send a conversation message, its text and image previews appear there immediately as **Sending…**, then **Saved** until the workspace shows the matching comment.
+While reading above the bottom you can jump to the outgoing message with its status button.
+These labels describe the submission only.
+The delivery indicator reports what the receiver has seen.
+A refused message remains editable above the input with its reason.
+**Receipt unknown** keeps the original request for **Retry saved submission**, even when a newer draft is in the input.
+Written messages scroll in a bounded block above the input, and the pane ends where the visible page ends, so the input and its send stay in view above an on-screen keyboard.
+The [reading review](<../docs/design/reviews/Conversation Reading.md>) records the browser observations and limits.
 On a touch screen every control of these steps is at least 44 px, and attached images show as small pictures before and after writing.
 A receiver that was already given the earlier text is given the correction once.
 Pasted or selected images can be attached to a message before it is written.

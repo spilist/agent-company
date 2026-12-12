@@ -90,15 +90,17 @@
   let keeping = $state<{ id: string; body: string; images: ImageRef[] } | null>(null);
   let unkept = $state('');
   let input: HTMLInputElement;
-  const key = $derived(`ac.compose.${context}`);
-  const mine = $derived(outbox.items.filter(item => contextOf(item.command) === context));
+  const key = $derived(outbox.actor === 'commander' ? `ac.compose.${context}` : `ac.compose.actor.${outbox.actor}.${context}`);
+  const previewed = (id: string) => outbox.outgoing.some(item => item.id === id);
+  const local = $derived(outbox.items.filter(item => contextOf(item.command) === context));
+  const mine = $derived(local.filter(item => !previewed(item.id)));
   const ready = $derived(loaded && !uploading && (!!body.trim() || !!composing || images.length > 0));
-  const arriving = $derived(keeping && !outbox.items.some(item => item.id === keeping!.id) ? keeping : null);
-  const total = $derived(outbox.items.length + (ready ? 1 : 0) + (arriving ? 1 : 0));
-  const elsewhere = $derived(outbox.items.length - mine.length);
+  const arriving = $derived(keeping && !previewed(keeping.id) && !outbox.items.some(item => item.id === keeping!.id) ? keeping : null);
+  const total = $derived(outbox.items.filter(item => !previewed(item.id)).length + (ready ? 1 : 0) + (arriving ? 1 : 0));
+  const elsewhere = $derived(outbox.items.length - local.length);
   onMount(() => {
     try {
-      const draft = JSON.parse(localStorage.getItem(key) ?? '{}'); const left = draft.keeping && !outbox.items.some(item => item.id === draft.keeping.id) ? draft.keeping : null;
+      const draft = JSON.parse(localStorage.getItem(key) ?? '{}'); const left = draft.keeping && !previewed(draft.keeping.id) && !outbox.items.some(item => item.id === draft.keeping.id) ? draft.keeping : null;
       body = [left?.body, draft.body].filter(Boolean).join('\n'); images = [...left?.images ?? [], ...draft.images ?? []];
     } catch { problem = 'The saved draft is unreadable. Its original storage has been retained.'; }
     loaded = true;
@@ -114,12 +116,12 @@
   }
   // The text leaves the input at once and shows as being written until the workspace answers. Answers false only when it could not be kept; it then returns to the input, before anything typed since. A second press waits for the first.
   let turn: Promise<unknown> = Promise.resolve();
-  function write() { keyboard?.flush(); const next = turn.then(keep); turn = next; return next; }
-  async function keep() {
+  function write(posting = false) { keyboard?.flush(); const next = turn.then(() => keep(posting)); turn = next; return next; }
+  async function keep(posting: boolean) {
     if (!ready) return !uploading;
     const held = { id: crypto.randomUUID(), body, images }; const ids = images.length ? images.map(i => i.id) : undefined;
     keeping = held; body = ''; images = []; unkept = '';
-    const kept = await outbox.write(thread ? { operation: 'comment', thread, body: held.body, images: ids, ...(report ? { report } : {}) } : { operation: 'discuss', target, body: held.body, session: null, images: ids }, held.id);
+    const kept = await outbox.write(thread ? { operation: 'comment', thread, body: held.body, images: ids, ...(report ? { report } : {}) } : { operation: 'discuss', target, body: held.body, session: null, images: ids }, held.id, posting);
     keeping = null;
     if (kept) { removed = null; wrote(); }
     else { body = [held.body, body].filter(Boolean).join('\n'); images = [...held.images, ...images]; unkept = `The written message was not kept; it is still in its input. ${outbox.reason}`; }
@@ -143,17 +145,19 @@
     const action = pressed(e);
     if (action === 'nothing') return;
     e.preventDefault();
-    void save().then(kept => { if (kept && action === 'send') void outbox.sendAll(); });
+    if (action === 'send') void outbox.sendAll(save === write ? () => write(true) : save);
+    else void save();
   }
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
 {#snippet thumb(id: string)}{#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer" aria-label="Enlarge attached image"><img src={url} alt="Attached" /></a>{:catch}<span class="muted">Image unavailable</span>{/await}{/snippet}
-<form class="composer" class:thread-composer={!!thread} class:board-keyboard={!thread && (keyboardOpen || sysDock)} aria-label={`${label} composer`} onfocusin={() => startDock()} onfocusout={() => { stopDock(); sysDock = false; }} onsubmit={e => { e.preventDefault(); void write().then(kept => { if (kept) void outbox.sendAll(); }); }}>
+<form class="composer" class:thread-composer={!!thread} class:board-keyboard={!thread && (keyboardOpen || sysDock)} aria-label={`${label} composer`} onfocusin={() => startDock()} onfocusout={() => { stopDock(); sysDock = false; }} onsubmit={e => { e.preventDefault(); void outbox.sendAll(() => write(true)); }}>
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
     {#each mine as item (item.id)}
       {@const locked = outbox.locked === item.id}
       <div class="written" role="group" aria-label="Written message">
         <p class="state">{locked ? 'Sending' : written}</p>
+        {#if outbox.failures[item.id]}<p class="problem" role="alert">{outbox.failures[item.id]}</p>{/if}
         {#if editing === item.id}
           <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit written message" placeholder="" onkeydown={e => keyed(e, revise)} />
           <div class="acts"><button type="button" disabled={!revision.trim() && !editComposing && !item.command.images?.length} onclick={() => void revise()}>Save</button><button type="button" onclick={() => { editInput?.flush(); editing = ''; }}>Cancel</button></div>
@@ -198,7 +202,7 @@
   .acts { display: flex; gap: var(--g2); }.acts button, .undo button { font-size: var(--fs-ui); padding: 1px 8px; }.written :global(textarea) { min-height: 60px; font-size: var(--fs-read); margin: 4px 0; }.undo { margin: 0; font-size: var(--fs-ui); color: var(--fg-muted); }
   .row { display: flex; gap: var(--g2); align-items: stretch; justify-content: flex-end; }.attach { margin-right: auto; }
   .text { min-width: 0; min-height: 42px; max-height: min(168px, calc(var(--visible-height, 100dvh) * .22)); field-sizing: content; resize: none; font-size: var(--fs-read); line-height: 1.4; padding: 9px 10px; }
-  .send, .attach, .write { min-height: 42px; min-width: var(--tap); line-height: 1.15; }.attach { padding: 0 6px; font-size: var(--fs-title); color: var(--fg-muted); }.write, .send { padding: 2px 12px; font-size: var(--fs-body); }.send { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); } .action { position: relative; font-size: 20px; } .tip { display: none; position: absolute; bottom: calc(100% + 6px); right: 0; width: max-content; max-width: 80vw; padding: 5px 8px; background: var(--fg); color: var(--bg); font-size: var(--fs-ui); z-index: 10; } .action:hover .tip, .action:focus-visible .tip, .tip.visible { display: block; }.send:hover { background: var(--surface-hi); }
+  .send, .attach, .write { min-height: 42px; min-width: var(--tap); line-height: 1.15; }.attach { padding: 0 6px; font-size: var(--fs-title); color: var(--fg-muted); }.write, .send { padding: 2px 12px; font-size: var(--fs-body); }.send { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); } .action { position: relative; font-size: 20px; } .tip { display: none; position: absolute; bottom: calc(100% + 6px); right: 0; width: max-content; max-width: 80vw; padding: 5px 8px; background: var(--fg); color: var(--bg); font-size: var(--fs-ui); z-index: 10; } .action:enabled:hover .tip, .action:focus-visible .tip, .tip.visible { display: block; }.composer:has(textarea:focus) .action:hover .tip:not(.visible) { display: none; }.send:hover { background: var(--surface-hi); }
   input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: 90px; overflow-y: auto; padding: 11px 11px 0 0; }.thumbs img { display: block; width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }.thumb { position: relative; display: block; }.unattach { position: absolute; top: -11px; right: -11px; width: 44px; height: 44px; padding: 0; display: flex; justify-content: center; align-items: center; background: transparent; }.unattach span { width: 22px; height: 22px; line-height: 22px; font-size: 16px; border-radius: 50%; background: var(--bg); }.problem { margin: 0; font-size: var(--fs-body); color: var(--err); }
   @media (max-width: 650px), (pointer: coarse) { .text, .written :global(textarea) { font-size: var(--fs-input); } }
   @media (max-width: 650px), (pointer: coarse) { .board-keyboard { position: fixed; z-index: 25; left: 0; right: 0; bottom: var(--keyboard, 0px); max-height: var(--visible-height, 100dvh); overflow-y: auto; } .acts button, .undo button, .unattach, .send, .attach, .write, .row > button { min-height: var(--tap); min-width: var(--tap); }.text { min-height: var(--tap); }.acts { gap: var(--g4); } }

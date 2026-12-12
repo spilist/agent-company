@@ -20,7 +20,7 @@
   import { updateFavicon } from '../favicon';
   import { loadOverlordFonts } from '../fonts';
   import ThreadPane from '../ThreadPane.svelte';
-  import { actorName, addressOf, keyOfTarget, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
+  import { actorName, addressOf, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type ImageRef, type Outbox, type Submission, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
 
   let data = $state<Workspace | null>(null);
   let token = $state('');
@@ -62,6 +62,11 @@
   // A change of what is written that is still on its way; a send waits for it, so a quick send leaves nothing behind.
   function settle(change: () => Promise<boolean>) { reason = ''; const work = change(); settling.add(work); void work.finally(() => settling.delete(work)); return work; }
   let sending = $state(false);
+  let connection = 0;
+  let departing = $state<Submission[]>([]);
+  let saved = $state<Submission[]>([]);
+  let failures = $state<Record<string, string>>({});
+  const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, busy) : []);
   let alone = false;
   let refused = false;
   let landing = $state<string[] | null>(null);
@@ -103,18 +108,27 @@
   const repository = $derived(data?.repositories.find(r => r.slug === repo));
   const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
   const outbox: Outbox = {
+    get actor() { return data!.actor; },
+    get outgoing() { return outgoing; }, get failures() { return failures; },
     get items() { return written; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
-    write: (command, id = crypto.randomUUID()) => settle(async () => { const kept = await draft(id, 0, command); if (kept) written = [...written.filter(w => w.id !== id), kept]; return !!kept; }),
+    write: (command, id = crypto.randomUUID(), posting) => settle(async () => {
+      if (posting) departing = [{ key: id, command }];
+      const kept = await draft(id, 0, command);
+      if (kept) written = [...written.filter(w => w.id !== id), kept];
+      return !!kept;
+    }),
     revise: (id, body) => settle(async () => {
       const item = written.find(w => w.id === id);
       if (!item || outbox.locked === id) return false;
       const kept = item.command.body === body ? item : await draft(id, item.revision, { ...$state.snapshot(item.command), body });
+      if (kept) delete failures[id];
       if (kept) written = written.map(w => w.id === id ? kept : w);
       return !!kept;
     }),
     remove: id => settle(async () => {
       const item = written.find(w => w.id === id);
       if (!item || outbox.locked === id || !await draft(id, item.revision)) return false;
+      delete failures[id];
       written = written.filter(w => w.id !== id); return true;
     }),
     hold(save) { holds.add(save); return () => { holds.delete(save); }; },
@@ -128,25 +142,38 @@
   }
   // Keeps a draft with the workspace, or removes it when no command is given; a refusal leaves its reason for the input that asked and the current drafts are read again.
   async function draft(id: string, revision: number, command?: Draft['command']): Promise<Draft | null> {
+    const epoch = connection;
     try {
       const response = await fetch(`${endpoint}/drafts/${id}${command ? '' : `?revision=${revision}`}`, { method: command ? 'PUT' : 'DELETE', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: command && JSON.stringify({ revision, command }), signal: AbortSignal.timeout(15000) });
       const result = await response.json();
+      if (epoch !== connection) return null;
       ++draftEpoch;
       if (response.ok) return result;
       reason = result.error ?? 'The workspace refused it.'; void refresh();
-    } catch (cause) { reason = `The workspace could not be reached: ${cause instanceof Error ? cause.message : String(cause)}`; }
+    } catch (cause) { if (epoch === connection) reason = `The workspace could not be reached: ${cause instanceof Error ? cause.message : String(cause)}`; }
     return null;
   }
   // One send for everything written, in the order written, after every open edit is saved; an edit that cannot be saved stops the send, and its input says so. A refused message stays written and the rest still leave.
-  async function sendAll() {
-    if (sending) return;
+  async function sendAll(prepare?: () => Promise<boolean>) {
+    if (sending || blocked) return;
+    const epoch = connection;
+    const from = location.href;
     sending = true;
     try {
-      for (const save of holds) if (!await save()) return;
+      if (prepare && !await prepare()) return;
+      for (const save of holds) if (epoch !== connection || !await save()) return;
       await Promise.all(settling);
-      alone = written.length === 1;
-      for (const item of $state.snapshot(written)) { refused = false; if (!await send(item.command, item.id) && !refused) break; }
-    } finally { sending = false; alone = false; }
+      if (epoch !== connection) return;
+      alone = written.length === 1 && from === location.href;
+      departing = $state.snapshot(written).map(({ id, command }) => ({ key: id, command }));
+      for (const { key, command } of departing) {
+        if (epoch !== connection) break;
+        refused = false;
+        delete failures[key];
+        if (!await send(command, key) && !refused) break;
+        departing = departing.filter(item => item.key !== key);
+      }
+    } finally { departing = []; sending = false; alone = false; }
   }
   async function refresh() {
     if (!token || refreshing) return;
@@ -161,9 +188,18 @@
       const snapshot: Workspace = unchanged || await response.json();
       if (controller.signal.aborted) return;
       tag = response.headers.get('ETag') ?? '';
-      if (needsLogin || snapshot.actor !== data?.actor) pending = loadPending(snapshot.actor);
+      if (needsLogin || snapshot.actor !== data?.actor) {
+        ++connection;
+        departing = []; saved = []; failures = {};
+        pending = loadPending(snapshot.actor);
+      }
+      saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
       if (drafted !== draftEpoch) refreshAfterCommit = true; else if (!unchanged) written = snapshot.drafts ?? [];
-      if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch) { localStorage.removeItem(`ac.pending.actor.${pending.actor}`); pending = null; }
+      if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch &&
+          (pending.input.command.operation !== 'comment' || snapshot.comments.some(c => c.id === pending!.input.key))) {
+        if (loadPending(pending.actor)?.input.key === pending.input.key) localStorage.removeItem(`ac.pending.actor.${pending.actor}`);
+        pending = null;
+      }
       data = snapshot; connected = true; needsLogin = false; connectionError = '';
     } catch (cause) {
       if (controller.signal.aborted) return;
@@ -181,7 +217,7 @@
   }
   async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await refresh(); }
   async function disconnect() {
-    observation?.abort(); connected = false; needsLogin = true; showCompany = false;
+    ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false;
     token = ''; sessionStorage.removeItem('ac.workspace.access');
   }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID()) {
@@ -193,23 +229,42 @@
   async function retry() {
     if (!pending || pending.committed || busy || pending.actor !== data?.actor) return false;
     busy = true; error = '';
+    const epoch = connection;
+    const from = location.href;
     const submission = pending; activeSubmission = `${submission.actor}:${submission.input.key}`;
-    let rejectedCurrent = false;
-    const current = () => data?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
+    const current = () => epoch === connection && data?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
     try {
       const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(15000) });
       const result = await response.json();
       if (!response.ok) {
-        if ([400, 409, 422].includes(response.status)) { if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.removeItem(`ac.pending.actor.${submission.actor}`); if (current()) { rejectedCurrent = true; refused = true; pending = null; await refresh(); } }
-        throw new Error(result.error ?? 'The operation was rejected. Read the current conversation before trying again.');
+        const detail = result.error ?? 'The operation was rejected. Read the current conversation before trying again.';
+        if (![400, 409, 422].includes(response.status)) throw new Error(detail);
+        const key = submission.input.key;
+        if (loadPending(submission.actor)?.input.key === key) localStorage.removeItem(`ac.pending.actor.${submission.actor}`);
+        if (current()) {
+          refused = true;
+          pending = null;
+          departing = departing.filter(item => item.key !== key);
+          if (written.some(w => w.id === key && w.command.thread === selected)) failures[key] = detail;
+          else error = detail;
+          await refresh();
+        }
+        return false;
       }
-      if (data?.actor === submission.actor) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
-      if (current() && submission.opens) selected = result.result.thread;
+      if (current()) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
+      if (current() && submission.opens && from === location.href) selected = result.result.thread;
       submission.committed = true;
       if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission));
-      if (current()) { pending = { ...submission }; ++commitEpoch; refreshAfterCommit = true; await refresh(); }
+      if (current()) {
+        if (submission.input.command.operation === 'comment' && !data?.comments.some(c => c.id === submission.input.key)) saved.push(submission.input);
+        pending = { ...submission }; ++commitEpoch; refreshAfterCommit = true;
+        await refresh();
+      }
       return true;
-    } catch (cause) { if (current() || (rejectedCurrent && data?.actor === submission.actor)) error = cause instanceof Error ? cause.message : String(cause); return false; }
+    } catch (cause) {
+      if (current()) error = cause instanceof Error ? cause.message : String(cause);
+      return false;
+    }
     finally { busy = false; activeSubmission = ''; }
   }
   async function download(id: string, title: string) {
@@ -376,6 +431,7 @@
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
   {#if data}
+    {#key data.actor}
     <div hidden={needsLogin} class="frame" class:collapsed>
     {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
     <main class="workspace stage">
@@ -408,6 +464,7 @@
     {#if selectedThread}{#key selectedThread.id}<ThreadPane {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} home={goHome} />{/key}{/if}
     {#if showCompany}<SettingsModal {settings} syncNote="" desktop={wide} showPush={false} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings">{#if data.actor === 'commander'}<PushSettings {endpoint} {root} {token} overlord={data.overlord ?? undefined} />{/if}<h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void send({ operation: 'wip', limit: wipLimit, reason: wipReason }); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<h3>Daily retro</h3><p>Every {data.retro.time_kst} KST, every {data.retro.period_hours}h.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (retroHour !== undefined && retroMinute !== undefined && retroPeriod !== undefined && retroReason.trim()) void send({ operation: 'retro', hour: retroHour, minute: retroMinute, period_hours: retroPeriod, reason: retroReason }); }}><label>Hour KST (0 to 23)<input type="number" min="0" max="23" bind:value={retroHour} required /></label><label>Minute (0 to 59)<input type="number" min="0" max="59" bind:value={retroMinute} required /></label><label>Period hours (1 to 168)<input type="number" min="1" max="168" bind:value={retroPeriod} required /></label><label>Reason<input type="text" placeholder="Why this schedule" bind:value={retroReason} required maxlength="200" /></label><button>Save schedule</button></form>{:else}<p class="muted">Only the commander changes the schedule.</p>{/if}<h3>Seat loop</h3><p>{data.seat?.enabled ? 'On' : 'Off'}{data.seat?.skip.length ? `, skipping ${data.seat.skip.join(', ')}` : ''}{data.seat?.reason ? `, last: ${data.seat.reason}` : ', never ticked'}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (seatReason.trim()) if (seatReason.trim()) { void send({ operation: 'seat_loop', enabled: seatOn, skip: seatSkip.split(',').map(s => s.trim()).filter(Boolean), reason: seatReason, expected: seatVersion }).then(ok => { if (ok) seatDirty = false; }); } }}><label>On<input type="checkbox" bind:checked={seatOn} oninput={() => { seatDirty = true; }} /></label><label>Skip CLIs (comma separated)<input type="text" placeholder="muse,opencode" bind:value={seatSkip} oninput={() => { seatDirty = true; }} /></label><label>Reason<input type="text" placeholder="Why this change" bind:value={seatReason} required maxlength="200" /></label><button>Save seat loop</button></form>{:else}<p class="muted">Only the commander changes the seat loop.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
     </div>
+    {/key}
   {/if}
   {#if (!data || needsLogin) && (error || connectionError || (pending && !pending.committed && `${pending.actor}:${pending.input.key}` !== activeSubmission))}<div class="detached-notice">{@render statusNotice()}</div>{/if}
 </div>

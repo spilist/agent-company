@@ -74,7 +74,7 @@ export const ATLAS_DECISIONS: [name: string, data: Workspace][] = [
   ['owed', { ...ATLAS, decisions: [], goals: [], owed_replies: [{ thread: 'atlas-aged', comment: 'atlas-comment-7', session: 'atlas-owner', body: 'Check the release notes before Friday.', recorded_at: at(7) }] }],
 ];
 export const atlasQuestion = (state: Question['state']): Question => ({ ...question(5, state, state === 'yours' ? ['Installation only', 'Whole first use'] : []), id: `atlas-question-${state}` });
-export const atlasOutbox = (items: Draft[]): Outbox => ({ items, locked: null, sending: false, online: true, reason: '', write: () => Promise.resolve(true), revise: () => Promise.resolve(true), remove: () => Promise.resolve(true), hold: () => () => {}, sendAll: () => Promise.resolve() });
+export const atlasOutbox = (items: Draft[]): Outbox => ({ actor: 'commander', items, outgoing: [], failures: {}, locked: null, sending: false, online: true, reason: '', write: () => Promise.resolve(true), revise: () => Promise.resolve(true), remove: () => Promise.resolve(true), hold: () => () => {}, sendAll: () => Promise.resolve() });
 
 export const ATLAS_TOKENS: { title: string; tokens: [name: string, role: string][] }[] = [
   { title: 'Surface and ink', tokens: [['--termbg', 'Deepest surface'], ['--bg', 'Page'], ['--row', 'Post-it, input bar'], ['--surface', 'Button'], ['--surface-hi', 'Button under the pointer'], ['--line', 'Hairline'], ['--line-strong', 'Frame, input border'], ['--dim', 'Secondary ink'], ['--fg-muted', 'Muted ink'], ['--prose', 'Prose'], ['--fg', 'Primary ink']] },
