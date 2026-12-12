@@ -110,31 +110,17 @@ fn reason_shows_its_time_and_a_missing_key_beats_a_stale_reason() {
 
 #[test]
 fn an_ac_store_only_file_does_not_name_a_missing_store() {
-    let file = std::collections::BTreeMap::from([
-        ("AC_SEAT_KEY".to_owned(), "/tmp/nonexistent.key".to_owned()),
-        ("AC_SEAT_TARGET".to_owned(), "%1".to_owned()),
-        (
-            "AC_WORKER_RESUME_KEY".to_owned(),
-            "/tmp/nonexistent.key".to_owned(),
-        ),
-        ("AC_WORKER_RESUME_TARGET".to_owned(), "%1".to_owned()),
-        ("AC_STORE".to_owned(), "/tmp/nonexistent-store".to_owned()),
-    ]);
-    let problems = seat_settings::init_problems(&file);
-    assert!(!problems.iter().any(|p| p.contains("MISSING STORE")));
-    let store_only = std::collections::BTreeMap::from([
-        ("AC_SEAT_KEY".to_owned(), "/tmp/nonexistent.key".to_owned()),
-        ("AC_SEAT_TARGET".to_owned(), "%1".to_owned()),
-        (
-            "AC_WORKER_RESUME_KEY".to_owned(),
-            "/tmp/nonexistent.key".to_owned(),
-        ),
-        ("AC_WORKER_RESUME_TARGET".to_owned(), "%1".to_owned()),
-        ("STORE".to_owned(), "/tmp/nonexistent-store".to_owned()),
-    ]);
-    assert!(
-        !seat_settings::init_problems(&store_only)
-            .iter()
-            .any(|p| p.contains("MISSING STORE"))
-    );
+    let root = tempfile::tempdir().unwrap();
+    let key = root.path().join("absent.key").display().to_string();
+    for name in ["AC_STORE", "STORE"] {
+        let file = std::collections::BTreeMap::from([
+            ("AC_SEAT_KEY".to_owned(), key.clone()),
+            ("AC_SEAT_TARGET".to_owned(), "%1".to_owned()),
+            ("AC_WORKER_RESUME_KEY".to_owned(), key.clone()),
+            ("AC_WORKER_RESUME_TARGET".to_owned(), "%1".to_owned()),
+            (name.to_owned(), root.path().display().to_string()),
+        ]);
+        let problems = seat_settings::init_problems_with(&file, || Ok(()));
+        assert!(!problems.iter().any(|p| p.contains("MISSING STORE")));
+    }
 }
