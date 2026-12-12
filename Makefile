@@ -249,6 +249,14 @@ test: target/isolated .tools/lib/tla2tools.jar
 mutation:
 	/usr/bin/flock -n /run/user/$(shell id -u)/agent-company-mutation.lock python3 tools/mutation/daily.py .worker
 
+.PHONY: worker-observers
+worker-observers: target/isolated
+	mkdir -p vendor/overlord/web/dist/assets
+	test -f vendor/overlord/web/dist/index.html || touch vendor/overlord/web/dist/index.html
+	$(CARGO_TEST) --manifest-path vendor/overlord/Cargo.toml -- muse opencode native_worker_commands
+	cargo build --locked --manifest-path vendor/overlord/Cargo.toml
+	$(CARGO_TEST) --test workspace-command seat_tick_test::go_profiles -- --ignored
+
 .PHONY: isolation-host isolation-test rust-test web-checks
 
 isolation-host:
@@ -284,9 +292,7 @@ verify: isolation-test
 	@echo "== Rust format and Clippy =="; time cargo fmt --all -- --check
 	@time cargo clippy --locked --all-targets -- -D warnings
 	@echo "== Rust tests =="; time $(MAKE) rust-test TEST_ARGS=
-	@echo "== Muse observer =="; $(ISOLATED) python3 -m unittest discover -s extensions/muse
-	@echo "== Muse quota =="; $(ISOLATED) python3 -m unittest discover -s extensions/muse-quota
-	@echo "== OpenCode observer =="; $(ISOLATED) python3 -m unittest discover -s extensions/opencode
+	@echo "== Native worker observers =="; time $(MAKE) worker-observers
 	@echo "== Documentation =="; time $(MAKE) docs-verify
 	cargo run --locked --quiet -- company describe --json > /dev/null
 	@echo "== Structural checks =="; time $(MAKE) structural

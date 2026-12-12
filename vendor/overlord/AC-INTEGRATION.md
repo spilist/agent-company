@@ -13,7 +13,9 @@ forward deliberately; a generally useful fix can be offered upstream separately.
 The ANSI row reader in `src/file_state/input_box/row.rs` is shared with the ac delivery diagnostic.
 Overlord alone decides whether input is clear.
 The Go quota collector in this copy also carries [upstream PR 35](https://github.com/corca-ai/overlord/pull/35) at `9bc3772`.
+The native observers and Muse quota collector follow [upstream PR 36](https://github.com/corca-ai/overlord/pull/36) at `65fd8e3`, plus Muse input checks in the deployment fork.
 The ac build does not install the Overlord daemon.
+See the [deployment and qualification record](<../../docs/design/reviews/Native Worker Observations.md>).
 The [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) describes the runtime dependency.
 
 For local text fields, the optional `onpreview` callback projects a pending

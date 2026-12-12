@@ -1,6 +1,11 @@
 use super::*;
 use serde_json::json;
 
+fn muse_windows(now: u64) -> Value {
+    let reset = now / 1000 + 600;
+    json!([{"label":"window","remaining":30,"resets_at":reset},{"label":"weekly","remaining":10,"resets_at":reset}])
+}
+
 #[test]
 fn skips_exhausted_disabled_and_unknown_and_observes_config_changes() {
     let dir = tempfile::tempdir().unwrap();
@@ -18,7 +23,7 @@ fn skips_exhausted_disabled_and_unknown_and_observes_config_changes() {
     let quotas = json!({"accounts":[
         {"id":"a","provider":"claude","updated_at":now,"windows":[{"remaining":1}]},
         {"id":"b","provider":"codex","updated_at":now,"windows":[{"remaining":0}]},
-        {"id":"c","provider":"muse","updated_at":now,"windows":[{"remaining":30}]}
+        {"id":"c","provider":"muse","updated_at":now,"windows":muse_windows(now)}
     ]});
     assert_eq!(choose(dir.path(), &config, &quotas).unwrap(), "claude");
     assert_eq!(choose(dir.path(), &config, &quotas).unwrap(), "muse");
@@ -28,24 +33,34 @@ fn skips_exhausted_disabled_and_unknown_and_observes_config_changes() {
     assert_eq!(choose(dir.path(), &config, &quotas).unwrap(), "muse");
     let unknown = json!({"accounts":[{"id":"c","windows":[],"error":"unavailable"}]});
     assert!(choose(dir.path(), &config, &unknown).is_err());
-    let stale = json!({"accounts":[{"id":"c","provider":"muse","updated_at":now.saturating_sub(1_200_001),"windows":[{"remaining":90}]}]});
+    let mut stale = json!({"accounts":[quotas["accounts"][2].clone()]});
+    stale["accounts"][0]["updated_at"] = json!(now.saturating_sub(1_200_001));
     assert!(
         choose(dir.path(), &config, &stale)
             .unwrap_err()
             .to_string()
             .contains("2 unknown")
     );
-    let exhausted = json!({"accounts":[{"id":"c","provider":"muse","updated_at":now,"windows":[{"remaining":0,"resets_at":1}]}]});
+    let mut exhausted = json!({"accounts":[quotas["accounts"][2].clone()]});
+    exhausted["accounts"][0]["windows"][0]["remaining"] = json!(0);
+    exhausted["accounts"][0]["windows"][0]["resets_at"] = json!(1);
     assert!(
         choose(dir.path(), &config, &exhausted)
             .unwrap_err()
             .to_string()
             .contains("2 unknown")
     );
-    let expired_positive = json!({"accounts":[{"id":"c","provider":"muse","updated_at":now,"windows":[{"remaining":50,"resets_at":1}]}]});
+    let mut expired_positive = exhausted;
+    expired_positive["accounts"][0]["windows"][0]["remaining"] = json!(50);
     assert!(choose(dir.path(), &config, &expired_positive).is_err());
     let mut invalid = expired_positive;
-    for bad in [json!("1"), json!(-1), json!(u64::MAX)] {
+    for bad in [
+        json!(null),
+        json!(0),
+        json!("1"),
+        json!(-1),
+        json!(u64::MAX),
+    ] {
         invalid["accounts"][0]["windows"][0]["resets_at"] = bad;
         assert!(choose(dir.path(), &config, &invalid).is_err());
     }
@@ -81,7 +96,7 @@ fn skips_an_unavailable_agent() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64;
-    let quotas = json!({"accounts":[{"id":"a","provider":"muse","updated_at":now,"windows":[{"remaining":10}]},{"id":"b","provider":"codex","updated_at":now,"windows":[{"remaining":10}]}]});
+    let quotas = json!({"accounts":[{"id":"a","provider":"muse","updated_at":now,"windows":muse_windows(now)},{"id":"b","provider":"codex","updated_at":now,"windows":[{"remaining":10}]}]});
     assert_eq!(
         choose_with(
             dir.path(),
@@ -113,6 +128,7 @@ fn discovery_keeps_the_cursor_across_exhaustion_and_login_loss() {
         );
     }
     let mut quotas = json!({"accounts":accounts});
+    quotas["accounts"][2]["windows"] = muse_windows(now);
     let pick = |snapshot: &Value, skip: &[String], missing: &str| {
         choose_with(
             dir.path(),

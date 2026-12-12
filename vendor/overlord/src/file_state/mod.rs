@@ -7,6 +7,8 @@ mod codex;
 mod dialog;
 mod input_box;
 mod log;
+mod muse;
+mod opencode;
 mod parse;
 mod sessions;
 mod tracker;
