@@ -225,15 +225,14 @@
   }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID()) {
     if (blocked || !data) return false;
-    pending = { input: { key, command }, actor: data.actor, opens: alone && command.operation === 'discuss', previousComment: command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
+    pending = { input: { key, command }, actor: data.actor, previousComment: command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
     localStorage.setItem(`ac.pending.actor.${data.actor}`, JSON.stringify(pending));
-    return await retry();
+    return await retry(alone && command.operation === 'discuss' ? location.href : undefined);
   }
-  async function retry() {
+  async function retry(openFrom?: string) {
     if (!pending || pending.committed || busy || pending.actor !== data?.actor) return false;
     busy = true; error = '';
     const epoch = connection;
-    const from = location.href;
     const submission = pending; activeSubmission = `${submission.actor}:${submission.input.key}`;
     const current = () => epoch === connection && data?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
     try {
@@ -255,7 +254,7 @@
         return false;
       }
       if (current()) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
-      if (current() && submission.opens && from === location.href) selected = result.result.thread;
+      if (current() && openFrom === location.href) selected = result.result.thread;
       submission.committed = true;
       if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission));
       if (current()) {

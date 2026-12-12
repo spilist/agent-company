@@ -55,6 +55,19 @@ An explicit jump now relinquishes the decision's scroll ownership.
 Tapping a [virtual keyboard key](../../../web/tests/decisions.spec.ts) moved focus off the textarea, which let the extra 54 pixels of keyboard height push the answer out of view.
 The keyboard itself now keeps control through the resize.
 
+## Retrying a new post
+
+A lost receipt and a delayed first attempt have different navigation lifetimes.
+The first attempt saved permission to open a single new post with the pending command.
+A manual retry then sampled the reader's new address and treated it as the original destination.
+At both tested widths a retry replaced the newly opened conversation and hid its draft.
+The same-thread comment retry never exercised this path because only a new post opens a conversation.
+
+The [page](../../../web/src/routes/+page.svelte) now passes the original address only to the first attempt.
+A retry reuses the request key without carrying any navigation instruction, including when reading older saved records.
+The [retry check](../../../web/tests/reading.spec.ts) requires one recorded post, the same conversation address and the same visible draft after refresh.
+The delayed first attempt, ordinary comment retry and successful new request have separate coverage.
+
 ## Detection and limits
 
 The old sending check measured composer geometry and eventually found the sent body.

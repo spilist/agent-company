@@ -91,7 +91,7 @@ export function outgoingComments(data: Workspace, saved: Submission[], departing
 export const pressed = (e: KeyboardEvent) => keyAction(e.key === 'Enter', e.metaKey || e.ctrlKey, e.shiftKey, e.isComposing || e.keyCode === 229);
 /** `hold` names an open edit that must be saved before anything is sent; each change answers whether the workspace kept it, and `reason` says why the last one was not. */
 export interface Outbox { actor: string; connection: number; writes: Map<string, Promise<boolean>>; posted(id: string): boolean; items: Draft[]; outgoing: Outgoing[]; failures: Record<string, string>; locked: string | null; sending: boolean; online: boolean; reason: string; write(command: Draft['command'], id?: string, posting?: boolean): Promise<boolean>; revise(id: string, body: string): Promise<boolean>; remove(id: string): Promise<boolean>; hold(save: () => Promise<boolean>): () => void; sendAll(prepare?: () => Promise<boolean>): Promise<void> }
-export interface SavedSubmission { input: Submission; actor: string; committed?: boolean; previousComment?: string | null; opens?: boolean }
+export interface SavedSubmission { input: Submission; actor: string; committed?: boolean; previousComment?: string | null }
 export function basis(task: Task): Basis {
   return { mission_revision: task.revisions.at(-1)!.mission_revision, revision: task.state.revision, generation: task.state.generation };
 }
