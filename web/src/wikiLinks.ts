@@ -25,9 +25,9 @@ export function mentions(data: Workspace, root: string, text: string, explicit =
     for (const match of text.matchAll(pattern)) {
       const title = match[0];
       const id = titles.get(title);
-      if (!inferPage(explicit, !!id) || !id) continue;
+      if (!inferPage(explicit, id != null)) continue;
       if (start < match.index) parts.push({ title: text.slice(start, match.index) });
-      parts.push({ title, href: wikiAddress(root, id) });
+      parts.push({ title, href: wikiAddress(root, id!) });
       start = match.index + title.length;
     }
     text = text.slice(start);
@@ -39,7 +39,7 @@ export function mentions(data: Workspace, root: string, text: string, explicit =
 export function subjects(data: Workspace, root: string, question: Question) {
   const about = question.about;
   const links = mentions(data, root, question.body + '\n' + (question.grounds ?? ''), !!about).filter(p => p.href);
-  if (!about) return links.filter((p, i) => links.findIndex(l => l.href === p.href) === i);
+  if (links.length || !about) return links.filter((p, i) => links.findIndex(l => l.href === p.href) === i);
   if (about.kind === 'thread') {
     const link = conversation(data, root, about.id);
     return link ? [link] : [];

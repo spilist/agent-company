@@ -33,7 +33,7 @@
     <article class="publication" aria-label="Published conclusion">
       <p class="status" class:warning={!page.current}>{#if !page.head}Earlier publication · {/if}{page.status}{#if page.progress}{" · the accepted task settles it"}{/if}</p>
       {#if full}<h1>{page.title}</h1>{:else}<h3><a data-sveltekit-reload href={wikiAddress(root, page.id)}>{page.title} ↗</a></h3>{/if}
-      {#if page.observation === 'matching' && page.html}
+      {#if page.observation === 'matching' && page.html != null}
         {#key page.html}<div class="markdown" {@attach diagrams}>{@html page.html}</div>{/key}
         {#if page.decisions.length}
           <section aria-label="Decisions Made">

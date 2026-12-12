@@ -26,7 +26,7 @@ test('a decision, a page name and a source question lead to the exact publicatio
       const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis, title, markdown, critique: { required: 0, reason: 'Routine fixture', exception: null } });
       return (await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest })).key as string;
     };
-    const id = await publish('Reviewed instructions.');
+    const id = await publish('Reviewed instructions.\n\n' + 'Read this step.\n\n'.repeat(60));
     ask(thread);
     await answer('A later answer.');
     const other = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Read this first.' })).result.thread;
@@ -49,6 +49,9 @@ test('a decision, a page name and a source question lead to the exact publicatio
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await expect(article.getByText('Only after a trial.')).toHaveCount(1);
       await expect(article).not.toContainText('A later answer.');
+      const download = article.getByRole('button', { name: 'Download Markdown ↗' });
+      await download.scrollIntoViewIfNeeded();
+      await expect(download).toBeInViewport();
       await page.goBack();
       await card.getByRole('link', { name: 'Read grounds' }).click();
       await expect(page.locator('.message .prose a')).toHaveAttribute('href', '/agent-company/?wiki=' + id);
@@ -64,14 +67,28 @@ test('a decision, a page name and a source question lead to the exact publicatio
     await expect(fresh.locator('h1')).toHaveText(title);
     await fresh.close();
 
-    await publish('Revised instructions.');
+    const conflict = f.show();
+    conflict.questions.at(-1)!.about = { kind: 'wiki', id: 'unavailable' };
+    await page.route('**/api/state', route => route.fulfill({ json: conflict }));
+    await page.goto(root);
+    await expect(card).toContainText('Decision subject unavailable');
+    await expect(link).toHaveCount(0);
+    await page.unroute('**/api/state');
+
+    const latest = await publish('<!-- The answers are the whole conclusion. -->');
     await page.goto(root);
     await expect(card).toContainText('Proceed?');
     await expect(link).toHaveCount(0);
+    await page.getByRole('button', { name: 'Main links', exact: true }).click();
+    await page.getByRole('region', { name: 'Main links' }).getByRole('link', { name: title, exact: true }).click();
+    await expect(page).toHaveURL(root + '?wiki=' + latest);
+    await expect(page.locator('.publication')).toContainText('A later answer.');
+    await expect(page.locator('.publication')).not.toContainText('no longer matches');
     ask(other, '--about', 'wiki:' + id);
+    await page.goto(root);
     await link.click();
     await expect(page.locator('.publication')).toContainText('Reviewed instructions.');
-    await expect(page.locator('.publication')).not.toContainText('Revised instructions.');
+    await expect(page.locator('.publication')).not.toContainText('A later answer.');
     await page.evaluate(id => localStorage.setItem('ac.thread.mode.' + id, 'knowledge'), thread);
     ask(other, '--about', 'thread:' + thread);
     await page.goto(root);
