@@ -23,7 +23,7 @@ The receipt kept the comment ID and count, so a different finding in the same co
 |---|---|---|
 | `landing/external.rs:94` | The fixture only covered order in the list | Preserve timestamps from the API at line 215 and require a later creation time for each answer |
 | `landing/manual.rs:48` | A different base could reuse a head review | Match both revisions |
-| `landing/manual.rs:64` | Same count and ID could hide new text | The original fix compared the entire digest at line 275. [Receipt refresh](#refreshing-an-edited-review) now retains it for audit. |
+| `landing/manual.rs:64` | Same count and ID could hide new text | The original fix compared the entire digest at line 275. [Receipt refresh](#refreshing-an-edited-review) retains it for audit on clear reviews with an explicit base. |
 
 The edited-review fixture now rejects the earlier answer and a different base, and changed text yields different evidence.
 The manual merge fixtures check for zero merge writes on missing approval or review, recovery after a lost reply and a held red main after a green rerun.
@@ -115,7 +115,7 @@ The [operator procedure](../../Landing.md) covers that remaining limit.
 
 On [PR 272](https://github.com/spilist/agent-company/pull/272#issuecomment-7643897059) a Ready review with zero blockers was edited after the report.
 The review still covered the head and base.
-At `c6260f89` the isolated [fixture](../../../crates/ac-cli/src/workspace/landing/manual_tests.rs) changed only the clear review text during the final workspace read.
+At `c6260f89` the isolated fixture in `manual_tests.rs` changed only the clear review text during the final workspace read.
 Requiring a successful merge instead of the old refusal failed with “review evidence matches=false” while every other clearance was true.
 The launcher set HOME to `/tmp/home` and PATH to `/guard:/usr/bin:/bin` in the test namespace.
 
@@ -128,18 +128,28 @@ The missing check was that a wording edit preserves an approved report through b
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | Require answer coverage, the tested pair and all six clearances | Existing [Lean rules](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
-| Validate the terminal SHA256, extract the canonical reference and observation for equality, and persist the final receipt | Handwritten Rust adapter | Rust reads the serialized receipt and writes the hold. The existing Lean manualClear rule requires the match. | Edit before and during landing, then inspect the request and saved receipt |
+| Match one worker row to both live receipts, allowing a different terminal SHA256 only for a clear review with an explicit matching base | Handwritten Rust adapter | Rust decodes the two wire formats and checks the canonical reference and observation. The existing Lean manualClear rule requires the match. | Edit before and during landing, vary the base and findings, and switch legacy rows |
+| Save the final receipt with the reservation | Handwritten Rust adapter | File persistence precedes the remote request | Inspect the saved receipt and the pinned request after a lost reply |
 
-Both live readings must produce a passing receipt for the tested base.
-The historical receipt alone cannot recover the prior base from the digest.
-Its reference and observation must match the first reading byte for byte except for a well-formed digest.
-The final reading must match that same identity even when the report contains another receipt.
+[Review of the first repair](https://github.com/spilist/agent-company/pull/282#issuecomment-7646749595) identified two cases where the digest carried more than wording.
+At `5e378098`, lines 330–338 of the adapter discarded the digest for every receipt.
+A current review could replace a different base in the report or substitute a finding with the same count and fresh matching answer.
+Both inputs produced simulated merges when the isolated fixture required refusal.
+Testing only a change of base during landing missed a base that moved before the first read.
+
+New receipts name the base explicitly.
+Both live readings must match the same worker evidence row.
+Only a zero-blocker receipt with that explicit base can survive a digest change.
+The old format lacks a separate base, so the adapter reconstructs it with the current digest and requires equality.
+Reviews with findings also require an exact match because a finding can span multiple lines.
+The [fixtures](../../../crates/ac-cli/src/workspace/landing/manual_review_tests.rs) require zero reservations and merge requests for both counterexamples and for a switch between two legacy receipts.
+An unchanged legacy receipt and an unchanged answered review still pass.
 The automatic provider shares the answer checks and has no manual receipt comparison.
 The [operator procedure](../../Landing.md#decision-and-merge) retains the human check on the substance of each answer.
 
 The fixture observes one pinned merge request, the original report and the final digest in the hold and output after a lost merge reply.
 A changed head, base, verdict, comment or blocker count holds before any merge request, including a newly answered blocker during refresh.
-Replies predating the edit still fail, and a later reply must match the recorded answer.
+Replies predating the edit still fail, and fresh answers cannot authorize a change of finding.
 The fixtures establish the manual adapter behavior only.
 Production installation and late edits after the last read remain with the operator.
 
