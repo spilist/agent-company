@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
   import type { Machine, MachineWork, Workspace } from './workspace.ts';
   let { data, open }: { data: Workspace; open: (id: string) => void } = $props();
@@ -37,6 +38,19 @@
     if (selection && (!host || (cliName && !agent))) selected = undefined;
   });
 
+  // A survey can move the focused machine between the list and the table.
+  let panel: HTMLDivElement;
+  $effect.pre(() => {
+    const focused = panel?.querySelector<HTMLButtonElement>('[data-machine]:focus');
+    const machine = machines.find(m => m.host === focused?.dataset.machine);
+    if (!focused || !machine) return;
+    void tick().then(() => {
+      if (!focused.isConnected && document.activeElement === document.body) {
+        panel?.querySelector<HTMLButtonElement>(`[data-machine="${CSS.escape(machine.host)}"]`)?.focus();
+      }
+    });
+  });
+
   function status(a: Agent): [string, string] {
     if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + a.name + '. Check the Overlord service PATH.'];
     if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on PATH.'];
@@ -62,13 +76,13 @@
 {#snippet machine(m: Machine)}
   {@const active = host === m && !cliName}
   {@const issue = m.checked_at == null ? 'No reading' : 'Stale'}
-  <button class="host" aria-pressed={active} onclick={() => selected = active ? undefined : { host: m.host }}
+  <button class="host" data-machine={m.host} aria-pressed={active} onclick={() => selected = active ? undefined : { host: m.host }}
     aria-label={m.host + ' ' + (m.fresh && m.checked_at ? 'Checked ' + stamp(m.checked_at) : issue)}>
     <strong>{m.host}</strong>{#if !m.fresh}<span>{issue}</span>{/if}
   </button>
 {/snippet}
 
-<div class="machines">
+<div class="machines" bind:this={panel}>
   {#if machines.some(m => m.checked_at != null) || rows.length}
     <div class="grid">
       <table class:many={columns.length > 3} aria-label="Machines and CLIs">

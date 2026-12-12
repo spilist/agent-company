@@ -300,11 +300,26 @@ for (const width of [390, 1280]) {
       else await peer.click();
       await expect(panel).toContainText('no CLI survey');
       await shot(page, info, `peer-${width}`);
-      writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({ 'team-macbookpro': { host: 'team-macbookpro', checked_at, agents } }));
+      const surveys = join(f.store, 'worker-peers.json');
+      const reading = JSON.stringify({ 'team-macbookpro': { host: 'team-macbookpro', checked_at, agents } });
+      await peer.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await expect(peer).toBeFocused();
+      writeFileSync(surveys, reading);
       await expect(panel.getByText('Ready', { exact: true })).toHaveCount(4);
       await expect(panel).not.toContainText('no CLI survey');
       expect(await panel.locator('button').evaluateAll(buttons => buttons.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
       await shot(page, info, `peer-arrived-${width}`);
+      const heading = panel.getByRole('button', { name: /^team-macbookpro Checked/ });
+      await expect(heading).toBeFocused({ timeout: 1500 });
+      writeFileSync(surveys, '{}');
+      await expect(peer).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      const desk = panel.getByRole('button', { name: 'desk No reading' });
+      await expect(desk).toBeFocused();
+      writeFileSync(surveys, reading);
+      await expect(heading).toBeVisible();
+      await expect(desk).toBeFocused();
     } finally { await f.close(); await page.close(); }
   });
 }
