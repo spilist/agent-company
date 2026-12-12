@@ -11,6 +11,7 @@
   import { gestures } from './gestures';
   import DetailOverlays, { type LinkMenu } from './DetailOverlays.svelte';
   import DetailToolbar from './DetailToolbar.svelte';
+  import RecentLinksRail from './RecentLinksRail.svelte';
   import { terminalInput, type SendResult, type TerminalCommand } from './terminal-input';
   import { awaitingEcho } from './ansi';
   import { sameLink } from './links';
@@ -22,7 +23,7 @@
   import type { EditorHandle } from './cm-editor';
   import type { DrawerRoute, FileRoute } from './route';
   import type { SnapshotView } from './terminal';
-  import { buildPaintFrame, computeLinkMenuPosition, detailNotice, fetchFileText, holdTouchSelection, httpFileError, isViewportSettled, postFileSave, samePaintFrame, shouldWaitForResize, type PaintFrame } from './detail-logic';
+  import { buildPaintFrame, computeLinkMenuPosition, detailNotice, fetchFileText, findGitDiffPath, holdTouchSelection, httpFileError, isViewportSettled, postFileSave, samePaintFrame, shouldWaitForResize, type PaintFrame } from './detail-logic';
   import { attachRightSplitHandle, DEFAULT_RIGHT_PCT, loadRightPct, saveRightPct } from './split-pane';
   import { hasOpenModal, isCoarsePointer, prefersReducedMotion } from './dom-guards';
   export interface VkbHandler { text: (value: string, ime?: boolean) => void; key: (k: string) => void; compose: (text: string) => void; copy: () => void; paste: () => void; files: () => void }
@@ -341,12 +342,21 @@
     }).catch((e: unknown) => { if (filePreview === opened) filePreview = { ...opened, status: 'failed', note: errorMessage(e) }; });
   }
   let openFileSeq = 0;
-  function openProjectFile(absPath: string): void {
+  /** Resolves `false` when the host has no such file to show. */
+  function openProjectFile(absPath: string, startPreview?: boolean, line = 0): Promise<boolean> {
     const seq = ++openFileSeq;
-    void askFile(absPath).then((info) => {
-      if (seq === openFileSeq && mounted && !parked && !preview && info) showFile(info, absPath);
-    }).catch((e: unknown) => {
-      if (seq === openFileSeq && mounted) setMessage(errorMessage(e));
+    return askFile(absPath).then((info) => {
+      if (seq === openFileSeq && mounted && !parked && !preview && info) showFile(info, absPath, line, startPreview);
+      return info !== null;
+    }).catch((e: unknown) => { if (seq === openFileSeq && mounted) setMessage(errorMessage(e)); return true; });
+  }
+  function openRecentFile(path: string): void {
+    if (!session?.branch) { void openProjectFile(path); return; }
+    const seq = ++openFileSeq;
+    void findGitDiffPath(url, pane, path, session.task?.started_at).then((found) => {
+      if (seq !== openFileSeq || !mounted || parked || preview) return;
+      if (found) { closeFilePreview(false); ondrawerchange?.({ tab: 'changes', dir: '', diff: found.path, ...(found.since ? { since: found.since } : {}) }); }
+      else void openProjectFile(path);
     });
   }
   $effect(() => {
@@ -571,6 +581,9 @@
     <div class="ime-fallback" aria-hidden="true"><span>{compositionText}</span></div>
   {/if}
   </div>
+  {#if session?.recentLinks?.length && !preview}
+    <RecentLinksRail links={session.recentLinks} aboveVkb={vkbOpen} onopenfile={openRecentFile} />
+  {/if}
   {#if !virtualKeyboard}
     <DetailToolbar {enabled} {preview} copyMode={snapshot?.mode === 'copy-mode'} live={status === 'live'} {control} {textarea} shifted={() => keyboard?.shifted() ?? false} {onback} onfollow={() => { controller?.follow(); }} ontext={showScreenText} onpaste={() => { void pasteClipboard(); }} ontogglecontrol={() => { control = !control; }} onkey={(k) => keyboard?.key(k) ?? Promise.resolve(false)} {onvkbflush} />
   {/if}

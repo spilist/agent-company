@@ -81,6 +81,6 @@
     button { min-height: var(--tap); }
     .toggle { display: flex; gap: var(--g4); align-items: center; padding: 0; font-weight: 600; }
     .toggle span:first-child { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400; color: var(--fg-muted); }
-    div.open { display: block; position: absolute; inset: 100% 0 auto; max-height: min(65dvh, 100dvh - 120px); background: var(--bg); box-shadow: var(--shade); }
+    div.open { display: block; position: absolute; inset: 100% 0 auto; max-height: min(65dvh, 100dvh - 120px); background: var(--bg); box-shadow: var(--popover-shadow); }
   }
 </style>

@@ -1,9 +1,0 @@
-{
-  "api_version": 1,
-  "id": "muse-quota",
-  "kind": "quota",
-  "description": "Muse Code local profile allowance",
-  "command": "python3 ./collect.py",
-  "timeout_ms": 35000,
-  "requires": ["python3", "muse"]
-}

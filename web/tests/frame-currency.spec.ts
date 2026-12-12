@@ -138,6 +138,7 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await connectOverlord(page, route => route.fulfill({ json: {
     updated_at: now,
     accounts: [
+      { id: 'muse-offline', provider: 'muse', updated_at: now, windows: [], error: 'usage unavailable' },
       { id: 'first', provider: 'codex', updated_at: now - 3600000, windows: [{ label: '7d', remaining: 0, resets_at: afterHours(11.5) }] },
       { id: 'second', provider: 'codex', updated_at: now, windows: [{ label: '7d', remaining: 86, resets_at: afterHours(121) }] },
       { id: 'third', provider: 'claude', updated_at: now, banked: 2, banked_expiries: [afterHours(121), afterHours(145)],
