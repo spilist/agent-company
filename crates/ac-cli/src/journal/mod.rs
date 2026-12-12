@@ -5,7 +5,7 @@ mod source_record;
 pub(crate) mod store;
 pub(crate) mod types;
 
-pub(crate) use operations::evidence;
+pub(crate) use operations::{evidence, numbered_condition};
 use std::{fs, io::Write, path::Path};
 pub use store::{apply, show};
 pub use types::{

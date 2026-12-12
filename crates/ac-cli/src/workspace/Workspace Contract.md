@@ -66,6 +66,7 @@ An execution grant permits atomic pickup of eligible unassigned work or work rou
 Journal generation and sortie checks still fence competing or stale owners.
 Management authority permits revision, cancellation, context changes and routing within scope.
 Assessment requires both an assessment grant and the current task's named consumer.
+The [journal acceptance rule](<../journal/Journal Contract.md#consumer-assessment>) checks the consumer's evidence against the current numbered counterexamples.
 The receipt records the specific authority and authenticated actor; task requirements and assessments retain consumer provenance.
 A technical consumer may assess its own implementation when explicitly authorized, while independent critique remains a different context claim.
 Only actual human input establishes human acceptance; access to the commander credential is not evidence that a human supplied a particular judgment.

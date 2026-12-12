@@ -9,7 +9,7 @@ Rules == [a \in Actions |-> CASE
   []     a = "wait" ->
       [phases |-> {"running", "waiting", "reported"}, phase |-> "waiting", guards |-> {"mission", "owner"}, revision |-> FALSE, generation |-> FALSE, clearOwner |-> FALSE]
   []     a = "accept" ->
-      [phases |-> {"reported"}, phase |-> "accepted", guards |-> {"mission", "consumer", "report", "evidence"}, revision |-> FALSE, generation |-> FALSE, clearOwner |-> FALSE]
+      [phases |-> {"reported"}, phase |-> "accepted", guards |-> {"mission", "consumer", "report", "evidence", "counterexample"}, revision |-> FALSE, generation |-> FALSE, clearOwner |-> FALSE]
   []     a = "reject" ->
       [phases |-> {"reported"}, phase |-> "ready", guards |-> {"mission", "consumer", "report", "evidence"}, revision |-> FALSE, generation |-> FALSE, clearOwner |-> TRUE]
   []     a = "cancel" ->

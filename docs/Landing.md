@@ -135,7 +135,8 @@ gh pr comment "$PR" --repo "$repo" --body-file .worker/answers.md
 For example, `External answered: #1 The linked test exercises the stopped path and verifies zero writes.`
 Only use an answer that the evidence supports.
 Repeat the check and append its successful JSON object unchanged to the report evidence.
-It binds the PR comment, review text digest, reviewed head, blocker count and answers to the report commit.
+The receipt identifies the PR comment, reviewed head, base, blocker count and answers.
+Its SHA256 records the review text at collection.
 Use `wait` with the commit on a real block, including unavailable publication or review, and give main the PR and missing evidence.
 An older report without this evidence needs a new worker report.
 
@@ -156,7 +157,10 @@ For changed work use a fresh PR and report, then main closes the superseded PR a
 
 ## Decision and merge
 
-Main reads the latest delivered report, inspects the change and independent review and checks the consumer conditions before merging.
+Before forwarding a result, requesting an install decision or merging, main compares the latest report, change and independent verdicts with the original request and its corrections.
+Check that the plan's counterexample tests those words and that the existing implementation was reused or shown inadequate.
+Reject a contradiction, needless duplicate or missing technical observation before it reaches the commander.
+Keep judgments reserved to the commander open for the decision below.
 Keep the task in `reported` through installation.
 Use `MODE=decision` for any screen effect or other judgment reserved to the commander, including changes outside the web tree.
 Only use `MODE=routine` after ruling those out.
@@ -188,14 +192,24 @@ gh pr checks "$PR" --watch
 "$AC" worker land "$ENDPOINT" "$KEY" "$TASK" "$PR" "$MODE"
 ```
 
-Land rechecks the main identity, reported commit and passing local gate, PR identity, exact review evidence, decisions, green latest main push and the [Verify](../.github/workflows/verify.yml) run for this PR head and base.
+Land rechecks the main identity, reported commit and passing local gate, PR identity, review evidence, decisions, green latest main push and the [Verify](../.github/workflows/verify.yml) run for this PR head and base.
 It requires the successful verify aggregate and a successful docs job on the PR to exclude a skipped draft build.
 The run's PR association must match the current head and base.
 The successful tree recording step must also name this PR, the event's base and a merge commit, since GitHub can update a run's PR association after it completes.
 If either check fails or the run predates this step format, follow **Repair after release** and push a new head incorporating current main for fresh CI, review and report.
 Rerunning an old event cannot establish a new base.
 After refreshing the PR and workspace, land reads the review again as its last remote check.
-A changed receipt or new blocker stops the attempt before reservation.
+Both readings must be complete Ready reviews by the recognized account for the tested head and base.
+One worker receipt must match both reads.
+For a review with zero blockers and an explicit matching base, only the review SHA256 may differ.
+Land automatically records the latest receipt in the pending file and the successful command's `review` field, preserving the worker report and its installation decision.
+To inspect the latest receipt without merging, run `"$AC" worker review "$PR" "$head"`.
+
+Older receipts without a separate base and reviews with any blockers still require an exact match, including the digest.
+A new finding can replace an old one without changing the count.
+Recheck the substance of each finding and require answers posted after the latest edit.
+A different answer, changed count, replacement comment or missing current review stops the attempt before reservation.
+Follow [Repair after release](#repair-after-release) for a changed review that needs new worker evidence.
 Land writes one durable hold before requesting a merge with GitHub's head SHA precondition and reads the actual merge commit back.
 Both land and merged verify the actual merge parents against the reserved base and head before installation.
 Main must serialize changes to the report, decisions and base through the operation.
@@ -293,6 +307,8 @@ CAPTURES=$(mktemp -d)
 Inspect the [installed photographs](Development.md#looking-at-the-installed-build) and confirm the consumer outcome.
 Use `"$AC" workspace describe assess` and the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli) with the current task expectation, report ID, verdict, summary and observed evidence.
 Only the named consumer assesses.
+To accept, use the [journal evidence convention](<../crates/ac-cli/src/journal/Journal Contract.md#consumer-assessment>) to record how the delivered behavior rules out the counterexample.
+Check its substance against the originals even when the wording matches.
 After recording the confirmed installation and resolving any stop, run `rm .git/ac-landing-pending` and follow [branch and temporary file cleanup](Development.md#working).
 
 ### Recover the first switch
@@ -370,6 +386,10 @@ cargo xtask verify
 Report the actual gate and obtain fresh review and CI for the updated head.
 
 ## Open work
+
+For `open`, `work` and `revise`, derive a numbered completion condition from the original words and any later corrections.
+Start it with `1. Counterexample: <wrong outcome>` naming a result that could meet the other conditions.
+On the next line state what must be preserved and how to distinguish it, including any existing implementation to reuse.
 
 For work in an existing mission, set `THREAD` to the originating conversation, `MISSION` to the goal ID, `TITLE` to the task title and `REQUIREMENTS` to the file with original words, problem, evidence and desired result.
 Use a fresh stable `REQUEST` and a new file `FILE` outside the checkout.

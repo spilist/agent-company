@@ -101,7 +101,19 @@ Submit a report with observations and references that the consumer can inspect:
 A report may also carry `commit`, the full lowercase 40- or 64-character Git object ID of the delivered commit. The journal preserves it with the report; older reports and reports without a commit remain valid but do not identify a commit for automated integration.
 A workspace report may also carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`; the gate is stored in `workspace_report_gates` beside the report, never in the journal document, so the pre-change binary still opens the store. An omitted gate is stored as `not_run` with observation “gate result not supplied; execution unknown”, and a `gate` with a blank observation or any other malformed shape is refused with the shape; `wait` rows carry no gate row.
 
-The named consumer records its own assessment of the delivered result:
+## Consumer assessment
+
+The named consumer tests the delivered result against the original request and its corrections.
+For `accept`, cite the check in an existing evidence reference.
+Begin its observation with `Counterexample: <wrong outcome>` and on the next line write `Ruled out by <observed result>`.
+For each numbered requirement starting with `Counterexample:`, copy the wrong outcome from that first line exactly, omitting the number.
+Surrounding whitespace is ignored.
+Creating or revising a task rejects a numbered marker with a blank or placeholder outcome.
+For a malformed historical marker, acceptance asks for a revision that places the outcome on that same line.
+Rejection remains available.
+If none is marked, supply one from the original request.
+Both parts must be nonblank and replace the example placeholders.
+The journal checks coverage and wording, while the consumer judges whether the observation actually excludes that outcome.
 
 ```json
 {
@@ -114,12 +126,12 @@ The named consumer records its own assessment of the delivered result:
     "report": "report-1",
     "verdict": "accept",
     "summary": "I restarted the CLI and recovered the exact request and context.",
-    "evidence": [{"reference": "file:///path/to/consumer-observation.json", "observation": "The consumer compared the recovered text with the preserved source."}]
+    "evidence": [{"reference": "file:///path/to/consumer-observation.json", "observation": "Counterexample: Only a paraphrase survives restart.\nRuled out by matching the recovered bytes to the preserved source after restart."}]
   }
 }
 ```
 
-`verdict: reject` preserves the assessment and releases the sortie for another claim.
+`verdict: reject` needs ordinary evidence and releases the sortie for another claim while preserving the assessment.
 A `wait` command names the task, expected basis and sortie, with `reason`, `resume_when` and an `uncertain` boolean.
 It preserves a waiting or uncertain report; a later delivered report must supply evidence before assessment.
 `cancel` takes the task, expected basis and a reason.

@@ -11,7 +11,7 @@ fn accepted(w: &Workspace) -> Value {
         json!({"operation":"take","task":task,"expected":w.basis()}),
     );
     w.apply("report", "worker-a", json!({"operation":"report","task":task,"expected":w.basis(),"sortie":"ws-pickup","summary":"Recovered the original.","evidence":[{"reference":"fixture","observation":"Compared bytes after restart."}]}));
-    let assess = json!({"operation":"assess","task":task,"expected":w.basis(),"report":"ws-report","verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Observed result."}]});
+    let assess = json!({"operation":"assess","task":task,"expected":w.basis(),"report":"ws-report","verdict":"accept","summary":"Accepted.","evidence":[{"reference":"fixture","observation":"Counterexample: Text lost on restart.\nRuled out by reading the same bytes after restart."}]});
     w.apply("accepted", "commander", assess.clone());
     assess
 }

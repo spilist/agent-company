@@ -41,7 +41,7 @@ function fixture() {
   const report = apply('worker', { operation: 'report', task, expected, sortie, summary: 'Published the readable journal.',
     evidence: [{ reference: 'file:///tmp/observed.html', observation: hostile }] });
   apply('reader', { operation: 'assess', task, expected, report, verdict: 'accept', summary: 'I recovered the original request and context.',
-    evidence: [{ reference: 'browser-observation', observation: 'Read original source and exact revision.' }] });
+    evidence: [{ reference: 'browser-observation', observation: 'Counterexample: Stale source.\nRuled out by reading the original source and exact revision.' }] });
   function render() {
     const json = execFileSync(ac, ['journal', 'show', store], { encoding: 'utf8' });
     const input = join(directory, 'projection.json');

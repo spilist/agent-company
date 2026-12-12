@@ -106,7 +106,7 @@ fn a_tasks_numbered_requirements_are_its_conditions_and_a_task_without_any_is_on
     assert_eq!(
         conditions_of(
             "Title",
-            "Read first.\n1. One\n   continued here\n2. Two\n10. Ten"
+            "Read first.\n1. One\n   continued here\n  2. Two\n10. Ten"
         ),
         ["One continued here", "Two", "Ten"]
     );

@@ -35,9 +35,13 @@ jq --arg t TASK '([.journal.tasks[] | select(.id == $t) | .reference | select(ty
 Write each request as a file in `.worker/` and send it with `AC workspace apply ENDPOINT KEY FILE`; an identical request replays its receipt.
 
 1. `take` the task; `result.key` of its receipt is your sortie.
-2. Before any work, one `comment` on the task's thread: what you will do, why that moves the goal, and what done will look like for each condition.
+2. Before work, use one plan `comment` to say how each condition serves the goal and how you will check it.
+   Cite the commander's original words and name one counterexample, a result that meets the written task yet violates those words.
+   Identify the existing implementation you will reuse and what it replaces, or show why it cannot serve.
+   If the task's counterexample misses the intent, resolve that conflict on the thread before building.
 3. Before building, put three real designs on the thread in the [design template](../../../.github/ISSUE_TEMPLATE/Design.md)'s shape, one of them the smallest that could work, and say which you chose and why.
-   Then have two fresh read-only reviewers [critique](../critique/SKILL.md) that design beside the commander's original words (read from `show`, not from the requirements' paraphrase), record each verdict on the thread, and fix the design or put the departure on the thread.
+   Give two fresh read-only reviewers the originals from `show`, the plan and the design for [critique](../critique/SKILL.md).
+   Record each verdict on the thread and resolve any contradiction or unjustified duplication before building.
    Run any claim that can be run; what cannot be run is not a pass.
    A fix of one line that changes no behaviour may pass on your own word, with the reason named.
    A terminal statement that `show` does not hold yet is read from the requirements' verbatim quote, or from main's transcription on the thread; name that source in the report and build, since a missing record is no block.
@@ -68,7 +72,8 @@ When the task cannot be taken, comment why (show-only) and stop.
 ## Finish
 
 1. Follow [workspace delivery](../../../docs/Landing.md#workspace-delivery) for wiki drafts and private material. For ac repository changes, commit, leave a clean branch and follow [worker publication](../../../docs/Landing.md#worker-publication) before reporting, including the pre-push check and the successful `ac worker review PR HEAD` evidence. For other repositories follow their own publication authority.
-2. Before reporting, have two fresh read-only reviewers [critique](../critique/SKILL.md) the diff and what you built, seen as the commander will see it (on a phone where the task concerns the page), beside his original words; record each verdict on the thread and fix what departs.
+2. Before reporting, give two fresh read-only reviewers the latest originals first, then the plan and diff for [critique](../critique/SKILL.md) of the delivered result as the commander will see it (on a phone for page work).
+   Record both verdicts on the thread, fix departures and show what ruled out the counterexample in the relevant condition’s evidence.
    Run any claim that can be run; what cannot be run is not a pass.
 3. `report` with `commit` set only for repository changes to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, `gate` with `status` `pass`/`fail`/`not_run` and its `observation`, and a `summary` that names any condition left unmet.
 4. End the turn and take no other work; the pass that follows closes the session and releases the slot.

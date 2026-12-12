@@ -53,7 +53,7 @@ fn a_decision_made_while_the_task_runs_is_knowledge_in_progress_until_acceptance
     );
     w.apply("report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-pickup","summary":"Done.","evidence":[{"reference":"fixture","observation":"Checked."}]}));
     w.reject("reported", "commander", w.publish("stale"));
-    w.apply("accepted","commander",json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":"ws-report","verdict":"accept","summary":"Fine.","evidence":[{"reference":"fixture","observation":"Read."}]}));
+    w.apply("accepted","commander",json!({"operation":"assess","task":"ws-request-task","expected":w.basis(),"report":"ws-report","verdict":"accept","summary":"Fine.","evidence":[{"reference":"fixture","observation":"Counterexample: Source omitted.\nRuled out by reading the preserved message."}]}));
     w.reject("accepted-late", "commander", w.publish("stale"));
 
     w.apply(
