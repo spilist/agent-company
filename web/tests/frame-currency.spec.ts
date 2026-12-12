@@ -123,9 +123,12 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   const bar = page.locator('.tokens');
   const checkQuotas = async () => {
     await expect(bar).toBeInViewport();
-    await expect(bar.locator('.stale')).toHaveCount(1);
-    await expect(bar.locator('.stale').getByRole('img', { name: 'Codex 1' })).toBeVisible();
-    await expect(bar.locator('.stale').getByRole('img', { name: '0% remaining' })).toBeVisible();
+    const stale = bar.locator('.stale');
+    await expect(stale).toHaveCount(1);
+    expect(await stale.locator('.label').evaluate(el => getComputedStyle(el, '::after').content)).toBe('"stale"');
+    await expect(stale.locator('.reset')).toHaveCSS('font-weight', '700');
+    await expect(stale.getByRole('img', { name: 'Codex 1' })).toBeVisible();
+    await expect(stale.getByRole('img', { name: '0% remaining' })).toBeVisible();
     await expect(bar.getByRole('img', { name: '86% remaining' })).toBeVisible();
     const claude = bar.locator('.quota').filter({ has: page.getByRole('img', { name: 'Claude Code' }) });
     await expect(claude.getByRole('img', { name: '80% remaining' })).toBeVisible();
