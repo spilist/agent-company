@@ -298,7 +298,7 @@ test('finished tasks retain their result when their conversation has no assigned
       if (phase === 'accepted') {
         const take = await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected });
         const report = await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Delivered result.', evidence: [{ reference: '/srv/.store/evidence/run log.json:12', observation: 'Inspect the terminal state after receiver removal.' }] });
-        await f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: report.result.key, verdict: 'accept', summary: 'Result inspected.', evidence: [{ reference: 'browser fixture', observation: 'Consumer accepted the result.' }] });
+        await f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: report.result.key, verdict: 'accept', summary: 'Result inspected.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: The original was replaced.\nRuled out by reading the original message.' }] });
       } else if (phase === 'cancelled') {
         await f.apply('commander', { operation: 'cancel', task, expected: f.thread(task).basis.task!.expected, reason: 'This work is no longer needed.' });
       }

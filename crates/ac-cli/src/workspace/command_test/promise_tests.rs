@@ -115,7 +115,7 @@ fn a_matching_outcome_event_closes_only_its_promise() {
     );
     let expected = thread(&w, &task)["basis"]["task"]["expected"].clone();
     w.apply("task-report", "worker-b", json!({"operation":"report","task":task,"expected":expected,"sortie":pickup["result"]["key"],"summary":"Fixture verification passed.","evidence":[{"reference":"fixture","observation":"Inspected the result."}]}));
-    w.apply("task-accept", "worker-b", json!({"operation":"assess","task":task,"expected":thread(&w, &task)["basis"]["task"]["expected"],"report":"ws-task-report","verdict":"accept","summary":"The named technical consumer observed the result.","evidence":[{"reference":"fixture","observation":"Original bytes and actor are preserved."}]}));
+    w.apply("task-accept", "worker-b", json!({"operation":"assess","task":task,"expected":thread(&w, &task)["basis"]["task"]["expected"],"report":"ws-task-report","verdict":"accept","summary":"The named technical consumer observed the result.","evidence":[{"reference":"fixture","observation":"Counterexample: Misattributed text.\nRuled out by comparing original bytes and actor."}]}));
     let view = w.show();
     let bound = bound_promise(&view, "promise-match");
     let other = bound_promise(&view, "promise-other");

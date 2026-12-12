@@ -1,5 +1,5 @@
 // Generated from journal/spec/Contract.lean and Emit.lean.
-pub const RULES: &str = "Journal mutations check the expected task revision, sortie generation and mission revision inside the committing transaction.\n\n| Action | Allowed phases | Result | Required facts |\n|---|---|---|---|\n| Claim | Ready | Running; increment generation | mission |\n| Report | Running, Waiting, Reported | Reported | mission, owner, evidence |\n| Wait | Running, Waiting, Reported | Waiting | mission, owner |\n| Accept | Reported | Accepted | mission, consumer, report, evidence |\n| Reject | Reported | Ready; clear current sortie | mission, consumer, report, evidence |\n| Cancel | Ready, Running, Waiting, Reported | Cancelled; clear current sortie | mission |\n| Revise | Ready, Running, Waiting, Reported, Accepted, Cancelled | Ready; increment revision; clear current sortie | mission |\n\n- The expected mission revision must match the current mission.\n- The actor and sortie must match the current owner and generation.\n- The actor must be the consumer named in the current task revision.\n- The assessment must name the latest delivered report for this sortie and both current revisions.\n- Evidence must contain at least one nonblank reference and observation.\n";
+pub const RULES: &str = "Journal mutations check the expected task revision, sortie generation and mission revision inside the committing transaction.\n\n| Action | Allowed phases | Result | Required facts |\n|---|---|---|---|\n| Claim | Ready | Running; increment generation | mission |\n| Report | Running, Waiting, Reported | Reported | mission, owner, evidence |\n| Wait | Running, Waiting, Reported | Waiting | mission, owner |\n| Accept | Reported | Accepted | mission, consumer, report, evidence, counterexample |\n| Reject | Reported | Ready; clear current sortie | mission, consumer, report, evidence |\n| Cancel | Ready, Running, Waiting, Reported | Cancelled; clear current sortie | mission |\n| Revise | Ready, Running, Waiting, Reported, Accepted, Cancelled | Ready; increment revision; clear current sortie | mission |\n\n- The expected mission revision must match the current mission.\n- The actor and sortie must match the current owner and generation.\n- The actor must be the consumer named in the current task revision.\n- The assessment must name the latest delivered report for this sortie and both current revisions.\n- Evidence must contain at least one nonblank reference and observation.\n- Accept requires an evidence observation starting with 'Counterexample: <wrong outcome>' followed on the next line by 'Ruled out by <observed result>'. Match each numbered counterexample in the current requirements or name one if none is specified.\n";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -31,6 +31,7 @@ pub enum Guard {
     Consumer,
     Report,
     Evidence,
+    Counterexample,
 }
 
 /// The facts a decision reads, one for each guard.
@@ -41,6 +42,7 @@ pub struct Facts {
     pub consumer: bool,
     pub report: bool,
     pub evidence: bool,
+    pub counterexample: bool,
 }
 
 #[rustfmt::skip]
@@ -53,8 +55,21 @@ impl Facts {
             Guard::Consumer => self.consumer,
             Guard::Report => self.report,
             Guard::Evidence => self.evidence,
+            Guard::Counterexample => self.counterexample,
         }
     }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn addressed(observed: &[String], wrong: &str) -> bool {
+    observed.iter().any(|candidate| *candidate == *wrong)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn counterexamples_covered(required: &[String], observed: &[String]) -> bool {
+    !observed.is_empty() && required.iter().all(|wrong| addressed(observed, wrong))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +90,7 @@ pub fn action_rule(x: Action) -> Rule {
         Action::Claim => Rule { action: Action::Claim, phases: vec![Phase::Ready], into: Phase::Running, guards: vec![Guard::Mission], revision: false, generation: true, clear_owner: false },
         Action::Report => Rule { action: Action::Report, phases: vec![Phase::Running, Phase::Waiting, Phase::Reported], into: Phase::Reported, guards: vec![Guard::Mission, Guard::Owner, Guard::Evidence], revision: false, generation: false, clear_owner: false },
         Action::Wait => Rule { action: Action::Wait, phases: vec![Phase::Running, Phase::Waiting, Phase::Reported], into: Phase::Waiting, guards: vec![Guard::Mission, Guard::Owner], revision: false, generation: false, clear_owner: false },
-        Action::Accept => Rule { action: Action::Accept, phases: vec![Phase::Reported], into: Phase::Accepted, guards: vec![Guard::Mission, Guard::Consumer, Guard::Report, Guard::Evidence], revision: false, generation: false, clear_owner: false },
+        Action::Accept => Rule { action: Action::Accept, phases: vec![Phase::Reported], into: Phase::Accepted, guards: vec![Guard::Mission, Guard::Consumer, Guard::Report, Guard::Evidence, Guard::Counterexample], revision: false, generation: false, clear_owner: false },
         Action::Reject => Rule { action: Action::Reject, phases: vec![Phase::Reported], into: Phase::Ready, guards: vec![Guard::Mission, Guard::Consumer, Guard::Report, Guard::Evidence], revision: false, generation: false, clear_owner: true },
         Action::Cancel => Rule { action: Action::Cancel, phases: vec![Phase::Ready, Phase::Running, Phase::Waiting, Phase::Reported], into: Phase::Cancelled, guards: vec![Guard::Mission], revision: false, generation: false, clear_owner: true },
         Action::Revise => Rule { action: Action::Revise, phases: vec![Phase::Ready, Phase::Running, Phase::Waiting, Phase::Reported, Phase::Accepted, Phase::Cancelled], into: Phase::Ready, guards: vec![Guard::Mission], revision: true, generation: false, clear_owner: true },
@@ -139,14 +154,20 @@ pub enum Refusal {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn refusal(s: &State, action: Action, matching: bool, facts: &Facts) -> Option<Refusal> {
+pub fn first_missing(action: Action, facts: &Facts) -> Option<Guard> {
+    (&(&action_rule(action)).guards).iter().find(|&&g| !facts.get(g)).cloned()
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn refusal(s: &State, action: Action, matching: bool, missing: Option<Guard>) -> Option<Refusal> {
     if !matching {
         Some(Refusal::Tokens)
     } else if !(&(&action_rule(action)).phases).contains(&s.phase) {
         Some(Refusal::Phase)
     } else {
-        match (&(&action_rule(action)).guards).iter().find(|&&g| !facts.get(g)).cloned() {
-            Some(missing) => Some(Refusal::Guard(missing)),
+        match missing {
+            Some(missing_1) => Some(Refusal::Guard(missing_1)),
             None => {
                 match (bump(s.revision, (&action_rule(action)).revision), bump(s.generation, (&action_rule(action)).generation)) {
                     (None, _) => Some(Refusal::Revision),
@@ -167,6 +188,7 @@ pub fn guard_meaning(x: Guard) -> String {
         Guard::Consumer => "The actor must be the consumer named in the current task revision.".to_owned(),
         Guard::Report => "The assessment must name the latest delivered report for this sortie and both current revisions.".to_owned(),
         Guard::Evidence => "Evidence must contain at least one nonblank reference and observation.".to_owned(),
+        Guard::Counterexample => "Accept requires an evidence observation starting with 'Counterexample: <wrong outcome>' followed on the next line by 'Ruled out by <observed result>'. Match each numbered counterexample in the current requirements or name one if none is specified.".to_owned(),
     }
 }
 
@@ -262,6 +284,7 @@ impl crate::test_lean::Case for Guard {
             "Consumer" => Self::Consumer,
             "Report" => Self::Report,
             "Evidence" => Self::Evidence,
+            "Counterexample" => Self::Counterexample,
             other => panic!("{other}"),
         }
     }
@@ -272,6 +295,7 @@ impl crate::test_lean::Case for Guard {
             Self::Consumer => serde_json::json!(["Consumer"]),
             Self::Report => serde_json::json!(["Report"]),
             Self::Evidence => serde_json::json!(["Evidence"]),
+            Self::Counterexample => serde_json::json!(["Counterexample"]),
         }
     }
 }
@@ -280,10 +304,10 @@ impl crate::test_lean::Case for Guard {
 #[rustfmt::skip]
 impl crate::test_lean::Case for Facts {
     fn read(value: &serde_json::Value) -> Self {
-        Self { mission: crate::test_lean::Case::read(&value[0]), owner: crate::test_lean::Case::read(&value[1]), consumer: crate::test_lean::Case::read(&value[2]), report: crate::test_lean::Case::read(&value[3]), evidence: crate::test_lean::Case::read(&value[4]) }
+        Self { mission: crate::test_lean::Case::read(&value[0]), owner: crate::test_lean::Case::read(&value[1]), consumer: crate::test_lean::Case::read(&value[2]), report: crate::test_lean::Case::read(&value[3]), evidence: crate::test_lean::Case::read(&value[4]), counterexample: crate::test_lean::Case::read(&value[5]) }
     }
     fn show(&self) -> serde_json::Value {
-        serde_json::json!([self.mission, self.owner, self.consumer, self.report, self.evidence])
+        serde_json::json!([self.mission, self.owner, self.consumer, self.report, self.evidence, self.counterexample])
     }
 }
 
@@ -338,12 +362,15 @@ impl crate::test_lean::Case for Refusal {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "addressed" => addressed(&<Vec<String>>::read(&args[0]), &<String>::read(&args[1])).show(),
+        "counterexamples_covered" => counterexamples_covered(&<Vec<String>>::read(&args[0]), &<Vec<String>>::read(&args[1])).show(),
         "action_rule" => action_rule(Case::read(&args[0])).show(),
         "limit" => limit().show(),
         "bump" => bump(Case::read(&args[0]), Case::read(&args[1])).show(),
         "tokens_match" => tokens_match(&<State>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "advance" => advance(&<State>::read(&args[0]), Case::read(&args[1])).show(),
-        "refusal" => refusal(&<State>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Facts>::read(&args[3])).show(),
+        "first_missing" => first_missing(Case::read(&args[0]), &<Facts>::read(&args[1])).show(),
+        "refusal" => refusal(&<State>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "guard_meaning" => guard_meaning(Case::read(&args[0])).show(),
         "action_word" => action_word(Case::read(&args[0])).show(),
         "refusal_message" => refusal_message(Case::read(&args[0]), Case::read(&args[1])).show(),

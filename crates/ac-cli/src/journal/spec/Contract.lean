@@ -9,8 +9,19 @@ inductive Action where
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
 inductive Guard where
-  | mission | owner | consumer | report | evidence
+  | mission | owner | consumer | report | evidence | counterexample
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
+
+def addressed (observed : List String) (wrong : String) : Bool :=
+  observed.contains wrong
+
+def counterexamplesCovered (required observed : List String) : Bool :=
+  !observed.isEmpty && required.all (addressed observed)
+
+theorem each_counterexample_is_addressed (required observed : List String)
+    (covered : counterexamplesCovered required observed = true) :
+    observed ≠ [] ∧ ∀ wrong ∈ required, wrong ∈ observed := by
+  simpa [counterexamplesCovered, addressed, List.all_eq_true] using covered
 
 structure Rule where
   action : Action
@@ -25,7 +36,7 @@ def Action.rule : Action → Rule
   | .claim => ⟨.claim, [.ready], .running, [.mission], false, true, false⟩
   | .report => ⟨.report, [.running, .waiting, .reported], .reported, [.mission, .owner, .evidence], false, false, false⟩
   | .wait => ⟨.wait, [.running, .waiting, .reported], .waiting, [.mission, .owner], false, false, false⟩
-  | .accept => ⟨.accept, [.reported], .accepted, [.mission, .consumer, .report, .evidence], false, false, false⟩
+  | .accept => ⟨.accept, [.reported], .accepted, [.mission, .consumer, .report, .evidence, .counterexample], false, false, false⟩
   | .reject => ⟨.reject, [.reported], .ready, [.mission, .consumer, .report, .evidence], false, false, true⟩
   | .cancel => ⟨.cancel, [.ready, .running, .waiting, .reported], .cancelled, [.mission], false, false, true⟩
   | .revise => ⟨.revise, [.ready, .running, .waiting, .reported, .accepted, .cancelled], .ready, [.mission], true, false, true⟩
@@ -73,10 +84,13 @@ inductive Refusal where
   | tokens | phase | guard (missing : Guard) | revision | generation
   deriving Repr, DecidableEq
 
-def refusal (s : State) (action : Action) (matching : Bool) (facts : Guard → Bool) : Option Refusal :=
+def firstMissing (action : Action) (facts : Guard → Bool) : Option Guard :=
+  (Action.rule action).guards.find? fun g => !facts g
+
+def refusal (s : State) (action : Action) (matching : Bool) (missing : Option Guard) : Option Refusal :=
   if !matching then some .tokens
   else if !(Action.rule action).phases.contains s.phase then some .phase
-  else match (Action.rule action).guards.find? fun g => !facts g with
+  else match missing with
     | some missing => some (.guard missing)
     | none =>
       match bump s.revision (Action.rule action).revision, bump s.generation (Action.rule action).generation with
@@ -85,8 +99,8 @@ def refusal (s : State) (action : Action) (matching : Bool) (facts : Guard → B
       | some _, some _ => none
 
 theorem a_command_is_refused_exactly_when_it_takes_no_step (s : State) (i : Input) :
-    refusal s i.action (tokensMatch s i.revision i.generation) i.facts = none ↔ (step s i).isSome = true := by
-  unfold refusal step allowed advance
+    refusal s i.action (tokensMatch s i.revision i.generation) (firstMissing i.action i.facts) = none ↔ (step s i).isSome = true := by
+  unfold refusal firstMissing step allowed advance
   cases tokensMatch s i.revision i.generation <;> cases inside : (Action.rule i.action).phases.contains s.phase <;>
     cases found : (Action.rule i.action).guards.find? fun g => !i.facts g <;>
     cases bump s.revision (Action.rule i.action).revision <;> cases bump s.generation (Action.rule i.action).generation <;>
@@ -146,9 +160,10 @@ theorem an_advanced_number_stays_within_the_limit (n next : Nat) (h : bump n tru
 
 theorem acceptance_progress (revision generation : Nat) (facts : Guard → Bool)
     (mission : facts .mission = true) (consumer : facts .consumer = true)
-    (report : facts .report = true) (evidence : facts .evidence = true) :
+    (report : facts .report = true) (evidence : facts .evidence = true)
+    (counterexample : facts .counterexample = true) :
     step ⟨.reported, revision, generation⟩ ⟨.accept, revision, generation, facts⟩ =
       some ⟨.accepted, revision, generation⟩ := by
-  simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, consumer, report, evidence]
+  simp [step, allowed, tokensMatch, advance, bump, Action.rule, mission, consumer, report, evidence, counterexample]
 
 end AcJournal

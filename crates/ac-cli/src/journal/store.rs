@@ -149,9 +149,9 @@ fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<
             if *mission_revision != mission.current().revision {
                 return Err("Expected mission revision must match before creating a task.".into());
             }
+            operations::required_counterexamples(requirements)?;
             for (value, field) in [
                 (title, "Title"),
-                (requirements, "Requirements"),
                 (consumer, "Consumer"),
                 (authority, "Authority"),
             ] {

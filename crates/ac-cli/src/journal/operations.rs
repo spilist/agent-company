@@ -18,6 +18,40 @@ pub fn evidence(items: &[Evidence]) -> bool {
             .all(|item| !item.reference.trim().is_empty() && !item.observation.trim().is_empty())
 }
 
+pub(crate) fn numbered_condition(line: &str) -> Option<&str> {
+    let (number, text) = line.trim_start().split_once(". ")?;
+    (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then(|| text.trim())
+}
+
+fn counterexample(line: &str) -> Option<&str> {
+    line.trim().strip_prefix("Counterexample:").map(str::trim)
+}
+
+fn named(wrong: &str) -> bool {
+    !matches!(wrong, "" | "<wrong outcome>")
+}
+
+pub(super) fn required_counterexamples(requirements: &str) -> Result<Vec<String>> {
+    text(requirements, "Requirements")?;
+    requirements.lines().filter_map(numbered_condition).filter_map(counterexample)
+        .map(|wrong| {
+            if !named(wrong) {
+                return Err("Revise requirements to name a concrete wrong outcome on the same numbered line as 'Counterexample:'.".into());
+            }
+            Ok(wrong.to_owned())
+        }).collect()
+}
+
+fn disproof(item: &Evidence) -> Option<String> {
+    let mut lines = item.observation.trim().lines();
+    let wrong = counterexample(lines.next()?)?;
+    let how = lines.next()?.trim().strip_prefix("Ruled out by ")?;
+    if !named(wrong) || matches!(how.trim(), "" | "<observed result>") {
+        return None;
+    }
+    Some(wrong.to_owned())
+}
+
 fn checkpoint(commit: &Option<String>) -> Result<()> {
     if let Some(commit) = commit
         && !((commit.len() == 40 || commit.len() == 64)
@@ -83,6 +117,17 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
                 && same_basis(r.basis, *expected)
         }),
         evidence: has_evidence,
+        counterexample: match &request.command {
+            Command::Assess {
+                verdict: Verdict::Accept,
+                evidence,
+                ..
+            } => generated::counterexamples_covered(
+                &required_counterexamples(&task.requirements().requirements)?,
+                &evidence.iter().filter_map(disproof).collect::<Vec<_>>(),
+            ),
+            _ => false,
+        },
     };
     let transition = transition(
         task.state,
@@ -186,9 +231,9 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
             reason,
             ..
         } => {
+            required_counterexamples(requirements)?;
             for (value, field) in [
                 (title, "Title"),
-                (requirements, "Requirements"),
                 (consumer, "Consumer"),
                 (authority, "Authority"),
                 (reason, "Revision reason"),
@@ -230,7 +275,8 @@ fn transition(
     facts: Facts,
 ) -> Result<Transition> {
     let matching = generated::tokens_match(&state, revision, generation);
-    if let Some(refused) = generated::refusal(&state, action, matching, &facts) {
+    let missing = generated::first_missing(action, &facts);
+    if let Some(refused) = generated::refusal(&state, action, matching, missing) {
         return Err(generated::refusal_message(refused, action).into());
     }
     Ok(Transition {

@@ -57,7 +57,7 @@ fn a_source_backed_grant_enables_a_task_and_non_task_knowledge_without_further_c
     assert_eq!(pickup["authority"]["id"], "delegation");
     let expected = basis(&w, task)["task"]["expected"].clone();
     w.apply("delegated-report","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":pickup["result"]["key"],"summary":"The fixture is implemented.","evidence":[{"reference":"fixture","observation":"Inspected original input and authority."}]}));
-    w.apply("technical-acceptance","worker-a",json!({"operation":"assess","task":task,"expected":expected,"report":"ws-delegated-report","verdict":"accept","summary":"The named technical consumer observed the result.","evidence":[{"reference":"fixture","observation":"Original bytes and actor are preserved."}]}));
+    w.apply("technical-acceptance","worker-a",json!({"operation":"assess","task":task,"expected":expected,"report":"ws-delegated-report","verdict":"accept","summary":"The named technical consumer observed the result.","evidence":[{"reference":"fixture","observation":"Counterexample: Misattributed text.\nRuled out by comparing original bytes and actor."}]}));
     w.apply("task-proposal", "worker-a", proposal(&w, task, 2));
     w.apply(
         "intent-review",

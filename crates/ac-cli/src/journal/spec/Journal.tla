@@ -20,7 +20,7 @@ Facts(a) == [mission |-> views[a].basis.mission = mission,
              owner |-> owner = a,
              consumer |-> a = "two",
              report |-> report > 0 /\ views[a].report = report /\ reportBasis = Basis,
-             evidence |-> TRUE]
+             evidence |-> TRUE, counterexample |-> TRUE]
 Allowed(a, op) == /\ views[a].basis.revision = revision
                   /\ views[a].basis.generation = generation
                   /\ phase \in Rules[op].phases

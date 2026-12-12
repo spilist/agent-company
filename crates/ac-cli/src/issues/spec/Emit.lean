@@ -23,10 +23,10 @@ def tableHead (columns : List String) : String :=
 
 def designBody : String :=
   "Describe the problem, affected consumer, and constraints that make this decision necessary.\n\n" ++
-  s!"## {practiceSection}\n\nSay how the legacy runtime or an existing tool already handles this problem and what is taken from it.\n" ++
-  "When none was found, say so and where you looked.\n\n" ++
+  s!"## {practiceSection}\n\nStart with the existing implementation, what you can reuse and what that lets you delete.\n" ++
+  "If reuse fails, show the gap or where you looked and found nothing.\n\n" ++
   "## Comparison\n\nCompare the proposal with at least " ++ toString minimumAlternatives ++
-  " other alternatives using relevant evidence and costs; consider reuse or a manual approach where useful.\n\n" ++
+  " other alternatives on evidence and cost, evaluating reuse first.\n\n" ++
   tableHead comparisonColumns ++ "| Proposal | | |\n" ++
   String.join ((List.range minimumAlternatives).map fun i => s!"| Alternative {i + 1} | | |\n") ++
   s!"\n## {smallerSection}\n\nName the smaller approach that was tried or considered and why it was dropped.\n\n" ++
@@ -35,7 +35,7 @@ def designBody : String :=
   s!"When there is none, replace the table with the line `{noRulesStatement}`\n\n" ++
   tableHead ruleColumns ++ s!"| | {homeNames} | | |\n" ++
   "\n## Recommendation\n\nExplain the choice and the assumption most likely to change it; link the original request and relevant decisions.\n\n" ++
-  "## Acceptance\n\nDescribe the smallest observation or experiment that can validate the choice for its consumer.\n"
+  "## Acceptance\n\nFrom the original request, name a wrong outcome that would still meet the written conditions.\nDescribe the smallest observation that rules it out for the consumer.\n"
 
 def designTemplate : String :=
   "---\nname: Design\nabout: Compare a proposal with alternatives against a concrete outcome.\nlabels: design\n---\n\n" ++ designBody
