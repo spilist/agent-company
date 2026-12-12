@@ -353,13 +353,20 @@ To update a clean worker branch after the switch, use the following sequence in 
 ```sh
 git fetch origin main
 git merge origin/main
-cargo xtask tools-share
+```
+
+Resolve any merge conflicts before running the Cargo commands.
+Keep the Rust targets when porting recipe changes.
+For a shared slot or one with no tools yet, run `cargo xtask tools-share`.
+If `.tools/bin` or `.tools/lib` is a private directory, keep the private tools and skip that command.
+Regenerate changed contracts with `cargo xtask generate` when needed.
+Then run both commands in the updated slot.
+
+```sh
 cargo xtask web-share
 cargo xtask verify
 ```
 
-Resolve any merge conflicts before running the Cargo commands.
-Keep the Rust targets when porting recipe changes and regenerate changed contracts with `cargo xtask generate`.
 Report the actual gate and obtain fresh review and CI for the updated head.
 
 ## Open work

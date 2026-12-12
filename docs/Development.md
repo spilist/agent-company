@@ -129,7 +129,8 @@ The [structure view](../web/Structure.md) renders the company vocabulary as stan
 The [Cargo alias](../.cargo/config.toml) builds the [Rust runner](../tools/xtask/main.rs) from its own locked manifest under `target/xtask`.
 It can regenerate files even when ac itself does not compile.
 For a branch that still has the root Makefile, keep using its `make verify` and its own checkout hooks until you integrate the change.
-After updating, run `cargo xtask tools-share` and `cargo xtask web-share` separately in a work slot, then use `cargo xtask verify`.
+After updating, [refresh the slot dependencies](Landing.md#workers-already-running) and use `cargo xtask verify`.
+Skip `cargo xtask tools-share` in a slot with private tools.
 Use [the installer](Landing.md#installation-and-recovery) for the live service.
 
 Run `cargo xtask generate` after changing Lean contracts, `cargo xtask rules` to read the derived document rules, and `cargo xtask format-docs` after editing Markdown.
