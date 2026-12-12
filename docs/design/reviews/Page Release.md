@@ -78,3 +78,27 @@ The [expanded walk](../../../web/tests/company-stats.spec.ts) at lines 174–200
 The heading moved from 59.94 to −20.06 px.
 The [position calculation](../../../web/src/release.svelte.ts) now counts only navigation overlapping the prose column.
 This keeps both stacked bars on phones and excludes the desktop side column.
+
+## Pending conversation resizes
+
+At `77d5b48c`, the [release test](../../../web/tests/phone-find.spec.ts) at line 355 expected 186 but observed 1998 on desktop and 157 on the phone in the two attempts of [Verify](https://github.com/spilist/agent-company/actions/runs/48929328838).
+The unmodified case passed 16 of 16 times in Chromium with four workers on two cores, yet failed all six runs in macOS WebKit with two workers.
+Separate browser probes in a work slot with a temporary home and a PATH limited to tool and system directories reproduced both failures.
+
+| Boundary | What the old check missed | Probe and result before repair |
+| --- | --- | --- |
+| [Snapshot](../../../web/src/release.svelte.ts) lines 12–30 and 123–124 | The notice could appear and blur could finish its version check before the reader handled the resize | Blur on insertion and resolve the check in the same turn. The message moved from 130.48 to 159.28 px on the phone. All six Chromium cases across both widths restored to 157. |
+| [Restore](../../../web/src/release.svelte.ts) lines 56–61 and [reader](../../../web/src/reading.ts) lines 25–39 | A momentary 186 could satisfy the poll before automatic following resumed | Grow the thumbnail in the restore frame. The old height made the reader ignore the explicit scroll as a resize clamp. All six cases returned to the bottom, 1998 or 2050. Moving growth after restore preserved 186 in six controls. |
+
+The reader must account for pending layout before the release captures the visible line and before it applies the saved position.
+Synchronizing only those boundaries left four WebKit probes at 184 or 185.
+The 28.796875 px notice moved scrollTop from 186 to 214 and back to 185 because WebKit truncated the writes.
+Rounding the displacement equally in both directions lets withdrawal undo the shift.
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+| --- | --- | --- | --- |
+| Synchronize reader layout and round conversation shifts at both boundaries | Handwritten | DOM rectangles, scroll quantization and resize delivery depend on the browser | The phone forces early blur and desktop forces thumbnail growth. Both compare the message identity, viewport top and exact scroll after layout, then send the draft once. |
+
+The board and article use different anchors and have no conversation follower.
+The live bottom and an explicit jump still belong to the reader.
+The traces establish two ways to produce the observed values, without identifying the exact timing of an uninstrumented CI run or a physical phone.

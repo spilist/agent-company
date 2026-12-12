@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 import { started, open, pane, shot } from './comment-fixture.ts';
+import { afterLayout, blurOnNotice, growThumbnailOnReload } from './release-fixture.ts';
 
 for (const trial of ['board tap', 'conversation reopen'] as const) {
   test(`writing keeps focus out of Find on a ${trial}`, async ({ browser }, info) => {
@@ -329,7 +330,17 @@ for (const width of [390, 1280]) test.describe(`client release at ${width}`, () 
       await expect(pane(page).locator('.thumb img')).toBeVisible();
       await field.fill('Still writing');
       await expect.poll(() => box.evaluate(el => el.scrollHeight)).toBeGreaterThan(1000);
+      const reading = async () => {
+        await afterLayout(page);
+        return box.evaluate(el => {
+          const message = el.querySelectorAll<HTMLElement>('[data-entry]')[1];
+          return { scroll: el.scrollTop, id: message.dataset.entry, top: message.getBoundingClientRect().top };
+        });
+      };
+      await afterLayout(page);
       await box.evaluate(el => el.scrollTop = 186);
+      const original = await reading();
+      expect(original.scroll).toBe(186);
       const url = page.url();
       let changed = true;
       let navigations = 0;
@@ -344,15 +355,23 @@ for (const width of [390, 1280]) test.describe(`client release at ${width}`, () 
       await page.evaluate(() => window.dispatchEvent(new Event('pageshow')));
       await expect(notice).toHaveCount(0);
       expect(navigations).toBe(0);
+      expect(await reading()).toEqual(original);
       changed = true;
-      await page.evaluate(() => window.dispatchEvent(new Event('online')));
-      await expect(notice).toBeVisible();
-      await field.blur();
+      if (phone) {
+        await blurOnNotice(field);
+      } else {
+        await growThumbnailOnReload(page);
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(notice).toBeVisible();
+        expect((await reading()).scroll).toBeGreaterThan(original.scroll);
+        await field.blur();
+      }
       await expect.poll(() => navigations).toBe(1);
       await expect(field).toHaveValue('Still writing');
       await expect(pane(page).locator('.thumb img')).toBeVisible();
+      await expect(pane(page).locator('.thumb')).toHaveCSS('height', '56px');
       await expect(page).toHaveURL(url);
-      await expect.poll(() => box.evaluate(el => el.scrollTop)).toBe(186);
+      expect(await reading()).toEqual(original);
       await field.fill('Send once');
       changed = true;
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
