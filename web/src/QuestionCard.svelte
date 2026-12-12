@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import AnswerInput from './AnswerInput.svelte';
   import TargetLinks from './TargetLinks.svelte';
-  import { actorName, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
-  let { data, question, send, disabled, visit, upload, loadImage, loadEvidence }: { data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
+  import { actorName, hasGrounds, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
+  let { reading, data, question, send, disabled, visit, upload, loadImage, loadEvidence }: { reading?: { id: string }; data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
   let answer = $state('');
   let keyboardOpen = $state(false);
   let composing = $state('');
@@ -15,13 +15,26 @@
   let problem = $state('');
   let input = $state<HTMLInputElement>();
   let loaded = $state(false);
+  let card: HTMLElement;
+  const id = $derived(question.id);
   let showGrounds = $state(false);
   let mendReason = $state('');
   let mendOpen = $state(false);
   let evidence = $state('');
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
-  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; if (new URLSearchParams(location.search).get('decision') === question.id) showGrounds = !!question.grounds_html || !!question.evidence_present || (question.images?.length ?? 0) > 0; loaded = true; });
+  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; loaded = true; });
+  $effect(() => {
+    if (reading?.id !== id) return;
+    showGrounds = true;
+    void tick().then(() => {
+      const message = card?.closest('article');
+      if (!message) return;
+      message.tabIndex = -1;
+      message.focus({ preventScroll: true });
+      message.scrollIntoView({ block: 'start' });
+    });
+  });
   function fetchEvidence() { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }
   $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
   $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, draft || answer); });
@@ -71,14 +84,14 @@
   }
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
-<section class="question" class:keyboard-open={keyboardOpen} data-state={question.state} data-decision-target={question.id} aria-label="Decision in this conversation">
+<section bind:this={card!} class="question" class:keyboard-open={keyboardOpen} data-state={question.state} aria-label="Decision in this conversation">
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
   {:else if question.state === 'superseded'}<p class="muted">A later question replaces this one.</p>
   {:else if question.state === 'mending'}<p class="stale" role="status">{actorName(data, question.actor)} is redoing this decision.</p>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
   {:else if question.state === 'stale'}<p class="stale" role="status">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</p>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
-  {#if question.grounds_html || question.evidence_present || (question.images?.length ?? 0)}
+  {#if hasGrounds(question)}
     <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
     {#if showGrounds}
       <div class="grounds">

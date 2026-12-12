@@ -116,11 +116,13 @@ test('a decision is answered with a pasted image from its conversation in one go
   try {
     await f.start(); await f.connect(page);
     const thread = await f.say(page, 'Which of these looks right?'); await f.enroll();
-    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Does this screen look right?', options: [], respondent: 'commander', affects: [], supersedes: null });
+    const image = await page.request.post(`${f.origin}/agent-company/api/images`, { data: png, headers: { Authorization: `Bearer ${f.token}` } });
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Does this screen look right?', images: [(await image.json()).id], options: [], respondent: 'commander', affects: [], supersedes: null });
     await page.goto(`${f.origin}/agent-company/`);
     const card = page.locator(`[data-decision="${asked.key}"]`);
     await expect(card).toBeVisible();
-    await card.getByRole('link', { name: 'Answer in the conversation ↗', exact: true }).click();
+    await card.getByRole('link', { name: 'Read grounds', exact: true }).click();
+    await expect(page.getByAltText('Decision grounds. Tap to enlarge.')).toBeVisible();
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await pane.getByLabel('Attach images to the answer').setInputFiles({ name: 'screen.png', mimeType: 'image/png', buffer: png });
     await expect(pane.getByRole('button', { name: 'Remove attached image' })).toBeVisible();
