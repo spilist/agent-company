@@ -9,6 +9,7 @@
   import Promises from '../Promises.svelte';
   import Retro from '../Retro.svelte';
   import Zoom from '../Zoom.svelte';
+  import { restoreMenuFocus } from '../menu-focus';
   import Sidebar from '../Sidebar.svelte';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
@@ -307,11 +308,28 @@
 
   function open(id: string, decision?: string) {
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
+    tokenReturn = null;
     reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
+  let tokenReturn = $state<number | null>(null);
+  const inlineTokens = $derived(!wide && !menu && !!data?.overlord);
+  $effect(() => { if (!inlineTokens) tokenReturn = null; });
+  async function toggleTokens() {
+    const previous = tokenReturn;
+    tokenReturn = previous === null ? window.scrollY : null;
+    const restore = window.scrollY === 0;
+    await tick();
+    if (previous === null) window.scrollTo(0, 0);
+    else if (restore) window.scrollTo(0, previous);
+  }
   const toggleSide = () => { if (wide) collapsed = !collapsed; else menu = !menu; };
-  function close() { const old = selected; selected = ''; requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true })); }
-  function scrollToStart() { scrollTo({ top: 0 }); document.querySelector('.stage')?.scrollTo(0, 0); }
+  function close() {
+    const old = selected;
+    selected = '';
+    if (tokenReturn !== null) void toggleTokens();
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true }));
+  }
+  function scrollToStart() { tokenReturn = null; scrollTo({ top: 0 }); document.querySelector('.stage')?.scrollTo(0, 0); }
   function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollToStart(); }
   function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollToStart(); }
   function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollToStart(); }
@@ -321,6 +339,7 @@
   function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
   // An address names a repository first, or is one of the company's old board addresses; either way the page then replaces it with the address it draws.
   function arrive(parts: string[]) {
+    tokenReturn = null;
     const known = segmentOf(data!, parts[0]) === 'repository';
     const [slug, board, id] = known ? parts : ['', ...parts];
     const query = new URLSearchParams(location.search); const decision = query.get('decision');
@@ -381,51 +400,19 @@
     return () => { timers.forEach(clearTimeout); view.removeEventListener('resize', update); view.removeEventListener('scroll', update); window.removeEventListener('resize', update); window.removeEventListener('scroll', update); document.removeEventListener('focusin', refit); document.removeEventListener('focusout', update); };
   });
 
-  // While writing, the board menu must not hand focus to Find and raise the system keyboard.
-  // A composer counts as editing when its textarea is focused, holds text or composing,
-  // has an image attached, or its virtual keyboard is open (even when empty).
-  function editingComposer(): HTMLTextAreaElement | null {
-    const forms = Array.from(document.querySelectorAll('.composer'));
-    // The focused textarea wins; the stage-top composer must not beat a ThreadPane composer the commander is already in.
-    for (const form of forms) {
-      const ta = form.querySelector<HTMLTextAreaElement>('textarea');
-      if (ta && document.activeElement === ta) return ta;
-    }
-    for (const form of forms) {
-      const ta = form.querySelector<HTMLTextAreaElement>('textarea');
-      if (!ta) continue;
-      if (ta.value.trim() !== '') return ta;
-      if (form.querySelector('.thumb')) return ta;
-      if (form.querySelector('[role="group"][aria-label="Virtual keyboard"]')) return ta;
-    }
-    return null;
-  }
   let prevMenu = false;
   $effect(() => {
     const cur = menu;
     const wasOpen = prevMenu;
     prevMenu = cur;
-    void tick().then(() => {
-      const search = document.querySelector<HTMLInputElement>('input[aria-label="Find a conversation"]');
-      const editing = editingComposer();
-      if (cur) {
-        if (!wasOpen && editing) {
-          if (document.activeElement === search) search?.blur();
-          editing.focus({ preventScroll: true });
-        }
-      } else if (wasOpen && editing) {
-        const active = document.activeElement;
-        // Only return to the composer when focus is still with the menu, search, body,
-        // or the composer itself, so a tap on stage content is never yanked back.
-        if (active === document.body || active === search || active instanceof HTMLButtonElement || !!active?.closest?.('.composer')) editing.focus({ preventScroll: true });
-      }
-    });
+    void tick().then(() => restoreMenuFocus(cur, wasOpen));
   });
 </script>
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
 {#snippet statusNotice()}<div class="notice" class:recovery role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if data && !connected}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
 <svelte:window onkeydown={e => {
   if (wiki !== null || e.defaultPrevented || (e.key === 'Escape' && document.querySelector('#token-usage')?.matches(':popover-open'))) return;
+  if (e.key === 'Escape' && tokenReturn !== null) { void toggleTokens(); return; }
   if (e.key === 'Escape') { close(); showCompany = false; menu = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
@@ -437,8 +424,8 @@
   {#if data}
     {#key data.actor}
     {#if wiki !== null}<main class="stage" hidden={needsLogin}><WikiArticle {root} {data} id={wiki} {download} disabled={blocked} full /></main>{:else}
-    <div hidden={needsLogin} class="frame" class:collapsed>
-    {#key sideKey}<Sidebar {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => view = v} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
+    <div hidden={needsLogin} class="frame" class:collapsed class:withTokens={inlineTokens && tokenReturn !== null}>
+    {#key sideKey}<Sidebar disclosure={inlineTokens ? { expanded: tokenReturn !== null, toggle: toggleTokens } : undefined} {data} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={() => showCompany = !showCompany} setView={v => { tokenReturn = null; view = v; }} toggle={toggleSide} {zoomTo} {open} {send} disabled={blocked} {visit} mode={sideMode} setMode={m => sideMode = m} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread}>
       {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
       {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
@@ -479,6 +466,14 @@
   .top { position: sticky; top: 0; z-index: 35; }
   .frame { --rail: calc(var(--width-rail) + var(--sl)); display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); align-items: start; }
   .workspace > button { min-height: var(--tap); }
+  .frame.withTokens { grid-template-rows: min-content 1fr; }
+  .frame.withTokens:has(.reading) { grid-template-columns: var(--rail) minmax(0, 1fr) minmax(0, 1.2fr); }
+  .frame.withTokens :global(.pane) { position: sticky; bottom: auto; grid-row: 1 / 3; grid-column: 3; height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); width: 100%; min-width: 0; }
+  @media (max-width: 650px) {
+    .frame.withTokens:has(.reading) { grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-rows: min-content minmax(0, 1fr); height: calc(var(--visible-height, 100dvh) - var(--workspace-top, 0px)); }
+    .frame.withTokens .reading { display: none; }
+    .frame.withTokens :global(.pane) { position: static; grid-row: 2; grid-column: 2; height: 100%; min-height: 0; border-left: 0; }
+  }
   .frame[hidden] { display: none; }
   .reading :global(.board-keyboard) { z-index: 4; }
   .stage { grid-column: 2; min-width: 0; }

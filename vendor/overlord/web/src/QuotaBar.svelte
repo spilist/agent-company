@@ -1,12 +1,17 @@
 <script lang="ts">
  import AgentIcon from './AgentIcon.svelte';
  import {quotaRows,quotaWindow,resetIn,bankedText,quotaColors} from './quotas';
- import type {Quotas,QuotaAccount} from './quotas';
+ import type {Quotas,QuotaAccount,QuotaWindow} from './quotas';
  // `columns`: a grid template that aligns the label column to the message column edge
  // and splits the message column into 4 equal tracks (5h, 7d, month, banked).
- let {snapshots,now,columns=''}:{snapshots:readonly Quotas[];now:number;columns?:string}=$props();
+ let {snapshots,now,columns='',showOtherLimits=false}:{snapshots:readonly Quotas[];now:number;columns?:string;showOtherLimits?:boolean}=$props();
  const rows=$derived(quotaRows(snapshots,now));
  const periods=['5h','7d','month'] as const;
+ function otherLimits(account:QuotaAccount):QuotaWindow[] {
+  const live=account.windows.filter(w=>w.resetsAt===null||w.resetsAt*1000>now);
+  const lowest=Math.min(...live.map(w=>w.remaining));
+  return live.filter(w=>w.remaining===lowest&&!periods.some(period=>w.label===period));
+ }
  const DISPLAY_LABELS:Readonly<Record<string,string>>={codex:'codex',claude:'claude',google:'antigravity',go:'opencode'};
  function displayName(key:string):string {const p=key.split(':')[0]??'';return DISPLAY_LABELS[p]??p;}
  const color=$derived(quotaColors(rows.flatMap(row=>periods.flatMap(period=>{const window=quotaWindow(row.account,period,now);return window?[window]:[];})),now));
@@ -17,6 +22,9 @@
   return [a.windows.map(w=>`${w.label}: ${w.remaining}% remaining; reset ${w.resetsAt===null?'unknown':new Date(w.resetsAt*1000).toLocaleString()}`).join('\n'),a.banked===null?'':`Banked resets: ${bankedText(a,now)}\n${a.bankedExpiries.map((t,i)=>`${i+1}: ${t===null?'expiry unknown':new Date(t*1000).toLocaleString()}`).join('\n')}`,`Updated ${new Date(a.updatedAt).toLocaleString()}`,a.error].filter(Boolean).join('\n');
  }
 </script>
+{#snippet reading(window:QuotaWindow)}
+ <span class="pie" style:--remaining={`${window.remaining}%`} style:color={color(window)} role="img" aria-label={`${Math.floor(window.remaining)}% remaining`}></span><span class="reset">{resetIn(window.resetsAt,now)}</span>
+{/snippet}
 <div class="quotas" style:--quota-columns={columns||null} aria-label="Subscription quotas: remaining percent and time until reset; individual banked reset expiry times">
  <div class="quota headings" aria-hidden="true"><span></span><span>5h</span><span>7d</span><span>month</span><span class="banked">banked</span></div>
  {#each rows as row (row.key)}
@@ -25,12 +33,17 @@
    {#if row.account?.windows.some(w=>w.resetsAt===null||w.resetsAt*1000>now)}
     {#each periods as period}
      {@const window=quotaWindow(row.account,period,now)}
-     <span class="window">{#if window}<span class="pie" style:--remaining={`${window.remaining}%`} style:color={color(window)} role="img" aria-label={`${Math.floor(window.remaining)}% remaining`}></span><span class="reset">{resetIn(window.resetsAt,now)}</span>{:else}–{/if}</span>
+     <span class="window">{#if window}{@render reading(window)}{:else}–{/if}</span>
     {/each}
    {:else}
     <span class="unavailable">{row.account?.error==='login required'?'login required':row.account?'unavailable':'not connected'}</span>
    {/if}
    <span class="banked">{bankedText(row.account,now)}</span>
+   {#if showOtherLimits && row.account}
+    {#each otherLimits(row.account) as window}
+     <span class="other"><span class="limit">{window.label}</span><span class="window">{@render reading(window)}</span></span>
+    {/each}
+   {/if}
   </div>
  {/each}
 </div>
@@ -46,5 +59,8 @@
  .reset { margin-left:1px; min-width:0; overflow:hidden; text-overflow:ellipsis; }
  .quota > .unavailable { grid-column:2 / 5; min-width:0; overflow:hidden; text-overflow:ellipsis; }
  .quota > .banked { grid-column:5; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+ .other { grid-column:1 / -1; display:flex; align-items:center; gap:6px; padding-left:18px; min-width:0; }
+ .limit { min-width:0; overflow-x:auto; color:var(--fg-muted); }
+ .other .window { flex:none; }
  .stale .window,.stale .banked { opacity:.65; }
 </style>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import '../tokens.css';
+  import '../../../vendor/overlord/web/src/agent-colors.css';
   let { children } = $props();
 </script>
 {@render children()}
