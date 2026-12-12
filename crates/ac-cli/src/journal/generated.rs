@@ -62,8 +62,14 @@ impl Facts {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn addressed(observed: &[String], wrong: &str) -> bool {
+    observed.iter().any(|candidate| *candidate == *wrong)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn counterexamples_covered(required: &[String], observed: &[String]) -> bool {
-    !observed.is_empty() && required.iter().all(|wrong| observed.iter().any(|candidate| *candidate == *wrong))
+    !observed.is_empty() && required.iter().all(|wrong| addressed(observed, wrong))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -350,6 +356,7 @@ impl crate::test_lean::Case for Refusal {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "addressed" => addressed(&<Vec<String>>::read(&args[0]), &<String>::read(&args[1])).show(),
         "counterexamples_covered" => counterexamples_covered(&<Vec<String>>::read(&args[0]), &<Vec<String>>::read(&args[1])).show(),
         "action_rule" => action_rule(Case::read(&args[0])).show(),
         "limit" => limit().show(),

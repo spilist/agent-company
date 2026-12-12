@@ -12,13 +12,16 @@ inductive Guard where
   | mission | owner | consumer | report | evidence | counterexample
   deriving Repr, DecidableEq, BEq, ReflBEq, LawfulBEq
 
+def addressed (observed : List String) (wrong : String) : Bool :=
+  observed.contains wrong
+
 def counterexamplesCovered (required observed : List String) : Bool :=
-  !observed.isEmpty && required.all fun wrong => observed.contains wrong
+  !observed.isEmpty && required.all (addressed observed)
 
 theorem each_counterexample_is_addressed (required observed : List String)
     (covered : counterexamplesCovered required observed = true) :
     observed ≠ [] ∧ ∀ wrong ∈ required, wrong ∈ observed := by
-  simpa [counterexamplesCovered, List.all_eq_true] using covered
+  simpa [counterexamplesCovered, addressed, List.all_eq_true] using covered
 
 structure Rule where
   action : Action

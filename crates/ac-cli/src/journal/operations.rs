@@ -19,7 +19,7 @@ pub fn evidence(items: &[Evidence]) -> bool {
 }
 
 pub(crate) fn numbered_condition(line: &str) -> Option<&str> {
-    let (number, text) = line.split_once(". ")?;
+    let (number, text) = line.trim_start().split_once(". ")?;
     (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then(|| text.trim())
 }
 

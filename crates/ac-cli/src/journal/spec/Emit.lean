@@ -57,6 +57,7 @@ rust_module translated where
   emit_type Action "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_type Guard
   emit_facts Guard
+  emit_fn addressed
   emit_fn counterexamplesCovered
   emit_type Rule
   emit_fn Action.rule

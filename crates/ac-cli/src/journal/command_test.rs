@@ -187,7 +187,7 @@ fn acceptance_must_answer_the_current_counterexample() {
     ] {
         let f = Fixture::for_request(
             original,
-            &format!("1. {condition}\n2. Counterexample: {wrong}\nCheck the delivered behavior."),
+            &format!("1. {condition}\n  2. Counterexample: {wrong}\nCheck the delivered behavior."),
         );
         f.ok("claim", "worker", f.change("claim"));
         let mut report = f.report("claim");
@@ -217,6 +217,26 @@ fn acceptance_must_answer_the_current_counterexample() {
         f.ok("accepted", "reviewer", assessment);
         assert_eq!(f.show()["tasks"][0]["state"]["phase"], "accepted");
     }
+}
+
+#[test]
+fn a_revision_can_require_a_second_disproof() {
+    let f = Fixture::for_request(
+        "Preserve the text and context across restarts.",
+        "1. Counterexample: The reader sees a paraphrase.",
+    );
+    let mut revision = f.revise();
+    revision["requirements"] = "1. Counterexample: The reader sees a paraphrase.\r\n  2. Counterexample: Context disappears on restart.".into();
+    f.ok("revised", "officer", revision);
+    f.ok("claim", "worker", f.change("claim"));
+    f.ok("report", "worker", f.report("claim"));
+    let mut assessment = f.assess("report");
+    f.reject("partial", "reviewer", assessment.clone());
+    assessment["evidence"].as_array_mut().unwrap().push(json!({
+        "reference":"restart",
+        "observation":"Counterexample: Context disappears on restart.\r\nRuled out by recovering both adjacent messages after restarting."
+    }));
+    f.ok("complete", "reviewer", assessment);
 }
 
 #[test]

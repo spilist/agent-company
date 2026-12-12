@@ -40,5 +40,8 @@ The synthetic inputs in `acceptance_must_answer_the_current_counterexample` sepa
 
 For each case, the journal refused generic evidence, an unrelated disproof and an empty explanation without changing the reported task or history.
 It accepted the corrected report with matching evidence.
+Independent shipment review found that indentation could hide a numbered condition.
+Indenting the second line let the unrelated mobile assessment reach `accepted` because the board parser treated the task as unmarked.
+The shared parser now strips leading whitespace before reading the number, and the replay retains that input.
 These are assessment replays with synthetic observations.
 Reviewers must still check the observations themselves, including whether a reused component obstructs another action in its actual layout.
