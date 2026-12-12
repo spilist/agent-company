@@ -87,5 +87,10 @@ An integration review found that a failed read of confirmed starts could label a
 The [history adapter](../../../crates/ac-cli/src/workspace/worker/machines/history.rs) substituted an empty set and the browser interpreted false as manual.
 In an isolated test, replacing the fixture ledger with unreadable bytes changed a confirmed automatic origin to false.
 The adapter now preserves a missing observation alongside the unchanged report.
-Only the local controller can confirm automatic launches, so remote manual reports are unaffected.
+Only the local controller can confirm automatic launches, so remote reports have no local seat-loop record.
 The [history test](../../../crates/ac-cli/src/workspace/worker/machines/tests.rs) checks the transition and the browser checks the unknown label.
+
+The [external review](https://github.com/spilist/agent-company/pull/284#issuecomment-7646860081) identified a second case with a readable ledger.
+The [resume timer](../../../crates/ac-cli/src/workspace/worker/resume.rs) launches work automatically outside the fresh seat loop.
+The board now reports whether a matching seat-loop start exists and avoids inferring a manual launch from its absence.
+The [resume fixture](../../../crates/ac-cli/src/workspace/command_test/worker_resume_test.rs) follows a real timer restart through delivery against a readable ledger and checks that the report survives without crediting seat pickup.

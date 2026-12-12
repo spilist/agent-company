@@ -106,7 +106,7 @@ pub(super) struct Work {
     task: String,
     report: String,
     reported_at: String,
-    automatic: Option<bool>,
+    seat_start: Option<bool>,
 }
 
 #[derive(Clone, Default)]
@@ -186,7 +186,7 @@ pub(super) fn collect(
             task: task.id.clone(),
             report: report.id.clone(),
             reported_at: report.recorded_at.clone(),
-            automatic: (run.host != here || starts.is_some()).then_some(automatic),
+            seat_start: (run.host != here || starts.is_some()).then_some(automatic),
         };
         let row = out.entry(key.clone()).or_default();
         let rank = ranks.entry(key).or_insert(0);

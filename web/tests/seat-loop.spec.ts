@@ -145,7 +145,7 @@ for (const width of [390, 1280]) {
       const peer = page.getByRole('region', { name: 'laptop' });
       const code = peer.getByRole('group', { name: 'codex', exact: true });
       const other = peer.getByRole('group', { name: 'opencode', exact: true });
-      await expect(code).toContainText('Test · Manual', { timeout: 15000 });
+      await expect(code).toContainText('Test · No seat-loop record', { timeout: 15000 });
       await expect(code).toContainText('No verified report');
       await expect(other).toContainText('OpenCode Go login found. Daemon cannot read its usage. Use manual pickup.');
       await expect(other).not.toContainText('Fit');
@@ -154,7 +154,7 @@ for (const width of [390, 1280]) {
       await expect(page.getByRole('region', { name: 'controller' })).not.toContainText('Check the install guide');
       await expect(page.getByRole('region', { name: 'offline' })).toContainText('No check recorded');
       write('worker-runs.json', [{ ...run, test: false }]);
-      await expect(code).toContainText('Last report · Manual', { timeout: 15000 });
+      await expect(code).toContainText('Last report · No seat-loop record', { timeout: 15000 });
       await expect(code).toContainText('Pickup · Off');
       await peer.evaluate(el => el.scrollIntoView({ block: 'start' }));
       expect(await peer.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);

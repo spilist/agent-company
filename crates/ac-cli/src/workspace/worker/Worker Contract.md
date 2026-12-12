@@ -254,7 +254,9 @@ Tests display separately and never replace the latest real report.
 A wait, an uncertain report, a new assignee or an open pane cannot supply a delivery.
 The report link opens the task conversation.
 A report does not establish acceptance or slot release.
-A missing or unreadable seat ledger leaves the origin of a local delivery unknown.
+The report field `seat_start` is true for a confirmed local seat-loop start and false when no matching seat-loop record exists.
+Both automatic resumes and manual launches can lack that record.
+A missing or unreadable seat ledger leaves a local delivery's origin unknown (`null`).
 
 Only a confirmed local seat start for the same session and task can establish automatic use.
 Off takes precedence when the loop is disabled or a CLI is excluded.
