@@ -1,6 +1,20 @@
 // Generated from journal/spec/Compose.lean.
 pub const RULES: &str = "Written text its author has not sent is a draft. A draft is kept outside the message record: it has no source and no digest, enters no conversation's coverage, starts no delivery, and is seen, changed, removed and sent only by the identity that wrote it. A change or removal names the revision it read and is refused when the draft changed since. A draft is sent by posting its message under the draft's id; it leaves exactly as stored and the post removes it. One identity keeps at most 200 drafts. A sent message is amended with a new nonblank text, and an answer to a question is never amended.\n";
 
+/// A conversation fold belongs to the commander and the exact messages seen.
+/// Reopening keeps the revision so an earlier write cannot win again.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn may_fold(commander: bool, same_messages: bool, same_revision: bool) -> bool {
+    (commander && same_messages) && same_revision
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn folded(done: bool, same_messages: bool) -> bool {
+    done && same_messages
+}
+
 /// The most drafts one identity keeps; a draft holds at most one message's bytes.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -188,6 +202,8 @@ impl crate::test_lean::Case for Amending {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "may_fold" => may_fold(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "folded" => folded(Case::read(&args[0]), Case::read(&args[1])).show(),
         "draft_limit" => draft_limit().show(),
         "mine" => mine(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "keep" => keep(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),

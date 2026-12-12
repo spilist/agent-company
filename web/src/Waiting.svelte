@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { actorName, addressOf, placeOf, repositoryOf, threadTitle, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, latestReport, placeOf, repositoryOf, threadTitle, type Workspace } from './workspace.ts';
   let { data, root, open, zoom, enter, repo = '' }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void; repo?: string } = $props();
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
@@ -10,11 +10,7 @@
     const [days, hours] = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24];
     return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
   }
-  function resumeWho(taskId: string): string | null {
-    const task = data.journal.tasks.find(t => t.id === taskId);
-    if (!task) return null;
-    const report = [...task.reports].reverse().find(r => r.resume_when);
-    const text = report?.resume_when ?? '';
+  function resumeWho(text: string | null | undefined): string | null {
     if (!text) return null;
     const known = data.sessions.filter(s => text.includes(s.id) || text.includes(s.label)).sort((a, b) => text.indexOf(a.id) - text.indexOf(b.id));
     if (known[0]) return actorName(data, known[0].id);
@@ -59,10 +55,11 @@
       out.push({ key: `needs:${thread.id}`, kind: 'needs', who: actorName(data, data.actor), what: threadTitle(data, thread), body: null, waiting: null, why: null, href: addressOf(data, root, placeOf(data, thread), thread.id), go: () => open(thread.id) });
     }
     for (const { goal, work, thread } of workWaits.values()) {
-      const who = work.phase === 'reported' ? actorName(data, work.judge) : (resumeWho(work.task) ?? 'Unassigned');
+      const report = latestReport(data, work.task);
+      const who = work.phase === 'reported' ? actorName(data, work.judge) : (resumeWho(report?.resume_when) ?? 'Unassigned');
       out.push({
         key: `work:${work.task}`, kind: 'work',
-        who, what: work.title, body: null, waiting: null, why: work.standing,
+        who, what: work.title, body: null, waiting: report ? waited(report.recorded_at) : null, why: work.standing,
         href: addressOf(data, root, `mission:${goal}`, thread?.id ?? ''),
         go: thread ? () => open(thread.id) : () => zoom(`mission:${goal}`),
       });
@@ -72,20 +69,21 @@
 </script>
 
 {#if rows.length}
-  <section class="waiting" aria-label="Waiting">
-    <p class="head"><strong>Waiting</strong><span class="count">{rows.length}</span></p>
+  <section class="waiting board-section" aria-label="Waiting">
+    <p class="head section-title"><strong>Waiting</strong><span class="count">{rows.length}</span></p>
     {#each rows as row (row.key)}
+      {@const label = [row.who, row.what, row.why, row.waiting ? `Waiting ${row.waiting}` : '(time not recorded)'].filter(Boolean).join(' · ')}
       <p class="row" data-kind={row.kind}>
-        {#if row.href && row.go}<a href={row.href} onclick={e => { const go = row.go; if (go) inside(e, go); }}>{row.who} · {row.what}{#if row.waiting} · Waiting {row.waiting}{:else if row.why} · {row.why} · (time not recorded){:else} · (time not recorded){/if} ↗</a>{:else}{row.who} · {row.what}{#if row.waiting} · Waiting {row.waiting}{:else if row.why} · {row.why} · (time not recorded){:else} · (time not recorded){/if}{/if}
+        {#if row.href && row.go}<a href={row.href} onclick={e => { const go = row.go; if (go) inside(e, go); }}>{label} ↗</a>{:else}{label}{/if}
       </p>
     {/each}
   </section>
 {/if}
 {#if owedRows.length}
-  <section class="waiting" aria-label="Messages waiting for a reply">
-    <p class="head"><strong>Waiting for a reply</strong><span class="count">{owedRows.length}</span></p>
+  <section class="waiting board-section" aria-label="Messages waiting for a reply">
+    <p class="head section-title"><strong>Waiting for a reply</strong><span class="count">{owedRows.length}</span></p>
     {#each owedRows as row (row.key)}
-      <a class="owed-message" data-owed={row.key.slice(5)} href={row.href} onclick={e => { const go = row.go; if (go) inside(e, go); }}>
+      <a class="owed-message board-card" data-owed={row.key.slice(5)} href={row.href} onclick={e => { const go = row.go; if (go) inside(e, go); }}>
         <span class="prose">{row.body}</span>
         <span class="facts">{row.who} · {row.what} · Waiting {row.waiting} ↗</span>
       </a>
@@ -94,13 +92,10 @@
 {/if}
 
 <style>
-  .waiting { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-body); }
-  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g5); margin: 0 0 6px; }
-  strong { font-size: var(--fs-read); letter-spacing: .03em; }
   .count { color: var(--dim); }
-  .row { max-width: 720px; margin-top: 6px; padding: 6px 12px; border-left: 3px solid var(--need); font-size: var(--fs-ui); color: var(--dim); overflow-wrap: anywhere; }
+  .row { margin-top: var(--g2); padding: var(--g2) var(--g5); border-left: 3px solid var(--need); font-size: var(--fs-ui); color: var(--dim); overflow-wrap: anywhere; }
   .row a { color: inherit; text-decoration: none; }
-  .owed-message { display: grid; gap: var(--g3); max-width: 720px; margin-top: 8px; padding: 10px 12px; border-left: 3px solid var(--need); background: var(--row); text-decoration: none; overflow-wrap: anywhere; }
+  .owed-message { display: grid; gap: var(--g3); border-left: 3px solid var(--need); text-decoration: none; }
   .owed-message .facts { display: flex; flex-wrap: wrap; gap: 0 var(--g4); font-size: var(--fs-ui); color: var(--dim); }
-  @media (max-width: 650px), (pointer: coarse) { .row { padding-top: 13px; padding-bottom: 13px; } }
+  @media (max-width: 650px), (pointer: coarse) { .row { padding-top: var(--g6); padding-bottom: var(--g6); } }
 </style>

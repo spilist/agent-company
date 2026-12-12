@@ -7,13 +7,13 @@ const region = (page: Page) => page.getByRole('region', { name: 'Decisions waiti
 const cards = (page: Page) => region(page).locator('[data-decision]');
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
-test('level 0 starts with the decisions waiting for the commander, a tap answers in place and a refused tap says so', async ({ page, browser }, info) => {
+test('level 0 starts with the decisions waiting for the commander, answers and refusals stay in the full view', async ({ page, browser }, info) => {
   test.setTimeout(120000);
   const f = new Fixture();
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const touch = await phone.newPage();
   await touch.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
-  const ask = async (thread: string, body: string, options: string[], respondent = 'commander') => (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options, respondent, affects: [], supersedes: null })).key as string;
+  const ask = async (thread: string, body: string, options: string[], respondent = 'commander', grounds?: string) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options, respondent, grounds, affects: [], supersedes: null })).key as string;
   async function shots(name: string, count: number) {
     for (const view of [page, touch]) await expect(cards(view)).toHaveCount(count);
     for (const [width, height] of SIZES) {
@@ -48,9 +48,11 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await expect(card.locator('time')).toHaveText(/^Waiting \d+m$/);
     await expect(card.getByText('Board Main')).toBeVisible();
     await expect(card.locator('a.grounds')).toHaveAttribute('href', `/agent-company/other/${first}?decision=${one}`);
-    await expect(card.locator('textarea')).toHaveCount(1);
+    await expect(card.locator('textarea, button')).toHaveCount(0);
     await expect(region(page)).not.toContainText('waiting for you');
     await expect(page).toHaveTitle('(1) Agent Company');
+    await expect(region(page).locator('.head')).toContainText('1 waiting');
+    await expect(page.getByRole('toolbar', { name: 'Views' })).not.toContainText('1');
     await shots('one', 1);
 
     const two = await ask(task, '릴리스 노트에 내부 리팩터링도 적습니까, 아니면 사용자가 보는 변화만 적습니까?', []);
@@ -66,8 +68,9 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     expect(await cards(page).evaluateAll(all => all.map(card => card.getAttribute('data-decision')))).toEqual([one, two, three]);
     const written = region(page).locator(`[data-decision="${two}"]`);
     await expect(written.getByText('Goal First use works')).toBeVisible();
-    await expect(written.getByRole('button')).toHaveCount(2);
-    await expect(written.getByRole('link', { name: 'Answer in the conversation ↗', exact: true })).toHaveAttribute('href', `/agent-company/ac/mission:${goal.result.object}/${task}`);
+    await expect(written.getByText('Repository ac')).toBeVisible();
+    await expect(cards(page).locator('button, textarea, input')).toHaveCount(0);
+    await expect(written.getByRole('link', { name: 'Open decision', exact: true })).toHaveAttribute('href', `/agent-company/ac/mission:${goal.result.object}/${task}?decision=${two}`);
     await expect(region(page).getByText('A question for another respondent')).toHaveCount(0);
     const also = region(page).locator('[data-also]');
     await expect(also).toHaveAttribute('data-also', judged);
@@ -81,8 +84,13 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     const overlaps = areas.flatMap((a, i) => areas.slice(i + 1).filter(b => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]));
     expect(overlaps).toEqual([]);
     const log = cards(touch).filter({ hasText: 'Keep the installer log after a successful run?' });
-    await log.getByRole('button', { name: 'Keep the last three', exact: true }).tap();
+    await log.getByRole('link', { name: 'Open decision', exact: true }).tap();
+    const full = touch.locator(`[data-decision-target="${three}"]`);
+    await expect(full.getByRole('button', { name: LONG })).toBeVisible();
+    expect(await overflow(touch)).toBe(0);
+    await full.getByRole('button', { name: 'Keep the last three', exact: true }).tap();
     await expect(log).toHaveCount(0);
+    await touch.getByRole('button', { name: 'Close conversation', exact: true }).tap();
     await expect(cards(page).filter({ hasText: 'Keep the installer log after a successful run?' })).toHaveCount(0);
     const answered = f.show();
     const answer = answered.comments.find(c => c.id === answered.questions.find(q => q.id === three)!.answer)!;
@@ -93,29 +101,54 @@ test('level 0 starts with the decisions waiting for the commander, a tap answers
     await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
 
     const secondTask = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Second observation', requirements: 'Another caller to retain.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
-    const four = await ask(secondTask, 'Should the release note include the refactor?', ['Installation only', 'Whole first use']);
+    const body = 'Should the release note include the refactor?\n' + 'A long explanation of the proposed change.\n'.repeat(20) + 'End of question.';
+    const four = await ask(secondTask, body, ['Installation only', 'Whole first use'], 'commander', 'Read the release notes.');
+    await f.apply('fixture-codex', { operation: 'comment', thread: secondTask, body: 'Follow-up details. '.repeat(120) });
     await expect(cards(page)).toHaveCount(3);
+    for (const view of [touch, page]) {
+      const item = region(view).locator(`[data-decision="${four}"]`);
+      await expect(item).toBeVisible();
+      const lines = await item.locator('.ask').evaluate(el => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight));
+      expect(lines).toBeCloseTo(3, 1);
+      await expect(item).not.toContainText('Read the release notes.');
+      await expect(item.locator('a[href*="?decision="]')).toHaveCount(1);
+      await expect(item.locator('button, textarea')).toHaveCount(0);
+      await view.evaluate(thread => localStorage.setItem(`ac.thread.mode.${thread}`, 'knowledge'), secondTask);
+      const read = item.getByRole('link', { name: 'Read grounds', exact: true });
+      await expect(read).toHaveAccessibleDescription(body.split('\n')[0]);
+      if (view === touch) await read.tap(); else await read.press('Enter');
+      const message = view.locator(`[data-decision-target="${four}"]`);
+      await expect(message).toBeFocused();
+      await expect(message).toContainText('End of question.');
+      await expect(message.locator('.grounds-html')).toHaveText('Read the release notes.');
+      await expect.poll(() => message.evaluate(el => {
+        const pane = el.closest('.pane-body')!.getBoundingClientRect();
+        const top = el.querySelector('.prose')!.getBoundingClientRect().top;
+        return top >= pane.top && top + 24 < pane.bottom;
+      })).toBe(true);
+    }
+    await touch.getByRole('button', { name: 'Close conversation', exact: true }).tap();
+    const detail = page.locator(`[data-decision-target="${four}"]`);
+    const choice = detail.getByRole('button', { name: 'Installation only', exact: true });
     let held = false;
-    await page.route('**/api/commands', async route => { held = await cards(page).last().getByRole('button').first().isDisabled(); await f.apply('fixture-codex', { operation: 'revise', task: secondTask, expected: f.thread(secondTask).basis.task!.expected, title: 'Second observation', requirements: 'Changed criteria after the question.', consumer: 'fixture-claude', reason: 'The requirements changed.' }); await route.continue(); }, { times: 1 });
-    await cards(page).last().getByRole('button', { name: 'Installation only', exact: true }).click();
-    const changed = region(page).getByRole('status');
-    await expect(changed).toHaveText('This question changed; open the conversation');
+    await page.route('**/api/commands', async route => { held = await choice.isDisabled(); await f.apply('fixture-codex', { operation: 'revise', task: secondTask, expected: f.thread(secondTask).basis.task!.expected, title: 'Second observation', requirements: 'Changed criteria after the question.', consumer: 'fixture-claude', reason: 'The requirements changed.' }); await route.continue(); }, { times: 1 });
+    await choice.click();
+    await expect(detail.getByRole('status')).toContainText('must be asked again');
     expect(held).toBe(true);
     await expect(cards(page)).toHaveCount(2);
     expect(f.show().questions.find(q => q.id === four)!.answer).toBeNull();
-    await changed.getByRole('link', { name: 'open the conversation', exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/agent-company/ac/mission:${goal.result.object}/${secondTask}$`));
-    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText(/must be asked again/)).toBeVisible();
-    await expect(changed).toHaveCount(0);
+    await expect(detail.getByRole('button', { name: 'Installation only' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-    await cards(page).filter({ hasText: 'Which scope is reserved for this observation?' }).getByRole('button', { name: 'Installation only', exact: true }).click();
+    await cards(page).first().getByRole('link', { name: 'Open decision' }).click();
+    await page.locator(`[data-decision-target="${one}"]`).getByRole('button', { name: 'Installation only', exact: true }).click();
     await expect(cards(page)).toHaveCount(1);
 
-    await region(touch).locator(`[data-decision="${two}"]`).getByRole('link', { name: 'Answer in the conversation ↗', exact: true }).tap();
+    await region(touch).locator(`[data-decision="${two}"]`).getByRole('link', { name: 'Open decision', exact: true }).tap();
     const pane = touch.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await touch.setViewportSize({ width: 390, height: 664 });
     await pane.getByLabel('Your answer', { exact: true }).tap();
     const keyboard = pane.getByRole('group', { name: 'Virtual keyboard' });
+    expect(await keyboard.evaluate(el => el.dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true })))).toBe(false);
     await keyboard.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).tap();
     await expect(pane.getByLabel('Your answer', { exact: true })).toHaveValue('하');

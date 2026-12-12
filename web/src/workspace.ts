@@ -1,4 +1,4 @@
-import { keyAction } from './compose.generated.ts';
+import { echo, keyAction } from './compose.generated.ts';
 import { segment } from './repository.generated.ts';
 import type { Basis, Journal, Task } from './journal.ts';
 
@@ -9,7 +9,7 @@ export interface Comment { sequence: number; id: string; thread: string; actor: 
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
-export interface Thread { id: string; target: Target; revision: number; generation: number; session: string | null; route_role: string | null; coverage: Coverage; basis: KnowledgeBasis; status: { state: string; label: string; needs_me: boolean; also_needs_me: boolean }; interpretation: { frame: string; current: boolean } | null }
+export interface Thread { done?: boolean; fold_revision?: number; id: string; target: Target; revision: number; generation: number; session: string | null; route_role: string | null; coverage: Coverage; basis: KnowledgeBasis; status: { state: string; label: string; needs_me: boolean; also_needs_me: boolean }; interpretation: { frame: string; current: boolean } | null }
 export type Capability = 'create' | 'work' | 'manage' | 'assess' | 'publish';
 export interface Grant { id: string; issuer: string; session: string; scope: { kind: 'company' } | { kind: 'target'; key: string }; capabilities: Capability[]; source: Source; reason: string; recorded_at: string; revoked_at: string | null; revocation_reason: string | null }
 export interface Commission { id: string; role: 'main'; sessions: string[]; scope: Grant['scope']; capabilities: Capability[]; source: Source; reason: string; generation: number; session: string | null; revoked_at: string | null; revocation_reason: string | null }
@@ -19,6 +19,9 @@ export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
 /** A whiteboard of level 0 as the server draws it: its key is its address, and each conversation is on exactly one. */
 export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; repository: string | null; title: string; threads: string[]; goals: string[]; readings: string[] }
 export interface Question { id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; mending?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'mending' | 'stale' | 'waiting' | 'yours' }
+export function hasGrounds(question: Question) {
+  return !!question.grounds_html || !!question.evidence_present || !!question.images?.length;
+}
 /** A question waiting for the connected identity, as the server lists it: longest waiting first, with the goal it belongs to. */
 export interface Decision { question: string; thread: string; goal: string | null; repository: string | null }
 /** A commander's message waiting for the session responsible for its conversation. */
@@ -69,11 +72,26 @@ export interface Submission { key: string; command: Record<string, unknown> }
 export interface Draft { id: string; revision: number; command: Record<string, unknown> & { operation: 'comment' | 'discuss'; body: string; thread?: string; target?: Target; images?: string[]; report?: string }; written_at: string; revised_at: string }
 /** The conversation or board a draft was written in. */
 export const contextOf = (command: Draft['command']) => command.thread ? `thread.${command.thread}${command.report ? `.report.${command.report}` : ''}` : `board.${targetKey(command.target!)}`;
+export interface Outgoing { id: string; command: Draft['command']; label: string }
+/** Project only outstanding conversation comments. The request key becomes the recorded comment ID. */
+export function outgoingComments(data: Workspace, saved: Submission[], departing: Submission[], pending: SavedSubmission | null, busy: boolean): Outgoing[] {
+  const rows = new Map<string, Outgoing>();
+  function show({ key, command }: Submission, committed: boolean, active: boolean) {
+    if (command.operation !== 'comment' || command.report || typeof command.body !== 'string') return;
+    const label = echo(data.comments.some(c => c.id === key), committed, active);
+    if (label) rows.set(key, { id: key, command: command as Draft['command'], label });
+  }
+  for (const item of saved) show(item, true, false);
+  for (const item of departing) show(item, false, true);
+  if (pending?.actor === data.actor) show(pending.input, !!pending.committed, busy);
+  return [...rows.values()];
+}
+
 /** What a key press in a text input asks for. */
 export const pressed = (e: KeyboardEvent) => keyAction(e.key === 'Enter', e.metaKey || e.ctrlKey, e.shiftKey, e.isComposing || e.keyCode === 229);
 /** `hold` names an open edit that must be saved before anything is sent; each change answers whether the workspace kept it, and `reason` says why the last one was not. */
-export interface Outbox { items: Draft[]; locked: string | null; sending: boolean; online: boolean; reason: string; write(command: Draft['command'], id?: string): Promise<boolean>; revise(id: string, body: string): Promise<boolean>; remove(id: string): Promise<boolean>; hold(save: () => Promise<boolean>): () => void; sendAll(): Promise<void> }
-export interface SavedSubmission { input: Submission; actor: string; committed?: boolean; previousComment?: string | null; opens?: boolean }
+export interface Outbox { actor: string; connection: number; writes: Map<string, Promise<boolean>>; posted(id: string): boolean; items: Draft[]; outgoing: Outgoing[]; failures: Record<string, string>; locked: string | null; sending: boolean; online: boolean; reason: string; write(command: Draft['command'], id?: string, posting?: boolean): Promise<boolean>; revise(id: string, body: string): Promise<boolean>; remove(id: string): Promise<boolean>; hold(save: () => Promise<boolean>): () => void; sendAll(prepare?: () => Promise<boolean>): Promise<void> }
+export interface SavedSubmission { input: Submission; actor: string; committed?: boolean; previousComment?: string | null }
 export function basis(task: Task): Basis {
   return { mission_revision: task.revisions.at(-1)!.mission_revision, revision: task.state.revision, generation: task.state.generation };
 }
@@ -128,6 +146,11 @@ export function lastWords(data: Workspace, thread: Thread): { who: string; at: s
   if (closed) return { who: actorName(data, closed.actor), at: closed.recorded_at, line: `Withdrawn · ${closed.reason.trim().split('\n')[0]}` };
   return last && { who: actorName(data, last.actor), at: last.recorded_at, line: last.body.trim().split('\n')[0].replace(/\s+/g, ' ') };
 }
+export function latestReport(data: Workspace, taskId: string) {
+  const task = data.journal.tasks.find(t => t.id === taskId);
+  return task?.reports.find(report => report.id === task.latest_report);
+}
+
 /** A time of day, or the date once it is older; it never counts up, so what is drawn does not change as the clock moves. */
 export const stamp = (at: string) => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' }); };
 /** The one-line review status for a report's own commit, mirroring Board.lean reviewStatus.

@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import AnswerInput from './AnswerInput.svelte';
   import TargetLinks from './TargetLinks.svelte';
-  import { actorName, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
-  let { data, question, send, disabled, visit, upload, loadImage, loadEvidence }: { data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
+  import { actorName, hasGrounds, type ImageRef, type Question, type Submit, type Target, type Workspace } from './workspace.ts';
+  let { reading, data, question, send, disabled, visit, upload, loadImage, loadEvidence }: { reading?: { id: string }; data: Workspace; question: Question; send: Submit; disabled: boolean; visit: (target: Target) => void; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string> } = $props();
   let answer = $state('');
   let keyboardOpen = $state(false);
   let composing = $state('');
@@ -15,13 +15,26 @@
   let problem = $state('');
   let input = $state<HTMLInputElement>();
   let loaded = $state(false);
+  let card: HTMLElement;
+  const id = $derived(question.id);
   let showGrounds = $state(false);
   let mendReason = $state('');
   let mendOpen = $state(false);
   let evidence = $state('');
   let evidenceLoading = $state(false);
   let evidenceFailed = $state(false);
-  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; if (new URLSearchParams(location.search).get('decision') === question.id) showGrounds = !!question.grounds_html || !!question.evidence_present || (question.images?.length ?? 0) > 0; loaded = true; });
+  onMount(() => { answer = localStorage.getItem(`ac.answer.${question.id}`) ?? ''; loaded = true; });
+  $effect(() => {
+    if (reading?.id !== id) return;
+    showGrounds = true;
+    void tick().then(() => {
+      const message = card?.closest('article');
+      if (!message) return;
+      message.tabIndex = -1;
+      message.focus({ preventScroll: true });
+      message.scrollIntoView({ block: 'start' });
+    });
+  });
   function fetchEvidence() { evidenceFailed = false; evidenceLoading = true; loadEvidence(question.id).then(page => { evidence = page; evidenceLoading = false; }).catch(() => { evidenceFailed = true; evidenceLoading = false; }); }
   $effect(() => { if (!showGrounds || !question.evidence_present || evidence || evidenceLoading || evidenceFailed) return; fetchEvidence(); });
   $effect(() => { if (loaded) localStorage.setItem(`ac.answer.${question.id}`, draft || answer); });
@@ -72,7 +85,7 @@
   }
   function paste(e: ClipboardEvent) { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void attach(files); } }
 </script>
-<section class="question" class:keyboard-open={keyboardOpen} data-state={question.state} data-decision-target={question.id} aria-label="Decision in this conversation">
+<section bind:this={card!} class="question board-card" class:keyboard-open={keyboardOpen} data-state={question.state} aria-label="Decision in this conversation">
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
   {:else if question.state === 'withdrawn' && question.withdrawal}
     <p class="muted" role="status">Withdrawn by {actorName(data, question.withdrawal.actor)}</p>
@@ -83,7 +96,7 @@
   {:else if question.state === 'stale'}<p class="stale" role="status">This question's premise changed, so it must be asked again. Continue the conversation while main asks the new question.</p>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
   {:else if question.state === 'waiting'}<p class="muted">Waiting for {actorName(data, question.respondent)}.</p>
   {/if}
-  {#if question.grounds_html || question.evidence_present || (question.images?.length ?? 0)}
+  {#if hasGrounds(question)}
     <button type="button" class="grounds-toggle" aria-expanded={showGrounds} onclick={() => showGrounds = !showGrounds}>{showGrounds ? 'Hide grounds' : 'Read grounds large'}</button>
     {#if showGrounds}
       <div class="grounds">
@@ -124,17 +137,17 @@
 </section>
 <style>
   .reason { overflow-wrap: anywhere; white-space: pre-wrap; }
-  input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: 2px; }.thumb img { width: 56px; height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { padding: 12px 16px; border: 1px solid var(--line-strong); border-left: 5px solid var(--dim); border-radius: var(--r-l); background: var(--row); margin-top: 12px; }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: 10px 0; }.options button { text-align: left; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: 14px; }form button { justify-self: end; font-size: var(--fs-body); }form button:not(:disabled) { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.stale { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
-  .redone { margin: 4px 0 0; font-size: var(--fs-ui); color: var(--fg); }
-  .grounds-toggle { margin-top: 10px; font-size: var(--fs-body); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
-  .grounds { margin-top: 10px; padding: 12px 16px; background: var(--surface); border-left: 3px solid var(--line-strong); overflow-wrap: anywhere; font-size: var(--fs-read); line-height: 1.7; }
-  .grounds-html :global(p) { margin: 8px 0; }
+  input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: var(--g0); }.thumb img { width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: var(--g6); }form button { justify-self: end; font-size: var(--fs-body); }form button:not(:disabled) { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.stale { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
+  .redone { margin: var(--g1) 0 0; font-size: var(--fs-ui); color: var(--fg); }
+  .grounds-toggle { margin-top: var(--g4); font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
+  .grounds { margin-top: var(--g4); padding: var(--g5) var(--g7); background: var(--surface); border-left: 3px solid var(--line-strong); overflow-wrap: anywhere; font-size: var(--fs-read); line-height: 1.7; }
+  .grounds-html :global(p) { margin: var(--g3) 0; }
   .grounds-html :global(table) { border-collapse: collapse; display: block; overflow-x: auto; }
-  .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: 3px 8px; }
+  .grounds-html :global(td), .grounds-html :global(th) { border: 1px solid var(--line-strong); padding: var(--g1) var(--g3); }
   .grounds-html :global(pre) { overflow-x: auto; white-space: pre-wrap; }
-  .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: 10px; }
-  .grounds-pic { display: block; width: 100%; margin-top: 10px; }
-  .mend { margin-top: 10px; }
-  .mend button { font-size: var(--fs-ui); padding: 6px 12px; color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
+  .evidence-frame { display: block; width: 100%; height: 70vh; border: 1px solid var(--line-strong); background: var(--surface); margin-bottom: var(--g4); }
+  .grounds-pic { display: block; width: 100%; margin-top: var(--g4); }
+  .mend { margin-top: var(--g4); }
+  .mend button { font-size: var(--fs-ui); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
   .actions { display: flex; justify-content: flex-end; gap: var(--g4); flex-wrap: wrap; }
   @media (max-width: 650px), (pointer: coarse) { .options button, form button, .grounds-toggle, .mend button { min-height: var(--tap); } :global(.pane:has(.question.keyboard-open) > .composer) { display: none; } }</style>

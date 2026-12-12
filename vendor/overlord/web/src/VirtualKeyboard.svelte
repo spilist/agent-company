@@ -38,10 +38,11 @@
     ontext: (text: string, ime?: boolean) => void;
     onkey: (key: string) => void;
     oncompose: (text: string) => void;
+    onpreview?: ((text: string | null) => void) | undefined;
     onmenu?: ((id: ArcMenuId) => void) | undefined;
   }
 
-  let { disabled, control, oncontrol, oncopy, onpaste, onhide, ontext, onkey, oncompose, onmenu }: Props = $props();
+  let { disabled, control, oncontrol, oncopy, onpaste, onhide, ontext, onkey, oncompose, onpreview, onmenu }: Props = $props();
 
   type Lang = 'ko' | 'en';
   type PanelMode = 'text' | 'emoji' | 'math';
@@ -162,6 +163,23 @@
     consumeOnceShift();
   }
 
+  function character(entry: ActiveChar): string {
+    return displayOf(entry.key, {
+      shiftActive,
+      forceShift: entry.swipedUp,
+      altIndex: entry.altIndex,
+      chordShift: entry.chordShift,
+    });
+  }
+
+  function preview(entry: ActiveChar | null): string | null {
+    if (!entry || shouldUseCharNub(entry) || ctrlActive || altActive || entry.chordCtrl || entry.chordAlt) return null;
+    const ch = character(entry);
+    if (lang !== 'ko' || !/^[ㄱ-ㅎㅏ-ㅣ]$/.test(ch)) return composer.composing() + ch;
+    const step = composer.preview(ch);
+    return step.commit + step.composing;
+  }
+
   function emitChar(entry: ActiveChar): void {
     if (disabled) return;
     if ((ctrlActive || entry.chordCtrl) && entry.key.latin) {
@@ -172,12 +190,7 @@
       emitAltChar(entry);
       return;
     }
-    const ch = displayOf(entry.key, {
-      shiftActive,
-      forceShift: entry.swipedUp,
-      altIndex: entry.altIndex,
-      chordShift: entry.chordShift,
-    });
+    const ch = character(entry);
     if (shiftHeld) shiftChordUsed = true;
     if (lang === 'ko' && /^[ㄱ-ㅎㅏ-ㅣ]$/.test(ch)) {
       const step = composer.input(ch);
@@ -196,6 +209,7 @@
     for (const entry of activeChars.values()) {
       if (isPendingChar(entry)) latest = entry;
     }
+    onpreview?.(preview(latest));
     const isDown = Boolean(latest && latest.axis === 'down' && latest.swipedUp);
     charState = {
       id: latest?.id ?? '',
@@ -476,7 +490,7 @@
     }
   }
 
-  function clearActiveChars(): void {
+  export function clearActiveChars(): void {
     let hadNub = false;
     for (const c of activeChars.values()) {
       clearTimeout(c.holdTimer);

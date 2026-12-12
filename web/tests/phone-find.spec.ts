@@ -73,11 +73,16 @@ for (const trial of ['board tap', 'conversation reopen'] as const) {
       expect(state.log.focus).not.toContain('Find a conversation');
       expect(state.active).not.toBe('Find a conversation');
       expect(state.open).toBe(board ? 'false' : 'true');
-      expect(state.search).toBe(board ? '' : 'Alpha');
+      expect(state.search).toBe(board ? undefined : 'Alpha');
       if (board) {
         expect(state.log.touches).toEqual([expect.stringMatching(/^keyboard /)]);
         // A covered button can line up with a consonant that completes the syllable.
         expect(text.normalize('NFD').startsWith('하'.normalize('NFD'))).toBe(true);
+        await expect(draft).toBeFocused();
+        await toggle();
+        await expect(find).toBeVisible();
+        await expect(find).toHaveValue('');
+        expect((await events.jsonValue()).focus).not.toContain('Find a conversation');
       } else {
         expect(text).toBe('하');
         await toggle();

@@ -24,7 +24,7 @@
     const timer = setInterval(() => void refresh(), 5000);
     return () => { stopped = true; clearInterval(timer); };
   });
-  function open(peer: Peer, pane: string) { location.href = `${page}/t/${encodeURIComponent(peer.name)}/${encodeURIComponent(pane.replace(/^%/, ''))}`; }
+  function open(peer: Peer, pane: string) { location.href = `${page}/t/${encodeURIComponent(peer.name)}/${encodeURIComponent(pane.replace(/^%/, ''))}?from=${encodeURIComponent(location.origin + location.pathname)}`; }
 </script>
 <section aria-label="Overlord terminals">
   {#if error}<p role="status">{error}</p>{/if}
