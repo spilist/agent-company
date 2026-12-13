@@ -275,9 +275,9 @@ Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
 **Missing** means the worker could not find the CLI on its PATH.
 **At limit** means a current quota check found no allowance left.
-A date below the status identifies the last real report.
+A date below the status identifies the last real report, marked ↻ when it came from an automatic start.
 Select a status to read the reason, full timestamp, automatic pickup, tests and task links.
-The question mark beside Auto explains readiness, dates and local automatic starts.
+The question mark beside Auto explains readiness, dates, the automatic mark and why peers stay unconfirmed.
 
 Machines without a current check or any deliveries appear below the table.
 Select one to see why readiness is unknown.
@@ -336,9 +336,9 @@ mv "$next" "$file"
 ```
 
 The controller never uses a stored survey to authorize a start; a [peer start](#peer-starts) carries its own survey, checked within thirty seconds.
-The automatic pickup indicator describes only the local seat loop.
-[Peer pickup](#peer-pickup) assigns work to an existing session through a separate opt-in command.
-The remote label describes this controller's reach and says nothing about another controller's settings.
+A peer's survey shows readiness only, never that its timer runs.
+A delivery from a registered [peer start](#peer-starts) counts as automatic with its report time, like a confirmed local seat start.
+[Peer pickup](#peer-pickup) assigns work to an existing session through a separate opt-in command and never counts as an automatic start.
 See [remote registration](../../../../../docs/Install.md#start-the-session-and-register-it) for manual work.
 A separate loop on another store would have independent reservations and could exceed a shared seat limit.
 
@@ -494,11 +494,14 @@ Tests display separately and never replace the latest real report.
 A wait, an uncertain report, a new assignee or an open pane cannot supply a delivery.
 The report link opens the task conversation.
 A report does not establish acceptance or slot release.
-The report field `seat_start` is true for a confirmed local seat-loop start and false when no matching seat-loop record exists.
-Both automatic resumes and manual launches can lack that record.
-A missing or unreadable seat ledger leaves a local delivery's origin unknown (`null`).
+The report field `seat_start` is true for a confirmed local seat-loop start or, on a peer, a registered or finished peer start for the same session and task.
+It is false when the readable ledger has no matching record.
+Automatic resumes, manual launches and peer pickup can lack that record.
+Every peer start writes the controller's peer ledger, so its absence means none was recorded.
+A missing local seat ledger, an unreadable ledger or a peer reservation whose registration was not recorded as complete leaves the delivery's origin unknown (`null`).
+[Rotation.lean](../../journal/spec/Rotation.lean) keeps each host's evidence to its own ledger.
 
-Only a confirmed local seat start for the same session and task can establish automatic use.
+Only a recorded automatic start for the same session and task can establish automatic use.
 Off takes precedence when the loop is disabled or a CLI is excluded.
 When all claimable slots are held, the tick authenticates main against the same store and records the full capacity without fetching the board. [Worker.lean](../../journal/spec/Worker.lean) proves this decision independent of pending reports and available work.
 With a free slot, the tick reads tasks, conversation targets and holds from one journal snapshot with the types the board uses; when no task is a candidate even without an open predecessor and with a routable conversation, it authenticates main the same way and records `no_work` (nothing ready) or `ready_held` (with taken, held and conversationless counts) without fetching the board.
@@ -509,6 +512,7 @@ When the fetched board selects nothing, the tick records `no_work` without ready
 An enabled loop needs a successful authenticated tick in this serving process for the current settings version within the last thirty seconds.
 After a restart, failed preflight or stalled tick, pickup stays unobserved until the next successful check.
 In use means currently fit with a real automatic delivery in the retained history.
+Only the local tick observes a running start loop, so a peer shows Auto off or Auto unconfirmed however fresh its survey; its automatic deliveries still show with their times.
 Test only means only test deliveries have been observed automatically.
 Other enabled combinations are unobserved.
 Removing peer readings and annotations drops that evidence on the next page refresh.
