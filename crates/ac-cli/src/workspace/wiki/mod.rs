@@ -288,6 +288,7 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
             )?;
             let p = load(db, &record.proposal)?;
             facts.proposal = p.thread == *thread;
+            facts.disposer = super::generated::disposer(facts.publish, p.actor == request.actor);
         }
         Command::Publish {
             thread,
