@@ -206,6 +206,8 @@ fn stale_output_preserves_recovery_context_and_reports_its_version() {
     );
     let context = result["hookSpecificOutput"]["additionalContext"].as_str();
     assert!(context.unwrap().contains("source marker"));
+    let decision = r#"{"hookSpecificOutput":{"permissionDecision":"deny"}}"#;
+    assert_eq!(stale(Moment::PreTool, decision), decision);
     assert_eq!(stale(Moment::Stop, "handed"), "handed");
     let result: Value = serde_json::from_str(&stale(Moment::Prompt, "{}")).unwrap();
     assert!(
