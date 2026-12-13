@@ -145,4 +145,11 @@ fn commander_precedence_and_the_older_report_cases() {
         view["questions"][0]["withdrawal"]["actor"] = json!("commander");
         assert!(clear(&view), "withdrawn by the commander on {report}");
     }
+    // Staleness alone does not release an older report's unanswered commander question.
+    let mut view = workspace();
+    ask_commander(&mut view, "cq", "earlier", &install(), None);
+    view["questions"][0]["current"] = json!(false);
+    view["questions"][0]["state"] = json!("stale");
+    decide(&mut view, "mq", "report", &install());
+    assert!(!clear(&view));
 }

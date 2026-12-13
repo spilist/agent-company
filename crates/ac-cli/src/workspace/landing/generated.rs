@@ -106,11 +106,11 @@ pub fn main_eligible(self_asked: bool, asked_as_main: bool, answered_as_main: bo
 }
 
 /// An unanswered commander question leaves the decision to the commander unless the commander
-/// settled it, or it belongs to an older report and is no longer open.
+/// settled it, or it belongs to an older report and was withdrawn. A stale question still counts.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn commander_unsettled(for_commander: bool, related: bool, answered: bool, settled: bool, this_report: bool, open: bool) -> bool {
-    (((for_commander && related) && !answered) && !settled) && (this_report || open)
+pub fn commander_unsettled(for_commander: bool, related: bool, answered: bool, settled: bool, this_report: bool, outstanding: bool) -> bool {
+    (((for_commander && related) && !answered) && !settled) && (this_report || outstanding)
 }
 
 /// The commander's decision on this report wins. Otherwise main decides unless vetoed.

@@ -206,7 +206,7 @@ pub(super) fn decision_for(
             !q["answer"].is_null(),
             settled,
             same,
-            q["current"] == true || q["state"] == "mending",
+            q["withdrawal"].is_null() || q["state"] == "mending",
         );
         let offered = if direct { install_option(q)? } else { None };
         if let Some(option) = offered {

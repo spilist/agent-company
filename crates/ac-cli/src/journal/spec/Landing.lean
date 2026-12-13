@@ -67,17 +67,17 @@ def mainEligible (selfAsked askedAsMain answeredAsMain grounded quiet : Bool) : 
   selfAsked && askedAsMain && answeredAsMain && grounded && quiet
 
 /-- An unanswered commander question leaves the decision to the commander unless the commander
-settled it, or it belongs to an older report and is no longer open. -/
-def commanderUnsettled (forCommander related answered settled thisReport «open» : Bool) : Bool :=
-  forCommander && related && !answered && !settled && (thisReport || «open»)
+settled it, or it belongs to an older report and was withdrawn. A stale question still counts. -/
+def commanderUnsettled (forCommander related answered settled thisReport outstanding : Bool) : Bool :=
+  forCommander && related && !answered && !settled && (thisReport || outstanding)
 
 theorem closed_question_on_an_older_report_never_vetoes (f r a s : Bool) :
     commanderUnsettled f r a s false false = false := by
   cases f <;> cases r <;> cases a <;> cases s <;> rfl
 
-theorem withdrawing_this_reports_commander_question_keeps_the_veto («open» : Bool) :
-    commanderUnsettled true true false false true «open» = true := by
-  cases «open» <;> rfl
+theorem withdrawing_this_reports_commander_question_keeps_the_veto (outstanding : Bool) :
+    commanderUnsettled true true false false true outstanding = true := by
+  cases outstanding <;> rfl
 
 /-- The commander's decision on this report wins. Otherwise main decides unless vetoed. -/
 def installDecision (commander : Option Bool) (vetoed : Bool) (main : Option Bool) : Option Bool :=

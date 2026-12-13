@@ -99,4 +99,32 @@ fn main_install_decision_keeps_write_time_authorship_and_the_commanders_question
             .status
             .success()
     );
+    // A withdrawal by main is recorded as main's, which decision_for reads as unsettled.
+    assert!(
+        ask(&w, "pause", "worker-b", &task, "commander", None)
+            .status
+            .success()
+    );
+    w.apply(
+        "withdraw-pause",
+        "worker-b",
+        json!({"operation":"withdraw_question","thread":task,"question":"pause","reason":"Fixture"}),
+    );
+    let view = w.show();
+    let pause = view["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|q| q["id"] == "pause")
+        .unwrap();
+    assert_eq!(pause["withdrawal"]["actor"], "worker-b");
+    assert!(pause["answer"].is_null() && pause["superseded_by"].is_null());
+    assert_eq!(pause["basis"]["task"], thread(&w, &task)["basis"]["task"]);
+    assert!(
+        view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["sequence"].is_i64())
+    );
 }
