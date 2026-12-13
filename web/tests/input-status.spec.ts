@@ -159,7 +159,7 @@ test('a pre-commit poll cannot replace the saved indication before a post-commit
     releaseNew();
     await expect(note).not.toContainText('Message saved; waiting for workspace update');
     await expect(page.getByText('New saved input', { exact: true }).last()).toBeVisible();
-  } finally { releaseOld(); releaseNew(); await f.close(); }
+  } finally { releaseOld(); releaseNew(); await f.closeRouted(page); }
 });
 
 test('lost response keeps the prior message status even after the new message appears', async ({ page }) => {

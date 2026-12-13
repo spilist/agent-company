@@ -4,9 +4,7 @@ import { pane, shot, sizes, started } from './comment-fixture.ts';
 const test = base.extend<{ fixture: Awaited<ReturnType<typeof started>> }>({
   fixture: async ({ page }, use) => {
     const f = await started(page);
-    try { await use(f); } finally {
-      try { await page.unrouteAll({ behavior: 'wait' }); } finally { await f.close(); }
-    }
+    try { await use(f); } finally { await f.closeRouted(page); }
   },
 });
 
