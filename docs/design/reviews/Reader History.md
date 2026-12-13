@@ -64,3 +64,35 @@ The second checkout trial covered a rooted span and a relative Markdown link but
 Opening it from a nested guide produced a root path and a 409 instead of the review text.
 The [trial](../../../web/tests/company-stats.spec.ts) now follows the span and checks the rendered body and repository path.
 The adapter preserves explicit relative paths for the Markdown resolver while unprefixed paths keep the checkout root.
+
+## Returning to an activated document
+
+A same-tab visit from Documents must return to the selected file on browser Back if the same account can still see that address.
+[Review 299](https://github.com/spilist/agent-company/pull/299) identified that a pointer can open a link without focusing it.
+The [phone trial](../../../web/tests/phone-layout.spec.ts) reproduced the defect at `118ae6a8` in isolated Chromium at 390 and 1280 pixels.
+Run the isolated Playwright command for `phone-layout.spec.ts` with `-g 'Back restores a document'` in the built web checkout.
+The launcher supplies a disposable home and restricted command path.
+At both widths, calling the visible link’s native click method without focus opened the expected article.
+After Back, the list showed Documents closed and the row failed the viewport check.
+Ordinary pointer tests passed on the same build.
+
+The [list](../../../web/src/Links.svelte) at line 40 of that revision captured the focused anchor, so a successful visit could produce an empty snapshot.
+The [original checks](../../../web/tests/repositories.spec.ts) at lines 103–113 sampled touch and mouse clicks that both assigned focus in Chromium.
+Changing only activation exposed the missing case.
+The list now takes the address from SvelteKit’s same-tab link navigation and checks both the account and address on return.
+A cached page also restores the row when the browser shows it again.
+The two trials now observe the file in the viewport with keyboard focus.
+The repository checks also exercise modified clicks and a shared file address across accounts.
+
+The page snapshot owns the selected view, the directory disclosures own visibility, and the [reader](../../../web/src/Reader.svelte) already follows the event target for passage history.
+The static Links exit still starts a fresh list.
+The four phone and desktop navigation cases use the [checkout file endpoint](../../../crates/ac-cli/src/workspace/server/repo_files.rs) on Linux.
+The endpoint returned HTTP 409 on macOS, where descriptor-based reads are unsupported.
+On that host the [test fixture](../../../web/tests/workspace-fixture.ts) supplies HTML only for the selected file’s exact request. The listing, link activation, Back and Forward still use the application.
+These checks do not establish device behavior or checkout reads on macOS.
+Independent review remains useful because the result depends on browser navigation and focus behavior.
+
+At `98acc917`, a reviewer extended each trial with a second Back after Forward.
+Both widths failed on Chromium and WebKit. The first return had consumed the saved address, and Forward left the list without another click to supply it.
+The list now retains a matching visit through history traversal and replaces it on the next link navigation.
+The four trials check row visibility and focus on both returns. A cached page checks against the account currently rendered by that page.

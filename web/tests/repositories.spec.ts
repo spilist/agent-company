@@ -151,3 +151,109 @@ test('repository release request waits for settings and carries the verified rev
     expect(f.show().repositories[0].release_targets?.preview.status).toBe('idle');
   } finally { await f.close(); }
 });
+
+for (const width of [390, 1280]) test.describe(`document folders at ${width}px`, () => {
+  const phone = width === 390;
+  test.use({ viewport: { width, height: phone ? 844 : 800 }, hasTouch: phone, isMobile: phone, colorScheme: phone ? 'dark' : 'light' });
+
+  test('open a nested design and return to its row', async ({ page }, info) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      await f.documentPreview(page);
+      await f.connect(page);
+      await page.getByRole('button', { name: 'Links', exact: true }).click();
+      const tree = page.getByRole('navigation', { name: 'Reading' });
+      await tree.getByText('Documents', { exact: true }).click();
+      const root = tree.getByText('ac / docs', { exact: true });
+      const design = tree.getByText('design', { exact: true });
+      const guide = tree.getByRole('link', { name: 'Workspace Visual Language.md' });
+      await expect(design).toBeVisible();
+      await expect(guide).toBeHidden();
+      await root.click();
+      await expect(design).toBeHidden();
+      await root.click();
+      await tree.getByText('adr', { exact: true }).click();
+      const decision = tree.getByRole('link', { name: 'State Ownership.md' });
+      await expect(decision).toHaveAccessibleDescription(/SQLite owns/);
+      const name = (await decision.getByText('State Ownership.md').boundingBox())!;
+      const preview = (await decision.getByText(/SQLite owns/).boundingBox())!;
+      expect(preview.height).toBeLessThan(2 * name.height);
+      expect(preview.x - (phone ? name.x : name.x + name.width)).toBeLessThan(name.height);
+      await expect(guide).toBeHidden();
+      expect(await tree.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      await page.screenshot({ path: info.outputPath('folders.png') });
+      await design.click();
+      await expect(guide).toBeVisible();
+      if (phone) await guide.tap();
+      else await guide.click();
+      await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Checkout · ac / docs/design/Workspace Visual Language.md');
+      await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
+      await page.goBack();
+      await expect(guide).toBeInViewport();
+      await expect(guide).toBeFocused();
+      await page.screenshot({ path: info.outputPath('return.png') });
+      await page.goForward();
+      await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
+      await page.goBack();
+      await expect(guide).toBeInViewport();
+      await expect(guide).toBeFocused();
+    } finally { await f.close(); }
+  });
+});
+
+test('modified document clicks keep their native action and leave no return target', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Links', exact: true }).click();
+    const tree = page.getByRole('navigation', { name: 'Reading' });
+    await tree.getByText('Documents', { exact: true }).click();
+    const file = tree.getByRole('link', { name: 'Decisions.md', exact: true });
+    await file.focus();
+    const intercepted = await file.evaluate(link => {
+      const results: boolean[] = [];
+      for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+        // Observe the final click state before suppressing the browser's tab, window or download.
+        window.addEventListener('click', event => {
+          results.push(event.defaultPrevented);
+          event.preventDefault();
+        }, { once: true });
+        link.dispatchEvent(new MouseEvent('click', { ...modifier, bubbles: true, cancelable: true }));
+      }
+      return results;
+    });
+    expect(intercepted).toEqual([false, false, false, false, false]);
+    await page.reload();
+    await expect(tree).toBeVisible();
+    await expect(file).toBeHidden();
+  } finally { await f.close(); }
+});
+
+test('Back does not restore the same document address under a different account', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const state = f.show();
+    state.actor = 'fixture-codex';
+    state.files = f.origin + '/files';
+    await page.route('**/api/state', route => route.fulfill({ json: state }));
+    await page.route('**/files?*', route => route.fulfill({ contentType: 'text/html', body: 'File opened' }));
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Links', exact: true }).click();
+    const tree = page.getByRole('navigation', { name: 'Reading' });
+    const expand = tree.getByText('Documents', { exact: true });
+    await expand.click();
+    const file = tree.getByRole('link', { name: 'Decisions.md', exact: true });
+    const original = await file.getAttribute('href');
+    await file.click();
+    await expect(page.getByText('File opened')).toBeVisible();
+    state.actor = 'fixture-claude';
+    await page.goBack();
+    await expect(tree).toBeVisible();
+    await expect(file).toBeHidden();
+    await expand.click();
+    await expect(file).toHaveAttribute('href', original!);
+  } finally { await f.close(); }
+});
