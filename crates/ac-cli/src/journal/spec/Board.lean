@@ -391,30 +391,56 @@ def urgency : Level → Nat
 theorem attention_is_listed_before_unknown_and_unknown_before_fine :
     urgency .attention < urgency .unknown ∧ urgency .unknown < urgency .ok := by decide
 
-/-- The review status one line on a report card shows for that report's own commit.
-A commit-bearing report whose source is uncredited, whose head changed, or whose receipt
-is missing is unknown, never a pass; a blocked review stays blocked. Documented here and
-drawn by the web client, which already shows the summary, evidence and assessment lines
-beside it so the line repeats none of them. -/
+/-- The review status one line on a report card shows for that report's own commit, computed by
+the server from the reviews recorded with that exact commit. A commitless report is unknown. Any
+unresolved finding, or a delivered block without findings, at that commit is blocked, whatever else
+passed. Fewer credited reviews than the proposal's critique selection, or a selection of zero, is
+unknown, never a pass. A delivered block whose findings were all settled without a fix is shown as
+overruled, so a disposition never turns a reviewer's block into a pass. The web client draws the
+status and repeats no rule. -/
 inductive ReviewStatus where
-  | unknown | pass | blocked
+  | unknown | pass | overruled | blocked
   deriving Repr, DecidableEq
 
-def reviewStatus (hasCommit credited receiptPresent commitMatches blocked : Bool) : ReviewStatus :=
-  if !hasCommit || !credited || !receiptPresent || !commitMatches then .unknown
+/-- A delivered finding stays unresolved until it has a disposition, and a disposition that
+promises a fix (Act Before Ship or Bundle Anyway) needs resolution evidence too. -/
+def findingUnresolved (disposed promisesFix resolved : Bool) : Bool :=
+  !disposed || (promisesFix && !resolved)
+
+theorem an_undisposed_finding_is_unresolved (promisesFix resolved : Bool) :
+    findingUnresolved false promisesFix resolved = true := by simp [findingUnresolved]
+
+theorem a_promised_fix_without_evidence_is_unresolved :
+    findingUnresolved true true false = true := by decide
+
+/-- Credited reviews cover a commit when the proposal selected review at all and at least that
+many distinct contexts and perspectives were credited at that commit. -/
+def reviewCovered (needed credited : Nat) : Bool := 0 < needed && needed ≤ credited
+
+theorem a_zero_selection_never_covers (credited : Nat) : reviewCovered 0 credited = false := by
+  simp [reviewCovered]
+
+def reviewStatus (hasCommit blocked covered deliveredBlock : Bool) : ReviewStatus :=
+  if !hasCommit then .unknown
   else if blocked then .blocked
+  else if !covered then .unknown
+  else if deliveredBlock then .overruled
   else .pass
 
-theorem a_missing_receipt_is_unknown_not_a_pass (hasCommit credited commitMatches blocked : Bool) :
-    reviewStatus hasCommit credited false commitMatches blocked = .unknown := by
-  cases hasCommit <;> cases credited <;> cases commitMatches <;> cases blocked <;> simp [reviewStatus]
+theorem a_commitless_report_is_unknown (blocked covered deliveredBlock : Bool) :
+    reviewStatus false blocked covered deliveredBlock = .unknown := by simp [reviewStatus]
 
-theorem a_changed_head_is_unknown_not_a_pass (hasCommit credited receiptPresent blocked : Bool) :
-    reviewStatus hasCommit credited receiptPresent false blocked = .unknown := by
-  cases hasCommit <;> cases credited <;> cases receiptPresent <;> cases blocked <;> simp [reviewStatus]
+theorem an_unresolved_finding_is_never_a_pass (hasCommit covered deliveredBlock : Bool) :
+    reviewStatus hasCommit true covered deliveredBlock ≠ .pass := by
+  cases hasCommit <;> simp [reviewStatus]
 
-theorem a_commitless_report_is_unknown (credited receiptPresent commitMatches blocked : Bool) :
-    reviewStatus false credited receiptPresent commitMatches blocked = .unknown := by simp [reviewStatus]
+theorem uncovered_is_never_a_pass (hasCommit blocked deliveredBlock : Bool) :
+    reviewStatus hasCommit blocked false deliveredBlock ≠ .pass := by
+  cases hasCommit <;> cases blocked <;> simp [reviewStatus]
+
+theorem a_delivered_block_is_never_a_pass (hasCommit blocked covered : Bool) :
+    reviewStatus hasCommit blocked covered true ≠ .pass := by
+  cases hasCommit <;> cases blocked <;> cases covered <;> simp [reviewStatus]
 
 /-- Whether a comment may name a report: only when it names one, that report exists, and it
 belongs to the same work the comment's conversation is about. An unbound comment is allowed. -/
@@ -526,6 +552,10 @@ rust_module rules where
   emit_fn mark
   emit_fn urgency
   emit_fn reportBound
+  emit_type ReviewStatus "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn findingUnresolved
+  emit_fn reviewCovered
+  emit_fn reviewStatus
   emit_fn offerable
   emit_fn idleSeconds
 

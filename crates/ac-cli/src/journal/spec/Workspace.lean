@@ -11,7 +11,7 @@ inductive Action where
 inductive Guard where
   | authenticated | commander | administrator | session | participant | create | work | manage | assess
   | publish | routed | basis | covered | previous | proposal | reviewed | decisions
-  | lifecycle | enrolled | respondent | author
+  | lifecycle | enrolled | respondent | author | disposer
   deriving Repr, DecidableEq
 
 inductive Capability where
@@ -24,7 +24,7 @@ def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .cont
   .releaseTarget, .release, .releaseClaim, .releaseObservation]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed, .decisions,
-  .lifecycle, .enrolled, .respondent, .author]
+  .lifecycle, .enrolled, .respondent, .author, .disposer]
 def required : Action → List Guard
   | .register | .grant | .revoke => [.administrator]
   | .commission | .revokeCommission | .attestSource | .wip | .retro | .seatLoop => [.commander]
@@ -45,7 +45,7 @@ def required : Action → List Guard
   | .observe | .retract => [.session]
   | .amend => [.participant, .author]
   | .review => [.participant, .proposal]
-  | .dispose => [.publish, .proposal]
+  | .dispose => [.participant, .disposer, .proposal]
   | .assess => [.assess]
   | .propose => [.participant, .basis, .covered, .previous]
   | .publish => [.publish, .basis, .covered, .proposal, .previous, .reviewed, .decisions]
@@ -156,6 +156,27 @@ theorem an_unbound_review_is_never_eligible (subject independent complete availa
 theorem a_changed_head_never_binds (credited receiptPresent : Bool) :
     reviewBound credited false receiptPresent = false := by simp [reviewBound]
 
+/-- Who may settle a delivered finding: a holder of the publish grant, as before, or the author of
+the proposal the review was delivered on, who delegated the review and integrates its findings. -/
+def disposer (publish author : Bool) : Bool := publish || author
+
+theorem a_publisher_still_disposes (author : Bool) : disposer true author = true := by simp [disposer]
+
+theorem a_stranger_without_publish_never_disposes : disposer false false = false := by decide
+
+/-- Whether a review may be recorded with the commit it names. A review without a commit, or naming
+the head its proposal now expects, is recorded; so is a candidate head no report of the task has
+named yet, which counts only once a report names it. A head that a report named and that is no
+longer expected is refused, so a review of a superseded head is never written as current. -/
+def reviewCommitRecordable (namesCommit matchesExpected namedByReport : Bool) : Bool :=
+  !namesCommit || matchesExpected || !namedByReport
+
+theorem a_superseded_head_is_never_recorded :
+    reviewCommitRecordable true false true = false := by decide
+
+theorem a_candidate_head_is_recorded_before_its_report :
+    reviewCommitRecordable true false false = true := by decide
+
 def reviewReady (needed eligible : Nat) (blockers : Bool) : Bool :=
   needed ≤ 2 && eligible ≥ needed && !blockers
 
@@ -239,7 +260,7 @@ def Guard.name : Guard → String
   | .assess => "assess" | .publish => "publish" | .routed => "routed" | .basis => "basis"
   | .covered => "covered" | .previous => "previous" | .proposal => "proposal" | .reviewed => "reviewed" | .decisions => "decisions"
   | .lifecycle => "lifecycle" | .enrolled => "enrolled" | .respondent => "respondent"
-  | .author => "author"
+  | .author => "author" | .disposer => "disposer"
 
 def peerRequest (session mainRoute currentMain : Bool) : Bool :=
   session && mainRoute && !currentMain
@@ -478,6 +499,8 @@ rust_module rules where
   emit_fn reviewEligible
   emit_fn reviewBound
   emit_fn reviewReady
+  emit_fn disposer
+  emit_fn reviewCommitRecordable
   emit_fn fresh
   emit_fn peerRequest
   emit_fn replyOwed

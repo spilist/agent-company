@@ -30,6 +30,29 @@ fn proposal(w: &Workspace, thread: &str, required: u8) -> Value {
 fn publish(w: &Workspace, thread: &str, proposal: &str) -> Value {
     json!({"operation":"publish","thread":thread,"proposal":proposal,"digest":w.show()["wiki"]["proposals"].as_array().unwrap().iter().find(|p|p["id"]==proposal).unwrap()["digest"]})
 }
+/// A message that keeps a reviewer's delivered result; its ID is the review's receipt.
+fn keep_result(w: &Workspace, thread: &str, id: &str) {
+    w.apply(
+        id,
+        "worker-a",
+        json!({"operation":"comment","thread":thread,"body":"The reviewer's delivered result, kept verbatim."}),
+    );
+}
+fn bound(w: &Workspace, thread: &str, proposal: &str, context: &str, commit: &str) -> Value {
+    let mut r = review(w, thread, proposal, context, context);
+    r["review"]["commit"] = json!(commit);
+    r["review"]["receipt"] = json!(format!("kept-{context}"));
+    r
+}
+fn card(w: &Workspace, report: &str) -> Value {
+    w.show()["wiki"]["report_reviews"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["report"] == report)
+        .cloned()
+        .unwrap_or(Value::Null)
+}
 fn review(w: &Workspace, thread: &str, proposal: &str, context: &str, lens: &str) -> Value {
     let p = w.stored_proposal(proposal);
     json!({"operation":"review","thread":thread,"proposal":proposal,"review":{"digest":p["digest"],"basis":p["basis"],"context":context,"lens":lens,"evidence":[{"reference":"fixture independent review","observation":"Read the exact proposal and basis."}],"verdict":"pass","complete":true,"available":true,"unread":"External integrations are excluded.","findings":[]}})
@@ -451,6 +474,15 @@ fn review_bound_to_head_refuses_inherited_approval() {
     let expected = basis(&w, task)["task"]["expected"].clone();
     let head_a = "1".repeat(40);
     w.apply("report-a","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"The fixture is at head A.","commit":head_a,"evidence":[{"reference":"fixture","observation":"Inspected head A."}]}));
+    for receipt in [
+        "review-A",
+        "review-A2",
+        "review-A3",
+        "review-B",
+        "review-B2",
+    ] {
+        keep_result(&w, task, receipt);
+    }
     w.apply("task-proposal", "worker-a", proposal(&w, task, 2));
     let bound = review(&w, task, "task-proposal", "fresh-intent", "intent");
     let mut bound = bound;
@@ -515,5 +547,127 @@ fn review_bound_to_head_refuses_inherited_approval() {
         "worker-a",
         publish(&w, task, "task-proposal-b"),
     );
+    let _ = document;
+}
+
+/// Reviews delivered before the report name the candidate head they read; they count on the card
+/// only once a report names that head, a superseded head is refused, a receipt must be a kept
+/// message, the proposal's author settles findings without the publish grant, and the card never
+/// turns an unresolved finding, a delivered block, a deferral or a missing perspective into a pass.
+#[test]
+fn reviews_before_the_report_bind_to_the_head_it_names() {
+    let w = Workspace::new();
+    let document = discuss(&w, "original", "commander", "pre-report-review");
+    grant(
+        &w,
+        "delegation",
+        json!(["create", "work", "assess"]),
+        json!({"kind":"company"}),
+    );
+    let receipt = w.apply("pre-task","worker-a",json!({"operation":"open","title":"Pre-report review","body":"I will review before reporting.","requirements":"Bind reviews to the reported head.","session":null,"consumer":"worker-a"}));
+    let task = receipt["result"]["object"].as_str().unwrap();
+    let expected = basis(&w, task)["task"]["expected"].clone();
+    let sortie = w.apply(
+        "pre-take",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":expected}),
+    )["result"]["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (head_x, head_y) = ("3".repeat(40), "4".repeat(40));
+    for context in [
+        "intent", "state", "block", "second", "defer", "late", "plan",
+    ] {
+        keep_result(&w, task, &format!("kept-{context}"));
+    }
+    w.apply("plan", "worker-a", proposal(&w, task, 2));
+    // A plan review names no head; candidate reviews name the head they read before any report.
+    let mut plan = review(&w, task, "plan", "plan", "plan");
+    plan["review"]["receipt"] = json!("kept-plan");
+    w.apply("plan-review", "worker-a", plan);
+    let first = w.apply(
+        "intent-x",
+        "worker-a",
+        bound(&w, task, "plan", "intent", &head_x),
+    );
+    assert_eq!(first["result"]["eligible"], false);
+    let mut unkept = bound(&w, task, "plan", "unkept", &head_x);
+    unkept["review"]["receipt"] = json!("no-such-message");
+    w.reject("unkept-receipt", "worker-a", unkept);
+    w.apply(
+        "state-x",
+        "worker-a",
+        bound(&w, task, "plan", "state", &head_x),
+    );
+    assert!(card(&w, "anything").is_null());
+    let expected = basis(&w, task)["task"]["expected"].clone();
+    w.apply("report-x","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported head X.","commit":head_x,"evidence":[{"reference":"fixture","observation":"Inspected head X."}]}));
+    let report_x = w.show()["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap()["latest_report"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(card(&w, &report_x)["status"], "pass");
+    assert_eq!(card(&w, &report_x)["receipt"], "kept-intent");
+    // A delivered block at the same head blocks the card until its finding is settled with evidence.
+    let mut block = bound(&w, task, "plan", "block", &head_x);
+    block["review"]["verdict"] = json!("block");
+    block["review"]["findings"] = json!([{"id":"order","description":"The recovery order is unobserved.","evidence":[{"reference":"fixture","observation":"Not observed."}]}]);
+    w.apply("block-x", "worker-a", block);
+    assert_eq!(card(&w, &report_x)["status"], "blocked");
+    let settle = |resolution: Value| json!({"operation":"dispose","thread":task,"review":"block-x","dispositions":[{"finding":"order","decision":"act_before_ship","reason":"Observe the order before shipping.","resolution":resolution}]});
+    w.reject("stranger-settles", "worker-b", settle(json!([])));
+    w.apply("author-promises", "worker-a", settle(json!([])));
+    assert_eq!(card(&w, &report_x)["status"], "blocked");
+    w.apply(
+        "author-settles",
+        "worker-a",
+        settle(json!([{"reference":"fixture rerun","observation":"Observed the order."}])),
+    );
+    assert_eq!(card(&w, &report_x)["status"], "overruled");
+    // A publisher who is not the author still settles findings.
+    w.apply("publisher","commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["publish"],"source":w.show()["comments"][0]["source"],"reason":"The preserved original authorizes this fixture scope."}));
+    w.apply(
+        "publisher-settles",
+        "worker-b",
+        settle(json!([{"reference":"fixture rerun","observation":"Observed the order again."}])),
+    );
+    // A new head: the earlier reviews do not count for it, and its superseded head is refused.
+    let expected = basis(&w, task)["task"]["expected"].clone();
+    w.apply("report-y","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported head Y.","commit":head_y,"evidence":[{"reference":"fixture","observation":"Inspected head Y."}]}));
+    let report_y = w.show()["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap()["latest_report"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(card(&w, &report_y)["status"], "unknown");
+    assert_eq!(card(&w, &report_x)["status"], "overruled");
+    w.reject(
+        "late-x",
+        "worker-a",
+        bound(&w, task, "plan", "late", &head_x),
+    );
+    let mut unnamed = review(&w, task, "plan", "late", "late");
+    unnamed["review"]["receipt"] = json!("kept-late");
+    w.apply("late-unnamed", "worker-a", unnamed);
+    // A deferral and a single perspective at Y are not a pass.
+    let mut defer = bound(&w, task, "plan", "defer", &head_y);
+    defer["review"]["verdict"] = json!("defer");
+    w.apply("defer-y", "worker-a", defer);
+    w.apply(
+        "second-y",
+        "worker-a",
+        bound(&w, task, "plan", "second", &head_y),
+    );
+    assert_eq!(card(&w, &report_y)["status"], "unknown");
     let _ = document;
 }

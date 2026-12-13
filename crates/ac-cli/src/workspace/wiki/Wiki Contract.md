@@ -34,16 +34,20 @@ The authenticated recorder may preserve an external native-agent result; its pro
 The adapter checks subject equality, structural completeness and context independence from the proposal's provider context.
 It does not cryptographically attest a model's identity, actual reading or judgment.
 Duplicate recordings from the same context are rejected; eligible reviews count only distinct contexts and normalized lenses.
+A review on a task's conversation names in `commit` the full head it read, which may be a candidate no report has named yet; it counts once the task's report names that head, and a head that a report named and that is no longer expected is refused.
+A `receipt` must be the ID of a message in the proposal's conversation that keeps the delivered result; only its existence is checked.
+Eligibility is computed when read, in one transaction, so a review recorded before its report adds no interleaving to the publication model.
 Incomplete, unavailable or deferred observation cannot satisfy required critique.
 
-The authorized adopter records `dispose` with the review ID and finding dispositions.
+The proposal's author, who delegated the reviews, or a holder of the publish grant records `dispose` with the review ID and finding dispositions.
 Each disposition names a delivered finding, one of the critique skill's four decisions, rationale and resolution evidence.
 Dispositions are append-only records, separate from the original delivered review; later resolution cannot replace its verdict or erase earlier disposition history.
 Missing dispositions and unresolved Act Before Ship or Bundle Anyway findings block adoption even when enough other reviewers pass.
 A passing vote cannot outvote an unresolved finding.
 Over-Worry and Valid but Defer require an explicit reason; the author remains responsible for a concrete deferral owner or next observation.
 
-The browser displays original verdicts, availability, delivered evidence, identified findings and their sources, unread scope, parent dispositions, disposition history and technical assessment separately.
+The browser displays original verdicts, availability, reviewed head and receipt, delivered evidence, identified findings and their sources, unread scope, parent dispositions, disposition history and technical assessment separately; a review of a head other than the task's latest report is marked as an earlier head.
+Each report card shows the status the server computes for its own commit from the reviews recorded with that commit: blocked while any finding there is unresolved, unknown below the critique selection or without a commit, overruled when a delivered block was settled without a new head, otherwise pass.
 An open adoption panel follows the current review projection for its immutable proposal ID, including after reload; later findings or resolutions update both the evidence and adoption readiness.
 Independent review is not consumer acceptance or authority to publish.
 

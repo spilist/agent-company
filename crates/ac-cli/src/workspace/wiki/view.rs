@@ -301,11 +301,50 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             });
         }
     }
+    let mut report_reviews = vec![];
+    let mut tasks = vec![];
+    for thread in threads {
+        if let crate::workspace::types::Target::Task { id } = &thread.target
+            && !tasks.contains(id)
+        {
+            tasks.push(id.clone());
+        }
+    }
+    for id in tasks {
+        let Ok(task) = journal::store::load::<journal::types::Task>(
+            db,
+            "SELECT document FROM tasks WHERE id=?1",
+            &id,
+        ) else {
+            continue;
+        };
+        let conversations: Vec<&Proposal> = proposals
+            .iter()
+            .map(|p| &p.proposal)
+            .filter(|p| {
+                threads.iter().any(|t| {
+                    t.id == p.thread
+                        && t.target == (crate::workspace::types::Target::Task { id: id.clone() })
+                })
+            })
+            .collect();
+        for report in &task.reports {
+            let (status, receipt) =
+                super::reviews::report_status(db, &conversations, report.commit.as_ref())?;
+            report_reviews.push(ReportReview {
+                task: id.clone(),
+                report: report.id.clone(),
+                status,
+                receipt,
+            });
+        }
+    }
     Ok(Wiki {
         proposals,
         publications,
         owed,
         decisions_made,
+        report_reviews,
     })
 }
 

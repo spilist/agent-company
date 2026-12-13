@@ -28,8 +28,8 @@ function fixture(): Workspace {
   } as Workspace;
 }
 
-// A report whose review has no receipt is unknown, not a pass. A head-bound review with a
-// receipt is a pass. Both read as one line on the report card without repeating the summary.
+// The card draws the status the server computed for the report's own commit and decides
+// nothing itself: no computed status is unknown, whatever reviews the client could see.
 test('report card shows one-line review status for its own commit', async ({ page }) => {
   const data = fixture();
   data.wiki.proposals = [{
@@ -58,12 +58,25 @@ test('report card shows one-line review status for its own commit', async ({ pag
   const card = page.locator('article[data-thread="work"]');
   await card.locator('.note-content').click();
   const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-  await expect(pane.locator('.review-status')).toContainText('unknown');
-  await expect(pane.locator('.review-status')).toContainText('no receipt');
-  // A receipt at the same head turns the same line into a pass, with no summary repeated.
+  await expect(pane.locator('.review-status')).toHaveText(`Review: unknown · no credited review for ${head.slice(0, 7)}`);
+  // Each server status reads as one line, with no summary repeated.
+  for (const [status, line] of [['pass', 'Review: pass · review-head-a'], ['overruled', 'Review: block overruled · review-head-a'], ['blocked', `Review: blocked · ${head.slice(0, 7)}`]] as const) {
+    data.wiki.report_reviews = [{ task: 'work', report: 'report', status, receipt: status === 'blocked' ? null : 'review-head-a' }];
+    await page.reload();
+    await page.locator('article[data-thread="work"] .note-content').click();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation' }).locator('.review-status')).toHaveText(line);
+  }
+  // Knowledge names the commit each review read and its receipt, and marks a head the latest report no longer names.
   data.wiki.proposals[0]!.reviews[0]!.receipt = 'review-head-a';
+  data.wiki.proposals[0]!.reviews.push({ ...data.wiki.proposals[0]!.reviews[0]!, id: 'older', context: 'older', commit: 'b'.repeat(40), receipt: 'review-head-b' });
   await page.reload();
   await page.locator('article[data-thread="work"] .note-content').click();
   const pane2 = page.getByRole('complementary', { name: 'Selected conversation' });
-  await expect(pane2.locator('.review-status')).toHaveText('Review: pass · review-head-a');
+  await pane2.getByRole('button', { name: 'Knowledge', exact: true }).click();
+  await pane2.locator('details.proposal > summary').click();
+  const summaries = pane2.locator('details.proposal details > summary');
+  await expect(summaries.nth(0)).toHaveText(`intent · delivered pass · complete · available · for ${head.slice(0, 7)}`);
+  await expect(summaries.nth(1)).toHaveText('intent · delivered pass · complete · available · for bbbbbbb · earlier head');
+  await summaries.nth(1).click();
+  await expect(pane2.getByText('receipt review-head-b')).toBeVisible();
 });
