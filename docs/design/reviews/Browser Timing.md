@@ -23,3 +23,14 @@ Advancing the clock two days after loading a six-day-old board sample reproduced
 Filtering only on account load, index open and edit of the same series missed that ordering.
 The batch flush now checks both series before writing.
 The disconnect test checks the stored rows before loading the other account, so a later read cannot conceal a stale write.
+
+## Two tabs
+
+After one tab saved a board opening, saving an edit from an older tab left the reopened index with one edit and zero openings.
+Each tab treated its entire displayed history as its own batch.
+On account load, index open and batch flush, read the current account history and append only this tab’s pending samples.
+Order by timestamp before limiting each series, keeping even identical measurements distinct.
+Opening the index consumes the batch and cancels its timer, so cleanup and page hide cannot replay the same rows.
+A failed read keeps the visible history in memory, and a failed write keeps the merged history there until account change.
+The two-tab test checks both series, expiry, repeated opening and the exact rows after navigation.
+This protects sequential saves only. Concurrent read-modify-write operations in local storage can still overwrite each other.

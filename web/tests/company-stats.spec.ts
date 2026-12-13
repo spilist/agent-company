@@ -578,6 +578,67 @@ test.describe('Browser timings', () => {
 		} finally { await f.close(); }
 	});
 
+	test('two tabs retain each other’s batches across stale saves and cleanup', async ({ page, context }) => {
+		const f = await started(page);
+		const peer = await context.newPage();
+		try {
+			const root = f.origin + '/agent-company/';
+			await open(page, 'Alpha plan');
+			await f.connect(peer);
+			await page.evaluate(() => {
+				const now = Date.now();
+				localStorage.setItem('ac.timings.commander', JSON.stringify({
+					board: [[now - 6 * 86400000, 777]], comment: [[now, 123], [now, 123]],
+				}));
+			});
+			await peer.goto(root);
+			await expect(peer.locator('.first-read button')).toBeEnabled();
+			await frames(peer);
+			const flush = (tab: Page) => tab.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+			await flush(peer);
+			const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('ac.timings.commander')!));
+			const { board, comment } = await read();
+			expect(board).toHaveLength(2);
+			expect(comment).toHaveLength(2);
+			await message(page).press('a');
+			await frames(page);
+			await flush(page);
+			const batch = await read();
+			expect(batch.board).toEqual(board);
+			expect(batch.comment).toHaveLength(3);
+			expect(batch.comment.slice(0, 2)).toEqual(comment);
+
+			await f.whole(peer);
+			await f.zoom(peer);
+			await open(peer, 'Alpha plan');
+			const advance = () => {
+				const later = Date.now() + 2 * 86400000;
+				Date.now = () => later;
+			};
+			await page.addInitScript(advance);
+			await peer.evaluate(advance);
+			await message(peer).press('b');
+			await frames(peer);
+			const panel = await index(peer);
+			await expect(panel).toContainText('Comment edit · 4 samples');
+			await expect(panel).toContainText('Board open · 1 sample');
+			const saved = await read();
+			expect(saved.board).toEqual(board.slice(1));
+			expect(saved.comment.slice(0, 3)).toEqual(batch.comment);
+			expect(saved.comment).toHaveLength(4);
+			const toggle = peer.getByText('Company index', { exact: true });
+			await toggle.click();
+			await toggle.click();
+			await flush(peer);
+			await page.goto(root + '?links');
+			await page.getByText('Company index', { exact: true }).click();
+			const revisited = page.getByRole('region', { name: 'Browser timings' });
+			await expect(revisited).toContainText('Comment edit · 4 samples');
+			await expect(revisited).toContainText('Board open · 1 sample');
+			expect(await read()).toEqual(saved);
+		} finally { await peer.close(); await f.close(); }
+	});
+
 	test('blocked browser history keeps foreground measurements in memory and skips hidden work', async ({ page }) => {
 		await page.addInitScript(() => {
 			const set = Storage.prototype.setItem;

@@ -114,7 +114,7 @@
       {/each}
     </details>
   {/each}
-  <details class="group" ontoggle={e => { if (e.currentTarget.open) timings?.prune(); }}>
+  <details class="group" ontoggle={e => { if (e.currentTarget.open) timings?.flush(); }}>
     <summary>Company index</summary>
     <section aria-label="Company index">
     <section aria-label="Install timings">

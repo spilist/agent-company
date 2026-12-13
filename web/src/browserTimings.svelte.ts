@@ -8,7 +8,7 @@ const limit = 20;
 
 function recent(rows: Sample[], now = Date.now()) {
   return rows.filter(row => Array.isArray(row) && row.length === 2 && row.every(Number.isSafeInteger)
-    && row[0] > now - week && row[0] <= now && row[1] >= 0).slice(-limit);
+    && row[0] > now - week && row[0] <= now && row[1] >= 0).sort((a, b) => a[0] - b[0]).slice(-limit);
 }
 
 class BrowserTimings {
@@ -16,6 +16,7 @@ class BrowserTimings {
   memoryOnly = $state(false);
   skipped = $state('');
   unsupported = $state(false);
+  private pending: History = { board: [], comment: [] };
   private key = '';
   private generation = 0;
   private editing = false;
@@ -55,45 +56,41 @@ class BrowserTimings {
     this.samples = { board: [], comment: [] };
     this.memoryOnly = false;
     if (!key) return;
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw) {
-        const saved = JSON.parse(raw);
-        const rows = { board: recent(saved.board), comment: recent(saved.comment) };
-        this.samples = rows;
-        if (raw !== JSON.stringify(rows)) this.persist();
-      }
-    } catch { this.memoryOnly = true; }
+    this.flush();
     if (this.opening) {
       this.opening = false;
       this.measure('board', 0);
     }
   }
 
-  prune(saving = false) {
-    const { board, comment } = this.samples;
-    const rows = { board: recent(board), comment: recent(comment) };
-    if (!saving && board.length === rows.board.length && comment.length === rows.comment.length) return;
-    this.samples = rows;
-    if (!this.memoryOnly) this.persist();
-  }
-
   private invalidate() {
     this.generation++;
     this.editing = false;
-    this.flush();
+    if (this.save !== undefined) this.flush();
   }
 
-  private flush() {
-    if (this.save === undefined) return;
+  flush() {
+    if (!this.key) return;
     clearTimeout(this.save);
     this.save = undefined;
-    this.prune(true);
-  }
-
-  private persist() {
-    try { localStorage.setItem(this.key, JSON.stringify(this.samples)); }
-    catch { this.memoryOnly = true; }
+    const pending = this.pending;
+    this.pending = { board: [], comment: [] };
+    if (!this.memoryOnly) {
+      try {
+        // Only this batch belongs to this tab. The displayed history may predate a peer's save.
+        const raw = localStorage.getItem(this.key);
+        const saved: History = raw ? JSON.parse(raw) : { board: [], comment: [] };
+        this.samples = {
+          board: recent([...saved.board, ...pending.board]),
+          comment: recent([...saved.comment, ...pending.comment]),
+        };
+        const next = JSON.stringify(this.samples);
+        if (next !== raw && (raw || pending.board.length || pending.comment.length)) localStorage.setItem(this.key, next);
+        return;
+      } catch { this.memoryOnly = true; }
+    }
+    const { board, comment } = this.samples;
+    this.samples = { board: recent(board), comment: recent(comment) };
   }
 
   measure(metric: Metric, start?: number, editor?: HTMLTextAreaElement) {
@@ -108,9 +105,12 @@ class BrowserTimings {
       if (document.hidden || (editor && !editor.isConnected)) return;
       const ms = Math.round(performance.now() - from);
       if (!Number.isFinite(ms) || ms < 0) return;
-      const rows = recent([...this.samples[metric], [Date.now(), ms]]);
+      const sample: Sample = [Date.now(), ms];
+      const rows = recent([...this.samples[metric], sample]);
       this.samples = { ...this.samples, [metric]: rows };
-      if (!this.memoryOnly && this.save === undefined) this.save = window.setTimeout(() => this.flush(), 5000);
+      if (this.memoryOnly) return;
+      this.pending[metric] = [...this.pending[metric], sample].slice(-limit);
+      if (this.save === undefined) this.save = window.setTimeout(() => this.flush(), 5000);
     }));
   }
 }
