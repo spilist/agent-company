@@ -1,6 +1,6 @@
 //! A live operator chooses the action. No workspace delivery poll calls this path.
 use super::{Result, base, overlord};
-use ac_agents::worker::worker;
+use ac_agents::worker::bindings::shortcuts;
 use serde_json::{Value, json};
 use std::io::{self, IsTerminal, Write};
 
@@ -25,12 +25,8 @@ fn target(base: &str, host: &str, cwd: &str, session: &str) -> Result<overlord::
 pub(super) fn run(host: &str, cwd: &str, session: &str, intent: &str) -> Result<Value> {
     let base = base()?;
     let p = target(&base, host, cwd, session)?;
-    let keys = worker(&p.agent)
-        .and_then(|w| match intent {
-            "queue" => w.shortcuts.queue,
-            "steer" => w.shortcuts.steer,
-            _ => None,
-        })
+    let keys = shortcuts(&p.agent)
+        .action(intent)
         .ok_or("No qualified shortcut for this action on this CLI")?;
     if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
         return Err("A live terminal is required to review the draft and queue".into());
@@ -46,7 +42,7 @@ pub(super) fn run(host: &str, cwd: &str, session: &str, intent: &str) -> Result<
     if answer.trim() != intent {
         return Err("Canceled without sending".into());
     }
-    overlord::shortcut(&base, host, &p, keys.bytes())?;
+    overlord::shortcut(&base, host, &p, intent, keys)?;
     Ok(
         json!({"host":host,"cwd":cwd,"session":session,"pane":p.pane,"agent":p.agent,
         "intent":intent,"shortcut":keys,"status":"shortcut_sent","receipt":"unknown"}),

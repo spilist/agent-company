@@ -12,6 +12,7 @@ use super::scan::Session;
 use crate::fs_util::lock;
 use crate::tmux;
 
+mod bindings;
 mod shortcut;
 const PREFIX_TTL: Duration = Duration::from_secs(3);
 

@@ -271,13 +271,19 @@ pub(super) fn prompt_shape(base: &str, pane: &str) -> Option<String> {
 }
 
 /// A distinct route makes an old daemon refuse instead of ignoring a new guard.
-pub fn shortcut(base: &str, host: &str, p: &Pane, bytes: &str) -> Result<()> {
+pub fn shortcut(
+    base: &str,
+    host: &str,
+    p: &Pane,
+    intent: &str,
+    binding: ac_agents::worker::bindings::Shortcut,
+) -> Result<()> {
     let result = post(
         base,
         "shortcut",
         json!({"host":host,"pane":p.pane,"session_id":p.session_id,
         "agent":p.agent,"cwd":p.cwd,"pid":p.pid,"started":p.started,
-        "latest_request":p.latest_request,"text":bytes}),
+        "latest_request":p.latest_request,"intent":intent,"binding":binding}),
     )??;
     if result["ok"] != true {
         return Err("Unknown shortcut outcome. Inspect the pane before any retry".into());

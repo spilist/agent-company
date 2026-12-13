@@ -2,34 +2,10 @@
 use super::{Start, agent, told};
 use std::path::Path;
 
-/// Default interactive shortcuts on a working agent with a reviewed draft.
-#[derive(Debug, Clone, Copy, serde::Serialize)]
-pub enum Shortcut {
-    Enter,
-    Tab,
-    #[serde(rename = "C-x C-s")]
-    CtrlXCtrlS,
-}
-
-impl Shortcut {
-    pub fn bytes(self) -> &'static str {
-        match self {
-            Self::Enter => "\r",
-            Self::Tab => "\t",
-            Self::CtrlXCtrlS => "\x18\x13",
-        }
-    }
-}
-
-/// Missing actions have no qualified shortcut. Never substitute another intent.
-#[derive(Clone, Copy, serde::Serialize)]
-pub struct Shortcuts {
-    pub queue: Option<Shortcut>,
-    pub steer: Option<Shortcut>,
-}
+#[path = "../../../vendor/overlord/src/daemon/input/bindings.rs"]
+pub mod bindings;
 
 pub struct Worker {
-    pub shortcuts: Shortcuts,
     pub name: &'static str,
     pub label: &'static str,
     pub provider: &'static str,
@@ -44,10 +20,6 @@ pub struct Worker {
 pub const WORKERS: &[Worker] = &[
     Worker {
         name: "codex",
-        shortcuts: Shortcuts {
-            queue: Some(Shortcut::Tab),
-            steer: Some(Shortcut::Enter),
-        },
         label: "Codex",
         provider: "codex",
         profile: ".codex/auth.json",
@@ -59,10 +31,6 @@ pub const WORKERS: &[Worker] = &[
     },
     Worker {
         name: "claude",
-        shortcuts: Shortcuts {
-            queue: Some(Shortcut::Enter),
-            steer: Some(Shortcut::CtrlXCtrlS),
-        },
         label: "Claude",
         provider: "claude",
         profile: ".claude.json",
@@ -74,10 +42,6 @@ pub const WORKERS: &[Worker] = &[
     },
     Worker {
         name: "muse",
-        shortcuts: Shortcuts {
-            queue: None,
-            steer: None,
-        },
         label: "Muse",
         provider: "muse",
         profile: ".config/muse/auth.json",
@@ -89,10 +53,6 @@ pub const WORKERS: &[Worker] = &[
     },
     Worker {
         name: "opencode",
-        shortcuts: Shortcuts {
-            queue: None,
-            steer: None,
-        },
         label: "OpenCode",
         provider: "go",
         profile: ".local/share/opencode/auth.json",
@@ -104,10 +64,6 @@ pub const WORKERS: &[Worker] = &[
     },
     Worker {
         name: "agy",
-        shortcuts: Shortcuts {
-            queue: None,
-            steer: None,
-        },
         label: "agy",
         provider: "google",
         profile: ".gemini/google_accounts.json",

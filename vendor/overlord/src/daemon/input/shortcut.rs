@@ -1,9 +1,11 @@
 //! One operator-reviewed binding. Older daemons reject this route outright.
+use super::bindings::{Shortcut as Binding, shortcuts};
 use super::{Http, PREFIX_TTL, Request, Resp, Session, err, json, json_resp, lock, tmux, with_mutation};
 use serde::Deserialize;
 use std::time::Instant;
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Shortcut {
     host: String,
     pane: String,
@@ -13,7 +15,8 @@ struct Shortcut {
     pid: i32,
     started: Option<u64>,
     latest_request: Option<String>,
-    text: String,
+    intent: String,
+    binding: Binding,
 }
 
 impl Shortcut {
@@ -41,7 +44,10 @@ impl Shortcut {
 impl Http {
     pub(in crate::daemon) fn api_shortcut(&self, req: &mut Request) -> Resp {
         with_mutation(req, 64 * 1024, |k: Shortcut| {
-            if k.host != self.cfg.name || !self.is_known_pane(&k.pane) || k.text.is_empty() || k.text.len() > 16 {
+            if k.host != self.cfg.name
+                || !self.is_known_pane(&k.pane)
+                || shortcuts(&k.agent).action(&k.intent) != Some(k.binding)
+            {
                 return err(409, "invalid shortcut or target");
             }
             let _input = lock(&self.input);
@@ -51,7 +57,7 @@ impl Http {
             {
                 return err(409, "working target changed, is ambiguous or has pending input");
             }
-            match tmux::send_bytes(&k.pane, k.text.as_bytes()) {
+            match tmux::send_bytes(&k.pane, k.binding.bytes().as_bytes()) {
                 Ok(()) => {
                     crate::live::invalidate(&k.pane);
                     json_resp(200, &json!({"ok":true}))
@@ -67,7 +73,7 @@ fn a_question_or_prefix_after_review_stops_the_shortcut() {
     let mut agent = crate::daemon::tests::test_session("%1", Some(crate::procs::Agent::Claude), Some("working"), 10);
     agent.state.as_mut().unwrap().session_id = Some("abc".into());
     let key: Shortcut = serde_json::from_value(json!({
-        "host":"fixture","pane":"%1","cwd":"/tmp","session_id":"abc","agent":"claude","pid":1,"text":"\r"
+        "host":"fixture","pane":"%1","cwd":"/tmp","session_id":"abc","agent":"claude","pid":1,"intent":"queue","binding":"Enter"
     }))
     .unwrap();
     let mut sessions = [agent];
