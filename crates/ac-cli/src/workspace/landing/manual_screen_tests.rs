@@ -174,6 +174,7 @@ fn routine_integration_needs_the_illustrated_answer_for_changed_pixels() {
         commit: TRIAL.into(),
     };
     let candidate = Integration {
+        final_check: true,
         work: &work,
         head: HEAD,
         base: BASE,
@@ -192,7 +193,8 @@ fn routine_integration_needs_the_illustrated_answer_for_changed_pixels() {
         )
     };
     let blocked = |view: &Value| {
-        let error = submit_view(view).unwrap_err().to_string();
+        let checked = submit_view(view).unwrap();
+        let error = checked["reason"].as_str().unwrap();
         assert!(error.contains("decision clear=false"), "{error}");
         assert!(!hold.exists() && !dir.join("sent").exists());
     };

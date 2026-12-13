@@ -180,7 +180,7 @@ fn waiting_answer_starts_a_numbered_worker_despite_an_unrelated_failure() {
         .last()
         .unwrap()
         .to_owned();
-    let worker_files = root.join("slots/2/tree/.worker");
+    let worker_files = root.join("slots/2/tree/.worker/.ac");
     std::fs::write(worker_files.join("agent"), "123").unwrap();
     stand.set(vec![pane(
         "%5",

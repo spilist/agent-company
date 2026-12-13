@@ -16,7 +16,7 @@ fn git(project: &Path, args: &[&str]) {
 }
 
 #[test]
-fn landing_waiting_reports_block_starts_at_the_tick() {
+fn landing_ready_reports_block_starts_at_the_tick() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     std::fs::create_dir_all(root.join("bin")).unwrap();
@@ -113,6 +113,12 @@ fn landing_waiting_reports_block_starts_at_the_tick() {
             json!({"operation":"report","task":task,"expected":w.basis_for(&task),"sortie":sortie,"summary":format!("Landed {i}"),"commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Reported"}]}),
         );
     }
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("CREATE TABLE landing_checks(report TEXT PRIMARY KEY,snapshot TEXT);
+        CREATE TABLE landing_progress(task TEXT PRIMARY KEY, report TEXT, status TEXT);
+        CREATE TABLE landing_install_fence(task TEXT,report TEXT);
+        INSERT INTO landing_progress SELECT id,json_extract(document,'$.latest_report'),'active' FROM tasks;
+        INSERT INTO landing_checks SELECT report,'{\"ready\":true}' FROM landing_progress;").unwrap();
     w.apply(
         "request-4",
         "commander",

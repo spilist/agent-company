@@ -247,24 +247,22 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
     out
 }
 
-fn report_awaiting(task: &Value) -> bool {
-    if task["state"]["phase"] != "reported" || !task["latest_report"].is_string() {
-        return false;
-    }
-    task["reports"].as_array().is_some_and(|reports| {
-        reports.iter().any(|r| {
-            r["id"] == task["latest_report"]
-                && r["outcome"] == "delivered"
-                && r["commit"].as_str().is_some_and(|c| !c.is_empty())
-        })
-    })
+pub(super) fn landing_full(db: &Connection) -> Result<bool> {
+    Ok(generated::landing_full(
+        crate::workspace::landing::checks::load(db)?,
+    ))
 }
 
-pub(super) fn landing_count(view: &Value) -> u64 {
-    view["journal"]["tasks"]
-        .as_array()
-        .map(|tasks| tasks.iter().filter(|t| report_awaiting(t)).count() as u64)
-        .unwrap_or(0)
+pub(super) fn available(view: &Value, main: &str, db: &Connection) -> Result<(Vec<String>, bool)> {
+    let mut list = candidates(view, main);
+    let before = list.len();
+    if before > 0 && landing_full(db)? {
+        list.retain(|id| {
+            super::repository(view, &serde_json::json!(id)).is_ok_and(|slug| slug != "ac")
+        });
+    }
+    let blocked = before > 0 && list.is_empty();
+    Ok((list, blocked))
 }
 
 pub(super) fn seat_credential(store: &Path, key: &Path, main: &str) -> Option<PathBuf> {
@@ -369,20 +367,24 @@ fn tick(
     let view = client::json_call(endpoint, &key, "state", None)
         .map_err(|error| fail(store, "read state", error))?;
     *checked = Some(seat_settings.version);
-    let mut list = candidates(&view, &main);
+    let (mut list, landing) = available(&view, &main, &db)?;
     list.retain(|id| !policy.tasks.contains_key(id));
-    let landing = landing_count(&view) > 2;
     let act = generated::seat_act(true, landing, free, !list.is_empty());
     if act != generated::SeatAct::Start {
         let why = if landing { "landing" } else { "no_work" };
         set_reason(store, why);
         return Ok(Some(Duration::from_secs(2)));
     }
-    let held_now = resume::held().map_err(|error| fail(store, "read held slots", error))?;
+    let held_now =
+        resume::held_all(store).map_err(|error| fail(store, "read held slots", error))?;
     let mut problems = Vec::new();
     let mut reasoned = false;
     for task_id in &list {
         if resume::already_held(&held_now, task_id, true) {
+            if !reasoned && let Some(why) = super::machines::host::held_reason(store, task_id) {
+                set_reason(store, &why);
+                reasoned = true;
+            }
             continue;
         }
         let task = view["journal"]["tasks"]

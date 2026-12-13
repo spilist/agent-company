@@ -8,7 +8,9 @@ The [design](<../../../../../docs/design/Worker Sessions.md>) owns the choice an
 With AGENT omitted, the seat loop, resume and hand starts use [automatic rotation](#automatic-rotation).
 Naming AGENT explicitly bypasses rotation and its quota checks.
 A slot is a worktree of that checkout detached at `HEAD`, so the checkout's own files and branches are not changed and only Git's record of its worktrees grows.
-`start` writes its files into `.worker` inside the slot's tree, a folder that ignores itself, so nothing outside the checkout is added to an agent: the prompt, the start record with task, agent, request id and the pane's facts, and the marks `entered`, `agent`, `status` and `exit`.
+`start` reserves `.worker/.ac` for its prompt, session record and lifecycle markers.
+A running worker from an earlier release keeps its original directory until release.
+The worker writes requests and evidence in the ignored `.worker` folder inside the checkout. A file such as `.worker/status` cannot mark a new worker as exited.
 The worker's credential is `credentials/NAME.key` in the workspace store, because the controller authenticates a session by reading that file; the prompt names that path and no other path in the store, and a worker running as the same user can still read the store.
 The prompt gives the worker its name, task, credential path, endpoint and `ac`, and names the `member` skill in `.agents/skills/member`, which owns what a worker does from orientation to its report.
 `pass` prints `standing`, a sentence in `says` and the act it took, and fails for a standing a person should look at.
@@ -116,7 +118,7 @@ Worker launch support alone does not implement transcript import or folder trust
 ## Whose authority
 
 `start` and `pass` take KEY, the credential file of the session that starts the worker, as an argument, the form `ac workspace apply` already has; nothing is stored or inherited, and both read the workspace with it.
-`pass` registers the worker, grants it `work` on the one task and later revokes that grant with `STORE/administration.key`. Before closing the pane or releasing the slot, it returns conversations still assigned to the worker to the current main, using the starter’s manage authority and a generation check; the return changes no task revision or report. A changed route or a failed return leaves the slot held for another pass.
+`pass` registers the worker, grants it `work` on the one task and later revokes that grant with `STORE/administration.key`. Before closing the pane or releasing the slot, it returns conversations still assigned to the worker to the current main, using the starter’s manage authority and a generation check; the return changes no task revision or report. A failed return is followed by a fresh read of the route: only a route that no longer names the worker lets the slot release; a route still the worker's, or one that cannot be read, leaves the slot held for another pass.
 Those requests are stored under the actor `administration` and carry `acting`, the session named by KEY's own prefix, which the grant and each receipt record.
 Each of those requests also carries KEY's credential, and the server refuses a request by the administration key that names no session, names one whose own credential does not accompany it, or names a reserved name; so `acting` is proved as far as holding that session's credential file proves it.
 The [administration identity](<../../../../../docs/design/Workspace Authority.md>) passes no assignment, so `pass` assigns the task's conversation with KEY itself, under the starter's name and by its own `manage` on the task.
@@ -129,6 +131,8 @@ The same starter must repeat that `pass`, because the stored register and grant 
 - A KEY that is the commander's or the administration's, before a slot is claimed; whether KEY's session has `manage` on the task is not checked until `pass` assigns.
 - A NAME that is already registered, before a slot is claimed; a name is used once.
 - A task that another session has taken and is working, in `start` and again in the `pass` that registers; nothing is assigned away from that session.
+  When the seat loop's own confirmed ledger row names this worker and task, and fresh state shows the worker absent from the sessions and grants, unassigned and without a sortie, with the task's conversation and current sortie naming the same other session, and the slot is clean, `pass` instead writes the exit mark and closes the pane, and the next `pass` of the same repeated loop releases the slot; the other session's conversation, task and tree are untouched, and no error text is read.
+  A manual start, a dirty slot or any registered worker gets the refusal below.
   After the refusal in `pass` nothing is registered and the slot stays held: the worker stops after its two-minute wait, each later `pass` then answers that the agent exited before it was registered, and the person who started it closes the window and runs `ac slot release` with the slot's token, after which NAME can be started again.
 - An AGENT it does not know, before a slot is claimed.
 - A window overlord refuses with 409, or an overlord that is not listening: nothing was created, and the slot is released.
@@ -168,7 +172,9 @@ What remains is the allowlisted environment above, the grant of `work` on the on
 
 ## Decided (seat loop)
 
-A timer is the controller's `every` clock, not an OS timer: the workspace server ticks `resume`, `landing` and `seat` in the same process, so no second service or environment can drift. `seat::tick` starts at most one interactive worker when this machine has a free slot and takeable work (`seatCandidate`), and nothing when the loop is off or more than two reports await assessment. In-flight workers keep passing through `resume` while the loop is off; seat off never closes a session main started. The loop needs both `AC_SEAT_KEY` and the resume key: a started worker whose resume key is absent would hold its slot forever, so the seat tick checks the resume key before starting and fails with the fix named. After a main rotation each tick follows the store's own copy of the current main key instead of erroring every tick. Hand starts and resume restarts do not write the seat ledger; only seat starts do, so a hand start never opens the ledger and a resume sortie is counted through sorties. The commander switch is the `seat_loop` command (`enabled`, full `skip` list, `reason`), shown on the company index with the last tick reason, and `worker-agents.json` mirroring only writes entries whose skip state changed, restoring only entries the loop itself disabled, by temp file plus rename. Wasted sessions are `wasted` in the company stats: a sortie with no report plus a ledger start that never took. A failure that never held a slot is refunded with backoff; a failure that held a slot keeps its reservation, so two failed starts sunset one basis instead of retrying forever.
+A timer is the controller's `every` clock, not an OS timer: the workspace server ticks `resume`, `landing` and `seat` in the same process, so no second service or environment can drift. `seat::tick` starts at most one interactive worker when this machine has a free slot and takeable work (`seatCandidate`), and nothing when the loop is off.
+When three or more current ac reports are ready for final validation or own a merge or installation fence, local and remote pickup and new hand starts defer ac work.
+Other repositories stay eligible. Checks in progress, open decisions before reservation, manual reports and installed results awaiting assessment consume no capacity. Resumes keep their existing rules. In-flight workers keep passing through `resume` while the loop is off; seat off never closes a session main started. The loop needs both `AC_SEAT_KEY` and the resume key: a started worker whose resume key is absent would hold its slot forever, so the seat tick checks the resume key before starting and fails with the fix named. After a main rotation each tick follows the store's own copy of the current main key instead of erroring every tick. Hand starts and resume restarts do not write the seat ledger; only seat starts do, so a hand start never opens the ledger and a resume sortie is counted through sorties. The commander switch is the `seat_loop` command (`enabled`, full `skip` list, `reason`), shown on the company index with the last tick reason, and `worker-agents.json` mirroring only writes entries whose skip state changed, restoring only entries the loop itself disabled, by temp file plus rename. Wasted sessions are `wasted` in the company stats: a sortie with no report plus a ledger start that never took. A failure that never held a slot is refunded with backoff; a failure that held a slot keeps its reservation, so two failed starts sunset one basis instead of retrying forever.
 
 ## Open
 
@@ -278,7 +284,7 @@ jq -se --arg name "$PEER" --argjson survey "$reading" '
 mv "$next" "$file"
 ```
 
-The controller never uses a survey to authorize a start.
+The controller never uses a stored survey to authorize a start; a [peer start](#peer-starts) carries its own survey, checked within thirty seconds.
 The automatic pickup indicator describes only the local seat loop.
 [Peer pickup](#peer-pickup) assigns work to an existing session through a separate opt-in command.
 The remote label describes this controller's reach and says nothing about another controller's settings.
@@ -351,10 +357,62 @@ A new session is required for another pickup.
 
 The offer is trusted input from the peer, with no independent attestation.
 Eligibility and free capacity are observations before assignment and can change before take.
-The command creates no remote pane, claims no remote slot and installs no polling service.
+The command creates no remote pane, claims no remote slot and installs no polling service; [peer starts](#peer-starts) do that on the peer.
 It records host attribution after assignment, so a controller crash in between can require a manual annotation.
 The [process tests](../command_test/peer_pull.rs) exercise synthetic hosts, real workspace commands and lost replies.
 Physical peer operation and browser access remain unverified.
+
+### Peer starts
+
+An enrolled peer starts its own worker for ready work, with no session opened by hand.
+The controller keeps the journal, the main key and the seat switch; the peer keeps its slots, Overlord, CLIs and logins.
+The peer never holds a main or administration key or another machine's login: it receives one key per started worker, granted work on one task.
+
+Enroll a peer once:
+
+1. List it in the controller's Overlord roster and map the repository on the peer as for a local start.
+2. On the controller, restrict an SSH key that the peer holds to one command with the peer's roster name as HOST, for example `command="ac worker pull STORE ENDPOINT MAIN_KEY --host HOST",restrict` in `authorized_keys`, under the workspace service's environment.
+   HOST is the trust boundary: the controller refuses a survey that names another host, and only HOST can register or finish what HOST reserved.
+3. On the peer, run one tick every thirty seconds, for example from a user systemd timer or LaunchAgent, under the worker's own PATH, HOME and `AC_OVERLORD`.
+   STORE is a private directory on the peer for started workers' keys and its rotation cursor, ENDPOINT is the workspace as the peer reaches it, and TARGET is a live local tmux pane.
+
+```sh
+ac worker peer "$STORE" "$ENDPOINT" "$TARGET" -- ssh -o BatchMode=yes "$CONTROLLER"
+```
+
+On Linux a user timer can run it, for example a `Type=oneshot` service with that command and a timer with `OnUnitActiveSec=30s`; on macOS a LaunchAgent with `StartInterval` 30.
+A tick holds a lock in STORE, so overlapping runs wait instead of opening a second window.
+A lost TARGET pane, for example after tmux restarts, makes every start fail until TARGET names a live pane again.
+
+After enrollment the commander's seat switch, skip list and the landing backlog are the only controls; there is no switch per peer.
+The peer has no workspace server, so its timer does not compete with the controller's `every` clock and reads the central settings on each request.
+
+A tick does one thing:
+
+- With a slot holding a worker it started, the peer follows it with the same [standing](../../journal/spec/Worker.lean) as `pass`: it types the exit text and closes the pane itself, and sends the registration and the final release to the controller.
+- Otherwise, with a free slot, it sends `reserve` with its survey, mapped repositories and free slot count.
+  Under the controller's seat and launch locks, `reserve` applies the seat switch, the landing backlog and the seat candidate rule, requires a current survey with at least one fit CLI under the central skip list and a mapped repository (`peerStart` in [Rotation.lean](../../journal/spec/Rotation.lean)), takes a numbered name as a restart does and records the reservation in the `peer_starts` table of `worker-resume.sqlite`.
+- The peer chooses the CLI with its own rotation cursor and login check and the controller's skip list, so OpenCode and every other recognized CLI take their turn, then claims a slot and opens the window as a local start does.
+- When Overlord reports the session, `register` applies `peerRegister`: it registers the session, grants work on the task, assigns its conversation, mints the key and returns it, and the peer writes it where the prompt says.
+  Each step the workspace already shows is skipped, and a complete registration is replayed before any gate, even after the switch turned off; a partial one passes every gate again, including the conversation's generation recorded at reservation, so a conversation main moved meanwhile, even back to itself, is never taken back.
+  A refusal, because the switch is off, the CLI is skipped, or the task was edited or routed elsewhere, makes the peer close the waiting window, which holds no key; a later tick releases the slot once the pane is seen gone.
+- A folder trust dialog before registration becomes one commander question through `trust`.
+- `finish` requires `peerFinish`, the same host and a gone pane. In the order of a local release it returns the conversation, revokes the grant, returns taken unreported work to ready, deletes the key and closes the reservation; the peer then deletes its copy and releases the slot.
+
+Every starter on the controller, the seat loop, the resume supervisor, a hand start and `pull`, treats an open reservation as a held slot.
+A host holds at most one reservation, and asking again returns it.
+A missing answer changes nothing on the peer, which sends the same request on the next tick.
+The controller never releases a reservation because of time or silence; the [model](../../journal/spec/PeerStart.tla) shows that dropping one on silence, letting another host finish it, not fencing it, or letting two ticks of one peer open windows for the same reply can run two CLIs for one task.
+The seat reason names a task held by a peer, with the worker, host and time.
+Only after confirming that the peer's CLI stopped may main release the reservation by sending that host's finish on the controller:
+
+```sh
+echo '{"op":"finish","name":"NAME","gone":true}' | ac worker pull STORE ENDPOINT MAIN_KEY --host HOST
+```
+
+The survey and pane facts are the peer's trusted input, without independent attestation.
+The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release.
+Operation on physical peers remains for main to qualify.
 
 ### Work attribution
 

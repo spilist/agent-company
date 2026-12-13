@@ -26,7 +26,7 @@ pub(in crate::workspace) fn enabled() -> bool {
         && env::var("AC_LANDING_MANAGED_INSTALL").as_deref() == Ok("1")
 }
 
-fn mode(report: &Value) -> Option<String> {
+pub(super) fn mode(report: &Value) -> Option<String> {
     let mut rows = report["evidence"]
         .as_array()?
         .iter()
@@ -48,34 +48,7 @@ pub(super) fn eligible(db: &Connection, report: &Value) -> Result<bool> {
     Ok(generated::serial_entry(passed, mode.is_some(), &mode))
 }
 
-pub(super) fn select(db: &Connection, candidates: &mut Vec<(String, Work)>) -> Result<()> {
-    let mut query = db.prepare("SELECT report FROM landing_progress WHERE status='active'")?;
-    let active = query
-        .query_map([], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let turn = candidates
-        .iter()
-        .enumerate()
-        .position(|(index, (_, work))| {
-            generated::serial_turn(
-                active.contains(&work.report),
-                index == 0,
-                active.len() as u64,
-            )
-        });
-    if let Some(index) = turn {
-        let next = candidates.remove(index);
-        candidates.clear();
-        candidates.push(next);
-    } else if !active.is_empty() {
-        return Err(
-            "Reconcile outstanding landing reservations before starting the ac queue".into(),
-        );
-    }
-    Ok(())
-}
-
-fn checkout() -> Result<PathBuf> {
+pub(super) fn checkout() -> Result<PathBuf> {
     let repo = PathBuf::from(env::var("AC_LANDING_GITHUB_CHECKOUT")?).canonicalize()?;
     if !repo.join(".git").is_dir() {
         return Err("The automatic queue requires the primary checkout".into());
@@ -160,7 +133,14 @@ fn clean(repo: &Path) -> Result<()> {
     Ok(())
 }
 
-fn publish(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Result<Value> {
+fn publish(
+    root: &Path,
+    repo: &Path,
+    gh: &GitHub,
+    actor: &str,
+    work: &Work,
+    check: &Value,
+) -> Result<Value> {
     let pending = repo.join(PENDING);
     if root.join("landing-install.json").try_exists()?
         || pending.with_extension("red").try_exists()?
@@ -195,6 +175,7 @@ fn publish(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> R
         head: &head,
         base: &base,
         tree: &tree,
+        final_check: check["ready"] == true && check["head"] == head && check["base"] == base,
     };
     let label = format!("PR #{number} integration {head} on {base}");
     let mut initial = Some(view);
@@ -212,6 +193,10 @@ fn publish(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> R
                 "review":"blocker","review_detail":format!("{label}. {error}")})),
         Err(error) => Ok(json!({"review_detail":label,
             "hold_reason":format!("Queue {label} held. {error}")})),
+        Ok(progress) if progress["ready"].is_boolean() => Ok(json!({
+            "review_detail":label, "check":progress,
+            "hold_reason":progress["reason"].as_str().map(|reason| format!("Queue {label} held. {reason}"))
+        })),
         Ok(progress) if progress["captured"].is_string() => Ok(json!({"review_detail":label})),
         Ok(merged) => Ok(json!({"review":"pass",
             "review_detail":format!("{label}. Merged {}. Waiting for Verify push.", merged["merged"])})),
@@ -298,7 +283,7 @@ fn install(
     Ok(())
 }
 
-pub(super) fn advance(root: &Path, actor: &str, work: &Work) -> Result<Value> {
+pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> Result<Value> {
     let repo = checkout()?;
     let gh = GitHub {
         repository: REPO,
@@ -336,7 +321,7 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work) -> Result<Value> {
         );
         match action {
             Action::Open => {
-                facts = observe(publish(root, &repo, &gh, actor, work));
+                facts = observe(publish(root, &repo, &gh, actor, work, check));
                 held = pending.try_exists()?;
             }
             Action::Wait | Action::Retry => {

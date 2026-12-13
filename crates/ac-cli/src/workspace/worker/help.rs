@@ -9,6 +9,8 @@ pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TA
        ac worker survey
        ac worker offer PROVIDER_SESSION [CAPABILITY...]
        ac worker pull STORE ENDPOINT KEY SESSION
+       ac worker pull STORE ENDPOINT KEY --host HOST
+       ac worker peer STORE ENDPOINT TARGET -- COMMAND...
        ac worker merged
 
 shortcut sends only the chosen default shortcut for an already reviewed draft on
@@ -25,6 +27,12 @@ offer checks an idle peer session and emits its private capabilities and survey 
 pull runs on the controller with its current main KEY. It reads one fresh offer from stdin
 and assigns at most one ready task from STORE/worker-pull.json to an authorized SESSION.
 After any interruption inspect the session inbox. Only a successful take permits work.
+pull --host serves one JSON request from the peer HOST on stdin, for an SSH key restricted to
+that command: reserve one ready task, register the CLI the peer started (returning its key),
+raise its trust dialog, or finish after its pane is gone. A reservation is released only by
+finish from the same HOST. peer is one tick on that peer: it follows the worker it started,
+or reserves a task through COMMAND and starts a rotated CLI beside TARGET; its STORE keeps only
+started workers' keys and its rotation cursor.
 list reads local CLI logins and daemon capabilities without starting a worker or moving the cursor.
 MODEL overrides AC_WORKER_MODEL_<CLI> (uppercase), then the CLI default. Automatic OpenCode
 requires an opencode-go model.
