@@ -5,19 +5,15 @@ namespace AcDuty
 /-- Compare against the previous install until an incident pins that baseline.
 The pinned baseline survives pruning of the previous sample. -/
 inductive SampleBasis where
-  | paused | missing | previous | pinned
+  | missing | previous | pinned
   deriving DecidableEq, Repr
 
-def sampleBasis (configured active previous : Bool) : SampleBasis :=
-  if !configured then .paused else if active then .pinned else if previous then .previous else .missing
+def sampleBasis (active previous : Bool) : SampleBasis :=
+  if active then .pinned else if previous then .previous else .missing
 
 theorem active_keeps_original_baseline (previous : Bool) :
-    sampleBasis true true previous = .pinned := by
+    sampleBasis true previous = .pinned := by
   cases previous <;> decide
-
-theorem unset_pauses_incident (active previous : Bool) :
-    sampleBasis false active previous = .paused := by
-  cases active <;> cases previous <;> decide
 
 /-- An older opening without a recorded origin can only be acknowledged
 if it already committed. Follow-up comments have a deterministic task ID. -/
@@ -39,18 +35,23 @@ inductive SampleAction where
   | skip | openWork | evidence | recover
   deriving DecidableEq, Repr
 
-def sampleAction (active measured slow : Bool) : SampleAction :=
-  if !measured then .skip
+def sampleAction (configured active measured slow : Bool) : SampleAction :=
+  if !measured || (!configured && slow) then .skip
   else if active then if slow then .evidence else .recover
   else if slow then .openWork else .skip
 
 theorem repeated_delay (active : Bool) :
-    sampleAction active true true = (if active then .evidence else .openWork) := by
+    sampleAction true active true true = (if active then .evidence else .openWork) := by
   cases active <;> decide
 
-theorem no_sample_no_recovery (active slow : Bool) :
-    sampleAction active false slow = .skip := by
-  cases active <;> cases slow <;> decide
+theorem no_sample_no_recovery (configured active slow : Bool) :
+    sampleAction configured active false slow = .skip := by
+  cases configured <;> cases active <;> cases slow <;> decide
+
+theorem unset_only_finishes_active (active measured slow : Bool) :
+    sampleAction false active measured slow =
+      (if active && measured && !slow then .recover else .skip) := by
+  cases active <;> cases measured <;> cases slow <;> decide
 
 /-- What the controller sees of a standing condition: its reported level, `silent` when its
 reporter has gone quiet, or `absent` once its reporter no longer names it. -/

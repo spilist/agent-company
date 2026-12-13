@@ -57,10 +57,9 @@ impl State {
         current: &Row,
         installed: bool,
     ) {
-        let basis = sample_basis(origin.is_some(), self.active.is_some(), previous.is_some());
-        self.paused = matches!(basis, SampleBasis::Paused);
-        let baseline = match basis {
-            SampleBasis::Paused | SampleBasis::Missing => None,
+        self.paused = origin.is_none();
+        let baseline = match sample_basis(self.active.is_some(), previous.is_some()) {
+            SampleBasis::Missing => None,
             SampleBasis::Pinned => self.active.clone(),
             SampleBasis::Previous => previous.map(|p| Baseline {
                 origin: origin.map(str::to_owned),
@@ -73,6 +72,7 @@ impl State {
         let Some(base) = baseline else { return };
         let ratio = ratio(current.ms, base.ms);
         let action = sample_action(
+            !self.paused,
             self.active.is_some(),
             installed && ratio.is_some(),
             slow(ratio),
@@ -255,10 +255,11 @@ mod tests {
         append(root, "same", 4000., None).unwrap();
         tick(root, "unused", &mut None).unwrap();
         assert!(head(&rows()).is_none());
-        append(root, "same", 1200., Some("second")).unwrap();
+        append(root, "same", 1200., None).unwrap();
         let series = rows();
         let state = series.last().unwrap().state.as_ref().unwrap();
         assert_eq!(state.pending.len(), 2);
+        assert_eq!(state.pending[0].baseline.origin.as_deref(), Some("first"));
         assert!(state.pending[1].recovered);
         assert_eq!(state.pending[1].baseline.origin.as_deref(), Some("first"));
         append(root, "same", 3000., Some("second")).unwrap();

@@ -7,7 +7,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-fn install(w: &Workspace, delay: bool, origin: &str) {
+fn install(w: &Workspace, delay_ms: u64, origin: &str) {
     let root = w.directory.path();
     let settings = root.join("workspace.env");
     fs::write(
@@ -16,7 +16,7 @@ fn install(w: &Workspace, delay: bool, origin: &str) {
     )
     .unwrap();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    if delay {
+    if delay_ms > 0 {
         db.execute_batch("BEGIN EXCLUSIVE").unwrap();
     }
     let mut process = Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -31,7 +31,7 @@ fn install(w: &Workspace, delay: bool, origin: &str) {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    if delay {
+    if delay_ms > 0 {
         until("pending attempt", || {
             assert!(process.try_wait().unwrap().is_none());
             w.store
@@ -39,8 +39,8 @@ fn install(w: &Workspace, delay: bool, origin: &str) {
                 .exists()
                 .then_some(())
         });
-        // Hold the actual state read past the threshold on this disposable install.
-        std::thread::sleep(Duration::from_millis(850));
+        // Control the actual state read time on this disposable install.
+        std::thread::sleep(Duration::from_millis(delay_ms));
         db.execute_batch("ROLLBACK").unwrap();
     }
     let out = process.wait_with_output().unwrap();
@@ -66,22 +66,8 @@ fn check_installation(key: &str, legacy: bool) {
     let main = start(&w);
     let mission = create_mission(&w, &main);
     let origin = w.apply(key, "worker-a", work(&w, &main, &mission))["result"]["object"].clone();
-    w.stop();
-    let root = w.directory.path();
-    fixture_link(&root.join("systemctl"));
-    fs::write(root.join("units"), "controller").unwrap();
-    let series = w.store.join("evidence/perf-series.jsonl");
-    fs::create_dir_all(series.parent().unwrap()).unwrap();
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    fs::write(
-        &series,
-        format!("{}\n", json!({"rev":"previous","ms":300,"at":now})),
-    )
-    .unwrap();
-    install(&w, true, origin.as_str().unwrap());
+    let series = prepare(&mut w);
+    install(&w, 850, origin.as_str().unwrap());
 
     let mut slow = latest(&series);
     assert!(slow["ms"].as_f64().unwrap() > 450.0, "{slow}");
@@ -132,8 +118,8 @@ fn check_installation(key: &str, legacy: bool) {
     w.stop();
     // Recreate the crash boundary: the first request committed but its file ack did not.
     fs::write(&series, replay.to_string()).unwrap();
-    install(&w, true, "ws-replacement");
-    install(&w, false, "ws-replacement");
+    install(&w, 850, "ws-replacement");
+    install(&w, 0, "ws-replacement");
     assert_eq!(
         latest(&series)["state"]["pending"]
             .as_array()
@@ -199,5 +185,75 @@ fn check_installation(key: &str, legacy: bool) {
                 .count(),
             1
         );
+    }
+}
+
+fn prepare(w: &mut Workspace) -> std::path::PathBuf {
+    w.stop();
+    let root = w.directory.path();
+    fixture_link(&root.join("systemctl"));
+    fs::write(root.join("units"), "controller").unwrap();
+    let series = w.store.join("evidence/perf-series.jsonl");
+    fs::create_dir_all(series.parent().unwrap()).unwrap();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    fs::write(
+        &series,
+        format!("{}\n", json!({"rev":"previous","ms":300,"at":now})),
+    )
+    .unwrap();
+    series
+}
+
+#[test]
+fn installed_regression_after_unset_recovery_uses_the_new_origin() {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    let mission = create_mission(&w, &main);
+    let [first, second] = ["initial", "replacement"].map(|key| {
+        w.apply(key, "worker-a", work(&w, &main, &mission))["result"]["object"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    let series = prepare(&mut w);
+    install(&w, 850, &first);
+    // Recover above the measurement floor, before the controller can send anything.
+    install(&w, 175, "  ");
+    let paused = latest(&series);
+    assert_eq!(paused["state"]["paused"], true);
+    assert_eq!(paused["state"]["pending"][1]["recovered"], true, "{paused}");
+    install(&w, 850, &second);
+    w.start();
+    until("both investigations", || {
+        (latest(&series)["state"]["pending"] == json!([])).then_some(())
+    });
+    let view = w.show();
+    let tasks = view["journal"]["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 4);
+    for origin in [&first, &second] {
+        let incident = tasks
+            .iter()
+            .find(|t| t["reference"] == format!("ac:thread:{origin}"))
+            .unwrap();
+        let comments: Vec<_> = view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["thread"] == incident["id"])
+            .collect();
+        if origin == &first {
+            assert_eq!(comments.len(), 1);
+            assert!(
+                comments[0]["body"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Recovery measurement")
+            );
+        } else {
+            assert!(comments.is_empty());
+        }
     }
 }
