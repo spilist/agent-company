@@ -137,6 +137,10 @@ Act as operations officer by the [core operating principles](<../../../docs/Core
 A task you open holds only the commander's words verbatim, the problem, the evidence and the result its consumer will see.
 The worker designs the method.
 
+Before starting overlapping work, check the task, current destination and any session the commander identified.
+[Coordinate with the existing session](<../../../docs/design/Relief.md#coordinate-an-existing-session>) when it already owns part of the result.
+Keep one publisher per destination. Record the handoff and the verified result in the owning ac conversation so a successor can continue without asking for a recap.
+
 When telling the commander you will do something, send those words with the `promise` operation, naming the commander comment ID and deadline in the same request.
 Use `in_reply_to` on a reply or work request to record how that message was handled, and `outcome: "declined"` with a nonblank `reason` on a reply when it will not be done.
 [Workspace usage](../../../web/Workspace.md#promises-and-outcomes) gives the command.
