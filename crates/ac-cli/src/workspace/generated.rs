@@ -405,6 +405,32 @@ pub fn historical_source_known(count: bool, last: bool, digest: bool) -> bool {
     (count && last) && digest
 }
 
+/// What a worker may say about the commander's words at a task's creation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OriginWords {
+    Verified,
+    NoneInScope,
+    Unknown,
+}
+
+/// Only a linked creation scope whose recovery is verified can count the commander's messages;
+/// a verified scope without one is distinct from a scope nobody can establish. An authority source
+/// is no input, so it can never stand in for the request.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn origin_words(linked: bool, verified: bool, commander: u64) -> OriginWords {
+    if linked && verified {
+        if commander == 0 {
+            OriginWords::NoneInScope
+        } else {
+            OriginWords::Verified
+        }
+    } else {
+        OriginWords::Unknown
+    }
+}
+
 /// Where the proxy says a forwarded request began: on this machine, on another, or without one
 /// readable address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -655,6 +681,26 @@ impl crate::test_lean::Case for Facts {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for OriginWords {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Verified" => Self::Verified,
+            "NoneInScope" => Self::NoneInScope,
+            "Unknown" => Self::Unknown,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Verified => serde_json::json!(["Verified"]),
+            Self::NoneInScope => serde_json::json!(["NoneInScope"]),
+            Self::Unknown => serde_json::json!(["Unknown"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Source {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -725,6 +771,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "partition_complete" => partition_complete(Case::read(&args[0]), Case::read(&args[1])).show(),
         "partition_destination" => partition_destination(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "historical_source_known" => historical_source_known(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "origin_words" => origin_words(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "identity" => identity(Case::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         _ => return None,
     })
