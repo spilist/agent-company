@@ -117,9 +117,12 @@ test('an edit started before another writer saves is refused and keeps the other
 });
 
 for (const width of [390, 1280]) {
+  const viewport = { width, height: width === 390 ? 844 : 800 };
+  const screen = { viewport, hasTouch: width === 390, isMobile: width === 390, colorScheme: width === 390 ? 'light' : 'dark' } as const;
+
   test(`machine evidence stays with its CLI at ${width}px`, async ({ browser }, info) => {
     test.setTimeout(60000);
-    const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390, isMobile: width === 390 });
+    const page = await browser.newPage(screen);
     const f = new Fixture();
     try {
       await f.start();
@@ -156,14 +159,13 @@ for (const width of [390, 1280]) {
       const local = cell('local Codex');
       const detail = page.getByRole('region', { name: 'CLI details' });
       await expect(code).toHaveAccessibleName(/Ready, Test only/, { timeout: 15000 });
+      await expect(code).toHaveAccessibleName(/No auto-starts from this workspace/, { timeout: 1500 });
       await expect(code.locator('time')).toHaveCount(0);
       await expect(table.getByRole('columnheader').first()).toHaveText('Auto off');
-      await expect(other).toHaveAccessibleName(/No usage data/);
-      await expect(other).toHaveText('?');
-      await expect(cell('server Codex').getByRole('img', { name: 'Ready' })).toBeVisible();
-      await expect(cell('server OpenCode')).toHaveAccessibleName(/Missing/);
-      await expect(cell('server OpenCode')).toHaveText('–');
-      await expect(cell('local Claude').getByRole('img', { name: 'At limit' })).toBeVisible();
+      await expect(other).toHaveText('No data');
+      await expect(cell('server Codex')).toHaveText('Ready');
+      await expect(cell('server OpenCode')).toHaveText('Missing');
+      await expect(cell('local Claude')).toHaveText('At limit');
       await expect(table.getByRole('row', { name: /agy/i })).toHaveCount(0);
       await expect(table.getByRole('row', { name: /^OpenCode/ }).locator('td').first()).toBeEmpty();
       const mark = table.locator('th .agent-chip.go .mark');
@@ -174,13 +176,30 @@ for (const width of [390, 1280]) {
         image.src = mask.slice(5, -2);
         await image.decode();
       });
+      const help = table.getByRole('button', { name: /About readiness/ });
+      await help.press('Enter');
+      await expect(page.getByRole('region', { name: 'About readiness' })).toContainText('Dates show the last report');
+      await shot(page, info, `help-${width}`);
+      await help.press('Enter');
+      await expect(page.getByRole('region', { name: 'About readiness' })).toHaveCount(0);
+      await other.click();
+      await expect(detail).toContainText('No quota reading');
+      await shot(page, info, `quota-unknown-${width}`);
+      await cell('local Claude').click();
+      await expect(detail).toContainText('usage limit');
+      await shot(page, info, `limit-${width}`);
+      await cell('server OpenCode').click();
+      await expect(detail).toContainText('on PATH');
+      await shot(page, info, `missing-${width}`);
       await table.getByRole('columnheader').getByRole('button', { name: /^local / }).click();
       await expect(page.getByRole('region', { name: 'Machine details' })).toContainText('Missing from PATH · agy');
+      await shot(page, info, `host-${width}`);
       await code.click();
-      await expect(detail.locator('summary')).toHaveText('laptop · Codex Ready');
-      await detail.locator('summary').click();
+      await expect(detail).toContainText('laptop · Codex · Ready');
+      await expect(detail).toContainText('No auto-starts from this workspace');
       await expect(detail.getByText(/Test ·/)).toBeVisible();
       await expect(detail).toContainText('Check the install guide');
+      await shot(page, info, `ready-${width}`);
       await code.click();
       const refreshed = { ...laptop, agents: { codex, opencode: { ...opencode, quota: codex.quota } } };
       write('worker-peers.json', { laptop: refreshed, server });
@@ -200,9 +219,8 @@ for (const width of [390, 1280]) {
       const failure = { ...missing, missing_cli_at: Date.now() - 1_193_000 };
       write('worker-peers.json', { laptop: { ...refreshed, agents: { ...refreshed.agents, agy: failure } }, server });
       const problem = cell('laptop agy');
-      await expect(problem).toHaveAccessibleName(/agy, CLI not found by the service/);
-      await expect(problem).toHaveText('!');
-      await expect(cell('local agy')).toHaveText('–');
+      await expect(problem).toHaveText('CLI error');
+      await expect(cell('local agy')).toHaveText('Missing');
       const sizes = await table.locator('tbody tr').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height));
       expect(new Set(sizes).size).toBe(1);
       if (width === 390) {
@@ -212,8 +230,8 @@ for (const width of [390, 1280]) {
         }))).toBe(true);
         await problem.tap();
       } else await problem.click();
-      await expect(detail.locator('summary')).toHaveText('laptop · agy CLI not found by the service');
-      await expect(detail.locator('summary')).toBeVisible();
+      await expect(detail).toContainText('laptop · agy · CLI error');
+      await expect(detail).toContainText('The service could not find agy');
       await expect(code).toHaveAccessibleName(/Ready/);
       await shot(page, info, `missing-cli-${width}`);
       await expect(problem).toHaveCount(0, { timeout: 15000 });
@@ -226,33 +244,84 @@ for (const width of [390, 1280]) {
       await expect(code).toHaveAccessibleName(/Ready/);
       // With the exact same file and journal, the open board must age out.
       await expect(code).toHaveAccessibleName(/Stale/, { timeout: 15000 });
-      await expect(detail.locator('summary')).toHaveText('laptop · Codex Stale');
+      await expect(detail).toContainText('laptop · Codex · Stale');
+      await shot(page, info, `stale-${width}`);
       await expect(code.locator('time')).toHaveAttribute('datetime', reported);
       await expect(other).toHaveCount(0);
       await expect(code).not.toHaveAccessibleName(/Ready/);
+      write('worker-peers.json', { server });
+      await expect(table.getByRole('button', { name: 'laptop No reading' })).toBeVisible();
+      await expect(code.locator('time')).toHaveAttribute('datetime', reported);
+      await expect(detail).toContainText('No current CLI check');
+      await shot(page, info, `no-reading-report-${width}`);
       write('worker-runs.json', [{ ...run, host: 'local', test: false }]);
       await expect(local.locator('time')).toHaveAttribute('datetime', reported, { timeout: 15000 });
       await expect(code).toHaveCount(0);
       await local.click();
-      await detail.locator('summary').click();
       await expect(detail.getByText(/Last report/)).toBeVisible();
       await expect(detail).toContainText('Start unknown');
+      await shot(page, info, `report-${width}`);
       await detail.getByRole('button', { name: 'Check the install guide' }).click();
       await expect(table).toBeHidden();
       await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toBeVisible();
 
       await page.goto(`${f.origin}/agent-company/design/?only=machines&capture=1`);
       await cell('laptop Codex').click();
-      const summary = detail.locator('summary');
-      await expect(summary).toHaveText('laptop · Codex CLI not found by the service');
-      expect(await summary.evaluate(el => {
-        const text = document.createRange();
-        text.selectNodeContents(el);
-        return text.getClientRects().length;
-      })).toBe(1);
+      await expect(detail).toContainText('The service could not find codex');
       await shot(page, info, `atlas-machines-${width}`);
-      await summary.click();
-      await expect(detail.getByText('Check the service PATH for codex.')).toBeVisible();
+    } finally { await f.close(); await page.close(); }
+  });
+
+  test(`Machines separates known peers from missing CLIs at ${width}px`, async ({ browser }, info) => {
+    const page = await browser.newPage(screen);
+    const f = new Fixture();
+    try {
+      await f.start();
+      const checked_at = Date.now();
+      const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: checked_at, reset_at: null } };
+      const missing = { profile: 'missing', observer: false, configured: false, quota: null };
+      const agents = { codex: ready, claude: ready, agy: missing, opencode: missing, muse: missing };
+      writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'dev-workstation', checked_at, agents }, ['desk', 'team-macbookpro']]));
+      await page.route('**/vendor/inconsolata-3.5.1/*.woff2', route => route.fulfill({
+        path: join('../vendor/overlord/web', new URL(route.request().url()).pathname),
+      }));
+      await page.route('**/api/state', async route => {
+        const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+        await route.fulfill({ response, json: { ...await response.json(), overlord: f.origin } });
+      });
+      await f.connect(page);
+      await page.getByRole('button', { name: 'Machines', exact: true }).click();
+      const panel = page.locator('.machines');
+      await expect(panel.getByText('Ready', { exact: true })).toHaveCount(2);
+      await expect(panel.getByText('No reading', { exact: true })).toHaveCount(2);
+      await expect(panel).not.toContainText('Missing');
+      await expect.poll(() => page.evaluate(() => Array.from(document.fonts).filter(face => face.family.includes('Inconsolata') && face.status === 'loaded').length)).toBe(2);
+      await shot(page, info, `no-reading-${width}`);
+      const peer = panel.getByRole('button', { name: 'team-macbookpro No reading' });
+      if (width === 390) await peer.tap();
+      else await peer.click();
+      await expect(panel).toContainText('no CLI survey');
+      await shot(page, info, `peer-${width}`);
+      const surveys = join(f.store, 'worker-peers.json');
+      const reading = JSON.stringify({ 'team-macbookpro': { host: 'team-macbookpro', checked_at, agents } });
+      await peer.press('Shift+Tab');
+      await page.keyboard.press('Tab');
+      await expect(peer).toBeFocused();
+      writeFileSync(surveys, reading);
+      await expect(panel.getByText('Ready', { exact: true })).toHaveCount(4);
+      await expect(panel).not.toContainText('no CLI survey');
+      expect(await panel.locator('button').evaluateAll(buttons => buttons.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
+      await shot(page, info, `peer-arrived-${width}`);
+      const heading = panel.getByRole('button', { name: /^team-macbookpro Checked/ });
+      await expect(heading).toBeFocused({ timeout: 1500 });
+      writeFileSync(surveys, '{}');
+      await expect(peer).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      const desk = panel.getByRole('button', { name: 'desk No reading' });
+      await expect(desk).toBeFocused();
+      writeFileSync(surveys, reading);
+      await expect(heading).toBeVisible();
+      await expect(desk).toBeFocused();
     } finally { await f.close(); await page.close(); }
   });
 }

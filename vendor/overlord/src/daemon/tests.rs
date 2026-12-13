@@ -106,7 +106,7 @@ fn test_pane(id: &str) -> tmux::Pane {
     }
 }
 
-fn test_session(pane: &str, agent: Option<procs::Agent>, kind: Option<&'static str>, since: u64) -> Session {
+pub(super) fn test_session(pane: &str, agent: Option<procs::Agent>, kind: Option<&'static str>, since: u64) -> Session {
     Session {
         pane: test_pane(pane),
         pid: 1,

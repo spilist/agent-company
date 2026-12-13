@@ -1,19 +1,27 @@
 <script lang="ts">
+  import { beforeNavigate, snapshot } from '$app/navigation';
   import { addressOf, fileLink, placeOf, type Workspace } from './workspace.ts';
   import { documentAddress, documentPathOf } from './readerLinks.ts';
   import Publications from './Publications.svelte';
   import SNAPSHOT from './company-stats.json';
   let { data, root, zoom }: { data: Workspace; root: string; zoom: (key: string) => void } = $props();
+  type Folder = { children: Map<string, Folder>; files: { name: string; target?: string; text: string }[] };
+  function folder(parent: Map<string, Folder>, name: string) {
+    if (!parent.has(name)) parent.set(name, { children: new Map(), files: [] });
+    return parent.get(name)!;
+  }
   const groups = $derived.by(() => {
     const found = new Map<string, Workspace['links']>();
-    const folders = new Map<string, { path: string; target?: string; text: string }[]>();
+    const folders = new Map<string, Folder>();
     for (const link of data.links ?? []) {
       const path = documentPathOf(link);
       if (path && link.repository) {
-        const folder = link.repository + ' / ' + path.slice(0, path.lastIndexOf('/'));
-        if (!folders.has(folder)) folders.set(folder, []);
+        const [base, ...parts] = path.split('/');
+        const name = parts.pop()!;
+        let parent = folder(folders, link.repository + ' / ' + base);
+        for (const part of parts) parent = folder(parent.children, part);
         const target = documentAddress(data, root, link.repository, path) ?? href(link);
-        folders.get(folder)!.push({ path, target, text: link.text });
+        parent.files.push({ name, target, text: link.text });
         continue;
       }
       const group = link.repository && link.group !== 'Whiteboards' ? `${link.group} · ${link.repository}` : link.group;
@@ -22,10 +30,33 @@
     }
     const wiki = found.get('Wiki') ?? [];
     found.delete('Wiki');
-    return { wiki, folders: [...folders], others: [...found] };
+    return { wiki, folders, others: [...found] };
   });
   const href = (link: Workspace['links'][number]) => link.board ? addressOf(data, root, link.board) : link.page ? root + link.page : link.path ? fileLink(data, link.path, location.href) : undefined;
   const inside = (e: MouseEvent, link: Workspace['links'][number]) => { if (!link.board || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); zoom(link.board); };
+  let documents: HTMLDetailsElement;
+  type Visit = { actor: string; href: string };
+  let opened: Visit | undefined;
+  // SvelteKit reports same-tab activation, including pointer clicks that never focus the link.
+  beforeNavigate(navigation => {
+    if (navigation.type !== 'link') return;
+    const target = navigation.event.target;
+    const link = target instanceof Element && target.closest('a');
+    const href = link && documents.contains(link) && link.getAttribute('href');
+    opened = href ? { actor: data.actor, href } : undefined;
+  });
+  function restore(visit?: Visit) {
+    opened = undefined;
+    if (!visit || visit.actor !== data.actor) return;
+    const file = documents.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(visit.href)}"]`);
+    if (!file) return;
+    // Forward can leave this list again without another click.
+    opened = visit;
+    for (let parent = file.closest('details'); parent; parent = parent.parentElement?.closest('details') ?? null) parent.open = true;
+    file.focus({ preventScroll: true });
+    file.scrollIntoView({ block: 'center' });
+  }
+  snapshot({ id: 'document', capture: () => opened, restore });
   const stats = $derived(data.stats);
   const perf = $derived(data.perf);
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
@@ -37,6 +68,7 @@
   const vocabulary = $derived((data.links ?? []).find(link => link.title === 'Company Vocabulary'));
   const openWaits = $derived((stats?.tasks ?? []).flatMap(task => task.sorties.slice(-1).filter(sortie => sortie.ended_by === 'wait').map(sortie => ({ task: task.task, sortie: sortie.sortie, reports: sortie.reports }))));
 </script>
+<svelte:window onpageshow={event => { if (event.persisted) restore(opened); }} />
 <section class="links" aria-label="Links">
   <h1>Links</h1>
   <nav aria-label="Reading" data-sveltekit-reload>
@@ -44,20 +76,27 @@
       <summary>Wiki</summary>
       <Publications {data} {root} links={groups.wiki} />
     </details>
-    <details>
+    <details bind:this={documents}>
       <summary>Documents</summary>
-      {#each groups.folders as [folder, links] (folder)}
-        <details>
-          <summary>{folder}</summary>
-          {#each links as { path, target, text } (path)}
-            {@const name = path.split('/').at(-1)}
-            {#if target}
-              <a class="item" href={target} aria-label={name}><u>{name}</u><span>{text}</span></a>
-            {:else}
-              <p class="item"><span class="plain">{name}</span><span>{text}</span></p>
-            {/if}
-          {/each}
+      {#snippet branch(label: string, node: Folder, expanded = false)}
+        <details open={expanded}>
+          <summary>{label}</summary>
+          <div class="children">
+            {#each node.children as [name, child] (name)}
+              {@render branch(name, child)}
+            {/each}
+            {#each node.files as { name, target, text } (name)}
+              {#if target}
+                <a class="document" href={target} aria-label={name} title={text}><u>{name}</u><span>{text}</span></a>
+              {:else}
+                <p class="document" title={text}><strong>{name}</strong><span>{text}</span></p>
+              {/if}
+            {/each}
+          </div>
         </details>
+      {/snippet}
+      {#each groups.folders as [label, node] (label)}
+        {@render branch(label, node, groups.folders.size === 1)}
       {:else}
         <p class="muted">{data.repositories.some(r => r.checkout) ? 'No documents listed.' : 'No repository checkout is available for documents.'}</p>
       {/each}
@@ -82,7 +121,7 @@
       <p class="totals">{stats.totals.tasks} tasks · {stats.totals.sorties} workers · {stats.totals.delivered} reported · {stats.totals.waiting} waiting · {stats.totals.uncertain} uncertain · {stats.totals.without_report} without report · {stats.totals.wasted} wasted · partial completion unknown · {stats.totals.wait_gaps} waits with a next worker</p>
       {#each stats.tasks as task (task.task)}
         <details class="task">
-          <summary>{#if taskHref(task.task)}<a href={taskHref(task.task)} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); }}>{task.title}</a>{:else}{task.title}{/if}<span class="muted">{task.sorties.length} workers · {task.delivered} reported · {task.waiting} waiting · {task.without_report} without report · {task.wasted} wasted</span></summary>
+          <summary>{#if taskHref(task.task)}<a href={taskHref(task.task)}>{task.title}</a>{:else}{task.title}{/if}<span class="muted">{task.sorties.length} workers · {task.delivered} reported · {task.waiting} waiting · {task.without_report} without report · {task.wasted} wasted</span></summary>
           {#each task.sorties as sortie (sortie.sortie)}
             <p class="item"><span><strong>{sortie.owner}</strong> · {sortie.sortie}</span><span>{sortie.claimed_at} → {sortie.reported_at ?? 'no record'} · {sortie.ended_by ? `ended by ${sortie.ended_by}` : 'no end record'} · {fmt(sortie.seconds)}</span></p>
           {/each}
@@ -174,10 +213,13 @@
   h1 { font-size: var(--fs-title); margin: var(--g1) 0; scroll-margin-top: var(--g1); }
   h2 { font-size: var(--fs-ui); color: var(--fg-muted); margin: 0; }
   nav { margin-bottom: var(--g8); }
-  nav a { text-decoration: none; min-height: var(--tap); align-content: center; }
-  nav a:hover { background: var(--row); }
-  nav details { padding-left: var(--g5); }
-  nav summary { margin-left: calc(-1 * var(--g5)); }
+  .document { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); gap: 0 var(--g5); align-content: center; align-items: baseline; min-height: var(--tap); margin: 0; padding: var(--g1) 0; text-decoration: none; overflow-wrap: anywhere; }
+  .document span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: var(--fs-body)/1.4 var(--sans); color: var(--fg-muted); }
+  .document u { text-underline-offset: .18em; }
+  nav a:hover, nav summary:hover { background: var(--row); }
+  nav > details { padding-left: var(--g5); }
+  nav > details > summary { margin-left: calc(-1 * var(--g5)); }
+  .children { margin-left: var(--g1); border-left: 1px solid var(--line-strong); padding-left: var(--g5); }
   nav > details, .group { border-bottom: 1px solid var(--line); }
   nav summary, .group > summary { font-weight: 600; line-height: var(--tap); cursor: pointer; overflow-wrap: anywhere; }
   h3 { margin: var(--g6) 0 0; font-size: var(--fs-ui); letter-spacing: .03em; }
@@ -187,5 +229,5 @@
   .item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--g0) var(--g6); margin: 0; padding: var(--g1) 0; overflow-wrap: anywhere; }
   .item span { color: var(--dim); font-size: var(--fs-ui); }
   .plain { font-weight: 700; color: var(--fg) !important; font-size: inherit !important; }
-  @media (max-width: 650px) { .item { grid-template-columns: 1fr; } }
+  @media (max-width: 650px) { .item, .document { grid-template-columns: minmax(0, 1fr); } }
 </style>

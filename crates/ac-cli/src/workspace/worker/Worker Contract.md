@@ -17,6 +17,29 @@ For up to eight seconds after launch, `start` checks the recorded live agent pan
 A pane is the recorded one while overlord lists its id with the recorded shell's pid and start time or, until the exit status is written, with the pid in the `agent` mark; overlord lists the agent's own pid and start time while one runs.
 The exit mark is written only when overlord accepted the typed exit or the agent had already exited, and a pane is closed only after a second reading still shows it as recorded.
 
+## Coordinating active work
+
+Use the receiver's [workspace delivery](<../delivery/Delivery Contract.md>) first.
+For an authorized live handoff, inspect the target terminal and its bindings.
+Run `ac worker list` to see the adapter defaults in `working_shortcuts`.
+A null action has no qualified shortcut. Leave the request in the workspace and wait for the receiver.
+
+With the intended draft already visible, set `AC_OVERLORD` to that host's daemon and run
+`ac worker shortcut HOST CWD PROVIDER_SESSION queue|steer` from a separate interactive terminal.
+Use the exact host name, absolute working directory and provider session reported by that daemon.
+Choose queue for an independent follow-up or steer to redirect current work.
+Inspect the pane again at the prompt. Cancel if there is a dialog, a different binding, another writer or any unrelated input that could be submitted.
+[Claude Code](https://code.claude.com/docs/en/interactive-mode#queue-messages-while-claude-works) can consume queued input before the turn ends and send-now can include other queued messages.
+
+The client and daemon share one [binding table](<../../../../../vendor/overlord/src/daemon/input/bindings.rs>).
+Only the intent and expected binding identify the action. The daemon rejects extra text, unknown actions and mismatched defaults.
+The operator owns inspection. After confirmation, Overlord scans again under its input lock.
+It checks the exact working session, process, directory and latest request, refuses pending questions, tmux modes and pending prefixes, and writes the entire binding together.
+This requires the [separately installed daemon](<../../../../../docs/Development.md>) with `/api/shortcut`. An older host refuses the new route. Never fall back to unguarded keys.
+A dialog, draft or turn can still change between inspection and receipt.
+The shortcut sends no draft, appends no submission and makes no automatic retry.
+`shortcut_sent` confirms only the terminal operation. Check the request ID in the receiver's response before proceeding, including after an uncertain send.
+
 ## Automatic rotation
 
 Install and sign in to the CLIs the machine should use, put them on the workspace service's PATH and make sure Overlord can observe their sessions.
@@ -185,7 +208,7 @@ It replaces `STORE/worker-local.json` atomically on success.
 A failed roster read leaves the previous check time intact.
 Missing or stale readings leave recognition unknown.
 The table includes a CLI when at least one machine has an installed profile observation, a current service lookup failure or a recorded delivery.
-**CLI not found by the service** means the local quota collector could identify the profile but could not locate that executable.
+**CLI error** (the API's **CLI not found by the service**) means the local quota collector could identify the profile but could not locate that executable.
 The survey matches the named error to a unique local provider and account, even when the starter also lacks the executable.
 It records only the collection time in `missing_cli_at`, without copying error text, account identifiers or paths.
 Both the collection and the survey must be current for the warning to appear.
@@ -193,9 +216,20 @@ A retained balance keeps its original timestamp and cannot authorize pickup afte
 When upgrading, update the controller before importing surveys with this optional field, then [verify the new daemon reading](<../../../../../docs/design/reviews/Native Worker Observations.md#service-path-and-usage>).
 Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
-A filled circle means ready, an empty ring means at limit, a dash means missing, an exclamation mark signals a service lookup failure and a question mark covers other unavailable readings.
-A date beside the mark identifies the last real report.
-Select a cell to read the reason, then expand that line for the full timestamp, automatic pickup, tests and task links.
+**Missing** means the worker could not find the CLI on its PATH.
+**At limit** means a current quota check found no allowance left.
+A date below the status identifies the last real report.
+Select a status to read the reason, full timestamp, automatic pickup, tests and task links.
+The question mark beside Auto explains readiness, dates and local automatic starts.
+
+Machines without a current check or any deliveries appear below the table.
+Select one to see why readiness is unknown.
+The machine names and Auto help stay available even before the first check.
+An empty roster shows the Overlord connection hint instead.
+**No reading** on a peer means the workspace has no matching [peer survey](#peer-readings).
+The roster alone cannot establish which CLIs are installed or whether the machine is online.
+**Stale** means the reading expired or the machine clocks disagree.
+When a delivery keeps a column visible, its heading still shows the problem.
 The [selection follows its visible cell](<../../../../../docs/design/reviews/Machine Evidence.md#selection-follows-the-visible-cell>) as readings change.
 The seat switch stays in Settings.
 The page refreshes when the source data change or when a check or quota window expires, even without journal traffic.
@@ -247,6 +281,7 @@ mv "$next" "$file"
 The controller never uses a survey to authorize a start.
 The automatic pickup indicator describes only the local seat loop.
 [Peer pickup](#peer-pickup) assigns work to an existing session through a separate opt-in command.
+The remote label describes this controller's reach and says nothing about another controller's settings.
 See [remote registration](../../../../../docs/Install.md#start-the-session-and-register-it) for manual work.
 A separate loop on another store would have independent reservations and could exceed a shared seat limit.
 

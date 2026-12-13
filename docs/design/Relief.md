@@ -72,6 +72,43 @@ On an enabled queue, a temporary fence must leave authority intact until the con
 Verify the successor credential after the service reload.
 With an approximate receiver, report the pending messages and explain how to restore delivery while preserving new input and corrections.
 
+## Coordinate an existing session
+
+A session already working on a related repository can supply an observation or deliver its own commit without taking over main.
+Use the existing assigned conversation and [delivery](<../../crates/ac-cli/src/workspace/delivery/Delivery Contract.md>) for a registered worker.
+Confirm its route, latest input and outstanding attempts. A delayed receipt can still arrive.
+Keep the same request ID across recovery.
+
+For an outside session that the commander has specifically authorized main to contact, main can coordinate directly as an operator.
+This grants no commission, project credential or standing permission to type into other terminals.
+
+Choose the timing from the work that depends on the message.
+
+| Intent | Action | Evidence |
+|---|---|---|
+| Change work already in progress, especially who may publish | Steer the active turn through a supported channel for that exact conversation. Hold the dependent action until acknowledged. | The receiving agent cites the request ID and changed plan before acting. |
+| Independent follow-up | Queue independently and check back. The CLI controls consumption timing. | A queue entry proves only that the request is waiting. |
+| Start a new turn | Submit to a verified idle session with an empty input and no open question. | Verify receipt and then check the result independently. |
+
+Confirm the machine, pane, foreground agent, conversation and actual repository together.
+Use one request ID. Include the desired result, deployment owner, revision and limits.
+Preserve existing drafts, pending questions and other queued inputs.
+If the intended channel is unavailable, record the outstanding handoff and keep checking it.
+Never depend on a person to promote a queued request.
+Before any retry check the transcript and the workspace for the original ID.
+
+In a live Codex trial, Tab left the request queued while the agent worked.
+The agent independently discovered its local guide before the request arrived.
+The operator pressed Enter and the agent then acknowledged the ID in the same turn.
+Attribute that promotion to the operator. A queued item and a related reply without the ID are insufficient evidence of steering.
+Key meanings depend on the CLI and its current mode. For a supervised terminal handoff use the [worker adapter](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>). Never automate Enter against a busy screen.
+See [busy receivers](<Reaching A Busy Receiver.md>) and [live delivery evidence](<Live CLI Delivery Qualification.md>).
+
+Record timing, sender, acknowledgement and result in the [owning conversation](../../web/Workspace.md#use-a-delegated-cli).
+Keep private terminal details out of public changes. Verify the actual revision and running service independently.
+
+A live trial joined two checkouts after independent releases had replaced one another. Both commits survived the merge. The second session confirmed the integrated revision and browser behavior on its machine. Main checked the public and private views separately and recorded the observations in the original goal. A follow-up used a new ID and verified the new release on both machines.
+
 ## First-use checks
 
 Isolated HTTP trials with synthetic Codex and Claude Code logs exercised the skill's request templates against the same controller code as the checkout.

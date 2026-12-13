@@ -12,6 +12,10 @@ use super::scan::Session;
 use crate::fs_util::lock;
 use crate::tmux;
 
+mod bindings;
+mod shortcut;
+const PREFIX_TTL: Duration = Duration::from_secs(3);
+
 /// Keys the dashboard may send (tmux key names). Digits/arrows answer TUI menus; BTab cycles modes.
 const ALLOWED_KEYS: &[&str] = &[
     "Enter", "Escape", "C-c", "Up", "Down", "Left", "Right", "S-Up", "S-Down", "S-Left", "S-Right", "Home", "End",
@@ -54,8 +58,7 @@ pub(super) fn runs_session(sessions: &[Session], pane: &str, expected: &str) -> 
 }
 
 /// Why the agent in `pane` would not take input as a new message, if it would not:
-/// what is typed while it works is queued into the running turn, and at a question
-/// or an approval prompt it is the answer.
+/// A busy CLI may steer its current turn, queue a later turn or answer a prompt.
 pub(super) fn idle_refusal(sessions: &[Session], pane: &str) -> Option<&'static str> {
     let Some(s) = sessions.iter().find(|s| s.pane.id == pane && s.has_agent()) else {
         return Some("pane does not run an agent");
@@ -208,7 +211,6 @@ impl Http {
     }
 
     fn handle_prefix(&self, k: &KeysReq) -> Option<(bool, Result<(), String>)> {
-        const PREFIX_TTL: Duration = Duration::from_secs(3);
         let had_prefix = {
             let mut map = lock(&self.prefix);
             map.remove(&k.pane).is_some_and(|at| at.elapsed() < PREFIX_TTL)
