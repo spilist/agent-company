@@ -35,7 +35,7 @@
   let data = $state<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
   let first = $state<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void } | undefined;
-  let fullDecisions: ReturnType<typeof Decisions> | undefined;
+  let fullDecisions = $state<ReturnType<typeof Decisions>>();
   const shown = $derived<First | Workspace | null>(data ?? first);
   const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && (!!loadPending(seen.actor) || composing(seen.actor)), asked);
   let token = $state('');
@@ -378,7 +378,6 @@
       for (const name of ['--app-height', '--app-top']) document.documentElement.style.removeProperty(name);
     };
   });
-
   const panelCovered = $derived(!wide && (menu || showCompany || !!filesRepo));
   let wasCovered = false;
   $effect.pre(() => {

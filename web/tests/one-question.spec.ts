@@ -92,33 +92,50 @@ for (const width of [390, 1280]) {
       await ask('Original schedule?');
       const replacement = await ask('New schedule?');
       await f.apply('fixture-codex', { operation: 'withdraw_question', thread, question: replacement.key, reason: 'Scheduled already.' });
-      await ask('Still pending?');
+      if (width !== 390) await ask('Still pending?');
 
       let projected = true;
-      let extraReads = 0;
+      const reads: string[] = [];
+      const delay = Promise.withResolvers<void>();
       await page.route('**/api/state', async route => {
-        if (route.request().headers()['ac-view'] !== 'board') {
-          extraReads++;
-          return route.continue();
-        }
+        const view = route.request().headers()['ac-view'];
+        reads.push(view);
+        if (view !== 'board') return route.continue();
+        await delay.promise;
         const response = await route.fetch();
         if (response.status() !== 200) return route.fulfill({ response });
         const board = await response.json();
-        // Model the optional projection and an older answer from the same respondent.
+        // Keep the actual server marker on the first answer and model an older record without one.
         for (const c of board.comments) {
-          if (projected && c.body === 'Keep the original') c.main_at_write = true;
-          else delete c.main_at_write;
+          if (!projected || c.body === 'No role recorded') delete c.main_at_write;
         }
         return route.fulfill({ response, json: board });
       });
-      await f.connect(page);
       const pending = page.locator('[data-decision]');
-      await expect(pending).toHaveCount(1);
       const toggle = page.getByRole('button', { name: 'History', exact: true });
-      await toggle.click();
+      if (width === 390) {
+        await page.goto(`${f.origin}/agent-company/`);
+        await page.getByLabel('Access key', { exact: true }).fill(f.token);
+        await page.getByRole('button', { name: 'Connect', exact: true }).tap();
+        await expect(page.getByText('No decision is waiting for you.')).toBeInViewport();
+        await expect(toggle).toBeInViewport();
+        expect(reads).toEqual(['first']);
+        await page.screenshot({ path: info.outputPath('first-empty.png') });
+        await toggle.tap();
+        await expect(page.getByText('Loading the full board…')).toBeVisible();
+        delay.resolve();
+      } else {
+        delay.resolve();
+        await f.connect(page);
+        await expect(pending).toHaveCount(1);
+        await toggle.click();
+      }
       const history = page.getByRole('region', { name: 'Decision history' });
       const entries = history.locator('details');
       await expect(entries).toHaveCount(5);
+      await expect(entries.first()).toBeInViewport();
+      expect(reads).toEqual(width === 390 ? ['first', 'board'] : ['board']);
+      await page.screenshot({ path: info.outputPath(`opened-${width}.png`) });
       await expect(entries.first()).toContainText('Withdrawn by fixture-codex');
       await entries.first().locator('summary').click();
       await expect(history.getByText('Scheduled already.')).toBeVisible();
@@ -138,7 +155,6 @@ for (const width of [390, 1280]) {
       await expect(entries).toContainText('Keep the original');
       await expect(entries).toContainText('A record for next year.');
       await expect(entries.locator('time')).toHaveAttribute('datetime', f.show().comments.find(c => c.body === 'Keep the original')!.recorded_at);
-      expect(extraReads).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
       await page.screenshot({ path: info.outputPath(`history-${width}.png`) });
       const link = entries.getByRole('link');
@@ -147,16 +163,16 @@ for (const width of [390, 1280]) {
       await expect(closed).toBeInViewport();
       await expect(closed.locator('.grounds')).toBeVisible();
       await expect(closed.locator('[data-state="answered"]')).toBeVisible();
-      await expect(pending).toHaveCount(1);
-      await f.apply('fixture-codex', { operation: 'withdraw_question', thread, question: f.show().questions.find(q => q.current)!.id, reason: 'Resolved elsewhere.' });
+      await page.screenshot({ path: info.outputPath(`source-${width}.png`) });
+      await expect(pending).toHaveCount(width === 390 ? 0 : 1);
+      if (width !== 390) await f.apply('fixture-codex', { operation: 'withdraw_question', thread, question: f.show().questions.find(q => q.current)!.id, reason: 'Resolved elsewhere.' });
       projected = false;
       await page.goto(`${f.origin}/agent-company/`);
       await expect(pending).toHaveCount(0);
       await toggle.click();
-      await expect(entries).toHaveCount(6);
+      await expect(entries).toHaveCount(width === 390 ? 5 : 6);
       await expect(filter.getByRole('option', { name: 'Main', exact: true })).toHaveCount(0);
       await expect(entries.filter({ hasText: 'Keep the original' })).toHaveCount(1);
-      expect(extraReads).toBe(0);
     } finally {
       await context.close();
       await f.close();
