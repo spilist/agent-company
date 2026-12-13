@@ -69,6 +69,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     let mut grounds: Option<String> = None;
     let mut grounds_file: Option<String> = None;
     let mut evidence_file: Option<String> = None;
+    let mut respondent = "commander".to_string();
     let mut i = 0;
     while i < tail.len() {
         if tail[i] != "--option"
@@ -78,6 +79,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
             && tail[i] != "--evidence-file"
             && tail[i] != "--image"
             && tail[i] != "--image-file"
+            && tail[i] != "--respondent"
         {
             return Err(format!("Unknown ask argument: {}", tail[i]).into());
         }
@@ -107,6 +109,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
             "--evidence-file" => evidence_file = Some(tail[i + 1].to_string()),
             "--image" => images.push(tail[i + 1].to_string()),
             "--image-file" => image_files.push(tail[i + 1].to_string()),
+            "--respondent" => respondent = tail[i + 1].to_string(),
             _ => unreachable!(),
         }
         i += 2;
@@ -143,6 +146,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
     send(
         thread,
         body,
+        &respondent,
         &options,
         about,
         grounds_text.as_deref(),
@@ -154,6 +158,7 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
 fn send(
     thread: &str,
     body: &str,
+    respondent: &str,
     options: &[String],
     about: Option<types::QuestionSubject>,
     grounds: Option<&str>,
@@ -187,7 +192,7 @@ fn send(
     crate::journal::store::validate_key(&key)?;
     let (sent_basis, sent_supersede) = ask_view(&endpoint, Path::new(&credential), thread)?;
     let send = |basis: serde_json::Value, supersedes: &Option<String>| {
-        let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":"commander", "affects":[], "supersedes":supersedes});
+        let mut command = serde_json::json!({"operation":"question", "thread":thread, "basis": basis, "body":body, "options":options, "respondent":respondent, "affects":[], "supersedes":supersedes});
         if let Some(subject) = &about {
             command["about"] = serde_json::to_value(subject)?;
         }

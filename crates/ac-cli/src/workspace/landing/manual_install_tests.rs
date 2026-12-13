@@ -35,6 +35,10 @@ fn ask_commander(view: &mut Value, id: &str, report: &str, option: &str, body: O
     }
 }
 
+fn comment<'a>(view: &'a mut Value, id: &str) -> &'a mut Value {
+    view["comments"].as_array_mut().unwrap().iter_mut().find(|c| c["id"] == id).unwrap()
+}
+
 fn clear(view: &Value) -> bool {
     decision_for(view, "task", report(view, "task").unwrap(), &Value::Null, true, HEAD).unwrap()
 }
@@ -49,12 +53,12 @@ fn main_record_is_read_from_its_own_written_as_main_comments() {
     decide(&mut base, "mq", "report", &install());
     assert!(clear(&base));
     let breaks: [(&str, fn(&mut Value)); 7] = [
-        ("answer not written as main", |v| v["comments"][1]["main_at_write"] = Value::Null),
-        ("question not written as main", |v| v["comments"][0]["main_at_write"] = Value::Null),
+        ("answer not written as main", |v| comment(v, "mq-answer")["main_at_write"] = Value::Null),
+        ("question not written as main", |v| comment(v, "mq")["main_at_write"] = Value::Null),
         ("no grounds", |v| v["questions"][0]["grounds"] = json!(" ")),
         ("asked of main by someone else", |v| v["questions"][0]["actor"] = json!("worker")),
-        ("answered by another session", |v| v["comments"][1]["actor"] = json!("worker")),
-        ("hold", |v| v["comments"][1]["body"] = json!("Hold")),
+        ("answered by another session", |v| comment(v, "mq-answer")["actor"] = json!("worker")),
+        ("hold", |v| comment(v, "mq-answer")["body"] = json!("Hold")),
         ("commander message after the question", |v| {
             v["comments"].as_array_mut().unwrap().push(
                 json!({"id":"note","thread":"task","actor":"commander","sequence":99,"body":"Later"}));
@@ -104,6 +108,7 @@ fn commander_precedence_and_the_older_report_cases() {
         view["questions"][0]["current"] = json!(false);
         view["questions"][0]["state"] = json!("withdrawn");
         view["questions"][0]["withdrawal"] = json!({"actor":"main"});
+        assert_eq!(routine(&view), decides, "routine with {report}");
         decide(&mut view, "mq", "report", &install());
         assert_eq!(clear(&view), decides, "{report}");
         view["questions"][0]["withdrawal"]["actor"] = json!("commander");

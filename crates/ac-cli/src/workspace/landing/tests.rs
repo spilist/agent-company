@@ -159,7 +159,7 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     let ack=serde_json::from_value(json!({"key":"notice-ack","actor":"former","command":{"operation":"acknowledge","thread":other.task,"comment":id,"digest":digest}})).unwrap();
     store::apply(root, &ack, "authenticated_workspace").unwrap();
     assert_eq!((after, counts()), ((before.0 + 1, before.1), before));
-    let unknown = json!([{"thread":other.task,"report":other.report,"landing_review":true,"sequence":42,
+    let unknown = json!([{"thread":other.task,"report":other.report,"landing_review":true,"main_at_write":true,"sequence":42,
         "body":json!({"verdict":"unknown","review":{"reference":"review","observation":"B"}}).to_string()}]);
     request("B", json!([]));
     request("A", unknown.clone());

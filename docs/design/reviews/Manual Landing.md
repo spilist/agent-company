@@ -365,3 +365,45 @@ The [manual procedure](../../Landing.md#decision-and-merge) lets that reporter s
 The [receipt adapter](../../../crates/ac-cli/src/workspace/landing/manual_receipt.rs) checks continuity of a clear review.
 The existing clearance rule still consumes one review result.
 The [boundary fixture](../../../crates/ac-cli/src/workspace/landing/manual_review_tests.rs) first refuses a stale receipt, a different actor, a different report, stale supplemental evidence and a refusal before checking the saved receipt on success.
+
+## Install decision
+
+Every changed screen and every `decision` report used to wait for the commander.
+The precedence rule accepted only a commander question, so a routine change with a visible difference needed the commander's answer.
+The legacy orchestration had the same cause: a deliberately coarse directory boundary that required operator agreement for any change in its web tree.
+Main now [decides routine installations](../../Landing.md#who-decides) on its own question and records its grounds.
+It asks the commander only when it judges that it should.
+Nothing infers importance from pixel counts or wording.
+Changed pixels and a `decision` report still need a recorded choice, but main can make it.
+
+The two design reviewers found four ways around commander decisions:
+
+- main withdrawing a commander question;
+- an explicit replacement of an answered `Hold`;
+- a commander message outside any question;
+- a permanent veto after a single commander question.
+
+Main's corrections on the task added two more constraints:
+
+- An earlier approval of another head must neither carry over nor block main.
+- A question withdrawn on an older report, such as the one on PR 371, must not block later reports.
+
+A commander question on the current report that main withdrew now holds a routine landing as well.
+Only the commander settles it.
+Authorship comes from the server's write-time record in the comment source. Show projects it as `main_at_write`, and it is never inferred from commission intervals.
+The [review decision](#review-meaning) reads the same projection. `landing_review` only marks the record kind.
+
+### Install decision rule placement
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| Latest decision in asked order, folded separately for the commander and main | Lean `latestDecision` with ordering theorems | — | none beyond the JSON boundary |
+| Main's choice needs its own question, both records written as main, grounds and no later commander message | Lean `mainEligible` | — | none beyond the JSON boundary |
+| A commander question counts until the commander settles it, on this report or while it is open | Lean `commanderUnsettled` | — | none beyond the JSON boundary |
+| Final result: the commander's choice on this report wins. A hold or unsettled question bars main and needs a decision. Pixels, a decision report or any record need an approving choice | Lean `installClear` composing `installDecision` and `decisionClear`, called directly by Rust | — | existing screen fixtures |
+| A question for someone else never replaces a commander question | Lean `displacesCommander` in board questions | — | process test |
+| Read show JSON: linked comments, sequence, withdrawal actor, offered option, images | Handwritten `decision_for` | Parses the workspace wire format | [install fixtures](../../../crates/ac-cli/src/workspace/landing/manual_install_tests.rs) |
+| Write-time authorship across relief, replacement refusal | Handwritten store projection and question operation | Process and store boundary | [process test](../../../crates/ac-cli/src/workspace/command_test/install_question.rs) |
+
+Both the manual and queue paths call the same `decision_for` on a fresh view before reservation. The queue calls it again before launching installation.
+A choice that stops being clear after the merge leaves the change merged and uninstalled.

@@ -241,8 +241,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             },
             acknowledged_by: vec![],
             images: super::images::from_content(source.content),
-            landing_review: (source.kind == "landing_review")
-                .then(|| source.record["main"] == true),
+            landing_review: source.kind == "landing_review",
             source_kind: source.kind,
             report: row.get("report")?,
             report_commit: row.get("report_commit")?,
