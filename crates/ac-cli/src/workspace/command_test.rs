@@ -697,16 +697,16 @@ mod delivery_history;
 mod landing;
 #[path = "command_test/landing_parallel.rs"]
 mod landing_parallel;
-
 #[path = "command_test/conversation.rs"]
 mod conversation;
 #[path = "command_test/duty.rs"]
 mod duty;
+#[path = "command_test/reporter_end.rs"]
+mod reporter_end;
 #[path = "command_test/identity.rs"]
 mod identity;
 #[path = "command_test/schedule.rs"]
 mod schedule;
-
 #[path = "command_test/serve.rs"]
 mod serve;
 
