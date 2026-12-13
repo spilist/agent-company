@@ -4,7 +4,14 @@ use super::*;
 
 const INSTALL: &str = "Install 1111111111111111111111111111111111111111";
 
-fn ask(w: &Workspace, key: &str, actor: &str, task: &str, respondent: &str, supersedes: Option<&str>) -> std::process::Output {
+fn ask(
+    w: &Workspace,
+    key: &str,
+    actor: &str,
+    task: &str,
+    respondent: &str,
+    supersedes: Option<&str>,
+) -> std::process::Output {
     let command = json!({"operation":"question","thread":task,"basis":thread(w,task)["basis"],"body":"Install this change?",
         "options":[INSTALL,"Hold"],"respondent":respondent,"affects":[],"supersedes":supersedes,
         "grounds":"Routine: the change stays inside the reported scope."});
@@ -16,7 +23,13 @@ fn answer(w: &Workspace, key: &str, actor: &str, task: &str, question: &str, bod
 }
 
 fn main_at_write(w: &Workspace, id: &str) -> Value {
-    w.show()["comments"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap()["main_at_write"].clone()
+    w.show()["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == id)
+        .unwrap()["main_at_write"]
+        .clone()
 }
 
 fn refused(output: std::process::Output) -> String {
@@ -29,27 +42,61 @@ fn main_install_decision_keeps_write_time_authorship_and_the_commanders_question
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);
-    assert!(ask(&w, "own", "worker-a", &task, "worker-a", None).status.success());
+    assert!(
+        ask(&w, "own", "worker-a", &task, "worker-a", None)
+            .status
+            .success()
+    );
     answer(&w, "own-answer", "worker-a", &task, "own", INSTALL);
     assert_eq!(main_at_write(&w, "own"), true);
     assert_eq!(main_at_write(&w, "own-answer"), true);
-    w.apply("note", "commander", json!({"operation":"comment","thread":task,"body":"Commander note"}));
+    w.apply(
+        "note",
+        "commander",
+        json!({"operation":"comment","thread":task,"body":"Commander note"}),
+    );
     assert_eq!(main_at_write(&w, "note"), Value::Null);
 
     // After relief the former main's answer is not recorded as main's; the earlier one still is.
-    assert!(ask(&w, "late", "worker-a", &task, "worker-a", None).status.success());
+    assert!(
+        ask(&w, "late", "worker-a", &task, "worker-a", None)
+            .status
+            .success()
+    );
     w.apply("bind-b", "worker-b", binding(1, "worker-b"));
     answer(&w, "late-answer", "worker-a", &task, "late", INSTALL);
     assert_eq!(main_at_write(&w, "late-answer"), Value::Null);
     assert_eq!(main_at_write(&w, "own-answer"), true);
 
     // An open commander question, and an answered hold, stay in place.
-    assert!(ask(&w, "to-commander", "worker-b", &task, "commander", None).status.success());
-    let open = refused(ask(&w, "displace-open", "worker-b", &task, "worker-b", None));
+    assert!(
+        ask(&w, "to-commander", "worker-b", &task, "commander", None)
+            .status
+            .success()
+    );
+    let open = refused(ask(
+        &w,
+        "displace-open",
+        "worker-b",
+        &task,
+        "worker-b",
+        None,
+    ));
     assert!(open.contains("commander"), "{open}");
     answer(&w, "hold", "commander", &task, "to-commander", "Hold");
-    let held = refused(ask(&w, "displace-hold", "worker-b", &task, "worker-b", Some("to-commander")));
+    let held = refused(ask(
+        &w,
+        "displace-hold",
+        "worker-b",
+        &task,
+        "worker-b",
+        Some("to-commander"),
+    ));
     assert!(held.contains("commander"), "{held}");
     // A fresh question of main's own after a settled one is allowed.
-    assert!(ask(&w, "fresh", "worker-b", &task, "worker-b", None).status.success());
+    assert!(
+        ask(&w, "fresh", "worker-b", &task, "worker-b", None)
+            .status
+            .success()
+    );
 }

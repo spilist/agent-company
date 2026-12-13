@@ -11,6 +11,8 @@ use conversation_helpers::{create_mission, upload_image};
 mod decisions;
 #[path = "grounds.rs"]
 mod grounds;
+#[path = "install_question.rs"]
+mod install_question;
 #[path = "intent.rs"]
 mod intent;
 #[path = "mcp.rs"]
@@ -27,8 +29,6 @@ mod push_delivery;
 mod push_events;
 #[path = "question_premise.rs"]
 mod question_premise;
-#[path = "install_question.rs"]
-mod install_question;
 pub(super) fn start(w: &Workspace) -> String {
     let thread=w.apply("intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Own this product's first-use journey, including the next eligible case. These two enrolled sessions may replace main within the same scope.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":w.show()["comments"][0]["source"],"reason":"Bounded fixture standing responsibility"}));

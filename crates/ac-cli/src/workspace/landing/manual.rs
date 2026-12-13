@@ -169,7 +169,11 @@ pub(super) fn decision_for(
 ) -> Result<bool> {
     let target = json!({"kind":"task","id":task});
     let comments = rows(view, "comments")?;
-    let comment = |id: &Value| comments.iter().find(|c| c["thread"] == task && c["id"] == *id);
+    let comment = |id: &Value| {
+        comments
+            .iter()
+            .find(|c| c["thread"] == task && c["id"] == *id)
+    };
     let questions = rows(view, "questions")?;
     let mut pending = false;
     let mut unsettled = false;
@@ -230,13 +234,15 @@ pub(super) fn decision_for(
         let answer = comment(&q["answer"]).filter(|c| {
             q["state"] == "answered" && c["actor"] == q["respondent"] && c["amended"].is_null()
         });
-        let quiet = asked.and_then(|a| a["sequence"].as_i64()).is_some_and(|at| {
-            !comments.iter().any(|c| {
-                c["thread"] == task
-                    && c["actor"] == "commander"
-                    && c["sequence"].as_i64().is_none_or(|n| n > at)
-            })
-        });
+        let quiet = asked
+            .and_then(|a| a["sequence"].as_i64())
+            .is_some_and(|at| {
+                !comments.iter().any(|c| {
+                    c["thread"] == task
+                        && c["actor"] == "commander"
+                        && c["sequence"].as_i64().is_none_or(|n| n > at)
+                })
+            });
         let eligible = !for_commander
             && answer.is_some()
             && generated::main_eligible(
@@ -265,7 +271,6 @@ pub(super) fn decision_for(
         main,
     ))
 }
-
 
 #[cfg(test)]
 fn attempt(

@@ -36,15 +36,36 @@ fn ask_commander(view: &mut Value, id: &str, report: &str, option: &str, body: O
 }
 
 fn comment<'a>(view: &'a mut Value, id: &str) -> &'a mut Value {
-    view["comments"].as_array_mut().unwrap().iter_mut().find(|c| c["id"] == id).unwrap()
+    view["comments"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|c| c["id"] == id)
+        .unwrap()
 }
 
 fn clear(view: &Value) -> bool {
-    decision_for(view, "task", report(view, "task").unwrap(), &Value::Null, true, HEAD).unwrap()
+    decision_for(
+        view,
+        "task",
+        report(view, "task").unwrap(),
+        &Value::Null,
+        true,
+        HEAD,
+    )
+    .unwrap()
 }
 
 fn routine(view: &Value) -> bool {
-    decision_for(view, "task", report(view, "task").unwrap(), &Value::Null, false, HEAD).unwrap()
+    decision_for(
+        view,
+        "task",
+        report(view, "task").unwrap(),
+        &Value::Null,
+        false,
+        HEAD,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -53,11 +74,19 @@ fn main_record_is_read_from_its_own_written_as_main_comments() {
     decide(&mut base, "mq", "report", &install());
     assert!(clear(&base));
     let breaks: [(&str, fn(&mut Value)); 7] = [
-        ("answer not written as main", |v| comment(v, "mq-answer")["main_at_write"] = Value::Null),
-        ("question not written as main", |v| comment(v, "mq")["main_at_write"] = Value::Null),
+        ("answer not written as main", |v| {
+            comment(v, "mq-answer")["main_at_write"] = Value::Null
+        }),
+        ("question not written as main", |v| {
+            comment(v, "mq")["main_at_write"] = Value::Null
+        }),
         ("no grounds", |v| v["questions"][0]["grounds"] = json!(" ")),
-        ("asked of main by someone else", |v| v["questions"][0]["actor"] = json!("worker")),
-        ("answered by another session", |v| comment(v, "mq-answer")["actor"] = json!("worker")),
+        ("asked of main by someone else", |v| {
+            v["questions"][0]["actor"] = json!("worker")
+        }),
+        ("answered by another session", |v| {
+            comment(v, "mq-answer")["actor"] = json!("worker")
+        }),
         ("hold", |v| comment(v, "mq-answer")["body"] = json!("Hold")),
         ("commander message after the question", |v| {
             v["comments"].as_array_mut().unwrap().push(
