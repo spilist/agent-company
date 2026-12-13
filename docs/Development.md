@@ -178,7 +178,7 @@ A design lists every decision, transition or selection it introduces or changes 
 Adding a handwritten decision, transition or selection requires the design to state why a model cannot hold it and which test remains; handwritten tests cover only the boundaries proofs cannot reach.
 A design also names the smaller alternative that was tried or considered and why it was dropped.
 Use `.agents/skills/critique/SKILL.md` at consequential design, specification and shipment boundaries.
-Keep the exact reviewed subject, independent context, delivered verdict, unread scope and parent disposition with the owning decision or PR.
+Keep the exact reviewed subject, independent context, delivered verdict, unread scope and parent disposition with the owning decision or PR; a worker keeps them as review records on its task, which the report card reads for the reported commit.
 Recheck the candidate revision immediately before merging; review of an earlier proposal is not approval of changed content.
 This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
 
