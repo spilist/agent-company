@@ -275,7 +275,8 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await links.click();
 		await f.stop();
 		await f.restart();
-		await page.reload();
+		// Links by its address: a phone at the bare root reads only decisions and boards first.
+		await page.goto(root + '?links');
 		await expect(first).toHaveAccessibleName('Architecture');
 		await expect(first).not.toContainText('Unread');
 	} finally { await f.close(); }
