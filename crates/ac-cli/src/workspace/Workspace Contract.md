@@ -220,7 +220,7 @@ Other conversation routes change without inventing a task revision.
 All prior requirements, reports and assessments remain readable.
 
 `show ENDPOINT CREDENTIAL_FILE` returns the same consistent snapshot as the browser.
-One read transaction builds the complete thread list once. A session inbox shows its assigned threads, while delivery, the main brief and board decisions use the complete list from that transaction.
+One read transaction builds the complete thread list once. A session inbox shows its assigned threads. Delivery selection, main instructions, main waiting deliveries and board decisions use the complete list. Open work and waiting tasks follow the visible journal.
 No thread list or prepared unread query survives the read. A later request observes changes in assignment, acknowledgements and amendments.
 `GET /api/state` carries an `ETag` and answers `304` without the snapshot when `If-None-Match` names it; the tag changes with any stored change, a reading turning stale, an occurrence leaving the seven-day count, a published file's size or modification time, the reader, the selected session and a controller restart.
 The snapshot is sent gzip-compressed to a reader that accepts it, with the same tag as the uncompressed one, and `304` is answered the same way.
