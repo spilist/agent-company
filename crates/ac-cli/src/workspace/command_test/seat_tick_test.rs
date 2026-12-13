@@ -19,6 +19,9 @@ fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main
     discovery::pickup("codex", false);
 }
 
+#[path = "seat_idle_loop.rs"]
+mod idle_loop;
+
 #[path = "seat_discovery.rs"]
 pub(crate) mod discovery;
 
@@ -28,7 +31,7 @@ mod go_profiles;
 fn pickup_through(
     cli: &str,
     discover: bool,
-    before_enable: impl FnOnce(&Workspace, &Overlord),
+    before_enable: impl FnOnce(&mut Workspace, &Overlord),
     before_enter: impl FnOnce(&Path, &Overlord, &Value),
 ) {
     let mut w = Workspace::empty();
@@ -125,12 +128,14 @@ fn pickup_through(
         stand.posts(201).is_empty(),
         "a disabled loop starts nothing"
     );
-    before_enable(&w, &stand);
-    w.apply(
-        "seat-on",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
-    );
+    before_enable(&mut w, &stand);
+    if w.show()["seat"]["enabled"] == false {
+        w.apply(
+            "seat-on",
+            "commander",
+            json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
+        );
+    }
     let (_created, record) = super::delivery::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["agent"], cli);
     assert_eq!(record["resume_report"], Value::Null);
@@ -204,74 +209,6 @@ fn pickup_through(
         assert_eq!(row["pickup"], "unobserved", "{missing}");
         w.stop();
     }
-}
-
-#[test]
-fn the_loop_starts_nothing_without_takeable_work_and_notes_it() {
-    let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(
-        root.join("agents.json"),
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
-    let stand = Overlord::start(&w, vec![]);
-    w.start();
-    w.apply(
-        "starter",
-        "commander",
-        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
-    );
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(STARTER)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    w.apply(
-        "request",
-        "commander",
-        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
-    );
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "manage",
-        "commander",
-        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
-    );
-    w.apply(
-        "commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
-    );
-    w.apply(
-        "bind",
-        STARTER,
-        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
-    w.apply(
-        "seat-on",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
-    );
-    std::thread::sleep(std::time::Duration::from_secs(3));
-    assert!(
-        stand.posts(201).is_empty(),
-        "no window without takeable work"
-    );
-    let view = w.show();
-    assert_eq!(view["seat"]["enabled"], true);
-    w.stop();
 }
 
 #[test]

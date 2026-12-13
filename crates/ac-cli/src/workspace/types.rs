@@ -363,8 +363,20 @@ pub struct Wip {
     pub full: bool,
 }
 
+/// Message history reconstructed for the full and board views only.
+#[derive(Serialize)]
+pub struct History {
+    pub work_sources: Vec<serde_json::Value>,
+    pub owed_replies: Vec<super::owed::OwedReply>,
+    pub promises: Vec<super::promises::Promise>,
+    pub message_outcomes: Vec<super::promises::MessageOutcome>,
+    pub message_partitions: Vec<super::partition::Partition>,
+}
+
 #[derive(Serialize)]
 pub struct View {
+    #[serde(flatten)]
+    pub history: Option<History>,
     pub schema: &'static str,
     pub actor: Option<String>,
     pub journal: Journal,
@@ -377,7 +389,6 @@ pub struct View {
     pub decisions: Vec<super::board::Decision>,
     pub waiting: Vec<super::board::Wait>,
     pub interpretations: Vec<serde_json::Value>,
-    pub work_sources: Vec<serde_json::Value>,
     pub threads: Vec<super::board::ThreadView>,
     /// Each mission as a goal, closed once all of its work is finished.
     pub goals: Vec<super::board::Goal>,
@@ -391,10 +402,6 @@ pub struct View {
     pub stats: super::stats::Stats,
     pub schedules: Vec<super::schedule::ScheduleView>,
     pub comments: Vec<Comment>,
-    pub owed_replies: Vec<super::owed::OwedReply>,
-    pub promises: Vec<super::promises::Promise>,
-    pub message_outcomes: Vec<super::promises::MessageOutcome>,
-    pub message_partitions: Vec<super::partition::Partition>,
     pub wiki: super::wiki::Wiki,
     pub delivery: super::delivery::Projection,
     /// What the viewer wrote and has not sent; nobody else is shown it.

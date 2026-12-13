@@ -63,10 +63,10 @@
       {#if whole}{@render grounds!(question)}{/if}
       <p class="facts">
         {#if question.state === 'mending'}<b role="status">Redoing with {actorName(data, question.actor)}{thread.status.state === 'question_stale' ? ' · Premise changed' : ''}</b>{/if}
-        {#if question.supersedes}<span>This question replaces an earlier decision.</span>{/if}
+        {#if question.supersedes}<span class="replaces">This question replaces an earlier decision.</span>{/if}
         <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {waited(since)}</time>
-        {#if home && !repository}<span>Repository <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}
-        <span>{goal ? 'Goal' : 'Board'} <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span>
+        {#if home && !repository}<span class="name"><span class="label">Repository</span> <a href={repositoryAddress(root, home)} title={home} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}
+        <span class="name"><span class="label">{goal ? 'Goal' : 'Board'}</span> <a href={addressOf(data, root, keyOfTarget(data, board))} title={goal?.title ?? parentTitle(data, thread.target)} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span>
       </p>
     </article>
   {/each}
@@ -91,5 +91,16 @@
   time { color: var(--need); font-weight: 600; white-space: nowrap; display: inline-block; min-width: var(--width-clock); }
   .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); margin-top: var(--g2); padding: var(--g1) 0 var(--g1) var(--g5); border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
   .also b { color: var(--need); font-weight: 600; }
-  @media (max-width: 650px), (pointer: coarse) { .facts span { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: var(--g2); }.facts a { display: inline-flex; align-items: center; min-height: var(--tap); }.also { padding-top: var(--g6); padding-bottom: var(--g6); } }
+  @media (max-width: 650px), (pointer: coarse) {
+    .facts { display: grid; grid-template-columns: max-content minmax(0, max-content) minmax(0, 1fr); }
+    .facts:has(.name + .name) { grid-template-columns: max-content minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); }
+    .facts b, .facts .replaces { grid-column: 1 / -1; }
+    .facts .name { position: relative; min-width: 0; display: flex; align-items: center; gap: var(--g2); }
+    .facts .label { flex: none; white-space: nowrap; }
+    .facts a { display: block; min-width: 0; line-height: var(--tap); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .also { padding-top: var(--g6); padding-bottom: var(--g6); }
+  }
+  @media (max-width: 650px) {
+    .facts .label { position: absolute; inset: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
 </style>

@@ -111,6 +111,37 @@ pub fn may_place(commander: bool, main: bool, current: bool, listed: bool) -> bo
     ((commander || main) && current) && listed
 }
 
+/// A revision marks an explicit edit, including clearing a name. Area moves preserve it.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn edits_title(revision: Option<u64>) -> bool {
+    revision.is_some()
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn valid_title_edit(revision: Option<u64>, current: u64, named: bool) -> bool {
+    match revision {
+        Some(expected) => expected == current,
+        None => !named,
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn goal_title(revision: u64, current: u64, display: &Option<String>, original: &str) -> String {
+    match display {
+        Some(named) => {
+            if revision == current {
+                named.to_owned()
+            } else {
+                original.to_owned()
+            }
+        }
+        None => original.to_owned(),
+    }
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
@@ -129,6 +160,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "area_key" => area_key(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "listed_area" => listed_area(&<String>::read(&args[0]), &<Vec<String>>::read(&args[1])).show(),
         "may_place" => may_place(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "edits_title" => edits_title(Case::read(&args[0])).show(),
+        "valid_title_edit" => valid_title_edit(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "goal_title" => goal_title(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2]), &<String>::read(&args[3])).show(),
         _ => return None,
     })
 }

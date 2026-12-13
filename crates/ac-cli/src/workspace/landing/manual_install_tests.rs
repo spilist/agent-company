@@ -8,31 +8,21 @@ fn install() -> String {
     format!("Install {HEAD}")
 }
 
-/// Main's own question `id` on `report`, answered with `body`, both written as main.
-fn decide(view: &mut Value, id: &str, report: &str, body: &str) {
-    let answer = format!("{id}-answer");
-    let n = view["comments"].as_array().unwrap().len() as i64;
+/// Append one main decision after `approve`'s commander answer (sequence 1).
+fn main_approves(view: &mut Value, report: &str) {
     view["questions"].as_array_mut().unwrap().push(json!({
-        "id":id,"thread":"task","actor":"main","respondent":"main","state":"answered",
-        "basis":{"task":{"report":report}},"options":[install(),"Hold"],"answer":answer,
+        "id":"mq","thread":"task","actor":"main","respondent":"main","state":"answered",
+        "basis":{"task":{"report":report}},"options":[install(),"Hold"],"answer":"mq-answer",
         "grounds":"Routine: the change stays inside the reported scope.","current":false}));
     let comments = view["comments"].as_array_mut().unwrap();
-    comments.push(json!({"id":id,"thread":"task","actor":"main","sequence":n * 2 + 10,"main_at_write":true,"body":"Install this change?"}));
-    comments.push(json!({"id":answer,"thread":"task","actor":"main","sequence":n * 2 + 11,"main_at_write":true,"body":body}));
-}
-
-/// A commander question on `report` offering `option`, answered with `body` or left open.
-fn ask_commander(view: &mut Value, id: &str, report: &str, option: &str, body: Option<&str>) {
-    let n = view["comments"].as_array().unwrap().len() as i64;
-    let answer = body.map(|_| format!("{id}-answer"));
-    view["questions"].as_array_mut().unwrap().push(json!({
-        "id":id,"thread":"task","actor":"main","respondent":"commander",
-        "state":if body.is_some() { "answered" } else { "waiting" },
-        "basis":{"task":{"report":report}},"options":[option,"Hold"],"answer":answer,"current":body.is_none()}));
-    if let (Some(answer), Some(body)) = (answer, body) {
-        view["comments"].as_array_mut().unwrap().push(
-            json!({"id":answer,"thread":"task","actor":"commander","sequence":n * 2 + 10,"body":body}));
-    }
+    comments.push(
+        json!({"id":"mq","thread":"task","actor":"main","sequence":2,
+        "main_at_write":true,"body":"Install this change?"}),
+    );
+    comments.push(
+        json!({"id":"mq-answer","thread":"task","actor":"main","sequence":3,
+        "main_at_write":true,"body":install()}),
+    );
 }
 
 fn comment<'a>(view: &'a mut Value, id: &str) -> &'a mut Value {
@@ -46,34 +36,10 @@ fn comment<'a>(view: &'a mut Value, id: &str) -> &'a mut Value {
 
 type Break = (&'static str, fn(&mut Value));
 
-fn clear(view: &Value) -> bool {
-    decision_for(
-        view,
-        "task",
-        report(view, "task").unwrap(),
-        &Value::Null,
-        true,
-        HEAD,
-    )
-    .unwrap()
-}
-
-fn routine(view: &Value) -> bool {
-    decision_for(
-        view,
-        "task",
-        report(view, "task").unwrap(),
-        &Value::Null,
-        false,
-        HEAD,
-    )
-    .unwrap()
-}
-
 #[test]
 fn main_record_is_read_from_its_own_written_as_main_comments() {
     let mut base = workspace();
-    decide(&mut base, "mq", "report", &install());
+    main_approves(&mut base, "report");
     assert!(clear(&base));
     let breaks: [Break; 7] = [
         ("answer not written as main", |v| {
@@ -101,73 +67,112 @@ fn main_record_is_read_from_its_own_written_as_main_comments() {
         assert!(!clear(&view), "{name}");
     }
     let mut other = workspace();
-    decide(&mut other, "mq", "earlier", &install());
+    main_approves(&mut other, "earlier");
     assert!(!clear(&other), "a decision on another report");
 }
 
 #[test]
 fn commander_precedence_and_the_older_report_cases() {
-    // The commander's choice on this report wins either way.
     let mut view = workspace();
-    ask_commander(&mut view, "cq", "report", &install(), Some("Hold"));
-    decide(&mut view, "mq", "report", &install());
-    assert!(!clear(&view));
-    let mut view = workspace();
-    decide(&mut view, "mq", "report", "Hold");
-    ask_commander(&mut view, "cq", "report", &install(), Some(&install()));
+    approve(&mut view);
+    main_approves(&mut view, "report");
+    for refusal in ["Hold", "No"] {
+        view["comments"][0]["body"] = json!(refusal);
+        assert!(!clear(&view), "{refusal}");
+    }
+
+    // Approval overrides an eligible main Hold and also wins when it comes later.
+    view["comments"][0]["body"] = json!(install());
+    comment(&mut view, "mq-answer")["body"] = json!("Hold");
+    assert!(clear(&view));
+    view["comments"][0]["sequence"] = json!(99);
+    view["questions"].as_array_mut().unwrap().reverse();
     assert!(clear(&view));
 
-    // An earlier approval neither covers the new head nor stops main from deciding it.
-    let mut view = workspace();
+    // Only the older answer changes between approval and Hold.
+    let mut earlier = workspace();
+    approve(&mut earlier);
     let older = format!("Install {OLDER}");
-    ask_commander(&mut view, "cq", "earlier", &older, Some(&older));
-    assert!(!clear(&view));
-    decide(&mut view, "mq", "report", &install());
-    assert!(clear(&view));
+    earlier["questions"][0]["basis"]["task"]["report"] = json!("earlier");
+    earlier["questions"][0]["options"][0] = json!(older);
+    for (answer, allowed) in [(older.as_str(), true), ("Hold", false)] {
+        let mut view = earlier.clone();
+        view["comments"][0]["body"] = json!(answer);
+        assert!(!clear(&view));
+        assert_eq!(decision(&view, false), allowed, "routine with {answer}");
+        main_approves(&mut view, "report");
+        assert_eq!(clear(&view), allowed, "main with {answer}");
+    }
+}
 
-    // An earlier hold stays in force for main's choice and for routine landings alike.
-    let mut view = workspace();
-    ask_commander(&mut view, "cq", "earlier", &older, Some("Hold"));
-    assert!(!routine(&view));
-    decide(&mut view, "mq", "report", &install());
-    assert!(!clear(&view));
+#[test]
+fn unanswered_commander_question_needs_a_withdrawal() {
+    let mut stale = workspace();
+    approve(&mut stale);
+    stale["comments"].as_array_mut().unwrap().remove(0);
+    stale["questions"][0]["answer"] = Value::Null;
+    stale["questions"][0]["state"] = json!("stale");
+    stale["questions"][0]["basis"]["task"]["report"] = json!("earlier");
+    assert!(!decision(&stale, false));
+    let mut unanswered = stale.clone();
+    main_approves(&mut unanswered, "report");
+    assert!(!clear(&unanswered));
 
     // A commander question main withdrew holds main's choice on this report only.
     for (report, decides) in [("report", false), ("earlier", true)] {
-        let mut view = workspace();
-        ask_commander(&mut view, "cq", report, &install(), None);
-        view["questions"][0]["current"] = json!(false);
+        let mut view = stale.clone();
+        view["questions"][0]["basis"]["task"]["report"] = json!(report);
         view["questions"][0]["state"] = json!("withdrawn");
         view["questions"][0]["withdrawal"] = json!({"actor":"main"});
-        assert_eq!(routine(&view), decides, "routine with {report}");
-        decide(&mut view, "mq", "report", &install());
+        assert_eq!(decision(&view, false), decides, "routine with {report}");
+        main_approves(&mut view, "report");
         assert_eq!(clear(&view), decides, "{report}");
         view["questions"][0]["withdrawal"]["actor"] = json!("commander");
         assert!(clear(&view), "withdrawn by the commander on {report}");
     }
-    // Staleness alone does not release an older report's unanswered commander question.
-    let mut view = workspace();
-    ask_commander(&mut view, "cq", "earlier", &install(), None);
-    view["questions"][0]["current"] = json!(false);
-    view["questions"][0]["state"] = json!("stale");
-    decide(&mut view, "mq", "report", &install());
-    assert!(!clear(&view));
+}
 
-    // A replacement carries a commander install question only with the same report and option.
+#[test]
+fn only_the_same_install_decision_carries_a_replaced_question() {
+    // Both questions offer an older head on an earlier report, so no commander choice decides
+    // this head and main's approval clears only while the replacement carries the open original.
+    let mut view = workspace();
+    approve(&mut view);
     let older = format!("Install {OLDER}");
-    for (options, answer, carried) in [
-        (json!(["Monday", "Tuesday"]), "Monday".to_string(), false),
-        (json!([older.clone(), "Hold"]), older.clone(), false),
-        (json!([install(), "Hold"]), install(), true),
-    ] {
-        let mut view = workspace();
-        ask_commander(&mut view, "cq", "report", &install(), None);
-        ask_commander(&mut view, "next", "report", "Monday", Some(&answer));
-        view["questions"][1]["options"] = options;
-        view["questions"][0]["current"] = json!(false);
-        view["questions"][0]["state"] = json!("superseded");
-        view["questions"][0]["superseded_by"] = json!("next");
-        decide(&mut view, "mq", "report", &install());
-        assert_eq!(clear(&view), carried, "{answer}");
+    view["questions"][0]["basis"]["task"]["report"] = json!("earlier");
+    view["questions"][0]["options"][0] = json!(older);
+    view["comments"][0]["body"] = json!(older);
+    let mut original = view["questions"][0].clone();
+    original["id"] = json!("original");
+    original["answer"] = Value::Null;
+    original["state"] = json!("superseded");
+    original["superseded_by"] = json!("cq");
+    view["questions"]
+        .as_array_mut()
+        .unwrap()
+        .insert(0, original);
+    main_approves(&mut view, "report");
+    assert!(clear(&view));
+
+    let breaks: [Break; 4] = [
+        ("another topic", |v| {
+            v["questions"][1]["options"] = json!(["Monday", "Tuesday"]);
+            v["comments"][0]["body"] = json!("Monday");
+        }),
+        ("another head", |v| {
+            v["questions"][1]["options"][0] = json!(install());
+            v["comments"][0]["body"] = json!(install());
+        }),
+        ("another report", |v| {
+            v["questions"][1]["basis"]["task"]["report"] = json!("other")
+        }),
+        ("not for the commander", |v| {
+            v["questions"][1]["respondent"] = json!("main")
+        }),
+    ];
+    for (name, change) in breaks {
+        let mut broken = view.clone();
+        change(&mut broken);
+        assert!(!clear(&broken), "{name}");
     }
 }
