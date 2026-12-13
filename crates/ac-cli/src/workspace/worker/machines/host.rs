@@ -151,11 +151,19 @@ impl Controller<'_> {
         client::acting_call(self.endpoint, &self.key, None, "commands", Some(&request))
     }
 
-    fn reserved(&self, row: &Reservation) -> Result<Value> {
+    /// The reply to a new or replayed reservation. Its skip list adds every CLI this survey cannot
+    /// start on its route, so a peer that picks its own CLI never falls back to a default model.
+    fn reserved(&self, row: &Reservation, survey: &Survey) -> Result<Value> {
         let slug = repository(&self.view, &json!(row.task))?;
+        let mut skip = self.settings.skip.clone();
+        for agent in survey.unrouted() {
+            if !skip.contains(&agent) {
+                skip.push(agent);
+            }
+        }
         Ok(
             json!({"act":"reserved","name":row.name,"task":row.task,"repository":slug,
-            "skip":self.settings.skip,"tail":prompt_tail(&self.view, &row.task, &slug, None)}),
+            "skip":skip,"tail":prompt_tail(&self.view, &row.task, &slug, None)}),
         )
     }
 
@@ -175,7 +183,7 @@ impl Controller<'_> {
         if let Some(row) = mine {
             // A lost reply is recovered by asking again; the host keeps one reservation.
             return match row.state.as_str() {
-                "reserved" => self.reserved(&row),
+                "reserved" => self.reserved(&row, survey),
                 _ => Ok(json!({"act":"busy","name":row.name,"task":row.task})),
             };
         }
@@ -233,7 +241,7 @@ impl Controller<'_> {
                 params![name, task, self.host, expected, route],
             )?;
             let row = named_row(&db, &name)?.ok_or("The reservation was not recorded")?;
-            return self.reserved(&row);
+            return self.reserved(&row, survey);
         }
         Ok(json!({"act":"idle","enabled":true,"fit":fit,"current":current}))
     }

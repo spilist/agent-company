@@ -25,7 +25,8 @@ pub(super) fn check(binding: &Binding, pair: &Pair, fallback: bool) -> Result<()
     let mut command = binding.command("opencode").map_err(|e| e.to_string())?;
     command
         .current_dir(cwd.path())
-        .args(["models", "--standalone"])
+        .arg("models")
+        .args(binding.opencode_db().then_some("--standalone"))
         .env("OPENCODE_CONFIG_CONTENT", pair.config(fallback).to_string());
     let listing = crate::workspace::landing::bounded_for(command, &[], LIMIT)
         .map_err(|e| format!("model list unavailable: {e}"))?;

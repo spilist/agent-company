@@ -19,6 +19,29 @@ pub(in crate::workspace) use peer::serve_facts;
 const LOCAL: &str = "worker-local.json";
 const PEERS: &str = "worker-peers.json";
 
+/// Whether AGENT starts only on a configured route: OpenCode runs the installation's free-first
+/// pair, and a peer without one would run its built-in Go default.
+fn routed(agent: &str) -> bool {
+    agent == "opencode"
+}
+
+impl Survey {
+    /// The CLIs this survey cannot start on their route. A reservation adds them to the peer's
+    /// skip list, because the peer chooses its CLI itself and an older one ignores the route.
+    pub(super) fn unrouted(&self) -> Vec<String> {
+        WORKERS
+            .iter()
+            .filter(|w| {
+                !rules::route_ready(
+                    routed(w.name),
+                    self.agents.get(w.name).is_some_and(|r| r.free),
+                )
+            })
+            .map(|w| w.name.to_owned())
+            .collect()
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Survey {
@@ -179,11 +202,11 @@ impl Reading {
     fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
         rules::eligible(
             rules::enabled_for_rotation(
-                self.configured == Some(true) && rules::route_ready(agent == "opencode", self.free),
+                self.configured == Some(true) && rules::route_ready(routed(agent), self.free),
                 skipped,
             ),
             rules::quota_admits(
-                self.free,
+                routed(agent) && self.free,
                 self.quota
                     .as_ref()
                     .is_some_and(|q| q.positive && q.fresh(time)),
@@ -228,7 +251,7 @@ fn availability(
     if r.profile != Profile::Recognized {
         return "Unavailable";
     }
-    if !rules::route_ready(agent == "opencode", r.free) {
+    if !rules::route_ready(routed(agent), r.free) {
         return "No free-first model pair";
     }
     match (r.configured, r.observer, &r.quota) {

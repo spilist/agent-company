@@ -157,6 +157,19 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
     .unwrap();
     assert!(!old.fit("opencode", false, true, at));
     assert!(old.fit("codex", false, true, at));
+    // A free route counts only for OpenCode: on another CLI it cannot stand in for its quota.
+    assert!(!reading(true).fit("codex", false, true, at));
+    let survey = |agents: serde_json::Value| -> Survey {
+        serde_json::from_value(json!({"host":"peer","checked_at":at,"agents":agents})).unwrap()
+    };
+    let old_survey = survey(json!({"opencode": serde_json::to_value(&old).unwrap()}));
+    assert_eq!(old_survey.unrouted(), ["opencode"]);
+    assert_eq!(survey(json!({})).unrouted(), ["opencode"]);
+    assert!(
+        survey(json!({"opencode": serde_json::to_value(reading(true)).unwrap()}))
+            .unrouted()
+            .is_empty()
+    );
     assert_eq!(
         availability("opencode", Some(&old), false, true, at, false),
         "No free-first model pair"

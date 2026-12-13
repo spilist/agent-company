@@ -18,6 +18,9 @@ const SECOND: &str = "ws-second-task";
 const THIRD: &str = "ws-third-task";
 const MAIN: &str = "z-main";
 
+#[path = "peer_routes.rs"]
+mod routes;
+
 fn time() -> u64 {
     UNIX_EPOCH.elapsed().unwrap().as_millis() as u64
 }

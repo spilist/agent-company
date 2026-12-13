@@ -80,8 +80,8 @@ pub(crate) fn fake(bin: &Path) {
 if [ "$1 $2" = "usage --json" ]; then
   echo probe >> "$HOME/checks"
   echo '{{"allowance":{allowance}}}'
-elif [ "$1 $2" = "models --standalone" ]; then
-  echo "$PWD" >> "$HOME/model-checks"
+elif [ "$1" = "models" ]; then
+  echo "$PWD $*" >> "$HOME/model-checks"
   printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$HOME/model-config"
   if [ -e "$HOME/models" ]; then
     while IFS= read -r line; do echo "$line"; done < "$HOME/models"
@@ -173,8 +173,18 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
         if !root.join("go-exhausted").exists() {
             expected["enabled_providers"] = json!(["opencode", "opencode-go"]);
         }
-        // The pinned models were listed before the slot was claimed.
-        assert!(root.join("model-checks").exists());
+        // The pinned models were listed before the slot was claimed, standalone as the start
+        // runs only for a database login.
+        let checks = fs::read_to_string(root.join("model-checks")).unwrap();
+        let wanted = if store.exists() {
+            "models --standalone"
+        } else {
+            "models"
+        };
+        assert!(
+            checks.lines().all(|l| l.ends_with(&format!(" {wanted}"))),
+            "{checks}"
+        );
         let config: Value =
             serde_json::from_slice(&fs::read(files.join("config")).unwrap()).unwrap();
         assert_eq!(config, expected);

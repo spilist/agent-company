@@ -124,7 +124,8 @@ AC_WORKER_FREE_MODEL_OPENCODE=opencode/deepseek-v4.1-flash-free
 AC_WORKER_MODEL_OPENCODE=opencode-go/deepseek-v4.1-flash
 ```
 
-Then run `ac worker list` in that same environment and check that the OpenCode row shows both models and no `model_error`.
+On macOS put them in the LaunchAgent plist's `EnvironmentVariables`.
+Then run `ac worker list` from a shell that exports the same two values and check that the OpenCode row shows both models and no `model_error`.
 The free model must be `opencode/NAME-free` for the Go model `opencode-go/NAME`, without a `#variant`, because the configuration's default model drops variants.
 Without both, rotation excludes OpenCode.
 A named start such as `opencode:MODEL`, or `opencode` alone, which reads `AC_WORKER_MODEL_OPENCODE`, binds no account and bypasses the pair, the check and the Go reading.
@@ -136,15 +137,18 @@ OpenCode 2.5.1 ignores `provider.<id>.whitelist`: with only `opencode` enabled, 
 A configured pair makes OpenCode eligible whatever the Go reading (`quotaAdmits`); the login and account match, the skip list, the cursor and slot reservation still apply.
 
 When the cursor chooses OpenCode, ac lists models before it claims a slot, outside the cursor lock, under the bound login in an empty temporary directory.
-`opencode models --standalone` with the start's own configuration must list the free model, and the Go model when the fallback is enabled, each as an exact line, within 60 seconds.
-A missing model or a failed or late listing excludes OpenCode from this choice, and the same tick chooses the next CLI in ring order; the refusal names the missing model or the failure.
+`opencode models` with the start's own configuration, `--standalone` for a database login as the start itself, must list the free model, and the Go model when the fallback is enabled, each as an exact line, within 60 seconds.
+A missing model or a failed or late listing excludes OpenCode from this choice, and the same tick chooses again from the cursor, which now stands at OpenCode, so the next CLI in ring order starts and OpenCode waits for its next turn; the refusal names the missing model or the failure.
 The check calls no model and keeps no state, so it costs no allowance; main measured the listing alone at over 20 seconds on a Mac, which every OpenCode choice pays.
 The legacy seat runner called the free model inside the slot and moved to paid on any failure; ac adopts neither.
 Allowance exhaustion is left to the installed plugin: after a start, it moves from the free model to the same paid model only on its exact free-limit 429 for that model, and only when the Go provider is enabled.
 On a v2 login, the model a session actually ran is recorded in OpenCode's database, which is where main observed the free model with zero cost.
 
-The controller offers OpenCode work to a peer only when the peer's reading carries the free route (`routeReady`).
-A peer from an older release sends no route and would run its built-in Go default, so the controller never assigns it OpenCode, and the machine view shows `No free-first model pair`.
+A peer chooses its own CLI after the controller reserves a task for it, so the controller guards that choice through the reservation reply.
+Every reply, new or replayed, adds to the peer's skip list each CLI whose reading lacks its route (`routeReady`): OpenCode unless the peer's current survey reports the free route.
+A peer from an older release sends no route and would run its built-in Go default, so OpenCode is always skipped there even when another CLI's reading earned the reservation, and the machine view shows `No free-first model pair`.
+A free route counts only for OpenCode, so a reading that claims one for another CLI still needs that CLI's quota.
+Registration cannot be the guard, because a peer registers only after its CLI has started.
 Upgrade the controller before its peers, because an older controller refuses a peer reading that carries a free route.
 Running out of the free allowance during a session is a separate observation task; ac does not detect it.
 
