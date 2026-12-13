@@ -153,9 +153,9 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let policy = HeaderValue::from_str(&policy(&state.overlord, &script_hashes(&assets)?))?;
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
-        .route("/worker-facts", get(super::worker::machines::serve_facts))
         .route("/sidebar", get(sidebar::snapshot))
         .route("/quotas", get(sidebar::quotas))
+        .route("/worker-facts", get(super::worker::machines::serve_facts))
         .route("/terminal-open", post(terminal::open))
         .route("/conversation-fold", put(fold::save))
         .route("/repo-files", get(repo_files::list))
