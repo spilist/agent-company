@@ -1,0 +1,162 @@
+use super::*;
+use crate::{delivery::until, success, upgrade_test::fixture_link};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Stdio},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+fn install(w: &Workspace, delay: bool) {
+    let root = w.directory.path();
+    let settings = root.join("workspace.env");
+    fs::write(&settings, "STORE=/store\n").unwrap();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    if delay {
+        db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    }
+    let mut process = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .env("AC_SYSTEMCTL", root.join("systemctl"))
+        .env("AC_REPOSITORIES", root.join("repositories.json"))
+        .env("PATH", "/usr/bin:/bin")
+        .args(["workspace", "upgrade"])
+        .arg(&w.store)
+        .arg(settings)
+        .arg(root.join("assets"))
+        .arg("0123456789abcdef")
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    if delay {
+        until("pending attempt", || {
+            assert!(process.try_wait().unwrap().is_none());
+            w.store
+                .join("evidence/perf-pending.json")
+                .exists()
+                .then_some(())
+        });
+        // Hold the actual state read past the threshold on this disposable install.
+        std::thread::sleep(Duration::from_millis(850));
+        db.execute_batch("ROLLBACK").unwrap();
+    }
+    let out = process.wait_with_output().unwrap();
+    assert!(
+        out.status.success() && !w.store.join("evidence/perf-pending.json").exists(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn latest(series: &Path) -> Value {
+    serde_json::from_str(fs::read_to_string(series).unwrap().lines().last().unwrap()).unwrap()
+}
+
+#[test]
+fn installed_regression_survives_lost_reply_and_main_rotation() {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    let mission = create_mission(&w, &main);
+    let origin = w.apply(
+        "work-perf-structure-20261211",
+        "worker-a",
+        work(&w, &main, &mission),
+    )["result"]["object"]
+        .clone();
+    w.stop();
+    let root = w.directory.path();
+    fixture_link(&root.join("systemctl"));
+    fs::write(root.join("units"), "controller").unwrap();
+    let series = w.store.join("evidence/perf-series.jsonl");
+    fs::create_dir_all(series.parent().unwrap()).unwrap();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    fs::write(
+        &series,
+        format!("{}\n", json!({"rev":"previous","ms":300,"at":now})),
+    )
+    .unwrap();
+    install(&w, true);
+    let lost = fs::read(&series).unwrap();
+    let slow = latest(&series);
+    assert!(slow["ms"].as_f64().unwrap() > 450.0, "{slow}");
+    let task = format!("ws-state-build-{}", slow["id"].as_str().unwrap());
+    fs::remove_file(&series).unwrap();
+    w.start();
+    // The controller is live before the series appears, with no journal wakeup.
+    let tmp = series.with_extension("next");
+    fs::write(&tmp, &lost).unwrap();
+    fs::rename(tmp, &series).unwrap();
+    let log_path = w.directory.path().join("server.stderr");
+    let drained = || {
+        until("performance receipts", || {
+            let log = fs::read_to_string(&log_path).unwrap_or_default();
+            assert!(
+                !log.contains("could not deliver installation evidence"),
+                "{log}"
+            );
+            (latest(&series)["state"]["pending"] == json!([])).then_some(())
+        });
+    };
+    drained();
+    w.apply("change","worker-a",json!({"operation":"comment","thread":origin,"body":"Change the covered conversation after the lost reply."}));
+    w.apply("rotate", "worker-b", binding(1, "worker-b"));
+    w.stop();
+    // Recreate the crash boundary: the first request committed but its file ack did not.
+    fs::write(&series, lost).unwrap();
+    install(&w, true);
+    install(&w, false);
+    assert_eq!(
+        latest(&series)["state"]["pending"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    w.start();
+    drained();
+    let view = success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "show", &w.endpoint])
+            .arg(w.credential("worker-b"))
+            .output()
+            .unwrap(),
+    );
+    let tasks = view["journal"]["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 2);
+    let work = tasks.iter().find(|t| t["id"] == task).unwrap();
+    assert_eq!(work["mission"], mission);
+    assert_eq!(work["state"]["phase"], "ready");
+    assert_eq!(work["assessments"], json!([]));
+    assert_eq!(work["revisions"][0]["consumer"], "worker-a");
+    assert!(
+        work["revisions"][0]["requirements"]
+            .as_str()
+            .unwrap()
+            .contains("300.000 ms")
+    );
+    assert!(
+        view["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["id"] == task && t["session"] == "worker-b")
+    );
+    let comments: Vec<_> = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["thread"] == task)
+        .collect();
+    assert_eq!(comments.len(), 2);
+    for label in ["Regression persists", "Recovery measurement"] {
+        assert_eq!(
+            comments
+                .iter()
+                .filter(|c| c["body"].as_str().unwrap().contains(label))
+                .count(),
+            1
+        );
+    }
+}

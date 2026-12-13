@@ -2,6 +2,26 @@ import Lean
 
 namespace AcDuty
 
+/-- Compare against the previous install until an incident pins that baseline.
+Only a measured install can supply recovery evidence. -/
+inductive SampleAction where
+  | skip | openWork | evidence | recover
+  deriving DecidableEq, Repr
+
+def sampleAction (active measured slow : Bool) : SampleAction :=
+  if !measured then .skip
+  else if active then if slow then .evidence else .recover
+  else if slow then .openWork else .skip
+
+theorem repeated_delay (active : Bool) :
+    sampleAction active true true = (if active then .evidence else .openWork) := by
+  cases active <;> decide
+
+theorem no_sample_no_recovery (active slow : Bool) :
+    sampleAction active false slow = .skip := by
+  cases active <;> cases slow <;> decide
+
+
 /-- What the controller sees of a standing condition: its reported level, `silent` when its
 reporter has gone quiet, or `absent` once its reporter no longer names it. -/
 inductive Seen where
