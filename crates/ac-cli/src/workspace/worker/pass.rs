@@ -119,7 +119,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let seat_state =
         super::seat_backoff::started_by_seat(store, name, task_id.as_str().unwrap_or_default())?;
     let confirmed_seat = seat_state.as_deref() == Some("confirmed");
-    let seat_start = record["seat_start"] == json!(true) || seat_state.is_some();
+    let seat_start = record["seat_start"] == json!(true)
+        || seat_state.is_some()
+        || (record.get("seat_start").is_none() && record["resume_report"].is_null());
     if act == Act::Register
         && !facts.registered
         && !facts.taken
@@ -152,7 +154,10 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 json!({"operation":"grant","session":name,"scope":scope,"capabilities":["work"],"source":source(&view, &record["task"])?,"reason":"Started as a worker for this task"}),
             )?;
             if thread["session"] != json!(name) {
-                let assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task", "resume_report":record["resume_report"], "resume_trigger":record["resume_trigger"], "seat_ready":seat_start});
+                let mut assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task", "resume_report":record["resume_report"], "resume_trigger":record["resume_trigger"]});
+                if seat_start {
+                    assign["seat_ready"] = json!(true);
+                }
                 send(starter, "assign", None, assign)?;
             }
             if let Err(error) = super::machines::registered(store, &base, name, &record) {

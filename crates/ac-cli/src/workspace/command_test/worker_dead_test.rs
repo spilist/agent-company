@@ -262,3 +262,44 @@ fn a_late_seat_does_not_reopen_a_report_before_registration() {
     std::fs::write(format!("{home}/go"), "").unwrap();
     let _ = entered.wait();
 }
+
+#[test]
+fn partially_registered_late_seat_cannot_reassign_a_report_on_retry() {
+    let (w, stand, root) = fixture();
+    let home = format!("{}/slots/1", root.display());
+    let files = format!("{home}/tree/.worker/.ac");
+    let (mut entered, _) = started_fixture(&w, &stand, &root, &home, &home, &files);
+    seat_ledger(&w);
+    w.apply("revoke-manage", "commander", json!({"operation":"revoke","grant":"z-manage","reason":"Pause before assignment"}));
+    w.apply("revoke-main", "commander", json!({"operation":"revoke_commission","commission":"main-commission","reason":"Pause before assignment"}));
+    let first = pass_command(&w).output().unwrap();
+    assert!(!first.status.success());
+    let partial = w.show();
+    assert!(partial["sessions"].as_array().unwrap().iter().any(|s| s["id"] == "w5"));
+    assert!(partial["grants"].as_array().unwrap().iter().any(|g| g["id"] == "w5-grant"));
+    let source = partial["comments"][0]["source"].clone();
+    w.apply("restore-manage", "commander", json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Continue fixture"}));
+    main_works_the_task(&w);
+    let sortie = w.show()["journal"]["tasks"][0]["current_sortie"].clone();
+    w.apply("main-report-after-registration", STARTER, json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Done","evidence":[{"reference":"fixture","observation":"Done"}]}));
+    let before = w.show();
+    for attempt in 0..2 {
+        if attempt == 1 {
+            // A legacy in-flight record may have neither a seat flag nor its ledger.
+            let path = format!("{files}/worker.json");
+            let mut record: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            record.as_object_mut().unwrap().remove("seat_start");
+            std::fs::write(path, record.to_string()).unwrap();
+            std::fs::remove_file(w.store.join("worker-resume.sqlite")).unwrap();
+        }
+        let output = pass_command(&w).output().unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Automatic seat assignment requires a ready task"), "{}", String::from_utf8_lossy(&output.stderr));
+        let after = w.show();
+        assert_eq!(before["journal"]["tasks"], after["journal"]["tasks"]);
+        assert_eq!(before["threads"][0]["session"], after["threads"][0]["session"]);
+    }
+    assert_eq!(closes(&stand), 0);
+    std::fs::write(format!("{home}/go"), "").unwrap();
+    let _ = entered.wait();
+}
