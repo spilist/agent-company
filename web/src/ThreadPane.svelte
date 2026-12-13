@@ -104,7 +104,7 @@
               {:else if state.kind === 'failed'}<p class="preview failed" role="alert">Preview failed</p>
               {:else}<p class="preview">No preview</p>{/if}
               {#each data.comments.filter(c => c.thread === thread.id && c.report === card.id) as reply (reply.id)}
-                {#if isLandingRecord(reply)}<LandingRecord {data} record={reply} />{:else}
+                {#if isLandingRecord(reply)}<LandingRecord {data} record={reply} load={loadImage} />{:else}
                 <p class="reply"><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<br />{reply.body}{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</p>
                 {@render receipt(reply)}{/if}
               {/each}

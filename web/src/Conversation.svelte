@@ -46,7 +46,7 @@
 <section aria-label="Conversation" class="conversation">
   {#if !outgoing.length && !data.comments.some(c => c.thread === thread.id) && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
   {#each entries as entry (entry.key)}
-    {#if entry.kind === 'message' && isLandingRecord(entry.value)}<LandingRecord {data} record={entry.value} />{:else}
+    {#if entry.kind === 'message' && isLandingRecord(entry.value)}<LandingRecord {data} record={entry.value} load={loadImage} />{:else}
     {@const question = entry.kind === 'message' ? data.questions.find(q => q.id === entry.value.id) : undefined}
     <article class="message" data-entry={entry.key} data-decision-target={question?.id} class:human={entry.kind === 'outgoing' || (entry.kind === 'message' && entry.value.actor === 'commander')}
       class:uncovered={entry.kind === 'message' && entry.value.mark === 'uncovered'}

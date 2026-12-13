@@ -77,6 +77,7 @@ const said = (sequence: number, actor: string, body: string, more: Partial<Comme
   acknowledged_by: [], images: [], report: null, report_commit: null, mark: 'covered', ...more,
 });
 const reference = 'https://github.com/owner/repository/pull/9#issuecomment-41';
+const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const receipt = { reference, observation: `Reviewed head: ${head}, Base: ${'b'.repeat(40)}, review SHA256 ${'c'.repeat(64)}, discussion SHA256 ${'d'.repeat(64)}` };
 
 for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] as const) {
@@ -85,7 +86,7 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     const data = fixture();
     data.comments = [
       said(1, 'owner', 'Looks right at this commit.', { report: 'report', report_commit: head }),
-      said(2, 'owner', JSON.stringify({ review: receipt, verdict: 'pass' }), { report: 'report', report_commit: head, landing_review: true, amended: { id: 'amend-2', at: '2026-12-09T00:06:00.000Z', digest: 'amended-2', original: 'first draft of the decision' } }),
+      said(2, 'owner', JSON.stringify({ review: receipt, verdict: 'pass' }), { report: 'report', report_commit: head, landing_review: true, images: [{ id: 'record-image', mime: 'image/png', size: 68 }], amended: { id: 'amend-2', at: '2026-12-09T00:06:00.000Z', digest: 'amended-2', original: 'first draft of the decision' } }),
       // Stored before this field existed, in the automatic record's words: still an ordinary message.
       said(3, 'owner', '보고 report의 독립 검토 (pass): written before records were marked'),
       said(4, 'owner', JSON.stringify({ review: receipt, verdict: 'blocker' }), { report: 'report', report_commit: head, landing_review: false }),
@@ -95,6 +96,7 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
       const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
       if (path === 'api/state') await route.fulfill({ json: data });
       else if (path === 'api/identity') await route.fulfill({ status: 404 });
+      else if (path === 'api/images/record-image') await route.fulfill({ contentType: 'image/png', body: Buffer.from(pixel, 'base64') });
       else if (path.startsWith('api/')) await route.fulfill({ status: 405 });
       else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
     });
@@ -128,9 +130,10 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     await shot(page, info, `${name}-landing-folded`);
     await records.nth(0).locator('summary').click();
     await expect(records.nth(0)).toContainText('It is not install approval, the current merge state or a Wiki review.');
+    // Exactly as written, with its attachment.
+    await expect(records.nth(0).locator('pre').first()).toHaveText(data.comments[1]!.body);
     await expect(records.nth(0).locator('pre').first()).toContainText(reference);
-    await expect(records.nth(0).locator('pre').first()).toContainText(receipt.observation);
-    await expect(records.nth(0).locator('pre').first()).toContainText('"verdict": "pass"');
+    await expect(records.nth(0).getByRole('img', { name: 'Attached to this message' })).toBeVisible();
     await expect(records.nth(0).locator('pre').nth(1)).toHaveText('first draft of the decision');
     expect(await records.nth(0).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await records.nth(0).scrollIntoViewIfNeeded();

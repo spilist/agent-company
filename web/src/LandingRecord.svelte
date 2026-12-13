@@ -1,14 +1,16 @@
 <script lang="ts">
+  import MessageImage from './MessageImage.svelte';
   import { actorName, type Comment, type Workspace } from './workspace.ts';
-  let { data, record }: { data: Workspace; record: Comment } = $props();
+  // Where the surrounding view draws message pictures, load draws this record's too.
+  let { data, record, load }: { data: Workspace; record: Comment; load?: (id: string) => Promise<string> } = $props();
   const at = $derived(new Date(record.recorded_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
-  // The record is read as written. JSON is only indented; its conclusion is judged by the landing rules, not here.
-  const text = $derived.by(() => { try { return JSON.stringify(JSON.parse(record.body), null, 2); } catch { return record.body; } });
 </script>
 <details class="landing-record" data-comment={record.id}>
   <summary><span>Landing review record · {actorName(data, record.actor)}{record.landing_review ? '' : ' · not written as main'} · <time datetime={record.recorded_at}>{at}</time>{record.amended ? ' · Edited' : ''}</span></summary>
   <p class="note">A record for the landing check. It is not install approval, the current merge state or a Wiki review.</p>
-  <pre>{text}</pre>
+  <!-- The record is shown exactly as written; its conclusion is judged by the landing rules, not here. -->
+  <pre>{record.body}</pre>
+  {#if load}{#each record.images ?? [] as image}<MessageImage {image} {load} />{/each}{/if}
   {#if record.amended}<p class="note">Original</p><pre>{record.amended.original}</pre>{/if}
 </details>
 <style>
