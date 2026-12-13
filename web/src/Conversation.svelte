@@ -51,7 +51,8 @@
       aria-label={entry.kind === 'opening' ? 'Terminal opening' : entry.kind === 'outgoing' ? 'Outgoing message' : `Message from ${actorName(data, entry.value.actor)}`}>
     {#if entry.kind === 'message'}
     {@const message = entry.value}
-      <div class="meta"><strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor === data.actor && editing !== message.id && !answers(message.id)}<button class="edit" onclick={() => { editInput?.flush(); editing = message.id; revision = message.body; }}>Edit</button>{/if}<details class="message-menu"><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & receipt</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Recorded for ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No recipient recorded yet'}</p><code>{message.source.snapshot}</code></div></details></div>
+    {@const partition = message.actor === 'commander' && (data.message_partitions ?? []).find(p => p.source === message.id && p.current)}
+      <div class="meta"><strong>{actorName(data, message.actor)}</strong><time datetime={message.recorded_at}>{clock(message.recorded_at)}</time>{#if message.amended}<span class="edited">Edited</span>{/if}{#if message.actor === data.actor && editing !== message.id && !answers(message.id)}<button class="edit" onclick={() => { editInput?.flush(); editing = message.id; revision = message.body; }}>Edit</button>{/if}<details class="message-menu"><summary aria-label="Message options">⋯</summary><div class="source"><strong>Source & receipt</strong><code>{message.id}</code><p class="muted">{message.actor === 'commander' ? 'Original human message' : 'Agent-authored message'} · {message.acknowledged_by.length ? `Recorded for ${message.acknowledged_by.map(a => actorName(data, a)).join(', ')}` : 'No recipient recorded yet'}</p>{#if message.actor === 'commander' && !partition}<p class="muted">No record shows how each part of this message was handled.</p>{/if}<code>{message.source.snapshot}</code></div></details></div>
       {#if editing === message.id}
         <form class="amend" aria-label="Edit sent message" onsubmit={e => { e.preventDefault(); void amend(message.body); }}>
           <AnswerInput bind:this={editInput} bind:value={revision} bind:composing={editComposing} label="Edit message" placeholder="" rows={3} onkeydown={e => keyed(e, message.body)} />
@@ -63,10 +64,9 @@
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><p class="prose">{message.amended.original}</p></details>{/if}
       {#each message.images ?? [] as image (image.id)}<MessageImage {image} load={loadImage} />{/each}
       {#if message.actor === 'commander'}
-        {@const partition = (data.message_partitions ?? []).find(p => p.source === message.id && p.current)}
         {#if partition}
           <div class="outcome"><strong>Proposed interpretation · {actorName(data, partition.actor)}</strong>{#each partition.spans as span}<p>“{spanText(message.body, span.start, span.end)}” · {span.kind}{#if span.reference} · {outcomeText(span.kind, span.reference)}{/if}{#if span.reason} · {span.reason}{/if}</p>{/each}</div>
-        {:else}<p class="outcome">No record shows how each part of this message was handled.</p>{/if}
+        {/if}
         {@const outcomes = (data.message_outcomes ?? []).filter(o => o.source === message.id)}
         {#if outcomes.length}<p class="outcome">These links reference the message.{#if message.amended} Their applicability to the edited text is unverified.{/if}</p>{#each outcomes as outcome}<p class="outcome"><strong>{outcome.kind === 'answered' ? 'Answered' : outcome.kind === 'work' ? 'Work created' : outcome.kind === 'resolved' ? 'Reply obligation resolved' : 'Not doing'}</strong> · {outcomeText(outcome.kind, outcome.reference)}{#if outcome.reason}<br />Reason: {outcome.reason}{/if}</p>{/each}{:else}<p class="outcome">No outcome recorded yet</p>{/if}
         {#each (data.promises ?? []).filter(p => p.source === message.id) as promise (promise.id)}
