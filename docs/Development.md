@@ -40,9 +40,15 @@ The [CI workflow](../.github/workflows/verify.yml) classifies the change first (
 Run `cargo xtask ci-test` for the local scope, aggregate and cache cases.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 On Linux with at least ten available CPUs, local verification runs Rust tests and Playwright concurrently unless `RUST_TEST_THREADS` is set.
+Full local runs (`cargo xtask verify` or `cargo xtask`) take turns across worktrees using `ac-verify.lock` in the shared Git directory.
+A waiting run reports the wait separately and checks its own checkout after acquiring the lock.
+Only a clean Git tree can queue. The run stops if the tree ID changes or the checkout becomes dirty while waiting.
+A dirty checkout can still run immediately when the lock is free.
+Focused commands and CI jobs remain independent.
+Leave the lock file in place. The operating system releases the lock when the runner exits.
 A successful local run starting and ending on the same clean Git tree records the full tree ID and elapsed milliseconds in the shared Git directory under `ac-verify/`.
 The first two hex digits select one of 256 files. Installation reads the last successful local measurement only when the full tree matches. A collision leaves the displaced tree unmeasured.
-It measures the checks inside xtask and excludes Cargo startup and building xtask itself.
+It measures the checks inside xtask and excludes Cargo startup, building xtask itself and waiting for the lock.
 These disposable timings can be removed without affecting verification or installation.
 
 ## Isolated tests
