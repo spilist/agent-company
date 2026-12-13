@@ -1,0 +1,230 @@
+// The first read of a phone: the decisions waiting for the viewer and the boards of the menu,
+// with only the rows they refer to. Every row is cut from the board view, so nothing is decided
+// again here; a row the screen draws is the same row the full board carries.
+use super::{Value, json};
+use crate::workspace::Result;
+use std::collections::BTreeSet;
+
+fn ids<'a>(rows: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> + 'a {
+    let key = key.to_owned();
+    rows.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(move |row| row.get(&key))
+}
+
+fn text(value: &Value) -> Option<String> {
+    value.as_str().map(str::to_owned)
+}
+
+fn kept(rows: &Value, key: &str, wanted: &BTreeSet<String>) -> Vec<Value> {
+    rows.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row[key].as_str().is_some_and(|id| wanted.contains(id)))
+        .cloned()
+        .collect()
+}
+
+fn only(row: &Value, fields: &[&str]) -> Value {
+    Value::Object(
+        fields
+            .iter()
+            .filter_map(|field| row.get(*field).map(|v| ((*field).to_owned(), v.clone())))
+            .collect(),
+    )
+}
+
+pub(super) fn project(view: &Value) -> Result<Value> {
+    let decisions = view["decisions"].clone();
+    let by_id = |id: &str| {
+        view["questions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|q| q["id"] == id)
+    };
+    // The decision's own question, the questions it replaced (as far back as the card counts the
+    // wait, 64) and the one that replaced it.
+    let mut questions = BTreeSet::new();
+    for id in ids(&decisions, "question").filter_map(text) {
+        let mut current = by_id(&id);
+        if let Some(q) = current
+            && let Some(next) = text(&q["superseded_by"])
+        {
+            questions.insert(next);
+        }
+        for _ in 0..=64 {
+            let Some(q) = current else { break };
+            questions.extend(text(&q["id"]));
+            current = q["supersedes"].as_str().and_then(by_id);
+        }
+    }
+    let questions = kept(&view["questions"], "id", &questions);
+
+    let mut threads: BTreeSet<String> = ids(&decisions, "thread").filter_map(text).collect();
+    for thread in view["threads"].as_array().into_iter().flatten() {
+        let status = &thread["status"];
+        if status["needs_me"] == true || status["also_needs_me"] == true {
+            threads.extend(text(&thread["id"]));
+        }
+    }
+    let mut targets: Vec<Value> = Vec::new();
+    for q in &questions {
+        if q["about"]["kind"] == "thread" {
+            threads.extend(text(&q["about"]["id"]));
+        }
+        targets.extend(q["affects"].as_array().into_iter().flatten().cloned());
+    }
+    // A machine's last work opens its conversation.
+    let worked: BTreeSet<String> = view["seat"]["machines"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|m| m["agents"].as_array().into_iter().flatten())
+        .flat_map(|a| [&a["last"]["task"], &a["test"]["task"]])
+        .filter_map(text)
+        .collect();
+    for thread in view["threads"].as_array().into_iter().flatten() {
+        if thread["target"]["kind"] == "task"
+            && thread["target"]["id"]
+                .as_str()
+                .is_some_and(|t| worked.contains(t))
+        {
+            threads.extend(text(&thread["id"]));
+        }
+    }
+    let threads = kept(&view["threads"], "id", &threads);
+    targets.extend(threads.iter().map(|t| t["target"].clone()));
+
+    let mut tasks: BTreeSet<String> = worked;
+    let mut missions: BTreeSet<String> = ids(&decisions, "goal").filter_map(text).collect();
+    let mut sessions = BTreeSet::new();
+    for target in &targets {
+        let id = text(&target["id"]).unwrap_or_default();
+        let _ = match target["kind"].as_str() {
+            Some("task") => tasks.insert(id),
+            Some("mission") => missions.insert(id),
+            Some("session") => sessions.insert(id),
+            _ => false,
+        };
+    }
+    let tasks: Vec<Value> = kept(&view["journal"]["tasks"], "id", &tasks)
+        .into_iter()
+        .map(|task| {
+            let titles: Vec<Value> = task["revisions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|r| json!({"title": r["title"]}))
+                .collect();
+            json!({"id": task["id"], "mission": task["mission"], "revisions": titles})
+        })
+        .collect();
+    missions.extend(ids(&Value::Array(tasks.clone()), "mission").filter_map(text));
+    let missions = kept(&view["journal"]["missions"], "id", &missions);
+
+    for q in &questions {
+        for field in [
+            &q["actor"],
+            &q["respondent"],
+            &q["recognition"]["actor"],
+            &q["withdrawal"]["actor"],
+        ] {
+            sessions.extend(text(field));
+        }
+    }
+    let sessions = kept(&view["sessions"], "id", &sessions);
+
+    let framed: BTreeSet<String> = threads
+        .iter()
+        .filter_map(|t| text(&t["interpretation"]["frame"]))
+        .collect();
+    let frames: Vec<Value> = kept(&view["frames"], "id", &framed)
+        .iter()
+        .map(|f| only(f, &["id", "title"]))
+        .collect();
+    // A conversation drawn by its title (another one needing the viewer, or a decision's subject)
+    // and without a frame is named by its first message.
+    let subjects: BTreeSet<String> = questions
+        .iter()
+        .filter(|q| q["about"]["kind"] == "thread")
+        .filter_map(|q| text(&q["about"]["id"]))
+        .collect();
+    let mut unnamed: BTreeSet<String> = threads
+        .iter()
+        .filter(|t| t["interpretation"]["frame"].is_null())
+        .filter(|t| {
+            t["status"]["also_needs_me"] == true
+                || t["id"].as_str().is_some_and(|id| subjects.contains(id))
+        })
+        .filter_map(|t| text(&t["id"]))
+        .collect();
+    let mut comments = Vec::new();
+    for comment in view["comments"].as_array().into_iter().flatten() {
+        if comment["thread"]
+            .as_str()
+            .is_some_and(|t| unnamed.remove(t))
+        {
+            comments.push(only(comment, &["thread", "body"]));
+        }
+    }
+    // Pages whose title the decisions' words may name; the client keeps its own matching.
+    let words: Vec<String> = questions
+        .iter()
+        .map(|q| {
+            format!(
+                "{}\n{}",
+                q["body"].as_str().unwrap_or_default(),
+                q["grounds"].as_str().unwrap_or_default()
+            )
+        })
+        .collect();
+    let pages: BTreeSet<String> = questions
+        .iter()
+        .filter(|q| q["about"]["kind"] == "wiki")
+        .filter_map(|q| text(&q["about"]["id"]))
+        .collect();
+    let publications: Vec<Value> = view["wiki"]["publications"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| {
+            p["state"] == "published"
+                && (p["id"].as_str().is_some_and(|id| pages.contains(id))
+                    || p["title"]
+                        .as_str()
+                        .is_some_and(|t| !t.is_empty() && words.iter().any(|w| w.contains(t))))
+        })
+        .map(|p| only(p, &["id", "title", "state"]))
+        .collect();
+    let goals: Vec<Value> = view["goals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|g| only(g, &["mission", "repository", "title", "closed"]))
+        .collect();
+
+    let mut first = json!({
+        "view": "first",
+        "actor": view["actor"],
+        "decisions": decisions,
+        "questions": questions,
+        "threads": threads,
+        "goals": goals,
+        "boards": view["boards"],
+        "repositories": view["repositories"],
+        "sessions": sessions,
+        "frames": frames,
+        "comments": comments,
+        "journal": {"tasks": tasks, "missions": missions},
+        "wiki": {"publications": publications},
+        "written": view["drafts"].as_array().map_or(0, Vec::len),
+    });
+    for field in ["overlord", "seat", "push_decisions", "push_delivery"] {
+        if let Some(value) = view.get(field) {
+            first[field] = value.clone();
+        }
+    }
+    Ok(first)
+}

@@ -50,6 +50,7 @@ fn task_comment(key: String, main: &str, work: &Work, body: String) -> Request {
             request_reply: None,
             reply_digest: None,
             opinion_only: None,
+            landing_review: None,
             outcome: None,
             reason: None,
             report: None,
@@ -78,6 +79,14 @@ pub(super) fn review_comment(
     work: &Work,
     observed: &Value,
 ) -> Result<()> {
+    if let Some(text) = observed["review_request"].as_str() {
+        let key = format!("review-needed-{}", storage::digest(text.as_bytes()));
+        let notice = task_comment(key, "controller", work, text.into());
+        let at: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
+            r.get(0)
+        })?;
+        operations::append_notice(db, &notice, &work.task, text, "report_notice", &at)?;
+    }
     let detail = observed["review_detail"].as_str().unwrap_or("");
     if detail.is_empty() {
         return Ok(());
@@ -85,7 +94,11 @@ pub(super) fn review_comment(
     let review = observed["review"].as_str().unwrap_or("unknown");
     let body = format!("보고 {}의 독립 검토 ({review}): {detail}", work.report);
     let digest = storage::digest(
-        format!("{}:{}:{}:{}", work.task, work.report, work.commit, detail).as_bytes(),
+        format!(
+            "review:{}:{}:{}:{}",
+            work.task, work.report, work.commit, detail
+        )
+        .as_bytes(),
     );
     let key = format!("landing-review-{}", &digest[..32]);
     // Match the persisted original. Amendments are separate and stay in place.
@@ -98,7 +111,10 @@ pub(super) fn review_comment(
         )
         .optional()?;
     let author = original.as_ref().map_or(main, |(actor, _)| actor.as_str());
-    let request = task_comment(key, author, work, body);
+    let mut request = task_comment(key, author, work, body);
+    if let Command::Comment { landing_review, .. } = &mut request.command {
+        *landing_review = Some(true);
+    }
     let encoded = serde_json::to_string(&request)?;
     let receipt = storage::replay::<Value>(db, REPLAY, &request.key, &encoded)?;
     // Only a new request can write, always as the current main.

@@ -1,7 +1,56 @@
 Manual landing uses a single operator and the repository's existing worker and GitHub commands.
 The [guide](../../Landing.md) owns the procedure.
-The [Lean rules](../../../crates/ac-cli/src/journal/spec/Landing.lean) require distinct blocker coverage, choose the latest applicable decision in workspace order and require all six observed merge conditions.
+The [Lean rules](../../../crates/ac-cli/src/journal/spec/Landing.lean) require a current review decision, choose the latest applicable decision in workspace order and require all six observed merge conditions.
 The GitHub and workspace adapters own the wire formats, effect requests, durable hold and recovery observations.
+
+## Review meaning
+
+At `372bc343`, replaying the GitHub issue comments for PRs 368, 371 and 374 through `ac worker review` returned zero blockers despite unresolved findings.
+PR 373 stopped with one blocker.
+The isolated worker slot used a temporary HOME, PATH limited to the fixture directory and system binaries, and a simulated open PR matching each recorded head and base.
+This reproduced the wrong receipt without issuing a live merge.
+
+The reviewer supplied a completed document.
+At that revision `external.rs` lines 28–63 counted a bold marker and compared the count to numbered answers.
+The zero case passed without any evidence of a judgment.
+The tests varied negation and numbering within the assumed grammar.
+The manual and serial adapters shared that receipt and the other built-in GitHub path used the same count through a separate verdict adapter.
+No later gate required an agent to read the findings.
+The old digest exception described [below](#refreshing-an-edited-review) also allowed new findings to inherit an earlier decision.
+
+The [current procedure](../../Landing.md#review-decision) supersedes the counting and refresh rules in the historical investigations below.
+The CLI collects a receipt, including a digest over the review and all following issue comments.
+Only an explicit main decision on that evidence can authorize submission.
+A new main can rely on a recorded decision made as main.
+A worker comment cannot become a decision through promotion.
+The latest main review record bound to that report takes precedence even if malformed or amended.
+The separate installation decision still applies.
+
+[PR 376 review](https://github.com/spilist/agent-company/pull/376#issuecomment-7677103500) identified a recovery gap at `5a96777b`.
+Leaving a reply in the [isolated serial fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) stopped the queue at `Integrated review changed after reservation` before it checked the push.
+Merge confirmation compared the discussion to the immutable hold on every poll, so even a new decision could never reach the installer.
+The earlier fixture removed the late finding.
+The queue now confirms the reserved merge independently, checks the current discussion before launch and saves the approved receipt with the installer reservation.
+The fixture keeps the reply, requires a fresh notice and pass, adds another reply after launch and checks the installed revision and recorded receipt.
+A final workspace read after collecting the GitHub comments catches a correction made while the last request was in flight.
+Before installation the queue checks main’s decision again.
+An ordinary main reply clears an outstanding question in the conversation.
+The original comment adapter also made an automatic review or JSON verdict look like a reply.
+The generated comment field marks a separate landing record so the shared message selector excludes both from conversation coverage and reply accounting.
+The workspace fixture keeps a question owed through the verdict and then answers it on the same report card.
+
+A controller-authored review request exposed a second route to the assigned worker.
+With one message already pending for that worker, the notice raised the count to two and main’s acknowledgement left it there.
+The old selection let a non-worker author qualify through ordinary assignment even when the notice route was closed.
+The [delivery rule](../../../crates/ac-cli/src/journal/spec/Delivery/Recipient.lean) now uses only the main route for notices and excludes landing records from typing.
+The [fixture](../../../crates/ac-cli/src/workspace/landing/tests.rs) checks both recipients before and after acknowledgement.
+
+The [manual fixture](../../../crates/ac-cli/src/workspace/landing/manual_review_tests.rs) replaces the review, removes a reply or changes only its text during the final read.
+Each change stops before reservation and the unchanged discussion with an explicit pass reaches the pinned merge.
+The serial queue and other built-in adapter use the same observation and decision.
+The internal reviewer command supplies its own structured verdict and cannot substitute for main.
+Custom providers remain responsible for their own protocol.
+A live edit after the last read remains outside the atomic GitHub precondition.
 
 ## Edited review reproduction
 
@@ -78,7 +127,10 @@ This reproduced the reported defect without a production merge.
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | Require the current tested pair, merge identity and all six merge conditions | Lean [currentTest and manualClear](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
-| Count distinct answers and apply pending questions, decision precedence and approval | Lean allAnswered, blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |
+| Route notices only to main and keep landing records out of delivery | Lean selectedFor and noticePending | Modeled recipient selection | Main and worker pending counts before and after acknowledgement |
+| Select the newest report-bound main review record, require original and exact evidence, classify its verdict | Lean reviewSlot, reviewCurrent, reviewPassed and reviewBlocked | Modeled alongside manualClear | Translated rules and workspace handoff |
+| Collect review and subsequent issue comments, decode the decision and notify main | Handwritten adapter | GitHub pagination, workspace JSON and notice delivery | Changed replies before reservation, main notice and pinned merge fixtures |
+| Apply pending questions, decision precedence and approval | Lean blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |
 | Stop before staging a fifth comparison | Lean captureRoom | Modeled disk bound | Translated rule comparison |
 | Claim and release the build slot, then publish the complete comparison | Handwritten capture adapter using the existing slot rules | Local build products and atomic directory rename | Local two-revision replay with a single reusable slot |
 | Require the observed merged tree to equal the saved tree when a comparison exists | Lean capturedTree | Modeled alongside currentTest | Mismatched tree during recovery and translated rule comparison |
@@ -313,3 +365,49 @@ The [manual procedure](../../Landing.md#decision-and-merge) lets that reporter s
 The [receipt adapter](../../../crates/ac-cli/src/workspace/landing/manual_receipt.rs) checks continuity of a clear review.
 The existing clearance rule still consumes one review result.
 The [boundary fixture](../../../crates/ac-cli/src/workspace/landing/manual_review_tests.rs) first refuses a stale receipt, a different actor, a different report, stale supplemental evidence and a refusal before checking the saved receipt on success.
+
+## Install decision
+
+Every changed screen and every `decision` report used to wait for the commander.
+The precedence rule accepted only a commander question, so a routine change with a visible difference needed the commander's answer.
+The legacy orchestration had the same cause: a deliberately coarse directory boundary that required operator agreement for any change in its web tree.
+Main now [decides routine installations](../../Landing.md#who-decides) on its own question and records its grounds.
+It asks the commander only when it judges that it should.
+Nothing infers importance from pixel counts or wording.
+Changed pixels and a `decision` report still need a recorded choice, but main can make it.
+
+The two design reviewers found four ways around commander decisions:
+
+- main withdrawing a commander question;
+- an explicit replacement of an answered `Hold`;
+- a commander message outside any question;
+- a permanent veto after a single commander question.
+
+Main's corrections on the task added two more constraints:
+
+- An earlier approval of another head must neither carry over nor block main.
+- A question withdrawn on an older report, such as the one on PR 371, must not block later reports.
+
+A commander question on the current report that main withdrew now holds a routine landing as well.
+Only the commander settles it.
+A commander answer other than the exact install option, such as a conditional free-text reply, also counts as a refusal across reports until the commander approves. This keeps conditions from being read by wording.
+Authorship comes from the server's write-time record in the comment source. Show projects it as `main_at_write`, and it is never inferred from commission intervals.
+The [review decision](#review-meaning) reads the same projection. `landing_review` only marks the record kind.
+
+### Install decision rule placement
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| Latest decision in asked order, folded separately for the commander and main | Lean `latestDecision` with ordering theorems | — | none beyond the JSON boundary |
+| Main's choice needs its own question, both records written as main, grounds and no later commander message | Lean `mainEligible` | — | none beyond the JSON boundary |
+| A commander question counts until the commander settles it, on this report or while it is open | Lean `commanderUnsettled` | — | none beyond the JSON boundary |
+| Final result: the commander's choice on this report wins. A hold or unsettled question bars main and needs a decision. Pixels, a decision report or any record need an approving choice | Lean `installClear` composing `installDecision` and `decisionClear`, called directly by Rust | — | existing screen fixtures |
+| A question for someone else never replaces a commander question | Lean `displacesCommander` with the landing rules | — | process test |
+| A commander hold on any report of the task: the latest answered commander install question, judged against its own offered option, folded by `latestDecision` with report and supersession ignored | Handwritten `decision_for` feeding Lean `latestDecision` | Needs each question's own `Install <commit>` option and linked answer from show | install fixtures |
+| Settled by the commander: a commander withdrawal, or a commander successor that offers the same report's exact install option when the original was an install question. A commander withdrawal also removes the question from the commander's choice | Lean `carriedBy` and `commanderUnsettled`, fed by `decision_for` | Follows `superseded_by` and `withdrawal.actor` across show rows | install fixtures and process test |
+| Quiet window: no commander comment on the task thread after the sequence of main's question comment | Handwritten `decision_for` feeding Lean `mainEligible` | Compares comment sequences in show | install fixtures |
+| Read show JSON: linked comments, offered option, images | Handwritten `decision_for` | Parses the workspace wire format | [install fixtures](../../../crates/ac-cli/src/workspace/landing/manual_install_tests.rs) |
+| Write-time authorship across relief, replacement refusal | Handwritten store projection and question operation | Process and store boundary | [process test](../../../crates/ac-cli/src/workspace/command_test/install_question.rs) |
+
+Both the manual and queue paths call the same `decision_for` on a fresh view before reservation. The queue calls it again before launching installation.
+A choice that stops being clear after the merge leaves the change merged and uninstalled.
