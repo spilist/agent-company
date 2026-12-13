@@ -172,6 +172,21 @@ pub(crate) fn input_store() -> PathBuf {
     crate::conversations::input_db_path()
 }
 
+/// The longest provider session ID handed out as one argument; far under every platform's
+/// per-argument limit, so the reader runs once with exactly its two arguments.
+const ARGUMENT_BYTES: usize = 4096;
+
+/// The two arguments of `ac conversations inputs`, when each can pass whole as one process
+/// argument: registration accepts any nonblank provider ID, and an ID holding a NUL byte or
+/// longer than [`ARGUMENT_BYTES`] cannot. The caller keeps the reader's verb fixed.
+pub(crate) fn reader_arguments(provider_session: &str, after_input: i64) -> Option<Value> {
+    let whole = !provider_session.is_empty()
+        && !provider_session.contains('\0')
+        && provider_session.len() <= ARGUMENT_BYTES
+        && after_input >= 0;
+    whole.then(|| json!([provider_session, after_input.to_string()]))
+}
+
 /// Terminal input captured in the opener's provider session from the task's opening on.
 /// The count names no author and claims no relevance; the existing input reader pages the rows.
 pub(crate) fn terminal_after(
@@ -190,15 +205,25 @@ pub(crate) fn terminal_after(
         )
     };
     match read() {
-        Ok((captured, undated)) => json!({
-            "provider_session": provider_session,
-            "captured_after_open": captured,
-            "undated": undated,
-            "authorship": "unknown",
-            "relevance": "unknown",
-            "read": ["conversations", "inputs", provider_session, after_input.to_string()],
-            "pages": "By input ID after the last input placed before the task opened, so it can also show inputs of the opening second and undated ones.",
-        }),
+        Ok((captured, undated)) => {
+            let mut terminal = json!({
+                "provider_session": provider_session,
+                "captured_after_open": captured,
+                "undated": undated,
+                "authorship": "unknown",
+                "relevance": "unknown",
+                "pages": "By input ID after the last input placed before the task opened, so it can also show inputs of the opening second and undated ones.",
+            });
+            match reader_arguments(provider_session, after_input) {
+                Some(arguments) => terminal["read"] = arguments,
+                None => {
+                    terminal["read_unavailable"] = json!(
+                        "The provider session ID or cursor cannot pass whole as one command argument, so no reader is offered; the counts stand."
+                    )
+                }
+            }
+            terminal
+        }
         Err(e) => json!({
             "provider_session": provider_session,
             "state": "unknown",
@@ -403,10 +428,23 @@ mod tests {
         assert_eq!(r["captured_after_open"], 2);
         assert_eq!(r["undated"], 1);
         assert_eq!(r["authorship"], "unknown");
-        assert_eq!(r["read"], json!(["conversations", "inputs", "prov-1", "1"]));
+        assert_eq!(r["read"], json!(["prov-1", "1"]));
         assert!(r.get("text").is_none());
         let gone = terminal_after(&dir.path().join("absent.sqlite3"), "prov-1", 20, 0);
         assert_eq!(gone["state"], "unknown");
+    }
+
+    #[test]
+    fn the_reader_takes_only_ids_that_pass_whole_as_one_argument() {
+        assert_eq!(
+            reader_arguments("-x 'a b $HOME;\"\nz", 7),
+            Some(json!(["-x 'a b $HOME;\"\nz", "7"]))
+        );
+        assert_eq!(reader_arguments("a\0b", 7), None);
+        assert_eq!(reader_arguments("", 7), None);
+        assert_eq!(reader_arguments("p", -1), None);
+        assert!(reader_arguments(&"x".repeat(ARGUMENT_BYTES), 0).is_some());
+        assert_eq!(reader_arguments(&"x".repeat(ARGUMENT_BYTES + 1), 0), None);
     }
 
     #[test]

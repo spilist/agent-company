@@ -105,7 +105,7 @@ fn skill_command(marker: &str) -> String {
 /// Run a skill command line the way a POSIX shell would split it, without a shell: quoted words
 /// stay whole, unquoted `|` joins stages, `#` starts a comment, and the skill's placeholder words
 /// take the given values.
-fn run_skill_command(line: &str, values: &[(&str, &str)], state: &std::path::Path) -> Value {
+fn run_skill_command(line: &str, values: &[(&str, &str)], state: &std::path::Path) -> Vec<u8> {
     let mut stages: Vec<Vec<String>> = vec![vec![]];
     let (mut word, mut quoted, mut chars) = (String::new(), false, line.chars().peekable());
     let finish = |word: &mut String, quoted: &mut bool, stages: &mut Vec<Vec<String>>| {
@@ -160,7 +160,11 @@ fn run_skill_command(line: &str, values: &[(&str, &str)], state: &std::path::Pat
     for mut child in children {
         assert!(child.wait().unwrap().success(), "{line}");
     }
-    serde_json::from_slice(&out).unwrap_or_else(|e| panic!("{line}: {e}"))
+    out
+}
+
+fn page(out: &[u8], line: &str) -> Value {
+    serde_json::from_slice(out).unwrap_or_else(|e| panic!("{line}: {e}"))
 }
 
 fn excerpts(page: &Value) -> Vec<&str> {
@@ -172,13 +176,12 @@ fn excerpts(page: &Value) -> Vec<&str> {
         .collect()
 }
 
-#[test]
-fn the_member_skill_lines_page_terminal_input_of_any_provider_id_whole() {
+/// A workspace whose second enrolled session, not main, opens a task from a terminal with
+/// `provider` as its ID: registration asks only for a nonblank ID, while main's must also name a
+/// hook marker.
+fn opened_from(provider: &str) -> (Workspace, String) {
     let mut w = Workspace::empty();
     w.start();
-    // Registration asks only for a nonblank provider ID; main's must also name a hook marker, so
-    // the opener here is the other enrolled session.
-    let provider = "-x 'a b $HOME;\"\nz";
     for (id, native) in [("worker-a", "fixture-worker-a"), ("worker-b", provider)] {
         w.apply(id,"commander",json!({"operation":"register","session":id,"engine":"codex","provider_session":native,"label":id}));
         assert!(
@@ -192,10 +195,26 @@ fn the_member_skill_lines_page_terminal_input_of_any_provider_id_whole() {
                 .success()
         );
     }
-    let main = start(&w);
+    assert!(!start(&w).is_empty());
     w.apply("grant-b","commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["create","work"],"source":w.show()["comments"][0]["source"],"reason":"Fixture opener"}));
     let task = w.apply("opened","worker-b",json!({"operation":"open","title":"Odd provider","body":"Opened from a session whose provider ID needs quoting.","requirements":"Page its terminal.","session":null,"consumer":"worker-a"}))["result"]["object"].as_str().unwrap().to_owned();
-    assert!(!main.is_empty());
+    (w, task)
+}
+
+fn skill_values<'a>(w: &'a Workspace, key: &'a str, task: &'a str) -> [(&'a str, &'a str); 5] {
+    [
+        ("AC", env!("CARGO_BIN_EXE_ac")),
+        ("ENDPOINT", w.endpoint.as_str()),
+        ("KEY", key),
+        ("TASK", task),
+        ("NEXT", "2"),
+    ]
+}
+
+#[test]
+fn the_member_skill_lines_page_terminal_input_of_any_provider_id_whole() {
+    let provider = "-x 'a b $HOME;\"\nz";
+    let (w, task) = opened_from(provider);
     let state = tempfile::tempdir().unwrap();
     inputs_db(
         state.path(),
@@ -209,27 +228,48 @@ fn the_member_skill_lines_page_terminal_input_of_any_provider_id_whole() {
     let v = task_sources(&w, state.path(), &task);
     let terminal = &v["origin"]["later"]["terminal"];
     assert_eq!(terminal["captured_after_open"], 2);
-    assert_eq!(
-        terminal["read"],
-        json!(["conversations", "inputs", provider, "1"])
-    );
+    assert_eq!(terminal["read"], json!([provider, "1"]));
     let key = w.credential("worker-b");
-    let ac = env!("CARGO_BIN_EXE_ac");
-    let values = [
-        ("AC", ac),
-        ("ENDPOINT", w.endpoint.as_str()),
-        ("KEY", key.to_str().unwrap()),
-        ("TASK", task.as_str()),
-        ("NEXT", "2"),
-    ];
-    let first = skill_command(".origin.later.terminal.read[]?");
-    let page = run_skill_command(&first, &values, state.path());
-    assert_eq!(page["session"], provider, "{first}");
-    assert_eq!(excerpts(&page), ["after the task", "later still"]);
+    let values = skill_values(&w, key.to_str().unwrap(), &task);
+    let first = skill_command(".origin.later.terminal.read // empty");
+    let page_one = page(&run_skill_command(&first, &values, state.path()), &first);
+    assert_eq!(page_one["session"], provider, "{first}");
+    assert_eq!(excerpts(&page_one), ["after the task", "later still"]);
     let next = skill_command("--arg n NEXT");
-    let page = run_skill_command(&next, &values, state.path());
-    assert_eq!(page["session"], provider, "{next}");
-    assert_eq!(excerpts(&page), ["later still"]);
+    let page_two = page(&run_skill_command(&next, &values, state.path()), &next);
+    assert_eq!(page_two["session"], provider, "{next}");
+    assert_eq!(excerpts(&page_two), ["later still"]);
+}
+
+#[test]
+fn an_id_that_cannot_pass_as_one_argument_offers_no_reader_and_keeps_every_other_field() {
+    let provider = "x\0conversations";
+    let (w, task) = opened_from(provider);
+    let state = tempfile::tempdir().unwrap();
+    inputs_db(
+        state.path(),
+        &[
+            (provider, "before the task", 1),
+            (provider, "after the task", 4_102_444_800),
+            ("x", "a split argument", 4_102_444_800),
+        ],
+    );
+    let v = task_sources(&w, state.path(), &task);
+    let terminal = &v["origin"]["later"]["terminal"];
+    assert_eq!(terminal["captured_after_open"], 1);
+    assert!(terminal.get("read").is_none());
+    assert!(terminal["read_unavailable"].is_string());
+    assert_eq!(v["nearest_captured_input"]["text"], "before the task");
+    assert_eq!(v["origin"]["kind"], "delegated_open");
+    let key = w.credential("worker-b");
+    let values = skill_values(&w, key.to_str().unwrap(), &task);
+    for marker in [".origin.later.terminal.read // empty", "--arg n NEXT"] {
+        let line = skill_command(marker);
+        assert!(
+            run_skill_command(&line, &values, state.path()).is_empty(),
+            "{line}"
+        );
+    }
 }
 
 #[test]
