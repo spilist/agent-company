@@ -22,9 +22,8 @@ fn source(
     report: Option<&String>,
     next: Option<&str>,
 ) -> Result<String> {
-    db
-        .query_row(
-            "SELECT c.body FROM workspace_comments c
+    db.query_row(
+        "SELECT c.body FROM workspace_comments c
          JOIN workspace_requests r ON r.key=c.id
          JOIN workspace_comments asked ON asked.id=?1 AND asked.thread=c.thread
          WHERE c.id=?2 AND c.thread=?3 AND (?4 IS NULL OR c.digest=?4) AND c.sequence>asked.sequence
@@ -39,11 +38,11 @@ fn source(
              WHERE newer.thread=c.thread AND newer.actor=c.actor AND newer.sequence>c.sequence
              AND coalesce(json_extract(nr.request,'$.command.opinion_only'),0)=0
              ORDER BY newer.sequence LIMIT 1) IS ?6",
-            params![after, id, thread, digest, report, next],
-            |r| r.get(0),
-        )
-        .optional()?
-        .ok_or_else(|| "Review the unedited commander text after this question".into())
+        params![after, id, thread, digest, report, next],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| "Review the unedited commander text after this question".into())
 }
 
 pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
