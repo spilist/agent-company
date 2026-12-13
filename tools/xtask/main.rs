@@ -467,6 +467,7 @@ fn main() -> Result {
         ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
         ["docs-verify"] => docs(),
         ["mutation"] => run(ac().args(["mutation", "daily", ".worker"])),
+        ["ci-seed-request"] => ci::seed_request(),
         ["ci-plan"] => ci::plan(),
         ["ci-test"] => ci::cases(),
         ["ci-lean"] => pins::lean(),

@@ -184,7 +184,7 @@ def pull():
 if args[:2]==['run','list']:
  assert '--repo' in args and args[args.index('--repo')+1]=='owner/repo'
  if '--branch' in args:
-  assert args[args.index('--branch')+1]=='main'
+  assert args[args.index('--branch')+1]=='main' and args[args.index('--event')+1]=='push'
   conclusion_main='failure' if mode==4 else 'success'
   result=[{{'headSha':base,'status':'completed','conclusion':conclusion_main,'databaseId':999}}]
  else:
@@ -590,7 +590,7 @@ def pull_view(pr):
 if args[:2]==['run','list']:
  assert '--repo' in args and args[args.index('--repo')+1]=='owner/repo'
  if '--branch' in args:
-  assert args[args.index('--branch')+1]=='main'
+  assert args[args.index('--branch')+1]=='main' and args[args.index('--event')+1]=='push'
   result=[{{'headSha':base,'status':'completed','conclusion':'success','databaseId':999}}]
  else:
   head=args[args.index('--commit')+1]
