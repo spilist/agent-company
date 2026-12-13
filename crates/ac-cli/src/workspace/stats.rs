@@ -8,14 +8,18 @@
 //! reported time. `ended_by` is `report` for a delivered report, `wait` for a waiting
 //! report, `uncertain` for an uncertain report, and absent when there is no report.
 //! A waiting sortie's wait gap is the next sortie's claim time minus the waiting
-//! report's time, shown only for a waiting report followed by another sortie of the
-//! same task. Partial completion has no structured journal field. Leave that
-//! measurement and unknown token counts absent until reported explicitly.
+//! report's time, shown only when that waiting report is the sortie's latest report and
+//! another sortie of the same task follows. The last seven days are in [`week`].
+//! Partial completion has no structured journal field. Leave that measurement and
+//! unknown token counts absent until reported explicitly.
 
 use crate::journal::types::{Journal, Outcome};
 use serde::Serialize;
 
 use super::task_time::seconds;
+
+mod week;
+pub use week::{Asked, asked};
 
 #[derive(Serialize)]
 pub struct SortieStats {
@@ -72,12 +76,14 @@ pub struct Stats {
     pub tasks: Vec<TaskStats>,
     pub gaps: Vec<Gap>,
     pub totals: Totals,
+    /// The last seven days of waiting, absent when the observation time cannot be read.
+    pub week: Option<week::Week>,
     /// No per-sortie token record exists in the journal; the page shows `기록 없음`.
     pub tokens: Option<String>,
 }
 
 /// The statistics of the journal as shown, sorted by task id and sortie claim time.
-pub fn project(journal: &Journal, starts: &[(String, String)]) -> Stats {
+pub fn project(journal: &Journal, starts: &[(String, String)], asked: &[Asked]) -> Stats {
     let mut tasks: Vec<TaskStats> = journal
         .tasks
         .iter()
@@ -171,8 +177,8 @@ pub fn project(journal: &Journal, starts: &[(String, String)]) -> Stats {
                 .reports
                 .iter()
                 .filter(|report| report.sortie == pair[0].id)
-                .filter(|report| report.outcome == Outcome::Waiting)
-                .max_by(|a, b| a.recorded_at.cmp(&b.recorded_at));
+                .max_by(|a, b| a.recorded_at.cmp(&b.recorded_at))
+                .filter(|report| report.outcome == Outcome::Waiting);
             if let Some(report) = wait {
                 let seconds = match (seconds(&report.recorded_at), seconds(&pair[1].recorded_at)) {
                     (Some(end), Some(start)) => u64::try_from(start - end).ok(),
@@ -202,6 +208,7 @@ pub fn project(journal: &Journal, starts: &[(String, String)]) -> Stats {
             partial_reports: None,
             wait_gaps: gaps.len() as u64,
         },
+        week: week::project(journal, asked),
         tasks,
         gaps,
         tokens: None,
@@ -217,7 +224,10 @@ mod tests {
         format!("2026-12-10T10:{minute:02}:00.000Z")
     }
 
-    fn task(sorties: Vec<(&str, u64)>, reports: Vec<(&str, &str, Outcome, &str, u64)>) -> Task {
+    pub(super) fn task(
+        sorties: Vec<(&str, u64)>,
+        reports: Vec<(&str, &str, Outcome, &str, u64)>,
+    ) -> Task {
         let basis = Expected {
             mission_revision: 1,
             revision: 1,
@@ -285,7 +295,7 @@ mod tests {
             tasks: vec![task(vec![("take-1", 0)], vec![])],
             entries: vec![],
         };
-        let stats = project(&journal, &[]);
+        let stats = project(&journal, &[], &[]);
         assert_eq!(stats.totals.sorties, 1);
         assert_eq!(stats.totals.without_report, 1);
         let sortie = &stats.tasks[0].sorties[0];
@@ -308,7 +318,7 @@ mod tests {
             )],
             entries: vec![],
         };
-        let stats = project(&journal, &[]);
+        let stats = project(&journal, &[], &[]);
         assert_eq!(stats.tasks[0].waiting, 1);
         assert_eq!(stats.tasks[0].without_report, 1);
         assert_eq!(stats.gaps.len(), 1);
@@ -340,7 +350,7 @@ mod tests {
             )],
             entries: vec![],
         };
-        let stats = project(&journal, &[]);
+        let stats = project(&journal, &[], &[]);
         assert!(stats.tasks[0].partial_reports.is_none());
         assert!(stats.totals.partial_reports.is_none());
         // The latest linked report is the end kind.
@@ -368,7 +378,7 @@ mod tests {
             ("task-a".to_owned(), "ghost".to_owned()),
             ("task-missing".to_owned(), "ghost".to_owned()),
         ];
-        let stats = project(&journal, &starts);
+        let stats = project(&journal, &starts, &[]);
         assert_eq!(stats.tasks[0].without_report, 1);
         assert_eq!(stats.tasks[0].wasted, 2);
         assert_eq!(stats.totals.wasted, 2);
@@ -389,7 +399,7 @@ mod tests {
             tasks: vec![ended],
             entries: vec![],
         };
-        let stats = project(&journal, &[]);
+        let stats = project(&journal, &[], &[]);
         assert_eq!(stats.tasks[0].without_report, 1);
         assert_eq!(stats.tasks[0].wasted, 0);
     }
