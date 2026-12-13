@@ -166,7 +166,8 @@ pub fn dismissed(db: &Connection, thread: &str) -> Result<bool> {
 
 pub fn resolved(db: &Connection, thread: &str) -> Result<bool> {
     Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes WHERE thread=?1 AND kind='resolved')",
+        "SELECT EXISTS(SELECT 1 FROM workspace_message_outcomes o JOIN workspace_comments c ON c.id=o.source
+         WHERE o.thread=?1 AND o.kind='resolved' AND c.actor='commander')",
         [thread],
         |row| row.get::<_, bool>(0),
     )?)

@@ -49,11 +49,19 @@ fn reply_routes(db: &Connection, root: &Path, endpoint: &str) -> Result<()> {
     let mut wanted = BTreeMap::new();
     if let Some(main) = main {
         let credential = credentials::file(root, &main)?;
-        for thread in crate::workspace::threads::all(db)? {
-            if thread.session.as_deref() == Some(&main) {
-                validate_key(&thread.id)?;
-                wanted.insert(thread.id, format!("{endpoint}\n{}\n", credential.display()));
-            }
+        let threads = crate::workspace::threads::all(db)?;
+        let assigned = threads
+            .iter()
+            .filter(|t| t.session.as_ref() == Some(&main))
+            .map(|t| &t.id);
+        let owed = crate::workspace::owed::project(db, &threads)?;
+        let requests = owed.iter().filter(|r| r.session == main).map(|r| &r.thread);
+        for thread in assigned.chain(requests) {
+            validate_key(thread)?;
+            wanted.insert(
+                thread.clone(),
+                format!("{endpoint}\n{}\n", credential.display()),
+            );
         }
     }
     for entry in fs::read_dir(&directory)? {
@@ -142,7 +150,7 @@ pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
     Ok(json!({"text": text.map(|(_, text)| text)}))
 }
 
-pub fn replies(root: &Path, actor: &str, provider: &str) -> Result<Value> {
+pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> Result<Value> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let session = store::load_session(&db, actor)?;
     if session.provider_session != provider {
@@ -159,7 +167,8 @@ pub fn replies(root: &Path, actor: &str, provider: &str) -> Result<Value> {
         .is_none_or(|age| age < Duration::from_secs(180));
     let mut entries = Vec::new();
     for reply in crate::workspace::owed::all(&db)? {
-        if reply.session != actor {
+        // Older hooks prescribe an untargeted reply, which could clear commander input.
+        if reply.session != actor || (!peer_replies && reply.actor != "commander") {
             continue;
         }
         let age: Option<i64> = db.query_row(
@@ -167,7 +176,7 @@ pub fn replies(root: &Path, actor: &str, provider: &str) -> Result<Value> {
             [&reply.recorded_at],
             |row| row.get(0),
         )?;
-        entries.push(json!({"thread": reply.thread, "comment": reply.comment, "digest": reply.digest, "body": reply.body,
+        entries.push(json!({"actor":reply.actor, "thread": reply.thread, "comment": reply.comment, "digest": reply.digest, "body": reply.body,
             "recorded_at": reply.recorded_at, "old": !grace && age.is_none_or(|age| age >= 180)}));
     }
     Ok(json!({"owed":entries}))
@@ -320,7 +329,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             let mut response = http
                 .post(&url)
                 .header("authorization", &key)
-                .send_json(json!({"session":hook.session}))
+                .send_json(json!({"session":hook.session,"peer_replies":true}))
                 .ok()?;
             if !response.status().is_success() {
                 return None;
@@ -354,6 +363,13 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             owed
             .iter()
             .map(|item| {
+                if let Some(actor) = item["actor"].as_str().filter(|actor| *actor != "commander") {
+                    let thread = item["thread"].as_str().unwrap_or("?");
+                    let comment = item["comment"].as_str().unwrap_or("?");
+                    let digest = item["digest"].as_str().unwrap_or("?");
+                    let body = item["body"].as_str().unwrap_or("");
+                    return format!("Peer request from {actor}: {body} — ac workspace reply --to {thread} {comment} {digest} TEXT (or ac workspace resolve {thread} {comment} {digest} REASON)");
+                }
                 format!(
                     "{}: {} — ac workspace reply {} TEXT (or ac workspace resolve {} {} {} REASON); to ask a decision use ac workspace ask {} TEXT (ask needs manage)",
                     item["thread"].as_str().unwrap_or("?"),
@@ -391,7 +407,9 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             }
         }
         if hook.moment == ac_agents::Moment::PreTool {
-            if owed.iter().any(|item| item["old"] == true) {
+            if owed.iter().any(|item| {
+                item["old"] == true && item["actor"].as_str().is_none_or(|a| a == "commander")
+            }) {
                 if safe_command(event) {
                     return Some(String::new());
                 }
@@ -406,9 +424,15 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                     remember(file, &identity()?).unwrap_or(false),
                 )
             {
-                return Some(agent.render(hook.moment, None, Some(
-                    "Read owed_replies in ac workspace show ENDPOINT KEY as main and answer with ac workspace reply THREAD TEXT.",
-                )));
+                let hint = if owed
+                    .iter()
+                    .any(|item| item["actor"].as_str().is_some_and(|a| a != "commander"))
+                {
+                    "Read owed_replies in ac workspace show ENDPOINT KEY as main. For peer requests use ac workspace reply --to THREAD COMMENT DIGEST TEXT. Answer commander messages separately with ac workspace reply THREAD TEXT."
+                } else {
+                    "Read owed_replies in ac workspace show ENDPOINT KEY as main and answer with ac workspace reply THREAD TEXT."
+                };
+                return Some(agent.render(hook.moment, None, Some(hint)));
             }
             return Some(String::new());
         }

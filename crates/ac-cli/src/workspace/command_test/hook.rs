@@ -49,6 +49,19 @@ fn hook_for(
     feed(ac.env("HOME", w.directory.path()), &event.to_string())
 }
 
+fn age_reply(w: &Workspace, id: &str) {
+    sql(
+        w,
+        &format!(
+            "UPDATE workspace_comments SET recorded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds') WHERE id='{id}'"
+        ),
+    );
+    std::fs::File::open(w.store.join("reply-hook-installed"))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(181))
+        .unwrap();
+}
+
 fn quiet(w: &Workspace, name: &str, more: Value, why: &str) {
     assert_eq!(said(hook(w, name, more)), "", "{why}");
 }
@@ -76,10 +89,14 @@ fn handed(w: &Workspace) -> String {
 }
 
 fn claim(w: &Workspace, actor: &str, session: &str) -> Value {
+    hook_request(w, "hook-claims", actor, session)
+}
+
+fn hook_request(w: &Workspace, route: &str, actor: &str, session: &str) -> Value {
     let key = std::fs::read_to_string(w.credential(actor)).unwrap();
     let agent = ureq::Agent::config_builder().http_status_as_error(false);
     let agent: ureq::Agent = agent.build().into();
-    let claim = agent.post(format!("{}/api/hook-claims", w.endpoint));
+    let claim = agent.post(format!("{}/api/{route}", w.endpoint));
     let claim = claim.header("authorization", format!("Bearer {}", key.trim()));
     let mut answer = claim.send_json(json!({"session":session})).unwrap();
     answer.body_mut().read_json().unwrap()
@@ -290,14 +307,7 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
     assert_eq!(said(pre()), "", "a concurrent reminder is in progress");
     drop(file);
     assert_eq!(serde_json::from_str::<Value>(&said(pre())).unwrap(), notice);
-    sql(
-        &w,
-        "UPDATE workspace_comments SET recorded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds') WHERE id='another'",
-    );
-    std::fs::File::open(w.store.join("reply-hook-installed"))
-        .unwrap()
-        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(181))
-        .unwrap();
+    age_reply(&w, "another");
     let denied: Value = serde_json::from_str(&said(pre())).unwrap();
     assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
     assert_eq!(
@@ -451,3 +461,6 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     );
     std::fs::rename(saved, credential).unwrap();
 }
+
+#[path = "peer_request.rs"]
+mod peer_request;
