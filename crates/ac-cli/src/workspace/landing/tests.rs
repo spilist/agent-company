@@ -113,9 +113,8 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     );
     post("former", "main text", "pass").unwrap();
     assert!(
-        store::show(root, None, None)
+        crate::workspace::owed::all(&db)
             .unwrap()
-            .owed_replies
             .iter()
             .any(|r| r.comment == "question")
     );
