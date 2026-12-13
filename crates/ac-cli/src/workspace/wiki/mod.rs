@@ -200,29 +200,6 @@ pub fn owner(db: &Connection, thread: &str) -> Result<String> {
     }
 }
 
-pub fn current_proposal_exists(db: &Connection, thread: &str) -> Result<bool> {
-    let proposals: Vec<Proposal> = journal::store::query(
-        db,
-        "SELECT document FROM workspace_proposals WHERE thread=?1 ORDER BY sequence",
-        [thread],
-    )?;
-    for proposal in &proposals {
-        let is_current = current(
-            db,
-            thread,
-            proposal.basis.as_ref(),
-            standing(proposal.progress),
-        )? && covered(db, thread, proposal.basis.as_ref())?
-            && proposal
-                .basis
-                .as_ref()
-                .is_some_and(|b| head(db, thread).is_ok_and(|h| h == b.previous));
-        if is_current {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
 pub fn standing(progress: bool) -> Standing {
     if progress {
         Standing::Progress

@@ -80,7 +80,7 @@ fn a_decision_made_while_the_task_runs_is_knowledge_in_progress_until_acceptance
 #[test]
 fn only_an_explicit_proposal_reference_opens_a_wiki_follow_up() {
     let w = Workspace::new();
-    let original = discuss(&w, "original", "commander", "authority-source");
+    let original = w.apply("original", "commander", json!({"operation":"discuss","target":{"kind":"document","id":"authority-source","reference":"docs/Development.md","version":"v1","anchor":"Preserve original intent"},"body":"Review this document.","session":"worker-a"}))["result"]["thread"].as_str().unwrap().to_owned();
     grant(
         &w,
         "delegation",
@@ -94,9 +94,24 @@ fn only_an_explicit_proposal_reference_opens_a_wiki_follow_up() {
     let mut cmd = json!({"operation":"discuss","target":{"kind":"main"},"body":"What changed?","follow_up":"wiki-source"});
     w.reject("wrong", "commander", cmd.clone());
     cmd["target"] = w.show()["threads"][0]["target"].clone();
-    let linked = w.apply("linked", "commander", cmd);
+    let linked = w.apply("linked", "commander", cmd.clone());
+    cmd["session"] = json!("worker-a");
+    let second = w.apply("another", "commander", cmd);
     let view = w.show();
     let raised = &view["wiki"]["proposals"][0]["raised"];
-    assert_eq!(raised.as_array().unwrap().len(), 1);
+    assert_eq!(raised.as_array().unwrap().len(), 2);
     assert_eq!(raised[0]["thread"], linked["result"]["thread"]);
+    assert_eq!(raised[1]["thread"], second["result"]["thread"]);
+    let key = fs::read_to_string(w.credential("commander")).unwrap();
+    let selected: Value = ureq::get(format!("{}/api/state?session=worker-a", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .call()
+        .unwrap()
+        .body_mut()
+        .read_json()
+        .unwrap();
+    assert_eq!(
+        selected["wiki"]["proposals"][0]["raised"],
+        json!([raised[1]])
+    );
 }
