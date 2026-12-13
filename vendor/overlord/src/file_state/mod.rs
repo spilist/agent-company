@@ -10,6 +10,7 @@ pub(crate) mod links;
 mod log;
 mod muse;
 mod opencode;
+pub(crate) use opencode::Terminal;
 mod parse;
 mod sessions;
 mod tracker;
@@ -69,6 +70,7 @@ impl Task {
 
 #[derive(Clone, Default)]
 pub struct Observation {
+    pub(crate) terminal: Option<Terminal>,
     pub state: Option<State>,
     pub latest_request: Option<String>,
     pub latest_response: Option<String>,

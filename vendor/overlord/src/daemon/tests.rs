@@ -125,6 +125,7 @@ pub(super) fn test_session(pane: &str, agent: Option<procs::Agent>, kind: Option
         latest_request: None,
         latest_response: Some("done".into()),
         activity: None,
+        terminal: None,
         task: None,
         pending_questions: 0,
         recent_links: Vec::new(),
