@@ -197,10 +197,9 @@ impl Controller<'_> {
         let checked = survey.checked_at;
         let current =
             rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
-        let fit = survey
-            .agents
-            .iter()
-            .any(|(agent, reading)| reading.fit(self.settings.skip.contains(agent), current, time));
+        let fit = survey.agents.iter().any(|(agent, reading)| {
+            reading.fit(agent, self.settings.skip.contains(agent), current, time)
+        });
         for task in candidates {
             let mapped = repositories.contains(&repository(&self.view, &json!(task))?);
             if !rules::peer_start(current, fit, mapped, true) {

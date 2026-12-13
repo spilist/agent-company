@@ -59,6 +59,7 @@ impl From<Box<dyn std::error::Error>> for StartFailure {
 }
 
 mod exit_summary;
+mod free_check;
 mod fresh;
 pub mod generated;
 mod launch;
@@ -279,7 +280,13 @@ fn enter(name: &str) -> Result<()> {
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
     }
-    let (start, opencode_config) = begin(&record, &tree, &files)?;
+    let (start, opencode_config) = match begin(&record, &tree, &files) {
+        Ok(begun) => begun,
+        Err(error) => {
+            fs::write(files.join("status"), format!("not started: {error}"))?;
+            return Err(error);
+        }
+    };
     std::env::set_current_dir(&start.cwd)?;
     let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
         None

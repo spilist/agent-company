@@ -65,6 +65,16 @@ theorem fallback_needs_known_positive_go (freeRoute positive : Bool) :
     goFallback freeRoute positive = true → positive = true := by
   cases freeRoute <;> cases positive <;> decide
 
+/-- A CLI that needs a model route is offered only with one. An older peer reports no route
+for OpenCode and would run its built-in Go default, so it is never chosen automatically. -/
+def routeReady (needsRoute freeRoute : Bool) : Bool := !needsRoute || freeRoute
+
+theorem a_cli_without_its_route_is_never_ready (configured : Bool) :
+    (configured && routeReady true false) = false := by cases configured <;> rfl
+
+theorem a_cli_without_a_route_requirement_is_unchanged (freeRoute : Bool) :
+    routeReady false freeRoute = true := rfl
+
 /-- One traversal keeps the first eligible candidate and the first after the cursor. -/
 structure Walk where
   passed : Bool
@@ -247,6 +257,7 @@ rust_module rules where
   emit_fn eligible
   emit_fn quotaAdmits
   emit_fn goFallback
+  emit_fn routeReady
   emit_type Walk
   emit_fn finish
   emit_fn choose

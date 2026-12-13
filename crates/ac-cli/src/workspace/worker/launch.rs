@@ -80,19 +80,16 @@ impl Pair {
         })
     }
 
-    /// Opens only the pair: the free model first, and its paid Go form when `fallback` holds.
+    /// Pins the free model for the session and its small tasks, and enables the Go provider only
+    /// when `fallback` holds. A provider's other models stay listed: OpenCode 2.5.1 ignores
+    /// `whitelist`, so the pinned model and the pre-start check are the defence.
     pub(super) fn config(&self, fallback: bool) -> Value {
-        let id = |model: &str| model.split_once('/').map_or("", |(_, m)| m).to_owned();
-        let mut config = json!({
-            "model": self.free,
-            "enabled_providers": ["opencode"],
-            "provider": {"opencode": {"whitelist": [id(&self.free)]}},
-        });
-        if fallback {
-            config["enabled_providers"] = json!(["opencode", "opencode-go"]);
-            config["provider"]["opencode-go"] = json!({"whitelist": [id(&self.go)]});
-        }
-        config
+        let providers = if fallback {
+            json!(["opencode", "opencode-go"])
+        } else {
+            json!(["opencode"])
+        };
+        json!({"model": self.free, "small_model": self.free, "enabled_providers": providers})
     }
 }
 
@@ -173,14 +170,11 @@ fn only_the_same_model_pair_opens_and_go_only_with_a_known_balance() {
     }
     assert_eq!(
         pair.config(false),
-        json!({"model":free,"enabled_providers":["opencode"],
-               "provider":{"opencode":{"whitelist":["deepseek-v4.1-flash-free"]}}})
+        json!({"model":free,"small_model":free,"enabled_providers":["opencode"]})
     );
     assert_eq!(
         pair.config(true),
-        json!({"model":free,"enabled_providers":["opencode","opencode-go"],
-               "provider":{"opencode":{"whitelist":["deepseek-v4.1-flash-free"]},
-                           "opencode-go":{"whitelist":["deepseek-v4.1-flash"]}}})
+        json!({"model":free,"small_model":free,"enabled_providers":["opencode","opencode-go"]})
     );
     // A record from an older release names one Go model and no pair: it is refused, not guessed.
     let old = json!({"agent":"opencode","model":"opencode-go/kimi-k3","account_binding":{"opencode_db":true}});

@@ -176,6 +176,14 @@ pub fn go_fallback(free_route: bool, positive: bool) -> bool {
     free_route && positive
 }
 
+/// A CLI that needs a model route is offered only with one. An older peer reports no route
+/// for OpenCode and would run its built-in Go default, so it is never chosen automatically.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn route_ready(needs_route: bool, free_route: bool) -> bool {
+    !needs_route || free_route
+}
+
 /// One traversal keeps the first eligible candidate and the first after the cursor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Walk {
@@ -306,6 +314,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "eligible" => eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "quota_admits" => quota_admits(Case::read(&args[0]), Case::read(&args[1])).show(),
         "go_fallback" => go_fallback(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "route_ready" => route_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "finish" => finish(&<Walk>::read(&args[0])).show(),
         "choose" => choose(&<Option<String>>::read(&args[0]), &<Vec<Candidate>>::read(&args[1])).show(),
         _ => return None,

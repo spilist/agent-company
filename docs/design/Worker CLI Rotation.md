@@ -33,11 +33,15 @@ Round robin without quota or identity checks was considered; it would send work 
 | Detect native sessions and collect usage | Handwritten | The vendored daemon reads OS process handles, terminal state, local provider files and provider output. | Native observer tests and daemon-to-selector fixtures. |
 | Decode the Muse balance | Handwritten | The provider defines the JSON object profile and the two required windows with reset times. The daemon advertises the quota collector separately. | Reject missing capability, incomplete or repeated windows and a null profile before launch. |
 | Bound local accounts in Overlord | Handwritten | The local cache accepts at most 32 accounts. Built-ins precede extensions so a full extension list cannot starve the native providers. Check for conflicting IDs before truncation. | Overflow fixture with and without a duplicate beyond the cutoff. |
+| Admit the OpenCode free route whatever the Go reading, and open the Go provider only on a fresh positive one | Lean | `quotaAdmits` and `goFallback` in `Rotation.lean`, shared by local choice and peer fit. | Generated comparison; free-route rotation tests with exhausted, stale and missing Go readings. |
+| Offer OpenCode only to a peer whose reading carries the free route | Lean | `routeReady` in `Rotation.lean`; an older peer would run its built-in Go default. | Peer reading fit test. |
+| Parse the model pair and require each pinned model as an exact line of the CLI's model list | Handwritten | Environment strings and CLI output are external; any failure excludes alike. | Pair parsing and listing tests; fake OpenCode process tests for a mismatch and a success. |
+| Refuse a launch record without a valid pair | Handwritten | The record is a file from a possibly older release. | Launch unit test with an older record. |
 | Publish the daemon and retire the old observer | Handwritten | File replacement, the service manager and a live session require operator evidence. | Staged install, fresh Muse turn, refusal of a stale turn and rollback with the old observer. |
 
 ## Recommendation
 
-Use the local account IDs reported by Overlord for Codex and Claude, verify them against their login files, and fail closed on unknown quota. Configuration is read after the cursor lock is acquired; an operator edit during a start can race that start's already-read snapshot, while a later start reads the new configuration. A quota read after the collector has been idle can initially be stale; retry after Overlord refreshes.
+Use the local account IDs reported by Overlord for Codex and Claude, verify them against their login files, and fail closed on unknown quota, except that a checked OpenCode free route starts without a known Go balance and keeps Go closed. Configuration is read after the cursor lock is acquired; an operator edit during a start can race that start's already-read snapshot, while a later start reads the new configuration. A quota read after the collector has been idle can initially be stale; retry after Overlord refreshes.
 The daemon binds both Muse allowances to a local profile fingerprint and reports separate Pi and OpenCode Go balances when they differ.
 
 ## Acceptance

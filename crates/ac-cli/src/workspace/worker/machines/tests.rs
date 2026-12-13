@@ -127,14 +127,14 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
         }
         serde_json::from_value(value).unwrap()
     };
-    assert!(!reading(false).fit(false, true, at));
-    assert!(reading(true).fit(false, true, at));
+    assert!(!reading(false).fit("opencode", false, true, at));
+    assert!(reading(true).fit("opencode", false, true, at));
     assert!(
-        !reading(true).fit(true, true, at),
+        !reading(true).fit("opencode", true, true, at),
         "a skipped CLI stays out"
     );
     assert!(
-        !reading(true).fit(false, false, at),
+        !reading(true).fit("opencode", false, false, at),
         "a stale survey stays out"
     );
     // Only a free route is sent, so a reading from an older peer still parses.
@@ -149,5 +149,16 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
         json!({"profile":"recognized","observer":true,"configured":true,"quota":null,"free":true}),
     )
     .unwrap();
-    assert!(unknown.fit(false, true, at));
+    assert!(unknown.fit("opencode", false, true, at));
+    // An older peer sends no free route and would run its built-in Go default: with a positive Go
+    // reading it still never fits for OpenCode, while another CLI with the same reading does.
+    let old: Reading = serde_json::from_value(json!({"profile":"recognized","observer":true,
+        "configured":true,"quota":{"positive":true,"updated_at":at,"reset_at":null}}))
+    .unwrap();
+    assert!(!old.fit("opencode", false, true, at));
+    assert!(old.fit("codex", false, true, at));
+    assert_eq!(
+        availability("opencode", Some(&old), false, true, at, false),
+        "No free-first model pair"
+    );
 }

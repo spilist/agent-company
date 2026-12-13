@@ -148,23 +148,45 @@ pub(super) fn select_with(
             bindings.insert(spec.name, (binding, automatic));
         }
     }
-    let (choice, positive) = choose_with(
-        store,
-        &path,
-        &snapshot,
-        skips,
-        |entry| {
-            bindings
-                .get(entry.agent.as_str())
-                .is_some_and(|(b, _)| b.account() == entry.account && b.verify().is_ok())
-        },
-        |agent| {
-            bindings
-                .get(agent)
-                .is_some_and(|(_, (_, pair))| pair.is_some())
-        },
-        |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
-    )?;
+    // A free route's models are checked after the cursor commits and outside its lock. A failed check
+    // excludes it and chooses again from that cursor, which is the next CLI in ring order.
+    let mut failed: Option<(String, String)> = None;
+    let (choice, positive) = loop {
+        let excluded = failed.as_ref().map(|(agent, _)| agent.as_str());
+        let (choice, positive) = choose_with(
+            store,
+            &path,
+            &snapshot,
+            skips,
+            |entry| {
+                excluded != Some(entry.agent.as_str())
+                    && bindings
+                        .get(entry.agent.as_str())
+                        .is_some_and(|(b, _)| b.account() == entry.account && b.verify().is_ok())
+            },
+            |agent| {
+                bindings
+                    .get(agent)
+                    .is_some_and(|(_, (_, pair))| pair.is_some())
+            },
+            |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
+        )
+        .map_err(|e| match &failed {
+            Some((agent, reason)) => format!("{e}; {agent} model check: {reason}"),
+            None => e.to_string(),
+        })?;
+        let checked = match bindings.get(choice.as_str()) {
+            Some((binding, (_, Some(pair)))) if failed.is_none() => {
+                let fallback = rotation_generated::go_fallback(true, positive);
+                super::free_check::check(binding, pair, fallback)
+            }
+            _ => Ok(()),
+        };
+        match checked {
+            Ok(()) => break (choice, positive),
+            Err(reason) => failed = Some((choice, reason)),
+        }
+    };
     let (binding, (model, pair)) = bindings
         .remove(choice.as_str())
         .ok_or("The selected account could not be bound")?;

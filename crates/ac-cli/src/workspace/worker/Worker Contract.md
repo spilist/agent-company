@@ -117,27 +117,36 @@ Worker launch support alone does not implement transcript import or folder trust
 ### Automatic OpenCode model pair
 
 Automatic OpenCode runs only the installation's free-first pair of one model and has no default.
-Set both in the service environment of every machine that should pick OpenCode, including each peer:
+Set both where that machine's automatic starts run: in `workspace.env` on the controller, and in the environment of the peer's tick unit or LaunchAgent on each peer:
 
 ```sh
 AC_WORKER_FREE_MODEL_OPENCODE=opencode/deepseek-v4.1-flash-free
 AC_WORKER_MODEL_OPENCODE=opencode-go/deepseek-v4.1-flash
 ```
 
+Then run `ac worker list` in that same environment and check that the OpenCode row shows both models and no `model_error`.
 The free model must be `opencode/NAME-free` for the Go model `opencode-go/NAME`, without a `#variant`, because the configuration's default model drops variants.
-Without both, `ac worker list` shows the reason in `model_error` and rotation excludes OpenCode.
-A named start such as `opencode:MODEL` binds no account and bypasses the pair.
+Without both, rotation excludes OpenCode.
+A named start such as `opencode:MODEL`, or `opencode` alone, which reads `AC_WORKER_MODEL_OPENCODE`, binds no account and bypasses the pair, the check and the Go reading.
 
-Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that sets the free model and opens only the pair through `enabled_providers` and each provider's `whitelist`.
-The paid Go model opens as the fallback only when the Go reading is fresh and positive in every window, as `goFallback` in [Rotation.lean](../../journal/spec/Rotation.lean) states.
-An exhausted, stale or missing Go reading keeps the worker on the free model alone, so no start spends without a verified Go balance.
-A configured pair makes OpenCode eligible whatever the Go reading (`quotaAdmits`), locally and in the controller's peer readings; the login and account match, the skip list, the cursor and slot reservation still apply.
-The installed OpenCode plugin moves from the free model to the same paid model only when the free allowance is exhausted, which needs the Go fallback to be open; a generic 429 or an unknown error moves nothing.
-The legacy seat runner probed the free model inside the slot and fell back to paid on any failure; ac relies on that plugin instead and never probes.
+Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`.
+The Go provider is enabled as the fallback only when the Go reading is fresh and positive in every window, as `goFallback` in [Rotation.lean](../../journal/spec/Rotation.lean) states.
+An exhausted, stale or missing Go reading leaves only the `opencode` provider, so no Go model, Kimi included, can run without a verified Go balance.
+OpenCode 2.5.1 ignores `provider.<id>.whitelist`: with only `opencode` enabled, main observed 11 models listed, and 42 with both providers. The other models of an enabled provider stay reachable, so the pinned models, the listing check below and the plugin's exact switch are the defence.
+A configured pair makes OpenCode eligible whatever the Go reading (`quotaAdmits`); the login and account match, the skip list, the cursor and slot reservation still apply.
 
+When the cursor chooses OpenCode, ac lists models before it claims a slot, outside the cursor lock, under the bound login in an empty temporary directory.
+`opencode models --standalone` with the start's own configuration must list the free model, and the Go model when the fallback is enabled, each as an exact line, within 60 seconds.
+A missing model or a failed or late listing excludes OpenCode from this choice, and the same tick chooses the next CLI in ring order; the refusal names the missing model or the failure.
+The check calls no model and keeps no state, so it costs no allowance; main measured the listing alone at over 20 seconds on a Mac, which every OpenCode choice pays.
+The legacy seat runner called the free model inside the slot and moved to paid on any failure; ac adopts neither.
+Allowance exhaustion is left to the installed plugin: after a start, it moves from the free model to the same paid model only on its exact free-limit 429 for that model, and only when the Go provider is enabled.
+On a v2 login, the model a session actually ran is recorded in OpenCode's database, which is where main observed the free model with zero cost.
+
+The controller offers OpenCode work to a peer only when the peer's reading carries the free route (`routeReady`).
+A peer from an older release sends no route and would run its built-in Go default, so the controller never assigns it OpenCode, and the machine view shows `No free-first model pair`.
 Upgrade the controller before its peers, because an older controller refuses a peer reading that carries a free route.
-A worker on the free model alone whose free allowance runs out during its session stays off paid and stops making progress; ac does not detect this.
-Main checks on a machine with OpenCode that the deployed version honours `whitelist`, and whether Go bills beyond its limits.
+Running out of the free allowance during a session is a separate observation task; ac does not detect it.
 
 ## Whose authority
 

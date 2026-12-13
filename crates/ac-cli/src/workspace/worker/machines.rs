@@ -174,9 +174,14 @@ struct Agent {
 }
 
 impl Reading {
-    fn fit(&self, skipped: bool, current: bool, time: u64) -> bool {
+    /// `agent` names the CLI this reading is for; an OpenCode reading without a free route comes
+    /// from a peer that would run its own default model, so it never fits.
+    fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
         rules::eligible(
-            rules::enabled_for_rotation(self.configured == Some(true), skipped),
+            rules::enabled_for_rotation(
+                self.configured == Some(true) && rules::route_ready(agent == "opencode", self.free),
+                skipped,
+            ),
             rules::quota_admits(
                 self.free,
                 self.quota
@@ -200,6 +205,7 @@ impl Reading {
 }
 
 fn availability(
+    agent: &str,
     read: Option<&Reading>,
     skipped: bool,
     current: bool,
@@ -221,6 +227,9 @@ fn availability(
     }
     if r.profile != Profile::Recognized {
         return "Unavailable";
+    }
+    if !rules::route_ready(agent == "opencode", r.free) {
+        return "No free-first model pair";
     }
     match (r.configured, r.observer, &r.quota) {
         (None, _, _) => "Unreadable configuration",
@@ -324,7 +333,7 @@ pub(crate) fn project(
                         status.enabled && local && read.is_none_or(|r| r.configured != Some(false)),
                         skipped,
                     );
-                    let fit = read.is_some_and(|r| r.fit(skipped, fresh, time));
+                    let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
                     let pickup = rules::pickup(
                         enabled,
                         ready,
@@ -336,7 +345,7 @@ pub(crate) fn project(
                         name,
                         label: spec.label,
                         profile: read.filter(|_| fresh).map(|r| r.profile),
-                        availability: availability(read, skipped, fresh, time, fit),
+                        availability: availability(name, read, skipped, fresh, time, fit),
                         pickup,
                         last: records.last,
                         test: records.test,
