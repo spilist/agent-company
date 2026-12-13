@@ -112,6 +112,24 @@ they name. It is never a Workspace: goals, conversations and messages beyond tho
 in it, so nothing may conclude from it that they are absent. `written` counts the viewer's drafts. */
 export interface First extends Listing { view: 'first'; written: number }
 export const isFirst = (data: First | Workspace): data is First => 'view' in data;
+/** One authenticated read per id, kept until it fails so that a later call reads again. */
+export function cachedRead(url: (id: string) => string, token: () => string, failure: string, read: (response: Response) => Promise<string>) {
+  const cache = new Map<string, Promise<string>>();
+  return (id: string): Promise<string> => {
+    if (!cache.has(id)) cache.set(id, (async () => {
+      const response = await fetch(url(id), { headers: { Authorization: `Bearer ${token()}` }, signal: AbortSignal.timeout(10000) });
+      if (!response.ok) throw new Error(failure);
+      return await read(response);
+    })().catch(e => { cache.delete(id); throw e; }));
+    return cache.get(id)!;
+  };
+}
+export const narrow = () => !matchMedia('(min-width: 900px)').matches;
+/** Whether a composer keeps text on this device for the identity, under the keys Composer gives it. */
+export function composing(actor: string) {
+  try { return Object.keys(localStorage).some(key => actor === 'commander' ? key.startsWith('ac.compose.') && !key.startsWith('ac.compose.actor.') : key.startsWith(`ac.compose.actor.${actor}.`)); }
+  catch { return false; /* @recovery Without storage nothing is kept on this device. */ }
+}
 
 export interface Condition { session: string; subject: string; level: 'ok' | 'attention' | 'unknown'; reported: 'ok' | 'attention' | 'unknown'; stale: boolean; summary: string; since: string; observed_at: string; valid_seconds: number; occurrence?: { id: number; kind: 'condition' | 'outage'; cause: 'attention' | 'unknown'; began_at: string; placement: 'owner' | 'main' | 'waiting'; state: string; told: string | null } | null }
 export interface Receiver { refused?: DeliveryAttempt['messages']; session: string; receiver: string; label: string; detail: string; observed_at: string }

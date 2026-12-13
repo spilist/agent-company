@@ -30,23 +30,12 @@
   import Reader from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte';
-  import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
+  import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
-  // A phone opened at the company's own address first reads only its decisions and boards; anything
-  // that needs the full board asks for it once, and the first read is never drawn again after it.
-  let first = $state<First | null>(null);
-  let firstTag = '';
-  let rooted = false;
-  let asked = $state(false);
-  let queued: { actor: string; run: () => void } | undefined;
+  // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
+  let first = $state<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void } | undefined;
   const shown = $derived<First | Workspace | null>(data ?? first);
-  const narrow = () => !matchMedia('(min-width: 900px)').matches;
-  // Text a composer keeps on this device for the identity, as Composer names it, is written work too.
-  const composing = (actor: string) => {
-    try { return Object.keys(localStorage).some(key => actor === 'commander' ? key.startsWith('ac.compose.') && !key.startsWith('ac.compose.actor.') : key.startsWith(`ac.compose.actor.${actor}.`)); }
-    catch { return false; /* @recovery Without storage nothing is kept on this device. */ }
-  };
   const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && (!!loadPending(seen.actor) || composing(seen.actor)), asked);
   let token = $state('');
   let connected = $state(false);
@@ -125,7 +114,6 @@
   let refreshing = false;
   let refreshAfterCommit = false;
   let commitEpoch = 0;
-  const imageCache = new Map<string, Promise<string>>();
   const imageUrls = new Set<string>();
   const endpoint = `${root.replace(/\/$/, '')}/api`;
   const selectedThread = $derived(data?.threads.find(t => t.id === selected));
@@ -219,39 +207,25 @@
   async function refresh() {
     if (!token || refreshing) return;
     refreshing = true; refreshAfterCommit = false;
-    const sent = token;
-    const firstOnly = !data && firstWanted(first);
-    const known = firstOnly ? first && firstTag : data && tag;
-    const observationEpoch = commitEpoch; const drafted = draftEpoch;
-    const controller = new AbortController(); observation = controller;
+    const sent = token, firstOnly = !data && firstWanted(first), known = firstOnly ? first && firstTag : data && tag;
+    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller;
     try {
       const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
       if (controller.signal.aborted || token !== sent) return;
       if (response.status === 401) { rejected = true; token = ''; sessionStorage.removeItem('ac.workspace.access'); }
-      if (firstOnly) {
-        const same = response.status === 304 && first;
-        if (!response.ok && !same) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
-        const view: First = same || await response.json();
-        if (controller.signal.aborted || token !== sent) return;
-        // Drafts or a saved submission of this identity need the full board from now on, as does an answer that is not a first view.
-        if (!isFirst(view) || !firstWanted(view)) asked = true;
-        if (!takes(true, firstWanted(view), !!data)) return;
-        if (view.actor !== first?.actor) queued = undefined;
-        firstTag = response.headers.get('ETag') ?? '';
-        first = view; connected = true; needsLogin = false; connectionError = '';
-        return;
-      }
-      const unchanged = response.status === 304 && data;
+      const unchanged = response.status === 304 && (firstOnly ? first : data);
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
-      const snapshot: Workspace = unchanged || await response.json();
+      const answer: First | Workspace = unchanged || await response.json();
       if (controller.signal.aborted || token !== sent) return;
-      tag = response.headers.get('ETag') ?? '';
-      if (needsLogin || snapshot.actor !== data?.actor) {
-        ++connection;
-        departing = []; saved = []; failures = {};
-        pending = loadPending(snapshot.actor);
+      if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
+        if (!isFirst(answer) || !firstWanted(answer)) asked = true;
+        if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
+        if (answer.actor !== first?.actor) queued = undefined;
+        firstTag = response.headers.get('ETag') ?? ''; first = answer; connected = true; needsLogin = false; connectionError = ''; return;
       }
+      const snapshot = answer as Workspace; tag = response.headers.get('ETag') ?? '';
+      if (needsLogin || snapshot.actor !== data?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
       if (drafted !== draftEpoch) refreshAfterCommit = true; else if (!unchanged) written = snapshot.drafts ?? [];
       if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch &&
@@ -260,18 +234,13 @@
         pending = null;
       }
       if (!data) release.restore(v => view = v);
-      data = snapshot; connected = true; needsLogin = false; connectionError = '';
-      first = null; firstTag = '';
+      data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
       if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); }
     } catch (cause) {
       if (controller.signal.aborted) return;
       connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
-    } finally {
-      refreshing = false;
-      if (refreshAfterCommit) void refresh();
-      // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
-      else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh();
-    }
+    } finally { // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
+      refreshing = false; if (refreshAfterCommit) void refresh(); else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(); }
     if (rejected) { rejected = false; first = null; firstTag = ''; queued = undefined; asked = false; if (!await identify() && !token) needsLogin = true; }
   }
   async function identify(): Promise<boolean> {
@@ -284,8 +253,7 @@
   }
   async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await refresh(); }
   async function disconnect() {
-    ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false;
-    first = null; firstTag = ''; queued = undefined; asked = false;
+    ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false; first = null; firstTag = ''; queued = undefined; asked = false;
     token = ''; sessionStorage.removeItem('ac.workspace.access');
   }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), openFrom?: string) {
@@ -338,45 +306,18 @@
     try { await downloadWiki(endpoint, token, id, title); }
     catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
   }
-  function loadImage(id: string): Promise<string> {
-    if (!imageCache.has(id)) imageCache.set(id, (async () => {
-      const response = await fetch(`${endpoint}/images/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
-      if (!response.ok) throw new Error('Attached image unavailable');
-      const url = URL.createObjectURL(await response.blob()); imageUrls.add(url); return url;
-    })().catch(e => { imageCache.delete(id); throw e; }));
-    return imageCache.get(id)!;
-  }
-  const evidenceCache = new Map<string, Promise<string>>();
-  function loadEvidence(id: string): Promise<string> {
-    if (!evidenceCache.has(id)) evidenceCache.set(id, (async () => {
-      const response = await fetch(`${endpoint}/evidence/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10000) });
-      if (!response.ok) throw new Error('Evidence unavailable');
-      const result = await response.json();
-      if (typeof result.evidence_html !== 'string') throw new Error('Evidence unavailable');
-      return result.evidence_html as string;
-    })().catch(e => { evidenceCache.delete(id); throw e; }));
-    return evidenceCache.get(id)!;
-  }
+  const loadImage = cachedRead(id => `${endpoint}/images/${encodeURIComponent(id)}`, () => token, 'Attached image unavailable', async response => { const url = URL.createObjectURL(await response.blob()); imageUrls.add(url); return url; });
+  const loadEvidence = cachedRead(id => `${endpoint}/evidence/${encodeURIComponent(id)}`, () => token, 'Evidence unavailable', async response => { const html = (await response.json()).evidence_html; if (typeof html !== 'string') throw new Error('Evidence unavailable'); return html as string; });
   const upload = (file: File) => release.upload(file, endpoint, token);
   function open(id: string, decision?: string) {
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
     dismissPanel();
     reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
-  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */
-  function need(action?: () => void) {
-    if (data) { action?.(); return; }
-    if (!first) return;
-    asked = true;
-    if (action) queued = { actor: first.actor, run: action };
-    if (landing && !landing.length) landing = null;
-    void refresh();
-  }
+  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void) { if (data) return action?.(); if (!first) return; asked = true; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
   $effect(() => { if ((wide || view !== 'boards') && first && !data) need(); });
-  // The card of a first read opens once at its grounds, like a conversation opened at a decision.
-  const readings = new Map<string, { id: string }>();
-  const readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!;
+  const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
   let inlinePanel = $state<RailPanel>();
   $effect(() => { if ((inlinePanel === 'Tokens' && !shown?.overlord) || (inlinePanel === 'Machines' && !shown?.seat?.machines)) inlinePanel = undefined; });
   const popover = () => document.querySelector<HTMLElement>('.side :popover-open');
@@ -413,8 +354,7 @@
   }
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
-    if (!readingPage) { landing = here(); if (new URLSearchParams(location.search).has('links')) view = 'links'; }
-    rooted = !readingPage && !here().length && !location.search && !release.resuming;
+    if (!readingPage) { landing = here(); if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
     const wake = () => { if (!document.hidden) void refresh(); };
@@ -462,17 +402,14 @@
   {#if needsLogin || (!shown && !resolving)}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
-  {#snippet readOnly(question: Question)}
-    <QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} send={async () => false} disabled visit={gate(visit)} {upload} {loadImage} {loadEvidence} answer={() => need(() => open(question.thread, question.id))} />
-  {/snippet}
+  {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} send={async () => false} disabled visit={gate(visit)} {upload} {loadImage} {loadEvidence} answer={() => need(() => open(question.thread, question.id))} />{/snippet}
   {#if shown}
     {#key shown.actor}
     {#if readingPage}{#if data}<main class="stage reader-stage" hidden={needsLogin}>{#if !needsLogin}<Reader {root} {data} {token} {download} disabled={blocked} />{/if}</main>{/if}{:else}
     <div hidden={needsLogin} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || !!inlinePanel} class:withPanel={!!inlinePanel}>
     {#key sideKey}<Sidebar whole={() => need()} disclosure={!wide && !menu ? { active: inlinePanel, toggle: togglePanel } : undefined} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered}>
-      {#if !data}
-        <p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : 'Only decisions and boards are loaded.'} <button type="button" disabled={asked} onclick={() => need()}>Open new request, goals and conversations</button></p>
+      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : 'Only decisions and boards are loaded.'} <button type="button" disabled={asked} onclick={() => need()}>Open new request, goals and conversations</button></p>
         <Decisions data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} />
       {:else if view === 'links'}
         <Links {data} {root} zoom={zoomTo} />
