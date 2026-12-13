@@ -43,7 +43,16 @@ pub(super) async fn snapshot(
         if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
             return Ok(json!({"tag": tag}));
         }
-        let mut shown = store::show(&app.root, session, Some(&actor.0))?;
+        let first = kind == "first";
+        let mut shown = store::snapshot(&app.root, session, Some(&actor.0), first)?;
+        // Select titles and opening messages from the typed rows without allocating
+        // JSON for every task report, revision body and comment in the workspace.
+        let rows = first.then(|| {
+            (
+                std::mem::take(&mut shown.journal.tasks),
+                std::mem::take(&mut shown.comments),
+            )
+        });
         // Avoid materializing the audit trail and cited transcripts as JSON for the board.
         let missions = board.then(|| {
             shown.journal.entries.clear();
@@ -80,8 +89,8 @@ pub(super) async fn snapshot(
             }
         }
         fold::annotate(&app.root, &actor.0, &mut view)?;
-        if kind == "first" {
-            return Ok(json!({"tag": tag, "view": first::project(&view)?}));
+        if let Some((tasks, comments)) = rows {
+            return Ok(json!({"tag": tag, "view": first::project(&view, &tasks, &comments)?}));
         }
         view["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
