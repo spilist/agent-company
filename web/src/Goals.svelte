@@ -14,22 +14,14 @@
     return rest.length ? [...placed, { key: 'none', board: null, goals: rest }] : placed;
   });
   // Where a task stands comes from the Lean `tally` table, keyed by the phase the state already carries.
-  const lists: [Exclude<Tally, 'accepted'>, string][] = [['awaiting', 'awaiting review'], ['remaining', 'remaining'], ['cancelled', 'cancelled']];
-  // A goal folds its lists only when more of its tasks are unaccepted than fit beside the other goals.
-  const LARGE = 5;
+  const lists: [Exclude<Tally, 'accepted'>, string][] = [['awaiting', 'for review'], ['remaining', 'remaining'], ['cancelled', 'cancelled']];
   const rowsOf = (goal: Goal, tally: Tally) => goal.work.filter(w => tallyOf(w.phase) === tally);
-  const inWaiting = (task: string) => (data.waiting ?? []).some(w => w.kind === 'work' && w.task === task);
-  function unfolded(goal: Goal, tally: Tally) {
-    const rows = rowsOf(goal, tally);
-    if (data.waiting && rows.every(w => inWaiting(w.task))) return false;
-    return goal.work.length - goal.met <= LARGE;
-  }
   let chosen = $state<Record<string, boolean>>({});
   const fold = (goal: Goal, tally: Tally) => `${goal.mission}:${tally}`;
-  // A folded list still shows its undecided tasks, so a question stays one tap from its conversation
-  // without unfolding the rest of a large goal.
-  const listed = (goal: Goal, tally: Tally) => shown(fold(goal, tally), unfolded(goal, tally)) ? rowsOf(goal, tally) : rowsOf(goal, tally).filter(w => w.undecided);
-  // Folded squares keep three rows; red ones come first there so a question is never cut off.
+  // Every list starts folded; a folded list still shows its undecided tasks, so a question stays one tap
+  // from its conversation without unfolding the rest of the goal.
+  const listed = (goal: Goal, tally: Tally) => shown(fold(goal, tally), false) ? rowsOf(goal, tally) : rowsOf(goal, tally).filter(w => w.undecided);
+  // Folded squares keep two rows; red ones come first there so a question is never cut off.
   const drawn = (squares: Square[], whole: boolean) => whole ? squares : [...squares.filter(q => q === 'undecided'), ...squares.filter(q => q !== 'undecided')];
   const shown = (key: string, fallback: boolean) => chosen[key] ?? fallback;
   const flip = (key: string, fallback: boolean) => { chosen[key] = !shown(key, fallback); };
@@ -51,10 +43,10 @@
             {#if goal.repository}<span class="repo"><a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository!))}>{goal.repository}</a></span>{/if}
           </p>
           <div class="squares-row" class:whole={shown(detail, false)}><Squares squares={drawn(squares, shown(detail, false))} /><button class="fold" data-conditions aria-label={`Conditions of ${goal.title}`} aria-expanded={shown(detail, false)} onclick={() => flip(detail, false)}>Conditions<span class="mark" aria-hidden="true">{shown(detail, false) ? '▾' : '▸'}</span></button></div>
-          <p class="tally"><span data-tally="accepted">{goal.met} {goal.met === 1 ? 'task' : 'tasks'} accepted</span>
+          <p class="tally"><span data-tally="accepted"><b>{goal.met}</b> accepted</span>
             {#each lists as [tally, word] (tally)}
               {@const count = rowsOf(goal, tally).length}
-              {#if count}<button class="fold" data-tally={tally} aria-expanded={shown(fold(goal, tally), unfolded(goal, tally))} onclick={() => flip(fold(goal, tally), unfolded(goal, tally))}>{count} {word}<span class="mark" aria-hidden="true">{shown(fold(goal, tally), unfolded(goal, tally)) ? '▾' : '▸'}</span></button>{/if}
+              {#if count}<button class="fold" data-tally={tally} aria-expanded={shown(fold(goal, tally), false)} onclick={() => flip(fold(goal, tally), false)}><b>{count}<span class="mark" aria-hidden="true">{shown(fold(goal, tally), false) ? '▾' : '▸'}</span></b> {word}</button>{/if}
             {/each}
           </p>
           {#if shown(detail, false)}<ConditionList wrap conditions={goal.work.flatMap(w => w.conditions)} />{/if}
@@ -81,20 +73,26 @@
   .jump { display: none; margin-left: auto; font-size: var(--fs-ui); background: none; text-decoration: underline; min-height: var(--tap); }
   :global(.stage:has(.waiting)) .jump { display: block; }
   .count { color: var(--dim); }
-  .area { margin: var(--g4) 0 var(--g1); font-size: var(--fs-ui); font-weight: 400; color: var(--dim); }
+  .area { margin: var(--g1) 0 0; font-size: var(--fs-ui); font-weight: 400; color: var(--dim); }
   .area a { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
-  .goal-head { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--g4); font-weight: 700; }
+  .goal { padding-block: var(--g1) 0; }
+  .goal-head { margin: 0; font-weight: 700; }
   .goal-head a { color: inherit; text-decoration: underline; text-underline-offset: .15em; overflow-wrap: anywhere; }
-  .repo { font-size: var(--fs-ui); color: var(--dim); font-weight: 400; }
+  .repo { margin-left: var(--g2); font-size: var(--fs-ui); color: var(--dim); font-weight: 400; }
   .fold { min-height: var(--tap); padding: 0; background: none; font-size: var(--fs-ui); color: var(--fg); text-align: left; }
   .mark { margin-left: var(--g1); color: var(--dim); }
   .squares-row { display: flex; align-items: center; gap: var(--g4); }
   .squares-row :global(.squares) { flex: 1; min-width: 0; }
   .squares-row .fold { flex: none; }
-  /* Three rows of squares stay visible with no tap, red ones first; opening Conditions shows all of them in order. */
-  .squares-row:not(.whole) :global(.squares) { max-height: calc(3em + 2 * var(--g0)); overflow: hidden; }
-  /* The 44px tap height reaches into the card's bottom padding rather than adding a blank band. */
-  .tally { margin: 0 0 calc(-1 * var(--g4)); display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--g5); font-size: var(--fs-ui); }
+  /* Two rows of squares stay visible with no tap, red ones first; opening Conditions shows all of them in order. */
+  .squares-row:not(.whole) :global(.squares) { max-height: calc(2em + var(--g0)); overflow: hidden; }
+  /* One column per count, the number above its label; each toggle keeps a 44px target. */
+  .tally { margin: 0; display: flex; flex-wrap: wrap; align-items: stretch; font-size: var(--fs-ui); }
+  /* Labels stay whole words; on the narrowest screens a column moves to a second line instead. */
+  .tally > * { flex: 1 0 auto; padding: 0 var(--g1); text-align: center; overflow-wrap: normal; }
+  .tally > span { display: flex; flex-direction: column; justify-content: center; min-height: var(--tap); }
+  .tally .fold { text-align: center; }
+  .tally b { display: block; }
   .tally + .rows, .tally + :global(.conditions) { margin-top: var(--g4); }
   .rows { margin: 0 0 var(--g2); }
   .standing { margin: var(--g0) 0 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }

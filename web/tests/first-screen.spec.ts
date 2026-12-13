@@ -117,7 +117,7 @@ test('a new request can be written at level 0 and the sent conversation opens', 
   } finally { await f.close(); }
 });
 
-test('goals show squares and standing words with no tap; decisions live in Decisions, not Waiting', async ({ page }) => {
+test('goals show squares and counts with no tap and list work on one tap; decisions live in Decisions, not Waiting', async ({ page }) => {
   test.setTimeout(60000);
   const f = new Fixture();
   try {
@@ -128,6 +128,7 @@ test('goals show squares and standing words with no tap; decisions live in Decis
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     await expect(goals).toContainText('First use works');
     await expect(goals.locator('[data-square]')).not.toHaveCount(0);
+    await goals.getByRole('button', { name: /^1 remaining/ }).click();
     await expect(goals).toContainText('Observe the journey');
     // A question makes a decision card; Waiting must not repeat it.
     const thread = f.show().threads[0].id;
@@ -149,7 +150,7 @@ test('goals show squares and standing words with no tap; decisions live in Decis
     // No genuine wait exists in this fixture, so Waiting must be hidden entirely.
     await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
     // Ready work is general status in Goals, not a wait.
-    await expect(goals).toContainText('Observe the journey');
+    await expect(goals.getByRole('button', { name: /^1 remaining/ })).toBeVisible();
   } finally { await f.close(); }
 });
 
@@ -177,11 +178,13 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await page.goto(`${f.origin}/agent-company/`);
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
+    // Goals counts the work and lists it on one tap; Waiting lists genuine waits with their judge and time.
+    await expect(goals.getByRole('button', { name: /^1 for review/ })).toHaveAttribute('aria-expanded', 'false');
+    await expect(goals).not.toContainText('Reported repair task');
+    await expect(goals.locator('time')).toHaveCount(0);
+    await goals.getByRole('button', { name: /^3 remaining/ }).click();
     await expect(goals).toContainText('Running repair task');
     await expect(goals).toContainText('Waiting repair task');
-    // Reported work is counted in Goals and listed once, with its judge and time, in Waiting.
-    await expect(goals.getByRole('button', { name: /^1 awaiting review/ })).toHaveAttribute('aria-expanded', 'false');
-    await expect(goals).not.toContainText('Reported repair task');
     // Running work must not be named as waiting on anybody.
     await expect(waits).not.toContainText('Running repair task');
     // Genuine waits are listed with the person who can move them.
@@ -193,7 +196,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).not.toContainText('fixture-claude');
     await expect(waits.locator('.row[data-kind="work"]')).toHaveText([/Waiting \d+m/, /Waiting \d+m/]);
     await expect(goals.locator('time')).toHaveCount(1);
-    await goals.getByRole('button', { name: /^1 awaiting review/ }).click();
+    await goals.getByRole('button', { name: /^1 for review/ }).click();
     await expect(goals).toContainText('Reported repair task');
     await expect(goals.locator('time')).toHaveCount(2);
     // One task, one row: work rows count matches the two genuine waits.
@@ -289,21 +292,21 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
       await expect(goals.locator('h3.area a').first()).toHaveAttribute('href', /area%3Aac%3Aboard|area:ac:board/);
       const big = goals.locator(`[data-goal="${large}"]`);
       // Each place is counted from its own tasks, never added into the accepted count.
-      await expect(big.locator('[data-tally="accepted"]')).toHaveText('4 tasks accepted');
-      await expect(big.locator('button[data-tally]')).toHaveText([/^3 awaiting review/, /^4 remaining/, /^1 cancelled/]);
+      await expect(big.locator('[data-tally="accepted"]')).toHaveText(/^4\s*accepted$/);
+      await expect(big.locator('button[data-tally]')).toHaveText([/^3\D*for review$/, /^4\D*remaining$/, /^1\D*cancelled$/]);
       expect(await goals.innerText()).not.toMatch(/\d+\s*\/\s*\d+|%|\bdone\b|\bof \d/);
       // The large goal folds; its squares keep three rows and hide the rest until Conditions opens.
       expect(await big.locator('button[data-tally]').evaluateAll(all => all.map(b => b.getAttribute('aria-expanded')))).toEqual(['false', 'false', 'false']);
       await expect(big.locator('.rows')).toHaveCount(0);
       const clip = await big.locator('.squares-row .squares').evaluate(el => [el.clientHeight, el.scrollHeight]);
       expect(clip[0]).toBeLessThanOrEqual(34);
-      // 135 squares fill more than three rows only on the phone.
+      // 135 squares fill more than two rows only on the phone.
       if (p.viewportSize()!.width < 900) expect(clip[1]).toBeGreaterThan(clip[0]!);
       // The small goal is not pushed off the first screen of the full board.
       await goals.evaluate(el => el.scrollIntoView());
       const box = (await goals.locator(`[data-goal="${small}"]`).boundingBox())!;
       expect(box.y + box.height, 'the small goal fits on the first screen beside the large one').toBeLessThanOrEqual(p.viewportSize()!.height);
-      // Its reported task is listed in Waiting with its time, so Goals folds it and Waiting shows it.
+      // Every list starts folded; Waiting shows the small goal's reported task with its time.
       const mine = goals.locator(`[data-goal="${small}"] button[data-tally="awaiting"]`);
       await expect(mine).toHaveAttribute('aria-expanded', 'false');
       await expect(p.locator('main').getByRole('region', { name: 'Waiting', exact: true }).locator('.row', { hasText: 'Readable board on a phone' })).toContainText(/Waiting \d+m/);
@@ -324,13 +327,6 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     }
     // A question on a late task turns a square red: the squares are no longer cut and its list opens.
     await f.apply('fixture-codex', { operation: 'question', thread: late[2]!, basis: f.thread(late[2]!).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: late[2]! }], supersedes: null });
-    // Without a Waiting list the small goal's reported task stays in sight.
-    await page.route('**/api/state', async route => {
-      const response = await route.fetch();
-      const json = await response.json();
-      delete json.waiting;
-      await route.fulfill({ response, json, headers: { ...response.headers(), etag: '' } });
-    });
     await page.goto(`${f.origin}/agent-company/`);
     await f.whole(page);
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
@@ -349,7 +345,13 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     await goals.evaluate(el => el.scrollIntoView());
     const after = (await goals.locator(`[data-goal="${small}"]`).boundingBox())!;
     expect(after.y + after.height, 'the small goal stays on the first screen beside a large goal with a question').toBeLessThanOrEqual(844);
-    await expect(goals.locator(`[data-goal="${small}"] button[data-tally="awaiting"]`)).toHaveAttribute('aria-expanded', 'true');
+    // One tap opens the small goal's folded list with its wait time.
+    await goals.locator(`[data-goal="${small}"] button[data-tally="awaiting"]`).click();
+    await expect(goals.locator(`[data-goal="${small}"] .rows[data-tally="awaiting"] time`)).toHaveCount(1);
+    // At 320px nothing is cut sideways.
+    await page.setViewportSize({ width: 320, height: 700 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    expect(await goals.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   } finally { await phone.close(); await desk.close(); await f.close(); }
 });
 
