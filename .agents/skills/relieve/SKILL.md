@@ -121,7 +121,7 @@ Check what the outgoing main asked the commander to decide in active conversatio
 Read the exchange and compare it with the current questions, recorded answers and standing decisions.
 If a choice is still needed and appears only in prose, [ask on the original thread](../../../web/Workspace.md#reply-from-a-delegated-cli) with `ac workspace ask THREAD TEXT`.
 Confirm the question is waiting for the commander in `show`. Reuse an existing question or receipt.
-Do the same before leaving work waiting on a choice of your own. Keep routine progress in replies.
+Do not leave work waiting on a choice that is yours to make: record it as [Who decides](../../../docs/Landing.md#who-decides) says, and ask only what that guide leaves to the commander. Keep routine progress in replies.
 Check delivery separately in `look`. An enabled device cannot establish phone receipt.
 
 Review each possible answer against the whole conversation and the current question.

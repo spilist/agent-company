@@ -148,6 +148,7 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     const both = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Should I also move the backup?', options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Markdown note.', images: [], evidence_html });
     const bothId = (both as { key: string }).key;
     await page.goto(`${f.origin}/agent-company/`);
+    await f.whole(page);
     const list = page.locator(`[data-decision="${bothId}"]`);
     await expect(list).not.toContainText(/evidence page|Markdown note/);
     await expect(list.locator('button, textarea')).toHaveCount(0);

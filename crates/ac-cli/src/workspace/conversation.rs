@@ -197,12 +197,20 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     && stored.grounds == grounds_text
                     && stored.images == image_ids
                     && stored.evidence_html == evidence_text;
-                match board::replacement(
+                let replacement = board::replacement(
                     supersedes.is_some(),
                     supersedes.as_ref() == Some(&id),
                     same,
                     existing.state,
+                );
+                if super::landing::generated::displaces_commander(
+                    replacement == Replacement::Replace,
+                    stored.respondent == "commander",
+                    respondent == "commander",
                 ) {
+                    return Err("Only a question for the commander can replace the commander's question in this conversation".into());
+                }
+                match replacement {
                     Replacement::Refuse => {
                         return Err(
                             "Replace only the last eligible question in this conversation".into(),

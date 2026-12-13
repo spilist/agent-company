@@ -149,7 +149,7 @@ fn handoff_while_waiting(w: &mut Workspace, root: &Path, task: &str, head: &str)
     assert!(!root.join("sent").exists());
     // A bad parked record must hold only its own report.
     assert_eq!(db.execute("UPDATE landing_checks SET snapshot=json_remove(snapshot,'$.head') WHERE report='ws-decision-a-report'", []).unwrap(),1);
-    w.apply("clear-merge", "worker-a", json!({"operation":"withdraw_question","thread":task,"question":"pause-merge","reason":"Settled"}));
+    w.apply("clear-merge", "commander", json!({"operation":"withdraw_question","thread":task,"question":"pause-merge","reason":"Settled"}));
 }
 
 #[test]
@@ -439,7 +439,7 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
             twice(&root, "polls");
             assert!(!w.store.join("landing-install.json").exists() && hold.exists());
             decide("late-block", "blocker");
-            w.apply("clear-install", "worker-a", json!({"operation":"withdraw_question","thread":task,"question":"pause-install","reason":"Settled"}));
+            w.apply("clear-install", "commander", json!({"operation":"withdraw_question","thread":task,"question":"pause-install","reason":"Settled"}));
             wait(&root, "late main blocker", || {
                 log().contains("Installation review held")
             });

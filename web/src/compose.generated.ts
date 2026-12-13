@@ -18,5 +18,17 @@ const echoes = ['Receipt unknown', 'Sending…', 'Saved', 'Saved', '', '', '', '
 export function echo(observed: boolean, committed: boolean, active: boolean) {
   return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;
 }
+/** Whether this page reads the first view: a phone at the root, nothing written or saved, nothing asked. */
+export function firstRead(narrow: boolean, root: boolean, written: boolean, saved: boolean, asked: boolean): boolean {
+  return [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false][Number(narrow) * 16 + Number(root) * 8 + Number(written) * 4 + Number(saved) * 2 + Number(asked)]!;
+}
+/** Whether an arrived state is drawn; a late first view never replaces a full board. */
+export function takes(gotFirst: boolean, stillFirst: boolean, shownFull: boolean): boolean {
+  return [true, true, true, true, false, false, true, false][Number(gotFirst) * 4 + Number(stillFirst) * 2 + Number(shownFull)]!;
+}
+/** Whether the full board is read at once after a first read ends. */
+export function again(gotFirst: boolean, stillFirst: boolean): boolean {
+  return [false, false, true, false][Number(gotFirst) * 2 + Number(stillFirst)]!;
+}
 export const receiptTimeoutMs = 15000;
 export const draftLimit = 200;
