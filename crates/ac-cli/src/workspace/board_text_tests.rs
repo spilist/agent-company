@@ -7,6 +7,7 @@ fn fixture() -> Value {
         "idle_offer": {"observed_at": "2026-12-11T00:00:00Z", "held": [], "goals": []},
         "main_brief": {"main_session": "s1"},
         "decisions": [],
+        "waiting": [{"kind":"work","task":"task1","session":"s1","phase":"waiting","title":"My waiting title"}],
         "questions": [
             {"id": "q1", "thread": "t1", "current": true, "state": "waiting", "respondent": "commander", "recorded_at": "2026-12-10T23:01:00Z"},
             {"id": "q2", "thread": "t2", "current": false, "state": "stale"}
@@ -47,8 +48,9 @@ fn zero_decisions_with_open_questions_stays_visible_with_short_drills() {
     assert!(all.contains("thread t1 session s1 Waiting"));
     assert!(all.contains("push devices 0"));
     assert!(all.contains("conditions attention 1 unknown 0 ok 1"));
-    assert!(all.contains("blocked waiting_tasks 1 held 0"));
-    assert!(all.contains("waiting task1"));
+    assert!(all.contains("waiting 1 '.waiting'"));
+    assert!(all.contains("held 0 '.idle_offer.held'"));
+    assert!(all.contains("waiting task1 session s1 My waiting title"));
     assert!(!all.contains("waiting task1 waiting"));
     assert!(all.contains("goal m1 Open goal met 2 work 1"));
     assert!(!all.contains("m2"));
@@ -161,11 +163,14 @@ fn main_window_is_never_unclosed() {
 }
 
 #[test]
-fn waiting_line_shows_revision_title() {
+fn older_server_does_not_imply_an_empty_board() {
     let mut view = fixture();
-    view["journal"]["tasks"][0]["revisions"] = json!([{"title": "My waiting title"}]);
-    let all = board_lines(&view, "E", "K").join("\n");
-    assert!(all.contains("waiting task1 My waiting title"));
+    view.as_object_mut().unwrap().remove("waiting");
+    assert!(
+        board_lines(&view, "E", "K")
+            .join("\n")
+            .contains("waiting unknown")
+    );
 }
 
 #[test]

@@ -262,6 +262,11 @@ A goal is `untouched` while all its work is ready and none is undecided, and the
 `standing` is `Your decision` when such a question is the viewer's to answer; otherwise it is the phase's words, `Awaiting judgement` for reported work, after `Undecided` when any such question is open.
 The page folds closed goals into one count except those with undecided work, which stay listed.
 Nothing stops a holder of management authority from revising or cancelling work whose judge is the commander, so such work shows as dropped instead of vanishing.
+The [board](board/waiting.rs) projects `waiting` once for the page and the text view.
+[Board work](../journal/spec/Board/Work.lean) selects a reported task's judge or the assigned session of a conditional wait for an open goal outside Decisions.
+The projection joins the visible conversations to their tasks by ID, keeps a missing assignment explicit and suppresses a second row for a conversation already represented.
+The brief's `waiting_tasks` retains its journal phase meaning.
+
 Each question carries its `state` for the viewer: `answered`, `superseded`, `mending`, `stale`, `waiting` or `yours`, where `mending` means the respondent asked for a redo and holds the question out of `decisions`.
 Each message carries its `mark`: `uncovered` when the adopted knowledge has not read it, else `recent` when the latest interpretation has not, else `covered`.
 Each delivery attempt carries its `label` and a `note` of `paused`, `unread`, `read`, `acknowledged` or `none`; [Delivery.lean](<../journal/spec/Delivery.lean>) holds the attempt's reading.

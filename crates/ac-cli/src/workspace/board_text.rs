@@ -197,40 +197,34 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         },
     );
 
-    // Blocked: waiting tasks from the journal phases.
     let tasks = array(&view["journal"]["tasks"]);
-    let waiting_tasks: Vec<Value> = tasks
-        .iter()
-        .filter(|t| t["state"]["phase"].as_str() == Some("waiting"))
-        .cloned()
-        .collect();
-    let held = len(&view["idle_offer"]["held"]);
-    lines.push(format!(
-        "blocked waiting_tasks {} held {} {}",
-        waiting_tasks.len(),
-        held,
-        drill(".journal.tasks | map(select(.state.phase == \"waiting\"))")
-    ));
-    item_lines(
-        &mut lines,
-        &waiting_tasks,
-        ".journal.tasks[] | select(.state.phase == \"waiting\")",
-        TEXT_CAP,
-        |t| {
-            let id = text(&t["id"]);
-            let title = t["revisions"]
-                .as_array()
-                .and_then(|revs| revs.last())
-                .and_then(|rev| rev["title"].as_str())
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&id);
-            if title == id {
-                format!("waiting {id}")
-            } else {
-                format!("waiting {id} {title}")
+    if let Some(rows) = view["waiting"].as_array() {
+        lines.push(format!("waiting {} {}", rows.len(), drill(".waiting")));
+        item_lines(&mut lines, rows, ".waiting[]", TEXT_CAP, |row| {
+            let session = row["session"].as_str().unwrap_or("Unassigned");
+            if row["kind"] == "needs" {
+                return format!("needs {} viewer {session}", text(&row["thread"]));
             }
-        },
-    );
+            let role = if row["phase"] == "reported" {
+                "judge"
+            } else {
+                "session"
+            };
+            format!(
+                "{} {} {role} {session} {}",
+                text(&row["phase"]),
+                text(&row["task"]),
+                text(&row["title"])
+            )
+        });
+    } else {
+        lines.push("waiting unknown (server did not supply the board list)".into());
+    }
+    lines.push(format!(
+        "held {} {}",
+        len(&view["idle_offer"]["held"]),
+        drill(".idle_offer.held")
+    ));
     // The verdict-giver reads which report failed the gate: the counts
     // carry the totals, and the named lines carry the reports.
     super::board_time::push_gate_lines(&mut lines, view, TEXT_CAP);

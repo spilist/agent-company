@@ -130,6 +130,9 @@ For a decision comment, match its ID, latest text and digest with the thread ass
 An ordinary comment on delegated work may only reach its assigned session.
 Keep a manually read opinion separate from an explicit answer and from automatic delivery.
 Follow only `valid` instructions, leaving `superseded` texts behind and reporting `uncertain` instructions as uncertain.
+Read the first screen's `waiting` list for the same viewer in `look` or `show`.
+Check reports still naming a previous judge and the evidence for each requirement before accepting.
+A change of main does not transfer a judgement or establish acceptance.
 Review `open_work`, `open_promises`, `waiting_delivery`, `waiting_tasks`, current unanswered questions and non-OK conditions.
 Check [landing and recovery](../../../docs/Landing.md) before continuing worker operations.
 

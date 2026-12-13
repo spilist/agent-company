@@ -1,4 +1,6 @@
 pub(super) mod generated;
+mod waiting;
+pub use waiting::{Wait, waiting};
 mod view;
 pub use view::*;
 

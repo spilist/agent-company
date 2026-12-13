@@ -1,3 +1,4 @@
+import Board.Work
 import Board.Questions
 import Emit
 import Lean
@@ -338,18 +339,8 @@ theorem new_input_outranks_what_the_earlier_interpretation_asked (t : Thread)
     (quiet : t.asked = false ∧ assessing t = false ∧ t.outdated = false) :
     status t = .newInput := by simp [status, framed, changed, quiet]
 
-def phaseLabel : Phase → String
-  | .ready => "Ready for pickup" | .running => "In progress" | .waiting => "Waiting on a condition"
-  | .reported => "Needs consumer assessment" | .accepted => "Complete" | .cancelled => "Cancelled"
 /-- The words an owed wiki is listed with. -/
 def wikiOwedLabel (owner : String) (proposed : Bool) : String := "Wiki owed · owner: " ++ owner ++ (if proposed then " · proposal exists" else " · proposal needed")
-
-/-- The words a goal's work is listed with. A question the viewer must answer replaces them, and
-another unsettled question comes before them; reported work awaits its judge. -/
-def workLabel (yours asked : Bool) (phase : Phase) : String :=
-  if yours then "Your decision"
-  else (if asked then "Undecided · " else "") ++
-    (if phase == .reported then "Awaiting judgement" else phaseLabel phase)
 
 /-- The name a standing is reported under. -/
 def Status.name : Status → String
@@ -520,6 +511,8 @@ rust_module rules where
   emit_fn met
   emit_fn dropped
   emit_fn untouched
+  emit_type WaitRole
+  emit_fn waitRole
   emit_type Status
   emit_type Thread
   emit_fn wikiOutstanding

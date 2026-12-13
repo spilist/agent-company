@@ -368,6 +368,7 @@ pub struct View {
     pub questions: Vec<QuestionView>,
     /// The questions waiting for the viewer's decision, longest waiting first.
     pub decisions: Vec<super::board::Decision>,
+    pub waiting: Vec<super::board::Wait>,
     pub interpretations: Vec<serde_json::Value>,
     pub work_sources: Vec<serde_json::Value>,
     pub threads: Vec<super::board::ThreadView>,
