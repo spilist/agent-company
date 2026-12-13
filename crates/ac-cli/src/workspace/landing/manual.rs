@@ -373,9 +373,12 @@ pub(super) fn submit(
     }
     let refreshed = refreshed.ok_or("Missing final review")?.evidence;
     let mut reservation = json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base,"review":refreshed,"screens":screens});
+    if let Some(ci) = tested.ci {
+        reservation["ci"] = json!(ci);
+    }
+    reservation["tree"] = json!(tested.tree);
     if integration.is_some() {
         reservation["reported"] = json!(reported);
-        reservation["tree"] = json!(tested.tree);
     }
     reserve(pending, &reservation)?;
     let outcome = gh.merge_head(number, head);
@@ -453,6 +456,23 @@ pub fn land(endpoint: &str, key: &Path, task: &str, number: u64, mode: &str) -> 
         requested,
         || client::json_call(endpoint, key, "state", None),
     )
+}
+
+pub(crate) fn installed_ci(merge: &str) -> Option<crate::workspace::perf::Ci> {
+    let held = crate::storage::open_regular(Path::new(PENDING), false).ok()?;
+    let hold: Value = serde_json::from_reader(held).ok()?;
+    matching_ci(&hold, merge)
+}
+
+fn matching_ci(hold: &Value, merge: &str) -> Option<crate::workspace::perf::Ci> {
+    let ci = serde_json::from_value::<crate::workspace::perf::Ci>(hold["ci"].clone()).ok()?;
+    let expected = format!(
+        "{} {} {}",
+        hold["tree"].as_str()?,
+        hold["base"].as_str()?,
+        hold["head"].as_str()?
+    );
+    (hold["pr"] == ci.pr && merge == expected).then_some(ci)
 }
 
 pub fn merged() -> Result<Value> {

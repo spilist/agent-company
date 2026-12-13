@@ -5,8 +5,8 @@ use serde_json::Value;
 /// Elapsed time from `since` to `observed` as Xd Yh / Xh Ym / Xm.
 pub(super) fn waited(since: &Value, observed: &Value) -> String {
     let stamps = (
-        super::stats::seconds(since.as_str().unwrap_or("")),
-        super::stats::seconds(observed.as_str().unwrap_or("")),
+        super::task_time::seconds(since.as_str().unwrap_or("")),
+        super::task_time::seconds(observed.as_str().unwrap_or("")),
     );
     let (Some(at), Some(at_now)) = stamps else {
         return "기록 없음".to_owned();

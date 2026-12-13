@@ -16,7 +16,7 @@ pub const HELP: &str = "usage: ac workspace upgrade STORE SETTINGS_FILE ASSETS_D
 upgrade installs the running executable and ASSETS_DIR as release REVISION for the workspace in
 STORE. It stops the active agent-company-* user units, copies everything in STORE that a build can
 rewrite to backups/TIME-before-REVISION, points runtime/current and both ASSETS and AC_ASSETS in SETTINGS_FILE at
-the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS. It then times one `show()` on the production store and appends `{rev, at, ms}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock) as the installed state-build line, and only then removes every
+the release, starts the same units and waits up to thirty seconds for them, or AC_UPGRADE_WAIT_SECONDS. It then times one `show()` on the production store and appends `{rev, at, ms, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock) as the installed state-build line, and only then removes every
 release except this one and the one it replaced, and every such backup except the three newest.
 Write-once evidence (including the state-build series), append-only source containers, releases and earlier backups are not copied. If a unit
 does not come back, it reports the backup and the previous release, removes nothing and fails.

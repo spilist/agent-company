@@ -104,7 +104,7 @@ fn fake(dir: &Path) {
     store(
         dir,
         "ci",
-        json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":HEAD,
+        json!({"workflow_runs":[{"id":9,"run_attempt":1,"created_at":"2026-12-11T00:00:00Z","event":"pull_request","name":"Verify","head_sha":HEAD,
         "status":"completed","conclusion":"success","pull_requests":[{"number":7,"head":{"sha":HEAD},"base":{"ref":"main","sha":BASE}}]}]}),
     );
     store(
@@ -117,8 +117,10 @@ fn fake(dir: &Path) {
         dir,
         "jobs",
         json!({"total_count":2,"jobs":[{"name":"verify","head_sha":HEAD,"conclusion":"success",
+        "run_id":9,"run_attempt":1,"started_at":"2026-12-11T00:00:32Z","completed_at":"2026-12-11T00:00:37Z",
         "steps":[{"name":format!("Record tree for PR #7 base {BASE} merge {TRIAL}"),"conclusion":"success"},{"name":format!("Verified tree {TREE}"),"conclusion":"success"}]},
-        {"name":"docs","head_sha":HEAD,"conclusion":"success"}]}),
+        {"name":"docs","head_sha":HEAD,"conclusion":"success",
+        "run_id":9,"run_attempt":1,"started_at":"2026-12-11T00:00:03Z","completed_at":"2026-12-11T00:00:30Z"}]}),
     );
     store(
         dir,
@@ -239,6 +241,14 @@ fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
         assert!(!dir.join("sent").exists() && !dir.join("hold").exists());
         fake(dir);
     }
+    let mut jobs: Value = serde_json::from_slice(&fs::read(dir.join("jobs")).unwrap()).unwrap();
+    jobs["jobs"][1]["run_attempt"] = json!(2);
+    store(dir, "jobs", jobs);
+    let trial = verify(&gh, HEAD, Some((7, BASE)), &dir.join("red"))
+        .unwrap()
+        .unwrap();
+    assert!(trial.ci.is_none());
+    fake(dir);
     let reads = std::cell::Cell::new(0);
     assert!(
         attempt(&gh, &dir.join("hold"), "task", 7, false, || {
@@ -252,6 +262,13 @@ fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
     );
     assert!(!dir.join("sent").exists());
     assert_eq!(run(&view).unwrap()["merged"], MERGED);
+    let hold: Value = serde_json::from_slice(&fs::read(dir.join("hold")).unwrap()).unwrap();
+    assert_eq!(
+        hold["ci"],
+        json!({"pr":7,"run":9,"queue_seconds":3,"run_seconds":34})
+    );
+    assert!(matching_ci(&hold, &format!("{TREE} {BASE} {HEAD}")).is_some());
+    assert!(matching_ci(&hold, &format!("{MERGED} {BASE} {HEAD}")).is_none());
     let sent = fs::read_to_string(dir.join("sent")).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&sent).unwrap(),

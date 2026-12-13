@@ -1,7 +1,7 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
 use super::{Result, client, generated, pass, start, sweep};
 use crate::{slots, storage};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use std::{
     fs,
@@ -92,11 +92,10 @@ pub(crate) fn due_deadline(
 }
 
 pub(crate) fn until_text(deadline: i64) -> String {
-    Connection::open_in_memory()
-        .and_then(|db| {
-            db.query_row("SELECT datetime(?1,'unixepoch')", [deadline], |r| {
-                r.get::<_, String>(0)
-            })
+    time::OffsetDateTime::from_unix_timestamp(deadline)
+        .map(|t| {
+            let (h, m, s) = t.to_hms();
+            format!("{} {h:02}:{m:02}:{s:02}", t.date())
         })
         .unwrap_or_else(|_| deadline.to_string())
 }

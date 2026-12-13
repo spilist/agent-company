@@ -1,11 +1,45 @@
 use super::{GitHub, Path, Result, Value, field, generated, get, oid, reserve, rows};
 
+use crate::workspace::{perf::Ci, task_time::timestamp};
+
+fn timing(run: &Value, jobs: &[Value], pr: u64) -> Option<Ci> {
+    if run["run_attempt"] != 1 {
+        return None;
+    }
+    let created = timestamp(run["created_at"].as_str()?)?;
+    let mut first = None;
+    let mut last = created;
+    for job in jobs.iter().filter(|j| j["conclusion"] != "skipped") {
+        if job["run_id"] != run["id"]
+            || job["run_attempt"] != run["run_attempt"]
+            || job["head_sha"] != run["head_sha"]
+        {
+            return None;
+        }
+        let start = timestamp(job["started_at"].as_str()?)?;
+        let end = timestamp(job["completed_at"].as_str()?)?;
+        if start < created || end < start {
+            return None;
+        }
+        first = Some(start.min(first.unwrap_or(start)));
+        last = last.max(end);
+    }
+    let first = first?;
+    Some(Ci {
+        pr,
+        run: run["id"].as_u64()?,
+        queue_seconds: (first - created).whole_seconds().try_into().ok()?,
+        run_seconds: (last - first).whole_seconds().try_into().ok()?,
+    })
+}
+
 pub(super) struct Trial {
+    pub(super) ci: Option<Ci>,
     pub(super) merge: String,
     pub(super) tree: String,
 }
 
-fn tested_pair(job: &Value, number: u64, head: &str, base: &str) -> Result<Trial> {
+fn tested_pair(ci: Option<Ci>, job: &Value, number: u64, head: &str, base: &str) -> Result<Trial> {
     let prefix = format!("Record tree for PR #{number} base ");
     let mut stamps = rows(job, "steps")?.iter().filter_map(|step| {
         let name = step["name"].as_str()?.strip_prefix(&prefix)?;
@@ -31,6 +65,7 @@ fn tested_pair(job: &Value, number: u64, head: &str, base: &str) -> Result<Trial
             .filter(|s| oid(s) && trees.next().is_none())
             .ok_or("Missing unique Verified tree")?;
         return Ok(Trial {
+            ci,
             merge: merge.into(),
             tree: tree.into(),
         });
@@ -114,7 +149,13 @@ pub(super) fn verify(
     let aggregate = passed("verify")?;
     if let Some((number, base)) = pr {
         passed("docs")?;
-        return Ok(Some(tested_pair(aggregate, number, sha, base)?));
+        return Ok(Some(tested_pair(
+            timing(run, jobs, number),
+            aggregate,
+            number,
+            sha,
+            base,
+        )?));
     }
     Ok(None)
 }
