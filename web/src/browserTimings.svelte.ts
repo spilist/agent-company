@@ -1,4 +1,4 @@
-import { getContext } from 'svelte';
+import { getContext, setContext, untrack } from 'svelte';
 
 type Metric = 'board' | 'comment';
 type Sample = [number, number];
@@ -11,7 +11,7 @@ function recent(rows: Sample[], now = Date.now()) {
     && row[0] > now - week && row[0] <= now && row[1] >= 0).slice(-limit);
 }
 
-export class BrowserTimings {
+class BrowserTimings {
   samples = $state.raw<History>({ board: [], comment: [] });
   memoryOnly = $state(false);
   skipped = $state('');
@@ -116,3 +116,13 @@ export class BrowserTimings {
 }
 
 export function browserTimings() { return getContext<BrowserTimings | undefined>(BrowserTimings); }
+
+export function trackBrowserTimings(actor: () => string | undefined, login: () => boolean) {
+  const timings = setContext(BrowserTimings, new BrowserTimings());
+  $effect(() => {
+    const signingIn = login();
+    const current = signingIn ? undefined : actor();
+    untrack(() => timings.observe(current, signingIn));
+  });
+  return timings;
+}
