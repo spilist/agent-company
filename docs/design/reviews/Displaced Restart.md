@@ -20,6 +20,8 @@ The task had returned to ready and the grant existed without a credential.
 Only a proven displaced attempt can substitute for the exit mark on that pass.
 The process fixture observes the close command and exercises recovery from committed requests whose replies are unavailable to the next pass.
 It observes a replacement starting in the same slot, receiving its key and taking the revised requirements.
+Further revisions before or after the close still release the slot, and the replacement takes the latest requirements.
+A claim after the wait starts another work generation, so a later return to ready keeps the old slot held for main.
 A successful assignment followed by a returned route, another provider, another conversation, a credential and a dirty tree each prevent the stale cleanup.
 Disabling automatic revoke failed the live grant assertion.
 Bypassing credential validation failed the retry after a revision that kept the same route.

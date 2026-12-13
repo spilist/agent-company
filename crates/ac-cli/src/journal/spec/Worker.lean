@@ -108,6 +108,11 @@ structure Facts where
 def restartKey (attempt routed : Bool) (before current : Nat) (sameGeneration : Bool) : Bool :=
   attempt && routed && before < current && current == before + 1 && sameGeneration
 
+/-- A wait is overtaken by any later revision while no claim has started another generation.
+    Ready after a wait already implies a later revision; the comparison only guards bad data. -/
+def overtaken (waited current : Nat) (sameGeneration : Bool) : Bool :=
+  sameGeneration && waited < current
+
 def restartEvidence (exact ready keyless unowned samePane : Bool) : Bool :=
   exact && ready && keyless && unowned && samePane
 
@@ -214,6 +219,7 @@ rust_module rules where
   emit_fn seatAct
   emit_type Facts
   emit_fn restartKey
+  emit_fn overtaken
   emit_fn restartEvidence
   emit_fn displaced
   emit_fn trustAlert

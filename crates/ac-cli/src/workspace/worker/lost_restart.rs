@@ -1,4 +1,4 @@
-//! A waiting restart overtaken by a revision between launch and assignment.
+//! A waiting restart overtaken by revisions between launch and assignment.
 use super::{Result, credentials, generated, named, overlord, resume};
 use crate::storage;
 use serde_json::{Value, json};
@@ -120,12 +120,18 @@ impl Restart<'_> {
                 .as_array()
                 .and_then(|rs| rs.last())
                 .is_some_and(|r| {
+                    let (basis, state) = (&r["basis"], &entry["state"]);
                     r["id"] == report
                         && r["outcome"] == "waiting"
-                        && r["basis"]["revision"]
+                        && basis["revision"]
                             .as_u64()
-                            .and_then(|n| n.checked_add(1))
-                            == entry["state"]["revision"].as_u64()
+                            .zip(state["revision"].as_u64())
+                            .is_some_and(|(waited, current)| {
+                                let generation = |v: &Value| v["generation"].as_u64();
+                                let same = generation(basis).is_some()
+                                    && generation(basis) == generation(state);
+                                generated::overtaken(waited, current, same)
+                            })
                 });
         let unowned = named(&view["threads"], "id", &record["task"])
             .is_some_and(|t| t["target"] == json!({"kind":"task","id":task}))

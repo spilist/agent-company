@@ -3,6 +3,12 @@ use super::*;
 fn revised_wait_releases_the_keyless_restart_for_the_next_seat() {
     revised_wait(Recovery::Normal);
     revised_wait(Recovery::Revoked);
+    revised_wait(Recovery::Twice);
+}
+
+#[test]
+fn a_claim_after_the_wait_keeps_the_restart_slot() {
+    revised_wait(Recovery::Claimed);
 }
 
 #[test]
@@ -14,6 +20,8 @@ fn committed_restart_assignment_needs_the_current_route_and_revision() {
 enum Recovery {
     Normal,
     Revoked,
+    Twice,
+    Claimed,
     Returned,
     Revised,
 }
@@ -99,7 +107,8 @@ fn revised_wait(case: Recovery) {
         return;
     }
     w.apply("changed", STARTER, json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Changed","requirements":"New intent","consumer":"commander","reason":"Updated"}));
-    let revised = w.basis();
+    let mut revised = w.basis();
+    let mut intent = "New intent";
     let first = run();
     assert!(!first.status.success());
     assert!(!w.credential(name).exists());
@@ -144,10 +153,38 @@ fn revised_wait(case: Recovery) {
         w.apply("return-other",STARTER,json!({"operation":"return_thread","thread":other,"generation":route["generation"],"session":name}));
         assert!(stand.posts(200).iter().all(|p| p["text"] != "x"));
     }
+    if matches!(case, Recovery::Twice) {
+        // Main revises again before the stale pane closes.
+        w.apply("again", STARTER, json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Again","requirements":"Second intent","consumer":"commander","reason":"Updated again"}));
+    }
+    if matches!(case, Recovery::Claimed) {
+        // A claim starts another work generation; reopening it does not displace the old restart.
+        w.apply("reassign", STARTER, json!({"operation":"assign","thread":TASK,"generation":w.show()["threads"][0]["generation"],"expected":w.basis(),"session":"old-worker","reason":"Manual start"}));
+        w.apply("claimed", "old-worker", json!({"operation":"take","task":TASK,"expected":w.basis()}));
+        w.apply("reopened", STARTER, json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Reopened","requirements":"After a claim","consumer":"commander","reason":"Reopened"}));
+        assert!(!run().status.success());
+        stand.set(vec![]);
+        assert!(!run().status.success());
+        assert!(
+            w.show()["grants"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|g| g["id"] == grant && g["revoked_at"].is_null())
+        );
+        assert!(stand.posts(200).iter().all(|p| p["text"] != "x"));
+        return;
+    }
     assert!(run().status.success());
 
     assert_eq!(stand.posts(200).last().unwrap()["text"], "x");
     stand.set(vec![]);
+    if matches!(case, Recovery::Twice) {
+        // Main revises again after the stale pane closed and before its slot is released.
+        w.apply("latest", STARTER, json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Latest","requirements":"Latest intent","consumer":"commander","reason":"Updated again"}));
+        revised = w.basis();
+        intent = "Latest intent";
+    }
     if matches!(case, Recovery::Revoked) {
         // The pane disappeared and the revoke committed, but the caller lost both replies.
         assert!(
@@ -214,6 +251,6 @@ fn revised_wait(case: Recovery) {
             .unwrap()
             .last()
             .unwrap()["requirements"],
-        "New intent"
+        intent
     );
 }
