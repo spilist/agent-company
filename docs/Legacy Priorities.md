@@ -18,6 +18,23 @@ The ranking weights (1) observed commander-visible harm or explicit request, (2)
 | 9 | **Feedback triage.** Legacy run 7 logged 75 open items and 76 rows with zero reported failures but stopped on time exhaustion with 16 unread (`legacy:state/check.log:57114`–`:57116`); runs 14–15 later reported a failure and no rows (`:61953`, `:61996`). This establishes activity and failure reporting, not correctness of every classification or direct commander benefit. | [Operating Coverage](<Operating Coverage.md>) says recurring classification is manual. **Require:** preserve the original feedback reference, classification and accountable outcome across retries. **Accept:** a recorded feedback item reaches one tracked outcome with its source, and a failed read or write stays visible and is retryable without a duplicate outcome. |
 | 10 | **Adaptive independent review.** Legacy tick repeatedly reports fresh-eye overdue by thousands of minutes (`legacy:state/check.log:218980`), and the review evidence above shows why independent scrutiny matters. The overdue log does not establish a successful fresh-eye review or direct commander use. | ac has `.agents/skills/critique/SKILL.md`, but recurring adaptive scheduling is unqualified. **Require:** make review due state and its evidence visible, with a configurable cadence. **Accept:** an overdue review remains visible until a new independently scoped review and its actual result are recorded; a missed or unread review cannot be marked complete. |
 
+## Current qualification gaps
+
+Use the original requirements above as acceptance criteria. Check what remains against [current coverage](<Operating Coverage.md>) before opening work.
+
+| Rank | Current owner | Next observation |
+| --- | --- | --- |
+| 1 | Workspace promises | Correct a mistaken source reference and see only the corrected condition settle. |
+| 2 | Daily retro | Trace a reported finding to a changed follow-up decision. |
+| 3 | Seat rotation | Observe an enabled seat claim useful work without manual assignment. |
+| 4 | Main handoff | Recover a revised instruction after interruption without repeating the superseded action. |
+| 5 | Workspace delivery | Interrupt a remote receipt and reconcile it without replay. |
+| 6 | Worker landing | Trace a reported change through the queue to a verified installed revision after the base moves. |
+| 7 | Report consumer | Compare the published product preview with the requested source and page. |
+| 8 | Workspace schedule | Reconnect each retained trigger and check one durable wake after restart. |
+| 9 | Feedback triage | Recover a missed retryable item after a time limit. |
+| 10 | Independent critique | Verify that a missed recurring review is noticed and reassigned. |
+
 ## Lower-confidence and unranked items
 
 Product deployment, machine budgets, maintenance reapers, snapshots, hook guards, individual mod helpers, analysis pages, and the read-only seat feed are not automatically rank 11 in file order: their individual invocation and commander benefit must be established from their own device rows. For example, `legacy:state/check.log:2173` records two dead dirty slots blocking all five admissions; this supports cleanup and recovery as a real operational need, but it does not prove every reaper ran or that ac slots have the same failure. `legacy:state/check.log:218984` shows a feedback run with zero open rows, so that line alone cannot prove successful classification. A timer definition, helper import, or empty search result is likewise not historical use or lack of value. Keep a device with no trace **value unknown**, identify searched sources, and give it no fabricated ordinal until its evidence can be compared.
