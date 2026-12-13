@@ -505,7 +505,7 @@ A hold in `.git/ac-landing-pending` names the task, report, PR and attempted hea
 On an uncertain result, leave it in place, record the stop and evidence on the workspace task and run `"$AC" worker merged` to recheck the PR and the latest Verify push for that merge.
 This command never sends a merge.
 If the merge was conclusively rejected, reconcile with GitHub and remove the hold only after confirming no merge is outstanding.
-A failed main push observed by land or merged creates `.git/ac-landing-pending.red`.
+When land or merged observes failure on the latest completed Verify push to main, it creates `.git/ac-landing-pending.red`.
 Open a broken-main task using **Open work**, notify the commander and retain the hold until human clearance even if a rerun goes green.
 Only after recording that clearance remove the red marker and repeat verification.
 The latest Verify push and its verify job must succeed.
