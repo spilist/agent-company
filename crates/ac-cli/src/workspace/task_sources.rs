@@ -179,20 +179,61 @@ pub(crate) fn input_store() -> PathBuf {
     crate::conversations::input_db_path()
 }
 
+/// Terminal input captured in the opener's provider session from the task's opening on.
+/// The count names no author and claims no relevance; the existing input reader pages the rows.
+pub(crate) fn terminal_after(
+    store: &Path,
+    provider_session: &str,
+    task_at: i64,
+    after_input: i64,
+) -> Value {
+    let read = || -> rusqlite::Result<(i64, i64)> {
+        let db = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        db.busy_timeout(Duration::from_secs(5))?;
+        db.query_row(
+            "SELECT COUNT(*) FILTER (WHERE at >= ?2), COUNT(*) FILTER (WHERE at IS NULL) FROM input_event WHERE session = ?1",
+            params![provider_session, task_at],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    };
+    match read() {
+        Ok((captured, undated)) => json!({
+            "provider_session": provider_session,
+            "captured_after_open": captured,
+            "undated": undated,
+            "authorship": "unknown",
+            "relevance": "unknown",
+            "read": format!("ac conversations inputs {provider_session} {after_input}"),
+            "pages": "By input ID after the last input placed before the task opened, so it can also show inputs of the opening second and undated ones.",
+        }),
+        Err(e) => json!({
+            "provider_session": provider_session,
+            "state": "unknown",
+            "reason": format!("Prompt-hook store could not be read ({e})"),
+        }),
+    }
+}
+
 /// `ac workspace task-sources ENDPOINT CREDENTIAL TASK`: show + local input_db read.
 pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
     let view = client::call(endpoint, credential, "state", None)?;
+    let mut origin = super::task_origin::derive(&view, task);
     let resolved = resolve(&view, task);
     if resolved["state"].as_str() == Some("unknown") {
-        return Ok(resolved);
+        origin["later"]["terminal"] = json!({"state": "unknown", "reason": resolved["reason"]});
+        let mut out = resolved;
+        out["origin"] = origin;
+        return Ok(out);
     }
     let provider = resolved["provider_session"].as_str().unwrap_or("");
     let Some(opened) = task_time::task_unix(&view, task) else {
+        origin["later"]["terminal"] = json!({"provider_session": provider, "state": "unknown", "reason": "The task-open time is not recorded"});
         return Ok(json!({
             "task": task,
             "thread": resolved["thread"],
             "session": resolved["session"],
             "provider_session": provider,
+            "origin": origin,
             "work_source": resolved["work_source"],
             "nearest_captured_input": {
                 "provider_session": provider,
@@ -200,22 +241,27 @@ pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Valu
                 "reason": "The task-open time is not recorded, so no captured prompt can be placed before it",
                 "cause": "task_time_missing",
             },
-            "scope": "Show's work_sources (fenced) wins when verified. Otherwise the nearest captured prompt before the task opened, or unknown with a cause. End-to-end observation is what the worker sees.",
+            "scope": SCOPE,
         }));
     };
     let store = input_store();
     let captured = last_captured(&store, provider, opened);
+    let after = captured["input_id"].as_i64().unwrap_or(0);
+    origin["later"]["terminal"] = terminal_after(&store, provider, opened, after);
     Ok(json!({
         "task": task,
         "thread": resolved["thread"],
         "session": resolved["session"],
         "provider_session": provider,
         "task_at": opened,
+        "origin": origin,
         "work_source": resolved["work_source"],
         "nearest_captured_input": captured,
-        "scope": "Show's work_sources (fenced) wins when verified. Otherwise the nearest captured prompt before the task opened, or unknown with a cause. End-to-end observation is what the worker sees.",
+        "scope": SCOPE,
     }))
 }
+
+const SCOPE: &str = "origin says what is known about the commander's words at creation and where later input is; work_source holds the verified creation-time commander messages; nearest_captured_input is only the nearest captured prompt before the task opened, of unknown authorship and relevance.";
 
 #[cfg(test)]
 mod tests {
@@ -337,6 +383,32 @@ mod tests {
         let r2 = last_captured(&path2, "prov-1", 3);
         assert_eq!(r2["state"], "unknown");
         assert_eq!(r2["cause"], "checkout_missing");
+    }
+
+    #[test]
+    fn terminal_input_after_the_task_opened_is_counted_without_author() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("inputs.sqlite3");
+        {
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch("CREATE TABLE input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL, checkout TEXT, at INTEGER);").unwrap();
+            for (text, at) in [
+                ("before", Some(10)),
+                ("at open", Some(20)),
+                ("after", Some(30)),
+                ("legacy", None),
+            ] {
+                db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t',?1,'/repo',?2)", params![text, at]).unwrap();
+            }
+        }
+        let r = terminal_after(&path, "prov-1", 20, 1);
+        assert_eq!(r["captured_after_open"], 2);
+        assert_eq!(r["undated"], 1);
+        assert_eq!(r["authorship"], "unknown");
+        assert_eq!(r["read"], "ac conversations inputs prov-1 1");
+        assert!(r.get("text").is_none());
+        let gone = terminal_after(&dir.path().join("absent.sqlite3"), "prov-1", 20, 0);
+        assert_eq!(gone["state"], "unknown");
     }
 
     #[test]
