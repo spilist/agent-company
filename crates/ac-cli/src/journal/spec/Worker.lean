@@ -104,6 +104,11 @@ structure Facts where
   assigned : Bool
   alive : Bool
 
+/-- Only a proven, displaced restart can stand as marked without an exit file. -/
+def displaced (f : Facts) (exact ready keyless unowned samePane : Bool) : Bool :=
+  exact && ready && keyless && unowned && samePane && !f.marked && !f.dirty && !f.taken && !f.assigned &&
+    (f.gone || (f.matching && (f.certain || f.exited)))
+
 /-- A detected trust prompt is actionable only in the still-running recorded startup pane. -/
 def trustAlert (f : Facts) (child detected : Bool) : Bool :=
   !f.registered && !f.exited && f.matching && !f.certain && child && detected
@@ -201,6 +206,7 @@ rust_module rules where
   emit_fn landingFull
   emit_fn seatAct
   emit_type Facts
+  emit_fn displaced
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand

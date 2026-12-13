@@ -104,6 +104,13 @@ pub struct Facts {
     pub alive: bool,
 }
 
+/// Only a proven, displaced restart can stand as marked without an exit file.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn displaced(f: &Facts, exact: bool, ready: bool, keyless: bool, unowned: bool, same_pane: bool) -> bool {
+    ((((((((exact && ready) && keyless) && unowned) && same_pane) && !f.marked) && !f.dirty) && !f.taken) && !f.assigned) && (f.gone || (f.matching && (f.certain || f.exited)))
+}
+
 /// A detected trust prompt is actionable only in the still-running recorded startup pane.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -345,6 +352,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "seat_candidate" => seat_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "landing_full" => landing_full(Case::read(&args[0])).show(),
         "seat_act" => seat_act(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
         "standing_act" => standing_act(Case::read(&args[0])).show(),
