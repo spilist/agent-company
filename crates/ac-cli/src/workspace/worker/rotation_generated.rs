@@ -75,10 +75,17 @@ pub fn test_marked(existing: bool, additional: bool) -> bool {
     existing || additional
 }
 
+/// A local start is automatic only when the controller confirmed that seat start.
+/// A peer start is automatic only when the controller registered the peer's reservation
+/// for the same session and task. Neither origin can borrow the other's evidence.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn automatic_delivery(local_host: bool, confirmed: bool) -> bool {
-    local_host && confirmed
+pub fn automatic_delivery(local_host: bool, confirmed: bool, peer_registered: bool) -> bool {
+    if local_host {
+        confirmed
+    } else {
+        peer_registered
+    }
 }
 
 #[rustfmt::skip]
@@ -102,6 +109,8 @@ pub enum Pickup {
     InUse,
 }
 
+/// `ready` says the start loop on this host was observed current. Only the local seat tick
+/// is such an observation; a peer's timer is not observed, so a peer never reaches `inUse`.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn pickup(enabled: bool, ready: bool, fit: bool, automatic_work: bool, automatic_test: bool) -> Pickup {
@@ -303,7 +312,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "peer_finish" => peer_finish(Case::read(&args[0]), Case::read(&args[1])).show(),
         "attributed" => attributed(&<Delivery>::read(&args[0])).show(),
         "test_marked" => test_marked(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "automatic_delivery" => automatic_delivery(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "automatic_delivery" => automatic_delivery(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "controller_recent" => controller_recent(Case::read(&args[0])).show(),
         "replace_last" => replace_last(&<Delivery>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "pickup" => pickup(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
