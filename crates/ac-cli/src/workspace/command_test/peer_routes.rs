@@ -44,7 +44,7 @@ fn peer_entry(case: Case) {
     peer.stand.set(vec![pane("%5", "shell", "", "running", json!({"pid":78,"started":7,"cwd":peer.slot().join("tree")}))]);
     case.select(&peer.stand);
     switch(&w, "on", true, &[], 0);
-    let started = peer.step(&w);
+    let started = peer.step(&w)["reserve"].clone();
     assert_eq!(started["agent"], "opencode", "{started}");
     let record: Value = serde_json::from_slice(&fs::read(peer.slot().join("tree/.worker/.ac/worker.json")).unwrap()).unwrap();
     case.before_entry(&peer.root, &peer.stand, &record);

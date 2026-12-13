@@ -442,15 +442,24 @@ A lost TARGET pane, for example after tmux restarts, makes every start fail unti
 After enrollment the commander's seat switch, skip list and the landing backlog are the only controls; there is no switch per peer.
 The peer has no workspace server, so its timer does not compete with the controller's `every` clock and reads the central settings on each request.
 
-A tick does one thing:
+A tick follows every worker the peer started, then reserves:
 
-- With a slot holding a worker it started, the peer follows it with the same [standing](../../journal/spec/Worker.lean) as `pass`: it types the exit text and closes the pane itself, and sends the registration and the final release to the controller.
+- The peer follows each slot holding a worker it started with the same [standing](../../journal/spec/Worker.lean) as `pass`: it types the exit text and closes the pane itself, and sends the registration and the final release to the controller.
   Once the worker's key is kept, each follow reads `GET /api/worker-facts?task=TASK` with that key instead of the whole `state`.
   The answer covers only the key's own session: whether its `NAME-grant` exists, revoked or not, whether it took or reported TASK, whether TASK's conversation is assigned to it, and its provider session.
-  An absent task gives false facts, and a finished worker's deleted key is refused as for `state`, so the tick fails until the peer's copy is gone.
-  A controller without this route answers `404` and every follow tick fails, so upgrade the controller before its peers.
+  An absent task gives false facts, and a finished worker's deleted key is refused as for `state`, so that worker's follow fails until the peer's copy is gone.
+  A controller without this route answers `404` and every follow fails, so upgrade the controller before its peers.
+  Each worker is followed on its own: a failure that belongs to one worker, such as its key, its facts, its exit text or its finish, becomes that worker's `look` entry and keeps neither the other workers nor the reservation below from progressing.
+  A reported worker whose CLI's input cannot be read waits in `finishing` without anything typed, keeps its slot and its entry on every tick, and exits once its input can be read again.
+  A failure every worker shares, Overlord's session list, stops the tick before anything is reserved.
+  The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
   The answer stays about a hundred bytes however many tasks and comments the workspace holds; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
-- Otherwise, with a free slot, it sends `reserve` with its survey, mapped repositories and free slot count.
+- Then, with a free slot, it sends `reserve` with its survey, mapped repositories and free slot count.
+  The controller decides over all of the host's open reservations with `peerReserve` and `peerOccupies` in [Rotation.lean](../../journal/spec/Rotation.lean): a reservation not yet registered is replayed; a registered worker that has not reported its task makes the host busy; a worker that reported only retires, so it keeps its peer slot but no longer the host.
+  Whether a worker reported is the fact `worker-facts` gives the peer, read from the same journal row.
+  A replayed reservation naming a worker the peer already holds a slot for opens no second window; [PeerHost](../../journal/spec/PeerHost.tla) shows that without this check one reservation runs two windows, and that ignoring an unreported worker runs two working workers on one host.
+  So a host runs at most one working worker, plus retiring ones within the slots the peer reports free.
+  An older controller still answers `busy` for any open reservation, so a reported worker frees its host only once the controller runs this version; upgrade the controller first.
   Under the controller's seat and launch locks, `reserve` applies the seat switch, the landing backlog and the seat candidate rule, requires a current survey with at least one fit CLI under the central skip list and a mapped repository (`peerStart` in [Rotation.lean](../../journal/spec/Rotation.lean)), takes a numbered name as a restart does and records the reservation in the `peer_starts` table of `worker-resume.sqlite`.
 - The peer chooses the CLI with its own rotation cursor and login check and the controller's skip list, so OpenCode and every other recognized CLI take their turn, then claims a slot and opens the window as a local start does.
 - When Overlord reports the session, `register` applies `peerRegister`: it registers the session, grants work on the task, assigns its conversation, mints the key and returns it, and the peer writes it where the prompt says.
@@ -460,7 +469,7 @@ A tick does one thing:
 - `finish` requires `peerFinish`, the same host and a gone pane. In the order of a local release it returns the conversation, revokes the grant, returns taken unreported work to ready, deletes the key and closes the reservation; the peer then deletes its copy and releases the slot.
 
 Every starter on the controller, the seat loop, the resume supervisor, a hand start and `pull`, treats an open reservation as a held slot.
-A host holds at most one reservation, and asking again returns it.
+A host holds at most one reservation that is not registered, and asking again returns it.
 A missing answer changes nothing on the peer, which sends the same request on the next tick.
 The controller never releases a reservation because of time or silence; the [model](../../journal/spec/PeerStart.tla) shows that dropping one on silence, letting another host finish it, not fencing it, or letting two ticks of one peer open windows for the same reply can run two CLIs for one task.
 The seat reason names a task held by a peer, with the worker, host and time.
@@ -471,7 +480,7 @@ echo '{"op":"finish","name":"NAME","gone":true}' | ac worker pull STORE ENDPOINT
 ```
 
 The survey and pane facts are the peer's trusted input, without independent attestation.
-The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release.
+The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release, and a reported OpenCode worker held on an unreadable input while the peer starts, registers and follows the next worker and later releases the held one.
 Operation on physical peers remains for main to qualify.
 
 ### Work attribution
