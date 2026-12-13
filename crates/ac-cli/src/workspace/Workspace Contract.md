@@ -263,7 +263,7 @@ A goal is `untouched` while all its work is ready and none is undecided, and the
 The page folds closed goals into one count except those with undecided work, which stay listed.
 Nothing stops a holder of management authority from revising or cancelling work whose judge is the commander, so such work shows as dropped instead of vanishing.
 The [board](board/waiting.rs) projects `waiting` once for the page and the text view.
-[Board.lean](../journal/spec/Board.lean) selects a reported task's judge or the assigned session of a conditional wait for an open goal outside Decisions.
+[Board work](../journal/spec/Board/Work.lean) selects a reported task's judge or the assigned session of a conditional wait for an open goal outside Decisions.
 The projection joins the visible conversations to their tasks by ID, keeps a missing assignment explicit and suppresses a second row for a conversation already represented.
 The brief's `waiting_tasks` retains its journal phase meaning.
 

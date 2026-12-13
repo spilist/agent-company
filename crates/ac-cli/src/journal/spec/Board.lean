@@ -1,3 +1,4 @@
+import Board.Work
 import Board.Questions
 import Emit
 import Lean
@@ -236,24 +237,6 @@ theorem a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work (wor
 /-- A goal nobody has begun or questioned, which the board keeps to one line. -/
 def untouched (asked : Bool) (work : List Phase) : Bool := !asked && work.all (· == .ready)
 
-/-- The person who can move work on the first screen. A pending decision
-already has a row of its own. -/
-inductive WaitRole where
-  | judge | session | omitRow
-  deriving Repr, DecidableEq
-
-def waitRole (closed decided : Bool) (phase : Phase) : WaitRole :=
-  if closed || decided then .omitRow
-  else match phase with
-    | .reported => .judge
-    | .waiting => .session
-    | _ => .omitRow
-
-theorem first_screen_names_exactly_the_pending_actor (closed decided : Bool) (phase : Phase) :
-    (waitRole closed decided phase = .judge ↔ closed = false ∧ decided = false ∧ phase = .reported) ∧
-    (waitRole closed decided phase = .session ↔ closed = false ∧ decided = false ∧ phase = .waiting) := by
-  cases closed <;> cases decided <;> cases phase <;> decide
-
 /-- Whom the latest interpretation asks to look. -/
 inductive Raised where
   | owner | main | commander | none
@@ -356,18 +339,8 @@ theorem new_input_outranks_what_the_earlier_interpretation_asked (t : Thread)
     (quiet : t.asked = false ∧ assessing t = false ∧ t.outdated = false) :
     status t = .newInput := by simp [status, framed, changed, quiet]
 
-def phaseLabel : Phase → String
-  | .ready => "Ready for pickup" | .running => "In progress" | .waiting => "Waiting on a condition"
-  | .reported => "Needs consumer assessment" | .accepted => "Complete" | .cancelled => "Cancelled"
 /-- The words an owed wiki is listed with. -/
 def wikiOwedLabel (owner : String) (proposed : Bool) : String := "Wiki owed · owner: " ++ owner ++ (if proposed then " · proposal exists" else " · proposal needed")
-
-/-- The words a goal's work is listed with. A question the viewer must answer replaces them, and
-another unsettled question comes before them; reported work awaits its judge. -/
-def workLabel (yours asked : Bool) (phase : Phase) : String :=
-  if yours then "Your decision"
-  else (if asked then "Undecided · " else "") ++
-    (if phase == .reported then "Awaiting judgement" else phaseLabel phase)
 
 /-- The name a standing is reported under. -/
 def Status.name : Status → String
