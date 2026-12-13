@@ -66,8 +66,8 @@ def emitFn (declName : Name) : MetaM (Emitted × Rule) := do
   let around := if readsNats then
       (((baseNats ++ nats.flatMap fun n => [n - 1, n, n + 1]).filter (· < 2 ^ 64)).eraseDups).mergeSort (· ≤ ·) else baseNats
   let words := if readsStrs then (baseStrs ++ strs).eraseDups else baseStrs
-  if around.length > 10 || words.length > 8 then
-    throwError "Translate: {declName} would be sampled at {around.length} numbers and {words.length} strings, over the limits of 10 and 8"
+  if around.length > 12 || words.length > 8 then
+    throwError "Translate: {declName} would be sampled at {around.length} numbers and {words.length} strings, over the limits of 12 and 8"
   let pool := s!"\{ nats := {around}, strs := {repr words} }"
   let source := (← docs declName) ++ "#[rustfmt::skip]\n" ++ allowed ++ indent text
   return ({ source := source, arms := [arm],

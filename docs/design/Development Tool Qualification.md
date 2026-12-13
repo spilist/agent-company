@@ -66,7 +66,7 @@ Slot release also manages non-Cargo files, so this trial retires no cleanup code
 ## Rotation trial
 
 A standalone request paired the generated [Rust function](../../crates/ac-cli/src/workspace/worker/rotation_generated.rs) `enabled_for_rotation` with [its Lean definition](../../crates/ac-cli/src/journal/spec/Rotation.lean) on `26167a16`.
-The proof covered all four Boolean inputs and failed when the Rust expression lost the negation of `skipped`.
+The proof covered all four combinations of the two Boolean inputs and failed when the Rust expression lost the negation of `skipped`.
 The host lacked supported elaborator isolation, so the [alpha verifier](https://github.com/google/anneal/blob/main/docs/alpha.md) marked the local result as tainted.
 The experiment used 65 lines across specification and proof modules for one isolated function.
 Reconsider when a contained run can reuse the specification directly and retire an existing check with equivalent coverage.

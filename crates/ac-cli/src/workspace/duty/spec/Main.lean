@@ -10,6 +10,7 @@ rust_module rules where
   emit_fn countDays
   emit_fn keptDays
   emit_fn keptRows
+  emit_fn kept
   emit_fn validUnknownSeconds
   emit_fn validSettleSeconds
   emit_fn settling
@@ -51,7 +52,7 @@ def main (args : List String) : IO UInt32 := do
     let results ← IO.ofExcept (cases.mapM fun item => do
       let age ← item.getObjValAs? Nat "age"
       let actor ← item.getObjValAs? String "actor"
-      return Json.mkObj [("kept", toJson (kept age (← item.getObjValAs? Nat "rank"))),
+      return Json.mkObj [
         ("key", toJson (dutyKey age actor)),
         ("allowed", toJson (keyAllowed actor.toList (← item.getObjValAs? String "key").toList)),
         ("hidden", toJson (hidden (← item.getObjValAs? Nat "code")))])

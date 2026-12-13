@@ -95,14 +95,8 @@ pub fn enabled_for_rotation(configured: bool, skipped: bool) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn recent_reading(age_ms: u64) -> bool {
-    age_ms <= 1200000
-}
-
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn clock_within_tolerance(ahead_ms: u64) -> bool {
-    ahead_ms <= 120000
+pub fn reading_fresh(at_ms: u64, now_ms: u64, reset: Option<u64>) -> bool {
+    ((now_ms.saturating_sub(at_ms) <= 1200000) && (at_ms.saturating_sub(now_ms) <= 120000)) && !reset.is_some_and(|x| (x <= now_ms))
 }
 
 /// A failed lookup belongs to the latest local collection, even when it
@@ -228,8 +222,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "replace_last" => replace_last(&<Delivery>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "pickup" => pickup(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "enabled_for_rotation" => enabled_for_rotation(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "recent_reading" => recent_reading(Case::read(&args[0])).show(),
-        "clock_within_tolerance" => clock_within_tolerance(Case::read(&args[0])).show(),
+        "reading_fresh" => reading_fresh(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "service_missing" => service_missing(Case::read(&args[0]), Case::read(&args[1])).show(),
         "refresh_due" => refresh_due(Case::read(&args[0])).show(),
         "eligible" => eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

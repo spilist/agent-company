@@ -7,7 +7,7 @@ fn emitted_duty_rules_match_lean() {
     let mut cases = vec![];
     let mut results = vec![];
     for bits in 0..80u64 {
-        let (age, rank) = (bits % 5 + 33, bits * 331 % 7 + 1997);
+        let age = bits % 5 + 33;
         let actor = ["worker-a", "controller", "a", "a-occurrence-1"][(bits % 4) as usize];
         let key = [
             generated::duty_key(age, actor),
@@ -22,9 +22,8 @@ fn emitted_duty_rules_match_lean() {
         let code = [
             0x41, 0x2028, 0x202e, 0x200b, 0x2029, 0x2027, 0x202f, 0xe007f, 0xe0080,
         ][bits as usize * 5 % 9];
-        cases.push(json!({"age":age,"rank":rank,"actor":actor,"key":key,"code":code}));
+        cases.push(json!({"age":age,"actor":actor,"key":key,"code":code}));
         results.push(json!({
-            "kept": generated::kept(age, rank),
             "key": generated::duty_key(age, actor),
             "allowed": generated::key_allowed(actor, &key),
             "hidden": generated::hidden(char::from_u32(code).unwrap()),

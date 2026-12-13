@@ -164,11 +164,6 @@ struct Agent {
     test: Option<history::Work>,
 }
 
-fn fresh(at: u64, now: u64) -> bool {
-    rules::recent_reading(now.saturating_sub(at))
-        && rules::clock_within_tolerance(at.saturating_sub(now))
-}
-
 impl Reading {
     fn fit(&self, skipped: bool, current: bool, time: u64) -> bool {
         rules::eligible(
@@ -184,7 +179,11 @@ impl Reading {
     }
 
     fn service_missing(&self, current: bool, at: u64) -> bool {
-        rules::service_missing(current, self.missing_cli_at.is_some_and(|t| fresh(t, at)))
+        rules::service_missing(
+            current,
+            self.missing_cli_at
+                .is_some_and(|t| rules::reading_fresh(t, at, None)),
+        )
     }
 }
 
@@ -251,7 +250,7 @@ pub(crate) fn tag(root: &Path) -> String {
         .iter()
         .chain(remote.values().flatten())
         .map(|s| {
-            let current = fresh(s.checked_at, time);
+            let current = rules::reading_fresh(s.checked_at, time, None);
             (
                 current,
                 s.agents
@@ -297,7 +296,7 @@ pub(crate) fn project(
         .map(|(i, (host, survey))| {
             let local = i == 0;
             let checked_at = survey.as_ref().map(|s| s.checked_at);
-            let fresh = checked_at.is_some_and(|t| fresh(t, time));
+            let fresh = checked_at.is_some_and(|t| rules::reading_fresh(t, time, None));
             let agents = WORKERS
                 .iter()
                 .map(|spec| {

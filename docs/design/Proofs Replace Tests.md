@@ -49,7 +49,7 @@ Arithmetic other than adding to a number, `let`, characters and nested options h
 Samples come from the types: every value of a finite type; the numbers 0, 1, 2, 2^32, 2^64 − 2 and 2^64 − 1 and those around each literal the definition mentions; the strings `a`, `ab` and `ac` and its literals; and for a list the empty list, each element, each ordered pair and each pair behind a repeated element.
 The literals are added when a parameter holds a number or a string anywhere inside it, so a rule that compares a field of a structure is sampled at the strings it compares with.
 A set of more than eight facts is sampled at all false, all true, the 342 assignments within two facts of either, and 300 fixed scattered ones.
-Nothing is thinned: more than ten numbers or eight strings fails the Lean build, and a list over more than twelve element samples or a rule over more than 100,000 rows fails the `cases` command and so the test.
+Nothing is thinned: more than twelve numbers or eight strings fails the Lean build, and a list over more than twelve element samples or a rule over more than 100,000 rows fails the `cases` command and so the test.
 One harness, `compare` in `crates/ac-cli/src/testing/lean.rs`, runs a spec's `cases` command and calls the generated reader; each spec has one test, `every_translated_rule_matches_its_lean_definition_on_every_sample`, that names its modules, so a domain adds one line and no harness.
 
 The recipe for a domain is: require the translator in the spec's `lakefile.toml`, import `Translate`, list the types and definitions under `rust_module`, replace the typed text in the emitter by the module's `rust`, add the module to the spec's `cases` command and to the domain's test, then delete the domain's `model_tests.rs`, its Lean evaluator and its `Main.lean` commands.
@@ -62,8 +62,8 @@ The rest keep their comparison files until converted.
 
 | Domain | Comparison lines left | What conversion needs |
 |---|---|---|
-| Provider name | 29 | `category` mentions five numbers, which is 21 samples against the limit of ten, and `valid` reads a string whose samples hold neither the empty string nor one past its length bound of 64, so the start state and the bound could be changed unseen; it also needs characters, which have no arm. |
-| Duty keys and hidden characters | 41 | `keyAllowed` and `dutyKey` read lists of characters and `hidden` names forty code points, against the limit of ten numbers; `kept` mentions two numbers, which is twelve samples. The other eighteen duty rules are converted. |
+| Provider name | 29 | `category` mentions five numbers, which is 21 samples against the limit of twelve, and `valid` reads a string whose samples hold neither the empty string nor one past its length bound of 64, so the start state and the bound could be changed unseen; it also needs characters, which have no arm. |
+| Duty keys and hidden characters | 40 | `keyAllowed` and `dutyKey` read lists of characters and `hidden` names forty code points, against the limit of twelve numbers; the common translator now covers `kept` and the other eighteen duty rules. |
 | Document metadata | 125 | The rules read `Lean.Json` through `getStr?`, `getArr?`, `getObj?`, `getNat?` and `getObjValD`; it has no Rust form, a document is a recursive value keyed by more than eight strings, and `Shape` is recursive through `optional`. |
 | Relation inference | 84 | The Rust closure is handwritten because it records which declarations support each edge, which the Lean `closure` does not compute; the comparison is of that algorithm, not of emitted text. |
 

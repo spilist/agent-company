@@ -12,12 +12,13 @@ structure Candidate where
 
 def enabledForRotation (configured skipped : Bool) : Bool := configured && !skipped
 
-def recentReading (ageMs : Nat) : Bool := ageMs ≤ 1200000
+def readingFresh (atMs nowMs : Nat) (reset : Option Nat) : Bool :=
+  nowMs - atMs ≤ 1200000 && atMs - nowMs ≤ 120000 && !reset.any (· ≤ nowMs)
 
-def clockWithinTolerance (aheadMs : Nat) : Bool := aheadMs ≤ 120000
-
-theorem stale_reading_is_unknown :
-    recentReading 1200001 = false ∧ clockWithinTolerance 120001 = false := by decide
+theorem reading_fresh_iff (atMs nowMs : Nat) (reset : Option Nat) :
+    readingFresh atMs nowMs reset = true ↔
+      nowMs ≤ atMs + 1200000 ∧ atMs ≤ nowMs + 120000 ∧ ∀ t ∈ reset, nowMs < t := by
+  cases reset <;> simp [readingFresh] <;> omega
 
 /-- A failed lookup belongs to the latest local collection, even when it
 retained older windows. Repeating a survey cannot renew that collection. -/
@@ -169,8 +170,7 @@ rust_module rules where
   emit_fn pickup
   emit_type Candidate
   emit_fn enabledForRotation
-  emit_fn recentReading
-  emit_fn clockWithinTolerance
+  emit_fn readingFresh
   emit_fn serviceMissing
   emit_fn refreshDue
   emit_fn eligible

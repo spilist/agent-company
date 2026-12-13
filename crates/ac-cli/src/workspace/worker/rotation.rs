@@ -149,9 +149,7 @@ pub(super) struct Quota {
 
 impl Quota {
     pub(super) fn fresh(&self, now: u64) -> bool {
-        rotation_generated::recent_reading(now.saturating_sub(self.updated_at))
-            && rotation_generated::clock_within_tolerance(self.updated_at.saturating_sub(now))
-            && self.reset_at.is_none_or(|at| now < at)
+        rotation_generated::reading_fresh(self.updated_at, now, self.reset_at)
     }
 }
 
