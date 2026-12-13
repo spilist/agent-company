@@ -3,9 +3,10 @@
   import AnswerInput from './AnswerInput.svelte';
   import QuestionCard from './QuestionCard.svelte';
   import MessageImage from './MessageImage.svelte';
+  import LandingRecord from './LandingRecord.svelte';
   import type { Snippet } from 'svelte';
   import { amending } from './compose.generated.ts';
-  import { actorName, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
+  import { actorName, isLandingRecord, pressed, type Comment, type ImageRef, type Outgoing, type Workspace, type Thread, type Submit, type Target } from './workspace.ts';
   let { root, receipt, reading, data, thread, outgoing = [], arrived = () => {}, send, disabled, upload, loadImage, loadEvidence, visit }: { receipt?: Snippet<[Comment]>; reading?: { id: string }; root: string; data: Workspace; thread: Thread; outgoing?: Outgoing[]; arrived?: () => void; send: Submit; disabled: boolean; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; visit: (target: Target) => void } = $props();
   // A reply written on a report card shows on that card, not here: the same
   // words are drawn once.
@@ -37,7 +38,7 @@
   }
   let known: Set<string> | undefined;
   $effect(() => {
-    const keys = new Set(recorded.map(e => e.key));
+    const keys = new Set(recorded.filter(e => e.kind !== 'message' || !isLandingRecord(e.value)).map(e => e.key));
     if (known && [...keys].some(key => !known!.has(key))) arrived();
     known = keys;
   });
@@ -45,6 +46,7 @@
 <section aria-label="Conversation" class="conversation">
   {#if !outgoing.length && !data.comments.some(c => c.thread === thread.id) && !(data.terminal_openings ?? []).some(o => o.thread === thread.id)}<p class="muted">This space is ready for a conversation. The linked work shows above.</p>{/if}
   {#each entries as entry (entry.key)}
+    {#if entry.kind === 'message' && isLandingRecord(entry.value)}<LandingRecord {data} record={entry.value} load={loadImage} />{:else}
     {@const question = entry.kind === 'message' ? data.questions.find(q => q.id === entry.value.id) : undefined}
     <article class="message" data-entry={entry.key} data-decision-target={question?.id} class:human={entry.kind === 'outgoing' || (entry.kind === 'message' && entry.value.actor === 'commander')}
       class:uncovered={entry.kind === 'message' && entry.value.mark === 'uncovered'}
@@ -88,6 +90,7 @@
       {/each}
     {/if}
     </article>
+    {/if}
   {/each}
 </section>
 <style>

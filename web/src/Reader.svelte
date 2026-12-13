@@ -5,8 +5,8 @@
   import { rememberReading } from './publicationReading.ts';
   import { readerLinks } from './readerLinks.ts';
   import type { Workspace } from './workspace.ts';
-  let { root, data, token, download, disabled }: {
-    root: string; data: Workspace; token: string; download: (id: string, title: string) => Promise<void>; disabled: boolean;
+  let { root, data, token, download, disabled, loadImage }: {
+    root: string; data: Workspace; token: string; loadImage: (id: string) => Promise<string>; download: (id: string, title: string) => Promise<void>; disabled: boolean;
   } = $props();
 
   const links = $derived(readerLinks(data, root));
@@ -60,5 +60,5 @@
 
 <svelte:window onpopstate={() => visit(history.state?.readingIndex ?? 0)} onclick={follow} />
 {#key url}
-  <WikiArticle {root} {data} {id} {download} {disabled} reader={{ url, links, token, ready, back: index > 0, forward: index < last }} />
+  <WikiArticle {root} {data} {id} {download} {disabled} reader={{ url, links, token, loadImage, ready, back: index > 0, forward: index < last }} />
 {/key}

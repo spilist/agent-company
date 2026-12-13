@@ -9,7 +9,7 @@ export const attachments = (images: ImageRef[]) => images.length ? {
   image_releases: images.map(i => i.client_release ?? null),
 } : {};
 export interface Source { session: string; event: string; snapshot: string }
-export interface Comment { main_at_write?: true; sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered' }
+export interface Comment { sequence: number; id: string; thread: string; actor: string; body: string; recorded_at: string; source: Source; acknowledged_by: string[]; images: ImageRef[]; report: string | null; report_commit: string | null; landing_review?: boolean; main_at_write?: true; amended?: { id: string; at: string; digest: string; original: string }; mark: 'uncovered' | 'recent' | 'covered' }
 export type Target = { kind: 'task' | 'mission' | 'session'; id: string } | { kind: 'main' } | { kind: 'document'; id: string; reference: string; version: string; anchor: string | null };
 export interface Coverage { last_message: string | null; count: number; digest: string }
 export interface KnowledgeBasis { context_revision: number; coverage: Coverage; previous: string | null; task: { expected: Basis; report: string | null } | null; mission_revision: number | null }
@@ -101,7 +101,7 @@ export interface Listing {
   goals: Pick<Goal, 'mission' | 'repository' | 'title' | 'closed'>[];
   boards: Workspace['boards']; repositories: Repository[];
   frames: Pick<Frame, 'id' | 'title'>[];
-  comments: Pick<Comment, 'thread' | 'body'>[];
+  comments: Pick<Comment, 'thread' | 'body' | 'landing_review'>[];
   journal: { tasks: (Pick<Task, 'id' | 'mission'> & { revisions: Pick<TaskRevision, 'title'>[] })[]; missions: BoardJournal['missions'] };
   wiki: { publications: Pick<Publication, 'id' | 'title' | 'state'>[] };
   seat?: Workspace['seat'];
@@ -187,7 +187,7 @@ export function targetKey(target: Target): string { return target.kind === 'main
 export function threadTitle(data: Listing, thread: Thread): string {
   const frame = frameOf(data, thread);
   if (frame) return frame.title;
-  const first = data.comments.find(c => c.thread === thread.id);
+  const first = data.comments.find(c => c.thread === thread.id && !isLandingRecord(c));
   if (first?.body) return first.body.trim().replace(/\s+/g, ' ').slice(0, 95);
   const target = thread.target;
   if (target.kind === 'task') return data.journal.tasks.find(t => t.id === target.id)?.revisions.at(-1)?.title ?? target.id;
@@ -206,9 +206,11 @@ export interface OwedWiki { thread: string; task: string | null; owner: string; 
 export interface Proposal { id: string; thread: string; basis: KnowledgeBasis | null; critique: Critique | null; author_context: string; actor: string; title: string; content: string; digest: string; recorded_at: string; progress: boolean; current: boolean; review_ready: boolean; status: string; critique_status: string; reviews: RecordedReview[]; html: string; decisions: DecisionMade[]; raised: Raised[] }
 export interface Publication { id: string; thread: string; proposal: string; basis: KnowledgeBasis | null; authority: { kind: string; id?: string } | null; title: string; path: string; digest: string; publisher: string; prepared_at: string; progress: boolean; state: string; resolved_at: string | null; problem: string | null; head: boolean; current: boolean; status: string; observation: string; html: string | null; decisions: DecisionMade[]; raised: Raised[] }
 
+/** A landing review record, marked by the workspace as one, is a record and not something said in the conversation. */
+export const isLandingRecord = (comment: Pick<Comment, 'landing_review'>) => comment.landing_review != null;
 /** The last thing said in a conversation: who, when and the first line, so it is known without opening it. */
 export function lastWords(data: Workspace, thread: Thread): { who: string; at: string; line: string } | undefined {
-  const last = data.comments.filter(c => c.thread === thread.id).at(-1);
+  const last = data.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).at(-1);
   const closed = last && data.questions.find(q => q.id === last.id)?.withdrawal;
   if (closed) return { who: actorName(data, closed.actor), at: closed.recorded_at, line: `Withdrawn · ${closed.reason.trim().split('\n')[0]}` };
   return last && { who: actorName(data, last.actor), at: last.recorded_at, line: last.body.trim().split('\n')[0].replace(/\s+/g, ' ') };
