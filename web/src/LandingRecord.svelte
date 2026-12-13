@@ -6,13 +6,14 @@
   const text = $derived.by(() => { try { return JSON.stringify(JSON.parse(record.body), null, 2); } catch { return record.body; } });
 </script>
 <details class="landing-record" data-comment={record.id}>
-  <summary><span>Landing review record · {actorName(data, record.actor)}{record.landing_review ? '' : ' · not written as main'} · <time datetime={record.recorded_at}>{at}</time>{#if record.amended} · Edited{/if}</span></summary>
-  <p class="note">A record for main's landing check, not install approval or the current merge state.</p>
+  <summary><span>Landing review record · {actorName(data, record.actor)}{record.landing_review ? '' : ' · not written as main'} · <time datetime={record.recorded_at}>{at}</time>{record.amended ? ' · Edited' : ''}</span></summary>
+  <p class="note">A record for the landing check. It is not install approval, the current merge state or a Wiki review.</p>
   <pre>{text}</pre>
   {#if record.amended}<p class="note">Original</p><pre>{record.amended.original}</pre>{/if}
 </details>
 <style>
   .landing-record { border-top: 1px solid var(--line); padding-top: var(--g2); margin: var(--g2) 0; font-size: var(--fs-ui); color: var(--fg-muted); }
+  summary::before { color: var(--fg); }
   summary { cursor: pointer; line-height: 1.5; overflow-wrap: anywhere; }
   .note { margin: var(--g1) 0; }
   pre { margin: var(--g1) 0; font-size: var(--fs-ui); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); }

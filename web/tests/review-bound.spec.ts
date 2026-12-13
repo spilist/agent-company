@@ -85,7 +85,7 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     const data = fixture();
     data.comments = [
       said(1, 'owner', 'Looks right at this commit.', { report: 'report', report_commit: head }),
-      said(2, 'owner', JSON.stringify({ review: receipt, verdict: 'pass' }), { report: 'report', report_commit: head, landing_review: true }),
+      said(2, 'owner', JSON.stringify({ review: receipt, verdict: 'pass' }), { report: 'report', report_commit: head, landing_review: true, amended: { id: 'amend-2', at: '2026-12-09T00:06:00.000Z', digest: 'amended-2', original: 'first draft of the decision' } }),
       // Stored before this field existed, in the automatic record's words: still an ordinary message.
       said(3, 'owner', '보고 report의 독립 검토 (pass): written before records were marked'),
       said(4, 'owner', JSON.stringify({ review: receipt, verdict: 'blocker' }), { report: 'report', report_commit: head, landing_review: false }),
@@ -117,20 +117,21 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     await expect(card.locator('.review-status')).toHaveText('Review: unknown · no receipt for aaaaaaa');
     const records = card.locator('details.landing-record');
     await expect(records).toHaveCount(2);
-    await expect(records.nth(0).locator('summary')).toHaveText(/^Landing review record · owner · .+$/);
+    await expect(records.nth(0).locator('summary')).toHaveText(/^Landing review record · owner · .+ · Edited$/);
     await expect(records.nth(1).locator('summary')).toContainText('not written as main');
     // Folded, no conclusion shows; the summary carries no part of the body.
     for (const record of await records.all()) {
       await expect(record).not.toHaveAttribute('open');
-      await expect(record.locator('pre')).toBeHidden();
+      await expect(record.locator('pre').first()).toBeHidden();
       await expect(record.locator('summary')).not.toContainText(/pass|blocker|verdict/);
     }
     await shot(page, info, `${name}-landing-folded`);
     await records.nth(0).locator('summary').click();
-    await expect(records.nth(0)).toContainText('not install approval or the current merge state');
-    await expect(records.nth(0).locator('pre')).toContainText(reference);
-    await expect(records.nth(0).locator('pre')).toContainText(receipt.observation);
-    await expect(records.nth(0).locator('pre')).toContainText('"verdict": "pass"');
+    await expect(records.nth(0)).toContainText('It is not install approval, the current merge state or a Wiki review.');
+    await expect(records.nth(0).locator('pre').first()).toContainText(reference);
+    await expect(records.nth(0).locator('pre').first()).toContainText(receipt.observation);
+    await expect(records.nth(0).locator('pre').first()).toContainText('"verdict": "pass"');
+    await expect(records.nth(0).locator('pre').nth(1)).toHaveText('first draft of the decision');
     expect(await records.nth(0).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await records.nth(0).scrollIntoViewIfNeeded();
     await shot(page, info, `${name}-landing-open`);
@@ -148,5 +149,13 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
     await expect(page.locator('[data-recent="work"] b')).toHaveText('보고 report의 독립 검토 (pass): written before records were marked');
+    // The reader shows the same conversation with the records folded.
+    await page.goto('https://workspace.test/agent-company/?read=thread&id=work');
+    const access = page.getByLabel('Access key', { exact: true });
+    if (await access.isVisible()) { await access.fill('read-only-browser-test'); await page.getByRole('button', { name: 'Connect', exact: true }).click(); }
+    await expect(page.locator('section[data-entry]')).toHaveCount(2);
+    await expect(page.locator('details.landing-record')).toHaveCount(3);
+    await expect(page.locator('details.landing-record pre').first()).toBeHidden();
+    await shot(page, info, `${name}-landing-reader`);
   });
 }
