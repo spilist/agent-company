@@ -3,6 +3,7 @@ use super::{Connection, Result, generated, main_history, ws_generated};
 pub(super) const UNREAD: &str = r#"
 FROM delivery_posts c
 WHERE thread=?1 AND not_own(c.actor,?2)
+AND json_extract(c.source,'$.kind') IS NOT 'landing_review'
 AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)
 AND selected(
     COALESCE(c.receiver=?2,0),

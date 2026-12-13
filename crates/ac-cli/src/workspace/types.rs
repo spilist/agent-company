@@ -306,7 +306,8 @@ pub struct Comment {
     #[serde(skip)]
     pub source_kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub main_at_write: Option<bool>,
+    /// Present only on landing records. True when authored as main.
+    pub landing_review: Option<bool>,
     /// The work report this message answers, when it was written on a report card.
     pub report: Option<String>,
     /// That report's commit as recorded when this message was written.

@@ -87,8 +87,24 @@ pub(crate) fn append_anchored(
     if !body.is_empty() {
         content.insert(0, json!({"type":"text","text":body}));
     }
-    let (encoded, digest) =
-        event_with_kind(db, request, thread, body, content, at, None, "message")?;
+    let kind = match &request.command {
+        Command::Comment {
+            landing_review: Some(true),
+            in_reply_to,
+            request_reply,
+            ..
+        } => {
+            if request.actor == "commander" || in_reply_to.is_some() || *request_reply == Some(true)
+            {
+                return Err(
+                    "Landing review records cannot carry conversation requests or replies".into(),
+                );
+            }
+            "landing_review"
+        }
+        _ => "message",
+    };
+    let (encoded, digest) = event_with_kind(db, request, thread, body, content, at, None, kind)?;
     let (report, report_commit): (Option<String>, Option<String>) =
         anchor.map_or((None, None), |(report, commit)| {
             (

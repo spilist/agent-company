@@ -432,7 +432,7 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
                 w.apply(
                     key,
                     "worker-a",
-                    json!({"operation":"comment","thread":task,"report":"ws-first-report",
+                    json!({"operation":"comment","landing_review":true,"thread":task,"report":"ws-first-report",
                     "body":json!({"review":evidence,"verdict":verdict}).to_string()}),
                 );
             };

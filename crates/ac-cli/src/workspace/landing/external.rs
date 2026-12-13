@@ -78,7 +78,7 @@ impl Receipt {
                 generated::review_slot(
                     c["thread"] == task,
                     c["report"] == report,
-                    c["main_at_write"] == true,
+                    c["landing_review"] == true,
                 )
             })
         });

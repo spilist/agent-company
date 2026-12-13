@@ -52,3 +52,38 @@ fn builtin_external_blocker_blocks_merge() {
 fn builtin_external_missing_waits_without_merge() {
     builtin_provider_flow(12);
 }
+
+#[test]
+fn landing_decision_preserves_a_commander_question_until_a_real_report_reply() {
+    use serde_json::json;
+    let w = super::workspace();
+    let task = "ws-review-task";
+    w.apply("review","commander",json!({"operation":"open","title":"Review","body":"Check","requirements":"Verify","session":"worker-b","consumer":"commander"}));
+    w.apply(
+        "pick-review",
+        "worker-b",
+        json!({"operation":"take","task":task,"expected":w.basis_for(task)}),
+    );
+    w.apply("deliver-review","worker-b",json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":"ws-pick-review","summary":"Checked","commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Checked"}]}));
+    w.apply(
+        "pending-question",
+        "commander",
+        json!({"operation":"comment","thread":task,"body":"What changed?"}),
+    );
+    let pending = || {
+        w.show()["owed_replies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["comment"] == "pending-question")
+    };
+    assert!(pending());
+    let mut comment = json!({"operation":"comment","thread":task,"landing_review":true,"report":"ws-deliver-review",
+        "body":json!({"verdict":"pass","review":{"reference":"fixture","observation":"Checked"}}).to_string()});
+    w.apply("decision", "worker-b", comment.clone());
+    assert!(pending());
+    comment.as_object_mut().unwrap().remove("landing_review");
+    comment["body"] = json!("The report includes the new evidence.");
+    w.apply("actual-reply", "worker-b", comment);
+    assert!(!pending());
+}

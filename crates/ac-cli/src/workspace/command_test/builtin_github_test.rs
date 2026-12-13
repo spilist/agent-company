@@ -77,7 +77,7 @@ fn decide(w: &Workspace, task: &str, report: &str, actor: &str, verdict: &str) {
     w.apply(
         &format!("judge-{report}"),
         actor,
-        json!({"operation":"comment","thread":task,"report":report,
+        json!({"operation":"comment","landing_review":true,"thread":task,"report":report,
         "body":json!({"review":review,"verdict":verdict}).to_string()}),
     );
 }

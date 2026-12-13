@@ -23,8 +23,14 @@ The CLI collects a receipt, including a digest over the review and all following
 Only an explicit main decision on that evidence can authorize submission.
 A new main can rely on a recorded decision made as main.
 A worker comment cannot become a decision through promotion.
-The latest main comment bound to that report takes precedence even if malformed or amended.
+The latest main review record bound to that report takes precedence even if malformed or amended.
 The separate installation decision still applies.
+A final workspace read after collecting the GitHub comments catches a correction made while the last request was in flight.
+Before installation the queue checks main’s decision again.
+An ordinary main reply clears an outstanding question in the conversation.
+The original comment adapter also made an automatic review or JSON verdict look like a reply.
+The generated comment field marks a separate landing record so the shared message selector excludes both from conversation coverage and reply accounting.
+The workspace fixture keeps a question owed through the verdict and then answers it on the same report card.
 
 The [manual fixture](../../../crates/ac-cli/src/workspace/landing/manual_review_tests.rs) replaces the review, removes a reply or changes only its text during the final read.
 Each change stops before reservation and the unchanged discussion with an explicit pass reaches the pinned merge.

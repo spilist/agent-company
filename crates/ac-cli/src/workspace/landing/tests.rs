@@ -107,7 +107,18 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
         "bind",
         json!({"operation":"bind","commission":"main","generation":0,"session":"former","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}),
     );
+    apply(
+        "question",
+        json!({"operation":"comment","thread":work.task,"body":"What happened?"}),
+    );
     post("former", "main text", "pass").unwrap();
+    assert!(
+        store::show(root, None, None)
+            .unwrap()
+            .owed_replies
+            .iter()
+            .any(|r| r.comment == "question")
+    );
     for result in [
         post("former", "worker text", "pass"),
         post("successor", "worker text", "pass"),

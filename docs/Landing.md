@@ -322,14 +322,14 @@ Use a new file outside the checkout for `FILE`.
 
 ```sh
 jq -e --arg key "$REQUEST" --arg task "$TASK" --arg report "$REPORT" --arg verdict "$VERDICT" '
-  {key:$key,command:{operation:"comment",thread:$task,report:$report,
+  {key:$key,command:{operation:"comment",thread:$task,report:$report,landing_review:true,
     body:({review:.,verdict:$verdict}|tojson)}}' review.json > "$FILE"
 "$AC" workspace apply "$ENDPOINT" "$KEY" "$FILE"
 ```
 
-The latest report-bound task comment written as main controls this decision across handoff.
+The latest report-bound `landing_review` comment written as main controls this decision across handoff.
 Use a new comment for corrections. Amendments, unrelated text in that slot and stale evidence hold the merge.
-Leave ordinary notes without a report binding.
+Ordinary report replies remain conversation. Only review records carry the flag, so a verdict cannot answer a pending commander question.
 The queue sends a new notice when the evidence changes.
 A manual attempt with no current decision prints the evidence needed.
 Before launching installation the queue checks the recorded decision again. A later blocker keeps the hold until main resolves it.
