@@ -3,16 +3,16 @@ EXTENDS Integers, FiniteSets
 
 \* One session. A message has texts numbered from 0, its original, to `latest`; an amendment adds
 \* one. `held` is the text the session is recorded as holding of a message, None for nothing,
-\* `read` the texts it read for itself with show, and `kept` the highest text a hand
-\* acknowledgement recorded as held. An attempt is <<id, message, text, corrects>>, where `corrects`
+\* `read` the texts it read for itself with show, and `kept` the highest text it acknowledged by
+\* hand. An attempt is <<id, message, text, corrects>>, where `corrects`
 \* is what was held when it was recorded; a request on the wire and a refusal also carry the
-\* controller run that asked. RecordFirst, AnsweredUndo, Exclusive, Guarded, AckRead, GiveBack, SendWhileDown and
-\* OwnText are TRUE in the product. A hook's claim is one transaction that records the attempt and
+\* controller run that asked. RecordFirst, AnsweredUndo, Exclusive, Guarded, AckRead, GiveBack, SendWhileDown,
+\* OwnText and KeepRead are TRUE in the product. A hook's claim is one transaction that records the attempt and
 \* answers its text. A request is answered within ten seconds and an attempt is in flight for
 \* thirty, so a refusal is undone only while its attempt is in flight. One message with one
 \* amendment gives two texts and two attempts, which is the least under which every broken variant
 \* violates its invariant; messages couple only through InFlight.
-CONSTANTS Messages, Attempts, Runs, Amendments, RecordFirst, AnsweredUndo, Exclusive, Guarded, AckRead, GiveBack, SendWhileDown, OwnText
+CONSTANTS Messages, Attempts, Runs, Amendments, RecordFirst, AnsweredUndo, Exclusive, Guarded, AckRead, GiveBack, SendWhileDown, OwnText, KeepRead
 VARIABLES latest, held, read, next, recorded, hand, wire, refused, run, typed, seen, expired, handed, kept, HostUp, typedDown
 vars == <<latest, held, read, next, recorded, hand, wire, refused, run, typed, seen, expired, handed, kept, HostUp, typedDown>>
 
@@ -56,11 +56,13 @@ Refuse == \E r \in wire : /\ wire' = wire \ {r} /\ refused' = refused \cup {r}
                           /\ UNCHANGED <<latest, held, read, next, recorded, hand, run, typed, seen, expired, handed, kept, HostUp, typedDown>>
 
 \* Only a refusal read by the run that asked takes the attempt back, and with it only the text the
-\* attempt gave: the session then holds what the attempt corrected, unless it holds another text.
+\* attempt gave: the session then holds what the attempt corrected, unless it holds another text,
+\* and never less than the highest text it acknowledged by hand, even the refused text itself.
 Undo == \E r \in (IF AnsweredUndo THEN refused ELSE wire) : LET a == r[1] IN
     /\ r[2] = run /\ a \in recorded /\ a \notin expired
     /\ recorded' = recorded \ {a}
-    /\ held' = [held EXCEPT ![a[2]] = IF GiveBack /\ (OwnText => @ = a[3]) THEN a[4] ELSE @]
+    /\ held' = [held EXCEPT ![a[2]] = IF GiveBack /\ (OwnText => @ = a[3])
+                                       THEN (IF KeepRead /\ a[4] < kept[a[2]] THEN kept[a[2]] ELSE a[4]) ELSE @]
     /\ refused' = refused \ {r}
     /\ UNCHANGED <<latest, read, next, hand, wire, run, typed, seen, expired, handed, kept, HostUp, typedDown>>
 
@@ -79,7 +81,7 @@ Show == \E m \in Messages :
     /\ UNCHANGED <<latest, held, next, recorded, hand, wire, refused, run, typed, seen, expired, handed, kept, HostUp, typedDown>>
 Acknowledge == \E m \in Messages : \E v \in read[m] \cup {a[3] : a \in {b \in typed \cup handed : b[2] = m}} :
     /\ held' = [held EXCEPT ![m] = IF AckRead THEN (IF @ < v THEN v ELSE @) ELSE latest[m]]
-    /\ kept' = [kept EXCEPT ![m] = IF held[m] < held'[m] THEN held'[m] ELSE @]
+    /\ kept' = [kept EXCEPT ![m] = IF @ < v THEN v ELSE @]
     /\ UNCHANGED <<latest, read, next, recorded, hand, wire, refused, run, typed, seen, expired, handed, HostUp, typedDown>>
 
 Down == /\ HostUp /\ HostUp' = FALSE
@@ -97,7 +99,7 @@ RecordedBeforeTyped == typed \subseteq recorded
 OneInFlight == Cardinality(InFlight) <= 1
 \* A text recorded as held is one a recorded attempt gave or the session read for itself.
 HeldWasGiven == \A m \in Messages : held[m] # None => held[m] \in Given(m)
-\* A text a hand acknowledgement recorded as held is never taken back by the undo of a refusal.
+\* A text acknowledged by hand is never taken back by the undo of a refusal.
 HandKept == \A m \in Messages : kept[m] <= held[m]
 \* Nothing is typed into the session while its host is down; a send while down is the one
 \* broken variant, beside the seven that break the invariants above.

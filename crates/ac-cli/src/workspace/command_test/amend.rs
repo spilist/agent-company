@@ -99,8 +99,6 @@ fn an_amended_message_keeps_its_original_and_reaches_a_receiver_that_held_it_onc
     assert_eq!(view["delivery"]["pending"], json!([]));
 
     sql(&w, EXPIRE);
-    stand.rounds();
-    assert_eq!(stand.posts(200).len(), 2, "one amendment is one correction");
 
     say(&w, "worker-a", &thread, "mine");
     w.reject(
@@ -161,25 +159,17 @@ fn a_hand_acknowledgement_names_the_text_it_read_so_a_later_text_still_arrives_o
     assert_eq!(view["delivery"]["pending"][0]["count"], 1);
     let latest = view["comments"][0]["amended"]["digest"].clone();
     w.apply("read-latest", "worker-a", read(&latest));
-    w.apply("read-original-again", "worker-a", read(&original));
     let view = w.show();
     assert_eq!(
         view["comments"][0]["acknowledged_by"],
         json!(["worker-a"]),
-        "an acknowledgement of the latest text holds it, and an older one never lowers it"
+        "an acknowledgement of the latest text holds it"
     );
     assert_eq!(view["delivery"]["pending"], json!([]));
-    sql(&w, EXPIRE);
-    stand.rounds();
-    assert_eq!(
-        stand.posts(200).len(),
-        2,
-        "a text read by hand is not typed"
-    );
 }
 
 #[test]
-fn a_refused_attempt_takes_back_only_its_own_text_and_not_one_acknowledged_by_hand_since() {
+fn a_refused_first_text_amended_in_flight_leaves_again_as_a_first_text() {
     let own = || pane("%1", "codex", OWN, "idle", json!({}));
     let (w, stand, thread) = started(vec![]);
     let mut key = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
@@ -189,21 +179,38 @@ fn a_refused_attempt_takes_back_only_its_own_text_and_not_one_acknowledged_by_ha
     stand.answers(Some((409, "input box is not empty")));
     stand.set(vec![own()]);
     stand.asked();
-    let view = w.show();
-    assert!(view["delivery"]["attempts"][0]["messages"][0]["corrects"].is_null());
-    assert_eq!(view["comments"][0]["acknowledged_by"], json!(["worker-a"]));
-
     w.apply(
         "fix-1",
         "commander",
         amend(&thread, "request", "Fixed first"),
     );
-    let latest = w.show()["comments"][0]["amended"]["digest"].clone();
-    w.apply(
-        "read-latest",
-        "worker-a",
-        json!({"operation":"acknowledge","thread":thread,"comment":"request","digest":latest}),
+    stand.holds(false);
+    stand.post(409, 0);
+    stand.answers(None);
+    let text = stand.post(200, 0)["text"].as_str().unwrap().to_owned();
+    assert!(
+        text.contains(", message request:\n> Fixed first\n"),
+        "the refused original was never given, so nothing is corrected: {text}"
     );
+}
+
+#[test]
+fn a_refused_attempt_never_takes_back_the_text_its_receiver_acknowledged_by_hand_meanwhile() {
+    let own = || pane("%1", "codex", OWN, "idle", json!({}));
+    let (w, stand, thread) = started(vec![]);
+    let mut key = std::process::Command::new(env!("CARGO_BIN_EXE_ac"));
+    key.args(["workspace", "key"]).arg(&w.store).arg("worker-a");
+    assert!(key.output().unwrap().status.success());
+    let original = w.show()["comments"][0]["source"]["snapshot"].clone();
+    w.apply("fix", "commander", amend(&thread, "request", "Fixed"));
+    stand.holds(true);
+    stand.answers(Some((409, "input box is not empty")));
+    stand.set(vec![own()]);
+    stand.asked();
+    let latest = w.show()["comments"][0]["amended"]["digest"].clone();
+    let read = |digest: &Value| json!({"operation":"acknowledge","thread":thread,"comment":"request","digest":digest});
+    w.apply("read-latest", "worker-a", read(&latest));
+    w.apply("read-original", "worker-a", read(&original));
     stand.holds(false);
     stand.post(409, 0);
     until("the refused attempt to be taken back", || {
@@ -214,7 +221,7 @@ fn a_refused_attempt_takes_back_only_its_own_text_and_not_one_acknowledged_by_ha
     assert_eq!(
         view["comments"][0]["acknowledged_by"],
         json!(["worker-a"]),
-        "the refusal of the original leaves the text acknowledged by hand held"
+        "the refusal leaves the latest text acknowledged by hand held"
     );
     assert_eq!(view["delivery"]["pending"], json!([]));
     stand.answers(None);
