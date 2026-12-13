@@ -1,6 +1,7 @@
 import Lean
 import Translate
 import Delivery.Recipient
+import Delivery.Hold
 
 namespace AcDelivery
 
@@ -193,84 +194,6 @@ theorem input_is_sent_exactly_to_a_ready_receiver_of_a_due_conversation
 it. -/
 def seen (matched approximate named : Bool) : Bool := matched && !approximate && named
 
-/-- What a receiver holds of a message is the number of the last amendment it was given with it,
-zero for the original text, or nothing. It is owed the message while it holds nothing, and owed a
-correction while it holds a text older than the latest. -/
-def outstanding (held : Option Nat) (latest : Nat) : Bool := !held.any (latest ≤ ·)
-
-/-- An outstanding text is a correction when the receiver already holds an earlier text of the message;
-a message amended before it was received leaves once, with its latest text. -/
-def correction (held : Option Nat) (latest : Nat) : Bool := held.any (· < latest)
-
-theorem a_text_is_owed_exactly_to_a_receiver_holding_nothing_or_an_older_text
-    (held : Option Nat) (latest : Nat) :
-    outstanding held latest = true ↔ held = none ∨ ∃ had, held = some had ∧ had < latest := by
-  cases held <;> simp [outstanding]
-
-theorem a_correction_goes_exactly_to_a_receiver_that_holds_an_older_text
-    (held : Option Nat) (latest : Nat) :
-    correction held latest = true ↔ ∃ had, held = some had ∧ had < latest := by
-  cases held <;> simp [correction]
-
-theorem every_correction_is_outstanding (held : Option Nat) (latest : Nat)
-    (corrects : correction held latest = true) : outstanding held latest = true := by
-  cases held <;> simp_all [correction, outstanding]
-
-/-- Giving a receiver the latest text ends what it is owed, so one amendment is delivered once. -/
-theorem nothing_is_owed_once_the_latest_text_is_held (latest : Nat) :
-    outstanding (some latest) latest = false := by simp [outstanding]
-
-theorem an_unamended_message_is_never_corrected (held : Option Nat) :
-    correction held 0 = false := by cases held <;> simp [correction]
-
-/-- What a receiver holds after it acknowledges by hand that it read the text numbered `read`:
-that text, unless it already holds a later one. An acknowledgement names the text that was read,
-so a receiver that read only an earlier text is still owed the correction. -/
-def acknowledged (held : Option Nat) (read : Nat) : Nat :=
-  match held with
-  | some had => if had < read then read else had
-  | none => read
-
-theorem an_acknowledgement_holds_exactly_the_later_of_the_text_read_and_the_text_held
-    (held : Option Nat) (read : Nat) :
-    acknowledged held read = match held with | some had => max had read | none => read := by
-  cases held with
-  | none => simp [acknowledged]
-  | some had => simp only [acknowledged]; split <;> omega
-
-/-- Acknowledging an earlier text than the latest leaves the correction owed. -/
-theorem a_correction_stays_owed_after_acknowledging_an_earlier_text
-    (held : Option Nat) (read latest : Nat) (earlier : read < latest)
-    (owed : outstanding held latest = true) :
-    outstanding (some (acknowledged held read)) latest = true := by
-  cases held with
-  | none => simp [acknowledged, outstanding]; omega
-  | some had =>
-    have older : had < latest := by simpa [outstanding] using owed
-    simp only [acknowledged]; split <;> simp [outstanding] <;> omega
-
-theorem nothing_is_owed_after_acknowledging_the_latest_text (held : Option Nat) (latest : Nat)
-    (within : ∀ had, held = some had → had ≤ latest) :
-    outstanding (some (acknowledged held latest)) latest = false := by
-  cases held with
-  | none => simp [acknowledged, outstanding]
-  | some had =>
-    have := within had rfl
-    simp only [acknowledged]; split <;> simp [outstanding] <;> omega
-
-/-- What a receiver holds once an attempt that gave it the text numbered `gave` was refused: what
-it held before that attempt (`corrects`, nothing for a first text), but only while it still holds
-the refused text. A text it was given or acknowledged since stays held. -/
-def restored (held : Option Nat) (gave : Nat) (corrects : Option Nat) : Option Nat :=
-  match held with
-  | some had => if had == gave then corrects else some had
-  | none => none
-
-theorem a_refusal_takes_back_exactly_the_text_its_attempt_gave
-    (held : Option Nat) (gave : Nat) (corrects : Option Nat) :
-    restored held gave corrects = if held = some gave then corrects else held := by
-  cases held <;> simp [restored]
-
 /-- The bytes of one typed text. -/
 def limit : Nat := 12288
 /-- The most messages one typed text holds. -/
@@ -421,7 +344,7 @@ theorem standing_is_valid_exactly_when_ordered_covered_neither_superseded_nor_la
   cases ordered <;> cases covered <;> cases superseded <;> cases later <;> decide
 
 def readable : String :=
-  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A session on another machine is addressed the same way through overlord's peers: input is sent only to the one answering host that holds the session, it waits while its host does not answer, and two hosts holding it reads as ambiguous with nothing sent. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. An unread commander message takes precedence over an idle reminder to main. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. An acknowledgement made by hand names the text that was read and never lowers what the receiver holds, and a refused attempt takes back only the text it gave. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. A worker session's comment is a conversation record: it is never typed to any session and stays readable in the conversation, except a report or wait notice identified by its structured source kind which is typed once to the current main; a worker asks through its report or wait notice, an open promise (show only), or an answer; only the commander's, the current main's, automated, non-session system comments, and report or wait notices to main are typed, with an answer to the current main's question preempting suppression. On a main route a new holder inherits main’s exact delivery receipts and responses. A receipt alone leaves a reply owed. Resolving a reply preserves the instruction. Typing, work completion and knowledge incorporation are distinct.\n"
+  "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A session on another machine is addressed the same way through overlord's peers: input is sent only to the one answering host that holds the session, it waits while its host does not answer, and two hosts holding it reads as ambiguous with nothing sent. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. An unread commander message takes precedence over an idle reminder to main. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. An acknowledgement made by hand names the text that was read and never lowers what the receiver holds, and a refused attempt takes back only the text it gave, never a text the receiver acknowledged by hand. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. A worker session's comment is a conversation record: it is never typed to any session and stays readable in the conversation, except a report or wait notice identified by its structured source kind which is typed once to the current main; a worker asks through its report or wait notice, an open promise (show only), or an answer; only the commander's, the current main's, automated, non-session system comments, and report or wait notices to main are typed, with an answer to the current main's question preempting suppression. On a main route a new holder inherits main’s exact delivery receipts and responses. A receipt alone leaves a reply owed. Resolving a reply preserves the instruction. Typing, work completion and knowledge incorporation are distinct.\n"
 
 rust_module rules where
   emit_fn due
