@@ -106,6 +106,56 @@ pub(in crate::workspace::worker) fn open(store: &Path) -> Result<Vec<Reservation
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+/// One row of the peer ledger as evidence: the session name, task, host, the CLI it
+/// registered and whether registration completed.
+pub(super) struct PeerStart {
+    pub name: String,
+    pub task: String,
+    pub host: String,
+    pub agent: Option<String>,
+    pub registered: bool,
+}
+
+/// Every peer reservation, including finished ones. Every peer start writes this ledger, so
+/// a missing file or table means none was recorded. `None` means the ledger cannot be read,
+/// so a remote origin is unknown rather than manual. Only a registered or
+/// finished row with its CLI is evidence of a start; a reserved row may hide a registration
+/// whose ledger update was lost, so it leaves its session's origin unknown.
+pub(super) fn evidence(store: &Path) -> Option<Vec<PeerStart>> {
+    let path = store.join("worker-resume.sqlite");
+    if !path.exists() {
+        return Some(Vec::new());
+    }
+    let db = storage::read_database(&path).ok()?;
+    let table: Option<i64> = db
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='peer_starts'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()?;
+    if table.is_none() {
+        return Some(Vec::new());
+    }
+    let mut statement = db
+        .prepare("SELECT name,task,host,agent,state FROM peer_starts")
+        .ok()?;
+    let rows = statement
+        .query_map([], |r| {
+            let state: String = r.get(4)?;
+            Ok(PeerStart {
+                name: r.get(0)?,
+                task: r.get(1)?,
+                host: r.get(2)?,
+                agent: r.get(3)?,
+                registered: state != "reserved",
+            })
+        })
+        .ok()?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().ok()
+}
+
 /// The seat reason for a task a peer holds: the worker, host and reservation time.
 pub(in crate::workspace::worker) fn held_reason(store: &Path, task: &str) -> Option<String> {
     let peer = open(store).ok()?.into_iter().find(|r| r.task == task)?;
