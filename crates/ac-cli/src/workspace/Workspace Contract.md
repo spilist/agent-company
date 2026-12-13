@@ -269,6 +269,10 @@ It concerns its conversation's target, its links and the goals and work that con
 A goal's key is `mission:ID` and an area's `area:REPOSITORY:ID`, so two repositories may name the same area and no key is a repository's slug.
 A conversation stays on its goal's whiteboard or on the board for everything else. The standing checks belong to the home repository's area of the company's work.
 The commander or bound main with `manage` uses [place_goal](repositories/placement.rs) with `mission`, an `area` ID listed exactly once in that goal's repository, a nonblank `reason` and `previous` set to the current placement's request key or null for the first placement.
+To change just the board name, repeat the listed area and include the current journal `mission_revision` and a nonblank `display_title`.
+Supply the current revision alone to restore the mission title. Omit both fields to keep the name when moving between areas.
+The last explicit edit supplies `goals[].title` only for that revision. A mission revision restores the new mission title.
+The journal retains the original words, mission titles and work history. Placement changes leave task expectations and acceptance intact.
 The latest successful request supplies `goals[].area` with `id`, `key`, `actor` and `reason`. If its catalogue entry becomes unavailable or ambiguous, the record remains and the goal and its conversations count under `no_area` until the entry returns or the placement changes.
 `repositories` lists each registered repository with its `slug`, `remote`, the registering `actor` and `reason`, whether this host maps it to a `checkout` that exists and the `areas` that checkout's `docs/Areas.yaml` names; the `repository` operation, which needs `manage` and so is the commander's or main's, registers one, and `ac` is registered by the schema upgrade that adds the table.
 A goal and a task each carry the `repository` they belong to, a goal's or task's own, else its goal's, else `ac`, so a record made before repositories existed reads as `ac` and no row was migrated; `decisions` name the repository of their goal, none for a question about main, a session or a document.
