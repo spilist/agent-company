@@ -1,8 +1,8 @@
-A comment edit spanning a hidden interval must leave the foreground sample count unchanged.
+A [workspace](../../../web/Workspace.md) comment edit spanning a hidden interval must leave the foreground sample count unchanged.
 
 ## Observation
 
-The first [browser test](../../../web/tests/browser-timings.spec.ts) showed two samples after an interrupted input and a foreground input.
+The first [browser test](../../../web/tests/company-stats.spec.ts) showed two samples after an interrupted input and a foreground input.
 Moving the interruption from the target listener to the first animation callback yielded one.
 The target listener can hide and restore the document before the delegated [composer handler](../../../web/src/Composer.svelte) starts measuring.
 Invalidating queued callbacks covers the frame case but misses the earlier event timestamp.

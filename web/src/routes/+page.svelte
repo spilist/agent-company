@@ -1,7 +1,7 @@
 <script lang="ts">
   import { PageRelease } from '../release.svelte.ts';
   import { KeyboardDock } from '../keyboard.svelte.ts';
-  import { setContext, onMount, tick, untrack } from 'svelte';
+  import { setContext, onMount, tick } from 'svelte';
   import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte';
   import ViewportReading from '../ViewportReading.svelte';
   import PushSettings from '../PushSettings.svelte';
@@ -31,13 +31,7 @@
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte';
   import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, narrow } from '../workspace.ts';
-  import { BrowserTimings } from '../browserTimings.svelte.ts';
-  const timings = setContext(BrowserTimings, new BrowserTimings());
-  $effect(() => {
-    const login = needsLogin || (!shown && !resolving);
-    const actor = login ? undefined : shown?.actor;
-    untrack(() => timings.observe(actor, login));
-  });
+  import { trackBrowserTimings } from '../browserTimings.svelte.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -46,12 +40,10 @@
   const shown = $derived<First | Workspace | null>(data ?? first);
   const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && (!!loadPending(seen.actor) || composing(seen.actor)), asked);
   let token = $state('');
-  let connected = $state(false);
-  let busy = $state(false);
+  let connected = $state(false), busy = $state(false);
   let activeSubmission = $state('');
   let loaded = $state(false);
-  let error = $state('');
-  let connectionError = $state('');
+  let error = $state(''), connectionError = $state('');
   let tag = '';
   let reading = $state<{ thread: string; id: string }>();
   let selected = $state('');
@@ -72,8 +64,7 @@
   const cycleTheme = () => { theme = nextTheme(theme); chooseTheme(theme); };
   let wide = $state(true);
   $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) { dock.current?.flush(); dismissPanel(); } wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
-  let collapsed = $state(false);
-  let menu = $state(false);
+  let collapsed = $state(false), menu = $state(false);
   // Until the first answer about who is looking, an empty frame is drawn and not the access-key form.
   let resolving = $state(true);
   let pending = $state<SavedSubmission | null>(null);
@@ -360,6 +351,7 @@
     if (!lost) history.replaceState(history.state, '', decision ? `${address}?decision=${encodeURIComponent(decision)}` : thread && query.has('conversation') ? address + '?conversation' : address);
     if (decision && !thread) tick().then(() => document.querySelector(`[data-decision="${CSS.escape(decision)}"]`)?.scrollIntoView({ block: 'start' }));
   }
+  const timings = trackBrowserTimings(() => shown?.actor, () => needsLogin || (!shown && !resolving));
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
     if (!readingPage) { landing = here(); if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
