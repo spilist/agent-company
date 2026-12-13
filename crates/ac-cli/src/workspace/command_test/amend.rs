@@ -82,10 +82,10 @@ fn an_amended_message_keeps_its_original_and_reaches_a_receiver_that_held_it_onc
     stand.post(409, 0);
     stand.answers(None);
     let second = stand.post(200, 1);
-    let at = w.show()["comments"][0]["amended"]["at"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let updated = &view["comments"][0];
+    assert_eq!(updated["body"], "Fixed twice");
+    assert_eq!(updated["amended"]["original"], original["body"]);
+    let at = updated["amended"]["at"].as_str().unwrap();
     let text = second["text"].as_str().unwrap();
     let head = format!(
         ", message request, corrected by its author at {at} and replacing the text you were given:\n> Fixed twice\n"
@@ -109,7 +109,9 @@ fn an_amended_message_keeps_its_original_and_reaches_a_receiver_that_held_it_onc
         amend(&thread, "mine", "Yours now"),
     );
     w.apply("fix-own", "worker-a", amend(&thread, "mine", "Mine, fixed"));
-    assert_eq!(w.show()["comments"][1]["body"], "Mine, fixed");
+    let view = w.show();
+    assert_eq!(view["comments"][0]["body"], "Fixed twice");
+    assert_eq!(view["comments"][1]["body"], "Mine, fixed");
     stand.rounds();
     assert_eq!(
         stand.posts(200).len(),

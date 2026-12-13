@@ -207,45 +207,46 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         .cloned()
         .collect();
     let mut comments = Vec::new();
-    let mut statement = tx.prepare(
-        "SELECT sequence,id,thread,actor,body,recorded_at,digest,source,report,report_commit,COALESCE(json_extract(source,'$.kind'),'message') FROM workspace_comments ORDER BY sequence",
-    )?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            Comment {
-                sequence: row.get(0)?,
-                id: row.get(1)?,
-                thread: row.get(2)?,
-                actor: row.get(3)?,
-                body: row.get(4)?,
-                recorded_at: row.get(5)?,
-                source: journal::Source {
-                    session: "ac.workspace".into(),
-                    event: row.get(1)?,
-                    snapshot: row.get(6)?,
-                },
-                acknowledged_by: vec![],
-                images: vec![],
-                source_kind: row.get(10)?,
-                report: row.get(8)?,
-                report_commit: row.get(9)?,
-                amended: None,
-                mark: super::board::generated::Mark::Covered,
-            },
-            row.get::<_, String>(7)?,
-        ))
-    })?;
-    for row in rows {
-        let (mut comment, source) = row?;
-        if !threads.iter().any(|t| t.id == comment.thread) {
+    let mut statement = tx.prepare(&format!(
+        "WITH latest AS (SELECT comment, MAX(sequence) AS seq FROM workspace_amendments GROUP BY comment)
+         SELECT {},
+                c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit
+         FROM workspace_comments c LEFT JOIN latest ON latest.comment=c.id
+         LEFT JOIN workspace_amendments a ON a.sequence=latest.seq ORDER BY c.sequence",
+        super::amendments::FIELDS,
+    ))?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let thread = row.get_ref("thread")?.as_str()?;
+        if !threads.iter().any(|t| t.id == thread) {
             continue;
         }
-        comment.images = super::images::from_source(&source)?;
-        comment.amended = super::amendments::latest(&tx, &comment.id)?;
-        if let Some(amended) = &comment.amended {
-            comment.body.clone_from(&amended.body);
-        }
-        comments.push(comment);
+        let source: crate::conversations::Event =
+            serde_json::from_str(row.get_ref("source")?.as_str()?)?;
+        let amended = super::amendments::read(row)?;
+        comments.push(Comment {
+            sequence: row.get("sequence")?,
+            id: row.get("id")?,
+            thread: thread.into(),
+            actor: row.get("actor")?,
+            body: match &amended {
+                Some(a) => a.body.clone(),
+                None => row.get("original")?,
+            },
+            recorded_at: row.get("recorded_at")?,
+            source: journal::Source {
+                session: "ac.workspace".into(),
+                event: row.get("id")?,
+                snapshot: row.get("digest")?,
+            },
+            acknowledged_by: vec![],
+            images: super::images::from_content(source.content),
+            source_kind: source.kind,
+            report: row.get("report")?,
+            report_commit: row.get("report_commit")?,
+            amended,
+            mark: super::board::generated::Mark::Covered,
+        });
     }
     acknowledgements(&tx, &mut comments)?;
     let mut owed_replies = super::owed::project(&tx, &every)?;

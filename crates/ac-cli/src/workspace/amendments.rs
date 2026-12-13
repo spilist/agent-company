@@ -23,25 +23,31 @@ pub struct Amended {
     pub body: String,
 }
 
-pub fn latest(db: &Connection, comment: &str) -> Result<Option<Amended>> {
-    let row = db.prepare_cached(
-        "SELECT a.id,a.recorded_at,a.digest,c.body,a.sequence,a.body FROM workspace_amendments a JOIN workspace_comments c ON c.id=a.comment WHERE a.comment=?1 ORDER BY a.sequence DESC LIMIT 1",
-    )?.query_row(
-        [comment],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, i64>(4)?, r.get(5)?)),
-    );
-    let Some((id, at, digest, original, sequence, body)) = row.optional()? else {
+// The point read and workspace snapshot use the same projection.
+pub(super) const FIELDS: &str =
+    "a.id AS amendment, a.recorded_at AS changed_at, a.digest AS changed_digest,
+     c.body AS original, a.sequence AS change_sequence, a.body AS corrected";
+
+pub(super) fn read(row: &rusqlite::Row<'_>) -> Result<Option<Amended>> {
+    let Some(id) = row.get("amendment")? else {
         return Ok(None);
     };
-    let sequence = u64::try_from(sequence)?;
     Ok(Some(Amended {
         id,
-        at,
-        digest,
-        original,
-        sequence,
-        body,
+        at: row.get("changed_at")?,
+        digest: row.get("changed_digest")?,
+        original: row.get("original")?,
+        sequence: u64::try_from(row.get::<_, i64>("change_sequence")?)?,
+        body: row.get("corrected")?,
     }))
+}
+
+pub fn latest(db: &Connection, comment: &str) -> Result<Option<Amended>> {
+    let mut statement = db.prepare_cached(&format!(
+        "SELECT {FIELDS} FROM workspace_amendments a JOIN workspace_comments c ON c.id=a.comment
+         WHERE a.comment=?1 ORDER BY a.sequence DESC LIMIT 1"
+    ))?;
+    statement.query([comment])?.next()?.map_or(Ok(None), read)
 }
 
 /// The number of the text of a message that has this digest: zero for the original, else its
