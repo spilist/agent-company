@@ -24,15 +24,15 @@ def retryDelay (failures : Nat) : Nat :=
 def retryDue (now deadline : Nat) : Bool := deadline ≤ now
 
 /-- A ready task may be picked by the seat loop exactly when it is untaken, unheld and
-has no open predecessor question. No idle worker is required: a fresh mission with only
+has no open predecessor question or automatic installation incident. No idle worker is required: a fresh mission with only
 ready work may still be picked. -/
-def seatCandidate (ready taken held predecessor routed : Bool) : Bool :=
-  ready && !taken && !held && !predecessor && routed
+def seatCandidate (ready taken held predecessor routed incident : Bool) : Bool :=
+  ready && !taken && !held && !predecessor && routed && !incident
 
-theorem a_seat_candidate_needs_all_five (ready taken held predecessor routed : Bool) :
-    seatCandidate ready taken held predecessor routed = true ↔
-      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧ routed = true := by
-  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;> decide
+theorem seat_candidate_excludes_automatic_incidents (ready taken held predecessor routed incident : Bool) :
+    seatCandidate ready taken held predecessor routed incident = true ↔
+      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧ routed = true ∧ incident = false := by
+  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;> cases incident <;> decide
 
 /-- What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
 nothing. Landing priority applies within the repository. -/

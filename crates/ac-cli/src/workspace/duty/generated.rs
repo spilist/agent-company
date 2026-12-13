@@ -45,6 +45,75 @@ pub fn hidden(character: char) -> bool {
     )
 }
 
+/// Compare against the previous install until an incident pins that baseline.
+/// The pinned baseline survives pruning of the previous sample.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SampleBasis {
+    Missing,
+    Previous,
+    Pinned,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn sample_basis(active: bool, previous: bool) -> SampleBasis {
+    if active {
+        SampleBasis::Pinned
+    } else if previous {
+        SampleBasis::Previous
+    } else {
+        SampleBasis::Missing
+    }
+}
+
+/// An older opening without a recorded origin can only be acknowledged
+/// if it already committed. Follow-up comments have a deterministic task ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SampleDelivery {
+    Acknowledge,
+    Retire,
+    Send,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn sample_delivery(committed: bool, opening: bool, has_origin: bool) -> SampleDelivery {
+    if committed {
+        SampleDelivery::Acknowledge
+    } else if opening && !has_origin {
+        SampleDelivery::Retire
+    } else {
+        SampleDelivery::Send
+    }
+}
+
+/// Only a measured install can supply recovery evidence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SampleAction {
+    Skip,
+    OpenWork,
+    Evidence,
+    Recover,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn sample_action(configured: bool, active: bool, measured: bool, slow: bool) -> SampleAction {
+    if !measured || (!configured && slow) {
+        SampleAction::Skip
+    } else if active {
+        if slow {
+            SampleAction::Evidence
+        } else {
+            SampleAction::Recover
+        }
+    } else if slow {
+        SampleAction::OpenWork
+    } else {
+        SampleAction::Skip
+    }
+}
+
 /// How long a condition may stay unknown before that is an occurrence, when its reporter states
 /// no time of its own.
 #[rustfmt::skip]
@@ -286,6 +355,68 @@ pub fn label(is_outage: bool, x: Placement) -> String {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for SampleBasis {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Missing" => Self::Missing,
+            "Previous" => Self::Previous,
+            "Pinned" => Self::Pinned,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Missing => serde_json::json!(["Missing"]),
+            Self::Previous => serde_json::json!(["Previous"]),
+            Self::Pinned => serde_json::json!(["Pinned"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for SampleDelivery {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Acknowledge" => Self::Acknowledge,
+            "Retire" => Self::Retire,
+            "Send" => Self::Send,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Acknowledge => serde_json::json!(["Acknowledge"]),
+            Self::Retire => serde_json::json!(["Retire"]),
+            Self::Send => serde_json::json!(["Send"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for SampleAction {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Skip" => Self::Skip,
+            "OpenWork" => Self::OpenWork,
+            "Evidence" => Self::Evidence,
+            "Recover" => Self::Recover,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Skip => serde_json::json!(["Skip"]),
+            Self::OpenWork => serde_json::json!(["OpenWork"]),
+            Self::Evidence => serde_json::json!(["Evidence"]),
+            Self::Recover => serde_json::json!(["Recover"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Seen {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -391,6 +522,9 @@ impl crate::test_lean::Case for Placement {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "sample_basis" => sample_basis(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "sample_delivery" => sample_delivery(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "default_unknown_seconds" => default_unknown_seconds().show(),
         "maximum_unknown_seconds" => maximum_unknown_seconds().show(),
         "default_settle_seconds" => default_settle_seconds().show(),

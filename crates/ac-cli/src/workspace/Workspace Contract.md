@@ -30,6 +30,18 @@ Both controller startup and administrative mutation refuse while another writer 
 `admin-apply STORE REQUEST.json` accepts an explicit actor and labels its receipt `local_administration`; it is not delegated workflow evidence.
 `admin-show STORE` remains a read-only local observation.
 `ac workspace upgrade` times one `show()` after the units come back and appends `{rev, at, ms, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock; the lock file is never unlinked); `show()` and the level-0 text board carry one `perf` line (current, previous, ratio) at attention above 1.5x the previous install (legacy `bin/perf_metrics.py:18`), unknown on first, missing, stale (48h), unreadable series or a latest revision other than the installed one; the ETag includes that `perf` status; a measurement failure is printed and never fails the install.
+Each new install has a random attempt ID. The latest row also carries the active regression baseline and undelivered work or comment evidence across pruning.
+A controller clock sends the first regression as authenticated work under the performance origin task’s mission, using the bound main as consumer and routing to the main role.
+Set `AC_PERF_ORIGIN` to an existing task ID in the settings file passed to `ac workspace upgrade`.
+Each successful sample with an absent or blank setting pauses delivery, new work and repeated delay comments while keeping the normal performance display.
+A measured recovery still closes the active series and queues one comment so a later slowdown can open separate work.
+A configured sample resumes the queue. Changing the setting affects only new incidents. Each incident keeps the origin captured with its first slow sample.
+If a legacy opening lacks an origin and a receipt, the controller logs and retires that incident and its dependent comments while retaining measurements. A committed opening keeps its task and receives follow-up comments.
+After main rotation the role follows the new main. Changing the named consumer requires an explicit task revision.
+An unavailable configured task, main, credentials or authority leaves the effect pending and logs a controller error.
+After a lost reply the clock checks the committed request key before rebuilding any request against a new conversation basis.
+Later measurements compare with the incident’s original baseline for follow-up comments, even when adjacent installs have the same slow time.
+A measurement within the threshold ends that series of comments. It supplies historical evidence only. The consumer still verifies and assesses the work.
 The most recent twelve samples appear newest first in `perf.history`, even when no sample represents the current install.
 Local verification time comes from a successful local run on the same tree, when recorded in the installation checkout.
 The optional CI observation comes from the verified pull request when the installed revision has the verified tree and the exact reserved base and head as its two parents.

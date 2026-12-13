@@ -240,7 +240,7 @@ pub fn run(args: &[&str]) -> Result<()> {
         &updates,
     );
     let rewritten = settings.with_extension("env.new");
-    fs::write(&rewritten, text)?;
+    fs::write(&rewritten, &text)?;
     fs::rename(&rewritten, settings)?;
     let link = runtime.join("current.new");
     let _ = fs::remove_file(&link);
@@ -289,7 +289,9 @@ pub fn run(args: &[&str]) -> Result<()> {
         return Err("Current workspace revision differs from the upgrade target".into());
     }
     // One installed state-build measurement per successful install, before GC.
-    super::perf::measure_and_append(store, revision);
+    let settings = super::settings::parse(&text);
+    let origin = settings.get("AC_PERF_ORIGIN").filter(|id| !id.is_empty());
+    super::perf::measure_and_append(store, revision, origin.map(String::as_str));
     for old in entries(&releases)? {
         if old != release && Some(old.as_path()) != previous.as_deref() {
             fs::remove_dir_all(old)?;

@@ -115,7 +115,7 @@ fn derive(inputs: &BTreeMap<String, String>) -> Vec<(&'static str, String)> {
     out
 }
 
-fn parse(text: &str) -> BTreeMap<String, String> {
+pub(super) fn parse(text: &str) -> BTreeMap<String, String> {
     text.lines()
         .filter_map(|line| {
             let line = line.trim();
