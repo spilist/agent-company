@@ -187,7 +187,7 @@ theorem peer_requires_all_observations (current fit mapped equipped authorized u
 
 
 /-- A fresh peer start has no session yet: it needs no prior work grant or capability list,
-and the host may hold only one open reservation. -/
+and the host must be unoccupied (`peerOccupies`). -/
 def peerStart (current fit mapped unoccupied : Bool) : Bool :=
   peerCandidate current fit mapped true true unoccupied
 
@@ -199,6 +199,40 @@ theorem an_old_offer_cannot_reserve (ageMs aheadMs : Nat) (old : 30000 ≤ ageMs
     (fit mapped unoccupied : Bool) :
     peerStart (offerCurrent ageMs aheadMs) fit mapped unoccupied = false := by
   simp [peerStart, peerCandidate, offerCurrent, Nat.not_lt.mpr old]
+
+/-- Whether one open reservation keeps its host from another. A reserved row is still being
+started; a registered worker works until it reported its task, after which its standing only
+leads to the exit (`Worker.lean`), so it keeps its slot on the peer but no longer its host. -/
+def peerOccupies (registered reported : Bool) : Bool := !registered || !reported
+
+theorem a_reservation_being_started_occupies (reported : Bool) :
+    peerOccupies false reported = true := by simp [peerOccupies]
+
+theorem an_unreported_worker_occupies : peerOccupies true false = true := rfl
+
+theorem a_reported_worker_only_retires : peerOccupies true true = false := rfl
+
+/-- What a host's `reserve` gets, over all of its open rows. A row still reserved is replayed, so a
+lost reply never opens a second reservation; any other occupying row makes the host busy; only a
+host whose open rows all retire may get a fresh reservation. -/
+inductive PeerReserve where
+  | replay | busy | fresh
+  deriving Repr, DecidableEq
+
+def peerReserve (anyReserved anyOccupying : Bool) : PeerReserve :=
+  if anyReserved then .replay
+  else if anyOccupying then .busy
+  else .fresh
+
+theorem a_reserved_row_is_always_replayed (anyOccupying : Bool) :
+    peerReserve true anyOccupying = .replay := by simp [peerReserve]
+
+theorem a_fresh_reservation_needs_no_occupying_row (anyReserved anyOccupying : Bool) :
+    peerReserve anyReserved anyOccupying = .fresh → anyReserved = false ∧ anyOccupying = false := by
+  cases anyReserved <;> cases anyOccupying <;> simp [peerReserve]
+
+theorem retiring_workers_never_block_a_fresh_reservation :
+    peerReserve false (peerOccupies true true) = .fresh := rfl
 
 /-- What the controller does with a reserved peer's registration. A registration that already
 happened is replayed before any gate, so a lost reply never strands a started worker. -/
@@ -238,6 +272,9 @@ rust_module rules where
   emit_fn offerCurrent
   emit_fn peerCandidate
   emit_fn peerStart
+  emit_fn peerOccupies
+  emit_type PeerReserve "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerReserve
   emit_type PeerRegister "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerRegister
   emit_fn peerFinish
