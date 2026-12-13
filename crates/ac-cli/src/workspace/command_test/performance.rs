@@ -316,7 +316,7 @@ fn check_bad_origin(legacy_first: bool) {
         w.stop();
     }
     let quoted = if legacy_first {
-        format!("'{origin}'")
+        format!("wrong\rAC_PERF_ORIGIN='{origin}'")
     } else {
         format!("\"{origin}\"")
     };

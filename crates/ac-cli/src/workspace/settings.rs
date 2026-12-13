@@ -159,14 +159,14 @@ pub(super) fn environment_value(text: &str, wanted: &str) -> Option<String> {
     for c in text.chars() {
         match mode {
             Mode::Key => match c {
-                '\n' => key.clear(),
+                '\n' | '\r' => key.clear(),
                 '#' | ';' if key.is_empty() => mode = Mode::Comment,
                 '=' if !key.is_empty() => mode = Mode::Before,
                 c if key.is_empty() && space(c) => (),
                 _ => key.push(c),
             },
             Mode::Before => match c {
-                '\n' => {
+                '\n' | '\r' => {
                     commit(&key, &value, wanted, &mut found);
                     key.clear();
                     value.clear();
@@ -186,7 +186,7 @@ pub(super) fn environment_value(text: &str, wanted: &str) -> Option<String> {
                 }
             },
             Mode::Bare => match c {
-                '\n' => {
+                '\n' | '\r' => {
                     if let Some(i) = trailing.take() {
                         value.truncate(i);
                     }
@@ -223,7 +223,7 @@ pub(super) fn environment_value(text: &str, wanted: &str) -> Option<String> {
                 _ => value.push(c),
             },
             Mode::BareEscape => {
-                if c != '\n' {
+                if !matches!(c, '\n' | '\r') {
                     value.push(c);
                 }
                 mode = Mode::Bare;
@@ -238,7 +238,7 @@ pub(super) fn environment_value(text: &str, wanted: &str) -> Option<String> {
                 mode = Mode::Double;
             }
             Mode::Comment => {
-                if c == '\n' {
+                if matches!(c, '\n' | '\r') {
                     mode = Mode::Key;
                 }
             }
@@ -615,10 +615,19 @@ mod tests {
             ("AC_PERF_ORIGIN='ws-task'\n", Some("ws-task")),
             ("AC_PERF_ORIGIN=\"ws-task\"\n", Some("ws-task")),
             ("AC_PERF_ORIGIN=\"ws-\"'task'\r\n", Some("ws-task")),
+            ("# comment\rAC_PERF_ORIGIN=ws-task\r", Some("ws-task")),
+            ("OTHER=x\rAC_PERF_ORIGIN=ws-task\n", Some("ws-task")),
+            (
+                "AC_PERF_ORIGIN=wrong\rAC_PERF_ORIGIN=ws-task\r",
+                Some("ws-task"),
+            ),
+            ("AC_PERF_ORIGIN=ws-\\\rtask\r", Some("ws-task")),
+            ("AC_PERF_ORIGIN=\"ws-\\\r\ntask\"\n", Some("ws-\\\r\ntask")),
             ("AC_PERF_ORIGIN=ws-\"task\"\n", Some("ws-\"task\"")),
             ("AC_PERF_ORIGIN=ws\\-task\n", Some("ws-task")),
             ("AC_PERF_ORIGIN=\"ws-\\\ntask\"\n", Some("ws-task")),
             ("AC_PERF_ORIGIN=ws-\\ task\n", Some("ws- task")),
+            ("AC_PERF_ORIGIN=ws-task\\ \n", Some("ws-task ")),
             ("AC_PERF_ORIGIN=\"ws-\\q\"\n", Some("ws-\\q")),
             (
                 "AC_PERF_ORIGIN=ws-task #not-a-comment\n",
