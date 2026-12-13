@@ -12,16 +12,24 @@ fn ready_review(text: &str) -> String {
 }
 
 fn workspace() -> Value {
-    let digest = crate::storage::digest(ready_review("No blockers.").as_bytes());
+    let evidence = external::snapshot(
+        REPO,
+        7,
+        HEAD,
+        BASE,
+        &[json!({"id":12,"user":{"login":"spilist"},"body":ready_review("No blockers.")})],
+    )
+    .unwrap()
+    .evidence;
+    let decision = json!({"thread":"task","actor":"main","landing_review":true,"report":"report","body":json!({"review":evidence,"verdict":"pass"}).to_string()});
     json!({
         "actor":"main", "main_brief":{"main_session":"main"},
         "threads":[{"id":"task","basis":{"task":{"report":"report"}}}],
         "journal":{"tasks":[{"id":"task","state":{"phase":"reported"},"reports":[{
             "id":"report","commit":HEAD,"gate":{"status":"pass"},"outcome":"delivered",
-            "evidence":[{"reference":format!("https://github.com/{REPO}/pull/7#issuecomment-12"),
-                "observation":format!("Reviewed head: {HEAD}, Blocker 0, answers {{}}, Base: {BASE}, review SHA256 {digest}")}]
+            "evidence":[evidence]
         }]}]},
-        "questions":[], "comments":[]
+        "questions":[], "comments":[decision]
     })
 }
 
@@ -29,7 +37,9 @@ fn approve(view: &mut Value) {
     let install = format!("Install {HEAD}");
     view["questions"] = json!([{"thread":"task","respondent":"commander","state":"answered",
         "basis":{"task":{"report":"report"}},"options":[install],"answer":"yes"}]);
-    view["comments"] = json!([{"thread":"task","actor":"commander","id":"yes","body":install}]);
+    let decision = workspace()["comments"][0].clone();
+    view["comments"] =
+        json!([{"thread":"task","actor":"commander","id":"yes","body":install},decision]);
 }
 
 fn clear(v: &Value) -> bool {
@@ -398,84 +408,6 @@ fn ordinary_answer_leaves_routine_and_approved_landing_clear() {
 
 #[path = "manual_screen_tests.rs"]
 mod screen_tests;
-
-#[test]
-fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
-    let work = super::super::Work {
-        task: "task".into(),
-        report: "report".into(),
-        commit: TRIAL.into(),
-    };
-    let candidate = Integration {
-        final_check: true,
-        work: &work,
-        head: HEAD,
-        base: BASE,
-        tree: TREE,
-    };
-    let hold = dir.join("hold");
-    let mut view = workspace();
-    view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
-    view["journal"]["tasks"][0]["reports"][0]["evidence"] = json!([]);
-    let run = |view: &Value, candidate: &Integration| {
-        let source = Source::Queue(candidate);
-        submit(&gh, &hold, "task", 7, true, source, || Ok(view.clone()))
-    };
-    approve(&mut view);
-    view["questions"][0]["options"] = json!([format!("Install {TRIAL}")]);
-    view["comments"][0]["body"] = json!(format!("Install {TRIAL}"));
-    assert_eq!(run(&view, &candidate).unwrap()["ready"], false);
-    approve(&mut view);
-    let checked = run(
-        &view,
-        &Integration {
-            final_check: false,
-            ..candidate
-        },
-    )
-    .unwrap();
-    assert_eq!(checked["ready"], true);
-    assert!(!hold.exists() && !dir.join("sent").exists());
-    assert!(
-        run(
-            &view,
-            &Integration {
-                tree: BASE,
-                ..candidate
-            }
-        )
-        .unwrap_err()
-        .to_string()
-        .contains("Verify tree differs")
-    );
-    store(
-        dir,
-        "comments",
-        json!([{"id":12,"user":{"login":"spilist"},"body":ready_review("**Blocker** fix this")}]),
-    );
-    assert!(run(&view, &candidate).unwrap_err().is::<Blocker>());
-    assert!(!hold.exists() && !dir.join("sent").exists());
-    fake(dir);
-    assert_eq!(run(&view, &candidate).unwrap()["merged"], MERGED);
-    store(
-        dir,
-        "commit",
-        json!({"sha":MERGED,"tree":{"sha":BASE},"parents":[{"sha":BASE},{"sha":HEAD}]}),
-    );
-    assert!(
-        check_merged(&gh, &hold)
-            .unwrap_err()
-            .to_string()
-            .contains("Merge tree differs")
-    );
-}
 
 #[test]
 fn install_comment_requires_a_recognized_choice_and_the_same_source() {

@@ -339,6 +339,7 @@ fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Resul
         acting: None,
         command: Command::Comment {
             opinion_only: None,
+            landing_review: None,
             thread: thread.into(),
             body: body.into(),
             images: None,

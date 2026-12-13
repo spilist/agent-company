@@ -513,10 +513,11 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 || remote["mergeable_state"] == "dirty"
                 || config.rejected(&work)?;
             let internal = config.reviewer(&work, Some(base));
-            let pr_author = remote["user"]["login"].as_str().unwrap_or("").to_owned();
-            let external = gh.external_review_for(pr_number, head, base, &pr_author);
+            let (external, request) = gh.external(&config.store, &work, pr_number, head, base)?;
             let (review, review_detail) = super::external::combine(internal, external);
             let mut observation = json!({"mode":"sha","exists":true,"head":head,"base":base,"tested_head":head,"tested_base":base,"tested_merge":tested_merge,"ci":ci,"conflict":conflict,"merged_commit":merged,"installed_commit":installed.as_deref().filter(|v| Some(*v) == merged),"main_ci":main_ci,"main_head":main_head,"run_id":run_id,"failed_jobs":failed_jobs,"already_failing":already,"review":review,"review_detail":review_detail});
+            observation["review_request"] =
+                json!(request.filter(|_| merged.is_none() && review == "unknown"));
             // After a successful install, release the retained checkout promptly.
             if let Some(merged) = merged {
                 if let Some(tree) = config.verified_tree(&work, merged)? {
@@ -568,8 +569,7 @@ fn evaluate(config: &Config, request: &Value) -> Result<Value> {
                 return Err("Pull or CI changed before merge; re-observe".into());
             }
             let internal = config.reviewer(&work, Some(base));
-            let pr_author = remote["user"]["login"].as_str().unwrap_or("");
-            let external = gh.external_review_for(number, head, base, pr_author);
+            let (external, _) = gh.external(&config.store, &work, number, head, base)?;
             if super::external::combine(internal, external).0 != "pass" {
                 return Err("Review changed before merge; re-observe".into());
             }

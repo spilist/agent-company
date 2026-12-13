@@ -18,7 +18,15 @@ def ciFailure (conflict current : Bool) (ci : Option String) : Bool :=
   conflict || (current && ci == some "failure")
 def ciSuccess (current : Bool) (ci : Option String) : Bool := current && ci == some "success"
 
-def allAnswered (blockers distinctAnswers : Nat) : Bool := blockers == distinctAnswers
+/-- Scan newest first. A stale or malformed decision supersedes earlier passes. -/
+def reviewSlot (sameTask sameReport wasMain : Bool) : Bool :=
+  sameTask && sameReport && wasMain
+
+def reviewCurrent (original sameReceipt : Bool) : Bool := original && sameReceipt
+
+theorem review_requires_exact_evidence (original same : Bool)
+    (h : reviewCurrent original same = true) : original = true ∧ same = true := by
+  simpa [reviewCurrent] using h
 
 def blocksLanding (related superseded unanswered current mending : Bool) : Bool :=
   related && !superseded && unanswered && (current || mending)
@@ -263,7 +271,8 @@ rust_module rules where
   emit_fn mergeProven
   emit_fn ciFailure
   emit_fn ciSuccess
-  emit_fn allAnswered
+  emit_fn reviewSlot
+  emit_fn reviewCurrent
   emit_fn blocksLanding
   emit_fn latestDecision
   emit_fn captureRoom
