@@ -42,7 +42,7 @@ Leave `.worker/.ac/` to the controller. Write each request as a file in `.worker
 3. Before building, put three real designs on the thread in the [design template](../../../.github/ISSUE_TEMPLATE/Design.md)'s shape, one of them the smallest that could work, and say which you chose and why.
    Give two fresh read-only reviewers the originals from `show`, the plan and the design for [critique](../critique/SKILL.md).
    Record each verdict on the thread and resolve any contradiction or unjustified duplication before building.
-   Keep the reviews as [review records](<../../../crates/ac-cli/src/workspace/wiki/Wiki Contract.md#delivered-review-and-parent-disposition>): `propose` the plan and design on the task's thread with `critique` `required` 2, post each reviewer's delivered result verbatim as a `comment`, and send `review` with that comment's ID as `receipt`; then `dispose` every finding.
+   Keep the reviews as [review records](<../../../crates/ac-cli/src/workspace/wiki/Wiki Contract.md#delivered-review-and-parent-disposition>): `propose` the plan and design on the task's thread with `critique` `required` 2, post each reviewer's delivered result verbatim as a `comment`, and send `review` with that comment's ID as `receipt`, one receipt per review; then `dispose` every finding.
    Run any claim that can be run; what cannot be run is not a pass.
    A fix of one line that changes no behaviour may pass on your own word, with the reason named.
    A terminal statement that `show` does not hold yet is read from the requirements' verbatim quote, or from main's transcription on the thread; name that source in the report and build, since a missing record is no block.

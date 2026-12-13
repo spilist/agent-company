@@ -145,13 +145,13 @@ pub fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> 
 /// The eligible reviews of distinct contexts and perspectives, in recording order.
 fn credited<'a>(
     proposal: &Proposal,
-    entries: &'a [RecordedReview],
+    entries: impl IntoIterator<Item = &'a RecordedReview>,
     want: &Option<String>,
 ) -> Vec<&'a RecordedReview> {
     let mut contexts = HashSet::new();
     let mut lenses = HashSet::new();
     entries
-        .iter()
+        .into_iter()
         .filter(|entry| {
             eligible(proposal, entry, want)
                 && contexts.insert(entry.review.context.clone())
@@ -175,28 +175,27 @@ pub fn ready(db: &Connection, proposal: &Proposal) -> Result<bool> {
 }
 /// The status one report card shows for its own commit, from the reviews recorded with exactly
 /// that commit on the proposals of the task's conversations, and the receipt of the first credited one.
+/// Each proposal comes with the reviews already read for it, so the board reads them once.
 pub fn report_status(
-    db: &Connection,
-    proposals: &[&Proposal],
+    proposals: &[(&Proposal, &[RecordedReview])],
     commit: Option<&String>,
-) -> Result<(board::ReviewStatus, Option<String>)> {
+) -> (board::ReviewStatus, Option<String>) {
     let Some(commit) = commit else {
-        return Ok((board::review_status(false, false, false, false), None));
+        return (board::review_status(false, false, false, false), None);
     };
     let want = Some(commit.clone());
     let (mut blocked, mut delivered_block, mut covered, mut receipt) = (false, false, false, None);
-    for proposal in proposals {
-        let all = recorded(db, &proposal.id)?;
+    for (proposal, all) in proposals {
         // A finding left unresolved on any head or plan of the task blocks every card.
         blocked |= all.iter().any(unresolved);
-        let entries: Vec<RecordedReview> = all
-            .into_iter()
+        let entries: Vec<&RecordedReview> = all
+            .iter()
             .filter(|e| e.review.commit.as_ref() == Some(commit))
             .collect();
         // A stored block without findings cannot be settled, so it holds only its own head.
-        blocked |= entries.iter().any(blocking);
+        blocked |= entries.iter().any(|e| blocking(e));
         delivered_block |= entries.iter().any(|e| e.review.verdict == Verdict::Block);
-        let credited = credited(proposal, &entries, &want);
+        let credited = credited(proposal, entries, &want);
         let needed = proposal
             .critique
             .as_ref()
@@ -206,10 +205,10 @@ pub fn report_status(
             receipt = receipt.or_else(|| credited.first().and_then(|e| e.review.receipt.clone()));
         }
     }
-    Ok((
+    (
         board::review_status(true, blocked, covered, delivered_block),
         receipt,
-    ))
+    )
 }
 pub fn record(
     db: &Connection,
@@ -239,18 +238,13 @@ pub fn record(
         return Err("Review commit must be a full lowercase Git object ID".into());
     }
     if let Some(receipt) = review.receipt.as_ref() {
-        let kept: bool = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM workspace_comments WHERE id=?1 AND thread=?2)",
-            params![receipt, proposal.thread],
-            |r| r.get(0),
-        )?;
         let cited: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM workspace_reviews WHERE proposal=?1 AND json_extract(document,'$.receipt')=?2)",
             params![proposal.id, receipt],
             |r| r.get(0),
         )?;
-        if !generated::receipt_accepted(kept, cited) {
-            return Err("A review receipt must be the ID of a message in the proposal's conversation that keeps this review's own delivered result".into());
+        if !generated::receipt_accepted(!receipt.trim().is_empty(), cited) {
+            return Err("A review receipt must point to this review's own saved result, which no other review of the proposal cites".into());
         }
     }
     let want = expected_commit(db, proposal)?;

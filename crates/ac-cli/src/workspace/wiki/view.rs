@@ -318,19 +318,19 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
         ) else {
             continue;
         };
-        let conversations: Vec<&Proposal> = proposals
+        let conversations: Vec<(&Proposal, &[RecordedReview])> = proposals
             .iter()
-            .map(|p| &p.proposal)
             .filter(|p| {
                 threads.iter().any(|t| {
-                    t.id == p.thread
+                    t.id == p.proposal.thread
                         && t.target == (crate::workspace::types::Target::Task { id: id.clone() })
                 })
             })
+            .map(|p| (&p.proposal, p.reviews.as_slice()))
             .collect();
         for report in &task.reports {
             let (status, receipt) =
-                super::reviews::report_status(db, &conversations, report.commit.as_ref())?;
+                super::reviews::report_status(&conversations, report.commit.as_ref());
             report_reviews.push(ReportReview {
                 task: id.clone(),
                 report: report.id.clone(),

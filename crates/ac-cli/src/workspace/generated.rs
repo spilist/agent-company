@@ -376,12 +376,13 @@ pub fn block_names_finding(block_verdict: bool, findings_empty: bool) -> bool {
     !block_verdict || !findings_empty
 }
 
-/// A receipt is accepted when it is a message kept in the proposal's conversation that no other
-/// review of the proposal already cites, so one kept result backs one review.
+/// A receipt is accepted when it is a nonblank pointer to the saved delivered result that no other
+/// review of the proposal already cites, so one saved result backs one review. It need not be a
+/// message of the proposal's conversation, whose coverage the proposal froze.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn receipt_accepted(kept: bool, cited: bool) -> bool {
-    kept && !cited
+pub fn receipt_accepted(nonblank: bool, cited: bool) -> bool {
+    nonblank && !cited
 }
 
 /// A reading stands for the present only while its source keeps reporting: past its validity it

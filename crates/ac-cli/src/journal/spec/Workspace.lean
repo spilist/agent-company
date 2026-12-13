@@ -1,6 +1,7 @@
 import Lean
 import Translate
 import Workspace.Answers
+import Workspace.Reviews
 namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
@@ -140,59 +141,6 @@ theorem only_its_author_amends_a_message (facts : Guard → Bool) (other : facts
 theorem an_author_amends_without_any_delegated_capability :
     allowed .amend (fun g => g == .authenticated || g == .participant || g == .author) = true := by decide
 
-def reviewEligible (subject independent complete available disposed blockers : Bool) : Bool :=
-  subject && independent && complete && available && disposed && !blockers
-
-/-- A review is bound when its exact head matches the report head it is shown for and its
-receipt pointer is present, over a credited source. An uncredited source or a missing receipt
-cannot stand as approval. -/
-def reviewBound (credited commitMatches receiptPresent : Bool) : Bool :=
-  credited && commitMatches && receiptPresent
-
-theorem an_unbound_review_is_never_eligible (subject independent complete available disposed blockers credited commitMatches : Bool) :
-    reviewEligible subject independent complete available disposed blockers = true →
-    reviewBound credited commitMatches false = false := by intro _; simp [reviewBound]
-
-theorem a_changed_head_never_binds (credited receiptPresent : Bool) :
-    reviewBound credited false receiptPresent = false := by simp [reviewBound]
-
-/-- Who may settle a delivered finding: a holder of the publish grant, as before, or the author of
-the proposal the review was delivered on, who delegated the review and integrates its findings. -/
-def disposer (publish author : Bool) : Bool := publish || author
-
-theorem a_publisher_still_disposes (author : Bool) : disposer true author = true := by simp [disposer]
-
-theorem a_stranger_without_publish_never_disposes : disposer false false = false := by decide
-
-/-- Whether a review may be recorded with the commit it names. A review without a commit, or naming
-the head its proposal now expects, is recorded; so is a candidate head no report of the task has
-named yet, which counts only once a report names it. A head that a report named and that is no
-longer expected is refused, so a review of a superseded head is never written as current. -/
-def reviewCommitRecordable (namesCommit matchesExpected namedByReport : Bool) : Bool :=
-  !namesCommit || matchesExpected || !namedByReport
-
-theorem a_superseded_head_is_never_recorded :
-    reviewCommitRecordable true false true = false := by decide
-
-theorem a_candidate_head_is_recorded_before_its_report :
-    reviewCommitRecordable true false false = true := by decide
-
-/-- A review is recorded with a block only when it names a finding, so every block can be settled
-by a disposition of a delivered finding. -/
-def blockNamesFinding (blockVerdict findingsEmpty : Bool) : Bool := !blockVerdict || !findingsEmpty
-
-theorem a_bare_block_is_never_recorded : blockNamesFinding true true = false := by decide
-
-/-- A receipt is accepted when it is a message kept in the proposal's conversation that no other
-review of the proposal already cites, so one kept result backs one review. -/
-def receiptAccepted (kept cited : Bool) : Bool := kept && !cited
-
-theorem a_cited_receipt_is_refused (kept : Bool) : receiptAccepted kept true = false := by
-  simp [receiptAccepted]
-
-def reviewReady (needed eligible : Nat) (blockers : Bool) : Bool :=
-  needed ≤ 2 && eligible ≥ needed && !blockers
-
 theorem successful_checks_required (action : Action) (facts : Guard → Bool)
     (h : allowed action facts = true) (guard : Guard) (needed : guard ∈ required action) :
     facts guard = true := by
@@ -230,19 +178,6 @@ theorem publication_requires_current_covered_authorized_reviewed_proposal (facts
     successful_checks_required .publish facts h .proposal (by simp [required]),
     successful_checks_required .publish facts h .previous (by simp [required]), successful_checks_required .publish facts h .reviewed (by simp [required]), successful_checks_required .publish facts h .decisions (by simp [required])⟩
 
-theorem unknown_review_never_eligible (subject independent disposed blockers : Bool) :
-    reviewEligible subject independent false false disposed blockers = false := by simp [reviewEligible]
-
-theorem changed_subject_never_eligible (independent complete available disposed blockers : Bool) :
-    reviewEligible false independent complete available disposed blockers = false := by simp [reviewEligible]
-
-theorem required_review_count (required eligible : Nat) (blockers : Bool) (h : reviewReady required eligible blockers = true) :
-    eligible ≥ required := by
-  exact of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2
-
-theorem unresolved_review_blocks (required eligible : Nat) : reviewReady required eligible true = false := by
-  simp [reviewReady]
-
 theorem delegated_publication_witness :
     allowed .publish (fun g => g != .commander) = true := by decide
 
@@ -251,8 +186,6 @@ theorem delegated_assessment_witness :
 
 theorem a_session_alone_cannot_publish (facts : Guard → Bool) (noGrant : facts .publish = false) :
     allowed .publish facts = false := by simp [allowed, required, noGrant]
-
-theorem routine_summary_without_independent_review : reviewReady 0 0 false = true := by decide
 
 def Action.name : Action → String
   | .releaseTarget => "ReleaseTarget" | .release => "Release"

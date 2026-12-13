@@ -36,7 +36,7 @@ It does not cryptographically attest a model's identity, actual reading or judgm
 Duplicate recordings from the same context are rejected; eligible reviews count only distinct contexts and normalized lenses.
 A `block` verdict must name at least one finding, so that every block can be settled.
 A review on a task's conversation names in `commit` the full head it read, which may be a candidate no report has named yet; it counts once the task's report names that head, and a head that a report named and that is no longer expected is refused.
-A `receipt` must be the ID of a message in the proposal's conversation that keeps the delivered result, cited by no other review of that proposal; only existence and that uniqueness are checked.
+A `receipt` points to the saved delivered result, such as a message ID or a review URL, and no other review of that proposal may cite it; only that uniqueness is checked. A message posted after the proposal changes the coverage it froze, so a conclusion meant for publication keeps its receipts outside its conversation or posts them before proposing.
 Eligibility is computed when read, in one transaction, so a review recorded before its report adds no interleaving to the publication model.
 Incomplete, unavailable or deferred observation cannot satisfy required critique.
 
