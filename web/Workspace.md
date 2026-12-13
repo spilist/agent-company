@@ -124,7 +124,8 @@ The server reports each conversation's standing, whether its interpretation is s
 A post-it shows its title and the first line of the last thing said, who said it and when; opening a conversation retains the surrounding board and its arrangement. A conversation with work shows one line of it above its messages, the work's state and its latest report, which opens to the report, its evidence and the last assessment; there is no separate work tab.
 Search states its omitted scope.
 The **Decisions** heading counts the cards in the current view.
-Open **History** beside **Decisions** to read past answers, withdrawals and replacements in this view, newest first.
+Open **History** beside **Decisions** to read past answers, withdrawals and replacements in this view, newest first by the time each decision closed.
+For a choice recognized from a comment, the decision closes when the choice is recorded.
 History uses the questions and answer comments on the full board. On a phone’s first visit, tapping **History** loads that board and opens the list even when no decision is waiting.
 Expand a question to see its outcome and grounds. **Open in conversation** goes to the original question, including attached evidence.
 **Commander** includes choices recognized from a commander comment. **Main** appears when at least one answer qualifies and includes only answers whose linked comment records the respondent as main when written (`main_at_write: true`).

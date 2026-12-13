@@ -17,7 +17,7 @@
       const answer = q.answer ? messages.get(q.answer) : undefined;
       const next = q.superseded_by ? questions.get(q.superseded_by) : undefined;
       const by = q.state === 'answered' ? q.respondent : '';
-      const at = q.withdrawal?.recorded_at ?? next?.recorded_at ?? answer?.recorded_at;
+      const at = q.withdrawal?.recorded_at ?? next?.recorded_at ?? q.recognition?.recorded_at ?? answer?.recorded_at;
       const main = by && !q.recognition && answer?.actor === by && answer.main_at_write === true;
       const group = by === 'commander' ? 'Commander' : main ? 'Main' : '';
       return [{ q, by, group, at, answer, next, source: conversation(data, root, q.thread, q.id) }];
@@ -43,7 +43,7 @@
       </summary>
       {#if by}
         {#if q.recognition}
-          <p class="prose"><strong>{q.recognition.choice}</strong> · recorded by {q.recognition.actor} on {new Date(q.recognition.recorded_at).toLocaleString()}</p>
+          <p class="prose"><strong>{q.recognition.choice}</strong> · recorded by {q.recognition.actor}</p>
           {#if q.recognition.rationale}<p class="prose">{q.recognition.rationale}</p>{/if}
         {/if}
         {#if answer}<p class="prose">{answer.body}</p>{:else}<p>Answer unavailable</p>{/if}
