@@ -224,10 +224,29 @@ fn vault_projects_only_names_and_retains_requirements_on_refresh() {
             .status
             .success()
     );
-    let snapshot = serde_json::to_vec(&w.show()).unwrap();
+    let mut show = w.show();
+    let snapshot = serde_json::to_vec(&show).unwrap();
     let first = project(&snapshot);
-    assert_eq!(first.stdout, project(&snapshot).stdout);
+    show["padding"] = Value::String("x".repeat(17 << 20));
+    let mut pretty = serde_json::to_vec_pretty(&show).unwrap();
+    pretty.push(b'\n');
+    let retry = project(&pretty);
+    assert_eq!(first.stdout, retry.stdout);
     let update = success(first);
+    assert_eq!(success(retry), update);
+    assert_eq!(update["command"]["expected"], "withdrawn");
+    for field in ["slug", "destination", "host", "executor"] {
+        assert_eq!(update["command"][field], create["command"][field]);
+    }
+    for invalid in [
+        &snapshot[..snapshot.len() - 1],
+        &[&snapshot[..], b"{}"].concat(),
+    ] {
+        let output = project(invalid);
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Invalid workspace snapshot"));
+    }
     assert_eq!(
         update["command"]["settings"],
         json!({"SITE":false,"REQUIRED":false,"ADDED":true})

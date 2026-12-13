@@ -1,6 +1,6 @@
 import { echo, keyAction } from './compose.generated.ts';
 import { segment } from './repository.generated.ts';
-import type { Basis, Journal, Task } from './journal.ts';
+import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
 
 export interface Session { id: string; engine: string; provider_session: string; label: string; registered_at: string }
 export interface ImageRef { id: string; mime: string; size: number; client_release?: string }
@@ -92,6 +92,45 @@ export interface Workspace {
   /** One-place briefing a returning main reads: instructions by standing, with open work, promises and waiting reports. */
   main_brief?: { possible_answers?: { thread: string; question: string; comment: string; body: string }[]; main_session: string | null; instructions: { id: string; thread: string; body: string; standing: 'valid' | 'superseded' | 'uncertain'; reason: string; digest: string; recorded_at: string }[]; superseded_texts: { id: string; thread: string; body: string; digest: string; reason: string }[]; open_work: { id: string; title: string; phase: string }[]; open_promises: { id: string; thread: string; body: string; deadline: string }[]; waiting_delivery: { thread: string; session: string; count: number }[]; waiting_tasks: string[] };
 }
+/** The rows that a list of decisions and the menu of boards read. The full board carries them,
+and so does the first read of a phone, which carries nothing else. */
+export interface Listing {
+  actor: string; overlord?: string | null;
+  sessions: Pick<Session, 'id' | 'label'>[];
+  questions: Question[]; decisions?: Decision[]; threads: Thread[];
+  goals: Pick<Goal, 'mission' | 'repository' | 'title' | 'closed'>[];
+  boards: Workspace['boards']; repositories: Repository[];
+  frames: Pick<Frame, 'id' | 'title'>[];
+  comments: Pick<Comment, 'thread' | 'body' | 'landing_review'>[];
+  journal: { tasks: (Pick<Task, 'id' | 'mission'> & { revisions: Pick<TaskRevision, 'title'>[] })[]; missions: BoardJournal['missions'] };
+  wiki: { publications: Pick<Publication, 'id' | 'title' | 'state'>[] };
+  seat?: Workspace['seat'];
+  push_decisions?: number | null; push_delivery?: Workspace['push_delivery'];
+}
+/** The first read of a phone: the decisions waiting for the viewer, the boards and only the rows
+they name. It is never a Workspace: goals, conversations and messages beyond those rows are not
+in it, so nothing may conclude from it that they are absent. `written` counts the viewer's drafts. */
+export interface First extends Listing { view: 'first'; written: number }
+export const isFirst = (data: First | Workspace): data is First => 'view' in data;
+/** One authenticated read per id, kept until it fails so that a later call reads again. */
+export function cachedRead(url: (id: string) => string, token: () => string, failure: string, read: (response: Response) => Promise<string>) {
+  const cache = new Map<string, Promise<string>>();
+  return (id: string): Promise<string> => {
+    if (!cache.has(id)) cache.set(id, (async () => {
+      const response = await fetch(url(id), { headers: { Authorization: `Bearer ${token()}` }, signal: AbortSignal.timeout(10000) });
+      if (!response.ok) throw new Error(failure);
+      return await read(response);
+    })().catch(e => { cache.delete(id); throw e; }));
+    return cache.get(id)!;
+  };
+}
+export const narrow = () => !matchMedia('(min-width: 900px)').matches;
+/** Whether a composer keeps text on this device for the identity, under the keys Composer gives it. */
+export function composing(actor: string) {
+  try { return Object.keys(localStorage).some(key => actor === 'commander' ? key.startsWith('ac.compose.') && !key.startsWith('ac.compose.actor.') : key.startsWith(`ac.compose.actor.${actor}.`)); }
+  catch { return false; /* @recovery Without storage nothing is kept on this device. */ }
+}
+
 export interface Condition { session: string; subject: string; level: 'ok' | 'attention' | 'unknown'; reported: 'ok' | 'attention' | 'unknown'; stale: boolean; summary: string; since: string; observed_at: string; valid_seconds: number; occurrence?: { id: number; kind: 'condition' | 'outage'; cause: 'attention' | 'unknown'; began_at: string; placement: 'owner' | 'main' | 'waiting'; state: string; told: string | null } | null }
 export interface Receiver { refused?: DeliveryAttempt['messages']; session: string; receiver: string; label: string; detail: string; observed_at: string }
 export interface DeliveryAttempt { id: string; thread: string; session: string; provider_session: string; generation: number; hook?: boolean; messages: { id: string; digest: string; corrects?: number }[]; sent_at: string; seen_at: string | null; problem?: string }
@@ -136,19 +175,20 @@ export function terminalLink(data: Workspace, thread: Thread, from: string): str
   return data.overlord && shown ? `${data.overlord}/t/${encodeURIComponent(shown.host)}/${encodeURIComponent(shown.pane.replace(/^%/, ''))}?from=${encodeURIComponent(from)}` : undefined;
 }
 /** The repository a whiteboard is drawn under; the board of everything else has none and belongs to the company. */
-export const repositoryOf = (data: Workspace, key: string): string => data.boards.list.find(b => b.key === key)?.repository ?? '';
+export const repositoryOf = (data: Listing, key: string): string => data.boards.list.find(b => b.key === key)?.repository ?? '';
 const part = (value: string) => encodeURIComponent(value).replaceAll('%3A', ':');
 /** The address of a repository, of a whiteboard under it, or of a conversation on the board: the company is the root. */
-export const addressOf = (data: Workspace, root: string, key: string, thread?: string) => root + [repositoryOf(data, key), key, thread ?? ''].filter(Boolean).map(part).join('/');
+export const addressOf = (data: Listing, root: string, key: string, thread?: string) => root + [repositoryOf(data, key), key, thread ?? ''].filter(Boolean).map(part).join('/');
 /** The address of a repository's own screen. */
 export const repositoryAddress = (root: string, slug: string) => root + part(slug);
 /** Where an old address's first segment leads: a registered repository, a board key, or neither. */
-export const segmentOf = (data: Workspace, first: string | undefined) => first === undefined ? 'missing' : segment(data.repositories.some(r => r.slug === first), first === 'other' || first.includes(':'));
+export const segmentOf = (data: Listing, first: string | undefined) => first === undefined ? 'missing' : segment(data.repositories.some(r => r.slug === first), first === 'other' || first.includes(':'));
 export function targetKey(target: Target): string { return target.kind === 'main' ? 'main' : `${target.kind}:${target.id}`; }
-export function threadTitle(data: Workspace, thread: Thread): string {
+export function threadTitle(data: Listing, thread: Thread): string {
   const frame = frameOf(data, thread);
   if (frame) return frame.title;
-  const first = data.comments.find(c => c.thread === thread.id && !isLandingRecord(c));
+  // First-read comments omit the record marker, so use the target title until the full board arrives.
+  const first = 'view' in data ? undefined : data.comments.find(c => c.thread === thread.id && !isLandingRecord(c));
   if (first?.body) return first.body.trim().replace(/\s+/g, ' ').slice(0, 95);
   const target = thread.target;
   if (target.kind === 'task') return data.journal.tasks.find(t => t.id === target.id)?.revisions.at(-1)?.title ?? target.id;
@@ -168,7 +208,7 @@ export interface Proposal { id: string; thread: string; basis: KnowledgeBasis | 
 export interface Publication { id: string; thread: string; proposal: string; basis: KnowledgeBasis | null; authority: { kind: string; id?: string } | null; title: string; path: string; digest: string; publisher: string; prepared_at: string; progress: boolean; state: string; resolved_at: string | null; problem: string | null; head: boolean; current: boolean; status: string; observation: string; html: string | null; decisions: DecisionMade[]; raised: Raised[] }
 
 /** A landing review record, marked by the workspace as one, is a record and not something said in the conversation. */
-export const isLandingRecord = (comment: Comment) => comment.landing_review != null;
+export const isLandingRecord = (comment: Pick<Comment, 'landing_review'>) => comment.landing_review != null;
 /** The last thing said in a conversation: who, when and the first line, so it is known without opening it. */
 export function lastWords(data: Workspace, thread: Thread): { who: string; at: string; line: string } | undefined {
   const last = data.comments.filter(c => c.thread === thread.id && !isLandingRecord(c)).at(-1);
@@ -201,9 +241,9 @@ export function reviewLine(data: Workspace, taskId: string, commit: string | nul
   if (blocked) return `Review: blocked · ${receipt}`;
   return `Review: pass · ${receipt}`;
 }
-export function frameOf(data: Workspace, thread: Thread): Frame | undefined { return data.frames.find(f => f.id === thread.interpretation?.frame); }
-export function actorName(data: Workspace, actor: string | null): string { return actor === 'commander' ? 'You' : data.sessions.find(s => s.id === actor)?.label ?? actor ?? 'No owner'; }
-export function parentTitle(data: Workspace, target: Target): string {
+export function frameOf<D extends Listing>(data: D, thread: Thread): D['frames'][number] | undefined { return data.frames.find(f => f.id === thread.interpretation?.frame); }
+export function actorName(data: Listing, actor: string | null): string { return actor === 'commander' ? 'You' : data.sessions.find(s => s.id === actor)?.label ?? actor ?? 'No owner'; }
+export function parentTitle(data: Listing, target: Target): string {
   if (target.kind === 'main') return 'Main';
   if (target.kind === 'mission') return data.journal.missions.find(m => m.id === target.id)?.revisions.at(-1)?.title ?? target.id;
   if (target.kind === 'task') return data.journal.tasks.find(t => t.id === target.id)?.revisions.at(-1)?.title ?? target.id;
@@ -211,9 +251,9 @@ export function parentTitle(data: Workspace, target: Target): string {
   return target.id;
 }
 /** The key of the whiteboard a conversation is on. */
-export const placeOf = (data: Workspace, thread: Thread) => data.boards.list.find(b => b.threads.includes(thread.id))?.key ?? 'other';
+export const placeOf = (data: Listing, thread: Thread) => data.boards.list.find(b => b.threads.includes(thread.id))?.key ?? 'other';
 /** The key of the whiteboard that draws a target: a goal's, or the one for everything else. */
-export function keyOfTarget(data: Workspace, target: Target): string {
+export function keyOfTarget(data: Listing, target: Target): string {
   const mission = target.kind === 'mission' ? target.id : target.kind === 'task' ? data.journal.tasks.find(t => t.id === target.id)?.mission : undefined;
   return mission && data.boards.list.some(b => b.key === `mission:${mission}`) ? `mission:${mission}` : 'other';
 }

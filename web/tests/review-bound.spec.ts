@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { resolve } from 'node:path';
-import type { Comment, Thread, Workspace } from '../src/workspace.ts';
+import { threadTitle, type Comment, type Thread, type Workspace } from '../src/workspace.ts';
 import { shot } from './comment-fixture.ts';
 
 const head = 'a'.repeat(40);
@@ -28,6 +28,15 @@ function fixture(): Workspace {
     },
   } as Workspace;
 }
+
+test('first read does not mistake an unmarked projection for an ordinary title', () => {
+  const data = fixture();
+  const thread = data.threads[0]!;
+  data.comments = [said(1, 'owner', '{"verdict":"private-marker"}', { landing_review: true }), said(2, 'owner', 'Ordinary title')];
+  const first = { ...data, view: 'first', written: 0, comments: [{ thread: 'work', body: data.comments[0]!.body }] };
+  expect(threadTitle(first, thread)).toBe('Work');
+  expect(threadTitle(data, thread)).toBe('Ordinary title');
+});
 
 // A report whose review has no receipt is unknown, not a pass. A head-bound review with a
 // receipt is a pass. Both read as one line on the report card without repeating the summary.
@@ -154,6 +163,12 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
     await expect(page.locator('[data-recent="work"] b')).toHaveText('보고 report의 독립 검토 (pass): written before records were marked');
+    // Search does not expose a record as an ordinary excerpt, while old unmarked text stays searchable.
+    const search = page.getByLabel('Find a conversation');
+    await search.fill('no Independent review');
+    await expect(page.getByRole('region', { name: 'Matching conversations' })).toContainText('Nothing matches.');
+    await search.fill('written before records were marked');
+    await expect(page.getByRole('region', { name: 'Matching conversations' })).toContainText('written before records were marked');
     // The reader shows the same conversation with the records folded.
     await page.goto('https://workspace.test/agent-company/?read=thread&id=work');
     const access = page.getByLabel('Access key', { exact: true });
