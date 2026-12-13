@@ -131,6 +131,40 @@ fn thread(view: &Value, task: &str) -> Value {
         .clone()
 }
 
+/// One authenticated GET as the peer sends it, without decoding; ENCODING asks for compression.
+fn get(w: &Workspace, key: &str, route: &str, encoding: &str) -> (u16, Vec<u8>) {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let mut request = agent.get(format!("{}/api/{route}", w.endpoint)).header("authorization", format!("Bearer {}", key.trim()));
+    if !encoding.is_empty() {
+        request = request.header("accept-encoding", encoding);
+    }
+    let mut response = request.call().unwrap();
+    let status = response.status().as_u16();
+    (status, response.body_mut().with_config().limit(64 << 20).read_to_vec().unwrap())
+}
+
+/// What `follow` reads now for NAME's key, checked against what it derived from `/state` before.
+fn observed(w: &Workspace, name: &str, task: &str) -> Value {
+    let key = fs::read_to_string(w.credential(name)).unwrap();
+    let (status, small) = get(w, &key, &format!("worker-facts?task={task}"), "");
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&small));
+    let (_, whole) = get(w, &key, "state", "");
+    let (facts, view): (Value, Value) = (serde_json::from_slice(&small).unwrap(), serde_json::from_slice(&whole).unwrap());
+    let find = |list: &Value, field: &str, id: &Value| list.as_array().unwrap().iter().find(|i| i[field] == *id).cloned();
+    let me = json!(name);
+    let entry = find(&view["journal"]["tasks"], "id", &json!(task));
+    let did = |list: &str, field: &str| entry.as_ref().is_some_and(|t| find(&t[list], field, &me).is_some());
+    let before = json!({
+        "grant": find(&view["grants"], "id", &json!(format!("{name}-grant"))).is_some(),
+        "taken": did("sorties", "owner"),
+        "reported": did("reports", "actor"),
+        "assigned": view["threads"].as_array().unwrap().iter().any(|t| t["session"] == me && t["target"] == json!({"kind":"task","id":task})),
+        "provider_session": find(&view["sessions"], "id", &me).map_or(Value::Null, |s| s["provider_session"].clone()),
+    });
+    assert_eq!(facts, before, "the small answer means what /state meant");
+    facts
+}
+
 #[test]
 fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let w = controller(&["peer-b", "peer-c"], &[]);
@@ -179,11 +213,18 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let view = w.show();
     assert_eq!(thread(&view, TASK)["session"], name);
     assert!(w.credential(&name).exists());
+    let fact = |field: &str| observed(&w, &name, TASK)[field].clone();
+    assert_eq!(observed(&w, &name, TASK), json!({"grant":true,"taken":false,"reported":false,"assigned":true,"provider_session":"native-peer"}), "registered and waiting");
+    let absent = json!({"grant":true,"taken":false,"reported":false,"assigned":false,"provider_session":"native-peer"});
+    assert_eq!(observed(&w, &name, "ws-absent-task"), absent, "an absent task gives false facts");
     w.apply("old-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
+    assert_eq!(fact("taken"), true);
     // Main takes the conversation back to itself; a late replay does not take it again.
     let mine = thread(&view, TASK);
     w.apply("back", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":mine["generation"],"session":name}));
     assert_eq!(thread(&w.show(), TASK)["session"], MAIN);
+    // Reclaimed: the conversation left, the unreported take is still seen.
+    assert_eq!((fact("assigned"), fact("taken"), fact("reported")), (json!(false), json!(true), json!(false)));
     assert_eq!(answer(&w, winner, register("codex"))["act"], "refused");
     assert_eq!(thread(&w.show(), TASK)["session"], MAIN);
     let view = w.show();
@@ -199,9 +240,36 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let task = |v: &Value| v["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap().clone();
     let successor = task(&w.show())["current_sortie"].clone();
     assert!(successor.is_string());
+    // Each key reads only its own session: a named session in the query changes nothing.
+    let theirs = observed(&w, "other", TASK);
+    assert_eq!((theirs["taken"].clone(), theirs["assigned"].clone(), theirs["provider_session"].clone()), (json!(true), json!(true), json!("other-native")));
+    let other_key = fs::read_to_string(w.credential("other")).unwrap();
+    let (_, named) = get(&w, &other_key, &format!("worker-facts?task={TASK}&session={name}"), "");
+    assert_eq!(serde_json::from_slice::<Value>(&named).unwrap(), theirs);
+    assert_eq!(get(&w, "", &format!("worker-facts?task={TASK}"), "").0, 401);
+    // Size does not follow other tasks' comments; the whole state does.
+    let mine = fs::read_to_string(w.credential(&name)).unwrap();
+    let small = get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1;
+    let whole = get(&w, &mine, "state", "").1.len();
+    w.apply("second", "commander", json!({"operation":"open","title":"Other work","body":"Busy.","requirements":"Reports.","consumer":"commander","session":null}));
+    let chunk = "가".repeat(20_000);
+    for n in 0..40 {
+        w.apply(&format!("bulk-{n}"), "commander", json!({"operation":"comment","thread":SECOND,"body":chunk}));
+    }
+    assert_eq!(get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1, small, "the same bytes");
+    let (plain, packed) = (get(&w, &mine, "state", "").1.len(), get(&w, &mine, "state", "gzip").1.len());
+    eprintln!("peer observation bytes: worker-facts {}; state before bulk {whole}, after bulk {plain} plain, {packed} gzip", small.len());
+    assert!(small.len() * 100 <= packed && whole < plain, "{} {packed} {whole} {plain}", small.len());
     // The owner finishes once its pane is gone: grant and key go back, the moved route stays.
+    // A revoked grant still counts while the key lives, as in /state.
+    w.apply("revoke-early", "commander", json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"Main revoked early"}));
+    assert_eq!(fact("grant"), true);
     let finish = json!({"op":"finish","name":name,"gone":true});
+    let before_finish = fs::read_to_string(w.credential(&name)).unwrap();
     assert_eq!(answer(&w, winner, finish.clone())["act"], "finished");
+    // Finished: the deleted key is refused, so a stale peer copy errs as /state did.
+    assert_eq!(get(&w, &before_finish, &format!("worker-facts?task={TASK}"), "").0, 401);
+    assert_eq!(get(&w, &before_finish, "state", "").0, 401);
     assert_eq!(answer(&w, winner, finish)["act"], "finished", "a lost finish reply replays");
     let view = w.show();
     assert_eq!(thread(&view, TASK)["session"], "other");

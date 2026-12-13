@@ -6,9 +6,10 @@ use crate::{
     slots,
     workspace::{
         client, credentials, repositories,
-        worker::{StartFailure, base, generated, held, named, reclaim, resume, window},
+        worker::{StartFailure, base, generated, held, reclaim, resume, window},
     },
 };
+use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -131,6 +132,38 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
     Ok(())
 }
 
+/// What `follow` reads about its own worker, served as `/worker-facts?task=TASK` for the session
+/// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
+/// the answer stays a few hundred bytes however many tasks and comments the workspace holds.
+/// A revoked grant still counts, and an absent task gives false facts, as in `/state`.
+pub(in crate::workspace) fn facts(root: &Path, session: &str, task: &str) -> Result<Value> {
+    let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
+    let tx = db.transaction()?;
+    let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version != crate::journal::store::SCHEMA_VERSION {
+        return Err("Workspace journal schema does not match this server".into());
+    }
+    let text = |sql: &str, parameters: &[&str]| -> Result<Option<String>> {
+        let parameters = rusqlite::params_from_iter(parameters);
+        Ok(tx
+            .query_row(sql, parameters, |row| row.get(0))
+            .optional()?
+            .flatten())
+    };
+    let target = format!("task:{task}");
+    let task = text("SELECT document FROM tasks WHERE id = ?1", &[task])?
+        .map(|document| serde_json::from_str::<crate::journal::types::Task>(&document))
+        .transpose()?;
+    let assigned = "SELECT id FROM workspace_threads WHERE session = ?1 AND target_key = ?2";
+    Ok(json!({
+        "grant": text("SELECT id FROM workspace_grants WHERE id = ?1", &[&format!("{session}-grant")])?.is_some(),
+        "taken": task.as_ref().is_some_and(|t| t.sorties.iter().any(|s| s.owner == session)),
+        "reported": task.as_ref().is_some_and(|t| t.reports.iter().any(|r| r.actor == session)),
+        "assigned": text(assigned, &[session, &target])?.is_some(),
+        "provider_session": text("SELECT json_extract(document, '$.provider_session') FROM workspace_sessions WHERE id = ?1", &[session])?,
+    }))
+}
+
 fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
     let mark = |file: &str| fs::read_to_string(files.join(file)).ok();
@@ -148,33 +181,27 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
     // Without its key the worker can have taken nothing, so the journal facts are all false.
     let key = key_path(store, name)?;
-    let view = match key.exists() {
-        true => client::json_call(endpoint, &key, "state", None)?,
+    let seen = match key.exists() {
+        true => {
+            let task = record["task"].as_str().unwrap_or_default();
+            crate::journal::store::validate_key(task)?;
+            client::json_call(endpoint, &key, &format!("worker-facts?task={task}"), None)?
+        }
         false => Value::Null,
     };
-    let grant = named(&view["grants"], "id", &json!(format!("{name}-grant")));
-    let task = named(&view["journal"]["tasks"], "id", &record["task"]);
-    let did =
-        |list: &str, key: &str| task.is_some_and(|t| named(&t[list], key, &json!(name)).is_some());
-    let assigned = view["threads"].as_array().is_some_and(|threads| {
-        threads.iter().any(|thread| {
-            thread["session"] == json!(name)
-                && thread["target"] == json!({"kind":"task","id":record["task"]})
-        })
-    });
     let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = generated::Facts {
         gone: pane.is_none(),
         matching: pane.as_ref().is_some_and(here),
         marked,
-        registered: key.exists() && grant.is_some(),
+        registered: key.exists() && seen["grant"] == true,
         certain: certain.is_some(),
         exited: status.is_some(),
-        taken: did("sorties", "owner"),
-        reported: did("reports", "actor"),
+        taken: seen["taken"] == true,
+        reported: seen["reported"] == true,
         rested: agent.is_some_and(|p| p.state == "idle" && !asked(p)),
         dirty,
-        assigned,
+        assigned: seen["assigned"] == true,
         alive: agent.is_some(),
     };
     let standing = generated::stand(&facts);
@@ -225,8 +252,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         (generated::Act::Exit, Some(pane_id), _) => {
             let worker =
                 ac_agents::worker::worker(agent_name).ok_or("AGENT is not a known agent")?;
-            let session = named(&view["sessions"], "id", &json!(name))
-                .and_then(|session| session["provider_session"].as_str());
+            let session = seen["provider_session"].as_str();
             let refused = match (&status, session) {
                 (None, Some(session)) => {
                     let id = format!("{request}-exit");

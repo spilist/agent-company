@@ -153,6 +153,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let policy = HeaderValue::from_str(&policy(&state.overlord, &script_hashes(&assets)?))?;
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
+        .route("/worker-facts", get(worker_facts))
         .route("/sidebar", get(sidebar::snapshot))
         .route("/quotas", get(sidebar::quotas))
         .route("/terminal-open", post(terminal::open))
@@ -364,6 +365,20 @@ async fn snapshot(
         Some(view) => (tag, Json(view.take())).into_response(),
         None => (StatusCode::NOT_MODIFIED, tag).into_response(),
     })
+}
+
+#[derive(Deserialize)]
+struct Observed {
+    task: String,
+}
+
+/// A peer's follow of its own worker: facts about the key's own session only.
+async fn worker_facts(
+    State(app): State<Arc<App>>,
+    Extension(Actor(actor)): Extension<Actor>,
+    Query(Observed { task }): Query<Observed>,
+) -> ApiResult {
+    blocking(move || super::worker::machines::facts(&app.root, &actor, &task)).await
 }
 
 async fn command(
