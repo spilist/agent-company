@@ -14,6 +14,7 @@ use crate::{
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
+use support::target_key;
 pub(super) use support::{
     append_anchored, append_comment, append_notice, append_with_images, authority_text, event,
     nonblank, validate_consumer,
@@ -31,16 +32,6 @@ pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<A
         target_key(db, request)?.as_deref(),
         capability,
     )
-}
-fn target_key(db: &Connection, request: &Request) -> Result<Option<String>> {
-    match &request.command {
-        Command::Discuss { target, .. } => Ok(Some(target.key())),
-        _ => request
-            .command
-            .thread()
-            .map(|id| Ok(threads::target(db, id)?.key()))
-            .transpose(),
-    }
 }
 pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Result<Value> {
     if request.key.len() > 96 {

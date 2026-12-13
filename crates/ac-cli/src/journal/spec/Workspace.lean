@@ -60,8 +60,7 @@ def reserved (name : String) : Bool :=
 
 /-- Whether an actor counts as a session: it is registered, and not under a reserved name, which an
 older store may hold as a registered session. -/
-def sessionActor (name : String) (registered : Bool) : Bool :=
-  !reserved name && registered
+def sessionActor (name : String) (registered : Bool) : Bool := !reserved name && registered
 
 theorem a_reserved_name_is_never_a_session (name : String) (registered : Bool)
     (h : reserved name = true) : sessionActor name registered = false := by simp [sessionActor, h]
@@ -115,8 +114,7 @@ def seatAssignAllowed (seat ready : Bool) : Bool := !seat || ready
 
 theorem seat_cannot_assign_nonready : seatAssignAllowed true false = false := by decide
 
-def granted (actor scope capability revoked : Bool) : Bool :=
-  actor && scope && capability && !revoked
+def granted (actor scope capability revoked : Bool) : Bool := actor && scope && capability && !revoked
 
 def commissioned (actor scope capability revoked generation enrolled : Bool) : Bool :=
   granted actor scope capability revoked && generation && enrolled
@@ -127,11 +125,9 @@ theorem replaced_binding_denied (actor scope capability revoked enrolled : Bool)
 theorem revoked_commission_denied (actor scope capability generation enrolled : Bool) :
     commissioned actor scope capability true generation enrolled = false := by simp [commissioned, granted]
 
-theorem enrolled_successor_witness :
-    allowed .bind (fun g => g != .commander) = true := by decide
+theorem enrolled_successor_witness :   allowed .bind (fun g => g != .commander) = true := by decide
 
-theorem delegated_interpretation_witness :
-    allowed .interpret (fun g => g != .commander) = true := by decide
+theorem delegated_interpretation_witness :   allowed .interpret (fun g => g != .commander) = true := by decide
 
 theorem wrong_respondent_denied (facts : Guard → Bool) (h : facts .respondent = false) :
     allowed .answer facts = false := by simp [allowed, required, h]
