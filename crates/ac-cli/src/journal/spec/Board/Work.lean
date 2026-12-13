@@ -38,6 +38,16 @@ theorem main_holds_a_wait_only_while_its_question_is_open (c m r : Bool) :
     waitHolder c m r = .main ↔ c = false ∧ m = true := by
   cases c <;> cases m <;> cases r <;> decide
 
+/-- What a receipt's phase does to a wait in progress: it keeps waiting, releases the wait for
+the next start, continues the work (a worker started or reported), or ends the task. -/
+inductive WaitEnd where
+  | waiting | released | resumed | ended
+  deriving Repr, DecidableEq
+
+def waitEnd : Phase → WaitEnd
+  | .waiting => .waiting | .ready => .released
+  | .running | .reported => .resumed | .accepted | .cancelled => .ended
+
 def phaseLabel : Phase → String
   | .ready => "Ready for pickup" | .running => "In progress" | .waiting => "Waiting on a condition"
   | .reported => "Needs consumer assessment" | .accepted => "Complete" | .cancelled => "Cancelled"

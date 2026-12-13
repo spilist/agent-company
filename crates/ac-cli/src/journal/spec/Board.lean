@@ -497,8 +497,10 @@ rust_module rules where
   emit_fn untouched
   emit_type WaitRole
   emit_fn waitRole
-  emit_type WaitHolder "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_type WaitHolder
   emit_fn waitHolder
+  emit_type WaitEnd
+  emit_fn waitEnd
   emit_type Status
   emit_type Thread
   emit_fn wikiOutstanding

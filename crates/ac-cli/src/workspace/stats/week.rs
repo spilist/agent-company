@@ -2,8 +2,8 @@
 //! traced to each wait and to the record that ends or attributes it.
 //!
 //! A wait starts at the journal receipt that moves a task into `waiting`, from a waiting or
-//! an uncertain report alike, and lasts until a later receipt moves it to `running`,
-//! `reported`, `accepted` or `cancelled`. A stretch made `ready` again stays inside the wait
+//! an uncertain report alike, and lasts until a later receipt the Lean `wait_end` calls
+//! resumed (`running`, `reported`) or ended (`accepted`, `cancelled`). A stretch made `ready` again stays inside the wait
 //! until a worker starts. A wait with no such receipt yet is `open` and counts up to the
 //! observation time as a lower bound, never as zero. Only the part inside the window counts.
 //!
@@ -15,7 +15,7 @@
 
 use crate::journal::generated::Phase;
 use crate::journal::types::Journal;
-use crate::workspace::board::generated::{WaitHolder, wait_holder};
+use crate::workspace::board::generated::{WaitEnd, WaitHolder, wait_end, wait_holder};
 use crate::workspace::types::{QuestionView, Target, Thread};
 use serde::Serialize;
 
@@ -23,11 +23,20 @@ use super::super::task_time::seconds;
 
 const WEEK: i64 = 7 * 86_400;
 
-/// A question about a task: when it was asked, when it stopped being open, and whether an
-/// answer (rather than a withdrawal or a successor) closed it.
+/// Whom a question waits on: the commander, the session that held the main commission when
+/// it was asked, or anyone else, whose time is never attributed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Respondent {
+    Commander,
+    Main,
+    Other,
+}
+
+/// A question about a task: whom it waits on, when it was asked, when it stopped being open,
+/// and whether an answer (rather than a withdrawal or a successor) closed it.
 pub struct Asked {
     pub task: String,
-    pub commander: bool,
+    pub respondent: Respondent,
     pub asked_at: String,
     pub closed_at: Option<String>,
     pub answered: bool,
@@ -40,9 +49,23 @@ pub fn asked(
     questions: &[QuestionView],
 ) -> crate::workspace::Result<Vec<Asked>> {
     use rusqlite::OptionalExtension;
+    let commissions = super::super::lifecycle::all(db)?;
     let mut found = Vec::new();
     for view in questions {
         let question = &view.question;
+        let at = &question.recorded_at;
+        let respondent = if question.respondent == "commander" {
+            Respondent::Commander
+        } else if commissions.iter().any(|c| {
+            c.commission.role == "main"
+                && c.session.as_deref() == Some(question.respondent.as_str())
+                && &c.commission.recorded_at <= at
+                && c.revoked_at.as_ref().is_none_or(|revoked| at < revoked)
+        }) {
+            Respondent::Main
+        } else {
+            Respondent::Other
+        };
         let on = threads.iter().find(|t| t.id == question.thread);
         let mut tasks: Vec<&String> = (question.affects.iter())
             .chain(on.map(|t| &t.target))
@@ -72,7 +95,7 @@ pub fn asked(
         for task in tasks {
             found.push(Asked {
                 task: task.clone(),
-                commander: question.respondent == "commander",
+                respondent,
                 asked_at: question.recorded_at.clone(),
                 closed_at: closed_at.clone(),
                 answered: answer.is_some(),
@@ -161,7 +184,7 @@ fn phase_name(phase: Phase) -> &'static str {
 }
 
 /// A question as `(to the commander, asked, closed, answered)` in unix seconds.
-type Open = (bool, i64, i64, bool);
+type Open = (Respondent, i64, i64, bool);
 
 /// Splits `[lo, hi)` at every recorded instant and adds each piece to its holder.
 fn attribute(lo: i64, hi: i64, start: i64, asked: &[Open], ready: &[i64]) -> Held {
@@ -176,12 +199,20 @@ fn attribute(lo: i64, hi: i64, start: i64, asked: &[Open], ready: &[i64]) -> Hel
     cuts.dedup();
     for pair in cuts.windows(2) {
         let t = pair[0];
-        let open = |to: bool| asked.iter().any(|&(c, a, b, _)| c == to && a <= t && t < b);
+        let open = |to| {
+            asked
+                .iter()
+                .any(|&(who, a, b, _)| who == to && a <= t && t < b)
+        };
         let released = asked
             .iter()
             .any(|&(_, _, b, done)| done && b > start && b <= t)
             || ready.iter().any(|&r| r <= t);
-        let holder = wait_holder(open(true), open(false), released);
+        let holder = wait_holder(
+            open(Respondent::Commander),
+            open(Respondent::Main),
+            released,
+        );
         held.add(holder, (pair[1] - t) as u64);
     }
     held
@@ -209,7 +240,7 @@ pub fn project(journal: &Journal, asked: &[Asked]) -> Option<Week> {
             .filter_map(|q| {
                 let closed = q.closed_at.as_deref().and_then(seconds);
                 Some((
-                    q.commander,
+                    q.respondent,
                     seconds(&q.asked_at)?,
                     closed.unwrap_or(i64::MAX),
                     q.answered,
@@ -227,10 +258,10 @@ pub fn project(journal: &Journal, asked: &[Asked]) -> Option<Week> {
             let mut ready = Vec::new();
             let mut stop = None;
             while let Some(&(e, phase, at)) = entries.get(i) {
-                match phase {
-                    Phase::Waiting => {}
-                    Phase::Ready => ready.push(at),
-                    _ => {
+                match wait_end(phase) {
+                    WaitEnd::Waiting => {}
+                    WaitEnd::Released => ready.push(at),
+                    WaitEnd::Resumed | WaitEnd::Ended => {
                         stop = Some((e, phase, at));
                         break;
                     }
@@ -243,9 +274,9 @@ pub fn project(journal: &Journal, asked: &[Asked]) -> Option<Week> {
                 continue;
             }
             let held = attribute(lo, hi, start, &questions, &ready);
-            let span = match stop {
+            let span = match stop.map(|(_, phase, _)| wait_end(phase)) {
                 None => &mut week.open,
-                Some((_, Phase::Accepted | Phase::Cancelled, _)) => &mut week.ended,
+                Some(WaitEnd::Ended) => &mut week.ended,
                 Some(_) => &mut week.resumed,
             };
             span.count += 1;

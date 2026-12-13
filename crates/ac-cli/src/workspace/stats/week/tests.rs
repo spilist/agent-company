@@ -52,10 +52,10 @@ fn journal(observed: i64, phases: &[(&str, &str, Phase, i64)]) -> Journal {
     }
 }
 
-fn question(commander: bool, asked: i64, closed: Option<i64>) -> Asked {
+fn question(respondent: Respondent, asked: i64, closed: Option<i64>) -> Asked {
     Asked {
         task: TASK.into(),
-        commander,
+        respondent,
         asked_at: at(asked),
         closed_at: closed.map(at),
         answered: closed.is_some(),
@@ -170,9 +170,9 @@ fn an_open_question_names_its_respondent_and_an_answer_releases_the_wait() {
     ];
     // Asked before the wait, answered inside it; a question to main overlaps the commander's.
     let asked = [
-        question(true, 5, Some(20)),
-        question(false, 15, Some(30)),
-        question(true, 50, None),
+        question(Respondent::Commander, 5, Some(20)),
+        question(Respondent::Main, 15, Some(30)),
+        question(Respondent::Commander, 50, None),
     ];
     let week = project(&journal(100, &phases), &asked).unwrap();
     let held = &week.waits[0].held;
@@ -199,4 +199,23 @@ fn a_wait_shorter_than_a_second_still_counts() {
     )
     .unwrap();
     assert_eq!((week.resumed.count, week.resumed.seconds), (1, 0));
+}
+
+#[test]
+fn a_question_to_anyone_but_the_commander_or_main_names_nobody() {
+    let phases = [
+        ("take-1", "worker", Phase::Running, 0),
+        ("wait-1", "worker", Phase::Waiting, 10),
+        ("take-2", "worker", Phase::Running, 40),
+    ];
+    let week = project(
+        &journal(100, &phases),
+        &[question(Respondent::Other, 10, None)],
+    )
+    .unwrap();
+    let held = &week.waits[0].held;
+    assert_eq!(
+        (held.main, held.commander, held.unattributed),
+        (0, 0, 30 * 60)
+    );
 }

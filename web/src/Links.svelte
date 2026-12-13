@@ -159,12 +159,12 @@
       {/each}
       <h3>Waits, last 7 days</h3>
       {#if week}
-        <p class="totals">{week.resumed.count} resumed · {fmt(week.resumed.seconds)} · {week.open.count} still open · at least {fmt(week.open.seconds)} · {week.ended.count} ended without a worker · {fmt(week.ended.seconds)}</p>
+        <p class="totals">{week.resumed.count} resumed · {fmt(week.resumed.seconds)} · {week.open.count} still open{week.open.count ? ` · at least ${fmt(week.open.seconds)}` : ''} · {week.ended.count} ended without a worker · {fmt(week.ended.seconds)}</p>
         <p class="totals">On the commander {fmt(week.held.commander)} · on main {fmt(week.held.main)} · released, awaiting the next start {fmt(week.held.released)} · no record says who {fmt(week.held.unattributed)}</p>
-        <p class="muted">From {week.from.slice(0, 16).replace('T', ' ')} to {week.to.slice(0, 16).replace('T', ' ')} UTC, counting only time inside the window. A wait runs from entering waiting until a worker starts, the same worker reports, or the task is accepted or cancelled; an open wait counts up to now. An open question names who holds the time: the commander or main as its respondent. After an answer, or once the task is made ready, the next start belongs to main or automatic resume. Nothing else is attributed, and report wording is never read.</p>
+        <p class="muted">From {week.from.slice(0, 16).replace('T', ' ')} to {week.to.slice(0, 16).replace('T', ' ')} UTC, counting only time inside the window. Waits on different tasks overlap, so the totals can exceed seven days. A wait runs from entering waiting until a worker starts, the same worker reports, or the task is accepted or cancelled; an open wait counts up to now. An open question names who holds the time when its respondent is the commander or the session holding main. After an answer, or once the task is made ready, the next start belongs to main or automatic resume. Nothing else is attributed, and report wording is never read.</p>
         {#if week.waits.length}
           <details class="task">
-            <summary>{week.waits.length} wait{week.waits.length === 1 ? '' : 's'}, longest first</summary>
+            <summary>{week.waits.length} wait{week.waits.length === 1 ? '' : 's'}, longest first, times in UTC</summary>
             {#each week.waits as wait (wait.task + wait.report)}
               {@const href = taskHref(wait.task)}
               <p class="item"><span>{#if href}<a href={href}>{wait.task}</a>{:else}{wait.task}{/if} · {wait.report}</span><span>{wait.waited_at.slice(5, 16).replace('T', ' ')} → {wait.ended_at ? wait.ended_at.slice(5, 16).replace('T', ' ') : 'now'} · {ends[wait.end] ?? wait.end} · {fmt(wait.seconds)}{holders(wait.held) ? ` · ${holders(wait.held)}` : ''}</span></p>

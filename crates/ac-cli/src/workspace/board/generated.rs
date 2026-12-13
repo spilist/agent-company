@@ -343,8 +343,7 @@ pub fn wait_role(closed: bool, decided: bool, phase: Phase) -> WaitRole {
 /// Who one stretch of a task's wait is on, read from records alone: an open question names
 /// its respondent, the commander first; once an answer arrived or the task was made ready again, the
 /// next start belongs to main or to automatic resume; with no such record nobody is named.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaitHolder {
     Commander,
     Main,
@@ -363,6 +362,29 @@ pub fn wait_holder(commander_asked: bool, main_asked: bool, released: bool) -> W
         WaitHolder::Released
     } else {
         WaitHolder::Unattributed
+    }
+}
+
+/// What a receipt's phase does to a wait in progress: it keeps waiting, releases the wait for
+/// the next start, continues the work (a worker started or reported), or ends the task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaitEnd {
+    Waiting,
+    Released,
+    Resumed,
+    Ended,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn wait_end(x: Phase) -> WaitEnd {
+    match x {
+        Phase::Waiting => WaitEnd::Waiting,
+        Phase::Ready => WaitEnd::Released,
+        Phase::Running => WaitEnd::Resumed,
+        Phase::Reported => WaitEnd::Resumed,
+        Phase::Accepted => WaitEnd::Ended,
+        Phase::Cancelled => WaitEnd::Ended,
     }
 }
 
@@ -803,6 +825,28 @@ impl crate::test_lean::Case for WaitHolder {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for WaitEnd {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Waiting" => Self::Waiting,
+            "Released" => Self::Released,
+            "Resumed" => Self::Resumed,
+            "Ended" => Self::Ended,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Waiting => serde_json::json!(["Waiting"]),
+            Self::Released => serde_json::json!(["Released"]),
+            Self::Resumed => serde_json::json!(["Resumed"]),
+            Self::Ended => serde_json::json!(["Ended"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Status {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -904,6 +948,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "untouched" => untouched(Case::read(&args[0]), &<Vec<Phase>>::read(&args[1])).show(),
         "wait_role" => wait_role(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "wait_holder" => wait_holder(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "wait_end" => wait_end(Case::read(&args[0])).show(),
         "wiki_outstanding" => wiki_outstanding(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "needs_new_proposal" => needs_new_proposal(Case::read(&args[0]), Case::read(&args[1])).show(),
         "assessing" => assessing(&<Thread>::read(&args[0])).show(),

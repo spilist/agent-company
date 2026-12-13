@@ -62,9 +62,9 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 		// no question was asked, so nobody is named, and main is never credited without a record.
 		await expect(index).not.toContainText('Waiting for main');
 		await expect(index.getByRole('heading', { name: 'Waits, last 7 days', exact: true })).toBeVisible();
-		await expect(index).toContainText(/1 resumed · \d+s · 0 still open · at least 0s · 0 ended without a worker · 0s/);
+		await expect(index).toContainText(/1 resumed · \d+s · 0 still open · 0 ended without a worker · 0s/);
 		await expect(index).toContainText(/On the commander 0s · on main 0s · released, awaiting the next start \d+s · no record says who \d+s/);
-		const waits = index.locator('details.task').filter({ hasText: '1 wait, longest first' });
+		const waits = index.locator('details.task').filter({ hasText: '1 wait, longest first, times in UTC' });
 		await waits.locator('summary').click();
 		await expect(waits.locator('.item')).toContainText(waiting);
 		await expect(waits.locator('.item')).toContainText('next worker');
