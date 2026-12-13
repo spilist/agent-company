@@ -70,10 +70,10 @@ export class BrowserTimings {
     }
   }
 
-  prune() {
+  prune(saving = false) {
     const { board, comment } = this.samples;
     const rows = { board: recent(board), comment: recent(comment) };
-    if (board.length === rows.board.length && comment.length === rows.comment.length) return;
+    if (!saving && board.length === rows.board.length && comment.length === rows.comment.length) return;
     this.samples = rows;
     if (!this.memoryOnly) this.persist();
   }
@@ -88,7 +88,7 @@ export class BrowserTimings {
     if (this.save === undefined) return;
     clearTimeout(this.save);
     this.save = undefined;
-    this.persist();
+    this.prune(true);
   }
 
   private persist() {

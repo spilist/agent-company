@@ -82,6 +82,7 @@ test('foreground board and edit estimates include delayed work and survive a vis
     expect(comment[2][1]).toBeGreaterThanOrEqual(200);
     expect(Object.keys(stored)).toEqual(['board', 'comment']);
     for (const row of [...board, ...comment]) expect(row).toEqual([expect.any(Number), expect.any(Number)]);
+    await expect(panel).toContainText(board.map((row: number[]) => row[1]).join(' → ') + ' ms');
     await expect(panel).toContainText(comment.map((row: number[]) => row[1]).join(' → ') + ' ms');
   } finally { await f.close(); }
 });
@@ -127,12 +128,14 @@ test('only a bounded numerical batch survives disconnect and another account sta
     await page.evaluate(() => {
       const now = Date.now();
       localStorage.setItem('ac.timings.commander', JSON.stringify({
-        board: [[now - 8 * 86400000, 777]], comment: Array.from({ length: 22 }, () => [now, 123]),
+        board: [[now - 6 * 86400000, 777]], comment: Array.from({ length: 22 }, () => [now, 123]),
       }));
     });
     await page.reload();
     await open(page, 'Alpha plan');
     await page.evaluate(() => {
+      const later = Date.now() + 2 * 86400000;
+      Date.now = () => later;
       const set = Storage.prototype.setItem;
       Storage.prototype.setItem = function(key, value) {
         if (key.startsWith('ac.timings.')) document.body.dataset.writes = String(Number(document.body.dataset.writes ?? 0) + 1);
