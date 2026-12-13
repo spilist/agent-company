@@ -47,6 +47,24 @@ theorem only_enabled_with_quota_and_matching_login_is_eligible (enabled quota lo
     eligible enabled quota login = true ↔ enabled = true ∧ quota = true ∧ login = true := by
   cases enabled <;> cases quota <;> cases login <;> decide
 
+/-- The quota input of `eligible`. A configured free route spends no Go balance, so it
+starts while Go is exhausted or unknown; every other start needs a known positive balance. -/
+def quotaAdmits (freeRoute positive : Bool) : Bool := freeRoute || positive
+
+theorem without_a_free_route_quota_is_unchanged (positive : Bool) :
+    quotaAdmits false positive = positive := by cases positive <;> rfl
+
+theorem a_free_route_starts_without_known_go_balance :
+    quotaAdmits true false = true := rfl
+
+/-- The paid Go model of the pair opens as the free model's fallback only with a known
+positive Go balance; exhausted or unknown keeps the worker on the free model alone. -/
+def goFallback (freeRoute positive : Bool) : Bool := freeRoute && positive
+
+theorem fallback_needs_known_positive_go (freeRoute positive : Bool) :
+    goFallback freeRoute positive = true → positive = true := by
+  cases freeRoute <;> cases positive <;> decide
+
 /-- One traversal keeps the first eligible candidate and the first after the cursor. -/
 structure Walk where
   passed : Bool
@@ -227,6 +245,8 @@ rust_module rules where
   emit_fn serviceMissing
   emit_fn refreshDue
   emit_fn eligible
+  emit_fn quotaAdmits
+  emit_fn goFallback
   emit_type Walk
   emit_fn finish
   emit_fn choose

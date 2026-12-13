@@ -36,6 +36,9 @@ struct Reading {
     quota: Option<rotation::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     missing_cli_at: Option<u64>,
+    /// A configured OpenCode free route, which starts without a positive Go balance.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    free: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -75,8 +78,10 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             .ok()
             .filter(|_| profile == Profile::Recognized)
             .map(|b| b.account());
+        let automatic = super::launch::automatic(spec);
+        let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
         let configured = config.as_ref().map(|entries| {
-            super::launch::model(spec, None, true).is_ok()
+            automatic.is_ok()
                 && entries.as_ref().is_none_or(|entries| {
                     entries
                         .iter()
@@ -108,6 +113,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 configured,
                 quota,
                 missing_cli_at,
+                free,
             },
         );
     }
@@ -171,9 +177,12 @@ impl Reading {
     fn fit(&self, skipped: bool, current: bool, time: u64) -> bool {
         rules::eligible(
             rules::enabled_for_rotation(self.configured == Some(true), skipped),
-            self.quota
-                .as_ref()
-                .is_some_and(|q| q.positive && q.fresh(time)),
+            rules::quota_admits(
+                self.free,
+                self.quota
+                    .as_ref()
+                    .is_some_and(|q| q.positive && q.fresh(time)),
+            ),
             current
                 && !self.service_missing(current, time)
                 && self.observer == Some(true)

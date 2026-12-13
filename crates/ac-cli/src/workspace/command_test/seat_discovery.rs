@@ -1,6 +1,9 @@
 use super::*;
 use std::fs;
 
+/// The free form of `opencode-go/custom`, which the fixture service sets as its pair.
+const FREE: &str = "opencode/custom-free";
+
 #[test]
 fn agy_is_discovered_and_entered_from_the_seat_tick() {
     pickup("agy", true);
@@ -9,6 +12,18 @@ fn agy_is_discovered_and_entered_from_the_seat_tick() {
 #[test]
 fn open_code_go_is_discovered_and_entered_from_the_seat_tick() {
     pickup("opencode", true);
+}
+
+#[test]
+fn open_code_starts_free_only_while_go_is_exhausted() {
+    pickup_with("opencode", true, |w, stand| {
+        let root = w.directory.path();
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+        let mut windows = go_windows();
+        windows[0]["remaining"] = json!(0);
+        stand.quotas(json!({"accounts":[{"id":"go:1a40d318853e04e906f7","provider":"go","updated_at":now,"windows":windows}]}));
+        fs::write(root.join("go-exhausted"), "").unwrap();
+    });
 }
 
 #[test]
@@ -99,6 +114,7 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
             .env("PATH", "/usr/bin:/bin")
             .env("TMUX_PANE", "%5")
             .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/changed")
+            .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/changed-free")
             .output()
             .unwrap()
     };
@@ -124,18 +140,22 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
         String::from_utf8_lossy(&output.stderr)
     );
     let seen = fs::read_to_string(files.join("seen")).unwrap();
+    if cli == "opencode" {
+        // Only the configured pair opens, and its paid Go form only with a known positive balance.
+        let mut expected = json!({"model":FREE,"enabled_providers":["opencode"],
+            "provider":{"opencode":{"whitelist":["custom-free"]}}});
+        if !root.join("go-exhausted").exists() {
+            expected["enabled_providers"] = json!(["opencode", "opencode-go"]);
+            expected["provider"]["opencode-go"] = json!({"whitelist":["custom"]});
+        }
+        let config: Value =
+            serde_json::from_slice(&fs::read(files.join("config")).unwrap()).unwrap();
+        assert_eq!(config, expected);
+    }
     let flags = match cli {
         "agy" => "--dangerously-skip-permissions\n-i".to_owned(),
-        "opencode" if store.exists() => {
-            let config: Value =
-                serde_json::from_slice(&fs::read(files.join("config")).unwrap()).unwrap();
-            assert_eq!(
-                config,
-                json!({"model":"opencode-go/custom","enabled_providers":["opencode-go"]})
-            );
-            "--auto\n--standalone\n--prompt".to_owned()
-        }
-        "opencode" => "--model\nopencode-go/custom\n--auto\n--prompt".to_owned(),
+        "opencode" if store.exists() => "--auto\n--standalone\n--prompt".to_owned(),
+        "opencode" => format!("--model\n{FREE}\n--auto\n--prompt"),
         "muse" => {
             assert!(!root.join("checks").exists());
             format!("--yolo\n--workspace\n{}", tree.display())
@@ -214,6 +234,7 @@ fn invalid_automatic_model_is_excluded_before_cursor_commit() {
                     fs::read_to_string(root.join("overlord")).unwrap(),
                 )
                 .env("AC_WORKER_MODEL_OPENCODE", "other-provider/chat")
+                .env("AC_WORKER_FREE_MODEL_OPENCODE", "other-provider/chat-free")
                 .env("AC_SLOTS", root.join("slots"))
                 .env("HOME", root)
                 .env("PATH", root.join("bin"))

@@ -75,14 +75,15 @@ pub(super) fn inventory() -> Value {
             .iter()
             .map(|worker| {
                 let profile = Binding::discover(worker.name);
-                let model = launch::model(worker, None, true);
+                let model = launch::automatic(worker);
                 serde_json::json!({
                     "agent": worker.name,
                     "working_shortcuts": ac_agents::worker::bindings::shortcuts(worker.name),
                     "recognized": profile.is_ok() || profile.as_ref().is_err_and(|e| e.is::<ac_agents::account::GoLogin>()),
                     "problem": profile.err().map(|e| e.to_string()),
                     "observer": caps.as_ref().map(|c| observable(c, worker)),
-                    "model": model.as_ref().ok().and_then(|m|m.as_deref()),
+                    "model": model.as_ref().ok().and_then(|(m, _)| m.as_deref()),
+                    "go_model": model.as_ref().ok().and_then(|(_, p)| p.as_ref()).map(|p| p.go.as_str()),
                     "model_error": model.err().map(|e|e.to_string())
                 })
             })
@@ -90,7 +91,29 @@ pub(super) fn inventory() -> Value {
     )
 }
 
-pub(super) fn select(store: &Path, base: &str) -> Result<(String, Binding, Option<String>)> {
+/// One automatic choice: the CLI, its bound login and what it may run.
+pub(super) struct Selected {
+    pub agent: String,
+    pub binding: Binding,
+    model: Option<String>,
+    pair: Option<launch::Pair>,
+    fallback: bool,
+}
+
+impl Selected {
+    /// Writes what `launch::begin` reads back in the pane.
+    pub(super) fn record(&self, record: &mut Value) {
+        if let Some(model) = &self.model {
+            record["model"] = serde_json::json!(model);
+        }
+        if let Some(pair) = &self.pair {
+            record["go_model"] = serde_json::json!(pair.go);
+            record["go_fallback"] = serde_json::json!(self.fallback);
+        }
+    }
+}
+
+pub(super) fn select(store: &Path, base: &str) -> Result<Selected> {
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
     select_with(store, base, &|| Ok(seat_settings::settings(&db)?.skip))
 }
@@ -100,7 +123,7 @@ pub(super) fn select_with(
     store: &Path,
     base: &str,
     skips: &dyn Fn() -> Result<Vec<String>>,
-) -> Result<(String, Binding, Option<String>)> {
+) -> Result<Selected> {
     let path = seat::agents_path()?;
     let skip = skips()?;
     let config = configured(&path)?;
@@ -121,11 +144,11 @@ pub(super) fn select_with(
         }) {
             continue;
         }
-        if let Ok(model) = launch::model(spec, None, true) {
-            bindings.insert(spec.name, (binding, model));
+        if let Ok(automatic) = launch::automatic(spec) {
+            bindings.insert(spec.name, (binding, automatic));
         }
     }
-    let choice = choose_with(
+    let (choice, positive) = choose_with(
         store,
         &path,
         &snapshot,
@@ -135,17 +158,51 @@ pub(super) fn select_with(
                 .get(entry.agent.as_str())
                 .is_some_and(|(b, _)| b.account() == entry.account && b.verify().is_ok())
         },
+        |agent| {
+            bindings
+                .get(agent)
+                .is_some_and(|(_, (_, pair))| pair.is_some())
+        },
         |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
     )?;
-    let (binding, model) = bindings
+    let (binding, (model, pair)) = bindings
         .remove(choice.as_str())
         .ok_or("The selected account could not be bound")?;
-    Ok((choice, binding, model))
+    let fallback = rotation_generated::go_fallback(pair.is_some(), positive);
+    Ok(Selected {
+        agent: choice,
+        binding,
+        model,
+        pair,
+        fallback,
+    })
 }
 
 #[cfg(test)]
 fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
-    choose_with(store, path, quotas, || Ok(vec![]), |_| true, |_| None)
+    choose_with(
+        store,
+        path,
+        quotas,
+        || Ok(vec![]),
+        |_| true,
+        |_| false,
+        |_| None,
+    )
+    .map(|(c, _)| c)
+}
+
+#[cfg(test)]
+fn choose_free(store: &Path, path: &Path, quotas: &Value, free: &str) -> Result<(String, bool)> {
+    choose_with(
+        store,
+        path,
+        quotas,
+        || Ok(vec![]),
+        |_| true,
+        |a| a == free,
+        |_| None,
+    )
 }
 
 #[derive(serde::Serialize, Deserialize, Debug)]
@@ -227,8 +284,9 @@ fn choose_with(
     quotas: &Value,
     skip: impl FnOnce() -> Result<Vec<String>>,
     mut available: impl FnMut(&Entry) -> bool,
+    free: impl Fn(&str) -> bool,
     account: impl Fn(&str) -> Option<String>,
-) -> Result<String> {
+) -> Result<(String, bool)> {
     let mut db = Connection::open(store.join("worker-rotation.sqlite"))?;
     db.busy_timeout(Duration::from_secs(5))?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -258,6 +316,7 @@ fn choose_with(
             row.get(0)
         })
         .optional()?;
+    let mut positive = HashSet::new();
     let candidates: Vec<_> = entries
         .iter()
         .map(|entry| {
@@ -265,7 +324,11 @@ fn choose_with(
                 .and_then(|spec| matching_account(accounts, &entry.account, spec.provider))
                 .and_then(|account| observed(account, now))
                 .map(|q| q.positive);
-            if entry.enabled {
+            if quota == Some(true) {
+                positive.insert(entry.agent.clone());
+            }
+            let admits = rotation_generated::quota_admits(free(&entry.agent), quota == Some(true));
+            if entry.enabled && !admits {
                 match quota {
                     None => unknown += 1,
                     Some(false) => exhausted += 1,
@@ -277,21 +340,21 @@ fn choose_with(
                 enabled: entry.enabled,
                 available: rotation_generated::eligible(
                     entry.enabled,
-                    quota == Some(true),
-                    entry.enabled && quota == Some(true) && available(entry),
+                    admits,
+                    entry.enabled && admits && available(entry),
                 ),
             }
         })
         .collect();
     let choice = super::rotation_generated::choose(&last, &candidates)
-        .ok_or_else(|| format!("No enabled worker CLI has both a known positive quota and a matching login: {exhausted} exhausted, {unknown} unknown (missing, stale, mismatched or erroneous observation)"))?;
+        .ok_or_else(|| format!("No enabled worker CLI has both a usable quota and a matching login: {exhausted} exhausted, {unknown} unknown (missing, stale, mismatched or erroneous observation); an OpenCode free route needs its configured model pair"))?;
     let entry = entries
         .iter()
         .find(|entry| entry.agent == choice)
         .ok_or("Selected agent disappeared")?;
     tx.execute("INSERT INTO cursor (id, agent, account) VALUES (1, ?1, ?2) ON CONFLICT(id) DO UPDATE SET agent = excluded.agent, account = excluded.account", params![entry.agent, entry.account])?;
     tx.commit()?;
-    Ok(entry.agent.clone())
+    Ok((entry.agent.clone(), positive.contains(&entry.agent)))
 }
 
 #[cfg(test)]

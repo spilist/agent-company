@@ -157,20 +157,19 @@ fn start(
     let (requested, explicit) = requested
         .split_once(':')
         .map_or((requested, None), |(a, m)| (a, Some(m)));
-    let (selected, binding, model) = if requested.is_empty() && explicit.is_none() {
-        let (agent, bound, model) = rotation::select(&store, &base)?;
-        (Some(agent), Some(bound), model)
+    let (selected, model) = if requested.is_empty() && explicit.is_none() {
+        (Some(rotation::select(&store, &base)?), None)
     } else {
         let worker = ac_agents::worker::worker(requested).ok_or("AGENT is not a known agent")?;
-        let model = launch::model(worker, explicit, false)?;
+        let model = launch::model(worker, explicit)?;
         if ac_agents::agent(requested).is_none()
             && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
         {
             return Err(format!("Refused: this Overlord needs an enabled built-in {requested} observer; no slot was claimed").into());
         }
-        (None, None, model)
+        (None, model)
     };
-    let agent = selected.as_deref().unwrap_or(requested);
+    let agent = selected.as_ref().map_or(requested, |s| s.agent.as_str());
     let slug = repository(&view, &json!(task))?;
     if resume.is_none()
         && slug == "ac"
@@ -205,8 +204,9 @@ fn start(
         record["resume_trigger"] = json!(trigger);
         record["resume_commit"] = json!(commit);
     }
-    if let Some(binding) = binding {
-        record["account_binding"] = serde_json::to_value(binding)?;
+    if let Some(selected) = &selected {
+        record["account_binding"] = serde_json::to_value(&selected.binding)?;
+        selected.record(&mut record);
     }
     if let Some(model) = model {
         record["model"] = json!(model);

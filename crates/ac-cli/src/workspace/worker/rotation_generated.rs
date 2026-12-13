@@ -160,6 +160,22 @@ pub fn eligible(enabled: bool, quota: bool, login: bool) -> bool {
     (enabled && quota) && login
 }
 
+/// The quota input of `eligible`. A configured free route spends no Go balance, so it
+/// starts while Go is exhausted or unknown; every other start needs a known positive balance.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn quota_admits(free_route: bool, positive: bool) -> bool {
+    free_route || positive
+}
+
+/// The paid Go model of the pair opens as the free model's fallback only with a known
+/// positive Go balance; exhausted or unknown keeps the worker on the free model alone.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn go_fallback(free_route: bool, positive: bool) -> bool {
+    free_route && positive
+}
+
 /// One traversal keeps the first eligible candidate and the first after the cursor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Walk {
@@ -288,6 +304,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "service_missing" => service_missing(Case::read(&args[0]), Case::read(&args[1])).show(),
         "refresh_due" => refresh_due(Case::read(&args[0])).show(),
         "eligible" => eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "quota_admits" => quota_admits(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "go_fallback" => go_fallback(Case::read(&args[0]), Case::read(&args[1])).show(),
         "finish" => finish(&<Walk>::read(&args[0])).show(),
         "choose" => choose(&<Option<String>>::read(&args[0]), &<Vec<Candidate>>::read(&args[1])).show(),
         _ => return None,

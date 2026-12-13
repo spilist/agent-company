@@ -344,6 +344,8 @@ impl Peer {
             .env("HOME", self.root.join("home"))
             .env("CODEX_HOME", self.root.join("codex-home"))
             .env_remove("AC_WORKER_AGENTS")
+            .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/deepseek-v4.1-flash")
+            .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/deepseek-v4.1-flash-free")
             .env("PATH", format!("{}:{path}", self.root.join("bin").display()))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -435,6 +437,9 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let next = peer.step(&w);
     assert_eq!((next["act"].clone(), next["task"].clone(), next["agent"].clone()), (json!("started"), json!(SECOND), json!("opencode")), "{next}");
     let go = next["name"].as_str().unwrap().to_owned();
+    // The peer records the installation pair, free first, with Go opened by its positive balance.
+    let record: Value = serde_json::from_slice(&fs::read(tree.join(".worker/.ac/worker.json")).unwrap()).unwrap();
+    assert_eq!((record["model"].clone(), record["go_model"].clone(), record["go_fallback"].clone()), (json!("opencode/deepseek-v4.1-flash-free"), json!("opencode-go/deepseek-v4.1-flash"), json!(true)), "{record}");
     fs::write(tree.join(".worker/.ac/agent"), "124").unwrap();
     let opencode = |state: &str, finished: Value| pane("%5", "opencode", "native-go", state, json!({"pid":124,"started":8,"cwd":tree,"task":{"finished_at":finished}}));
     peer.stand.set(vec![opencode("running", Value::Null)]);

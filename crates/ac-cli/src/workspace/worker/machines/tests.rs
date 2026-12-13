@@ -115,3 +115,39 @@ fn late_registration_and_confirmation_invalidate_the_board() {
     seat::forget_requested(root, "another");
     assert_eq!(delivered, tag(root));
 }
+
+#[test]
+fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
+    let at = now();
+    let reading = |free: bool| -> Reading {
+        let mut value = json!({"profile":"recognized","observer":true,"configured":true,
+            "quota":{"positive":false,"updated_at":at,"reset_at":null}});
+        if free {
+            value["free"] = json!(true);
+        }
+        serde_json::from_value(value).unwrap()
+    };
+    assert!(!reading(false).fit(false, true, at));
+    assert!(reading(true).fit(false, true, at));
+    assert!(
+        !reading(true).fit(true, true, at),
+        "a skipped CLI stays out"
+    );
+    assert!(
+        !reading(true).fit(false, false, at),
+        "a stale survey stays out"
+    );
+    // Only a free route is sent, so a reading from an older peer still parses.
+    assert!(
+        !serde_json::to_value(reading(false))
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("free")
+    );
+    let unknown: Reading = serde_json::from_value(
+        json!({"profile":"recognized","observer":true,"configured":true,"quota":null,"free":true}),
+    )
+    .unwrap();
+    assert!(unknown.fit(false, true, at));
+}
