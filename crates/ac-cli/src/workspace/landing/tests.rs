@@ -396,3 +396,38 @@ fn timed_out_provider_kills_descendant_before_delayed_effect() {
         "nested child performed an effect after timeout"
     );
 }
+
+#[test]
+fn provider_exit_and_pipe_eof_are_independent() {
+    let run = |mode: &str| {
+        let mut command = Command::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/landing-fixture"
+        ));
+        command.arg(mode);
+        bounded(command, &[])
+    };
+    // An inherited writer keeps the pipe open past the leader's exit.
+    let start = std::time::Instant::now();
+    assert!(run("inherited").unwrap().is_empty());
+    assert!(start.elapsed() < std::time::Duration::from_secs(2));
+    // EOF alone must not certify a still-running provider.
+    assert!(
+        run("close")
+            .unwrap_err()
+            .to_string()
+            .contains("provider failed")
+    );
+    let output = |size: &str| {
+        let mut command = Command::new("head");
+        command.args(["-c", size, "/dev/zero"]);
+        bounded(command, &[])
+    };
+    assert_eq!(output("65536").unwrap().len(), 65536);
+    assert!(
+        output("65537")
+            .unwrap_err()
+            .to_string()
+            .contains("output exceeds limit")
+    );
+}
