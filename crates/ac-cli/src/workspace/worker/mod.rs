@@ -324,9 +324,11 @@ fn enter(name: &str) -> Result<()> {
 // Older workers wrote exit records next to their own evidence. Only accept the
 // three forms written by enter, so an unrelated file cannot hide a live child.
 fn exit_status(files: &Path) -> Option<String> {
-    fs::read_to_string(files.join("status"))
-        .ok()
-        .filter(|s| s.parse::<i32>().is_ok() || s == "signal" || s.starts_with("not started: "))
+    fs::read_to_string(files.join("status")).ok().filter(|s| {
+        s.parse::<i32>().is_ok_and(|code| code.to_string() == *s)
+            || s == "signal"
+            || s.starts_with("not started: ")
+    })
 }
 
 pub fn run(args: &[String]) -> Result<()> {
