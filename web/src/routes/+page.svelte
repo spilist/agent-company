@@ -206,7 +206,7 @@
     const observationEpoch = commitEpoch; const drafted = draftEpoch;
     const controller = new AbortController(); observation = controller;
     try {
-      const response = await fetch(`${endpoint}/state`, { headers: { Authorization: `Bearer ${token}`, ...(data && tag ? { 'If-None-Match': tag } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+      const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': 'board', Authorization: `Bearer ${token}`, ...(data && tag ? { 'If-None-Match': tag } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       if (response.status === 401) { rejected = true; token = ''; sessionStorage.removeItem('ac.workspace.access'); }
       const unchanged = response.status === 304 && data;
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);

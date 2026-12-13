@@ -24,7 +24,6 @@ function fixture(): Workspace {
         reports: [{ id: 'report', sortie: 'sortie', basis: { mission_revision: 1, revision: 2, generation: 2 }, actor: 'owner', outcome: 'delivered', summary: 'Observed the installed caller.', resume_when: null, evidence: [], recorded_at: '2026-12-09T00:00:00.000Z', commit: head }],
         assessments: [],
       }],
-      entries: [],
     },
   } as Workspace;
 }

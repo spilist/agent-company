@@ -12,7 +12,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     net::SocketAddr,
@@ -30,6 +29,7 @@ mod push;
 use clock::every;
 mod repo_files;
 mod sidebar;
+mod state;
 mod terminal;
 
 pub(super) struct App {
@@ -49,10 +49,6 @@ pub(super) struct App {
 
 #[derive(Clone)]
 pub(super) struct Actor(pub(super) String);
-#[derive(Deserialize)]
-struct Selection {
-    session: Option<String>,
-}
 pub(super) type ApiResult = std::result::Result<Json<Value>, (StatusCode, Json<Value>)>;
 
 pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<()> {
@@ -152,7 +148,10 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     );
     let policy = HeaderValue::from_str(&policy(&state.overlord, &script_hashes(&assets)?))?;
     let api = Router::new()
-        .route("/state", get(snapshot).layer(CompressionLayer::new()))
+        .route(
+            "/state",
+            get(state::snapshot).layer(CompressionLayer::new()),
+        )
         .route("/sidebar", get(sidebar::snapshot))
         .route("/quotas", get(sidebar::quotas))
         .route("/terminal-open", post(terminal::open))
@@ -312,58 +311,6 @@ async fn page(index: Vec<u8>, headers: axum::http::HeaderMap) -> Response {
     } else {
         StatusCode::NOT_FOUND.into_response()
     }
-}
-
-async fn snapshot(
-    State(app): State<Arc<App>>,
-    Extension(actor): Extension<Actor>,
-    Query(selection): Query<Selection>,
-    headers: axum::http::HeaderMap,
-) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
-    let known = headers.get("if-none-match").cloned();
-    let Json(mut answer) = blocking(move || {
-        if let Some((base, _)) = &app.overlord
-            && app.host.get().is_none()
-            && let Ok(host) = super::delivery::host(base)
-        {
-            let _ = app.host.set(host);
-        }
-        let overlord = app.overlord.as_ref().zip(app.host.get());
-        let panes = overlord.map_or_else(Vec::new, |_| app.watch.panes());
-        let session = selection.session.as_deref();
-        let chosen = super::delivery::chosen(&app.root, &panes)?;
-        let view = format!(
-            "{:?}{}{session:?}{overlord:?}{chosen:?}",
-            app.started, actor.0
-        );
-        let tag = format!("\"{}\"", store::tag(&app.root, &view)?);
-        if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
-            return Ok(json!({"tag": tag}));
-        }
-        let shown = store::show(&app.root, session, Some(&actor.0))?;
-        let mut view = serde_json::to_value(&shown)?;
-        if let Some(((_, page), host)) = overlord {
-            view["files"] = json!(format!("{page}/f/{host}"));
-            view["overlord"] = json!(page);
-            for thread in &shown.threads {
-                if let Some(pane) = chosen.get(&thread.thread.id) {
-                    view["panes"][&thread.thread.id] = json!({"host":host,"pane":pane});
-                }
-            }
-        }
-        fold::annotate(&app.root, &actor.0, &mut view)?;
-        view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
-        let mut answer = json!({"tag": tag});
-        answer["view"] = view;
-        Ok(answer)
-    })
-    .await?;
-    let etag = answer["tag"].as_str().unwrap_or_default().to_owned();
-    let tag = [("etag", etag)];
-    Ok(match answer.get_mut("view") {
-        Some(view) => (tag, Json(view.take())).into_response(),
-        None => (StatusCode::NOT_MODIFIED, tag).into_response(),
-    })
 }
 
 async fn command(
