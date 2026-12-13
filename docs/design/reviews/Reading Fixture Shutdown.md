@@ -9,7 +9,7 @@ Line 168 released the image and post gates and immediately closed the fixture.
 The final viewport assertion at line 167 gave no information about pending polls.
 This was a test teardown defect.
 
-A temporary Chromium probe ran from web through `../target/isolated node drain-probe.mjs` with HOME `/tmp/home` and PATH `/guard:/usr/bin:/bin`.
+A temporary [isolated Chromium probe](../../Development.md#isolated-tests) ran from web through `../target/isolated node drain-probe.mjs` with HOME `/tmp/home` and PATH `/guard:/usr/bin:/bin`.
 It navigated to the fixture's state URL and held the handler just before calling show.
 Stopping the server before releasing the handler produced “Workspace service unavailable” and the navigation failed with `net::ERR_FAILED`.
 Starting closeRouted while the handler was held and then releasing it returned HTTP 200 to the browser.
