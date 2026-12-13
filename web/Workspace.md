@@ -134,7 +134,7 @@ Answers without that evidence remain under **All** with their respondent. Histor
 **Decisions** lists questions waiting for the connected identity, longest wait first.
 Each card shows up to three lines of the question, a direct link to its subject when known, a link to the full decision, then the waiting time, repository at company level when known, and goal or board.
 On a phone or touch screen those facts share one row and long names end in an ellipsis, sharing the space that is left evenly; the redo and replacement notes take their own row.
-At 650px and narrower the words Repository, Goal and Board are left to screen readers, and a shortened name stays whole in the link text, its title and its address.
+At 650px and narrower the words Repository, Goal and Board are left to screen readers; a shortened name stays whole in its link text and title, and a repository's also in its address.
 Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID` or `--about thread:THREAD_ID` to name the subject.
 Use the `id` of a published entry in `wiki.publications` or a conversation in `threads` from `ac workspace show`.
 An explicit subject takes precedence. Otherwise a distinct page title in the question or grounds supplies the link.

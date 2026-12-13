@@ -96,6 +96,7 @@
     .facts:has(.name + .name) { grid-template-columns: max-content minmax(0, max-content) minmax(0, max-content) minmax(0, 1fr); }
     .facts b, .facts .replaces { grid-column: 1 / -1; }
     .facts .name { position: relative; min-width: 0; display: flex; align-items: center; gap: var(--g2); }
+    .facts .label { flex: none; white-space: nowrap; }
     .facts a { display: block; min-width: 0; line-height: var(--tap); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .also { padding-top: var(--g6); padding-bottom: var(--g6); }
   }

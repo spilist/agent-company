@@ -525,11 +525,11 @@ test('a decision card reads its wait, a long repository and its goal on one row 
     await f.apply('commander', { operation: 'request_mend', thread: first, question: replaced, reason: 'Name the order.' });
     await f.apply('fixture-codex', { operation: 'comment', thread: first, body: 'Redo this decision: name the order.' });
     const replacing = await ask(first, 'Read the pages top to bottom, decisions first?');
-    for (const [width, height, touch] of [[390, 844, true], [844, 390, true], [1280, 800, false]] as const) {
+    for (const [width, height, touch] of [[390, 844, true], [844, 390, true], [1280, 800, false], [320, 640, true]] as const) {
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();
       await login(page, f);
-      if (width === 390) await expect(page.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toBeVisible();
+      if (width <= 390) await expect(page.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toBeVisible();
       await expect(cards(page)).toHaveCount(3);
       const card = (id: string) => region(page).locator(`[data-decision="${id}"]`);
       await expect(card(mending).locator('.facts b')).toContainText('Redoing with');
@@ -548,19 +548,23 @@ test('a decision card reads its wait, a long repository and its goal on one row 
         const words = document.createRange(); words.selectNodeContents(time);
         const spare = Math.round(Math.min(boxes[1]!.left, time.getBoundingClientRect().right) - Math.max(words.getBoundingClientRect().right, time.getBoundingClientRect().left + parseFloat(getComputedStyle(time).minWidth || '0')));
         const lines = [...boxes].sort((a, b) => a.top - b.top).reduce((count, box, i, sorted) => count + (i && box.top >= sorted[i - 1]!.bottom ? 1 : 0), 1);
-        return { lines, height: Math.round(Math.max(...boxes.map(box => box.bottom)) - Math.min(...boxes.map(box => box.top))), spare, overflow: row.scrollWidth - row.clientWidth };
+        // A label shown beside its name keeps to one line; at 650px and narrower it is clipped for screen readers.
+        const labels = [...row.querySelectorAll('.label')].filter(label => getComputedStyle(label).position !== 'absolute').map(label => label.getBoundingClientRect().height < 1.8 * parseFloat(getComputedStyle(label).fontSize));
+        return { lines, labels, height: Math.round(Math.max(...boxes.map(box => box.bottom)) - Math.min(...boxes.map(box => box.top))), spare, overflow: row.scrollWidth - row.clientWidth };
       }));
       const links = await card(plain).locator('.facts a').evaluateAll(all => all.map(link => { const r = link.getBoundingClientRect(); return { name: link.textContent, title: link.getAttribute('title'), width: Math.round(r.width), height: Math.round(r.height), clipped: link.scrollWidth > link.clientWidth }; }));
       const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       console.log(JSON.stringify({ width, height, rows, links, sideways }));
       await page.evaluate(() => scrollTo(0, 0));
       await region(page).screenshot({ path: info.outputPath(`decisions-${width}x${height}.png`) });
-      await page.screenshot({ path: info.outputPath(`level0-${width}x${height}.png`) });
+      await card(replacing).screenshot({ path: info.outputPath(`replacing-${width}x${height}.png`) });
+      await page.screenshot({ path: info.outputPath(`level0-${width}x${height}.png`), fullPage: true });
       // Soft, so a run on an earlier revision still photographs every width and lists each departure.
       expect.soft(sideways, 'no sideways scroll').toBeLessThanOrEqual(0);
       for (const row of rows) {
         expect.soft(row.overflow).toBeLessThanOrEqual(0);
         expect.soft(row.spare, `${width}: no gap after the wait`).toBeLessThanOrEqual(1);
+        expect.soft(row.labels.every(Boolean), `${width}: each shown label on one line`).toBe(true);
         if (touch) {
           expect.soft(row.lines, `${width}: wait, repository and goal on one row`).toBe(1);
           expect.soft(row.height, `${width}: one touch row`).toBe(44);
