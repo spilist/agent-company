@@ -34,3 +34,25 @@ Transient user oneshots exercised the launcher under flock.
 
 These probes cover publication and process behavior.
 They do not establish a full daily run on the installed timer or the completeness of the test audit.
+
+## Runtime replacement
+
+At `e8a8bc58`, the service started through `current`, but `mutation/daily.rs:62` saved the resolved executable for later commands.
+The [upgrader](../../../crates/ac-cli/src/workspace/upgrade.rs) switches the link and keeps the previous release (lines 248 and 294), so a second upgrade can remove that executable.
+The [launcher](../../../crates/ac-cli/src/mutation/daily.rs) needs a callable path at both apply and release (lines 40 and 91).
+The earlier publication probe kept the executable in place.
+The smallest additional check was to retire it after claim and inspect both child calls.
+The manual Cargo launcher uses a checkout build outside release cleanup, and the timer only starts the service.
+
+An isolated probe used the unit’s expanded arguments, compiled daily launcher and generated outcome functions with Cargo, slot and workspace doubles.
+Each case had a temporary HOME in slot scratch and PATH limited to the fixture directory, `/usr/bin` and `/bin`.
+After two link switches and removal of the starting executable, both files survived but neither child ran and the launcher returned `No such file or directory`.
+With the service passing `--ac`, the latest release received one fresh request and one discard of the claimed token.
+A switch between apply and release selected the newer executable for release.
+Without a switch both calls stayed on the original version.
+
+A failed runner with a fresh finding still published once.
+A stale request and a failed formal build each skipped publication.
+Each case attempted one release with the original token, including when apply failed.
+Every failure, including a failed release, returned nonzero.
+These observations cover command dispatch with compatible doubles and exclude live upgrades and board delivery.

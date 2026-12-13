@@ -76,6 +76,24 @@ theorem placement_requires_an_author_and_the_current_choice_and_area (commander 
 theorem an_ambiguous_area_is_refused (area : String) :
     listedArea area [area, area] = false := by simp [listedArea]
 
+/-- A revision marks an explicit edit, including clearing a name. Area moves preserve it. -/
+def editsTitle (revision : Option Nat) : Bool := revision.isSome
+
+def validTitleEdit (revision : Option Nat) (current : Nat) (named : Bool) : Bool :=
+  match revision with
+  | some expected => expected == current
+  | none => !named
+
+def goalTitle (revision current : Nat) (display : Option String) (original : String) : String :=
+  match display with
+  | some title => if revision == current then title else original
+  | none => original
+
+theorem revised_mission_owns_its_title (revision current : Nat) (display : Option String)
+    (original : String) (changed : revision ≠ current) :
+    goalTitle revision current display original = original := by
+  cases display <;> simp [goalTitle, changed]
+
 /-- File access requires the commander and a registered, locally mapped checkout. -/
 def fileAccess (commander registered checkout : Bool) : Bool := commander && registered && checkout
 
@@ -133,6 +151,9 @@ rust_module rules where
   emit_fn areaKey
   emit_fn listedArea
   emit_fn mayPlace
+  emit_fn editsTitle
+  emit_fn validTitleEdit
+  emit_fn goalTitle
 
 /-- Only an unambiguous page name can stand in for an omitted decision subject. -/
 def inferPage (explicitSubject uniqueTitle : Bool) : Bool := !explicitSubject && uniqueTitle

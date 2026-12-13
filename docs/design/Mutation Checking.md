@@ -54,7 +54,8 @@ Each run claims a disposable slot as `daily-mutation` at the local merged `main`
 The launcher builds the Lean specs there with `cargo xtask formal`, runs that revision’s `ac mutation run` with Cargo and releases that claim even on failure.
 The installed service and manual launcher both take the existing runtime file lock from Rust.
 For the first switch, main stops the timer, lets any running service finish and holds the shared lock during the checkout and runtime upgrade.
-With the new runtime installed, refresh any copied service file or retain the existing link, run `systemctl --user daemon-reload` and confirm the loaded `ExecStart` runs `ac mutation daily`.
+With the new runtime installed, refresh any copied service file or retain the existing link, run `systemctl --user daemon-reload` and confirm the loaded `ExecStart` runs `ac mutation daily` with `--ac %h/.local/share/agent-company/runtime/current/ac` expanded to the installed path.
+This lets [publication and slot release](<reviews/Mutation Publication.md#runtime-replacement>) follow runtime upgrades while the check runs.
 Release the lock and restart the timer.
 For rollback repeat the drain and restore the previous checkout, runtime and unit together before reloading.
 An abrupt stop such as the four-hour timeout can leave a claim held.
