@@ -146,3 +146,28 @@ pub(crate) fn check_limits(
     stand.rounds();
     assert_eq!(sent().len(), 2);
 }
+
+impl super::Stand {
+    pub(super) fn quota_reply(&self) -> Option<Value> {
+        if let Some(feed) = &self.quota {
+            return feed();
+        }
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+        let remaining = if self.quota_exhausted { 0 } else { 75 };
+        Some(
+            serde_json::json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":remaining}]}]}),
+        )
+    }
+}
+
+impl Overlord {
+    pub(crate) fn quota_exhausted(&self, exhausted: bool) {
+        self.0.lock().unwrap().quota_exhausted = exhausted;
+    }
+    pub(crate) fn quota_feed(&self, feed: impl Fn() -> Option<Value> + Send + 'static) {
+        self.0.lock().unwrap().quota = Some(Box::new(feed));
+    }
+    pub(crate) fn quotas(&self, snapshot: Value) {
+        self.quota_feed(move || Some(snapshot.clone()));
+    }
+}

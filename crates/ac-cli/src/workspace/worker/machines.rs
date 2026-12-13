@@ -19,6 +19,29 @@ pub(in crate::workspace) use peer::serve_facts;
 const LOCAL: &str = "worker-local.json";
 const PEERS: &str = "worker-peers.json";
 
+/// Whether AGENT starts only on a configured route: OpenCode runs the installation's free-first
+/// pair, and a peer without one would run its built-in Go default.
+fn routed(agent: &str) -> bool {
+    agent == "opencode"
+}
+
+impl Survey {
+    /// The CLIs this survey cannot start on their route. A reservation adds them to the peer's
+    /// skip list, because the peer chooses its CLI itself and an older one ignores the route.
+    pub(super) fn unrouted(&self) -> Vec<String> {
+        WORKERS
+            .iter()
+            .filter(|w| {
+                !rules::route_ready(
+                    routed(w.name),
+                    self.agents.get(w.name).is_some_and(|r| r.free),
+                )
+            })
+            .map(|w| w.name.to_owned())
+            .collect()
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Survey {
@@ -36,6 +59,9 @@ struct Reading {
     quota: Option<rotation::Quota>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     missing_cli_at: Option<u64>,
+    /// A configured OpenCode free route, which starts without a positive Go balance.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    free: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -55,7 +81,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     let (host, peers) = overlord::peers(base)?;
     let caps = overlord::capabilities(base).ok();
     let quotas = overlord::quotas(base).unwrap_or_default();
-    let accounts = quotas["accounts"].as_array().map_or(&[][..], Vec::as_slice);
+    let accounts = rotation::accounts(&quotas);
     let config = seat::agents_path()
         .and_then(|path| rotation::configured(&path))
         .ok();
@@ -75,8 +101,10 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             .ok()
             .filter(|_| profile == Profile::Recognized)
             .map(|b| b.account());
+        let automatic = super::launch::automatic(spec);
+        let free = automatic.as_ref().is_ok_and(|(_, pair)| pair.is_some());
         let configured = config.as_ref().map(|entries| {
-            super::launch::model(spec, None, true).is_ok()
+            automatic.is_ok()
                 && entries.as_ref().is_none_or(|entries| {
                     entries
                         .iter()
@@ -108,6 +136,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 configured,
                 quota,
                 missing_cli_at,
+                free,
             },
         );
     }
@@ -168,12 +197,20 @@ struct Agent {
 }
 
 impl Reading {
-    fn fit(&self, skipped: bool, current: bool, time: u64) -> bool {
+    /// `agent` names the CLI this reading is for; an OpenCode reading without a free route comes
+    /// from a peer that would run its own default model, so it never fits.
+    fn fit(&self, agent: &str, skipped: bool, current: bool, time: u64) -> bool {
         rules::eligible(
-            rules::enabled_for_rotation(self.configured == Some(true), skipped),
-            self.quota
-                .as_ref()
-                .is_some_and(|q| q.positive && q.fresh(time)),
+            rules::enabled_for_rotation(
+                self.configured == Some(true) && rules::route_ready(routed(agent), self.free),
+                skipped,
+            ),
+            rules::quota_admits(
+                routed(agent) && self.free,
+                self.quota
+                    .as_ref()
+                    .is_some_and(|q| q.positive && q.fresh(time)),
+            ),
             current
                 && !self.service_missing(current, time)
                 && self.observer == Some(true)
@@ -191,6 +228,7 @@ impl Reading {
 }
 
 fn availability(
+    agent: &str,
     read: Option<&Reading>,
     skipped: bool,
     current: bool,
@@ -212,6 +250,9 @@ fn availability(
     }
     if r.profile != Profile::Recognized {
         return "Unavailable";
+    }
+    if !rules::route_ready(routed(agent), r.free) {
+        return "No free-first model pair";
     }
     match (r.configured, r.observer, &r.quota) {
         (None, _, _) => "Unreadable configuration",
@@ -315,7 +356,7 @@ pub(crate) fn project(
                         status.enabled && local && read.is_none_or(|r| r.configured != Some(false)),
                         skipped,
                     );
-                    let fit = read.is_some_and(|r| r.fit(skipped, fresh, time));
+                    let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
                     let pickup = rules::pickup(
                         enabled,
                         ready,
@@ -327,7 +368,7 @@ pub(crate) fn project(
                         name,
                         label: spec.label,
                         profile: read.filter(|_| fresh).map(|r| r.profile),
-                        availability: availability(read, skipped, fresh, time, fit),
+                        availability: availability(name, read, skipped, fresh, time, fit),
                         pickup,
                         last: records.last,
                         test: records.test,

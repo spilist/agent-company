@@ -79,6 +79,9 @@ fn github(dir: &Path, args: &[&str]) {
             ["--jq", "map({filename, previous_filename, status})"],
         ) => "files",
         ("GET", "issues/7/comments?per_page=100&page=1", []) => {
+            if !queue {
+                writeln!(append(&dir.join("review-reads")), "read").unwrap();
+            }
             if dir.join("moved").is_file() {
                 fs::copy(dir.join("moved"), dir.join("pr")).unwrap();
             }
@@ -109,6 +112,9 @@ fn github(dir: &Path, args: &[&str]) {
         _ => panic!("unexpected gh request {args:?}"),
     };
     print!("{}", fs::read_to_string(dir.join(key)).unwrap());
+    if key == "comments" && dir.join("next-comments").exists() {
+        fs::rename(dir.join("next-comments"), dir.join(key)).unwrap();
+    }
 }
 
 fn systemctl(dir: &Path, args: &[&str]) {
@@ -370,6 +376,31 @@ fn main() {
                 r#"{{"id":2,"result":{{"rateLimits":{{"primary":{{"windowDurationMins":300,"usedPercent":12}}}}}}}}"#
             );
         }
+        "landing-fixture" => match args.as_slice() {
+            ["inherited"] => {
+                // The process group belongs to the bounded runner, which kills the writer.
+                std::process::Command::new("sleep")
+                    .arg("10")
+                    .spawn()
+                    .unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            ["close"] => {
+                use std::os::unix::process::CommandExt;
+                panic!(
+                    "{}",
+                    std::process::Command::new(path)
+                        .arg("fail")
+                        .stdout(std::process::Stdio::null())
+                        .exec()
+                );
+            }
+            ["fail"] => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                exit(1);
+            }
+            _ => panic!("unexpected pipe fixture arguments"),
+        },
         "slow-systemd" => {
             std::process::Command::new("sleep")
                 .arg("10")
@@ -398,6 +429,12 @@ fn main() {
         ),
         "fake-systemd-run" => {
             use std::os::unix::process::CommandExt;
+            writeln!(
+                append(&path.with_file_name("launches")),
+                "{}",
+                args.last().unwrap()
+            )
+            .unwrap();
             std::process::Command::new(args[6])
                 .args(&args[7..])
                 .process_group(0)

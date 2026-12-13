@@ -149,7 +149,7 @@ fn handoff_while_waiting(w: &mut Workspace, root: &Path, task: &str, head: &str)
     assert!(!root.join("sent").exists());
     // A bad parked record must hold only its own report.
     assert_eq!(db.execute("UPDATE landing_checks SET snapshot=json_remove(snapshot,'$.head') WHERE report='ws-decision-a-report'", []).unwrap(),1);
-    w.apply("clear-merge", "worker-a", json!({"operation":"withdraw_question","thread":task,"question":"pause-merge","reason":"Settled"}));
+    w.apply("clear-merge", "commander", json!({"operation":"withdraw_question","thread":task,"question":"pause-merge","reason":"Settled"}));
 }
 
 #[test]
@@ -297,7 +297,7 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         save("pr", pr.clone());
         let filename = if index == 0 { "first" } else { "web/second" };
         save("files", json!([{"filename":filename,"status":"added"}]));
-        let comments = json!([{"id":12,"user":{"login":"spilist"},
+        let mut comments = json!([{"id":12,"user":{"login":"spilist"},
             "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]);
         save("comments", comments.clone());
         save(
@@ -334,8 +334,19 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         if index == 1 {
             git(&["push", "origin", &format!("{head}:refs/pull/7/merge")]);
         }
+        let name = ["decision-a", "decision-b", "first", "second"][turn];
+        let judge = |w: &Workspace| {
+            super::decide(
+                w,
+                &format!("ws-{name}-task"),
+                &format!("ws-{name}-report"),
+                if index == 0 { "worker-b" } else { "worker-a" },
+                "pass",
+            )
+        };
         if turn < 2 {
             save(branch, pr);
+            judge(&w);
             let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
             wait(&root, "decision parked", || {
                 db.query_row(
@@ -355,9 +366,11 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         }
         save(branch, pr);
         if index == 0 {
+            judge(&w);
             handoff_while_waiting(&mut w, &root, task, &head);
         } else {
             web_trial(&root, &repo, &merged);
+            judge(&w);
         }
         wait(&root, "merge", || root.join("sent").exists());
         if index == 0 {
@@ -369,21 +382,11 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         }
         git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
         if index == 0 {
-            w.stop();
-            save(
-                "comments",
-                json!([{"id":12,"user":{"login":"spilist"},
-                "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\n**Blocker** late finding")}]),
-            );
-            w.start();
-            wait(&root, "late blocker held", || {
-                fs::read_to_string(root.join("server.stderr"))
-                    .unwrap_or_default()
-                    .contains("late finding")
-            });
-            assert!(hold.exists());
-            assert!(!w.store.join("landing-install.json").exists());
-            save("comments", comments);
+            comments
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":13,"user":{"login":"worker"},"body":"Follow-up evidence"}));
+            save("comments", comments.clone());
         } else {
             let saved: Value = serde_json::from_slice(&fs::read(&hold).unwrap()).unwrap();
             let screens = &saved["screens"];
@@ -401,18 +404,47 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         assert_eq!(branches().lines().count(), expected);
         let sent: Value = serde_json::from_slice(&fs::read(root.join("sent")).unwrap()).unwrap();
         assert_eq!(sent["sha"], head);
-        if index == 0 {
-            pause(&w, task, "pause-install", "worker-a");
-        }
         green(&merged);
         if index == 0 {
             let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
             let reason = "Installation decision no longer clear";
+            let original = fs::read(&hold).unwrap();
+            let prior = &serde_json::from_slice::<Value>(&original).unwrap()["review"];
+            let evidence: Value = super::until("updated discussion notice", || {
+                w.show()["comments"].as_array()?.iter().find_map(|c| {
+                    if c["thread"] != task || !c["id"].as_str()?.starts_with("review-needed-") {
+                        return None;
+                    }
+                    let current: Value = serde_json::from_str(
+                        c["body"].as_str()?.split_once("docs/Landing.md for ")?.1,
+                    )
+                    .ok()?;
+                    (&current != prior).then_some(current)
+                })
+            });
+            assert!(!w.store.join("landing-install.json").exists());
+            assert_eq!(fs::read(&hold).unwrap(), original);
+            let decide = |key: &str, verdict: &str| {
+                w.apply(
+                    key,
+                    "worker-a",
+                    json!({"operation":"comment","landing_review":true,"thread":task,"report":"ws-first-report",
+                    "body":json!({"review":evidence,"verdict":verdict}).to_string()}),
+                );
+            };
+            pause(&w, task, "pause-install", "worker-a");
+            decide("pass-reply", "pass");
             wait(&root, "late question", || log().contains(reason));
             fs::write(root.join("count-polls"), "").unwrap();
             twice(&root, "polls");
             assert!(!w.store.join("landing-install.json").exists() && hold.exists());
-            w.apply("clear-install", "worker-a", json!({"operation":"withdraw_question","thread":task,"question":"pause-install","reason":"Settled"}));
+            decide("late-block", "blocker");
+            w.apply("clear-install", "commander", json!({"operation":"withdraw_question","thread":task,"question":"pause-install","reason":"Settled"}));
+            wait(&root, "late main blocker", || {
+                log().contains("Installation review held")
+            });
+            assert!(!w.store.join("landing-install.json").exists() && hold.exists());
+            decide("resolve-block", "pass");
             assert_eq!(log().matches(reason).count(), 1);
             wait(&root, "installation reserved", || {
                 w.store.join("landing-install.json").exists()
@@ -423,13 +455,31 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
             // An unrelated superseded report must not prevent the owner from completing.
             db.execute("INSERT INTO landing_progress(task,report,status) VALUES('superseded','old','active')", []).unwrap();
             assert!(hold.exists() && w.store.join("landing-install.json").exists());
+            comments
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":14,"user":{"login":"worker"},"body":"After launch"}));
+            save("comments", comments);
             w.start();
+            wait(&root, "installed receipt", || !hold.exists());
+            let saved: String = db
+                .query_row(
+                    "SELECT review_receipt FROM landing_progress WHERE task=?1 AND status='done'",
+                    [task],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(saved, evidence.to_string());
         }
         wait(&root, "installation", || {
             !hold.exists() && fs::read_to_string(&revision).ok() == Some(merged.clone())
         });
         assert_eq!(git(&["rev-parse", "main"]), merged);
-        for file in ["created", "sent"] {
+        let requests = fs::read(root.join("sent")).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&requests).unwrap(), sent);
+        let launches = fs::read_to_string(root.join("launches")).unwrap();
+        assert_eq!(launches.lines().collect::<Vec<_>>(), [merged.as_str()]);
+        for file in ["created", "sent", "launches"] {
             fs::remove_file(root.join(file)).unwrap();
         }
         expected += 2;

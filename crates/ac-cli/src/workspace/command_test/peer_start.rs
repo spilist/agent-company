@@ -18,6 +18,9 @@ const SECOND: &str = "ws-second-task";
 const THIRD: &str = "ws-third-task";
 const MAIN: &str = "z-main";
 
+#[path = "peer_routes.rs"]
+mod routes;
+
 fn time() -> u64 {
     UNIX_EPOCH.elapsed().unwrap().as_millis() as u64
 }
@@ -303,12 +306,11 @@ impl Peer {
         fs::create_dir_all(root.join("bin")).unwrap();
         git(&project, &["init", "--quiet"]);
         git(&project, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
-        for cli in ["codex", "opencode"] {
-            let bin = root.join("bin").join(cli);
-            // Discovery needs only an executable on PATH; the tests never run it.
-            fs::write(&bin, "exit 0\n").unwrap();
-            fs::set_permissions(bin, PermissionsExt::from_mode(0o755)).unwrap();
-        }
+        // Discovery needs only an executable on PATH; the tests never run codex.
+        fs::write(root.join("bin/codex"), "exit 0\n").unwrap();
+        fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
+        // Before an OpenCode start its pinned models must be listed.
+        crate::seat_tick_test::discovery::fake(&root.join("bin/opencode"));
         fs::write(root.join("repositories.json"), json!({"ac": project}).to_string()).unwrap();
         fs::create_dir_all(root.join("codex-home")).unwrap();
         fs::write(root.join("codex-home/auth.json"), json!({"tokens":{"account_id":"account-private"}}).to_string()).unwrap();
@@ -348,6 +350,8 @@ impl Peer {
             .env("HOME", self.root.join("home"))
             .env("CODEX_HOME", self.root.join("codex-home"))
             .env_remove("AC_WORKER_AGENTS")
+            .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
+            .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
             .env("PATH", format!("{}:{path}", self.root.join("bin").display()))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -439,6 +443,9 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let next = peer.step(&w);
     assert_eq!((next["act"].clone(), next["task"].clone(), next["agent"].clone()), (json!("started"), json!(SECOND), json!("opencode")), "{next}");
     let go = next["name"].as_str().unwrap().to_owned();
+    // The peer records the installation pair, free first, with Go opened by its positive balance.
+    let record: Value = serde_json::from_slice(&fs::read(tree.join(".worker/.ac/worker.json")).unwrap()).unwrap();
+    assert_eq!((record["model"].clone(), record["go_model"].clone(), record["go_fallback"].clone()), (json!("opencode/custom-free"), json!("opencode-go/custom"), json!(true)), "{record}");
     fs::write(tree.join(".worker/.ac/agent"), "124").unwrap();
     let opencode = |state: &str, finished: Value| pane("%5", "opencode", "native-go", state, json!({"pid":124,"started":8,"cwd":tree,"task":{"finished_at":finished}}));
     peer.stand.set(vec![opencode("running", Value::Null)]);

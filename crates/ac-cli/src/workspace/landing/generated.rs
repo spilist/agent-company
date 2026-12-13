@@ -30,10 +30,17 @@ pub fn ci_success(current: bool, ci: &Option<String>) -> bool {
     current && (*ci == *(&Some("success".to_owned())))
 }
 
+/// Scan newest first. A stale or malformed decision supersedes earlier passes.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn all_answered(blockers: u64, distinct_answers: u64) -> bool {
-    blockers == distinct_answers
+pub fn review_slot(same_task: bool, same_report: bool, was_main: bool) -> bool {
+    (same_task && same_report) && was_main
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_current(original: bool, same_receipt: bool) -> bool {
+    original && same_receipt
 }
 
 #[rustfmt::skip]
@@ -42,11 +49,12 @@ pub fn blocks_landing(related: bool, superseded: bool, unanswered: bool, current
     ((related && !superseded) && unanswered) && (current || mending)
 }
 
-/// Workspace questions arrive in asked order. Only a later decision on this report replaces one.
+/// Workspace questions arrive in asked order. Only a later eligible decision on this report
+/// replaces one. The commander's and main's decisions are folded separately.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn latest_decision(earlier: Option<bool>, same_report: bool, superseded: bool, commander: bool, install_option: bool, approved: bool) -> Option<bool> {
-    if ((same_report && !superseded) && commander) && install_option {
+pub fn latest_decision(earlier: Option<bool>, same_report: bool, superseded: bool, eligible: bool, install_option: bool, approved: bool) -> Option<bool> {
+    if ((same_report && !superseded) && eligible) && install_option {
         Some(approved)
     } else {
         earlier
@@ -87,6 +95,64 @@ pub fn illustrated(changed: Option<bool>, attached: bool) -> bool {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn decision_clear(pending: bool, screen: bool, requested: bool, approved: bool) -> bool {
     !pending && (!(screen || requested) || approved)
+}
+
+/// Main may decide only on its own question, written as main, with grounds, on this report,
+/// and with no commander message after the question.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn main_eligible(self_asked: bool, asked_as_main: bool, answered_as_main: bool, grounded: bool, quiet: bool) -> bool {
+    (((self_asked && asked_as_main) && answered_as_main) && grounded) && quiet
+}
+
+/// A replacement carries a commander question only when it is also for the commander and, for an
+/// installation question, asks the same report's exact install option again. Anything else, including
+/// another head, leaves the original in force.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn carried_by(commander_successor: bool, install_question: bool, same_decision: bool) -> bool {
+    commander_successor && (!install_question || same_decision)
+}
+
+/// An unanswered commander question leaves the decision to the commander unless the commander
+/// settled it, or it belongs to an older report and was withdrawn. A stale question still counts.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn commander_unsettled(for_commander: bool, related: bool, answered: bool, settled: bool, this_report: bool, outstanding: bool) -> bool {
+    (((for_commander && related) && !answered) && !settled) && (this_report || outstanding)
+}
+
+/// The commander's decision on this report wins. Otherwise main decides unless vetoed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn install_decision(commander: Option<bool>, vetoed: bool, main: Option<bool>) -> Option<bool> {
+    match commander {
+        Some(choice) => Some(choice),
+        None => {
+            if vetoed {
+                None
+            } else {
+                main
+            }
+        }
+    }
+}
+
+/// The whole installation decision as land and the queue evaluate it. A commander hold, an
+/// unsettled commander question or any recorded choice asks for a decision just as changed pixels and
+/// a decision report do, and only the resulting choice can approve.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn install_clear(pending: bool, screen: bool, requested: bool, held: bool, unsettled: bool, commander: Option<bool>, main: Option<bool>) -> bool {
+    decision_clear(pending, screen, (((requested || held) || unsettled) || commander.is_some()) || main.is_some(), install_decision(commander, held || unsettled, main) == Some(true))
+}
+
+/// Only a question for the commander may replace one asked of the commander, open or answered,
+/// so another actor cannot clear a pending or held decision by asking again.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn displaces_commander(replaces: bool, last_commander: bool, next_commander: bool) -> bool {
+    (replaces && last_commander) && !next_commander
 }
 
 #[rustfmt::skip]
@@ -423,7 +489,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "merge_proven" => merge_proven(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Option<String>>::read(&args[2]), &<Option<String>>::read(&args[3]), &<Option<String>>::read(&args[4]), &<Option<String>>::read(&args[5])).show(),
         "ci_failure" => ci_failure(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
         "ci_success" => ci_success(Case::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
-        "all_answered" => all_answered(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "review_slot" => review_slot(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "review_current" => review_current(Case::read(&args[0]), Case::read(&args[1])).show(),
         "blocks_landing" => blocks_landing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "latest_decision" => latest_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "capture_room" => capture_room(Case::read(&args[0])).show(),
@@ -432,6 +499,12 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "screens_ready" => screens_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "illustrated" => illustrated(Case::read(&args[0]), Case::read(&args[1])).show(),
         "decision_clear" => decision_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "main_eligible" => main_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "carried_by" => carried_by(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "commander_unsettled" => commander_unsettled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "install_decision" => install_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "install_clear" => install_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "displaces_commander" => displaces_commander(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "manual_clear" => manual_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_replay" => review_replay(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "serial_entry" => serial_entry(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),

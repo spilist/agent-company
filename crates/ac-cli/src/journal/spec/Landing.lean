@@ -18,14 +18,32 @@ def ciFailure (conflict current : Bool) (ci : Option String) : Bool :=
   conflict || (current && ci == some "failure")
 def ciSuccess (current : Bool) (ci : Option String) : Bool := current && ci == some "success"
 
-def allAnswered (blockers distinctAnswers : Nat) : Bool := blockers == distinctAnswers
+/-- Scan newest first. A stale or malformed decision supersedes earlier passes. -/
+def reviewSlot (sameTask sameReport wasMain : Bool) : Bool :=
+  sameTask && sameReport && wasMain
+
+def reviewCurrent (original sameReceipt : Bool) : Bool := original && sameReceipt
+
+theorem review_requires_exact_evidence (original same : Bool)
+    (h : reviewCurrent original same = true) : original = true ∧ same = true := by
+  simpa [reviewCurrent] using h
 
 def blocksLanding (related superseded unanswered current mending : Bool) : Bool :=
   related && !superseded && unanswered && (current || mending)
 
-/-- Workspace questions arrive in asked order. Only a later decision on this report replaces one. -/
-def latestDecision (earlier : Option Bool) (sameReport superseded commander installOption approved : Bool) : Option Bool :=
-  if sameReport && !superseded && commander && installOption then some approved else earlier
+/-- Workspace questions arrive in asked order. Only a later eligible decision on this report
+replaces one. The commander's and main's decisions are folded separately. -/
+def latestDecision (earlier : Option Bool) (sameReport superseded eligible installOption approved : Bool) : Option Bool :=
+  if sameReport && !superseded && eligible && installOption then some approved else earlier
+
+theorem later_decision_replaces_earlier (earlier : Option Bool) (approved : Bool) :
+    latestDecision earlier true false true true approved = some approved := by rfl
+
+theorem ineligible_question_keeps_earlier (earlier : Option Bool)
+    (same superseded eligible option approved : Bool)
+    (h : same = false ∨ superseded = true ∨ eligible = false ∨ option = false) :
+    latestDecision earlier same superseded eligible option approved = earlier := by
+  rcases h with h | h | h | h <;> simp [latestDecision, h]
 
 def captureRoom (entries : Nat) : Bool := entries < 4
 
@@ -42,6 +60,77 @@ def illustrated (changed : Option Bool) (attached : Bool) : Bool :=
 
 def decisionClear (pending screen requested approved : Bool) : Bool :=
   !pending && (!(screen || requested) || approved)
+
+/-- Main may decide only on its own question, written as main, with grounds, on this report,
+and with no commander message after the question. -/
+def mainEligible (selfAsked askedAsMain answeredAsMain grounded quiet : Bool) : Bool :=
+  selfAsked && askedAsMain && answeredAsMain && grounded && quiet
+
+/-- An unanswered commander question leaves the decision to the commander unless the commander
+settled it, or it belongs to an older report and was withdrawn. A stale question still counts. -/
+def commanderUnsettled (forCommander related answered settled thisReport outstanding : Bool) : Bool :=
+  forCommander && related && !answered && !settled && (thisReport || outstanding)
+
+/-- A replacement carries a commander question only when it is also for the commander and, for an
+installation question, asks the same report's exact install option again. Anything else, including
+another head, leaves the original in force. -/
+def carriedBy (commanderSuccessor installQuestion sameDecision : Bool) : Bool :=
+  commanderSuccessor && (!installQuestion || sameDecision)
+
+theorem only_the_same_decision_carries_an_install_question (commanderSuccessor : Bool) :
+    carriedBy commanderSuccessor true false = false := by
+  cases commanderSuccessor <;> rfl
+
+theorem closed_question_on_an_older_report_never_vetoes (f r a s : Bool) :
+    commanderUnsettled f r a s false false = false := by
+  cases f <;> cases r <;> cases a <;> cases s <;> rfl
+
+theorem withdrawing_this_reports_commander_question_keeps_the_veto (outstanding : Bool) :
+    commanderUnsettled true true false false true outstanding = true := by
+  cases outstanding <;> rfl
+
+/-- The commander's decision on this report wins. Otherwise main decides unless vetoed. -/
+def installDecision (commander : Option Bool) (vetoed : Bool) (main : Option Bool) : Option Bool :=
+  match commander with
+  | some choice => some choice
+  | none => if vetoed then none else main
+
+/-- Only a question for the commander may replace one asked of the commander, open or answered,
+so another actor cannot clear a pending or held decision by asking again. -/
+def displacesCommander (replaces lastCommander nextCommander : Bool) : Bool :=
+  replaces && lastCommander && !nextCommander
+
+theorem only_a_commander_question_replaces_a_commander_question (replaces next : Bool)
+    (h : displacesCommander replaces true next = false) : replaces = false ∨ next = true := by
+  cases replaces <;> cases next <;> simp_all [displacesCommander]
+
+/-- The whole installation decision as land and the queue evaluate it. A commander hold, an
+unsettled commander question or any recorded choice asks for a decision just as changed pixels and
+a decision report do, and only the resulting choice can approve. -/
+def installClear (pending screen requested held unsettled : Bool) (commander main : Option Bool) : Bool :=
+  decisionClear pending screen (requested || held || unsettled || commander.isSome || main.isSome)
+    (installDecision commander (held || unsettled) main == some true)
+
+theorem a_commander_hold_or_unsettled_question_needs_the_commander
+    (pending screen requested held unsettled : Bool) (main : Option Bool) (h : held = true ∨ unsettled = true) :
+    installClear pending screen requested held unsettled none main = false := by
+  rcases h with h | h <;> simp [installClear, decisionClear, installDecision, h]
+
+theorem commander_approval_on_this_report_clears_without_pending
+    (screen requested held unsettled : Bool) (main : Option Bool) :
+    installClear false screen requested held unsettled (some true) main = true := by
+  simp [installClear, decisionClear, installDecision]
+
+theorem main_approval_clears_only_without_a_hold (screen requested : Bool) :
+    installClear false screen requested false false none (some true) = true := by
+  simp [installClear, decisionClear, installDecision]
+
+theorem changed_pixels_need_a_choice (pending requested held unsettled : Bool) :
+    installClear pending true requested held unsettled none none = false := by
+  simp [installClear, decisionClear, installDecision]
+
+theorem routine_without_records_is_clear :
+    installClear false false false false false none none = true := by rfl
 
 def manualClear (currentReport decision mainGreen mergeable reviewed verified : Bool) : Bool :=
   currentReport && decision && mainGreen && mergeable && reviewed && verified
@@ -263,7 +352,8 @@ rust_module rules where
   emit_fn mergeProven
   emit_fn ciFailure
   emit_fn ciSuccess
-  emit_fn allAnswered
+  emit_fn reviewSlot
+  emit_fn reviewCurrent
   emit_fn blocksLanding
   emit_fn latestDecision
   emit_fn captureRoom
@@ -272,6 +362,12 @@ rust_module rules where
   emit_fn screensReady
   emit_fn illustrated
   emit_fn decisionClear
+  emit_fn mainEligible
+  emit_fn carriedBy
+  emit_fn commanderUnsettled
+  emit_fn installDecision
+  emit_fn installClear
+  emit_fn displacesCommander
   emit_fn manualClear
   emit_fn reviewReplay
   emit_fn serialEntry

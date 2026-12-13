@@ -44,6 +44,8 @@ pub(crate) fn bounded_mode(
         result => result?,
     };
     let pid = rustix::process::Pid::from_raw(child.id() as i32).ok_or("invalid provider pid")?;
+    #[cfg(target_os = "linux")]
+    let exit = rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty()).ok();
     let kill = || {
         if group {
             let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
@@ -69,9 +71,10 @@ pub(crate) fn bounded_mode(
     let until = std::time::Instant::now() + duration;
     loop {
         let mut buf = [0u8; 4096];
-        match stdout.read(&mut buf) {
+        let read = stdout.read(&mut buf);
+        match read {
             Ok(n) => bytes.extend_from_slice(&buf[..n]),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => (),
+            Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock => (),
             Err(error) => {
                 kill();
                 let _ = child.wait();
@@ -107,6 +110,27 @@ pub(crate) fn bounded_mode(
             kill();
             let _ = child.wait();
             return Err("landing provider timed out; outcome unknown, re-observe".into());
+        }
+        // A descendant can inherit stdout, or the child can close it before exiting.
+        // Watch exit independently and stop polling the pipe at EOF (persistent HUP).
+        #[cfg(target_os = "linux")]
+        if let Some(exit) = &exit {
+            use rustix::event::{PollFd, PollFlags, poll};
+            let mut fds = [
+                PollFd::new(exit, PollFlags::IN),
+                PollFd::new(&stdout, PollFlags::IN),
+            ];
+            let count = if matches!(read, Ok(0)) { 1 } else { 2 };
+            if let Ok(timeout) = until
+                .saturating_duration_since(std::time::Instant::now())
+                .try_into()
+                && matches!(
+                    poll(&mut fds[..count], Some(&timeout)),
+                    Ok(_) | Err(rustix::io::Errno::INTR)
+                )
+            {
+                continue;
+            }
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
