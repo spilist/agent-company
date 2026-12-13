@@ -41,9 +41,13 @@ pub fn validate_target(db: &Connection, value: &Target) -> Result<()> {
     }
     Ok(())
 }
+/// The conversation prefix and replies exclude controller-generated status notices.
+pub(super) const MESSAGE: &str =
+    "COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice')";
+
 pub fn coverage(db: &Connection, thread: &str) -> Result<wiki::Coverage> {
     let entries: Vec<(String, String)> = db
-        .prepare("SELECT id,COALESCE((SELECT a.digest FROM workspace_amendments a WHERE a.comment=c.id ORDER BY a.sequence DESC LIMIT 1),digest) FROM workspace_comments c WHERE thread=?1 AND COALESCE(json_extract(source,'$.kind'),'message') NOT IN ('report_notice','wait_notice') ORDER BY sequence")?
+        .prepare_cached(&format!("SELECT id,COALESCE((SELECT a.digest FROM workspace_amendments a WHERE a.comment=c.id ORDER BY a.sequence DESC LIMIT 1),digest) FROM workspace_comments c WHERE thread=?1 AND {MESSAGE} ORDER BY sequence"))?
         .query_map([thread], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(wiki::Coverage {

@@ -1,5 +1,5 @@
 //! Recover source messages for conversation-first work only when the fenced coverage matches.
-use super::Result;
+use super::{Result, threads::MESSAGE};
 use crate::storage;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -28,7 +28,7 @@ fn one(db: &Connection, work: &Value) -> Result<Value> {
     let Ok(limit) = i64::try_from(count) else {
         return Ok(unknown());
     };
-    let rows = db.prepare("SELECT id,actor,source,digest FROM workspace_comments WHERE thread=?1 ORDER BY sequence LIMIT ?2")?
+    let rows = db.prepare_cached(&format!("SELECT id,actor,source,digest FROM workspace_comments c WHERE thread=?1 AND {MESSAGE} ORDER BY sequence LIMIT ?2"))?
         .query_map(params![thread, limit], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let count_matches = rows.len() as u64 == count;
@@ -85,6 +85,14 @@ mod tests {
     fn reconstructs_fenced_amendment_and_refuses_an_ambiguous_later_one() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch("CREATE TABLE workspace_comments(sequence INTEGER PRIMARY KEY, id TEXT, thread TEXT, actor TEXT, source TEXT, digest TEXT); CREATE TABLE workspace_amendments(sequence INTEGER PRIMARY KEY, comment TEXT, recorded_at TEXT, source TEXT, digest TEXT);").unwrap();
+        for (sequence, kind) in [(-1, "report_notice"), (0, "wait_notice")] {
+            let notice = json!({"kind":kind}).to_string();
+            db.execute(
+                "INSERT INTO workspace_comments VALUES(?1,?2,'thread','controller',?3,?4)",
+                params![sequence, kind, notice, storage::digest(notice.as_bytes())],
+            )
+            .unwrap();
+        }
         let original = json!({"content":[{"type":"text","text":"first"}]}).to_string();
         let amendment = json!({"content":[{"text":"toggle icon"}]}).to_string();
         let later = json!({"content":[{"text":"later"}]}).to_string();
@@ -98,13 +106,9 @@ mod tests {
             params![amendment, storage::digest(amendment.as_bytes())],
         )
         .unwrap();
-        let entries = vec![("one", storage::digest(amendment.as_bytes()))];
-        let digest = storage::digest(
-            serde_json::to_string(&("thread", &entries))
-                .unwrap()
-                .as_bytes(),
-        );
-        let work = json!({"kind":"work","object":"task","thread":"thread","recorded_at":"2026-01-01T00:00:02Z","basis":{"coverage":{"count":1,"last_message":"one","digest":digest}}});
+        let coverage = crate::workspace::threads::coverage(&db, "thread").unwrap();
+        assert_eq!(coverage.count, 1);
+        let work = json!({"kind":"work","object":"task","thread":"thread","recorded_at":"2026-01-01T00:00:02Z","basis":{"coverage":coverage}});
         let result = project(&db, std::slice::from_ref(&work)).unwrap();
         assert_eq!(result[0]["state"], "verified");
         assert_eq!(
