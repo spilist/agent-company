@@ -1,17 +1,17 @@
 import { inferPage } from './repository.generated.ts';
-import { addressOf, placeOf, threadTitle, type Workspace, type Question } from './workspace.ts';
+import { addressOf, placeOf, threadTitle, type Listing, type Question } from './workspace.ts';
 
 export const wikiAddress = (root: string, id: string) => `${root}?wiki=${encodeURIComponent(id)}`;
-export const publication = (data: Workspace, id: string) => data.wiki.publications.find(p => p.state === 'published' && p.id === id);
+export const publication = <D extends Listing>(data: D, id: string): D['wiki']['publications'][number] | undefined => data.wiki.publications.find(p => p.state === 'published' && p.id === id);
 
-export function conversation(data: Workspace, root: string, id: string, question?: string) {
+export function conversation(data: Listing, root: string, id: string, question?: string) {
   const thread = data.threads.find(t => t.id === id);
   if (!thread) return;
   const query = question ? `?decision=${encodeURIComponent(question)}` : '?conversation';
   return { title: threadTitle(data, thread), href: addressOf(data, root, placeOf(data, thread), id) + query };
 }
 
-export function mentions(data: Workspace, root: string, text: string, explicit = false) {
+export function mentions(data: Listing, root: string, text: string, explicit = false) {
   const titles = new Map<string, string | null>();
   for (const page of data.wiki.publications) {
     if (page.state !== 'published' || !page.title || !text.includes(page.title)) continue;
@@ -36,7 +36,7 @@ export function mentions(data: Workspace, root: string, text: string, explicit =
   return parts;
 }
 
-export function subjects(data: Workspace, root: string, question: Question) {
+export function subjects(data: Listing, root: string, question: Question) {
   const about = question.about;
   const links = mentions(data, root, question.body + '\n' + (question.grounds ?? ''), !!about).filter(p => p.href);
   if (links.length || !about) return links.filter((p, i) => links.findIndex(l => l.href === p.href) === i);
