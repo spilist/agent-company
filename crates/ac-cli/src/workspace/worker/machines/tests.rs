@@ -73,6 +73,105 @@ fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown()
 }
 
 #[test]
+fn a_remote_start_counts_only_after_its_peer_registration() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let basis = json!({"mission_revision":1,"revision":1,"generation":1});
+    let task = serde_json::from_value(json!({
+        "id":"1","mission":"mission","state":{"revision":1,"generation":1,"phase":"reported"},
+        "revisions":[],"assessments":[],
+        "sorties":[{"id":"start","owner":"s","basis":basis,"recorded_at":"0"}],
+        "reports":[{"id":"r","actor":"s","sortie":"start","basis":basis,"outcome":"delivered",
+            "summary":"Fixture","evidence":[],"recorded_at":"1"}]
+    }))
+    .unwrap();
+    let journal = Journal {
+        schema: "fixture",
+        store: String::new(),
+        observed_at: String::new(),
+        missions: vec![],
+        entries: vec![],
+        tasks: vec![task],
+    };
+    let sessions = [Session {
+        id: "s".into(),
+        engine: "codex".into(),
+        provider_session: "p".into(),
+        label: "test".into(),
+        registered_at: "0".into(),
+    }];
+    let peers = BTreeMap::from([("remote".to_owned(), None)]);
+    let note = || {
+        fs::write(
+            root.join("worker-runs.json"),
+            json!([{"host":"remote","agent":"codex","session":"s","task":"1","test":false}]).to_string(),
+        )
+        .unwrap();
+    };
+    note();
+    let seat_start = || {
+        let rows = history::collect(root, &journal, &sessions, "local", &peers);
+        let row = &rows[&("remote".into(), "codex".into())];
+        (row.automatic_work, json!(row.last)["seat_start"].clone())
+    };
+    assert_eq!(seat_start(), (false, json!(null)), "a missing ledger is unknown");
+    let db = rusqlite::Connection::open(root.join("worker-resume.sqlite")).unwrap();
+    db.execute_batch("CREATE TABLE peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;").unwrap();
+    let insert = |task: &str| {
+        db.execute(
+            "INSERT OR REPLACE INTO peer_starts(name,task,host,expected,generation,reserved_at,agent,state) VALUES('s',?1,'remote','{}',1,1,'codex','reserved')",
+            [task],
+        )
+        .unwrap();
+    };
+    insert("1");
+    assert_eq!(
+        seat_start(),
+        (false, json!(null)),
+        "an unfinished registration is neither automatic nor manual"
+    );
+    db.execute(
+        "UPDATE peer_starts SET state='registered' WHERE name='s'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        seat_start(),
+        (true, json!(true)),
+        "the controller registered this peer start"
+    );
+    db.execute("UPDATE peer_starts SET task='2' WHERE name='s'", []).unwrap();
+    assert_eq!(
+        seat_start(),
+        (false, json!(false)),
+        "another task's registration cannot claim this report"
+    );
+    db.execute(
+        "UPDATE peer_starts SET task='1', state='finished' WHERE name='s'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        seat_start(),
+        (true, json!(true)),
+        "a finished start keeps its recorded delivery"
+    );
+    fs::remove_file(root.join("worker-runs.json")).unwrap();
+    assert_eq!(
+        seat_start(),
+        (true, json!(true)),
+        "the ledger alone attributes the report when the attribution write was lost"
+    );
+    note();
+    fs::write(root.join("worker-resume.sqlite"), "unreadable").unwrap();
+    assert_eq!(
+        seat_start(),
+        (false, json!(null)),
+        "an unreadable ledger is unknown, never manual"
+    );
+}
+
+#[test]
 fn reimport_does_not_renew_a_reading_or_extend_a_quota_past_reset() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();

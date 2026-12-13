@@ -4,7 +4,6 @@
   import type { Listing, Machine, MachineWork } from './workspace.ts';
   let { data, open }: { data: Listing; open: (id: string) => void } = $props();
   type Agent = Machine['agents'][number];
-  const remote = 'Remote · No auto-starts from this workspace';
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
   const reason: Record<string, [string, string]> = {
     Fit: ['Ready', 'Login, model, monitoring and quota checks passed.'],
@@ -22,6 +21,8 @@
   };
   const stamp = (at: number | string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const day = (at: string) => new Date(at).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
+  // Where a report's worker came from: a recorded automatic start, a readable record without one, or unknown.
+  const origin = (work: MachineWork) => work.seat_start ? 'Automatic' : work.seat_start == null ? 'Start unknown' : '';
   const serviceMissing = (a: Agent) => a.availability === 'CLI not found by the service';
   const machines: Machine[] = $derived(data.seat?.machines ?? []);
   const local = $derived(machines.find(m => m.local));
@@ -67,7 +68,7 @@
   {@const task = data.journal.tasks.find(t => t.id === work.task)}
   {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === work.task)}
   <div>
-    {label} · {stamp(work.reported_at)}{work.seat_start ? ' · Automatic' : work.seat_start == null ? ' · Start unknown' : ''}
+    {[label, stamp(work.reported_at), origin(work)].filter(Boolean).join(' · ')}
     {#if thread}
       <button class="link" title={work.report} onclick={() => open(thread.id)}>{task?.revisions.at(-1)?.title ?? work.task}</button>
     {:else}
@@ -80,7 +81,7 @@
   {@const active = host === m && !cliName}
   {@const issue = m.checked_at == null ? 'No reading' : 'Stale'}
   <button class="host" data-machine={m.host} aria-pressed={active} onclick={() => selected = active ? undefined : { host: m.host }}
-    aria-label={m.host + ' ' + (m.fresh && m.checked_at ? 'Checked ' + stamp(m.checked_at) : issue) + (m.local ? '' : ', ' + remote)}>
+    aria-label={m.host + ' ' + (m.fresh && m.checked_at ? 'Checked ' + stamp(m.checked_at) : issue)}>
     <strong>{m.host}</strong>{#if !m.fresh}<span>{issue}</span>{/if}
   </button>
 {/snippet}
@@ -108,12 +109,12 @@
                 <td>
                   {#if a}
                     {@const [state, explanation] = status(a)}
-                    {@const description = [m.host + ' ' + label, state, a.last ? 'Last report ' + stamp(a.last.reported_at) : a.test ? 'Test only' : '', m.local ? pickup[a.pickup] : remote].filter(Boolean).join(', ')}
+                    {@const description = [m.host + ' ' + label, state, a.last ? ['Last report ' + stamp(a.last.reported_at), origin(a.last)].filter(Boolean).join(' · ') : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
                     <button aria-pressed={host === m && agent === a} aria-label={description} title={explanation}
                       class:warn={serviceMissing(a) || a.availability === 'Quota exhausted'} class:ready={a.availability === 'Fit'}
                       onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
                       {state}
-                      {#if a.last}<time datetime={a.last.reported_at}>{day(a.last.reported_at)}</time>{/if}
+                      {#if a.last}<time datetime={a.last.reported_at}>{#if a.last.seat_start}<span class="auto" aria-hidden="true">↻</span>{/if}{day(a.last.reported_at)}</time>{/if}
                     </button>
                   {/if}
                 </td>
@@ -129,8 +130,8 @@
     {/each}
     {#if selected === 'help'}
       <section aria-label="About readiness">
-        <p><strong>Ready</strong> means the CLI passed its checks. Dates show the last report, excluding tests.</p>
-        <p>This workspace starts workers automatically only on <strong>{local?.host ?? 'the local machine'}</strong>. Turn Auto on or off in Settings → Seat loop.</p>
+        <p><strong>Ready</strong> means the CLI passed its checks. Dates show the last report, excluding tests. <strong>↻</strong> marks a report from an automatic start.</p>
+        <p><strong>Auto in use</strong> needs a seat loop observed running now, which this workspace sees only on <strong>{local?.host ?? 'the local machine'}</strong>. A peer's timer is not observed, so a peer shows <strong>Auto unconfirmed</strong>: no current evidence, not a failure. Turn Auto on or off in Settings → Seat loop.</p>
         <p>Select a machine or status for details.</p>
       </section>
     {:else if host}
@@ -149,7 +150,7 @@
           {#if missing.length}<p>Missing from PATH · {missing.join(', ')}</p>{/if}
         {/if}
         <div class="meta">
-          {#if !host.local}{remote}{:else if agent}{pickup[agent.pickup]}{:else}Local{/if}
+          {#if agent}{pickup[agent.pickup]}{:else}{host.local ? 'Local' : 'Peer'}{/if}
           {#if host.checked_at != null}<div>Checked {stamp(host.checked_at)}</div>{/if}
         </div>
         {#if agent?.last}{@render report(agent.last, 'Last report')}{/if}
@@ -180,6 +181,7 @@
   table:has(time) td button { min-height: var(--g11); }
   time, .meta { color: var(--dim); }
   time { font-size: var(--fs-tag); }
+  .auto { margin-inline-end: var(--g0); }
   button[aria-pressed="true"], button[aria-expanded="true"] { background: var(--surface-hi); }
   @media (hover: hover) and (pointer: fine) { button:hover:not([aria-pressed="true"], [aria-expanded="true"]) { background: var(--surface); } }
   button:focus-visible { outline-offset: calc(-1 * var(--g0)); }
