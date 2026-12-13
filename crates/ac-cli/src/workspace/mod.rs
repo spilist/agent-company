@@ -61,6 +61,7 @@ mod settings_write;
 mod source_inventory;
 mod stats;
 mod store;
+mod task_origin;
 mod task_sources;
 mod task_time;
 mod threads;
