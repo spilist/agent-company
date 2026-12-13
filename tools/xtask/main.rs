@@ -300,12 +300,29 @@ fn phase(name: &str, f: impl FnOnce() -> Result) -> Result {
     result
 }
 
-fn verify_rust(hosted: bool) -> Result {
+fn verify_suites(hosted: bool) -> Result {
     main_receiver::cases()?;
     phase("Hook tests", || hook::test(hosted))?;
     phase("Context hook", context)?;
     phase("Rust format and Clippy", check_rust)?;
-    phase("Rust tests", || rust_tests(&[], hosted))?;
+    let rust = || phase("Rust tests", || rust_tests(&[], hosted));
+    if hosted {
+        rust()?;
+    } else {
+        web::checks()?;
+        let browser = || web::playwright(false);
+        if env::var_os("RUST_TEST_THREADS").is_none()
+            && std::thread::available_parallelism().is_ok_and(|n| n.get() >= 10)
+        {
+            std::thread::scope(|scope| {
+                let web = scope.spawn(browser);
+                rust().and(web.join().expect("Playwright worker"))
+            })?;
+        } else {
+            rust()?;
+            browser()?;
+        }
+    }
     phase("Native worker observers", || overlord::observers(hosted))
 }
 
@@ -332,9 +349,8 @@ fn verify() -> Result {
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
     phase("TLC models and broken variants", formal::models)?;
-    verify_rust(false)?;
-    verify_docs()?;
-    phase("Web verification", || web::verify(false))
+    verify_suites(false)?;
+    verify_docs()
 }
 
 fn main() -> Result {
@@ -347,7 +363,7 @@ fn main() -> Result {
     }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
     match args.as_slice() {
-        [] | ["verify"] => verify(),
+        [] | ["verify"] => phase("Local verification", verify),
         ["test", domain] => focused(domain.strip_prefix("D=").unwrap_or(domain)),
         ["rust-test", args @ ..] => rust_tests(args, false),
         ["isolation-test"] => isolation(false),
@@ -428,7 +444,7 @@ fn main() -> Result {
         ["ci-prune"] => ci::prune(),
         ["ci-rust"] => {
             isolation(true)?;
-            verify_rust(true)
+            verify_suites(true)
         }
         ["ci-docs"] => {
             pins::bootstrap()?;

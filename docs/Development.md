@@ -39,6 +39,7 @@ Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI
 The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`tools/xtask/ci.rs`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust with native observers, documentation, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
 Run `cargo xtask ci-test` for the local scope, aggregate and cache cases.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
+On Linux with at least ten available CPUs, local verification runs Rust tests and Playwright concurrently unless `RUST_TEST_THREADS` is set.
 
 ## Isolated tests
 
