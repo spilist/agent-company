@@ -1,3 +1,4 @@
+import type { Journal } from '../src/journal.ts';
 import { expect, type Page } from '@playwright/test';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -83,7 +84,7 @@ export class Fixture {
   }
   inbox(session: string): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'inbox', this.origin + '/agent-company', join(this.store, 'commander.key'), session], { encoding: 'utf8' })); }
   look(): string { return execFileSync(binary, ['workspace', 'look', this.origin + '/agent-company', join(this.store, 'commander.key')], { encoding: 'utf8' }); }
-  show(): Workspace { return JSON.parse(execFileSync(binary, ['workspace', 'show', `${this.origin}/agent-company`, join(this.store, 'commander.key')], { encoding: 'utf8' })); }
+  show(): Workspace & { journal: Journal } { return JSON.parse(execFileSync(binary, ['workspace', 'show', `${this.origin}/agent-company`, join(this.store, 'commander.key')], { encoding: 'utf8' })); }
   async documentPreview(page: Page) {
     // The checkout file endpoint requires Linux. Keep the real listing, URL and navigation on macOS.
     if (process.platform !== 'darwin') return;

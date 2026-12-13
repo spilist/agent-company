@@ -111,17 +111,19 @@ fn inbox_and_show_list_the_same_decisions_and_cancelled_work_asks_nothing() {
 #[test]
 fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() {
     let w = Workspace::new();
-    start(&w);
+    let main = start(&w);
+    let (mission, task) = create_work(&w, &main);
     let key = fs::read_to_string(w.credential("commander")).unwrap();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .build()
         .into();
-    let state = |encoding: &str, tag: &str| {
+    let state = |encoding: &str, tag: &str, view: &str| {
         let mut response = agent
             .get(format!("{}/api/state", w.endpoint))
             .header("authorization", format!("Bearer {}", key.trim()))
             .header("accept-encoding", encoding)
+            .header("ac-view", view)
             .header("if-none-match", tag)
             .call()
             .unwrap();
@@ -135,12 +137,29 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, encoding, body)
     };
-    let (status, tag, encoding, plain) = state("identity", "none");
+    let (status, tag, encoding, plain) = state("identity", "none", "full");
     assert_eq!((status, encoding), (200, None));
     assert_eq!(
         serde_json::from_slice::<Value>(&plain).unwrap()["schema"],
         "ac.workspace.v3"
     );
+    let (status, board_tag, _, board) = state("identity", &tag, "board");
+    assert_eq!(status, 200);
+    assert_ne!(tag, board_tag);
+    let full: Value = serde_json::from_slice(&plain).unwrap();
+    let board: Value = serde_json::from_slice(&board).unwrap();
+    assert!(!full["journal"]["entries"].as_array().unwrap().is_empty());
+    let original = &full["journal"]["missions"][0]["revisions"][0];
+    assert!(original["original"].is_object());
+    assert_eq!(
+        board["journal"]["missions"],
+        json!([{"id":mission,"revisions":[{"title":original["title"]}]}])
+    );
+    assert_eq!(board["journal"]["tasks"][0]["id"], task);
+    assert!(board["journal"].get("entries").is_none());
+    assert_eq!(board["journal"]["tasks"], full["journal"]["tasks"]);
+    assert_eq!(state("identity", &board_tag, "board").0, 304);
+    assert_eq!(state("identity", &board_tag, "full").0, 200);
     for (accept, expected, magic) in [
         ("gzip, zstd;q=0", "gzip", &[0x1f, 0x8b][..]),
         (
@@ -149,7 +168,7 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
             &[0x28, 0xb5, 0x2f, 0xfd][..],
         ),
     ] {
-        let (status, same, encoding, packed) = state(accept, "none");
+        let (status, same, encoding, packed) = state(accept, "none", "full");
         assert_eq!(
             (status, &same, encoding.as_deref()),
             (200, &tag, Some(expected))
@@ -161,7 +180,7 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
             packed.len(),
             plain.len()
         );
-        let (status, same, _, body) = state(accept, &tag);
+        let (status, same, _, body) = state(accept, &tag, "full");
         assert_eq!((status, &same, body.len()), (304, &tag, 0));
     }
 }

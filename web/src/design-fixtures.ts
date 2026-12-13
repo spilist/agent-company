@@ -16,7 +16,7 @@ export const ATLAS_QUESTION_STATES: Question['state'][] = ['yours', 'waiting', '
 export const ATLAS: Workspace = {
   schema: 'ac.workspace.v3', actor: 'commander',
   waiting: [{ kind: 'work', mission: 'atlas-goal', task: 'atlas-task-2', session: 'commander', thread: null, title: 'Decide the scope of the repair', phase: 'reported', standing: 'Reported · waiting for your judgement' }],
-  journal: { schema: 'ac.journal.v1', store: 'atlas', observed_at: at(30), missions: [], tasks: [], entries: [] },
+  journal: { schema: 'ac.journal.v1', store: 'atlas', observed_at: at(30), missions: [], tasks: [] },
   sessions: [{ id: 'atlas-owner', engine: 'agent', provider_session: 'atlas-owner', label: 'owner on atlas', registered_at: at(0) }, { id: 'atlas-judge', engine: 'agent', provider_session: 'atlas-judge', label: 'judge on atlas', registered_at: at(0) }, { id: 'atlas-watch', engine: 'watch', provider_session: 'atlas:watch', label: 'Checks on atlas', registered_at: at(0) }],
   grants: [], commissions: [], interpretations: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] },
   frames: [

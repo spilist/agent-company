@@ -320,6 +320,7 @@ async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    let board = headers.get("ac-view").is_some_and(|v| v == "board");
     let known = headers.get("if-none-match").cloned();
     let Json(mut answer) = blocking(move || {
         if let Some((base, _)) = &app.overlord
@@ -333,15 +334,40 @@ async fn snapshot(
         let session = selection.session.as_deref();
         let chosen = super::delivery::chosen(&app.root, &panes)?;
         let view = format!(
-            "{:?}{}{session:?}{overlord:?}{chosen:?}",
+            "{:?}{}{session:?}{overlord:?}{chosen:?}{board}",
             app.started, actor.0
         );
         let tag = format!("\"{}\"", store::tag(&app.root, &view)?);
         if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
             return Ok(json!({"tag": tag}));
         }
-        let shown = store::show(&app.root, session, Some(&actor.0))?;
+        let mut shown = store::show(&app.root, session, Some(&actor.0))?;
+        // Avoid materializing the audit trail and cited transcripts as JSON for the board.
+        let missions = board.then(|| {
+            shown.journal.entries.clear();
+            std::mem::take(&mut shown.journal.missions)
+        });
         let mut view = serde_json::to_value(&shown)?;
+        if let Some(missions) = missions {
+            let journal = view["journal"].as_object_mut().ok_or("Missing journal")?;
+            journal.remove("entries");
+            journal.insert(
+                "missions".into(),
+                Value::Array(
+                    missions
+                        .into_iter()
+                        .map(|m| {
+                            let revisions: Vec<_> = m
+                                .revisions
+                                .into_iter()
+                                .map(|r| json!({"title":r.title}))
+                                .collect();
+                            json!({"id":m.id,"revisions":revisions})
+                        })
+                        .collect(),
+                ),
+            );
+        }
         if let Some(((_, page), host)) = overlord {
             view["files"] = json!(format!("{page}/f/{host}"));
             view["overlord"] = json!(page);
@@ -359,7 +385,7 @@ async fn snapshot(
     })
     .await?;
     let etag = answer["tag"].as_str().unwrap_or_default().to_owned();
-    let tag = [("etag", etag)];
+    let tag = [("etag", etag), ("vary", "AC-View".into())];
     Ok(match answer.get_mut("view") {
         Some(view) => (tag, Json(view.take())).into_response(),
         None => (StatusCode::NOT_MODIFIED, tag).into_response(),
