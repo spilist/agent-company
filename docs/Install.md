@@ -58,6 +58,12 @@ Both the Linux user unit and the macOS LaunchAgent inherit the absolute director
 Use a trusted PATH since these directories persist across restarts.
 If **Machines** shows **CLI not found by the service**, check the named command and its interpreter in the service environment.
 For example, a Node-based Codex installation needs both `codex` and `node`.
+For a new Mac worker, run `export PATH="$HOME/.cargo/bin:$PATH"` before building and in the worker shell.
+macOS ships a different `/usr/sbin/ac`.
+On a new Mac only, before running the installer below, set `export OVERLORD_HOSTS="NEW MAIN"` in that shell.
+Substitute the actual MagicDNS short names and include any other required peers.
+The installer writes the complete peer list into the LaunchAgent. Its default list contains only the local host.
+Use the installer only for a new service. For an existing service preserve its configuration and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
 After installation, [check the daemon's search path and verify a local quota refresh](<design/reviews/Native Worker Observations.md#service-path-and-usage>) before enabling pickup on either platform.
 
 ```sh
@@ -71,14 +77,14 @@ OVERLORD_SKIP_BUILD=1 OVERLORD_ALLOWED_LOGINS=COMMANDER_LOGIN vendor/overlord/sc
 `COMMANDER_LOGIN` is the commander's Tailscale login, the one `tailscale status` prints beside `NEW`.
 Use the Node version in `.node-version`.
 The build embeds the dashboard and compiles the daemon from this checkout.
-Run the service installer only for a new service.
-For an existing service preserve its configuration and follow the [handoff procedure](<design/reviews/Native Worker Observations.md#installed-source-and-upgrade>).
 `--no-statusline` leaves the coding CLI's settings alone.
 The script installs `~/.local/bin/overlord` and the user service `dev.overlord.daemon`, which listens on `127.0.0.1:7378`, and then runs `tailscale serve --https=7377`.
 If that last step prints `serve config denied`, take the Tailscale serve row of the table above; nothing else is left to run.
 The first request to `https://NEW.TAILNET:7377/` waits up to a minute while Tailscale issues the certificate.
 
-Check that the service is running and lingers past logout:
+On macOS check `launchctl print "gui/$(id -u)/dev.overlord.daemon"` for a running service.
+Skip the Linux checks and the Linux `NEW` drop-in below. Continue with the peer on `MAIN`.
+On Linux check that the service is running and lingers past logout:
 
 ```sh
 systemctl --user is-active dev.overlord.daemon
@@ -89,16 +95,16 @@ An agent whose shell lacks `XDG_RUNTIME_DIR` runs `export XDG_RUNTIME_DIR=/run/u
 
 ## Make the two overlords peers
 
-Each overlord needs the other's address, which a service drop-in supplies without touching the unit or the drop-ins already there.
+Each overlord needs the other's address. On Linux use a service drop-in.
 A drop-in resets `ExecStart` and repeats the whole line, and files apply in name order, so the name sorts after `name.conf` if one exists.
-Add the peer on both machines and restart each service; a restart keeps tmux servers alive.
+Restart each Linux service you change. A restart keeps tmux servers alive.
 
-On `NEW`, inspect the effective `ExecStart` using `systemctl --user cat dev.overlord.daemon`.
-Write a new, non-existing drop-in which resets `ExecStart`, repeats that effective line with every existing flag and peer intact, and adds `--peer MAIN=https://MAIN.TAILNET:7377`.
+On a Linux `NEW`, inspect the effective `ExecStart` using `systemctl --user cat dev.overlord.daemon`.
+If the MAIN peer is missing, write a new drop-in which resets `ExecStart`, repeats that effective line with every existing flag and peer intact, and adds `--peer MAIN=https://MAIN.TAILNET:7377`.
 Ensure it sorts after other drop-ins that set `ExecStart`, then run `systemctl --user daemon-reload` and `systemctl --user restart dev.overlord.daemon`.
 On the walk the new service had its own `vinc` peer and the added line also named `ceal-dev-linux`.
 
-On `MAIN`, inspect the effective `ExecStart` with `systemctl --user cat dev.overlord.daemon`, preserve all existing flags, add `--peer NEW=https://NEW.TAILNET:7377`, and write a new drop-in as `peer-NEW.conf` in the same folder.
+On the Linux `MAIN`, skip the change if the NEW peer is already configured. Otherwise inspect the effective `ExecStart` with `systemctl --user cat dev.overlord.daemon`, preserve all existing flags, add `--peer NEW=https://NEW.TAILNET:7377`, and write a new drop-in as `peer-NEW.conf` in the same folder.
 Do not overwrite an existing file; reload systemd and restart only the overlord service.
 Check for later-sorting drop-ins that would override the new line.
 On the walk `MAIN`'s line was `--listen 127.0.0.1:7378 --name ceal-dev-linux --peer ceal-dev-linux=https://ceal-dev-linux.tailb7cd23.ts.net:7377` and gained `--peer vinc=https://vinc.tailb7cd23.ts.net:7377`.
@@ -114,6 +120,7 @@ curl -s -H 'X-Overlord: ac' http://127.0.0.1:7378/api/peers
 ```sh
 cd ~/src/agent-company
 cargo install --locked --path crates/ac-cli
+export PATH="$HOME/.cargo/bin:$PATH"
 ac --help
 ```
 
@@ -121,6 +128,7 @@ ac --help
 `ac` lands in `~/.cargo/bin`, which must be on `PATH` in the tmux window that starts the CLI.
 `NEW` needs only the CLI; the page's packages and `cargo xtask bootstrap` are for changing ac itself.
 The clone is also the repository the first task works in, and it carries the `member` skill a worker's prompt names.
+On macOS, [check the Mac](#check-the-mac) now.
 Before starting workers, stop the coding CLIs and ask the commander to run the following on `NEW` under the same OS account that runs them. Do the same before changing or withdrawing consent: a CLI writing its configuration concurrently can overwrite or be overwritten by setup.
 
 ```sh
@@ -257,18 +265,61 @@ tmux kill-session -t factory
 ac slot release TOKEN
 ```
 
-## macOS (mc) and the seat loop
+## macOS and the seat loop
 
-The seat loop runs inside the workspace server process (`every` tick), so there is no separate timer or unit to install on any machine: when the server runs, the loop is ready, and the commander switch (`seat_loop` operation) turns it on or off. On macOS the server itself must run under launchd, like overlord does on Linux under systemd:
+A Mac can be a worker while the workspace controller stays on `MAIN`.
+The Mac runs Overlord as a LaunchAgent.
+The controller reads the [peer survey](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-readings>) and owns the journal.
+A fresh survey shows availability. It cannot start a remote seat.
 
-- Keep the workspace under the user's home (`~/codes/agent-company`) and the store under `~/Library/Application Support` or `~/.local/share/agent-company`.
-  [Automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) discovers workers without an agent list.
-- Run overlord as a launchd user agent in `~/Library/LaunchAgents`, and the workspace server the same way. No `/usr/sbin/ac` binary is used; `ac` is the user-built `~/.cargo/bin/ac` on `PATH`.
-- `ac workspace init` writes the machine file the same way as Linux. Deltas: launchd reaps `~/Library/LaunchAgents` instead of `systemctl --user`, and `tailscale serve` permissions follow the macOS operator model.
+### Check the Mac
 
-The loop needs both keys: `AC_SEAT_KEY` for starting and the resume key for following. A started worker whose resume key is absent would hold its slot forever, so the seat tick checks the resume key before starting and fails with the fix named. `ac workspace init --check` names a missing seat or resume key and an unreadable optional `worker-agents.json`. After a main rotation, each key file whose session is stale is followed by the store's own copy (`<STORE>/credentials/<main>.key`, minted with `ac workspace key STORE <main>`), so the loop follows the new main without a service restart. When that file does not exist yet, the tick states the reason and the check names it; run `ac workspace key STORE <main>` once, then restart the service. The launchd unit is `~/Library/LaunchAgents/com.agent-company.workspace.plist` running the workspace server the same way as the Linux service; nothing is installed on mc from here. Connecting mc is main's step; once connected, the same loop runs there under the launchd server. If `AC_SEAT_TARGET` goes stale, starts refuse and the loop backs off per task (8s, 1m, 5m, 15m); fix the target and the next tick after the backoff retries on its own — refusals are refunded, so no attempt is lost.
+Run these checks in the worker's tmux shell with the installed CLIs and their runtimes on PATH.
+If you use a Node version manager, select the version before installing the LaunchAgent.
+An SSH shell may have a different PATH.
 
-That is all mc needs for the same loop; enabling the loop itself is main's step (`AC_SEAT_KEY`/`AC_SEAT_TARGET` plus the resume key, then the commander switch), not this page's.
+```sh
+export PATH="$HOME/.cargo/bin:$PATH"
+export AC_OVERLORD=http://127.0.0.1:7378
+command -v ac
+command -v codex
+command -v node
+command -v opencode
+launchctl print "gui/$(id -u)/dev.overlord.daemon" | grep -E '^[[:space:]]+(program|state|path) ='
+curl -fsS -H 'x-overlord: ac' "$AC_OVERLORD/api/peers" | jq '{self, peers: [.peers[].name]}'
+ac worker survey | jq '.agents | {codex, opencode} | map_values({profile, observer, configured})'
+```
+
+Expect the user-built `~/.cargo/bin/ac`, a running user service and the intended peer.
+Check the reverse peer listing on `MAIN`.
+Use the actual service label throughout if the installation overrides the default.
+
+If a recognized CLI has `configured: false`, check its enabled flag, local account selection and model in [automatic rotation](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
+A manual start can work while automatic selection is disabled.
+Keep account choices local and preserve explicit exclusions.
+`ac slot trust status` describes folder trust for Codex and Claude Code.
+[OpenCode](<design/Worker Sessions.md>) has no folder trust entry.
+Verify actual work through the session's take, report and slot release.
+
+### If the Mac hosts the controller
+
+The seat loop runs inside the workspace server and needs no separate timer.
+Use a user LaunchAgent for that server with its own store.
+Set `AC_SEAT_KEY` and `AC_WORKER_RESUME_KEY` to the current main credential path on that controller.
+Set `AC_SEAT_TARGET` and `AC_WORKER_RESUME_TARGET` to a live local tmux pane and set `AC_SLOT_COUNT` to the agreed capacity.
+Check the target again after restarting tmux.
+The commander controls automatic starts in **Settings → Seat loop**.
+Check for `seat_start: true` on a real task for that machine and CLI, then follow the worker through its report and slot release.
+**In use** also requires current fitness and a recent successful loop check. A manual start or a test report alone cannot establish it.
+
+### Undo on macOS
+
+Follow the [session and slot cleanup](#undo) first.
+If this installation created the LaunchAgent, unload only that agent with `launchctl bootout "gui/$(id -u)/dev.overlord.daemon"` before removing its plist and installed binary.
+For an upgrade, restore the previous binary and any changed plist from the saved installation.
+Reload a restored plist with `launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/dev.overlord.daemon.plist"` after unloading its changed version.
+For a binary-only rollback, use `launchctl kickstart -k "gui/$(id -u)/dev.overlord.daemon"`.
+Repeat the service and peer checks above and confirm the other machine still sees the intended peers.
 
 ## What does not exist yet
 
@@ -288,11 +339,12 @@ First record which paths, service, serve mapping and trust entry this installati
 After the session finishes, close only its tmux session, release its slot by token, and have main revoke the session's grant.
 Remove the session's newly minted credential on `NEW`.
 
-If this walk created the overlord service and its executable, disable that service and remove only the unit, peer drop-in and executable it created; reload systemd.
+On macOS, use [Undo on macOS](#undo-on-macos) for the service steps.
+On Linux, if this walk created the overlord service and its executable, disable that service and remove only the unit, peer drop-in and executable it created; reload systemd.
 Remove the `7377` Tailscale serve mapping only if this walk created it and it is not shared.
 Remove the new clones, `ac` binary and slot data only after checking they contain no later work or data in use.
 If the commander approved Codex trust, remove only the corresponding checkout's trust table from `~/.codex/config.toml` after confirming it is the entry this walk added.
-On `MAIN`, remove only the new peer drop-in, reload systemd and restart overlord; retain existing drop-ins and do not restart the workspace.
+On a Linux `MAIN`, remove only the new peer drop-in, reload systemd and restart overlord; retain existing drop-ins and do not restart the workspace.
 The pinned rustup toolchain and npm cache may be shared and should stay unless their owner confirms they are unused.
 
 A later `./install.sh` also replaces the executable resolved as `ac` on PATH, using a same-directory atomic rename. The prior executable and its PATH location are saved in the upgrade backup as `path-ac` and `path-ac-location`; the account running the upgrade must be able to write that directory. If PATH has no executable `ac`, install one before relying on the reply hook.
