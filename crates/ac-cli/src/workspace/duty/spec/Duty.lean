@@ -1,4 +1,5 @@
 import Lean
+import Perf
 
 namespace AcDuty
 
