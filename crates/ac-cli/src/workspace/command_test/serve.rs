@@ -163,6 +163,7 @@ impl Workspace {
             if root.join("discovery").exists() {
                 server.env_remove("AC_WORKER_AGENTS");
                 server.env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom");
+                server.env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free");
                 server.env(
                     "PATH",
                     format!("{}:/usr/bin:/bin", root.join("bin").display()),

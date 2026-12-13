@@ -22,7 +22,7 @@ fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main
 }
 
 #[path = "seat_discovery.rs"]
-mod discovery;
+pub(crate) mod discovery;
 
 #[path = "go_profiles.rs"]
 mod go_profiles;

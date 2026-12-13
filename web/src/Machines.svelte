@@ -11,6 +11,7 @@
     Skipped: ['Skipped', 'Excluded in Settings → Seat loop.'],
     'Unreadable configuration': ['Config', 'Could not read the worker configuration.'],
     'Disabled, account mismatch or invalid model': ['Config', 'Check the enabled CLI, account and model.'],
+    'No free-first model pair': ['Config', 'Set the free-first OpenCode model pair on this machine.'],
     'Observer unknown': ['Unknown', 'Could not check session monitoring.'],
     'Observer unavailable': ['Untracked', 'Overlord cannot monitor this CLI.'],
     'Quota unknown': ['No data', 'No quota reading is available for this account.'],
