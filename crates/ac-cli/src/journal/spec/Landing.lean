@@ -72,11 +72,12 @@ def commanderUnsettled (forCommander related answered settled thisReport outstan
   forCommander && related && !answered && !settled && (thisReport || outstanding)
 
 /-- A replacement carries a commander question only when it is also for the commander and, for an
-installation question, asks an installation choice again. Anything else leaves the original in force. -/
-def carriedBy (commanderSuccessor installQuestion installSuccessor : Bool) : Bool :=
-  commanderSuccessor && (!installQuestion || installSuccessor)
+installation question, asks the same report's exact install option again. Anything else, including
+another head, leaves the original in force. -/
+def carriedBy (commanderSuccessor installQuestion sameDecision : Bool) : Bool :=
+  commanderSuccessor && (!installQuestion || sameDecision)
 
-theorem an_unrelated_replacement_never_carries_an_install_question (commanderSuccessor : Bool) :
+theorem only_the_same_decision_carries_an_install_question (commanderSuccessor : Bool) :
     carriedBy commanderSuccessor true false = false := by
   cases commanderSuccessor <;> rfl
 

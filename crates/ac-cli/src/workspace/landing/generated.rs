@@ -106,11 +106,12 @@ pub fn main_eligible(self_asked: bool, asked_as_main: bool, answered_as_main: bo
 }
 
 /// A replacement carries a commander question only when it is also for the commander and, for an
-/// installation question, asks an installation choice again. Anything else leaves the original in force.
+/// installation question, asks the same report's exact install option again. Anything else, including
+/// another head, leaves the original in force.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn carried_by(commander_successor: bool, install_question: bool, install_successor: bool) -> bool {
-    commander_successor && (!install_question || install_successor)
+pub fn carried_by(commander_successor: bool, install_question: bool, same_decision: bool) -> bool {
+    commander_successor && (!install_question || same_decision)
 }
 
 /// An unanswered commander question leaves the decision to the commander unless the commander
