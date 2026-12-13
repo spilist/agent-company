@@ -348,3 +348,122 @@ fn a_conversation_shows_the_one_certain_pane_of_its_receiver_and_the_state_tag_f
         assert!(String::from_utf8_lossy(&output.stderr).contains("AC_OVERLORD_PAGE must be"));
     }
 }
+
+#[test]
+fn goal_placement_follows_the_record_across_corrections_and_catalog_changes() {
+    use std::fs;
+    let mut w = Workspace::new();
+    crate::conversation::start(&w);
+    let root = w.directory.path();
+    let other = root.join("other");
+    fs::create_dir_all(other.join("docs")).unwrap();
+    let catalogs = other.join("docs/Areas.yaml");
+    let catalog = "areas:\n  - id: board\n    name: Other board\n  - id: local\n    name: Local\n";
+    fs::write(&catalogs, catalog).unwrap();
+    let host = root.join("repositories.json");
+    let mut mappings: Value = serde_json::from_slice(&fs::read(&host).unwrap()).unwrap();
+    mappings["other-repo"] = json!(other);
+    fs::write(host, mappings.to_string()).unwrap();
+    w.apply(
+        "other-repository",
+        "commander",
+        json!({"operation":"repository","slug":"other-repo","reason":"Second product."}),
+    );
+    for (key, repo) in [("home", Value::Null), ("second", json!("other-repo"))] {
+        w.apply(key, "commander", json!({"operation":"open","title":"Board","body":"Board placement","requirements":"Check the board.","consumer":"commander","repository":repo}));
+    }
+    let before = w.show();
+    assert_eq!(before["boards"]["no_area"], json!({"goals":2,"threads":3}));
+    let placement = |mission: &str, area: &str, previous: Option<&str>| json!({"operation":"place_goal","mission":format!("ws-{mission}-mission"),"area":area,"previous":previous,"reason":"Reader navigation."});
+    let first = placement("home", "board", None);
+    w.apply("manage-grant", "commander", json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["manage"],"source":before["comments"][0]["source"],"reason":"Delegated management."}));
+    w.reject("delegate", "worker-b", first.clone());
+    w.reject("wrong-repo", "worker-a", placement("home", "local", None));
+    w.reject("unknown", "commander", placement("missing", "board", None));
+    let receipt = w.apply("first", "worker-a", first.clone());
+    let members = |view: &Value, key: &str| {
+        view["boards"]["list"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["key"] == key)
+            .unwrap()["goals"]
+            .clone()
+    };
+    let home = w.show();
+    assert_eq!(members(&home, "area:ac:board"), json!(["ws-home-mission"]));
+    assert_eq!(members(&home, "area:other-repo:board"), json!([]));
+    assert_eq!(home["boards"]["no_area"], json!({"goals":1,"threads":2}));
+    w.apply(
+        "second-place",
+        "commander",
+        placement("second", "board", None),
+    );
+    w.apply(
+        "correct",
+        "commander",
+        placement("home", "conversation", Some("first")),
+    );
+    assert_eq!(w.apply("first", "worker-a", first), receipt);
+    let corrected = w.show();
+    assert_eq!(members(&corrected, "area:ac:board"), json!([]));
+    assert_eq!(
+        members(&corrected, "area:ac:conversation"),
+        json!(["ws-home-mission"])
+    );
+    w.apply(
+        "restore",
+        "worker-a",
+        placement("home", "board", Some("correct")),
+    );
+    w.reject(
+        "stale",
+        "commander",
+        placement("home", "company", Some("first")),
+    );
+    w.stop();
+    w.start();
+    let latest = w.show();
+    assert_eq!(
+        latest["goals"][0]["area"],
+        json!({"id":"board","key":"restore","actor":"worker-a","reason":"Reader navigation."})
+    );
+    assert_eq!(
+        members(&latest, "area:other-repo:board"),
+        json!(["ws-second-mission"])
+    );
+    assert_eq!(latest["boards"]["no_area"], json!({"goals":0,"threads":1}));
+    for field in ["missions", "tasks", "entries"] {
+        assert_eq!(latest["journal"][field], before["journal"][field]);
+    }
+    let tag = state(&w, "none").1;
+    fs::remove_file(&catalogs).unwrap();
+    assert_eq!(state(&w, &tag).0, 200);
+    let missing = w.show();
+    assert_eq!(missing["goals"][1]["area"]["key"], "second-place");
+    assert_eq!(missing["boards"]["no_area"], json!({"goals":1,"threads":2}));
+    fs::write(
+        &catalogs,
+        format!("{catalog}  - id: board\n    name: Duplicate\n"),
+    )
+    .unwrap();
+    w.reject(
+        "duplicate",
+        "commander",
+        placement("second", "board", Some("second-place")),
+    );
+    let ambiguous = w.show();
+    assert_eq!(ambiguous["boards"]["no_area"], missing["boards"]["no_area"]);
+    assert!(
+        !ambiguous["boards"]["list"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["key"] == "area:other-repo:board")
+    );
+    fs::write(&catalogs, catalog).unwrap();
+    assert_eq!(
+        members(&w.show(), "area:other-repo:board"),
+        json!(["ws-second-mission"])
+    );
+}

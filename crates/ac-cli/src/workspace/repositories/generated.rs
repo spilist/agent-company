@@ -98,6 +98,19 @@ pub fn area_key(repository: &str, area: &str) -> String {
     [[["area:".to_owned(), repository.to_owned()].concat(), ":".to_owned()].concat(), area.to_owned()].concat()
 }
 
+/// A placement names a single entry in the goal repository's own catalogue.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn listed_area(area: &str, catalogue: &[String]) -> bool {
+    (catalogue.iter().filter(|&x| (*x == *area)).cloned().collect::<Vec<_>>().len() as u64) == 1
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn may_place(commander: bool, main: bool, current: bool, listed: bool) -> bool {
+    ((commander || main) && current) && listed
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
@@ -114,6 +127,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "slug" => slug(Case::read(&args[0]), &<String>::read(&args[1])).show(),
         "repository_of" => repository_of(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "area_key" => area_key(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
+        "listed_area" => listed_area(&<String>::read(&args[0]), &<Vec<String>>::read(&args[1])).show(),
+        "may_place" => may_place(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         _ => return None,
     })
 }

@@ -46,9 +46,11 @@ Dropped because he asked for disjoint areas, and the legacy's first lists withou
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | A goal names exactly one area that the list holds, and work takes its goal's area | Lean | | |
-| Which area an item belongs to: the first question, in the list's order, that is answered yes | Handwritten | The answer is a judgement about meaning by main or the commander, not a function of records. | None; a wrong placement is corrected by revising the goal. |
+| Which area an item belongs to: the first question, in the list's order, that is answered yes | Handwritten | The answer is a judgement about meaning by main or the commander, not a function of records. | None; a wrong placement is corrected by naming its current request key. |
 
-The first row is half built: [Whiteboards](Whiteboards.md) reads goal and area pairs through Lean's `areaOf` and finds none, so every goal and conversation counts as having no area; the step that lets a goal carry its area, a field on a mission revision, is still the commander's to decide.
+[Goal placement](../../crates/ac-cli/src/workspace/repositories/placement.rs) records the choice and its reason in the existing workspace request history. The goal and task revisions stay intact.
+The [repository rules](../../crates/ac-cli/src/journal/spec/Repository.lean) check a unique area ID and require the commander or current main and the latest placement key. [Whiteboards](Whiteboards.md) passes the repository-qualified keys to Lean's `areaOf`.
+The [process test](../../crates/ac-cli/src/workspace/command_test/idle.rs) exercises two repositories with the same area ID, a stale correction after the original area returns, replay, restart and a missing or ambiguous entry.
 
 ## Recommendation
 
@@ -77,8 +79,7 @@ That fits a product with one user whose authority rules are proofs; propose a si
 Overlord's own screens are outside all five, because the product is this repository.
 In comment `55e02f5c-aa04-49e9-9a04-3ea5ccce4e6b` he kept the names for now and put onboarding in the fifth: "5번은 온보딩 (새 개발자가, 새 리포에서 ac를 사용해서 어떻게 소프트웨어 팩토리를 운영하는 상태까지 갈 수 있는가. 어떤 전제조건은 그 사람에게 요구해야 하고 등. ac init 같은 명령어가 필요할지도? 아니면 install.md 라거나?)"; a new developer's path is inside developer experience, which session gets which work stays in the company's work, and no such path exists yet.
 
-The term joins the vocabulary in the step that lets a goal name its area, so that no concept stands without a reader.
-Level 0 would need the snapshot to give each area's name, its sentences of what good is, its readings and its open goals, which needs one field on a goal and readings that name an area.
+The snapshot supplies area names, goal membership and the standing checks for the company's work. Level 0 would still need each area's sentences of what good is.
 It would then draw one line per area beside the goals, with the levels and numbers that exist, the count of open goals, and the count of goals with no area.
 
 These need the commander: the five names, and each area's sentences of what good means, which are main's words until he changes them.

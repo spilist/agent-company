@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 // The generated file-component rule is used only by the Linux file browser.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod generated;
+pub(super) mod placement;
 pub(super) mod releases;
 
 /// A repository as the store records it.
@@ -78,11 +79,14 @@ pub fn checkout(slug: &str) -> Option<PathBuf> {
 
 /// The areas a checkout names in `docs/Areas.yaml`; a checkout without the file has none.
 pub fn areas(slug: &str) -> Vec<Area> {
-    checkout(slug)
+    let mut areas = checkout(slug)
         .and_then(|root| std::fs::read_to_string(root.join("docs/Areas.yaml")).ok())
         .and_then(|text| serde_saphyr::from_str::<Areas>(&text).ok())
         .map(|found| found.areas)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let ids: Vec<_> = areas.iter().map(|area| area.id.clone()).collect();
+    areas.retain(|area| !area.id.trim().is_empty() && generated::listed_area(&area.id, &ids));
+    areas
 }
 
 pub fn all(db: &Connection) -> Result<Vec<Repository>> {

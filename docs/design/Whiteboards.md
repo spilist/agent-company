@@ -23,7 +23,7 @@ What was taken: squares for conditions, the "no area" count, a placement that re
 ## Smaller alternative
 
 Keep the three-depth switch and add the boards beside it. Dropped because the commander named the switch and the title among what is wrong, and a switch that hides detail asks the reader to remember the depth.
-Also considered: letting a goal carry its area now. Dropped here because a new field on a mission revision changes what a record means and is the commander's to decide; until a goal names its area, no conversation has one and the page says how many.
+A field on a mission revision would change what a record means. [Goal placement](Areas.md) keeps the choice in the workspace request history and leaves mission revisions intact.
 
 ## Rule placement
 
@@ -39,7 +39,7 @@ Also considered: letting a goal carry its area now. Dropped here because a new f
 ## Recommendation
 
 Place every conversation on one whiteboard by the server, draw whiteboards as rectangles with their post-its inside, zoom by address, and cut colour to attention and a person's look.
-The assumption most likely to change this is that a goal has one area: when the commander lets a goal name it, `areaOf` already takes the pairs and the area boards fill without a page change.
+A goal has at most one area. The latest recorded choice supplies `areaOf` with the goal and the area's repository-qualified board key.
 Original request: the workspace comments `adfea0b9-6538-4a6d-9d82-3d205176b0a7` and `3c5c0b99-0015-452e-a456-65c325e8db3c`.
 
 ## Acceptance

@@ -61,6 +61,21 @@ theorem an_area_key_starts_with_its_kind (repository area : String) :
 def Segment.name : Segment → String
   | .repository => "repository" | .board => "board" | .missing => "missing"
 
+/-- A placement names a single entry in the goal repository's own catalogue. -/
+def listedArea (area : String) (catalogue : List String) : Bool :=
+  (catalogue.filter (· == area)).length == 1
+
+def mayPlace (commander main current listed : Bool) : Bool :=
+  (commander || main) && current && listed
+
+theorem placement_requires_an_author_and_the_current_choice_and_area (commander main current listed : Bool) :
+    mayPlace commander main current listed = true ↔
+      (commander = true ∨ main = true) ∧ current = true ∧ listed = true := by
+  simp [mayPlace, and_assoc]
+
+theorem an_ambiguous_area_is_refused (area : String) :
+    listedArea area [area, area] = false := by simp [listedArea]
+
 /-- File access requires the commander and a registered, locally mapped checkout. -/
 def fileAccess (commander registered checkout : Bool) : Bool := commander && registered && checkout
 
@@ -116,6 +131,8 @@ rust_module rules where
   emit_fn slug
   emit_fn repositoryOf
   emit_fn areaKey
+  emit_fn listedArea
+  emit_fn mayPlace
 
 /-- Only an unambiguous page name can stand in for an omitted decision subject. -/
 def inferPage (explicitSubject uniqueTitle : Bool) : Bool := !explicitSubject && uniqueTitle
