@@ -110,6 +110,8 @@ Escape dismisses either table before closing the conversation.
 Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last.
 Each goal shows its squares and, in columns with the number above its label, how many tasks were accepted and how many are for review, remaining or cancelled, each counted on its own and never added into the accepted count or a completion rate.
 The for review, remaining and cancelled lists start folded, but a folded list still lists its undecided tasks; one tap opens any list with the date or time of a current wait or report, and each listed task opens its conversation.
+Accepted work has no list, yet an undecided accepted task is listed under its count, so each undecided task is listed once whatever its phase.
+A closed goal with undecided work keeps its card, marked closed and awaiting a decision, until its questions settle; the count beside Goals names such goals apart from the open ones.
 Squares beyond two rows stay folded, undecided ones first, until Conditions opens the condition lines, which wrap to their full text.
 The Waiting shortcut beside Goals scrolls to the first waiting list when present.
 The first screen and `ac workspace look` use the same viewer's `.waiting` list from `ac workspace show`.

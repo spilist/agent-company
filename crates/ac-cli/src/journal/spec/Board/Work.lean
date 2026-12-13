@@ -70,6 +70,17 @@ theorem the_four_overview_counts_cover_each_task_once (work : List Phase) :
   | nil => simp [tallied]
   | cons head tail step => cases head <;> simp +decide [tallied, tally] at step ⊢ <;> omega
 
+/-- A goal leaves the goal overview only when it is closed and none of its work is undecided: a
+question settles apart from the phase, so a closed goal with undecided work still awaits a decision. -/
+def settled (closed asked : Bool) : Bool := closed && !asked
+
+theorem a_goal_with_undecided_work_is_never_settled (closed : Bool) : settled closed true = false := by
+  cases closed <;> decide
+
+theorem a_goal_is_settled_exactly_when_closed_with_nothing_undecided (closed asked : Bool) :
+    settled closed asked = true ↔ closed = true ∧ asked = false := by
+  cases closed <;> cases asked <;> decide
+
 /-- The page reads each task's place in the goal overview from this table, keyed by the phase the
 state already carries, so nothing new is sent and the page holds no copy of the rule. -/
 def tsSource : String :=
@@ -77,6 +88,10 @@ def tsSource : String :=
   "/** Where a task stands in the goal overview, by its phase; reported and cancelled work is never accepted. */\n" ++
   "export const tallies = { " ++ String.intercalate ", " (phases.map fun p => (Phase.name p).toLower ++ ": '" ++ (tally p).name ++ "'") ++ " } as const;\n" ++
   "export type Tally = typeof tallies[keyof typeof tallies];\n" ++
-  "export function tallyOf(phase: string): Tally | undefined {\n  return (tallies as Record<string, Tally>)[phase];\n}\n"
+  "export function tallyOf(phase: string): Tally | undefined {\n  return (tallies as Record<string, Tally>)[phase];\n}\n" ++
+  "/** Whether a goal has left the goal overview, by [closed][undecided]: a closed goal with undecided work has not. */\n" ++
+  "const settles = [[" ++ toString (settled false false) ++ ", " ++ toString (settled false true) ++ "], [" ++
+    toString (settled true false) ++ ", " ++ toString (settled true true) ++ "]] as const;\n" ++
+  "export function settled(closed: boolean, undecided: boolean): boolean {\n  return settles[closed ? 1 : 0][undecided ? 1 : 0];\n}\n"
 
 end AcBoard

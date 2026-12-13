@@ -2,15 +2,19 @@
   import Squares from './Squares.svelte';
   import ConditionList from './ConditionList.svelte';
   import { tallyOf, type Tally } from './board.generated.ts';
-  import { addressOf, latestReport, placeOf, stamp, repositoryAddress, type Goal, type Square, type Workspace } from './workspace.ts';
+  import { addressOf, isSettled, latestReport, placeOf, stamp, repositoryAddress, type Goal, type Square, type Workspace } from './workspace.ts';
   let { data, root, zoom, enter, open, repo = '' }: { data: Workspace; root: string; zoom: (key: string) => void; enter: (slug: string) => void; open: (thread: string) => void; repo?: string } = $props();
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
-  const live = $derived(data.goals.filter(g => !g.closed && (!repo || g.repository === repo)));
+  const mine = $derived(data.goals.filter(g => !repo || g.repository === repo));
+  const live = $derived(mine.filter(g => !g.closed));
+  // A closed goal with undecided work is not settled: it keeps its card, its question and its link,
+  // and is named apart from the open goals counted here.
+  const cards = $derived(mine.filter(g => !isSettled(g)));
   // Areas as the server places goals (Lean `areaOf` behind boards.list), in board order; goals in none come last.
   const groups = $derived.by(() => {
     const areas = data.boards.list.filter(b => b.kind === 'area');
-    const placed = areas.map(board => ({ key: board.key, board, goals: live.filter(g => board.goals.includes(g.mission)) })).filter(a => a.goals.length);
-    const rest = live.filter(g => !areas.some(b => b.goals.includes(g.mission)));
+    const placed = areas.map(board => ({ key: board.key, board, goals: cards.filter(g => board.goals.includes(g.mission)) })).filter(a => a.goals.length);
+    const rest = cards.filter(g => !areas.some(b => b.goals.includes(g.mission)));
     return rest.length ? [...placed, { key: 'none', board: null, goals: rest }] : placed;
   });
   // Where a task stands comes from the Lean `tally` table, keyed by the phase the state already carries.
@@ -20,16 +24,18 @@
   const fold = (goal: Goal, tally: Tally) => `${goal.mission}:${tally}`;
   // Every list starts folded; a folded list still shows its undecided tasks, so a question stays one tap
   // from its conversation without unfolding the rest of the goal.
-  const listed = (goal: Goal, tally: Tally) => shown(fold(goal, tally), false) ? rowsOf(goal, tally) : rowsOf(goal, tally).filter(w => w.undecided);
+  // Accepted work has no list of its own: only its undecided tasks are listed, each in one place.
+  const listed = (goal: Goal, tally: Tally) => tally !== 'accepted' && shown(fold(goal, tally), false) ? rowsOf(goal, tally) : rowsOf(goal, tally).filter(w => w.undecided);
+  const places: Tally[] = ['accepted', ...lists.map(([tally]) => tally)];
   // Folded squares keep two rows; red ones come first there so a question is never cut off.
   const drawn = (squares: Square[], whole: boolean) => whole ? squares : [...squares.filter(q => q === 'undecided'), ...squares.filter(q => q !== 'undecided')];
   const shown = (key: string, fallback: boolean) => chosen[key] ?? fallback;
   const flip = (key: string, fallback: boolean) => { chosen[key] = !shown(key, fallback); };
 </script>
 
-{#if live.length}
+{#if cards.length}
   <section class="goals board-section" aria-label="Goals">
-    <p class="head section-title"><strong>Goals</strong><span class="count">{live.length}</span>
+    <p class="head section-title"><strong>Goals</strong><span class="count">{live.length}{#if cards.length > live.length}{` open · ${cards.length - live.length} closed awaiting a decision`}{/if}</span>
       <button class="jump" onclick={e => e.currentTarget.closest('main')?.querySelector('.waiting')?.scrollIntoView()}>Waiting ↓</button>
     </p>
     {#each groups as group (group.key)}
@@ -40,6 +46,7 @@
         <div class="goal board-card" data-goal={goal.mission}>
           <p class="goal-head">
             <a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>
+            {#if goal.closed}<span class="repo" data-closed>Closed · awaiting a decision</span>{/if}
             {#if goal.repository}<span class="repo"><a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository!))}>{goal.repository}</a></span>{/if}
           </p>
           <div class="squares-row" class:whole={shown(detail, false)}><Squares squares={drawn(squares, shown(detail, false))} /><button class="fold" data-conditions aria-label={`Conditions of ${goal.title}`} aria-expanded={shown(detail, false)} onclick={() => flip(detail, false)}>Conditions<span class="mark" aria-hidden="true">{shown(detail, false) ? '▾' : '▸'}</span></button></div>
@@ -50,7 +57,7 @@
             {/each}
           </p>
           {#if shown(detail, false)}<ConditionList wrap conditions={goal.work.flatMap(w => w.conditions)} />{/if}
-          {#each lists as [tally] (tally)}
+          {#each places as tally (tally)}
             {#if listed(goal, tally).length}
               <div class="rows" data-tally={tally}>
                 {#each listed(goal, tally) as work (work.task)}

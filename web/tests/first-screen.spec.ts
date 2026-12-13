@@ -255,8 +255,10 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     const make = async (title: string, requirements = conditions) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: large, mission_revision: 1, title, requirements, consumer: 'commander', session: null })).result.object as string;
     const take = async (task: string) => (await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected })).result.key as string;
     const report = async (task: string) => { const sortie = await take(task); return (await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] })).result.key as string; };
+    const accepted: string[] = [];
     for (const n of [1, 2, 3, 4]) {
       const task = await make(`Accepted part ${n}`);
+      accepted.push(task);
       const reported = await report(task);
       await f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: reported, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: nothing delivered.\nRuled out by reading the result.' }] });
     }
@@ -269,7 +271,7 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     const small = f.show().goals.find(g => g.work.some(w => w.task === own))!.mission;
     await f.apply('commander', { operation: 'place_goal', mission: large, area: 'board', previous: null, reason: 'This goal concerns the board.' });
     await f.apply('commander', { operation: 'place_goal', mission: small, area: 'company', previous: null, reason: 'This goal concerns the company.' });
-    await report(own);
+    const ownReport = await report(own);
 
     // The phone's first read stays light: no full board request and no Goals until asked.
     const views: string[] = [];
@@ -325,8 +327,10 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
       expect(open[0]).toBe(open[1]);
       await expect(big.getByRole('link', { name: 'First use works' })).toHaveAttribute('href', /mission/);
     }
-    // A question on a late task turns a square red: the squares are no longer cut and its list opens.
-    await f.apply('fixture-codex', { operation: 'question', thread: late[2]!, basis: f.thread(late[2]!).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: late[2]! }], supersedes: null });
+    // A question on a late task and one on accepted work, asked in the goal's conversation, turn squares red.
+    const ask = async (on: string, where = on) => (await f.apply('fixture-codex', { operation: 'question', thread: where, basis: f.thread(where).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: on }], supersedes: null }));
+    await ask(late[2]!);
+    const onAccepted = await ask(accepted[0]!, thread);
     await page.goto(`${f.origin}/agent-company/`);
     await f.whole(page);
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
@@ -341,6 +345,11 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     await expect(big.locator('button[data-tally="remaining"]')).toHaveAttribute('aria-expanded', 'false');
     await expect(big.locator('.rows[data-tally="remaining"] [data-task]')).toHaveCount(1);
     await expect(big.locator(`.rows[data-tally="remaining"] [data-task="${late[2]}"] a`)).toHaveAttribute('href', new RegExp(late[2]!));
+    // Accepted work has no list, yet its undecided task keeps its standing and conversation link; it is still counted accepted.
+    await expect(big.locator('.tally [data-tally="accepted"]')).toHaveText(/^4\s*accepted$/);
+    await expect(big.locator(`.rows[data-tally="accepted"] [data-task]`)).toHaveCount(1);
+    await expect(big.locator(`.rows[data-tally="accepted"] [data-task="${accepted[0]}"]`)).toContainText(/^Your decision · Accepted part 1/);
+    await expect(big.locator(`.rows[data-tally="accepted"] [data-task="${accepted[0]}"] a`)).toHaveAttribute('href', new RegExp(accepted[0]!));
     // The small goal after it is still on the first screen of Goals.
     await goals.evaluate(el => el.scrollIntoView());
     const after = (await goals.locator(`[data-goal="${small}"]`).boundingBox())!;
@@ -348,10 +357,43 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     // One tap opens the small goal's folded list with its wait time.
     await goals.locator(`[data-goal="${small}"] button[data-tally="awaiting"]`).click();
     await expect(goals.locator(`[data-goal="${small}"] .rows[data-tally="awaiting"] time`)).toHaveCount(1);
-    // At 320px nothing is cut sideways.
+    // Opening every list still shows each undecided task once.
+    for (const tally of ['awaiting', 'cancelled']) await big.locator(`button[data-tally="${tally}"]`).click();
+    for (const task of [late[2]!, accepted[0]!]) await expect(big.locator(`[data-task="${task}"]`)).toHaveCount(1);
+    // Accepting the small goal's last task closes it; a question asked before that keeps its card,
+    // standing and link, while the count of open goals drops.
+    const last = await ask(own);
+    await page.reload();
+    await f.whole(page);
+    await expect(goals.locator(`[data-goal="${small}"] .rows[data-tally="awaiting"] [data-task="${own}"]`)).toContainText(/^Your decision/);
+    await f.apply('commander', { operation: 'assess', task: own, expected: f.thread(own).basis.task!.expected, report: ownReport, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: nothing delivered.\nRuled out by reading the result.' }] });
+    expect(f.show().goals.find(g => g.mission === small)!.closed).toBe(true);
+    await page.goto(`${f.origin}/agent-company/`);
+    await f.whole(page);
+    await expect(goals.locator('.head .count')).toHaveText('1 open · 1 closed awaiting a decision');
+    const done = goals.locator(`[data-goal="${small}"]`);
+    await expect(done.locator('[data-closed]')).toHaveText('Closed · awaiting a decision');
+    await expect(big.locator('[data-closed]')).toHaveCount(0);
+    await expect(done.locator('.tally [data-tally="accepted"]')).toHaveText(/^1\s*accepted$/);
+    await expect(done.locator('button[data-tally]')).toHaveCount(0);
+    await expect(done.locator(`.rows[data-tally="accepted"] [data-task="${own}"]`)).toContainText(/^Your decision/);
+    await expect(done.locator(`.rows[data-tally="accepted"] [data-task="${own}"] a`)).toHaveAttribute('href', new RegExp(own));
+    // At 320px nothing is cut sideways and both undecided rows stay on their cards.
     await page.setViewportSize({ width: 320, height: 700 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     expect(await goals.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await expect(done.locator(`[data-task="${own}"] a`)).toBeVisible();
+    await expect(big.locator(`[data-task="${accepted[0]}"] a`)).toBeVisible();
+    // Once the questions are answered the closed goal leaves the overview and the accepted task its row,
+    // while the open goal still counts that task accepted.
+    await f.apply('commander', { operation: 'answer', thread: own, question: last.key, basis: last.result.response_basis, body: 'The board as it is.' });
+    await f.apply('commander', { operation: 'answer', thread, question: onAccepted.key, basis: onAccepted.result.response_basis, body: 'The board as it is.' });
+    await page.reload();
+    await f.whole(page);
+    await expect(big.locator('.tally [data-tally="accepted"]')).toHaveText(/^4\s*accepted$/);
+    await expect(big.locator('.rows[data-tally="accepted"]')).toHaveCount(0);
+    await expect(done).toHaveCount(0);
+    await expect(goals.locator('.head .count')).toHaveText('1');
   } finally { await phone.close(); await desk.close(); await f.close(); }
 });
 

@@ -5,3 +5,8 @@ export type Tally = typeof tallies[keyof typeof tallies];
 export function tallyOf(phase: string): Tally | undefined {
   return (tallies as Record<string, Tally>)[phase];
 }
+/** Whether a goal has left the goal overview, by [closed][undecided]: a closed goal with undecided work has not. */
+const settles = [[false, false], [true, false]] as const;
+export function settled(closed: boolean, undecided: boolean): boolean {
+  return settles[closed ? 1 : 0][undecided ? 1 : 0];
+}
