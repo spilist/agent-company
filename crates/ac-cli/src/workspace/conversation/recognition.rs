@@ -61,8 +61,6 @@ pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
     let q = view.question;
     let phase = phase(db, thread)?;
     if q.thread != *thread
-        || q.response_basis.task != basis.task
-        || q.response_basis.context_revision != basis.context_revision
         || !board::review_answers(
             crate::workspace::lifecycle::main_session(db)?.as_ref() == Some(&request.actor),
             q.respondent == "commander",
@@ -89,7 +87,13 @@ pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
     let install = choice
         .strip_prefix("Install ")
         .is_some_and(crate::workspace::landing::oid);
-    let reported = report.is_some() && phase == Some(Phase::Reported);
+    let reported = report.is_some()
+        && phase == Some(Phase::Reported)
+        && q.response_basis
+            .task
+            .as_ref()
+            .and_then(|t| t.report.as_ref())
+            == report;
     let mut previous = comment;
     for (i, id) in later.iter().enumerate() {
         let text = source(

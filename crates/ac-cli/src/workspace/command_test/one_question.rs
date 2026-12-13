@@ -279,7 +279,10 @@ fn latest_unedited_commander_choice_only() {
 fn main_explains_a_paraphrase_but_cannot_reverse_an_explicit_option() {
     let w = Workspace::new();
     let main = start(&w);
+    let (_, main) = create_work(&w, &main);
     w.apply("ask", "worker-a", question(&w, &main, "commander"));
+    let before = thread(&w, &main);
+    w.apply("delegate","worker-a",json!({"operation":"assign","thread":main,"generation":before["generation"],"expected":before["basis"]["task"]["expected"],"session":"worker-b","reason":"Delegate"}));
     w.apply(
         "explicit",
         "commander",

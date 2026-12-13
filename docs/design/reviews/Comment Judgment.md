@@ -59,3 +59,5 @@ Nine command refusals were removed. The proofs cover exact text for an open ques
 The shared translation check compares emitted Rust with Lean. Parsing the release ID, reading the report, ordering and locking citations, and recording the original body remain observable boundaries. See [proofs and tests](<../Proofs Replace Tests.md>).
 
 The independent boundary review found a gap in the follow-up case. A paraphrase already required an explanation, so dropping the reviewed flag in Rust could pass the trial. One refusal now uses a literal answer and a later comment. This checks the flag passed from the source reader to Lean and brings the net reduction to eight command refusals.
+
+The second review found that assigning work after asking made an unchanged question impossible to answer by comment. The existing paraphrase fixture reproduced the rejection with that ordering. Recognition now uses the question's existing subject check, requires a fresh request basis, and compares the installation report separately. The nine command cases then passed with reassignment in place.
