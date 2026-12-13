@@ -24,7 +24,8 @@ fn an_old_peer_is_never_left_to_choose_opencode() {
     // A lost reply asked again carries the same guard.
     let again = answer(&w, "peer-b", old);
     assert_eq!((again["name"].clone(), skips(&again)), (reply["name"].clone(), true));
-    // A free route on another CLI opens nothing: only OpenCode has one.
+    // A replay follows the survey sent with it: once OpenCode reports its free route, it is no
+    // longer skipped. A free route claimed for codex is ignored here; the fit test covers quota.
     let mut forged = reserve("peer-b");
     forged["survey"]["agents"]["codex"]["free"] = json!(true);
     forged["survey"]["agents"]["codex"]["quota"]["positive"] = json!(false);
