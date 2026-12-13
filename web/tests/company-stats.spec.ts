@@ -273,10 +273,11 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await page.goto(root);
 		await page.getByRole('button', { name: 'Home', exact: true }).click();
 		await links.click();
+		// On a phone the first screen opens Links once the full board has arrived; stop only after that.
+		await expect(first).toHaveAccessibleName('Architecture');
 		await f.stop();
 		await f.restart();
-		// Links by its address: a phone at the bare root reads only decisions and boards first.
-		await page.goto(root + '?links');
+		await page.reload();
 		await expect(first).toHaveAccessibleName('Architecture');
 		await expect(first).not.toContainText('Unread');
 	} finally { await f.close(); }
