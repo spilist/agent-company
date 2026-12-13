@@ -1,5 +1,6 @@
 import { echo, keyAction } from './compose.generated.ts';
 import { segment } from './repository.generated.ts';
+import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
 
 export interface Session { id: string; engine: string; provider_session: string; label: string; registered_at: string }
@@ -254,6 +255,8 @@ export function keyOfTarget(data: Listing, target: Target): string {
   const mission = target.kind === 'mission' ? target.id : target.kind === 'task' ? data.journal.tasks.find(t => t.id === target.id)?.mission : undefined;
   return mission && data.boards.list.some(b => b.key === `mission:${mission}`) ? `mission:${mission}` : 'other';
 }
+/** Whether a goal has left the goal overview: closed with none of its work undecided (Lean `settled`). */
+export const isSettled = (goal: Goal) => settled(goal.closed, goal.work.some(w => w.undecided));
 export function areaGoals(data: Workspace, board: Whiteboard) {
   const members = data.goals.filter(goal => board.goals.includes(goal.mission));
   return { open: members.filter(goal => !goal.closed), closed: members.filter(goal => goal.closed) };

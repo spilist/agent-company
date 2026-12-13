@@ -44,7 +44,7 @@ test('the board and conversation follow the reported currency of an interpretati
   await card.locator('.note-content').click();
   await expect(pane.getByText('CURRENT INTERPRETATION', { exact: true })).toBeVisible();
 
-  task.state.phase = 'accepted'; Object.assign(data.goals[0]!, { closed: true, met: 1 }); Object.assign(data.goals[0]!.work[0]!, { label: 'Complete', standing: 'Your decision', undecided: true });
+  task.state.phase = 'accepted'; Object.assign(data.goals[0]!, { closed: true, met: 1 }); Object.assign(data.goals[0]!.work[0]!, { phase: 'accepted', label: 'Complete', standing: 'Your decision', undecided: true });
   task.assessments.push({ id: 'assessment', report: 'report', basis: { mission_revision: 1, revision: 2, generation: 2 }, consumer: 'consumer', verdict: 'accept', summary: 'Accepted technical result.', evidence: [], recorded_at: assessed });
   thread.interpretation = { frame: frame.id, current: false }; thread.status = { state: 'new_input', label: 'New input to consider', needs_me: false, also_needs_me: false };
   await expect(card.locator('.status')).toHaveText('New input to consider');
@@ -63,6 +63,12 @@ test('the board and conversation follow the reported currency of an interpretati
   await pane.getByRole('button', { name: 'Conversation', exact: true }).click();
   await expect(pane.getByText('CURRENT INTERPRETATION', { exact: true })).toBeVisible();
   await expect(pane.getByText('Technical assessment accepted; human acceptance is separate.', { exact: true })).toBeVisible();
+  // With no goal open, the closed goal still waiting on its question reads as closed on Home.
+  await page.getByRole('toolbar', { name: 'Views', exact: true }).getByRole('button', { name: 'Home', exact: true }).click();
+  const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
+  await expect(goals.locator('.head .count')).toHaveText('0 open · 1 closed awaiting a decision');
+  await expect(goals.locator('[data-goal="goal"] [data-closed]')).toHaveText('Closed · awaiting a decision');
+  await expect(goals.locator('[data-goal="goal"] .rows[data-tally="accepted"] [data-task]')).toContainText(/^Your decision/);
   expect(commands).toEqual([]);
 });
 

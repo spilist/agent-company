@@ -24,6 +24,7 @@ def artifacts : List (String × String) := [
   ("crates/ac-cli/src/workspace/repositories/generated.rs", AcRepository.rustSource),
   ("web/src/repository.generated.ts", AcRepository.tsSource),
   ("web/src/input-status.generated.ts", AcDelivery.tsSource),
+  ("web/src/board.generated.ts", AcBoard.tsSource),
   ("crates/ac-cli/src/workspace/wiki/generated.rs", AcPublication.rustSource),
   ("crates/ac-cli/src/workspace/delivery/generated.rs", AcDelivery.rustSource),
   ("crates/ac-cli/src/workspace/worker/generated.rs", AcWorker.rustSource),
