@@ -126,20 +126,8 @@ fn ledger(w: &Workspace) -> Vec<(String, String, String)> {
 
 /// The Machines entry for one CLI on one host, as the board reads it.
 fn machine(w: &Workspace, host: &str, agent: &str) -> Value {
-    let view = w.show();
-    let machine = view["seat"]["machines"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["host"].as_str() == Some(host))
-        .unwrap();
-    machine["agents"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|a| a["name"].as_str() == Some(agent))
-        .unwrap()
-        .clone()
+    let machines = w.show()["seat"]["machines"].as_array().unwrap().clone();
+    machines.iter().find(|m| m["host"] == host).unwrap()["agents"].as_array().unwrap().iter().find(|a| a["name"] == agent).unwrap().clone()
 }
 
 fn thread(view: &Value, task: &str) -> Value {
@@ -429,8 +417,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(fs::read_to_string(&kept).unwrap(), fs::read_to_string(w.credential(&name)).unwrap());
     let session = w.show()["sessions"].as_array().unwrap().iter().find(|s| s["id"] == name).unwrap().clone();
     assert_eq!((session["engine"].clone(), session["provider_session"].clone()), (json!("codex"), json!("native-peer")));
-    let registered = machine(&w, "fixture", "codex");
-    assert_eq!((registered["pickup"].clone(), registered["last"].clone()), (json!("unobserved"), Value::Null), "registered but not reported yet");
+    assert_eq!(machine(&w, "fixture", "codex").as_object().map(|m| (&m["pickup"] == "unobserved", m["last"].is_null())), Some((true, true)), "registered but not reported yet");
     peer.stand.set(vec![running("running", Value::Null)]);
     assert_eq!(peer.step(&w)["act"], "wait", "working");
     // The worker takes and reports with its own key.
@@ -439,19 +426,16 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     w.apply("peer-report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"A peer started me.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
     assert_eq!(observed(&w, &name, TASK)["reported"], true);
     let reported = machine(&w, "fixture", "codex");
-    assert_eq!(reported["last"]["seat_start"], json!(true), "the report names its peer start");
-    assert_eq!(reported["last"]["task"], json!(TASK));
-    assert_eq!(reported["pickup"], "unobserved", "a delivery is history, not a running timer");
-    // A current Ready survey proves readiness, not that the peer's timer still runs.
-    fs::write(w.store.join("worker-peers.json"), json!({"fixture": reserve("fixture")["survey"]}).to_string()).unwrap();
-    let surveyed = machine(&w, "fixture", "codex");
-    assert_eq!((surveyed["availability"].clone(), surveyed["pickup"].clone()), (json!("Fit"), json!("unobserved")), "{surveyed}");
-    // At its limit the CLI is not ready, and the delivery it already made keeps its origin.
-    let mut limit = reserve("fixture")["survey"].clone();
-    limit["agents"]["codex"]["quota"]["positive"] = json!(false);
-    fs::write(w.store.join("worker-peers.json"), json!({"fixture": limit}).to_string()).unwrap();
-    let limited = machine(&w, "fixture", "codex");
-    assert_eq!((limited["availability"].clone(), limited["pickup"].clone(), limited["last"]["seat_start"].clone()), (json!("Quota exhausted"), json!("unobserved"), json!(true)), "{limited}");
+    assert_eq!((&reported["last"]["seat_start"], &reported["last"]["task"], &reported["pickup"]), (&json!(true), &json!(TASK), &json!("unobserved")), "a delivery names its peer start but is history, not a running timer");
+    // A current Ready survey proves readiness, not that the peer's timer still runs; at its
+    // limit the CLI is not ready, and the delivery it already made keeps its origin.
+    let mut survey = reserve("fixture")["survey"].clone();
+    for (positive, availability) in [(true, "Fit"), (false, "Quota exhausted")] {
+        survey["agents"]["codex"]["quota"]["positive"] = json!(positive);
+        fs::write(w.store.join("worker-peers.json"), json!({"fixture": survey}).to_string()).unwrap();
+        let m = machine(&w, "fixture", "codex");
+        assert_eq!((&m["availability"], &m["pickup"], &m["last"]["seat_start"]), (&json!(availability), &json!("unobserved"), &json!(true)), "{m}");
+    }
     fs::remove_file(w.store.join("worker-peers.json")).unwrap();
     peer.stand.set(vec![running("idle", json!(1))]);
     assert_eq!(peer.step(&w)["act"], "exit");
