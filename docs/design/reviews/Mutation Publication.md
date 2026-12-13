@@ -53,5 +53,6 @@ Without a switch both calls stayed on the original version.
 
 A failed runner with a fresh finding still published once.
 A stale request and a failed formal build each skipped publication.
-Each case released the claim, including when apply failed, and each failure including a failed release returned nonzero.
+Each case attempted one release with the original token, including when apply failed.
+Every failure, including a failed release, returned nonzero.
 These observations cover command dispatch with compatible doubles and exclude live upgrades and board delivery.
