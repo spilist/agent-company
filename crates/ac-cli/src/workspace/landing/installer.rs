@@ -88,6 +88,18 @@ pub fn launch(
     ac: &Path,
     systemd_run: &Path,
 ) -> Result<String> {
+    launch_reviewed(store, report, checkout, commit, ac, systemd_run, None)
+}
+
+pub(super) fn launch_reviewed(
+    store: &Path,
+    report: &str,
+    checkout: &Path,
+    commit: &str,
+    ac: &Path,
+    systemd_run: &Path,
+    review: Option<&serde_json::Value>,
+) -> Result<String> {
     use std::{fs::OpenOptions, io::Write};
     crate::journal::store::validate_key(report)?;
     if !super::oid(commit) {
@@ -111,7 +123,10 @@ pub fn launch(
         .write(true)
         .create_new(true)
         .open(store.join("landing-install.json"))?;
-    let record = serde_json::json!({"report":report,"commit":commit,"checkout":checkout,"unit":unit,"settings":settings,"path":path});
+    let mut record = serde_json::json!({"report":report,"commit":commit,"checkout":checkout,"unit":unit,"settings":settings,"path":path});
+    if let Some(receipt) = review {
+        record["review"] = receipt.clone();
+    }
     reservation.write_all(serde_json::to_string(&record)?.as_bytes())?;
     reservation.sync_all()?;
     std::fs::File::open(store)?.sync_all()?;

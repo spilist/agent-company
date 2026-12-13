@@ -85,6 +85,7 @@ pub fn deliver_verdict(
                 acting: None,
                 command: Command::Comment {
                     opinion_only: None,
+                    landing_review: None,
                     thread: task.to_owned(),
                     body: body.clone(),
                     images: None,

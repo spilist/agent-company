@@ -107,7 +107,71 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
         "bind",
         json!({"operation":"bind","commission":"main","generation":0,"session":"former","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}),
     );
+    apply(
+        "question",
+        json!({"operation":"comment","thread":work.task,"body":"What happened?"}),
+    );
+    apply(
+        "peer",
+        json!({"operation":"register","session":"peer","engine":"codex","provider_session":"peer-session","label":"Peer"}),
+    );
+    apply(
+        "other",
+        json!({"operation":"open","title":"Other","body":"Check","requirements":"Check","session":"peer","consumer":"commander"}),
+    );
+    let other = Work {
+        task: "ws-other-task".into(),
+        ..work.clone()
+    };
+    let counts = || {
+        let threads = crate::workspace::threads::all(&db).unwrap();
+        let projection = crate::workspace::delivery::project(&db, None, &threads).unwrap();
+        let count = |name: &str| {
+            projection
+                .pending
+                .iter()
+                .find(|p| p.thread == other.task && p.session == name)
+                .map_or(0, |p| p.count)
+        };
+        (count("former"), count("peer"))
+    };
+    let before = counts();
+    let request = |discussion: &str, records: Value| {
+        let receipt = external::Receipt {
+            evidence: json!({"reference":"review","observation":discussion}),
+        };
+        let (verdict, detail) =
+            receipt.verdict(&json!({"comments":records}), &other.task, &other.report);
+        assert_eq!(verdict, "unknown");
+        let observed = json!({"review_request":detail});
+        repair::review_comment(&db, root, "former", &other, &observed).unwrap();
+        detail
+    };
+    let text = request("A", json!([]));
+    let after = counts();
+    let (id, digest): (String, String) = db
+        .query_row(
+            "SELECT id,digest FROM workspace_comments WHERE body=?1",
+            [&text],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let ack=serde_json::from_value(json!({"key":"notice-ack","actor":"former","command":{"operation":"acknowledge","thread":other.task,"comment":id,"digest":digest}})).unwrap();
+    store::apply(root, &ack, "authenticated_workspace").unwrap();
+    assert_eq!((after, counts()), ((before.0 + 1, before.1), before));
+    let unknown = json!([{"thread":other.task,"report":other.report,"landing_review":true,"sequence":42,
+        "body":json!({"verdict":"unknown","review":{"reference":"review","observation":"B"}}).to_string()}]);
+    request("B", json!([]));
+    request("A", unknown.clone());
+    request("A", unknown);
+    assert_eq!(counts(), (before.0 + 2, before.1));
     post("former", "main text", "pass").unwrap();
+    assert!(
+        crate::workspace::owed::all(&db)
+            .unwrap()
+            .iter()
+            .any(|r| r.comment == "question")
+    );
     for result in [
         post("former", "worker text", "pass"),
         post("successor", "worker text", "pass"),
