@@ -115,7 +115,7 @@ mod tests {
         CREATE TABLE session_message(session_id,type,seq,time_created,data);").unwrap();
         let terminal = || {
             let reader = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
-            serde_json::to_value(current(&reader, "slot", 500).unwrap().terminal).unwrap()
+            crate::daemon::observed_task(current(&reader, "slot", 500).unwrap())["terminal"].clone()
         };
         let add = |seq, data: serde_json::Value| {
             db.execute("UPDATE session_v2 SET time_idle=?1", [seq]).unwrap();

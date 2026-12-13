@@ -88,6 +88,13 @@ pub(crate) fn check_limits(
     w.stop();
     w.start();
     step(w, pane.clone());
+    let mut repeated = pane.clone();
+    let later = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    repeated["task"]["terminal"]["failed_at"] = json!(later);
+    repeated["task"]["finished_at"] = json!(later);
+    repeated["task"]["terminal"]["retry_after_ms"] = json!(16000000);
+    step(w, repeated);
+    assert_eq!(receipts(), 1);
     let mut recovered = pane.clone();
     recovered["task"]["terminal"] = json!({"kind":"resolved"});
     step(w, recovered);
@@ -128,11 +135,14 @@ pub(crate) fn check_limits(
     stand.rounds();
     assert_eq!(sent().len(), 1);
     pane["task"]["terminal"]["after_seq"] = json!(1145);
+    pane["task"]["terminal"]["retry_after_ms"] = json!(90000);
     step(w, pane.clone());
     step(w, pane);
     assert_eq!(receipts(), 2);
     stand.set(vec![main.clone()]);
-    assert_eq!(delivered(1)["pane"], "%90");
+    let second = delivered(1);
+    assert_eq!(second["pane"], "%90");
+    assert!(second["text"].as_str().unwrap().contains("90000 ms"));
     stand.rounds();
     assert_eq!(sent().len(), 2);
 }

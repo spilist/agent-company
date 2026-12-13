@@ -134,6 +134,14 @@ pub(super) fn test_session(pane: &str, agent: Option<procs::Agent>, kind: Option
     }
 }
 
+pub(crate) fn observed_task(observation: crate::file_state::Observation) -> serde_json::Value {
+    let mut session = test_session("%5", Some(procs::Agent::OpenCode), None, 0);
+    session.state = observation.state;
+    session.task = observation.task;
+    session.terminal = observation.terminal;
+    session_json(&session, &HashMap::new(), &HashSet::new())["task"].take()
+}
+
 #[test]
 fn seen_tracks_stopped_agents_and_resets_on_resume() {
     let mut seen = HashMap::new();
