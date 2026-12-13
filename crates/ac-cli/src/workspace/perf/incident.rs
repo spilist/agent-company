@@ -52,6 +52,12 @@ struct Retry {
     installed: bool,
 }
 
+struct RecordFlags {
+    invalid: bool,
+    transient: bool,
+    replay: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct State {
     #[serde(default)]
@@ -102,9 +108,11 @@ impl State {
                 retry.previous.as_deref(),
                 &retry.current,
                 retry.installed,
-                retry.invalid || (retry.origin.is_some() && !valid),
-                false,
-                true,
+                RecordFlags {
+                    invalid: retry.invalid || (retry.origin.is_some() && !valid),
+                    transient: false,
+                    replay: true,
+                },
             );
             self.retries.remove(0);
         }
@@ -145,10 +153,10 @@ impl State {
             if done {
                 break;
             }
-            if let Some(origin) = event.baseline.origin.as_deref() {
-                if valid_origin(&db, origin)? {
-                    break;
-                }
+            if let Some(origin) = event.baseline.origin.as_deref()
+                && valid_origin(&db, origin)?
+            {
+                break;
             }
             let baseline = event.baseline.clone();
             eprintln!(
@@ -170,7 +178,15 @@ impl State {
         transient: bool,
     ) {
         self.record_inner(
-            origin, previous, current, installed, invalid, transient, false,
+            origin,
+            previous,
+            current,
+            installed,
+            RecordFlags {
+                invalid,
+                transient,
+                replay: false,
+            },
         );
     }
 
@@ -180,10 +196,13 @@ impl State {
         previous: Option<&Row>,
         current: &Row,
         installed: bool,
-        invalid: bool,
-        transient: bool,
-        replay: bool,
+        flags: RecordFlags,
     ) {
+        let RecordFlags {
+            invalid,
+            transient,
+            replay,
+        } = flags;
         if retry_frozen(self.retry_overflow, replay) {
             self.overflow_pending = true;
             self.overflow_origin = if transient {
