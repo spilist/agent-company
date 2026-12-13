@@ -52,11 +52,33 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         assigned,
         alive,
     };
-    let standing = super::generated::stand(&facts);
-    let mut act = super::generated::standing_act(standing);
-    let mut says = super::generated::standing_says(standing);
     let acting = fs::read_to_string(starter)?;
     let acting = acting.split_once(':').map(|(session, _)| session);
+    let restart = super::lost_restart::Restart {
+        store,
+        name,
+        record: &record,
+        starter: acting,
+    };
+    let displaced = restart.displaced(&view, &facts, &panes)?;
+    let recheck = || -> Result<()> {
+        let now = client::json_call(endpoint, starter, "state", None)?;
+        let current = overlord::sessions(&base)?;
+        if !restart.displaced(&now, &facts, &current)?
+            || (!facts.gone && !current.iter().any(|p| here(&p)))
+            || !matches!(held(name)?, (ref claim, _, _, ref current) if claim == &token && current == &record)
+            || !slots::uncommitted(&tree)?.is_empty()
+        {
+            return Err("Restart evidence changed; keeping the slot".into());
+        }
+        Ok(())
+    };
+    let standing = super::generated::stand(&Facts {
+        marked: marked || displaced,
+        ..facts
+    });
+    let mut act = super::generated::standing_act(standing);
+    let mut says = super::generated::standing_says(standing);
     let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {
         let request = json!({"key":format!("{name}-{key}"),"acting":acting,"command":command});
         let proof = acting.map(|_| starter);
@@ -64,6 +86,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     };
     let apply = |key: &str, command: Value| send(&admin, key, acting, command);
     let return_threads = || -> Result<()> {
+        if displaced {
+            return recheck();
+        }
         for thread in view["threads"]
             .as_array()
             .into_iter()
@@ -169,6 +194,12 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 }
                 send(starter, "assign", None, assign)?;
             }
+            if record["resume_report"].is_string() {
+                let now = client::json_call(endpoint, starter, "state", None)?;
+                if !restart.assigned(&now)? {
+                    return Err("Restart assignment changed before credential delivery".into());
+                }
+            }
             if let Err(error) = super::machines::registered(store, &base, name, &record) {
                 eprintln!("Could not record the worker machine for {name}: {error}");
             }
@@ -214,7 +245,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             }
         }
         (Act::Close, Some(pane), _) => {
-            if !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
+            if !displaced && !overlord::sessions(&base)?.iter().any(|p| here(&p)) {
                 return Err("The pane changed; nothing was closed".into());
             }
             return_threads()?;
@@ -252,13 +283,17 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 let _ = super::reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
                 let _ = super::reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
                 let _ = super::reclaim::clear_live_agent(endpoint, starter, name, acting, &view);
-                super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
-                if let Some(pane_id) = record["pane"].as_str()
-                    && overlord::sessions(&base)?.iter().any(|p| here(&p))
-                {
-                    overlord::close(&base, pane_id)?;
+                if displaced {
+                    recheck()?;
+                } else {
+                    super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
+                    if let Some(pane_id) = record["pane"].as_str()
+                        && overlord::sessions(&base)?.iter().any(|p| here(&p))
+                    {
+                        overlord::close(&base, pane_id)?;
+                    }
+                    let _ = fs::remove_file(credentials::path(store, Some(name))?);
                 }
-                let _ = fs::remove_file(credentials::path(store, Some(name))?);
                 slots::release(&token, false)?;
             }
         }
