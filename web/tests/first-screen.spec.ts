@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
-/** One open goal with two tasks (guard: the second) and a conversation, matching whiteboards.spec.ts. */
 async function company(f: Fixture, page: Page) {
   await f.connect(page);
   const thread = await f.say(page, 'Make first use work without my help.');
@@ -11,6 +10,13 @@ async function company(f: Fixture, page: Page) {
   const work = (title: string, requirements: string) => f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title, requirements, consumer: 'fixture-claude', session: null });
   await work('Observe the journey', '1. The failed caller is kept.\n2. The cause is named.');
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+  return work;
+}
+
+async function submitReport(f: Fixture, work: Awaited<ReturnType<typeof company>>) {
+  const reported = (await work('Waiting for review', 'Order.')).result.object as string;
+  const take = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: f.thread(reported).basis.task!.expected });
+  await f.apply('fixture-codex', { operation: 'report', task: reported, expected: f.thread(reported).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
 }
 
 async function checkStack(page: Page, atlas = false) {
@@ -88,13 +94,7 @@ test('level 0 is ordered: new request, decisions, goals, waiting, promises, boar
   const f = new Fixture();
   try {
     await f.start();
-    await company(f, page);
-    // A genuine wait (reported) so the Waiting section exists between Goals and boards.
-    const goalId = f.show().goals[0].mission;
-    const thread = f.show().threads[0].id;
-    const reported = (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goalId, mission_revision: 1, title: 'Reported for order', requirements: 'Order.', consumer: 'fixture-claude', session: null })).result.object as string;
-    const take = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: f.thread(reported).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'report', task: reported, expected: f.thread(reported).basis.task!.expected, sortie: take.result.key, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
+    await submitReport(f, await company(f, page));
     await page.goto(`${f.origin}/agent-company/`);
     await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
     await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toBeVisible();
@@ -238,39 +238,28 @@ test('a tall waiting list does not push Goals off the phone first screen', async
   const f = new Fixture();
   try {
     await f.start();
-    await company(f, page);
-    // Five owed replies plus one genuine work wait so the old order pushed Goals past the first screen.
+    const work = await company(f, page);
+    // Add five more messages to the original request.
     for (let i = 0; i < 5; i++) {
       await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Tall waiting message ${i + 1}.`, session: 'fixture-codex' });
     }
-    const goalId = f.show().goals[0].mission;
-    const thread0 = f.show().threads[0].id;
-    const reported = (await f.apply('fixture-codex', { operation: 'work', thread: thread0, basis: f.thread(thread0).basis, mission: goalId, mission_revision: 1, title: 'Reported for tall order', requirements: 'Order.', consumer: 'fixture-claude', session: null })).result.object as string;
-    const takeTall = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: f.thread(reported).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'report', task: reported, expected: f.thread(reported).basis.task!.expected, sortie: takeTall.result.key, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] });
+    await submitReport(f, work);
     await page.goto(`${f.origin}/agent-company/`);
     const decisions = page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
     const owed = page.locator('main').getByRole('region', { name: 'Messages waiting for a reply', exact: true });
+    await expect(owed.locator('[data-owed]').filter({ hasText: 'Tall waiting message' })).toHaveCount(5);
     await expect(goals).toContainText('First use works');
     // Goal rows themselves fit on the first screen at phone portrait, not just the header.
     const goalsBox = await goals.locator('[data-goal]').first().boundingBox();
     expect(goalsBox && goalsBox.y + goalsBox.height <= 844, 'goal row fits the 844px first screen').toBe(true);
-    const pos = await page.evaluate(() => {
-      const order = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? r.top : 1e9; };
-      const d = order(document.querySelector('main [aria-label="Decisions waiting for you"]'));
-      const g = order(document.querySelector('main [aria-label="Goals"]'));
-      const w = order(document.querySelector('main [aria-label="Waiting"]'));
-      const o = order(document.querySelector('main [aria-label="Messages waiting for a reply"]'));
-      return { d, g, w, o };
-    });
-    expect(pos.g, 'goals after decisions').toBeGreaterThan(pos.d);
-    expect(pos.w, 'waiting after goals').toBeGreaterThan(pos.g);
-    expect(pos.o, 'owed after goals').toBeGreaterThan(pos.g);
+    const [d, g, w, o] = await Promise.all([decisions, goals, waits, owed].map(section => section.evaluate(el => el.getBoundingClientRect().top)));
+    expect(g, 'goals after decisions').toBeGreaterThan(d);
+    expect(w, 'waiting after goals').toBeGreaterThan(g);
+    expect(o, 'owed after goals').toBeGreaterThan(g);
     await goals.getByRole('button', { name: 'Waiting ↓' }).tap();
     await expect(waits.locator('.head')).toBeInViewport();
-    void decisions; void waits; void owed;
   } finally { await context.close(); await f.close(); }
 });
 
