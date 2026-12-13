@@ -461,18 +461,6 @@ theorem a_failed_or_missing_preview_never_opens_an_address (hasCommit filesBase 
     (h : previewOf hasCommit filesBase ≠ .ready) :
     previewOf hasCommit filesBase = .none ∨ previewOf hasCommit filesBase = .failed := by
   cases hasCommit <;> cases filesBase <;> simp [previewOf] at h ⊢ <;> simp [h]
-/-- Offered to an idle worker with a free slot exactly when ready, untaken, unheld, no predecessor. -/
-def offerable (idle free ready taken held predecessor : Bool) : Bool :=
-  idle && free && ready && !taken && !held && !predecessor
-theorem an_offer_needs_all_six (idle free ready taken held predecessor : Bool) :
-    offerable idle free ready taken held predecessor = true ↔
-      idle = true ∧ free = true ∧ ready = true ∧ taken = false ∧ held = false ∧ predecessor = false := by
-  cases idle <;> cases free <;> cases ready <;> cases taken <;> cases held <;> cases predecessor <;> decide
-/-- Idle seconds since the latest finished or waiting report; never negative. -/
-def idleSeconds (reportAt now : Nat) : Nat := now - reportAt
-theorem idle_seconds_never_exceeds_now (reportAt now : Nat) : idleSeconds reportAt now ≤ now := by
-  unfold idleSeconds; exact Nat.sub_le now reportAt
-
 rust_module rules where
   emit_foreign Raised as Attention
   emit_foreign Level as Level
@@ -509,6 +497,8 @@ rust_module rules where
   emit_fn untouched
   emit_type WaitRole
   emit_fn waitRole
+  emit_type WaitHolder "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn waitHolder
   emit_type Status
   emit_type Thread
   emit_fn wikiOutstanding

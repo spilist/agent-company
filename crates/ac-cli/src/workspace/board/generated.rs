@@ -340,6 +340,32 @@ pub fn wait_role(closed: bool, decided: bool, phase: Phase) -> WaitRole {
     }
 }
 
+/// Who one stretch of a task's wait is on, read from records alone: an open question names
+/// its respondent, the commander first; once an answer arrived or the task was made ready again, the
+/// next start belongs to main or to automatic resume; with no such record nobody is named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitHolder {
+    Commander,
+    Main,
+    Released,
+    Unattributed,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn wait_holder(commander_asked: bool, main_asked: bool, released: bool) -> WaitHolder {
+    if commander_asked {
+        WaitHolder::Commander
+    } else if main_asked {
+        WaitHolder::Main
+    } else if released {
+        WaitHolder::Released
+    } else {
+        WaitHolder::Unattributed
+    }
+}
+
 /// What a conversation shows as its standing on the board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -755,6 +781,28 @@ impl crate::test_lean::Case for WaitRole {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for WaitHolder {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Commander" => Self::Commander,
+            "Main" => Self::Main,
+            "Released" => Self::Released,
+            "Unattributed" => Self::Unattributed,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Commander => serde_json::json!(["Commander"]),
+            Self::Main => serde_json::json!(["Main"]),
+            Self::Released => serde_json::json!(["Released"]),
+            Self::Unattributed => serde_json::json!(["Unattributed"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Status {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -855,6 +903,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "dropped" => dropped(&<Vec<Phase>>::read(&args[0])).show(),
         "untouched" => untouched(Case::read(&args[0]), &<Vec<Phase>>::read(&args[1])).show(),
         "wait_role" => wait_role(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "wait_holder" => wait_holder(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "wiki_outstanding" => wiki_outstanding(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "needs_new_proposal" => needs_new_proposal(Case::read(&args[0]), Case::read(&args[1])).show(),
         "assessing" => assessing(&<Thread>::read(&args[0])).show(),
