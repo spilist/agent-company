@@ -35,11 +35,14 @@ fn restart_assignment_fences_the_exact_wait_and_newer_authorized_comment() {
         "commander",
         json!({"operation":"comment","thread":task,"body":"Now continue"}),
     );
-    w.apply(
-        "resume-assign",
-        "worker-a",
-        assignment("ws-resume-wait-2", "resume-answer-2"),
-    );
+    let restart = assignment("ws-resume-wait-2", "resume-answer-2");
+    let receipt = w.apply("resume-assign", "worker-a", restart.clone());
+    // Reproduce the request bytes stored before seat_ready existed.
+    rusqlite::Connection::open(w.store.join("journal.sqlite3"))
+        .unwrap()
+        .execute("UPDATE workspace_requests SET request=json_remove(request,'$.command.seat_ready') WHERE key='resume-assign'", [])
+        .unwrap();
+    assert_eq!(w.apply("resume-assign", "worker-a", restart), receipt);
     assert_eq!(thread(&w, &task)["session"], "worker-b");
 }
 

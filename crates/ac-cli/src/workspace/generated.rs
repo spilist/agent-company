@@ -804,6 +804,7 @@ pub enum Command {
         reason: String,
         resume_report: Option<String>,
         resume_trigger: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         seat_ready: Option<bool>,
     },
     ReturnThread {

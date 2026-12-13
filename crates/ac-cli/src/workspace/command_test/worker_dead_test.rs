@@ -142,6 +142,8 @@ fn a_dead_assigned_clean_worker_releases_its_slot_and_returns_the_task_to_ready(
     assert!(entered.wait().unwrap().success());
     // The window is gone and the agent process is gone without an exit mark.
     stand.set(vec![]);
+    // Releasing a registered worker requires no seat attribution.
+    std::fs::write(w.store.join("worker-resume.sqlite"), b"not a database").unwrap();
     let gone = pass(&w);
     assert_eq!(gone, json!("released"));
     let view = w.show();
@@ -248,6 +250,11 @@ fn a_late_seat_does_not_reopen_a_report_before_registration() {
     let files = format!("{home}/tree/.worker/.ac");
     let (mut entered, _) = started_fixture(&w, &stand, &root, &home, &home, &files);
     seat_ledger(&w);
+    // Ledger rows pre-dating the requested/confirmed split were confirmed starts.
+    rusqlite::Connection::open(w.store.join("worker-resume.sqlite"))
+        .unwrap()
+        .execute_batch("ALTER TABLE seat_starts DROP COLUMN state")
+        .unwrap();
     main_works_the_task(&w);
     let sortie = w.show()["journal"]["tasks"][0]["current_sortie"].clone();
     w.apply("main-report", STARTER, json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Done","evidence":[{"reference":"fixture","observation":"Done"}]}));
@@ -283,15 +290,22 @@ fn partially_registered_late_seat_cannot_reassign_a_report_on_retry() {
     let sortie = w.show()["journal"]["tasks"][0]["current_sortie"].clone();
     w.apply("main-report-after-registration", STARTER, json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Done","evidence":[{"reference":"fixture","observation":"Done"}]}));
     let before = w.show();
-    for attempt in 0..2 {
-        if attempt == 1 {
+    let path = format!("{files}/worker.json");
+    let mut record: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    for flag in [
+        Some(json!(true)),
+        None,
+        Some(Value::Null),
+        Some(json!("false")),
+    ] {
+        if let Some(value) = flag {
+            record["seat_start"] = value;
+        } else {
             // A legacy in-flight record may have neither a seat flag nor its ledger.
-            let path = format!("{files}/worker.json");
-            let mut record: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
             record.as_object_mut().unwrap().remove("seat_start");
-            std::fs::write(path, record.to_string()).unwrap();
             std::fs::remove_file(w.store.join("worker-resume.sqlite")).unwrap();
         }
+        std::fs::write(&path, record.to_string()).unwrap();
         let output = pass_command(&w).output().unwrap();
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains("Automatic seat assignment requires a ready task"), "{}", String::from_utf8_lossy(&output.stderr));

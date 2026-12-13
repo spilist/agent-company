@@ -116,18 +116,21 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     // A seat start that lost the race to a session already working the task, before any
     // registration or grant, holds nothing: close its pane so the standing flow releases the slot.
     let task_id = &record["task"];
-    let seat_state =
-        super::seat_backoff::started_by_seat(store, name, task_id.as_str().unwrap_or_default())?;
-    let confirmed_seat = seat_state.as_deref() == Some("confirmed");
-    let seat_start = record["seat_start"] == json!(true)
-        || seat_state.is_some()
-        || (record.get("seat_start").is_none() && record["resume_report"].is_null());
+    let seat_state = if act == Act::Register {
+        super::seat_backoff::started_by_seat(
+            store,
+            name,
+            task_id.as_str().ok_or("Missing worker task")?,
+        )?
+    } else {
+        None
+    };
     if act == Act::Register
         && !facts.registered
         && !facts.taken
         && !facts.assigned
         && !dirty
-        && confirmed_seat
+        && seat_state.as_deref() == Some("confirmed")
         && lost_to_other(&view, task_id, name)
     {
         // Decide again on fresh state: one that registered, took or changed hands in between stays.
@@ -155,7 +158,13 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             )?;
             if thread["session"] != json!(name) {
                 let mut assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task", "resume_report":record["resume_report"], "resume_trigger":record["resume_trigger"]});
-                if seat_start {
+                // Only an explicit manual start or an exact restart may revise non-ready work.
+                let legacy_restart = record.get("seat_start").is_none()
+                    && record["resume_report"].is_string()
+                    && record["resume_trigger"].is_string();
+                if seat_state.is_some()
+                    || (record["seat_start"].as_bool() != Some(false) && !legacy_restart)
+                {
                     assign["seat_ready"] = json!(true);
                 }
                 send(starter, "assign", None, assign)?;

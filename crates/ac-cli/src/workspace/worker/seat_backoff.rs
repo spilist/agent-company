@@ -59,7 +59,7 @@ pub(super) fn seat_backoff_set(store: &Path, task: &str, basis: &str) {
     }
 }
 
-/// The seat loop launched this worker for this task: a confirmed ledger row names both.
+/// A requested start fences assignment. Only a confirmed start allows lost-seat cleanup.
 pub(super) fn started_by_seat(
     store: &Path,
     name: &str,
@@ -71,24 +71,18 @@ pub(super) fn started_by_seat(
     }
     let db =
         rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let table: Option<i64> = db
-        .query_row(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='seat_starts'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    if table.is_none() {
+    // Keep the schema and start in one snapshot during a ledger upgrade.
+    let tx = db.unchecked_transaction()?;
+    let Some(sql) = super::seat::starts_query(&tx)? else {
         return Ok(None);
-    }
-    let found: Option<String> = db
+    };
+    Ok(tx
         .query_row(
-            "SELECT state FROM seat_starts WHERE name=?1 AND task=?2",
+            &format!("{sql} WHERE name=?1 AND task=?2"),
             rusqlite::params![name, task],
-            |r| r.get(0),
+            |r| r.get(2),
         )
-        .optional()?;
-    Ok(found)
+        .optional()?)
 }
 
 #[cfg(test)]
