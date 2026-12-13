@@ -204,6 +204,7 @@ fn announce(db: &Connection, at: &str) -> Result<()> {
             acting: None,
             command: Command::Comment {
                 opinion_only: None,
+                landing_review: None,
                 thread: thread.clone(),
                 body: body.clone(),
                 images: None,

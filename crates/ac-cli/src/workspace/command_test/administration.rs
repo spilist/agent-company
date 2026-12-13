@@ -2,7 +2,12 @@ use super::{Workspace, success};
 use serde_json::{Value, json};
 use std::{fs, process::Command};
 
-fn administer(w: &Workspace, key: &str, acting: [&str; 2], command: Value) -> std::process::Output {
+pub(crate) fn administer(
+    w: &Workspace,
+    key: &str,
+    acting: [&str; 2],
+    command: Value,
+) -> std::process::Output {
     let [acting, proof] = acting;
     let path = w.directory.path().join(format!("{key}.json"));
     let mut request = json!({"key":key,"command":command});

@@ -59,9 +59,11 @@ impl From<Box<dyn std::error::Error>> for StartFailure {
 }
 
 mod exit_summary;
+mod free_check;
 mod fresh;
 pub mod generated;
 mod launch;
+mod lost_restart;
 mod lost_seat;
 pub(crate) mod machines;
 mod reclaim;
@@ -77,6 +79,7 @@ mod rotation;
 pub mod rotation_generated;
 pub(super) mod seat;
 mod seat_backoff;
+mod seat_idle;
 pub(super) mod seat_settings;
 mod seat_skip;
 mod trust_alert;
@@ -157,20 +160,19 @@ fn start(
     let (requested, explicit) = requested
         .split_once(':')
         .map_or((requested, None), |(a, m)| (a, Some(m)));
-    let (selected, binding, model) = if requested.is_empty() && explicit.is_none() {
-        let (agent, bound, model) = rotation::select(&store, &base)?;
-        (Some(agent), Some(bound), model)
+    let (selected, model) = if requested.is_empty() && explicit.is_none() {
+        (Some(rotation::select(&store, &base)?), None)
     } else {
         let worker = ac_agents::worker::worker(requested).ok_or("AGENT is not a known agent")?;
-        let model = launch::model(worker, explicit, false)?;
+        let model = launch::model(worker, explicit)?;
         if ac_agents::agent(requested).is_none()
             && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
         {
             return Err(format!("Refused: this Overlord needs an enabled built-in {requested} observer; no slot was claimed").into());
         }
-        (None, None, model)
+        (None, model)
     };
-    let agent = selected.as_deref().unwrap_or(requested);
+    let agent = selected.as_ref().map_or(requested, |s| s.agent.as_str());
     let slug = repository(&view, &json!(task))?;
     if resume.is_none()
         && slug == "ac"
@@ -205,8 +207,9 @@ fn start(
         record["resume_trigger"] = json!(trigger);
         record["resume_commit"] = json!(commit);
     }
-    if let Some(binding) = binding {
-        record["account_binding"] = serde_json::to_value(binding)?;
+    if let Some(selected) = &selected {
+        record["account_binding"] = serde_json::to_value(&selected.binding)?;
+        selected.record(&mut record);
     }
     if let Some(model) = model {
         record["model"] = json!(model);
@@ -279,8 +282,15 @@ fn enter(name: &str) -> Result<()> {
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
     }
-    let (start, opencode_config) = begin(&record, &tree, &files)?;
+    let (start, pair) = match begin(&record, &tree, &files) {
+        Ok(begun) => begun,
+        Err(error) => {
+            fs::write(files.join("status"), format!("not started: {error}"))?;
+            return Err(error);
+        }
+    };
     std::env::set_current_dir(&start.cwd)?;
+    let snapshot = launch::entry_quotas(&record);
     let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
         None
     } else {
@@ -306,9 +316,11 @@ fn enter(name: &str) -> Result<()> {
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
     if let Some(binding) = binding {
         binding.apply(&mut command);
-    }
-    if let Some(config) = opencode_config {
-        command.env("OPENCODE_CONFIG_CONTENT", config);
+        if let Some(pair) = pair {
+            let config =
+                pair.entry_config(&binding, record["go_fallback"] == true, snapshot.as_ref());
+            command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
+        }
     }
     let status = match command.spawn() {
         Ok(mut child) => {

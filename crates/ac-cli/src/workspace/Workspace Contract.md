@@ -233,6 +233,9 @@ One read transaction builds the complete thread list once. A session inbox shows
 No thread list or prepared unread query survives the read. A later request observes changes in assignment, acknowledgements and amendments.
 `GET /api/state` carries an `ETag` and answers `304` without the snapshot when `If-None-Match` names it; the tag changes with any stored change, a reading turning stale, an occurrence leaving the seven-day count, a published file's or an area catalogue's size or modification time, the reader, the selected session, the requested view and a controller restart.
 The web board requests `AC-View: board` to omit audit entries and read only mission IDs and revision titles from the journal alongside complete tasks. Without that header the full journal remains available.
+A phone opened at the company's root first requests `AC-View: first`: the viewer's decisions, the boards and only the rows they name, cut from the board view of the same read, with `view: "first"` and the count of the viewer's drafts in `written`.
+The rows are the questions of each decision with what it replaced and what replaced it, the conversations of the decisions, those needing the viewer and those of the machines' last work, task and mission titles, goal titles and states, and the sessions, frame titles, first messages and published page titles that name them.
+The page keeps this view apart from the board and draws only decisions, their grounds read in place and the menu from it. Writing, conversations, goals and any other address read the board; [Compose.lean](../journal/spec/Compose.lean) decides when the first view is read and that a late one never replaces the board.
 The existing compression layer negotiates zstd or gzip for the snapshot.
 The uncompressed and compressed responses share a tag and answer a matching conditional request with `304`.
 A `304` carries `Vary: AC-View`, and a reader whose only `Accept-Encoding` is `identity;q=0` is answered `406`.
@@ -330,6 +333,7 @@ Only environment variable names and readiness flags belong in `settings`.
 The commander can enter readiness flags in the browser or prepare them from the local [vault CLI](vault/mod.rs).
 On the vault host, `ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR` prints a new target request for `ac workspace apply`.
 To refresh a target, feed the latest authenticated `ac workspace show` JSON to `ac vault project SLUG DESTINATION REQUEST_KEY --from-show` on stdin.
+The CLI streams one complete JSON document up to 128 MiB including formatting and rejects trailing data other than whitespace.
 The refresh preserves the existing host and executor, marks previously required names absent from the vault as missing and refuses pending releases.
 Review and save the emitted JSON before sending it with the commander credential, and use the saved request for identical retries.
 A ready flag from the vault means a nonempty value at projection time.

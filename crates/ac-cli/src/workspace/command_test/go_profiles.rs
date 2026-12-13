@@ -1,3 +1,4 @@
+use super::discovery::pickup_with;
 use super::*;
 use std::fs;
 
@@ -33,21 +34,26 @@ fn distinct_go_profiles_reach_the_seat_selector() {
         .unwrap();
         let exhausted = collect(root, 0, "100");
         assert_eq!(exhausted["accounts"][0]["windows"][0]["remaining"], 100.0);
+        // The free route starts whatever the Go reading; only OpenCode's own positive reading
+        // enables Go, so the Pi account's balance is never borrowed.
+        let free = || json!(["opencode"]);
         stand.quotas(exhausted);
-        refused(w, "1 exhausted");
+        assert_eq!(route(w), free());
         fs::remove_file(dir.join("auth.json")).unwrap();
         let positive = collect(root, 100, "15");
         assert!(!positive.to_string().contains("account-private"));
         assert_eq!(positive["accounts"][1]["windows"][0]["remaining"], 85.0);
+        stand.quotas(positive.clone());
+        assert_eq!(route(w), json!(["opencode", "opencode-go"]));
         let incomplete = collect(root, 100, "partial");
         stand.quotas(incomplete.clone());
-        refused(w, "0 exhausted");
+        assert_eq!(route(w), free());
         assert!(incomplete["accounts"][1]["error"].is_string());
         // A previously installed daemon could still have published partial windows.
         let mut old = positive.clone();
         old["accounts"][1]["windows"].as_array_mut().unwrap().pop();
         stand.quotas(old);
-        refused(w, "0 exhausted");
+        assert_eq!(route(w), free());
         let failed = collect(root, 0, "fail");
         assert_eq!(
             failed["accounts"][1]["windows"],
@@ -55,7 +61,8 @@ fn distinct_go_profiles_reach_the_seat_selector() {
         );
         assert!(failed["accounts"][1]["error"].is_string());
         stand.quotas(failed);
-        refused(w, "0 exhausted");
+        assert_eq!(route(w), free());
+        // Without one active Go login nothing binds OpenCode, whatever the readings say.
         db.execute_batch("UPDATE credential SET active=0").unwrap();
         stand.quotas(positive);
         refused(w, "0 exhausted");
@@ -98,6 +105,36 @@ printf '{{"usage":{{"rolling":{{"percent":%s}},"weekly":{{"percent":1}},"monthly
         [PI, OPEN_CODE]
     );
     result
+}
+
+/// Selects with the installation's pair and returns the providers the start would enable, as the
+/// model check before the slot recorded them; the probe task has no checkout, so nothing starts.
+fn route(w: &Workspace) -> Value {
+    let root = w.directory.path();
+    let config = root.join("model-config");
+    let _ = fs::remove_file(&config);
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["worker", "start"])
+        .arg(&w.store)
+        .arg(&w.endpoint)
+        .arg(w.credential(STARTER))
+        .args(["probe", TASK, "%1"])
+        .env_clear()
+        .env(
+            "AC_OVERLORD",
+            fs::read_to_string(root.join("overlord")).unwrap(),
+        )
+        .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
+        .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/custom-free")
+        .env("AC_SLOTS", root.join("slots"))
+        .env("HOME", root)
+        .env("PATH", root.join("bin"))
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("no checkout"), "{error}");
+    let config: Value = serde_json::from_slice(&fs::read(config).unwrap()).unwrap();
+    config["enabled_providers"].clone()
 }
 
 fn refused(w: &Workspace, reason: &str) {

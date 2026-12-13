@@ -114,27 +114,22 @@ impl GitHub<'_> {
         Ok(all)
     }
 
-    /// External verdict for one exact head and base, read from issue comments.
-    /// Errors are "unknown" (never a pass) with a sanitized detail. `unknown`
-    /// is never cached by the caller so it can arrive on a later pass.
-    pub fn external_review_for(
+    pub(super) fn external(
         &self,
+        root: &Path,
+        work: &super::Work,
         number: u64,
         head: &str,
         base: &str,
-        pr_author: &str,
-    ) -> (String, String) {
-        let want_short = head.get(..7).unwrap_or(head);
-        match self.issue_comments(number) {
-            Ok(items) => {
-                let comments = super::external::comments_from_api(&items);
-                super::external::external_verdict(head, Some(base), &comments, pr_author)
-            }
-            Err(_) => (
-                "unknown".into(),
-                format!("외부 검토 없음: gh 조회 실패로 head {want_short}를 확인할 수 없음 (대기)"),
-            ),
-        }
+    ) -> Result<((String, String), Option<String>)> {
+        let Ok(receipt) = super::external::collect(self, number, head, base) else {
+            return Ok((("unknown".into(), "외부 검토 없음".into()), None));
+        };
+        let view = crate::workspace::store::show(root, None, None)?;
+        let decision =
+            receipt.verdict(&json!({"comments":view.comments}), &work.task, &work.report);
+        let request = (decision.0 == "unknown").then(|| decision.1.clone());
+        Ok((decision, request))
     }
 
     pub fn jobs(&self, run_id: &str) -> Vec<String> {

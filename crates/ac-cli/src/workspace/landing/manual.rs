@@ -133,63 +133,9 @@ pub(super) fn report<'a>(view: &'a Value, task: &str) -> Result<&'a Value> {
     Ok(report)
 }
 
-pub(super) fn decision_for(
-    view: &Value,
-    task: &str,
-    report: &Value,
-    screens: &Value,
-    requested: bool,
-    head: &str,
-) -> Result<bool> {
-    let target = json!({"kind":"task","id":task});
-    let mut pending = false;
-    let mut answer = None;
-    let expected = format!("Install {head}");
-    for q in rows(view, "questions")? {
-        let direct = q["thread"] == task;
-        let related = direct || rows(q, "affects")?.contains(&target);
-        let superseded = !q["superseded_by"].is_null();
-        pending |= generated::blocks_landing(
-            related,
-            superseded,
-            q["answer"].is_null(),
-            q["current"] == true,
-            q["state"] == "mending",
-        );
-        let same = direct && q["basis"]["task"]["report"] == report["id"];
-        let install_option = same && rows(q, "options")?.contains(&json!(expected));
-        let approved = install_option
-            && screens::illustrated(screens, q)
-            && q["state"] == "answered"
-            && rows(view, "comments")?.iter().any(|c| {
-                c["thread"] == task
-                    && c["actor"] == "commander"
-                    && c["id"] == q["answer"]
-                    && (if q["recognition"].is_null() {
-                        c["body"] == expected
-                    } else {
-                        q["recognition"]["choice"] == expected
-                            && c["amended"].is_null()
-                            && c["source"]["snapshot"].is_string()
-                            && c["source"]["snapshot"] == q["recognition"]["digest"]
-                    })
-            });
-        answer = generated::latest_decision(
-            answer,
-            same,
-            superseded,
-            q["respondent"] == "commander",
-            install_option,
-            approved,
-        );
-    }
-    Ok(generated::decision_clear(
-        pending,
-        screens::changed(screens).unwrap_or(false),
-        requested || answer.is_some(),
-        answer.unwrap_or(false),
-    ))
-}
+#[path = "manual_decision.rs"]
+mod decision;
+pub(super) use decision::decision_for;
 
 #[cfg(test)]
 fn attempt(
@@ -280,15 +226,24 @@ pub(super) fn submit(
     verify(gh, base, None, &red)?;
     let first_review = receipt(gh, number, head, &pr)?;
     let latest = pull(gh, number, head)?;
-    let view = state()?;
-    let current = report(&view, task)?;
-    let clear = decision_for(&view, task, current, &screens, requested, head)?;
     let mergeable = latest["mergeable"] == true;
     let same_base = latest["base"]["sha"] == base;
-    let recorded = rows(current, "evidence")?;
     let refreshed = same_base
         .then(|| receipt(gh, number, head, &latest))
         .transpose()?;
+    let view = state()?;
+    let current = report(&view, task)?;
+    let clear = decision_for(&view, task, current, &screens, requested, head)?;
+    let recorded = rows(current, "evidence")?;
+    if let Some(last) = &refreshed {
+        let (verdict, detail) = last.verdict(&view, task, field(current, "id")?);
+        match verdict.as_str() {
+            "pass" => (),
+            "blocker" => return Err(Blocker(detail).into()),
+            _ if integration.is_some() => return Ok(json!({"review_request":detail})),
+            _ => return Err(detail.into()),
+        }
+    }
     let reviewed = refreshed.as_ref().is_some_and(|last| {
         if integration.is_some() {
             return last.matches(&first_review.evidence);
@@ -389,13 +344,6 @@ fn confirmed(gh: &GitHub, reservation: &Value) -> Result<String> {
         let tree = field(reservation, "tree")?;
         if !oid(tree) || actual.as_deref() != Some(tree) {
             return Err("Merge tree differs from the verified integration".into());
-        }
-        let mut reviewed = pr.clone();
-        reviewed["base"]["sha"] = reservation["base"].clone();
-        if !receipt(gh, number, field(reservation, "head")?, &reviewed)?
-            .matches(&reservation["review"])
-        {
-            return Err("Integrated review changed after reservation".into());
         }
     }
     if !generated::captured_tree(&expected, &actual) {

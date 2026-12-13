@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
-  import type { Machine, MachineWork, Workspace } from './workspace.ts';
-  let { data, open }: { data: Workspace; open: (id: string) => void } = $props();
+  import type { Listing, Machine, MachineWork } from './workspace.ts';
+  let { data, open }: { data: Listing; open: (id: string) => void } = $props();
   type Agent = Machine['agents'][number];
   const remote = 'Remote · No auto-starts from this workspace';
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
@@ -11,6 +11,7 @@
     Skipped: ['Skipped', 'Excluded in Settings → Seat loop.'],
     'Unreadable configuration': ['Config', 'Could not read the worker configuration.'],
     'Disabled, account mismatch or invalid model': ['Config', 'Check the enabled CLI, account and model.'],
+    'No free-first model pair': ['Config', 'Upgrade older workers and set the free-first OpenCode model pair on this machine.'],
     'Observer unknown': ['Unknown', 'Could not check session monitoring.'],
     'Observer unavailable': ['Untracked', 'Overlord cannot monitor this CLI.'],
     'Quota unknown': ['No data', 'No quota reading is available for this account.'],
@@ -57,6 +58,7 @@
     if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on PATH.'];
     if (a.profile === 'go_login') return ['Go login', 'Signed in to Go. Usage unavailable.'];
     if (a.profile === 'unverified') return ['Login?', 'Could not verify the CLI login.'];
+    if (a.name === 'opencode' && a.availability === 'Fit') return ['Ready', 'Eligible for a free start. The worker checks the model list at launch and enables Go only with verified credit.'];
     return reason[a.availability] ?? ['Unknown', a.availability];
   }
 </script>

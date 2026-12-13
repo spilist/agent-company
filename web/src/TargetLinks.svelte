@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { parentTitle, safeLink, type Target, type Workspace } from './workspace.ts';
-  let { data, targets, visit, label }: { data: Workspace; targets: Target[]; visit: (target: Target) => void; label: string } = $props();
+  import { parentTitle, safeLink, type Listing, type Target } from './workspace.ts';
+  let { data, targets, visit, label }: { data: Listing; targets: Target[]; visit: (target: Target) => void; label: string } = $props();
 </script>
 <details class="related">
   <summary>{label} · {targets.length}</summary>

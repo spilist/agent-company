@@ -62,8 +62,7 @@ An explicit model overrides the environment.
 Each start records the chosen value before creating a window.
 Entry passes one `--model` argument except for automatic OpenCode database logins, which use the interactive configuration below.
 A new start resolves the setting again.
-Without an override, automatic OpenCode uses the Go model below and other launches follow the CLI default.
-Automatic OpenCode accepts only `opencode-go/NAME` because only that provider's usage was checked.
+Without an override, launches follow the CLI default, except automatic OpenCode, which needs its [model pair](#automatic-opencode-model-pair).
 An invalid setting excludes the affected automatic candidate before the cursor advances.
 Availability of a specific model within a subscription remains the CLI's decision.
 
@@ -72,14 +71,14 @@ Availability of a specific model within a subscription remains the CLI's decisio
 | codex | Codex account ID under CODEX_HOME or the default profile, matching Overlord's codex account |
 | claude | Claude account UUID under CLAUDE_CONFIG_DIR or the default profile, matching Overlord's claude account |
 | muse | Default local profile and both allowance windows from `muse usage --json` |
-| opencode | OpenCode Go login matching the go account in Overlord, with [Go model](https://opencode.ai/docs/console/go/) `opencode-go/kimi-k3` by default on automatic starts |
+| opencode | OpenCode Go login matching the go account in Overlord and the [model pair](#automatic-opencode-model-pair); only a positive Go reading opens the paid [Go model](https://opencode.ai/docs/console/go/) |
 | agy | Active Google account in `~/.gemini/google_accounts.json` matching Overlord's google account |
 
 The [vendored collector](../../../../../vendor/overlord/src/quota_collect/go.rs) reports Pi and OpenCode separately when they use different Go logins.
 Updating ac alone leaves the running daemon unchanged.
 The collector queries each distinct nonblank key once per refresh, with concurrent requests for distinct profiles.
 Each response belongs to its own account, including failures.
-An older daemon can report only Pi, leaving OpenCode ineligible.
+An older daemon that reports only a different Pi login leaves the OpenCode Go fallback closed.
 The existing Overlord cache limit is 32 accounts including extensions.
 On overflow the daemon removes ambiguous IDs before taking the first 32 accounts, with built-ins first.
 
@@ -96,8 +95,8 @@ Remove the optional file and override to return to discovery.
 Each choice checks local executables and login files and reads the local Overlord capabilities and quota cache before taking the cursor lock.
 The worker uses the starter's executable, PATH, HOME and relevant provider directory.
 It rechecks the login before spawning and records a refusal in `status` if it changed.
-Only a unique, matching observation with positive remaining usage in every window qualifies.
-Missing, failed, malformed or expired observations, timestamps over twenty minutes old or more than two minutes ahead, and a missing quota feed exclude affected accounts.
+Only a unique, matching observation with positive remaining usage in every window qualifies, except for the OpenCode free route below.
+Missing, failed, malformed or expired observations, timestamps over twenty minutes old or more than two minutes ahead, and a missing quota feed exclude routes that require positive credit.
 An expired reset time needs a new observation.
 When none qualifies, no slot is claimed and the seat loop retries with its existing backoff.
 
@@ -115,6 +114,48 @@ Add a row for another CLI whose login file and quota follow these conventions.
 A new usage protocol or session observer requires its own adapter.
 Worker launch support alone does not implement transcript import or folder trust editing.
 
+### Automatic OpenCode model pair
+
+Automatic OpenCode runs only the installation's free-first pair of one model and has no default.
+Set both where that machine's automatic starts run: in `workspace.env` on the controller, and in the environment of the peer's tick unit or LaunchAgent on each peer:
+
+```sh
+AC_WORKER_FREE_MODEL_OPENCODE=opencode/deepseek-v4.1-flash-free
+AC_WORKER_MODEL_OPENCODE=opencode-go/deepseek-v4.1-flash
+```
+
+On macOS put them in the LaunchAgent plist's `EnvironmentVariables`.
+Then run `ac worker list` from a shell that exports the same two values and check that the OpenCode row shows both models and no `model_error`.
+The free model must be `opencode/NAME-free` for the Go model `opencode-go/NAME`, without a `#variant`, because the configuration's default model drops variants.
+Without both, rotation excludes OpenCode.
+A named start such as `opencode:MODEL`, or `opencode` alone, which reads `AC_WORKER_MODEL_OPENCODE`, binds no account and bypasses the pair, the check and the Go reading.
+
+Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`.
+The Go provider is enabled as the fallback only when the Go reading is fresh and positive in every window, as `goFallback` in [Rotation.lean](../../journal/spec/Rotation.lean) states.
+The saved `go_fallback` flag means the paid model passed selection and listing.
+Before entry on either host, ac reads the quota cache again from the selecting daemon recorded in `quota_base`, then verifies the bound login.
+A changed login refuses the start. A failed request, missing address, different quota account or expired reading at spawn leaves the free model alone.
+A later positive reading cannot enable a model that skipped the listing check.
+An exhausted, stale or missing Go reading leaves only the `opencode` provider, so no Go model, Kimi included, can run without a verified Go balance.
+OpenCode 2.5.1 ignores `provider.<id>.whitelist`: with only `opencode` enabled, main observed 11 models listed, and 42 with both providers. The other models of an enabled provider stay reachable, so the pinned models, the listing check below and the plugin's exact switch are the defence.
+A configured pair makes OpenCode eligible whatever the Go reading (`quotaAdmits`); the login and account match, the skip list, the cursor and slot reservation still apply.
+
+When the cursor chooses OpenCode, ac lists models before it claims a slot, outside the cursor lock, under the bound login in an empty temporary directory.
+`opencode models` with the start's own configuration, `--standalone` for a database login as the start itself, must list the free model, and the Go model when the fallback is enabled, each as an exact line, within 60 seconds.
+A missing model or a failed or late listing excludes OpenCode from this choice, and the same tick chooses again from the cursor, which now stands at OpenCode, so the next CLI in ring order starts and OpenCode waits for its next turn; the refusal names the missing model or the failure.
+The check calls no model and keeps no state, so it costs no allowance; main measured the listing alone at over 20 seconds on a Mac, which every OpenCode choice pays.
+The legacy seat runner called the free model inside the slot and moved to paid on any failure; ac adopts neither.
+Allowance exhaustion is left to the installed plugin: after a start, it moves from the free model to the same paid model only on its exact free-limit 429 for that model, and only when the Go provider is enabled.
+On a v2 login, the model a session actually ran is recorded in OpenCode's database, which is where main observed the free model with zero cost.
+
+A peer chooses its own CLI after the controller reserves a task for it, so the controller guards that choice through the reservation reply.
+Every reply, new or replayed, adds to the peer's skip list each CLI whose reading lacks its route (`routeReady`): OpenCode unless the peer's current survey reports the free route.
+A peer from an older release sends no route and would run its built-in Go default, so OpenCode is always skipped there even when another CLI's reading earned the reservation, and the machine view shows `No free-first model pair`.
+A free route counts only for OpenCode, so a reading that claims one for another CLI still needs that CLI's quota.
+Registration cannot be the guard, because a peer registers only after its CLI has started.
+Upgrade the controller before its peers, because an older controller refuses a peer reading that carries a free route.
+Running out of the free allowance during a session is a separate observation task; ac does not detect it.
+
 ## Whose authority
 
 `start` and `pass` take KEY, the credential file of the session that starts the worker, as an argument, the form `ac workspace apply` already has; nothing is stored or inherited, and both read the workspace with it.
@@ -125,6 +166,13 @@ The [administration identity](<../../../../../docs/design/Workspace Authority.md
 The order is register, grant, assign, then the credential file, so a worker that finds its credential can take its task at once.
 A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
 The same starter must repeat that `pass`, because the stored register and grant requests name it.
+
+If a revision overtakes a waiting restart, the next pass can close the exact keyless startup pane and later revoke its task grant and release its clean slot.
+The [reproduction](<../../../../../docs/design/reviews/Displaced Restart.md>) covers the order of events.
+The reservation must still match the name, wait and trigger, the task must be ready at a later revision of the same work generation with no report or claim since the wait, and the registration and sole work grant must belong to this launch.
+A successful assignment receipt, a conversation or sortie belonging to the worker, local changes, a credential or uncertain pane identity prevents this recovery.
+Each pass checks again before acting, including after a lost revoke reply, without writing an exit file, returning a conversation or revising the task.
+A restart credential also requires the current assignment generation and task basis to match the committed restart.
 
 ## What a start refuses
 
@@ -145,7 +193,10 @@ A person then looks in overlord for a window whose directory is the slot `ac slo
 ## Limits
 
 - Two starts with one NAME at the same moment both pass the name check, which is a read by the client, and both claim a slot and ask for a window; `pass` and `enter` find only the first slot, so the second slot and its window are released by hand as above.
-- `administration.key` and `commander.key` lie in the same store folder, mode 600, owned by the user every agent runs as, so an agent that is not sandboxed can read both; the keys separate names in the record, not holders. The slot tree is the same user's too, so the worker can write it; `ac slot release` sends nothing over the network and trusts nothing in the tree or in the slot record, while `pass` clears ended workers' board rows with its own address and key passed as its own arguments. A `pass` sweep reads its own board list once, keeps only rows whose `session` is its own starter, names the worker by the three subjects `Worker NAME ownerless change`, `Worker NAME exit blocked` and `Worker NAME live agent in slot`, and retracts a row only when its summary ends with the ` claim:{inventory}:{slot}.{generation}` stamp of an ended claim in this same inventory, re-reading the inventory right before each retract so a claim that landed in between is kept; two inventories on one board therefore keep each other's live rows even when the names and slot numbers match. The clearing is best-effort within one eight-second budget, so a claim that lands between the re-read and the retract can still lose its fresh row to the retract, which the next pass is expected to re-show; a late whole-set observe that brings one back is cleared by the next sweep. Rows without a stamp are never retracted. The resume timer runs the same sweep once per tick even when no holder remains, so a hand-released last worker still disappears without an explicit `pass`. A missing or unreadable `state.json` is not treated as an empty inventory; the sweep does nothing and `never_took` reports nothing rather than every confirmed start.
+- `administration.key` and `commander.key` lie in the same store folder, mode 600, owned by the user every agent runs as, so an agent that is not sandboxed can read both; the keys separate names in the record, not holders. The slot tree is the same user's too, so the worker can write it; `ac slot release` sends nothing over the network and trusts nothing in the tree or in the slot record, while `pass` clears ended workers' board rows with its own address and key passed as its own arguments. A `pass` sweep reads its own board list once, keeps only rows whose `session` is its own starter, names the worker by the three subjects `Worker NAME ownerless change`, `Worker NAME exit blocked` and `Worker NAME live agent in slot`, and retracts a row only when its summary ends with the ` claim:{inventory}:{slot}.{generation}` stamp of an ended claim in this same inventory, re-reading the inventory right before each retract so a claim that landed in between is kept; two inventories on one board therefore keep each other's live rows even when the names and slot numbers match. The clearing is best-effort within one eight-second budget, so a claim that lands between the re-read and the retract can still lose its fresh row to the retract, which the next pass is expected to re-show; a late whole-set observe that brings one back is cleared by the next sweep. Rows without a stamp are never retracted. The resume timer checks for cleanup even when no holder remains, so a hand-released last worker still disappears without an explicit `pass`.
+  It skips the second board read only if it attempted no `pass` and every subject in the initial conditions list is readable and lacks the `Worker ` prefix.
+  A row that arrives later can wait until the next tick.
+  A missing or unreadable `state.json` is not treated as an empty inventory; the sweep does nothing and `never_took` reports nothing rather than every confirmed start.
 - That 409 means nothing was created is an assumption about overlord that no shared contract states; overlord also answers 409 when tmux returned an invalid pane, after which a window may exist.
 - A store made by an older server gets `administration.key` when the server next starts; until then `pass` fails on the missing file.
 
@@ -198,7 +249,7 @@ OpenCode needs a recognized process holding its SQLite database and exactly one 
 For a standalone TUI with no database handle, a single direct child with the same executable running `serve --stdio` may hold that handle.
 A named start without a model and an automatic database-bound start both use standalone mode.
 OpenCode 2.5.1 rejects `--model` on the primary interactive command.
-For a database-bound start, entry supplies the saved model and limits enabled providers to OpenCode Go through process-local `OPENCODE_CONFIG_CONTENT`.
+For a database-bound start, entry pins the free model and restricts providers to the free route and any verified Go fallback through process-local `OPENCODE_CONFIG_CONTENT`.
 Named starts with an explicit model and legacy automatic starts still require a CLI accepting `--model`.
 The observer matches a unique unarchived top-level `session_v2` row created since process start at second precision.
 It reads integer busy and idle times and leaves missing or ambiguous identity unconfirmed.
@@ -450,6 +501,11 @@ A missing or unreadable seat ledger leaves a local delivery's origin unknown (`n
 Only a confirmed local seat start for the same session and task can establish automatic use.
 Off takes precedence when the loop is disabled or a CLI is excluded.
 When all claimable slots are held, the tick authenticates main against the same store and records the full capacity without fetching the board. [Worker.lean](../../journal/spec/Worker.lean) proves this decision independent of pending reports and available work.
+With a free slot, the tick reads tasks, conversation targets and holds from one journal snapshot with the types the board uses; when no task is a candidate even without an open predecessor and with a routable conversation, it authenticates main the same way and records `no_work` (nothing ready) or `ready_held` (with taken, held and conversationless counts) without fetching the board.
+[Worker.lean](../../journal/spec/Worker.lean) proves that such a task is no candidate under any predecessor or route, and that a loop without work starts nothing; goals, landing and machine policy only remove candidates.
+An unreadable or unexpected snapshot fetches the board as before.
+Errors that only the board would raise surface on the next tick that fetches it, or in the server log from the resume loop, which still reads the board every tick.
+When the fetched board selects nothing, the tick records `no_work` without ready tasks and `ready_blocked` when ready tasks are kept by a question, route, goal or policy.
 An enabled loop needs a successful authenticated tick in this serving process for the current settings version within the last thirty seconds.
 After a restart, failed preflight or stalled tick, pickup stays unobserved until the next successful check.
 In use means currently fit with a real automatic delivery in the retained history.
