@@ -374,14 +374,14 @@ fn verify_local() -> Result {
         prepare::tools_share()?;
     }
     phase("Doctor", pins::doctor)?;
+    verify_docs()?;
     if slot {
         phase("Web dependencies", prepare::share)?;
     }
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
     phase("TLC models and broken variants", formal::models)?;
-    verify_suites(false)?;
-    verify_docs()
+    verify_suites(false)
 }
 
 fn main() -> Result {
