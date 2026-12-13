@@ -163,8 +163,7 @@ impl Restart<'_> {
                             && json!(p.session_id) == session["provider_session"]
                     })
             });
-        Ok(generated::displaced(
-            facts, exact, ready, keyless, unowned, same_pane,
-        ))
+        let proven = generated::restart_evidence(exact, ready, keyless, unowned, same_pane);
+        Ok(generated::displaced(facts, proven))
     }
 }

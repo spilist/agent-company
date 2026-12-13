@@ -108,14 +108,20 @@ pub struct Facts {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn restart_key(attempt: bool, routed: bool, before: u64, current: u64, same_generation: bool) -> bool {
-    ((attempt && routed) && (current == before.checked_add(1).expect("a number past a u64"))) && same_generation
+    (((attempt && routed) && (before < current)) && (current == before.checked_add(1).expect("a number past a u64"))) && same_generation
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn restart_evidence(exact: bool, ready: bool, keyless: bool, unowned: bool, same_pane: bool) -> bool {
+    (((exact && ready) && keyless) && unowned) && same_pane
 }
 
 /// Only a proven, displaced restart can stand as marked without an exit file.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn displaced(f: &Facts, exact: bool, ready: bool, keyless: bool, unowned: bool, same_pane: bool) -> bool {
-    ((((((((exact && ready) && keyless) && unowned) && same_pane) && !f.marked) && !f.dirty) && !f.taken) && !f.assigned) && (f.gone || (f.matching && (f.certain || f.exited)))
+pub fn displaced(f: &Facts, proven: bool) -> bool {
+    ((((proven && !f.marked) && !f.dirty) && !f.taken) && !f.assigned) && (f.gone || (f.matching && (f.certain || f.exited)))
 }
 
 /// A detected trust prompt is actionable only in the still-running recorded startup pane.
@@ -360,7 +366,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "landing_full" => landing_full(Case::read(&args[0])).show(),
         "seat_act" => seat_act(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "restart_key" => restart_key(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
-        "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "restart_evidence" => restart_evidence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
         "standing_act" => standing_act(Case::read(&args[0])).show(),
