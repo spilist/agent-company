@@ -262,3 +262,57 @@ fn an_amendment_belongs_to_its_message_conversation_and_moment_and_is_never_blan
     let at = receipt["recorded_at"].as_str().unwrap().to_owned();
     assert_eq!(stored, ("request".into(), at.clone(), at));
 }
+
+#[test]
+fn opencode_reports_only_after_reading_each_current_task_message() {
+    let (mut w, stand, task) = begun("opencode", vec![]);
+    assert!(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "key"])
+            .arg(&w.store)
+            .arg("worker-a")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let first = w.show()["comments"][0].clone();
+    w.apply("work","commander",json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["work"],"source":first["source"],"reason":"Read corrections"}));
+    w.apply(
+        "take",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":w.basis()}),
+    );
+    let report = json!({"operation":"report","task":task,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"fixture","observation":"Read."}]});
+    let read = |row: &Value| json!({"operation":"acknowledge","thread":row["thread"],"comment":row["id"],"digest":row["amended"].get("digest").unwrap_or(&row["source"]["snapshot"])});
+    // A recorded send suppresses pending delivery, but cannot stand for the worker's read.
+    stand.set(vec![pane("%1", "opencode", OWN, "idle", json!({}))]);
+    stand.post(200, 0);
+    assert_eq!(w.show()["delivery"]["pending"], json!([]));
+    w.reject("done", "worker-a", report.clone());
+    stand.set(vec![]);
+    w.apply("read-first", "worker-a", read(&first));
+    w.apply(
+        "late",
+        "commander",
+        json!({"operation":"comment","thread":task,"body":"Use blue"}),
+    );
+    let old = w.show()["comments"][1].clone();
+    w.apply("change", "commander", amend(&task, "late", "Use green"));
+    w.apply("read-old", "worker-a", read(&old));
+    w.stop();
+    w.start();
+    w.reject("done", "worker-a", report.clone());
+    let latest = w.show()["comments"][1].clone();
+    assert_eq!(latest["body"], "Use green");
+    w.apply("read-new", "worker-a", read(&latest));
+    // A second task conversation arrives after the last read.
+    w.apply("side","commander",json!({"operation":"discuss","target":{"kind":"task","id":task},"session":"worker-a","body":"Include the date"}));
+    w.reject("done", "worker-a", report.clone());
+    let side = w.show()["comments"][2].clone();
+    assert_eq!(side["body"], "Include the date");
+    w.apply("read-side", "worker-a", read(&side));
+    w.apply("read-side", "worker-a", read(&side));
+    assert_eq!(w.show()["delivery"]["pending"], json!([]));
+    w.apply("done", "worker-a", report);
+}
