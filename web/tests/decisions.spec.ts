@@ -493,3 +493,101 @@ test('searching conversations or text kept by a composer on this phone reads the
     await expect.poll(() => reads.map(read => read.view)).toEqual(['first', 'board']);
   } finally { await phone.close(); await f.close(); }
 });
+
+// A goal of a repository whose slug is 32 characters: the wait, the repository and the goal share one row at each width the commander uses.
+// Beside it a redone decision with a long goal and a board's replacement question, whose notes take their own row.
+test('a decision card reads its wait, a long repository and its goal on one row on a phone', async ({ browser }, info) => {
+  test.setTimeout(120000);
+  const f = new Fixture();
+  const slug = 'installation-observations-review';
+  const long = 'First use works without my help on the second machine';
+  try {
+    await f.start();
+    await f.apply('commander', { operation: 'repository', slug, remote: null, reason: 'A goal of another repository.' });
+    const setup = await browser.newPage();
+    await f.connect(setup);
+    const first = await f.say(setup, 'Make first use work without my help.');
+    await setup.close();
+    await f.enroll(); await f.frame(first);
+    const source = f.show().comments[0].source;
+    const ask = async (thread: string, body: string) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options: ['Installation only', 'Whole first use'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+    const goalTask = async (title: string) => {
+      const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, repository: slug, title, intent: 'Own installation failures.', source, reason: 'Interpret the original request' })).result.object as string;
+      const task = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal, mission_revision: 1, repository: slug, title: `Observe ${title}`, requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
+      return { goal, task };
+    };
+    const short = await goalTask('First use works');
+    const plain = await ask(short.task, 'Which scope is reserved for this observation?');
+    const redone = await goalTask(long);
+    const mending = await ask(redone.task, 'Keep the old installer log until the repair lands?');
+    await f.apply('commander', { operation: 'request_mend', thread: redone.task, question: mending, reason: 'Say which log.' });
+    const replaced = await ask(first, 'Read the pages in the order of the legacy board?');
+    await f.apply('commander', { operation: 'request_mend', thread: first, question: replaced, reason: 'Name the order.' });
+    await f.apply('fixture-codex', { operation: 'comment', thread: first, body: 'Redo this decision: name the order.' });
+    const replacing = await ask(first, 'Read the pages top to bottom, decisions first?');
+    for (const [width, height, touch] of [[390, 844, true], [844, 390, true], [1280, 800, false], [320, 640, true]] as const) {
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+      const page = await context.newPage();
+      await login(page, f);
+      if (width <= 390) await expect(page.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toBeVisible();
+      await expect(cards(page)).toHaveCount(3);
+      const card = (id: string) => region(page).locator(`[data-decision="${id}"]`);
+      await expect(card(mending).locator('.facts b')).toContainText('Redoing with');
+      await expect(card(replacing).locator('.facts')).toContainText('This question replaces an earlier decision.');
+      const repository = card(plain).getByRole('link', { name: slug, exact: true });
+      const named = card(plain).getByRole('link', { name: 'First use works', exact: true });
+      await expect(repository).toHaveAttribute('href', `/agent-company/${slug}`);
+      await expect(named).toHaveAttribute('href', `/agent-company/${slug}/mission:${short.goal}`);
+      await expect(card(mending).getByRole('link', { name: long, exact: true })).toHaveAttribute('href', `/agent-company/${slug}/mission:${redone.goal}`);
+      await expect(card(replacing).getByRole('link', { name: 'Main', exact: true })).toBeVisible();
+      // Each row: the facts after any note, their offsets from the wait, and the space the wait's column takes beyond its words.
+      const rows = await region(page).locator('.facts').evaluateAll(all => all.map(row => {
+        const facts = [...row.children].filter(child => !child.matches('b, .replaces'));
+        const boxes = facts.map(child => child.getBoundingClientRect());
+        const time = row.querySelector('time')!;
+        const words = document.createRange(); words.selectNodeContents(time);
+        const spare = Math.round(Math.min(boxes[1]!.left, time.getBoundingClientRect().right) - Math.max(words.getBoundingClientRect().right, time.getBoundingClientRect().left + parseFloat(getComputedStyle(time).minWidth || '0')));
+        const lines = [...boxes].sort((a, b) => a.top - b.top).reduce((count, box, i, sorted) => count + (i && box.top >= sorted[i - 1]!.bottom ? 1 : 0), 1);
+        // A label shown beside its name keeps to one line; at 650px and narrower it is clipped for screen readers.
+        const labels = [...row.querySelectorAll('.label')].filter(label => getComputedStyle(label).position !== 'absolute').map(label => label.getBoundingClientRect().height < 1.8 * parseFloat(getComputedStyle(label).fontSize));
+        return { lines, labels, height: Math.round(Math.max(...boxes.map(box => box.bottom)) - Math.min(...boxes.map(box => box.top))), spare, overflow: row.scrollWidth - row.clientWidth };
+      }));
+      const links = await card(plain).locator('.facts a').evaluateAll(all => all.map(link => { const r = link.getBoundingClientRect(); return { name: link.textContent, title: link.getAttribute('title'), width: Math.round(r.width), height: Math.round(r.height), clipped: link.scrollWidth > link.clientWidth, ellipsis: getComputedStyle(link).textOverflow === 'ellipsis' }; }));
+      const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      console.log(JSON.stringify({ width, height, rows, links, sideways }));
+      await page.evaluate(() => scrollTo(0, 0));
+      await region(page).screenshot({ path: info.outputPath(`decisions-${width}x${height}.png`) });
+      await card(replacing).screenshot({ path: info.outputPath(`replacing-${width}x${height}.png`) });
+      await page.screenshot({ path: info.outputPath(`level0-${width}x${height}.png`), fullPage: true });
+      // Soft, so a run on an earlier revision still photographs every width and lists each departure.
+      expect.soft(sideways, 'no sideways scroll').toBeLessThanOrEqual(0);
+      for (const row of rows) {
+        expect.soft(row.overflow).toBeLessThanOrEqual(0);
+        expect.soft(row.spare, `${width}: no gap after the wait`).toBeLessThanOrEqual(1);
+        expect.soft(row.labels.every(Boolean), `${width}: each shown label on one line`).toBe(true);
+        if (touch) {
+          expect.soft(row.lines, `${width}: wait, repository and goal on one row`).toBe(1);
+          expect.soft(row.height, `${width}: one touch row`).toBe(44);
+        }
+      }
+      // A desktop row keeps whole names and wraps only when they do not fit.
+      if (!touch) expect.soft(rows[0]!.lines).toBe(1);
+      for (const link of links) {
+        expect.soft(link.title, 'the full name stays with the link').toBe(link.name);
+        if (link.clipped) expect.soft(link.ellipsis, 'a shortened name ends in an ellipsis').toBe(true);
+        expect.soft(link.width).toBeGreaterThanOrEqual(44);
+        if (touch) expect.soft(link.height).toBe(44);
+      }
+      await card(plain).locator('a.grounds').focus();
+      await page.keyboard.press('Tab');
+      await expect.soft(repository).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect.soft(named).toBeFocused();
+      if (touch) {
+        await repository.tap();
+        await expect(page).toHaveURL(new RegExp(`/agent-company/${slug}$`));
+      }
+      await context.close();
+    }
+  } finally { await f.close(); }
+});
