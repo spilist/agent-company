@@ -203,7 +203,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     same,
                     existing.state,
                 );
-                if board::displaces_commander(
+                if super::landing::generated::displaces_commander(
                     replacement == Replacement::Replace,
                     stored.respondent == "commander",
                     respondent == "commander",
