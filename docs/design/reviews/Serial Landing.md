@@ -145,3 +145,17 @@ This checks the producer separately from the server fixture.
 The combined live GitHub and service path still needs observation after installation.
 Manual submission continues to require operator capture, and other providers keep their own workflow.
 The [landing guide](../../Landing.md#hold-or-disable) covers interruption and cleanup.
+
+## Observing unavailable reviews
+
+Under concurrent Linux verification the [built-in provider fixture](../../../crates/ac-cli/src/workspace/command_test/builtin_github_test.rs) failed all three unavailable-review cases.
+A six-thread run of the provider cases reproduced the missing external review notice, while the invalid-output case passed alone.
+The fixture sampled the conversation once after six seconds, independently of the supervisor's progress.
+With the same six threads, the external review notice became visible after 8.88 seconds and all 14 cases passed.
+This measures visibility in the fixture, not production latency.
+
+The [supervisor's comment](../../../crates/ac-cli/src/workspace/landing/repair.rs) must reach the report's conversation before the test judges the hold.
+The three cases now share the red-main observation loop and its deadline, then check that the report remains delivered and no merge was sent.
+A missing notice still fails the test.
+The changed-head cases have no required review notice and keep their separate negative check.
+The serial queue fixture already waits for the pending review and checks the published branches.
