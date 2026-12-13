@@ -16,3 +16,10 @@ Virtual previews start at the edit callback, so only subsequent intervals are ob
 A hidden launch disqualifies the board opening, while sign-in and return navigation are separate exclusions.
 These browser tests exercise scheduling and the displayed result without measuring physical paint.
 Independent review covers input scope and lifecycle ordering.
+
+## Expiry during a visit
+
+Advancing the clock two days after loading a six-day-old board sample reproduced a stale row in the next comment batch.
+Filtering only on account load, index open and edit of the same series missed that ordering.
+The batch flush now checks both series before writing.
+The disconnect test checks the stored rows before loading the other account, so a later read cannot conceal a stale write.
