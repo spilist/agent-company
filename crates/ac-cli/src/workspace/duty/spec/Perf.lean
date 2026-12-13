@@ -1,0 +1,79 @@
+import Lean
+
+namespace AcDuty
+
+/-- Compare against the previous install until an incident pins that baseline.
+The pinned baseline survives pruning of the previous sample. -/
+inductive SampleBasis where
+  | missing | previous | pinned
+  deriving DecidableEq, Repr
+
+def sampleBasis (active previous : Bool) : SampleBasis :=
+  if active then .pinned else if previous then .previous else .missing
+
+theorem active_keeps_original_baseline (previous : Bool) :
+    sampleBasis true previous = .pinned := by
+  cases previous <;> decide
+
+/-- An older opening without a recorded origin can only be acknowledged
+if it already committed. Follow-up comments have a deterministic task ID. -/
+inductive SampleDelivery where
+  | acknowledge | retire | send
+  deriving DecidableEq, Repr
+
+def sampleDelivery (committed opening validOrigin : Bool) : SampleDelivery :=
+  if committed then .acknowledge
+  else if opening && !validOrigin then .retire
+  else .send
+
+theorem legacy_opening (committed : Bool) :
+    sampleDelivery committed true false = (if committed then .acknowledge else .retire) := by
+  cases committed <;> decide
+
+def deferInvalid (installed slow : Bool) : Bool := installed && slow
+
+def retainRetiredBaseline (activeMatches : Bool) : Bool := activeMatches
+
+def samplePaused (paused configured transient : Bool) : Bool :=
+  if transient then paused else !configured
+
+def retryFull (count limit : Nat) : Bool := limit ≤ count
+
+def retryFrozen (overflow replay : Bool) : Bool := overflow && !replay
+
+theorem overflow_blocks_new_classification : retryFrozen true false = true := by decide
+
+theorem retry_full_at_limit (limit : Nat) : retryFull limit limit = true := by simp [retryFull]
+
+theorem transient_keeps_pause (paused configured : Bool) : samplePaused paused configured true = paused := by
+  cases paused <;> cases configured <;> decide
+
+theorem retired_active_is_retained : retainRetiredBaseline true = true := by decide
+
+theorem no_uninstalled_deferral (slow : Bool) : deferInvalid false slow = false := by
+  cases slow <;> decide
+
+/-- Only a measured install can supply recovery evidence. -/
+inductive SampleAction where
+  | skip | openWork | evidence | recover
+  deriving DecidableEq, Repr
+
+def sampleAction (configured active measured slow : Bool) : SampleAction :=
+  if !measured || (!configured && slow) then .skip
+  else if active then if slow then .evidence else .recover
+  else if slow then .openWork else .skip
+
+theorem repeated_delay (active : Bool) :
+    sampleAction true active true true = (if active then .evidence else .openWork) := by
+  cases active <;> decide
+
+theorem no_sample_no_recovery (configured active slow : Bool) :
+    sampleAction configured active false slow = .skip := by
+  cases configured <;> cases active <;> cases slow <;> decide
+
+theorem unset_only_finishes_active (active measured slow : Bool) :
+    sampleAction false active measured slow =
+      (if active && measured && !slow then .recover else .skip) := by
+  cases active <;> cases measured <;> cases slow <;> decide
+
+end AcDuty
