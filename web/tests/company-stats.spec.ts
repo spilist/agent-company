@@ -39,7 +39,7 @@ async function buildFixture(page: Page) {
 async function checkIndex(browser: Browser, width: number, height: number, name: string) {
 	const context = await browser.newContext({ viewport: { width, height } });
 	const page = await context.newPage();
-	const { f, waiting } = await buildFixture(page);
+	const { f, waiting, partial } = await buildFixture(page);
 	try {
 		const index = await openIndex(page);
 		await expect(index).toContainText('Workers per task');
@@ -56,13 +56,18 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 		await expect(index).toContainText('Automatic devices');
 		await expect(index).toContainText('ac workspace watch');
 		// Opening a report cannot turn an unrecorded outcome into a count.
-		await index.getByText('Company stats partial demo').click();
+		const link = page.getByRole('link', { name: 'Company stats partial demo', exact: true });
+		await index.locator('details.task').filter({ has: link }).locator('summary .muted').click();
 		await expect(index).not.toContainText('partial 1/1');
 		// No 390px/1280px overflow on the index itself.
 		const overflow = await index.evaluate(node => node.scrollWidth - node.clientWidth);
 		expect(overflow).toBeLessThanOrEqual(0);
 		await index.screenshot({ path: join(shots, `company-stats-${name}.png`) });
 		await page.screenshot({ path: join(shots, `company-stats-${name}-view.png`) });
+		if (width === 390) await link.click();
+		else await link.press('Enter');
+		await expect(page).toHaveURL(new RegExp('/' + partial + '$'));
+		await expect(page.getByRole('button', { name: 'Close conversation', exact: true })).toBeVisible();
 		await context.close();
 	} finally { await f.close(); }
 }

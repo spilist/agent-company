@@ -347,7 +347,10 @@ Inspect the photographs and both rule reports.
 For `no visible change` across all twelve pairs, skip the question unless a separate judgment is needed.
 A difference at either width requires a decision.
 In `GROUNDS`, identify the affected screens and explain the sheets in order.
-Each column shows the original, the candidate and changed locations in red from top to bottom.
+Put the legend before the first image so it is visible before choosing.
+Each column shows the current screen at the top, the proposed screen in the middle and a separate change map at the bottom.
+Red appears only on the map. It marks changed pixels plus three pixels around them for visibility.
+A small text shift can light up a whole line. Describe the actual effect on reading or interaction.
 When both widths differ, the phone is on the left.
 Only changed widths appear.
 Include further images as needed for other states, up to eight images in all.
