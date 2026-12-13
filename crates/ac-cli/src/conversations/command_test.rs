@@ -392,4 +392,34 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
         json!([])
     );
     assert!(!root.join("target").exists());
+    let git = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|dir| dir.join("git"))
+        .find(|path| path.is_file())
+        .unwrap();
+    symlink(git, root.join("git")).unwrap();
+    fs::rename(root.join(".tools"), tmp.path().join(".tools")).unwrap();
+    fs::write(root.join("tools/xtask/main.rs"), "").unwrap();
+    let prompt = json!({"hook_event_name":"UserPromptSubmit","session_id":"linked","turn_id":"t","prompt":"in the slot"}).to_string();
+    let output = run("codex", &prompt);
+    assert!(!output.contains("systemMessage"), "{output}");
+    assert_eq!(
+        recent::read(root, &["recent"])["entries"][0]["excerpt"],
+        "in the slot"
+    );
+    fs::write(root.join("tools/xtask/main.rs"), "changed").unwrap();
+    assert!(run("claude", &prompt).contains("last verified"));
+    fs::create_dir(root.join(".tools")).unwrap();
+    symlink(
+        "context-generations/gen.broken",
+        root.join(".tools/context-current"),
+    )
+    .unwrap();
+    assert!(run("codex", &prompt).contains("unavailable"));
+    fs::remove_file(root.join(".tools/context-current")).unwrap();
+    fs::write(
+        root.join(".git"),
+        format!("gitdir: {}\n", tmp.path().join(".git").display()),
+    )
+    .unwrap();
+    assert!(run("codex", &prompt).contains("unavailable"));
 }

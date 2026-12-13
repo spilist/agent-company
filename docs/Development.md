@@ -259,6 +259,7 @@ A Claude Code API error row is no longer shown as the last assistant message.
 A Codex analysis-channel or analysis-phase message is no longer shown as the last assistant message.
 A Claude Code sidechain row among the main thread's ancestors is no longer shown.
 A generation lists the source files it was built from, so one built before the hook moved behind the adapter contract reports stale until `cargo xtask context-hook-build` runs; rebuild every pinned generation after that revision.
+A linked worktree without a local hook selection can use the primary checkout’s verified generation after Git’s registration points back to that worktree. The hook still compares sources and records inputs in the linked worktree. A broken local selection requires a rebuild.
 Run `cargo xtask context-hook-build` after changes to the CLI; bootstrap and `cargo xtask verify` also refresh the hook generation under `.tools/context-generations`, which survives `cargo clean`.
 On Linux, builds serialize with `flock` and atomically select one generation.
 A build keeps the three newest generations, turns each older one into a link to the selected generation so that a path a session cites keeps running, and removes all but the thirty newest of those links.
