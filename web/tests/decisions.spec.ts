@@ -552,7 +552,7 @@ test('a decision card reads its wait, a long repository and its goal on one row 
         const labels = [...row.querySelectorAll('.label')].filter(label => getComputedStyle(label).position !== 'absolute').map(label => label.getBoundingClientRect().height < 1.8 * parseFloat(getComputedStyle(label).fontSize));
         return { lines, labels, height: Math.round(Math.max(...boxes.map(box => box.bottom)) - Math.min(...boxes.map(box => box.top))), spare, overflow: row.scrollWidth - row.clientWidth };
       }));
-      const links = await card(plain).locator('.facts a').evaluateAll(all => all.map(link => { const r = link.getBoundingClientRect(); return { name: link.textContent, title: link.getAttribute('title'), width: Math.round(r.width), height: Math.round(r.height), clipped: link.scrollWidth > link.clientWidth }; }));
+      const links = await card(plain).locator('.facts a').evaluateAll(all => all.map(link => { const r = link.getBoundingClientRect(); return { name: link.textContent, title: link.getAttribute('title'), width: Math.round(r.width), height: Math.round(r.height), clipped: link.scrollWidth > link.clientWidth, ellipsis: getComputedStyle(link).textOverflow === 'ellipsis' }; }));
       const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       console.log(JSON.stringify({ width, height, rows, links, sideways }));
       await page.evaluate(() => scrollTo(0, 0));
@@ -574,6 +574,7 @@ test('a decision card reads its wait, a long repository and its goal on one row 
       if (!touch) expect.soft(rows[0]!.lines).toBe(1);
       for (const link of links) {
         expect.soft(link.title, 'the full name stays with the link').toBe(link.name);
+        if (link.clipped) expect.soft(link.ellipsis, 'a shortened name ends in an ellipsis').toBe(true);
         expect.soft(link.width).toBeGreaterThanOrEqual(44);
         if (touch) expect.soft(link.height).toBe(44);
       }
