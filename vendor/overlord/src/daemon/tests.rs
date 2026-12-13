@@ -125,12 +125,21 @@ pub(super) fn test_session(pane: &str, agent: Option<procs::Agent>, kind: Option
         latest_request: None,
         latest_response: Some("done".into()),
         activity: None,
+        terminal: None,
         task: None,
         pending_questions: 0,
         recent_links: Vec::new(),
         input_clear: None,
         bell: 0,
     }
+}
+
+pub(crate) fn observed_task(observation: crate::file_state::Observation) -> serde_json::Value {
+    let mut session = test_session("%5", Some(procs::Agent::OpenCode), None, 0);
+    session.state = observation.state;
+    session.task = observation.task;
+    session.terminal = observation.terminal;
+    session_json(&session, &HashMap::new(), &HashSet::new())["task"].take()
 }
 
 #[test]
