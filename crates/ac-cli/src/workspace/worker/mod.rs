@@ -62,6 +62,7 @@ mod exit_summary;
 mod fresh;
 pub mod generated;
 mod launch;
+mod lost_seat;
 pub(crate) mod machines;
 mod reclaim;
 mod shortcut;
