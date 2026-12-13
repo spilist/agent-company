@@ -27,7 +27,8 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) {
         .arg(&w.store)
         .arg(settings)
         .arg(root.join("assets"))
-        .arg("0123456789abcdef")
+        // Consecutive upgrades can share a backup timestamp. Give each build a distinct prefix.
+        .arg(format!("{delay_ms:012x}"))
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
