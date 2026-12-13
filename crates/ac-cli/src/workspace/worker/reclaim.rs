@@ -316,6 +316,30 @@ pub fn return_to_ready(
     Ok(())
 }
 
+/// Returns every conversation routed to NAME, read fresh, to the current main as KEY.
+/// A route that moved before this read is someone else's and is left alone.
+pub(super) fn return_threads(endpoint: &str, key: &Path, name: &str) -> Result<()> {
+    let view = client::json_call(endpoint, key, "state", None)?;
+    for thread in view["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|thread| thread["session"] == name)
+    {
+        let thread_id = thread["id"]
+            .as_str()
+            .ok_or("Conversation has no identity")?;
+        let generation = thread["generation"]
+            .as_u64()
+            .ok_or("Conversation has no generation")?;
+        let command = json!({"operation":"return_thread","thread":thread_id,"generation":generation,"session":name});
+        let digest = crate::storage::digest(thread_id.as_bytes());
+        let request = json!({"key":format!("{name}-return-{}-{generation}", &digest[..16]),"acting":null,"command":command});
+        client::acting_call(endpoint, key, None, "commands", Some(&request))?;
+    }
+    Ok(())
+}
+
 pub(super) fn held(name: &str) -> Result<(String, PathBuf, PathBuf, Value)> {
     let slots = slots::list()?;
     let mut all = slots["slots"].as_array().into_iter().flatten();

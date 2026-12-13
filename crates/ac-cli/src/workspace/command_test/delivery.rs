@@ -166,7 +166,7 @@ impl Overlord {
             answer.len()
         );
     }
-    fn screen(&self, value: &str) {
+    pub(super) fn screen(&self, value: &str) {
         self.0.lock().unwrap().screen = value.to_owned();
     }
     pub(super) fn set(&self, panes: Vec<Value>) {

@@ -73,6 +73,31 @@ pub(in crate::workspace::worker) fn offer(provider: &str, capabilities: &[&str])
     })?)
 }
 
+/// A peer the controller's current Overlord roster lists as another machine.
+pub(super) fn on_roster(view: &Value, host: &str) -> Result<()> {
+    let machines = &view["seat"]["machines"];
+    if host.trim().is_empty()
+        || machines[0]["fresh"] != true
+        || !named(machines, "host", &json!(host)).is_some_and(|m| m["local"] == false)
+    {
+        return Err("Peer absent from the current controller roster".into());
+    }
+    Ok(())
+}
+
+/// Reads one JSON request of at most one MiB from standard input.
+pub(super) fn input<T: serde::de::DeserializeOwned>() -> Result<T> {
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(1024 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 1024 * 1024 {
+        return Err("Peer request exceeds one MiB".into());
+    }
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
 impl Offer {
     fn validate(&self, view: &Value, session: &str, policy: &Policy) -> Result<()> {
         let host = &self.survey.host;
@@ -86,13 +111,7 @@ impl Offer {
         {
             return Err("Peer offer does not match the allowed host and registered session".into());
         }
-        let machines = &view["seat"]["machines"];
-        if machines[0]["fresh"] != true
-            || !named(machines, "host", &json!(host)).is_some_and(|m| m["local"] == false)
-        {
-            return Err("Peer absent from the current controller roster".into());
-        }
-        Ok(())
+        on_roster(view, host)
     }
 }
 
@@ -102,15 +121,7 @@ pub(in crate::workspace::worker) fn pull(
     key: &Path,
     session: &str,
 ) -> Result<Value> {
-    let mut bytes = Vec::new();
-    std::io::stdin()
-        .lock()
-        .take(1024 * 1024 + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() > 1024 * 1024 {
-        return Err("Peer offer exceeds one MiB".into());
-    }
-    let offer: Offer = serde_json::from_slice(&bytes)?;
+    let offer: Offer = input()?;
     // Never wait for a peer to send the offer while holding the controller's seat lock.
     let lock = fs::File::create(root.join("worker-seat.lock"))?;
     lock.lock()?;
@@ -145,7 +156,7 @@ pub(in crate::workspace::worker) fn pull(
         !candidates.is_empty(),
     );
     if act == generated::SeatAct::Start {
-        let held = resume::held()?;
+        let held = resume::held_all(root)?;
         for task in candidates {
             let Some(need) = policy.tasks.get(&task) else {
                 continue;
