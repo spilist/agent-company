@@ -28,19 +28,23 @@ fn commander_ids<'a>(list: impl IntoIterator<Item = &'a &'a Value>) -> Vec<Value
         .collect()
 }
 
-/// An amendment strictly after `at` was not part of the creation scope; `work_sources` takes
-/// amendments recorded at or before it. Unreadable times count as later so nothing is hidden.
-fn amended_after(comment: &Value, at: &str) -> bool {
-    let Some(amended) = comment["amended"]["at"].as_str() else {
-        return false;
-    };
+/// Whether `time` is strictly after `at`; an unreadable time counts as later so nothing is hidden.
+fn later_than(time: &str, at: &str) -> bool {
     match (
-        super::task_time::timestamp(amended),
+        super::task_time::timestamp(time),
         super::task_time::timestamp(at),
     ) {
         (Some(a), Some(b)) => a > b,
         _ => true,
     }
+}
+
+/// An amendment strictly after `at` was not part of the creation scope; `work_sources` takes
+/// amendments recorded at or before it.
+fn amended_after(comment: &Value, at: &str) -> bool {
+    comment["amended"]["at"]
+        .as_str()
+        .is_some_and(|amended| later_than(amended, at))
 }
 
 /// The actor of the revision that last changed the requirements, not of a later revision that
@@ -70,6 +74,9 @@ pub(crate) fn derive(view: &Value, task: &str) -> Value {
         .unwrap_or_default();
     let first = revisions.first();
     let first_actor = first.and_then(|r| r["actor"].as_str()).unwrap_or("");
+    // The opening is the comment written with the task; anything recorded after its creation is
+    // later input, whichever conversation about the task holds it.
+    let created = first.and_then(|r| r["recorded_at"].as_str());
     let requirements_by = requirements_author(revisions);
     let task_threads: Vec<&str> = view["threads"]
         .as_array()
@@ -140,7 +147,9 @@ pub(crate) fn derive(view: &Value, task: &str) -> Value {
         });
         ("work", words, scope, None)
     } else {
-        let opening = task_comments.first().copied();
+        let opening = task_comments.first().copied().filter(|c| {
+            created.is_some_and(|at| !later_than(c["recorded_at"].as_str().unwrap_or(""), at))
+        });
         let by = opening.and_then(|c| c["actor"].as_str()).unwrap_or("");
         let commander_open = first_actor == "commander";
         let verified = commander_open && by == "commander";
@@ -168,7 +177,6 @@ pub(crate) fn derive(view: &Value, task: &str) -> Value {
         (kind, words, scope, opening)
     };
     let mut later = serde_json::Map::new();
-    let created = first.and_then(|r| r["recorded_at"].as_str());
     let threads: Vec<Value> = task_threads
         .iter()
         .map(|thread| {
@@ -315,5 +323,25 @@ mod tests {
             "main"
         );
         assert_eq!(requirements_author(&[]), "");
+    }
+
+    #[test]
+    fn a_later_commander_message_on_another_conversation_is_never_the_opening() {
+        let view = json!({
+            "journal": {"tasks": [{"id": "t", "revisions": [{"actor": "commander", "recorded_at": "2026-01-01T00:00:00Z"}]}]},
+            "threads": [{"id": "own", "target": {"kind": "task", "id": "t"}}, {"id": "other", "target": {"kind": "task", "id": "t"}}],
+            "comments": [{"id": "late", "thread": "other", "actor": "commander", "sequence": 9, "recorded_at": "2026-01-02T00:00:00Z"}],
+        });
+        let o = derive(&view, "t");
+        assert_eq!(o["kind"], "commander_open");
+        assert_eq!(o["words"], "unknown");
+        assert!(o["scope"]["opening"].is_null());
+        let later: Vec<&Value> = o["later"]["task_threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|t| t["commander"].as_array().unwrap())
+            .collect();
+        assert_eq!(later, [&json!("late")]);
     }
 }
