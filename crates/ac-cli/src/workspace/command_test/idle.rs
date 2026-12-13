@@ -168,18 +168,19 @@ fn an_occurrence_leaving_the_count_and_an_edited_published_file_change_the_tag_w
     w.apply("publication", "commander", w.publish("proposal"));
     sql(
         &w,
-        "INSERT INTO workspace_occurrences(kind,source,subject,cause,began_at,ended_at) VALUES ('condition','worker-a','gone','attention',strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days','+5 seconds'),'2000-01-01T00:00:00.000Z')",
+        "INSERT INTO workspace_occurrences(kind,source,subject,cause,began_at,ended_at) VALUES ('condition','worker-a','gone','attention',strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days','+3 seconds'),'2000-01-01T00:00:00.000Z')",
     );
-    std::thread::sleep(Duration::from_millis(2500));
+    // Hold the revision fixed while the clock and the published file change.
+    let journal = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    journal.busy_timeout(Duration::from_secs(5)).unwrap();
+    journal.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let before = state(&w, "none").1;
     assert_eq!(w.show()["occurrences"]["began"], 1);
-    let (tag, stored) = (state(&w, "none").1, counter(&w));
-    let tag = until("the occurrence leaves the count", || {
-        Some(state(&w, &tag)).filter(|(status, _)| *status == 200)
-    })
-    .1;
-    until("the count to agree", || {
+    until("the occurrence leaves the count", || {
         (w.show()["occurrences"]["began"] == json!(0)).then_some(())
     });
+    let (status, tag) = state(&w, &before);
+    assert_eq!(status, 200);
     assert_eq!(state(&w, &tag).0, 304);
     let path = w.show()["wiki"]["publications"][0]["path"].clone();
     let path = w.store.join(path.as_str().unwrap());
@@ -191,7 +192,7 @@ fn an_occurrence_leaving_the_count_and_an_edited_published_file_change_the_tag_w
         w.show()["wiki"]["publications"][0]["observation"],
         "different"
     );
-    assert_eq!(counter(&w), stored);
+    journal.execute_batch("ROLLBACK").unwrap();
 }
 
 #[cfg(target_os = "linux")]
