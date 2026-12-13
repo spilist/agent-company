@@ -65,6 +65,7 @@ interface InstallSample {
   ci?: { pr: number; run: number; queue_seconds: number; run_seconds: number };
 }
 export interface Workspace {
+  read_publications?: string[];
   waiting?: BoardWait[];
   push_decisions?: number | null;
   push_delivery?: import('./push').PushStatus['delivery'] | null;
