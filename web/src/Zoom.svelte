@@ -46,10 +46,13 @@
     {/snippet}
     {#if !board.goals.length}<p class="muted">No goal names this area yet.</p>{/if}
     {#if members.open.length}<h2 class="secondary">Open goals</h2>{@render links(members.open)}{/if}
-    {#if members.closed.length}<details><summary>Closed goals ({members.closed.length})</summary>{@render links(members.closed)}</details>{/if}
+    {@const pendingReview = members.closed.filter(g => g.work.some(w => w.undecided))}
+    {@const archived = members.closed.filter(g => !pendingReview.includes(g))}
+    {#if pendingReview.length}<h2 class="secondary">Closed goals awaiting a decision</h2>{@render links(pendingReview)}{/if}
+    {#if archived.length}<details><summary>Closed goals ({archived.length})</summary>{@render links(archived)}</details>{/if}
     {#if board.readings.length}<h2 class="secondary">Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}
   {/if}
-  <h2 class="conversations-heading">Conversations</h2>
+  {#if board.threads.length}<h2 class="conversations-heading">Conversations</h2>{/if}
   {/snippet}
   {#if drawn}<div class="canvas"><WhiteboardView {details} {data} board={drawn} {selected} {open} {outbox} {upload} {loadImage} {connected} {pending} {busy} /></div>{:else}{@render details()}{/if}
 </section>
