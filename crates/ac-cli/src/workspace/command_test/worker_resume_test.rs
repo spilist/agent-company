@@ -304,3 +304,6 @@ fn reported_failure_restarts(conflict: bool) {
     );
     assert_eq!(stand.posts(201).len(), 1);
 }
+
+#[path = "revised_wait.rs"]
+mod revised_wait;

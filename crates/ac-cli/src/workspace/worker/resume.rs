@@ -253,6 +253,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     let tasks = view["journal"]["tasks"].as_array().ok_or("Missing tasks")?;
     let active = held()?;
     let mut problems = Vec::new();
+    let mut attempted_pass = false;
     // Follow resumed workers at every phase, and finish the waiting worker before replacement.
     for (owner, task) in &active {
         let Some(task) = task else { continue };
@@ -270,6 +271,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             })
             .is_some_and(|s| s["owner"] == *owner);
         if is_auto || waiting_owner {
+            attempted_pass = true;
             let outcome = pass(
                 store,
                 endpoint,
@@ -288,9 +290,10 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
             }
         }
     }
-    // One sweep per tick even with no holders: a hand-released last worker left
-    // no holder for pass to visit, so without this the row stays unknown forever.
-    sweep::sweep_ended(endpoint, &key);
+    // A hand-released last worker can leave a row even with no holders.
+    if attempted_pass || sweep::may_have_worker_rows(&view) {
+        sweep::sweep_ended(endpoint, &key);
+    }
     let active = held_all(store)?;
     let policy = super::machines::pull::policy(store)?;
     for task in tasks {
