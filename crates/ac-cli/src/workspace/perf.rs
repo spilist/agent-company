@@ -245,11 +245,10 @@ fn append_with_validation(
         .last_mut()
         .and_then(|row| row.state.take())
         .unwrap_or_default();
-    if let Err(error) = state.retire_invalid_openings(store) {
-        eprintln!("Could not check pending performance origins: {error}");
-    }
+    let mut transient = transient;
     if let Err(error) = state.retry_validation(store) {
         eprintln!("Could not retry performance origin validation: {error}");
+        transient = true;
     }
     rows.retain(|r| (-3600..=MAX_AGE_SECS).contains(&now.saturating_sub(r.at)));
     let mut current = Row {

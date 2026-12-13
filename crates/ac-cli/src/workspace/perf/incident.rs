@@ -88,10 +88,23 @@ impl State {
         self.overflow_first.as_ref()
     }
     pub(super) fn retry_validation(&mut self, root: &Path) -> Result<()> {
-        if self.retries.is_empty() && !self.overflow_pending {
+        // An earlier incident may still be awaiting delivery. Only the active
+        // opening can absorb a corrected sample, regardless of queue position.
+        let opening = self
+            .active
+            .as_ref()
+            .and_then(|base| self.pending.iter().find(|e| e.id == base.id));
+        if opening.is_none() && self.retries.is_empty() && !self.overflow_pending {
             return Ok(());
         }
         let db = storage::read_database(&root.join("journal.sqlite3"))?;
+        if let Some(event) = opening
+            && matches!(event.delivery(&db)?, SampleDelivery::Retire)
+        {
+            let id = event.id.clone();
+            eprintln!("Invalid AC_PERF_ORIGIN: retiring undelivered incident {id}");
+            self.retire(&id);
+        }
         while let Some(retry) = self.retries.first().cloned() {
             let valid = match retry.origin.as_deref() {
                 Some(origin) => valid_origin(&db, origin)?,
@@ -136,36 +149,6 @@ impl State {
         if retain_retired_baseline(self.active.as_ref().is_some_and(|b| b.id == id)) {
             self.deferred = self.active.take();
         }
-    }
-
-    pub(super) fn retire_invalid_openings(&mut self, root: &Path) -> Result<()> {
-        let db = storage::read_database(&root.join("journal.sqlite3"))?;
-        while let Some(event) = self.pending.first() {
-            if event.id != event.baseline.id {
-                break;
-            }
-            let key = format!("{PREFIX}{}", event.id);
-            let done: bool = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
-                [&key],
-                |r| r.get(0),
-            )?;
-            if done {
-                break;
-            }
-            if let Some(origin) = event.baseline.origin.as_deref()
-                && valid_origin(&db, origin)?
-            {
-                break;
-            }
-            let baseline = event.baseline.clone();
-            eprintln!(
-                "Invalid AC_PERF_ORIGIN: retiring undelivered incident {}",
-                baseline.id
-            );
-            self.retire(&baseline.id);
-        }
-        Ok(())
     }
 
     pub(super) fn record(
@@ -239,7 +222,7 @@ impl State {
             });
             self.retries.push(Retry {
                 origin: origin.map(str::to_owned),
-                invalid: invalid && !transient,
+                invalid: invalid && origin.is_none(),
                 previous,
                 current: Box::new(current),
                 installed,
@@ -343,31 +326,37 @@ pub(super) fn validate_origin(root: &Path, origin: &str) -> Result<bool> {
 }
 
 impl Event {
-    fn deliver(&self, root: &Path, endpoint: &str) -> Result<SampleDelivery> {
-        let first = self.id == self.baseline.id;
-        let task = format!("ws-{PREFIX}{}", self.baseline.id);
-        let key = if first {
+    fn key(&self) -> String {
+        if self.id == self.baseline.id {
             format!("{PREFIX}{}", self.id)
         } else {
             format!("perf-sample-{}", self.id)
-        };
-        let db = storage::read_database(&root.join("journal.sqlite3"))?;
+        }
+    }
+
+    fn delivery(&self, db: &rusqlite::Connection) -> Result<SampleDelivery> {
+        let first = self.id == self.baseline.id;
         // The receipt and the task/comment commit together. Check before reading
         // mutable authority or conversation basis after a lost HTTP response.
         let done: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
-            [&key],
+            [self.key()],
             |r| r.get(0),
         )?;
         let valid = if first && !done {
             match self.baseline.origin.as_deref() {
-                Some(origin) => valid_origin(&db, origin)?,
+                Some(origin) => valid_origin(db, origin)?,
                 None => false,
             }
         } else {
             true
         };
-        let action = sample_delivery(done, first, valid);
+        Ok(sample_delivery(done, first, valid))
+    }
+
+    fn deliver(&self, root: &Path, endpoint: &str) -> Result<SampleDelivery> {
+        let db = storage::read_database(&root.join("journal.sqlite3"))?;
+        let action = self.delivery(&db)?;
         if !matches!(action, SampleDelivery::Send) {
             if matches!(action, SampleDelivery::Retire) {
                 eprintln!(
@@ -376,6 +365,8 @@ impl Event {
             }
             return Ok(action);
         }
+        let first = self.id == self.baseline.id;
+        let task = format!("ws-{PREFIX}{}", self.baseline.id);
         let main =
             lifecycle::main_session(&db)?.ok_or("No bound main for installation evidence")?;
         let credential = credentials::path(root, Some(&main))?;
@@ -429,7 +420,7 @@ impl Event {
             endpoint,
             &credential,
             "commands",
-            Some(&json!({"key":key,"command":command})),
+            Some(&json!({"key":self.key(),"command":command})),
         )?;
         Ok(SampleDelivery::Acknowledge)
     }

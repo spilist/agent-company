@@ -41,7 +41,7 @@ For reconciliation, if delivery is paused by an unset or invalid origin, main fi
 Each successful sample with an absent or blank setting pauses delivery, new work and repeated delay comments while keeping the normal performance display.
 A measured recovery still closes the active series and queues one comment so a later slowdown can open separate work.
 A configured sample resumes the queue. Changing the setting affects only new incidents. Each incident keeps the origin captured with its first slow sample.
-If an undelivered opening has no valid origin and no receipt, the controller logs and retires that incident and its dependent comments while retaining measurements. Before a later measurement, the same check preserves an active baseline for correction. A committed opening keeps its task and receives follow-up comments; lookup failures never establish invalidity.
+If an undelivered opening has no valid origin and no receipt, the controller logs and retires that incident and its dependent comments while retaining measurements. Before classifying a later measurement or retry, the same receipt and origin check applies to the active opening even behind older queued events. Retirement preserves its comparison baseline for correction and leaves earlier incidents intact. A committed opening keeps its task and receives follow-up comments; lookup failures never establish invalidity.
 After main rotation the role follows the new main. Changing the named consumer requires an explicit task revision.
 An unavailable configured task, main, credentials or authority leaves the effect pending and logs a controller error.
 After a lost reply the clock checks the committed request key before rebuilding any request against a new conversation basis.

@@ -1,5 +1,18 @@
 use super::*;
 
+fn valid_origins(root: &Path, ids: &[&str]) {
+    let db = rusqlite::Connection::open(root.join("journal.sqlite3")).unwrap();
+    db.execute_batch("CREATE TABLE workspace_requests(key TEXT); CREATE TABLE tasks(id TEXT); CREATE TABLE workspace_threads(id TEXT, target TEXT);").unwrap();
+    for id in ids {
+        db.execute("INSERT INTO tasks VALUES (?1)", [id]).unwrap();
+        db.execute(
+            "INSERT INTO workspace_threads VALUES (?1, ?2)",
+            [*id, &json!({"kind":"task","id":id}).to_string()],
+        )
+        .unwrap();
+    }
+}
+
 #[test]
 fn transient_validation_failure_does_not_pause_pending_work() {
     let dir = tempfile::tempdir().unwrap();
@@ -17,6 +30,30 @@ fn transient_validation_failure_does_not_pause_pending_work() {
 }
 
 #[test]
+fn unreadable_active_opening_is_checked_before_replaying_the_correction() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("runtime/current")).unwrap();
+    fs::write(root.join("runtime/current/revision"), "same").unwrap();
+    append(root, "same", 300., None).unwrap();
+    append(root, "same", 850., Some("legacy")).unwrap();
+    // The configured origin was checked, but the receipt database is now unavailable.
+    append(root, "same", 850., Some("corrected")).unwrap();
+    let rows = read_rows(&series_file(root)).unwrap();
+    let last = rows.last().unwrap();
+    let state = last.state.as_ref().unwrap();
+    assert_eq!(state.pending.len(), 1);
+    assert_eq!(state.retries.len(), 1);
+    valid_origins(root, &["corrected"]);
+    tick(root, "unused", &mut None).unwrap();
+    let replayed = read_rows(&series_file(root)).unwrap();
+    let opening = head(&replayed).unwrap();
+    assert_eq!(opening.id, last.id);
+    assert_eq!(opening.baseline.id, last.id);
+    assert_eq!(opening.baseline.origin.as_deref(), Some("corrected"));
+}
+
+#[test]
 fn retries_preserve_sample_order_after_database_recovery() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -25,8 +62,7 @@ fn retries_preserve_sample_order_after_database_recovery() {
     append(root, "same", 300., None).unwrap();
     append_with_validation(root, "same", 850., Some("valid"), true, true).unwrap();
     append(root, "same", 300., None).unwrap();
-    let db = rusqlite::Connection::open(root.join("journal.sqlite3")).unwrap();
-    db.execute_batch("CREATE TABLE tasks(id TEXT); CREATE TABLE workspace_threads(id TEXT, target TEXT); INSERT INTO tasks VALUES ('valid'); INSERT INTO workspace_threads VALUES ('valid', '{\"kind\":\"task\",\"id\":\"valid\"}');").unwrap();
+    valid_origins(root, &["valid"]);
     tick(root, "unused", &mut None).unwrap();
     let rows = read_rows(&series_file(root)).unwrap();
     let state = rows.last().unwrap().state.as_ref().unwrap();
@@ -61,8 +97,7 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
     let first = state.overflow_first.clone();
     state.record(Some("valid"), None, &row, true, true, true);
     assert_eq!(state.overflow_first, first);
-    let db = rusqlite::Connection::open(root.join("journal.sqlite3")).unwrap();
-    db.execute_batch("CREATE TABLE tasks(id TEXT); CREATE TABLE workspace_threads(id TEXT, target TEXT); INSERT INTO tasks VALUES ('valid'); INSERT INTO workspace_threads VALUES ('valid', '{\"kind\":\"task\",\"id\":\"valid\"}');").unwrap();
+    valid_origins(root, &["valid"]);
     state.retry_validation(root).unwrap();
     assert!(!state.paused);
     assert!(state.retries.is_empty());
@@ -120,6 +155,7 @@ fn corrected_origin_retains_slowdown_after_invalid_measurement() {
 fn unset_origin_keeps_measurements_and_pauses_the_queue() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
+    valid_origins(root, &["first", "second"]);
     fs::create_dir_all(root.join("runtime/current")).unwrap();
     fs::write(root.join("runtime/current/revision"), "same").unwrap();
     let rows = || read_rows(&series_file(root)).unwrap();
@@ -166,6 +202,7 @@ fn unset_origin_keeps_measurements_and_pauses_the_queue() {
 fn pruning_and_a_pending_retry_keep_the_first_incident_and_its_baseline() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
+    valid_origins(root, &["ws-first"]);
     fs::create_dir_all(root.join("runtime/current")).unwrap();
     fs::write(root.join("runtime/current/revision"), "same").unwrap();
     let file = series_file(root);

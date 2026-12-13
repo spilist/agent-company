@@ -235,8 +235,9 @@ fn prepare(w: &mut Workspace) -> std::path::PathBuf {
 
 #[test]
 fn installed_regression_bad_origin_then_corrected() {
-    check_bad_origin(false);
-    check_bad_origin(true);
+    check_bad_origin(false, false);
+    check_bad_origin(true, false);
+    check_bad_origin(true, true);
 }
 
 #[test]
@@ -308,7 +309,7 @@ fn check_saved_validation_retry(mode: u8) {
     assert_eq!(incident["assessments"], json!([]));
 }
 
-fn check_bad_origin(legacy_first: bool) {
+fn check_bad_origin(legacy_first: bool, backlog: bool) {
     let mut w = Workspace::new();
     let main = start(&w);
     let mission = create_mission(&w, &main);
@@ -317,21 +318,30 @@ fn check_bad_origin(legacy_first: bool) {
         .unwrap()
         .to_owned();
     let series = prepare(&mut w);
+    if backlog {
+        install(&w, 850, &origin);
+        install(&w, 175, &origin);
+    }
     let error = install(&w, 850, "missing-task");
     assert!(error.contains("Invalid AC_PERF_ORIGIN"), "{error}");
     let invalid = latest(&series);
     assert!(invalid["ms"].as_f64().unwrap() > 450.0);
-    assert_eq!(invalid["state"]["pending"], json!([]));
+    assert_eq!(
+        invalid["state"]["pending"].as_array().unwrap().len(),
+        if backlog { 2 } else { 0 }
+    );
     if legacy_first {
-        // The controller retires an old invalid opening before correction.
+        // Simulate a legacy opening, possibly behind a valid incident and recovery.
         let mut legacy = invalid.clone();
         let id = invalid["id"].clone();
         let baseline = json!({"origin":"missing-task", "id":id, "rev":"previous", "ms":300, "at":invalid["at"]});
         legacy["state"]["active"] = baseline.clone();
         legacy["state"]["deferred"] = Value::Null;
         legacy["state"]["paused"] = json!(false);
-        legacy["state"]["pending"] = json!([{ "id":id, "rev":invalid["rev"], "at":invalid["at"], "ms":invalid["ms"], "baseline":baseline, "recovered":false }]);
+        legacy["state"]["pending"].as_array_mut().unwrap().push(json!({ "id":id, "rev":invalid["rev"], "at":invalid["at"], "ms":invalid["ms"], "baseline":baseline, "recovered":false }));
         fs::write(&series, format!("{legacy}\n")).unwrap();
+    }
+    if legacy_first && !backlog {
         w.start();
         until("invalid legacy opening retired", || {
             (latest(&series)["state"]["pending"] == json!([])).then_some(())
@@ -344,19 +354,33 @@ fn check_bad_origin(legacy_first: bool) {
         format!("\"{origin}\"")
     };
     install(&w, 850, &quoted);
+    let corrected = latest(&series);
+    let expected = format!("ws-state-build-{}", corrected["id"].as_str().unwrap());
     w.start();
     until("corrected origin creates work", || {
         (latest(&series)["state"]["pending"] == json!([])).then_some(())
     });
     let view = w.show();
+    let tasks = view["journal"]["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), if backlog { 3 } else { 2 });
     assert!(
-        view["journal"]["tasks"]
-            .as_array()
-            .unwrap()
+        tasks
             .iter()
-            .any(|t| t["reference"] == format!("ac:thread:{origin}")
-                && t["id"].as_str().unwrap().starts_with("ws-state-build-"))
+            .any(|t| t["reference"] == format!("ac:thread:{origin}") && t["id"] == expected)
     );
+    if backlog {
+        let prior = invalid["state"]["pending"][0]["id"].as_str().unwrap();
+        let task = format!("ws-state-build-{prior}");
+        assert!(tasks.iter().any(|t| t["id"] == task));
+        assert!(
+            view["comments"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["thread"] == task
+                    && c["body"].as_str().unwrap().contains("Recovery measurement"))
+        );
+    }
 }
 
 #[test]
