@@ -33,14 +33,21 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
         .spawn()
         .unwrap();
     if delay_ms > 0 {
-        until("pending attempt", || {
+        // Service readiness can consume the whole delay after perf-pending appears.
+        // Wait for the measured show to open the locked journal in the upgrade process.
+        let fds = format!("/proc/{}/fd", process.id());
+        let journal = w.store.join("journal.sqlite3");
+        until("installed state read", || {
             assert!(process.try_wait().unwrap().is_none());
-            w.store
-                .join("evidence/perf-pending.json")
-                .exists()
+            if !w.store.join("evidence/perf-pending.json").exists() {
+                return None;
+            }
+            fs::read_dir(&fds)
+                .unwrap()
+                .flatten()
+                .any(|fd| fs::read_link(fd.path()).is_ok_and(|path| path == journal))
                 .then_some(())
         });
-        // Control the actual state read time on this disposable install.
         std::thread::sleep(Duration::from_millis(delay_ms));
         db.execute_batch("ROLLBACK").unwrap();
     }
@@ -121,15 +128,23 @@ fn check_installation(key: &str, legacy: bool) {
     w.stop();
     // Recreate the crash boundary: the first request committed but its file ack did not.
     fs::write(&series, replay.to_string()).unwrap();
-    install(&w, 850, origin.as_str().unwrap());
-    install(&w, 0, origin.as_str().unwrap());
-    assert_eq!(
-        latest(&series)["state"]["pending"]
-            .as_array()
-            .unwrap()
-            .len(),
-        3
-    );
+    if !legacy {
+        // The watcher fails its first readiness check, delaying the measured read.
+        fs::write(w.directory.path().join("units"), "both").unwrap();
+    }
+    let followup = |delay, index: usize, recovered| {
+        install(&w, delay, origin.as_str().unwrap());
+        let row = latest(&series);
+        let pending = row["state"]["pending"].as_array().unwrap();
+        assert_eq!(pending.len(), index + 1, "{row}");
+        let event = &pending[index];
+        assert_eq!(event["id"], row["id"], "{row}");
+        assert_eq!(event["baseline"]["id"], slow["id"], "{row}");
+        assert_eq!(event["recovered"], recovered, "{row}");
+        row["id"].as_str().unwrap().to_owned()
+    };
+    let repeated = followup(850, 1, false);
+    let recovery = followup(0, 2, true);
     let root = w.directory.path();
     fs::write(root.join("agents.json"), "[]").unwrap();
     fs::write(root.join("seat-enabled"), "").unwrap();
@@ -139,7 +154,9 @@ fn check_installation(key: &str, legacy: bool) {
     drained();
     let checked = w.show()["seat"]["reason"].clone();
     assert!(
-        checked.as_str().is_some_and(|s| s.starts_with("no_work")),
+        checked
+            .as_str()
+            .is_some_and(|s| s.starts_with("ready_blocked: 1 ready")),
         "{checked}"
     );
     let view = success(
@@ -180,11 +197,17 @@ fn check_installation(key: &str, legacy: bool) {
         .filter(|c| c["thread"] == task)
         .collect();
     assert_eq!(comments.len(), 2);
-    for label in ["Regression persists", "Recovery measurement"] {
+    for (label, id) in [
+        ("Regression persists", repeated),
+        ("Recovery measurement", recovery),
+    ] {
         assert_eq!(
             comments
                 .iter()
-                .filter(|c| c["body"].as_str().unwrap().contains(label))
+                .filter(|c| {
+                    let body = c["body"].as_str().unwrap();
+                    body.contains(label) && body.contains(&id)
+                })
                 .count(),
             1
         );
