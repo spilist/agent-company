@@ -7,10 +7,14 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-fn install(w: &Workspace, delay: bool) {
+fn install(w: &Workspace, delay: bool, origin: &str) {
     let root = w.directory.path();
     let settings = root.join("workspace.env");
-    fs::write(&settings, "STORE=/store\n").unwrap();
+    fs::write(
+        &settings,
+        format!("STORE=/store\nAC_PERF_ORIGIN={origin}\n"),
+    )
+    .unwrap();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     if delay {
         db.execute_batch("BEGIN EXCLUSIVE").unwrap();
@@ -53,15 +57,15 @@ fn latest(series: &Path) -> Value {
 
 #[test]
 fn installed_regression_survives_lost_reply_and_main_rotation() {
+    check_installation("metrics", false);
+    check_installation("latency", true);
+}
+
+fn check_installation(key: &str, legacy: bool) {
     let mut w = Workspace::new();
     let main = start(&w);
     let mission = create_mission(&w, &main);
-    let origin = w.apply(
-        "work-perf-structure-20261211",
-        "worker-a",
-        work(&w, &main, &mission),
-    )["result"]["object"]
-        .clone();
+    let origin = w.apply(key, "worker-a", work(&w, &main, &mission))["result"]["object"].clone();
     w.stop();
     let root = w.directory.path();
     fixture_link(&root.join("systemctl"));
@@ -77,16 +81,37 @@ fn installed_regression_survives_lost_reply_and_main_rotation() {
         format!("{}\n", json!({"rev":"previous","ms":300,"at":now})),
     )
     .unwrap();
-    install(&w, true);
-    let lost = fs::read(&series).unwrap();
-    let slow = latest(&series);
+    install(&w, true, origin.as_str().unwrap());
+
+    let mut slow = latest(&series);
     assert!(slow["ms"].as_f64().unwrap() > 450.0, "{slow}");
     let task = format!("ws-state-build-{}", slow["id"].as_str().unwrap());
+    let mut replay = slow.clone();
+    if legacy {
+        // An older uncommitted opening and its dependent comment precede real work.
+        let pending = slow["state"]["pending"].as_array_mut().unwrap();
+        let mut orphan = pending[0].clone();
+        orphan["id"] = json!("11111111111111111111111111111111");
+        orphan["baseline"]["id"] = orphan["id"].clone();
+        orphan["baseline"].as_object_mut().unwrap().remove("origin");
+        pending.insert(0, orphan.clone());
+        orphan["id"] = json!("22222222222222222222222222222222");
+        pending.insert(1, orphan);
+        // A committed legacy opening still owns the recovery after a lost reply.
+        replay["state"]["pending"][0]["baseline"]
+            .as_object_mut()
+            .unwrap()
+            .remove("origin");
+        replay["state"]["active"]
+            .as_object_mut()
+            .unwrap()
+            .remove("origin");
+    }
     fs::remove_file(&series).unwrap();
     w.start();
     // The controller is live before the series appears, with no journal wakeup.
     let tmp = series.with_extension("next");
-    fs::write(&tmp, &lost).unwrap();
+    fs::write(&tmp, slow.to_string()).unwrap();
     fs::rename(tmp, &series).unwrap();
     let log_path = w.directory.path().join("server.stderr");
     let drained = || {
@@ -106,9 +131,9 @@ fn installed_regression_survives_lost_reply_and_main_rotation() {
     w.apply("rotate", "worker-b", binding(1, "worker-b"));
     w.stop();
     // Recreate the crash boundary: the first request committed but its file ack did not.
-    fs::write(&series, lost).unwrap();
-    install(&w, true);
-    install(&w, false);
+    fs::write(&series, replay.to_string()).unwrap();
+    install(&w, true, "ws-replacement");
+    install(&w, false, "ws-replacement");
     assert_eq!(
         latest(&series)["state"]["pending"]
             .as_array()
@@ -139,6 +164,10 @@ fn installed_regression_survives_lost_reply_and_main_rotation() {
     assert_eq!(tasks.len(), 2);
     let work = tasks.iter().find(|t| t["id"] == task).unwrap();
     assert_eq!(work["mission"], mission);
+    assert_eq!(
+        work["reference"],
+        format!("ac:thread:{}", origin.as_str().unwrap())
+    );
     assert_eq!(work["state"]["phase"], "ready");
     assert_eq!(work["assessments"], json!([]));
     assert_eq!(work["revisions"][0]["consumer"], "worker-a");

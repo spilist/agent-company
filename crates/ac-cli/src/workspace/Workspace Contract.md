@@ -32,8 +32,12 @@ Both controller startup and administrative mutation refuse while another writer 
 `ac workspace upgrade` times one `show()` after the units come back and appends `{rev, at, ms, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock; the lock file is never unlinked); `show()` and the level-0 text board carry one `perf` line (current, previous, ratio) at attention above 1.5x the previous install (legacy `bin/perf_metrics.py:18`), unknown on first, missing, stale (48h), unreadable series or a latest revision other than the installed one; the ETag includes that `perf` status; a measurement failure is printed and never fails the install.
 Each new install has a random attempt ID. The latest row also carries the active regression baseline and undelivered work or comment evidence across pruning.
 A controller clock sends the first regression as authenticated work under the performance origin task’s mission, using the bound main as consumer and routing to the main role.
-The origin is `ws-work-perf-structure-20261211`. After main rotation the role follows the new main. Changing the named consumer requires an explicit task revision.
-Missing origin, main, credentials or authority leave the effect pending and log a controller error.
+Set `AC_PERF_ORIGIN` to an existing task ID in the settings file passed to `ac workspace upgrade`.
+Each successful sample with an absent or blank setting pauses incident collection and delivery while keeping the normal performance display.
+A configured sample resumes the queue. Changing the setting affects only new incidents. Each incident keeps the origin captured with its first slow sample.
+If a legacy opening lacks an origin and a receipt, the controller logs and retires that incident and its dependent comments while retaining measurements. A committed opening keeps its task and receives follow-up comments.
+After main rotation the role follows the new main. Changing the named consumer requires an explicit task revision.
+An unavailable configured task, main, credentials or authority leaves the effect pending and logs a controller error.
 After a lost reply the clock checks the committed request key before rebuilding any request against a new conversation basis.
 Later measurements compare with the incident’s original baseline for follow-up comments, even when adjacent installs have the same slow time.
 A measurement within the threshold ends that series of comments. It supplies historical evidence only. The consumer still verifies and assesses the work.

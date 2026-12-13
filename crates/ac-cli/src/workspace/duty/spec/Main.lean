@@ -5,6 +5,8 @@ open AcDuty Lean
 rust_module rules where
   emit_type SampleBasis
   emit_fn sampleBasis
+  emit_type SampleDelivery
+  emit_fn sampleDelivery
   emit_type SampleAction
   emit_fn sampleAction
   emit_fn defaultUnknownSeconds

@@ -5,15 +5,34 @@ namespace AcDuty
 /-- Compare against the previous install until an incident pins that baseline.
 The pinned baseline survives pruning of the previous sample. -/
 inductive SampleBasis where
-  | missing | previous | pinned
+  | paused | missing | previous | pinned
   deriving DecidableEq, Repr
 
-def sampleBasis (active previous : Bool) : SampleBasis :=
-  if active then .pinned else if previous then .previous else .missing
+def sampleBasis (configured active previous : Bool) : SampleBasis :=
+  if !configured then .paused else if active then .pinned else if previous then .previous else .missing
 
 theorem active_keeps_original_baseline (previous : Bool) :
-    sampleBasis true previous = .pinned := by
+    sampleBasis true true previous = .pinned := by
   cases previous <;> decide
+
+theorem unset_pauses_incident (active previous : Bool) :
+    sampleBasis false active previous = .paused := by
+  cases active <;> cases previous <;> decide
+
+/-- An older opening without a recorded origin can only be acknowledged
+if it already committed. Follow-up comments have a deterministic task ID. -/
+inductive SampleDelivery where
+  | acknowledge | retire | send
+  deriving DecidableEq, Repr
+
+def sampleDelivery (committed opening hasOrigin : Bool) : SampleDelivery :=
+  if committed then .acknowledge
+  else if opening && !hasOrigin then .retire
+  else .send
+
+theorem legacy_opening (committed : Bool) :
+    sampleDelivery committed true false = (if committed then .acknowledge else .retire) := by
+  cases committed <;> decide
 
 /-- Only a measured install can supply recovery evidence. -/
 inductive SampleAction where

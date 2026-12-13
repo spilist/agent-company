@@ -210,7 +210,7 @@ pub(crate) fn mark_pending(store: &Path, revision: &str) -> Result<()> {
 
 /// Append one measured line, pruning to the bound while holding the lock.
 /// Never fails the install: callers print the error and keep going.
-pub(crate) fn append(store: &Path, revision: &str, ms: f64) -> Result<()> {
+fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
     if !ms.is_finite() || ms <= 0.0 {
         return Err("perf ms must be positive and finite".into());
     }
@@ -244,6 +244,7 @@ pub(crate) fn append(store: &Path, revision: &str, ms: f64) -> Result<()> {
         ms,
     };
     state.record(
+        origin,
         rows.last(),
         &current,
         installed_rev(store).as_deref() == Some(revision),
@@ -258,7 +259,7 @@ pub(crate) fn append(store: &Path, revision: &str, ms: f64) -> Result<()> {
 /// Upgrade hook: measure and append, degrading to a printed unknown on failure.
 /// The pending marker was written before the units started serving and is
 /// cleared only on success, so a repeat install reads unknown until its sample arrives.
-pub(crate) fn measure_and_append(store: &Path, revision: &str) {
+pub(crate) fn measure_and_append(store: &Path, revision: &str, origin: Option<&str>) {
     let ms = match measure(store) {
         Ok(ms) => ms,
         Err(error) => {
@@ -266,7 +267,7 @@ pub(crate) fn measure_and_append(store: &Path, revision: &str) {
             return;
         }
     };
-    if let Err(error) = append(store, revision, ms) {
+    if let Err(error) = append(store, revision, ms, origin) {
         eprintln!("perf append skipped: {error}");
     }
 }
@@ -394,15 +395,15 @@ mod tests {
     fn first_sample_is_unknown_and_regression_is_attention() {
         let store = tmp();
         assert_eq!(status(&store).level, Level::Unknown);
-        append(&store, "a", 640.0).unwrap();
+        append(&store, "a", 640.0, None).unwrap();
         let one = status(&store);
         assert_eq!(one.level, Level::Unknown, "{one:?}");
         assert_eq!(one.ms, Some(640.0));
-        append(&store, "b", 640.0).unwrap();
+        append(&store, "b", 640.0, None).unwrap();
         let calm = status(&store);
         assert_eq!(calm.level, Level::Ok, "{calm:?}");
         assert_eq!(calm.ratio, Some(1.0));
-        append(&store, "c", 7700.0).unwrap();
+        append(&store, "c", 7700.0, None).unwrap();
         let reg = status(&store);
         assert_eq!(reg.level, Level::Attention, "{reg:?}");
         assert!(reg.summary.contains("12"), "{}", reg.summary);
@@ -414,11 +415,11 @@ mod tests {
         let store = tmp();
         fs::create_dir_all(store.join("runtime/current")).unwrap();
         fs::write(store.join("runtime/current/revision"), "newrev\n").unwrap();
-        append(&store, "oldrev", 640.0).unwrap();
+        append(&store, "oldrev", 640.0, None).unwrap();
         let old = status(&store);
         assert_eq!(old.level, Level::Unknown, "{old:?}");
         assert!(old.summary.contains("newrev"), "{}", old.summary);
-        append(&store, "newrev", 7700.0).unwrap();
+        append(&store, "newrev", 7700.0, None).unwrap();
         let file = series_file(&store);
         let mut rows = read_rows(&file).unwrap();
         let mut current = serde_json::to_value(rows.pop().unwrap()).unwrap();
@@ -443,8 +444,8 @@ mod tests {
         let store = tmp();
         fs::create_dir_all(store.join("runtime/current")).unwrap();
         fs::write(store.join("runtime/current/revision"), "r1\n").unwrap();
-        append(&store, "r1", 640.0).unwrap();
-        append(&store, "r1", 640.0).unwrap();
+        append(&store, "r1", 640.0, None).unwrap();
+        append(&store, "r1", 640.0, None).unwrap();
         assert_eq!(status(&store).level, Level::Ok);
         // Repeat install of the same revision: pending marks unmeasured until its sample arrives.
         mark_pending(&store, "r1").unwrap();
@@ -455,7 +456,7 @@ mod tests {
             "{}",
             pending.summary
         );
-        append(&store, "r1", 660.0).unwrap();
+        append(&store, "r1", 660.0, None).unwrap();
         let now = status(&store);
         assert_eq!(now.level, Level::Ok, "{now:?}");
         let _ = fs::remove_dir_all(&store);
@@ -464,8 +465,8 @@ mod tests {
     #[test]
     fn bound_and_floor_hold() {
         let store = tmp();
-        append(&store, "a", 50.0).unwrap();
-        append(&store, "b", 7700.0).unwrap();
+        append(&store, "a", 50.0, None).unwrap();
+        append(&store, "b", 7700.0, None).unwrap();
         let below = status(&store);
         assert_eq!(
             below.level,
@@ -473,7 +474,7 @@ mod tests {
             "below floor must not alert: {below:?}"
         );
         for i in 0..(MAX_LINES as u64 + 10) {
-            append(&store, &format!("r{i:04}"), 100.0).unwrap();
+            append(&store, &format!("r{i:04}"), 100.0, None).unwrap();
         }
         let history = status(&store).history;
         assert_eq!(history.len(), 12);
