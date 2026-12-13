@@ -449,13 +449,16 @@ type TerminalHost = { name: string; sessions: unknown[] | null };
 
 async function openTerminals(page: Page, width: number, answer: () => TerminalHost[] | 'abort', observe: () => boolean = () => true, first = false) {
   const data = { schema: 'ac.workspace.v3', actor: 'commander', waiting: [], sessions: [], grants: [], commissions: [], questions: [], decisions: [], interpretations: [], frames: [], threads: [], goals: [], links: [], repositories: [], boards: { no_area: { goals: 0, threads: 0 }, list: [] }, comments: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] }, wip: { max_open_goals: 5, open_goals: 0, full: false }, retro: { time_kst: '09:00', period_hours: 24, latest: null }, journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: '2026-12-14T00:00:00.000Z', missions: [], tasks: [] }, overlord: 'https://overlord.test' } as unknown as Workspace;
+  // Only the fields of a real first view (workspace.ts Listing), so Terminals cannot lean on the full board there.
+  const { actor, overlord, sessions, questions, decisions, threads, goals, boards, repositories, frames, comments, journal: { tasks, missions }, wiki: { publications } } = data;
+  const firstView = { view: 'first', written: 0, actor, overlord, sessions, questions, decisions, threads, goals, boards, repositories, frames, comments, journal: { tasks, missions }, wiki: { publications } };
   const asked: string[] = [];
   await page.clock.install();
   await page.setViewportSize({ width, height: 844 });
   await page.route('https://workspace.test/agent-company/**', async route => {
     const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
     // A phone at the root may keep reading the first view, which answers on a path of its own.
-    if (path === 'api/state') await (observe() ? route.fulfill({ json: first && route.request().headers()['ac-view'] === 'first' ? { ...data, view: 'first', written: 0 } : data }) : route.abort('failed'));
+    if (path === 'api/state') await (observe() ? route.fulfill({ json: first && route.request().headers()['ac-view'] === 'first' ? firstView : data }) : route.abort('failed'));
     else if (path === 'api/sidebar') { asked.push(path); const hosts = answer(); await (hosts === 'abort' ? route.abort('aborted') : route.fulfill({ json: { hosts } })); }
     else if (path === 'api/quotas') await route.fulfill({ json: { updated_at: Date.now(), accounts: [] } });
     else if (path.startsWith('api/')) await route.fulfill({ status: 404 });

@@ -219,11 +219,12 @@
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const answer: First | Workspace = unchanged || await response.json();
       if (controller.signal.aborted || token !== sent) return;
+      missed = false; // Any answer, drawn or not, ends a miss.
       if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
         if (answer.actor !== first?.actor) queued = undefined;
-        firstTag = response.headers.get('ETag') ?? ''; first = answer; connected = true; needsLogin = false; connectionError = ''; missed = false; return;
+        firstTag = response.headers.get('ETag') ?? ''; first = answer; connected = true; needsLogin = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
       const snapshot = answer; tag = response.headers.get('ETag') ?? '';
@@ -236,7 +237,7 @@
         pending = null;
       }
       if (!data) release.restore(v => view = v);
-      data = snapshot; connected = true; needsLogin = false; connectionError = ''; missed = false; first = null; firstTag = '';
+      data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
       if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); }
     } catch (cause) {
       if (controller.signal.aborted) return;
