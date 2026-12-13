@@ -1,7 +1,7 @@
 <script lang="ts">
   import { subjects } from './wikiLinks.ts';
-  import type { Question, Workspace } from './workspace.ts';
-  let { root, data, question }: { root: string; data: Workspace; question: Question } = $props();
+  import type { Listing, Question } from './workspace.ts';
+  let { root, data, question }: { root: string; data: Listing; question: Question } = $props();
   const links = $derived(subjects(data, root, question));
 </script>
 {#each links as link}
