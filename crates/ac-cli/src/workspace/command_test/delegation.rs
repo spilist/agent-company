@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use std::{fs, process::Command};
 
 #[path = "administration.rs"]
-mod administration;
+pub(crate) mod administration;
 #[path = "progress.rs"]
 mod progress;
 #[path = "response_limits.rs"]

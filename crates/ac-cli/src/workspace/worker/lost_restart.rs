@@ -1,0 +1,169 @@
+//! A waiting restart overtaken by a revision between launch and assignment.
+use super::{Result, credentials, generated, named, overlord, resume};
+use crate::storage;
+use serde_json::{Value, json};
+use std::{fs, path::Path};
+
+pub(super) struct Restart<'a> {
+    pub store: &'a Path,
+    pub name: &'a str,
+    pub record: &'a Value,
+    pub starter: Option<&'a str>,
+}
+
+impl Restart<'_> {
+    /// A replayed receipt may predate a later handoff or revision.
+    pub fn assigned(&self, view: &Value) -> Result<bool> {
+        let db = storage::read_database(&self.store.join("journal.sqlite3"))?;
+        let thread = named(&view["threads"], "id", &self.record["task"])
+            .ok_or("Missing restart conversation")?;
+        let (input, output): (String, String) = db.query_row(
+            "SELECT request,receipt FROM workspace_requests WHERE key=?1",
+            [format!("{}-assign", self.name)],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let request: Value = serde_json::from_str(&input)?;
+        let receipt: Value = serde_json::from_str(&output)?;
+        let cmd = &request["command"];
+        let current = &thread["basis"]["task"]["expected"];
+        let routed = thread["session"] == self.name
+            && receipt["result"]["session"] == self.name
+            && receipt["result"]["generation"] == thread["generation"];
+        let attempt = cmd["thread"] == self.record["task"]
+            && cmd["resume_report"] == self.record["resume_report"]
+            && cmd["resume_trigger"] == self.record["resume_trigger"];
+        let revision = |basis: &Value| basis["revision"].as_u64().ok_or("Missing restart revision");
+        Ok(generated::restart_key(
+            attempt,
+            routed,
+            revision(&cmd["expected"])?,
+            revision(current)?,
+            cmd["expected"]["generation"] == current["generation"],
+        ))
+    }
+
+    pub fn displaced(
+        &self,
+        view: &Value,
+        facts: &generated::Facts,
+        panes: &[overlord::Pane],
+    ) -> Result<bool> {
+        let Self {
+            store,
+            name,
+            record,
+            starter,
+        } = *self;
+        let (Some(task), Some(report), Some(trigger), Some(starter)) = (
+            record["task"].as_str(),
+            record["resume_report"].as_str(),
+            record["resume_trigger"].as_str(),
+            starter,
+        ) else {
+            return Ok(false);
+        };
+        let tasks = &view["journal"]["tasks"];
+        let Some(entry) = named(tasks, "id", &record["task"]) else {
+            return Ok(false);
+        };
+        if record["seat_start"] != false || entry["state"]["phase"] != "ready" || facts.registered {
+            return Ok(false);
+        }
+        let Some(session) = named(&view["sessions"], "id", &json!(name)) else {
+            return Ok(false);
+        };
+        let grant_id = format!("{name}-grant");
+        let Some(grant) = named(&view["grants"], "id", &json!(grant_id)) else {
+            return Ok(false);
+        };
+        let Some(number) = name.strip_prefix(&resume::prefix(task)) else {
+            return Ok(false);
+        };
+        let attempts = storage::read_database(&store.join("worker-resume.sqlite"))?;
+        let reserved = attempts.prepare(
+            "SELECT 1 FROM attempts WHERE task=?1 AND report=?2 AND trigger=?3 AND last=?4 AND count>0",
+        )?.exists([task, report, trigger, number])?;
+        let db = storage::read_database(&store.join("journal.sqlite3"))?;
+        let tx = db.unchecked_transaction()?;
+        let receipt = |suffix: &str| -> Result<Option<Value>> {
+            use rusqlite::OptionalExtension;
+            let raw: Option<String> = tx
+                .query_row(
+                    "SELECT receipt FROM workspace_requests WHERE key=?1",
+                    [format!("{name}-{suffix}")],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            Ok(raw.map(|s| serde_json::from_str(&s)).transpose()?)
+        };
+        let exact = reserved
+            && resume::valid_trigger(&tx, task, report, trigger)?
+            && receipt("assign")?.is_none()
+            && receipt("register")?
+                .is_some_and(|r| r["acting"] == starter && r["result"] == *session)
+            && session["engine"] == record["agent"]
+            && grant["issuer"] == "administration"
+            && grant["acting"] == starter
+            && grant["session"] == name
+            && grant["scope"] == json!({"kind":"target","key":format!("task:{task}")})
+            && grant["capabilities"] == json!(["work"])
+            && (grant["revoked_at"].is_null()
+                || (facts.gone
+                    && receipt("revoke")?.is_some_and(|r| {
+                        r["acting"] == starter
+                            && r["result"]["grant"] == grant_id
+                            && r["result"]["revoked_at"] == grant["revoked_at"]
+                    })));
+        let ready = entry["current_sortie"].is_null()
+            && entry["latest_report"].is_null()
+            && entry["reports"]
+                .as_array()
+                .and_then(|rs| rs.last())
+                .is_some_and(|r| {
+                    r["id"] == report
+                        && r["outcome"] == "waiting"
+                        && r["basis"]["revision"]
+                            .as_u64()
+                            .and_then(|n| n.checked_add(1))
+                            == entry["state"]["revision"].as_u64()
+                });
+        let unowned = named(&view["threads"], "id", &record["task"])
+            .is_some_and(|t| t["target"] == json!({"kind":"task","id":task}))
+            && view["threads"]
+                .as_array()
+                .is_some_and(|ts| ts.iter().all(|t| t["session"] != name))
+            && tasks.as_array().is_some_and(|ts| {
+                ts.iter().all(|t| {
+                    t["sorties"]
+                        .as_array()
+                        .is_some_and(|ss| ss.iter().all(|s| s["owner"] != name))
+                })
+            })
+            && view["grants"].as_array().is_some_and(|gs| {
+                gs.iter()
+                    .all(|g| g["session"] != name || g["id"] == grant_id)
+            });
+        let path = credentials::path(store, Some(name))?;
+        let keyless = matches!(fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+        let tree =
+            Path::new(record["cwd"].as_str().ok_or("Missing worker directory")?).join("tree");
+        let same_pane = panes
+            .iter()
+            .filter(|p| {
+                p.pane == record["pane"] || p.cwd == record["cwd"] || Path::new(&p.cwd) == tree
+            })
+            .all(|p| {
+                !facts.gone
+                    && p.pane == record["pane"]
+                    && !p.state_approx
+                    && (if facts.exited {
+                        p.agent == "shell"
+                    } else {
+                        p.agent == record["agent"]
+                            && json!(p.session_id) == session["provider_session"]
+                    })
+            });
+        let proven = generated::restart_evidence(exact, ready, keyless, unowned, same_pane);
+        Ok(generated::displaced(facts, proven))
+    }
+}
