@@ -81,8 +81,16 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
     assert_eq!((entry(&b_registered, &a)["act"].clone(), entry(&b_registered, &b)["act"].clone(), b_registered["reserve"]["act"].clone()), (json!("wait"), json!("register"), json!("busy")), "B, unreported, occupies the host: {b_registered}");
     assert_eq!(typed(&peer, "native-180"), before);
     assert_eq!(ledger(&w).iter().map(|(n, _, s)| (n.clone(), s.clone())).collect::<Vec<_>>(), [(a.clone(), "registered".to_owned()), (b.clone(), "registered".to_owned())]);
-    // Once A's input can be read again it exits, closes and releases while B works.
+    // Once A's input can be read again it exits. When Overlord fails that exit, only A's entry
+    // asks a person: B is still followed, the reservation step still runs and the tick fails.
     peer.stand.set(vec![opencode("%5", 180, 1, "idle", false), b_running.clone()]);
+    peer.stand.answers(Some((500, "fixture failure")));
+    let failed = peer.tick(&w);
+    let failed_tick: Value = serde_json::from_slice(&failed.stdout).unwrap();
+    assert!(!failed.status.success(), "{failed_tick}");
+    assert_eq!((failed_tick["act"].clone(), entry(&failed_tick, &a)["act"].clone(), entry(&failed_tick, &b)["act"].clone(), failed_tick["reserve"]["act"].clone()), (json!("look"), json!("look"), json!("wait"), json!("busy")), "{failed_tick}");
+    assert!(!tree(1).join(".worker/.ac/exit").exists(), "a failed exit is not marked as typed");
+    peer.stand.answers(None);
     let exit = peer.step(&w);
     assert_eq!((entry(&exit, &a)["act"].clone(), entry(&exit, &b)["act"].clone()), (json!("exit"), json!("wait")), "{exit}");
     assert_eq!(typed(&peer, "native-180"), before + 1);
