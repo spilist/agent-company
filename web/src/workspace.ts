@@ -62,6 +62,8 @@ export type BoardWait =
   | { kind: 'work'; thread: string | null; session: string | null; mission: string; task: string; title: string; phase: 'reported' | 'waiting'; standing: string };
 export interface Workspace {
   waiting?: BoardWait[];
+  push_decisions?: number | null;
+  push_delivery?: import('./push').PushStatus['delivery'] | null;
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   stats?: Stats;
   perf?: { level: 'ok' | 'attention' | 'unknown'; summary: string; rev: string | null; ms: number | null; prev_ms: number | null; ratio: number | null; stale: boolean };

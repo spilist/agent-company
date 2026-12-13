@@ -292,6 +292,30 @@ pub(in crate::workspace) fn tick(
 mod tests {
     use super::*;
     #[test]
+    fn board_distinguishes_active_retries_from_historical_rejections() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(super::super::outbox::SCHEMA).unwrap();
+        db.execute_batch(
+            "INSERT INTO workspace_push_outbox(id,kind,thread,body,recorded_at)
+            VALUES ('a','decision','t','b',datetime('now')),('b','comment','t','b',datetime('now'));
+            INSERT INTO workspace_push_delivery(event,device,uncertain)
+            VALUES (1,'phone',1),(1,'tablet',1),(2,'old',1);",
+        )
+        .unwrap();
+        let status = || super::super::delivery_status(&db, None).unwrap();
+        record_outcome(&db, 1, "phone", Outcome::Retry).unwrap();
+        db.execute(
+            "UPDATE workspace_push_delivery SET next_attempt=1 WHERE device='phone'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(status()["retrying"], 1);
+        assert_eq!(status()["uncertain"], 1);
+        record_outcome(&db, 1, "phone", Outcome::Rejected).unwrap();
+        assert_eq!(status()["retrying"], 0);
+        assert_eq!(status()["rejected"], 1);
+    }
+    #[test]
     fn wake_time_tracks_ready_retries_and_uncertain_expiry() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(super::super::outbox::SCHEMA).unwrap();

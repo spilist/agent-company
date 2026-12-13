@@ -23,6 +23,51 @@ fn state(w: &Workspace, tag: &str) -> (u16, String) {
 }
 
 #[test]
+fn push_route_changes_refresh_the_board_even_at_constant_registration_count() {
+    let w = Workspace::new();
+    let auth = format!(
+        "Bearer {}",
+        std::fs::read_to_string(w.credential("commander"))
+            .unwrap()
+            .trim()
+    );
+    let url = format!("{}/api/push/settings/test_device_123456", w.endpoint);
+    let registered = || {
+        ureq::get(&url)
+            .header("authorization", &auth)
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_json::<Value>()
+            .unwrap()["registered"]
+            .clone()
+    };
+    assert_eq!(registered(), false);
+    let save = || {
+        ureq::put(&url)
+            .header("authorization", &auth)
+            .send_json(json!({"registerOnly":true,"route":"off","decisions":true,"comments":false}))
+    };
+    save().unwrap();
+    assert_eq!(registered(), true);
+    assert!(matches!(save(), Err(ureq::Error::StatusCode(_))));
+    let tag = state(&w, "none").1;
+    assert_eq!(w.show()["push_decisions"], 0);
+    let devices = rusqlite::Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
+    devices
+        .execute(
+            "UPDATE devices SET route='overlord',endpoint='https://push.example.test/phone'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(state(&w, &tag).0, 200);
+    let view = w.show();
+    assert_eq!(view["push_devices"], 1);
+    assert_eq!(view["push_decisions"], 1);
+    assert!(!view.to_string().contains("push.example.test"));
+}
+
+#[test]
 fn upgrade_attention_refreshes_the_board_without_a_database_write() {
     let w = Workspace::new();
     let tag = state(&w, "none").1;

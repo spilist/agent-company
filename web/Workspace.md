@@ -473,7 +473,12 @@ The UI polls one consistent projection every three seconds while visible and kee
 A whiteboard's address is `/agent-company/BOARD` and a conversation's is `/agent-company/BOARD/CONVERSATION`, where `BOARD` is `mission:ID`, `area:ID` or `other`; level 0 is `/agent-company/`.
 Selecting a whiteboard or conversation changes the address, so reload, a sent link and the browser's back keep the place, and back climbs one level at a time.
 A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows level 0 with a not-found notice.
-The tab is titled "Agent Company" with a favicon of overlord's family, which gains overlord's red dot while a decision waits; Settings on the rail includes the colour mode. Notifications are not touched here: overlord sends web-push (`src/push.rs`, `web/src/push.ts`, a service worker and a favicon dot), and ac would need the same subscription kept per device, a sender in its server for the events that raise a decision or need the commander, and a service worker served at its address, all behind overlord's own key handling.
+The Agent Company favicon gains a red dot while a decision waits.
+At company level, [decision alerts](src/DecisionPush.svelte) show the commander retrying and unconfirmed deliveries across the workspace.
+While a decision waits, the page also shows historical losses separately and checks this browser’s enrollment even when another device is enabled.
+On an unregistered device, **Enable decision alerts on this device** starts Agent Company enrollment directly. Allow the browser’s permission request if prompted. On iPhone or iPad, add the page to the Home Screen and open it there first.
+[Settings](src/PushSettings.svelte) lets the commander choose one route per device, Agent Company, Overlord or Off. Enrollment applies to future decisions and preserves choices saved on other devices.
+Agent Company sends no alerts for comments, reports or waits. Overlord manages its own notifications independently.
 The page shows no time of its last update; it says so only when the connection is lost, and until the first answer about who is looking it draws an empty frame, so the access-key form appears only when the tailnet identity is not recognised.
 The server answers a path under `/agent-company` that is no file and no API route with the page, only for a request that accepts HTML.
 An address with a malformed percent-encoding does not open the page.

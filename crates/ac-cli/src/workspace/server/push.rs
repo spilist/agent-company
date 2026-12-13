@@ -39,6 +39,8 @@ pub(super) use schedule::start;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Input {
+    #[serde(default)]
+    register_only: bool,
     route: Route,
     decisions: bool,
     comments: bool,
@@ -79,7 +81,9 @@ pub(super) async fn settings(
 ) -> ApiResult {
     commander(&actor)?;
     blocking(move || {
-        let device = devices::get(&app.root, &id)?.unwrap_or(Device {
+        let stored = devices::get(&app.root, &id)?;
+        let registered = stored.is_some();
+        let device = stored.unwrap_or(Device {
             route: Route::Off,
             endpoint: None,
             decisions: true,
@@ -88,6 +92,7 @@ pub(super) async fn settings(
             comment_after: 0,
         });
         let mut view = settings_view(&device);
+        view["registered"] = json!(registered);
         view["delivery"] = delivery_status(&app.root, &id)?;
         if device.route == Route::Ac {
             match app.direct().and_then(|direct| {
@@ -111,18 +116,7 @@ pub(super) async fn settings(
 
 fn delivery_status(root: &std::path::Path, id: &str) -> Result<Value> {
     let db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
-    let (dropped, uncertain_expired, rejected, capture_failed): (i64, i64, i64, i64) = db.query_row(
-        "SELECT dropped,uncertain_expired,rejected,capture_failed FROM workspace_push_metrics WHERE id=1",
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-    )?;
-    let (uncertain, retrying): (i64, i64) = db.query_row(
-        "SELECT COALESCE(SUM(uncertain=1),0), COALESCE(SUM(uncertain=0 AND next_attempt>unixepoch('now')),0) FROM workspace_push_delivery WHERE device=?1",
-        [id], |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    Ok(
-        json!({"dropped":dropped,"uncertainExpired":uncertain_expired,"rejected":rejected,"captureFailed":capture_failed,"uncertain":uncertain,"retrying":retrying}),
-    )
+    crate::workspace::push::delivery_status(&db, Some(id))
 }
 
 async fn change_device(
@@ -258,6 +252,9 @@ pub(super) async fn save(
     Json(input): Json<Input>,
 ) -> ApiResult {
     change_device(app, actor, id, move |app, id, old| {
+        if input.register_only && old.is_some() {
+            return Err("This device already has notification settings. Review them before changing the route.".into());
+        }
         let endpoint = match input.route {
             Route::Off => None,
             Route::Ac => {
@@ -389,6 +386,7 @@ mod tests {
         db.execute_batch(crate::workspace::push::outbox::SCHEMA)
             .unwrap();
         db.execute("UPDATE workspace_push_metrics SET dropped=2,uncertain_expired=3,rejected=4,capture_failed=5", []).unwrap();
+        db.execute("INSERT INTO workspace_push_outbox(id,kind,thread,body,recorded_at) VALUES ('1','decision','t','b',datetime('now')),('2','decision','t','b',datetime('now')),('3','decision','t','b',datetime('now'))", []).unwrap();
         db.execute("INSERT INTO workspace_push_delivery(event,device,next_attempt,uncertain) VALUES (1,'phone',0,1),(2,'phone',unixepoch('now')+60,0),(3,'other',0,1)", []).unwrap();
         let status = delivery_status(dir.path(), "phone").unwrap();
         assert_eq!(

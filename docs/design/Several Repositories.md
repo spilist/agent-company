@@ -101,7 +101,11 @@ Step 1 lands after the board addresses already in flight, since it adds a segmen
 
 The notification implementation follows the design below; actual phone receipt and switching remain for the commander to verify. The commander chooses on each device whether ac notifications use its overlord subscription or a separate subscription at the ac page. The routes are alternatives for ac events on that device. Switching away from overlord disables ac routing to that endpoint; it must preserve the overlord subscription and overlord's own notifications. Different devices may choose differently.
 
-ac produces two independently enabled kinds of event: a decision beginning to wait for the commander, and a new agent comment on an unfinished post-it. The preferences apply regardless of route. Each notification identifies its event and carries the post-it address, so a tap opens that conversation. The command transaction captures new events when there are enabled devices. Capture failure is isolated from the workspace command and counted; a bounded outbox of 10,000 evicts oldest events on overflow and counts drops. Category activation cutoffs exclude events from before enrollment or while that category was disabled.
+ac captures a notification when a decision begins to wait for the commander.
+Comments and scheduled summaries stay in their conversations. Older comment preferences and queued comments cannot trigger a send.
+The [dispatcher](../../crates/ac-cli/src/workspace/push/dispatch.rs) checks the device route, decision preference and activation cutoff before sending.
+A tap opens the decision's conversation. Enabling notifications covers future decisions.
+Capture failure is isolated from the workspace command and counted. A bounded outbox of 10,000 evicts oldest events on overflow and counts drops.
 
 Enrollment uses an ac-origin device identifier and a commander-authorized settings request. For overlord, an ac page opens an overlord window with a fresh random, short-lived nonce. Overlord obtains its configured trusted ac origin, requires a user action to connect, and returns only the subscribed endpoint to that origin. ac accepts the reply only from the expected overlord origin and opened window with the matching nonce before expiry, then associates that endpoint with the device through the authenticated settings request. The nonce is single-use; cancellation, popup closure or expiry leaves the previously selected route intact. Browser storage loss creates a new identity and needs explicit recovery or removal of the old association; an endpoint is not proof of physical device identity across origins. The protected readiness check also requires the endpoint to be enrolled, web push enabled and the actual destination allowed; it is a point-in-time check, not a guarantee that settings or subscriptions will remain valid.
 
@@ -141,6 +145,6 @@ The combined attention count across products also remains open.
 - On his phone the commander opens `/agent-company/`, sees decisions from ac and overlord, each named by repository, answers one in place, and zooms into a repository and a post-it whose sent address reopens it.
 - An old `/agent-company/BOARD/CONVERSATION` address lands on the same post-it under its repository.
 - A task opened for overlord starts its worker in a slot of overlord's checkout when `ac worker start` runs from another directory, and that worker's credential is refused on a task of ac.
-- A newly waiting decision and a new agent comment on an unfinished post-it each reach his phone when their respective kinds are enabled; each can be disabled independently.
+- A new decision reaches the phone when enabled. A subsequent comment leaves the decision visible without another notification.
 - On the same phone he can select either the overlord subscription or a separate ac subscription, switch between them without duplicate delivery, and tap either notification to open its post-it. The commander judges actual phone receipt and switching.
 - The ac tab shows the count of items needing the commander's attention, and the overlord change has an upstream pull request.

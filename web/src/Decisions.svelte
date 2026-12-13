@@ -1,8 +1,9 @@
 <script lang="ts">
+  import DecisionPush from './DecisionPush.svelte';
   import DecisionSubject from './DecisionSubject.svelte';
   import { onMount } from 'svelte';
   import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, repositoryOf, threadTitle, type Question, type Target, type Workspace } from './workspace.ts';
-  let { data, root, open, visit, at, repository = '', enter }: { data: Workspace; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number } = $props();
+  let { data, root, open, visit, at, repository = '', enter, push }: { data: Workspace; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number } = $props();
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
   // At the company every repository's decisions are listed; inside a repository, its own.
@@ -30,6 +31,7 @@
 
 <section class="decisions board-section" aria-label="Decisions waiting for you">
   <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}</p>
+  {#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
   {#each cards as { question, thread, goal, repository: home } (question.id)}
     {@const board = goal ? { kind: 'mission' as const, id: goal.mission } : thread.target}
     {@const href = `${addressOf(data, root, placeOf(data, thread), thread.id)}?decision=${encodeURIComponent(question.id)}`}

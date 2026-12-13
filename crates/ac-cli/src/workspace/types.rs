@@ -408,7 +408,9 @@ pub struct View {
     pub main_brief: super::brief::Brief,
     /// The registered notification device count, or unknown when the device
     /// store is unreadable. A read never creates the file.
-    pub push_devices: Option<u64>,
+    pub push_devices: Option<u32>,
+    pub push_decisions: Option<u32>,
+    pub push_delivery: Option<serde_json::Value>,
     /// Installed state-build timing (one metric, live board only).
     pub perf: super::perf::Perf,
 }

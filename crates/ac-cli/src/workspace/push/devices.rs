@@ -195,33 +195,19 @@ pub fn put(root: &Path, id: &str, value: &Device) -> Result<()> {
     Ok(())
 }
 
-/// The registered device count without side effects, or unknown when the device
-/// store is unreadable. An absent file means nothing was ever registered, so it
-/// reads as zero. A read never creates the file or directory.
-/// No busy timeout on purpose: a locked device file stays unknown instead of
-/// waiting behind a writer.
-pub fn count_readonly(root: &Path) -> Option<u64> {
+pub fn counts_readonly(root: &Path) -> Option<(u32, u32)> {
     let path = root.join("push-devices.sqlite3");
-    if !path.is_file() {
-        return Some(0);
+    if !path.try_exists().ok()? {
+        return Some((0, 0));
     }
     let db =
         rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .ok()?;
-    let table: bool = db
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='devices')",
-            [],
-            |row| row.get(0),
-        )
-        .ok()?;
-    if !table {
-        return None;
-    }
-    let count: i64 = db
-        .query_row("SELECT count(*) FROM devices", [], |row| row.get(0))
-        .ok()?;
-    u64::try_from(count).ok()
+    db.busy_timeout(std::time::Duration::ZERO).ok()?;
+    db.query_row(
+        "SELECT count(*), count(*) FILTER (WHERE route <> 'off' AND decisions=1 AND endpoint IS NOT NULL) FROM devices",
+        [], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).ok()
 }
 
 /// All configured devices; dispatch must re-check a device when serializing with a switch.
@@ -265,9 +251,9 @@ mod tests {
     }
 
     #[test]
-    fn read_only_count_is_unknown_without_side_effects_until_a_device_exists() {
+    fn read_only_counts_distinguish_registration_from_decision_routes() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(count_readonly(dir.path()), Some(0));
+        assert_eq!(counts_readonly(dir.path()), Some((0, 0)));
         assert!(!dir.path().join("push-devices.sqlite3").exists());
         put(
             dir.path(),
@@ -275,7 +261,14 @@ mod tests {
             &device(Route::Ac, Some("https://push.example/ac")),
         )
         .unwrap();
-        assert_eq!(count_readonly(dir.path()), Some(1));
+        assert_eq!(counts_readonly(dir.path()), Some((1, 1)));
+        let mut muted = device(Route::Overlord, Some("https://push.example/overlord"));
+        muted.decisions = false;
+        put(dir.path(), "device_1234567890", &muted).unwrap();
+        put(dir.path(), "device_1234567891", &device(Route::Off, None)).unwrap();
+        assert_eq!(counts_readonly(dir.path()), Some((2, 0)));
+        std::fs::write(dir.path().join("push-devices.sqlite3"), b"unreadable").unwrap();
+        assert_eq!(counts_readonly(dir.path()), None);
     }
 
     #[test]
