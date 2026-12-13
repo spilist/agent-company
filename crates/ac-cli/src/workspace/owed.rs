@@ -59,6 +59,7 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
 
 pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
     super::delivery::main_history::ensure(db)?;
+    let main = super::lifecycle::main_session(db)?;
     let mut owed = Vec::new();
     let mut messages = db.prepare(
         "WITH inputs AS (
@@ -66,26 +67,28 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
             FROM delivery_posts c LEFT JOIN workspace_amendments a ON a.sequence=c.latest
             JOIN workspace_requests r ON r.key=COALESCE(a.id,c.id)
             JOIN workspace_requests original ON original.key=c.id
-            WHERE c.thread=?1 AND (c.actor='commander' OR (?2 AND json_extract(original.request,'$.command.request_reply')=1))
+            WHERE c.thread=?1 AND (c.actor='commander' OR json_extract(original.request,'$.command.request_reply')=1)
         )
         SELECT * FROM inputs WHERE actor!='commander' OR sequence=(SELECT MAX(sequence) FROM inputs WHERE actor='commander')
         ORDER BY sequence")?;
     for thread in threads {
-        let Some(session) = &thread.session else {
-            continue;
-        };
-        let follows_main = thread.route_role.as_deref() == Some("main");
-        let mut rows = messages.query(params![thread.id, follows_main])?;
+        let mut rows = messages.query([&thread.id])?;
         while let Some(row) = rows.next()? {
             let message_order: i64 = row.get(0)?;
             let actor: String = row.get(1)?;
+            let peer = actor != "commander";
+            let follows_main = peer || thread.route_role.as_deref() == Some("main");
+            let Some(session) = (if peer { &main } else { &thread.session }) else {
+                continue;
+            };
             let comment: String = row.get(2)?;
             let digest: String = row.get(3)?;
-            let reply_order: i64 = if actor == "commander" {
+            let reply_order: i64 = if !peer {
                 db.query_row(
                     "SELECT COALESCE(MAX(r.sequence),0) FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
                      WHERE c.thread=?1 AND responder(?3,c.main_author,c.actor=?2)
                      AND json_extract(r.request,'$.command.reply_digest') IS NULL
+                     AND json_extract(r.request,'$.command.request_reply') IS NOT 1
                      AND COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice')",
                     params![thread.id, session, follows_main], |r| r.get(0))?
             } else {

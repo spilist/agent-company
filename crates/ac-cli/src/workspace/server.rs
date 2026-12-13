@@ -416,7 +416,8 @@ async fn hook_replies(
     Json(claim): Json<Value>,
 ) -> ApiResult {
     let provider = claim["session"].as_str().unwrap_or_default().to_owned();
-    blocking(move || super::delivery::replies(&app.root, &actor.0, &provider)).await
+    let peer_replies = claim["peer_replies"] == true;
+    blocking(move || super::delivery::replies(&app.root, &actor.0, &provider, peer_replies)).await
 }
 
 async fn source_observation(

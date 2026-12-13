@@ -49,11 +49,19 @@ fn reply_routes(db: &Connection, root: &Path, endpoint: &str) -> Result<()> {
     let mut wanted = BTreeMap::new();
     if let Some(main) = main {
         let credential = credentials::file(root, &main)?;
-        for thread in crate::workspace::threads::all(db)? {
-            if thread.session.as_deref() == Some(&main) {
-                validate_key(&thread.id)?;
-                wanted.insert(thread.id, format!("{endpoint}\n{}\n", credential.display()));
-            }
+        let threads = crate::workspace::threads::all(db)?;
+        let assigned = threads
+            .iter()
+            .filter(|t| t.session.as_ref() == Some(&main))
+            .map(|t| &t.id);
+        let owed = crate::workspace::owed::project(db, &threads)?;
+        let requests = owed.iter().filter(|r| r.session == main).map(|r| &r.thread);
+        for thread in assigned.chain(requests) {
+            validate_key(thread)?;
+            wanted.insert(
+                thread.clone(),
+                format!("{endpoint}\n{}\n", credential.display()),
+            );
         }
     }
     for entry in fs::read_dir(&directory)? {
@@ -142,7 +150,7 @@ pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
     Ok(json!({"text": text.map(|(_, text)| text)}))
 }
 
-pub fn replies(root: &Path, actor: &str, provider: &str) -> Result<Value> {
+pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> Result<Value> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
     let session = store::load_session(&db, actor)?;
     if session.provider_session != provider {
@@ -159,7 +167,8 @@ pub fn replies(root: &Path, actor: &str, provider: &str) -> Result<Value> {
         .is_none_or(|age| age < Duration::from_secs(180));
     let mut entries = Vec::new();
     for reply in crate::workspace::owed::all(&db)? {
-        if reply.session != actor {
+        // Older hooks prescribe an untargeted reply, which could clear commander input.
+        if reply.session != actor || (!peer_replies && reply.actor != "commander") {
             continue;
         }
         let age: Option<i64> = db.query_row(
@@ -320,7 +329,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             let mut response = http
                 .post(&url)
                 .header("authorization", &key)
-                .send_json(json!({"session":hook.session}))
+                .send_json(json!({"session":hook.session,"peer_replies":true}))
                 .ok()?;
             if !response.status().is_success() {
                 return None;

@@ -248,7 +248,8 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         comments.push(comment);
     }
     acknowledgements(&tx, &mut comments)?;
-    let owed_replies = super::owed::project(&tx, &threads)?;
+    let mut owed_replies = super::owed::project(&tx, &every)?;
+    owed_replies.retain(|reply| session.is_none_or(|s| s == reply.session));
     let promises = super::promises::project(&tx, &threads)?;
     let message_outcomes = super::promises::outcomes(&tx, &threads)?;
     let message_partitions = super::partition::project(&tx, &threads)?;
