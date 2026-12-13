@@ -300,7 +300,7 @@ def Action.fields : Action → List (String × String)
   | .returnThread => [("thread", "String"), ("generation", "u64"), ("session", "String")]
   | .take => [("task", "String"), ("expected", "crate::journal::Expected")]
   | .report => [("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>"), ("commit", "Option<String>"), ("gate", "Option<crate::journal::Gate>")]
-  | .wait => [("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("reason", "String"), ("resume_when", "String"), ("uncertain", "bool"), ("commit", "Option<String>")]
+  | .wait => [("worker_limit", "Option<super::types::WorkerLimit>"), ("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("reason", "String"), ("resume_when", "String"), ("uncertain", "bool"), ("commit", "Option<String>")]
   | .assess => [("task", "String"), ("expected", "crate::journal::Expected"), ("report", "String"), ("verdict", "crate::journal::Verdict"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .revise => [("task", "String"), ("expected", "crate::journal::Expected"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("reason", "String")]
   | .cancel => [("task", "String"), ("expected", "crate::journal::Expected"), ("reason", "String")]
@@ -346,7 +346,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "worker_limit" || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++

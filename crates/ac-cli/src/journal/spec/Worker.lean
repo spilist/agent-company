@@ -189,6 +189,34 @@ theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_
       f.exited = false ∧ (f.registered = false ∧ f.certain = false ∨
         f.registered = true ∧ f.rested = false) := by facts
 
+/-- Only the exact running assignment can attribute a terminal limit to this worker. -/
+def limitAlert (standing : Standing) (assigned same : Bool) (kind : String)
+    (taken failure finished : Nat) : Bool :=
+  standing == .stalled && assigned && same &&
+    (kind == "go_limit" || kind == "free_limit") &&
+    decide (taken ≤ failure) && decide (failure ≤ finished)
+
+theorem old_failure_is_irrelevant (s : Standing) (a b : Bool) (k : String) (t f i : Nat)
+    (old : f < t) : limitAlert s a b k t f i = false := by
+  simp [limitAlert, Nat.not_le_of_lt old]
+
+theorem no_foreign_alert (s : Standing) (a : Bool) (k : String) (t f i : Nat) :
+    limitAlert s a false k t f i = false := by simp [limitAlert]
+
+theorem transient_is_not_exhaustion (s : Standing) (a b : Bool) (t f i : Nat) :
+    limitAlert s a b "rate_limit" t f i = false := by simp [limitAlert]
+
+/-- An observation is a notice only for the current assigned OpenCode worker.
+The existing wait authority must already have been checked. -/
+def limitNotice (current assigned registered matchingKey : Bool) : Bool :=
+  current && assigned && registered && matchingKey
+
+theorem no_stale_notice (a r k : Bool) : limitNotice false a r k = false := by simp [limitNotice]
+
+/-- A new resolution starts a distinct episode within a sortie. -/
+def limitEpisode (sortie kind : String) (resolved : Nat) : String :=
+  sortie ++ ":" ++ kind ++ ":" ++ toString resolved
+
 rust_module rules where
   emit_fn trustAdd
   emit_fn trustRemove
@@ -204,6 +232,9 @@ rust_module rules where
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand
+  emit_fn limitAlert
+  emit_fn limitNotice
+  emit_fn limitEpisode
   emit_type Act "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn Standing.act
   emit_fn Standing.says

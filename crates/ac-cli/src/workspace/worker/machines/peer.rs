@@ -7,7 +7,7 @@ use crate::{
     workspace::{
         client, credentials, repositories,
         server::{Actor, ApiResult, App, blocking},
-        worker::{StartFailure, base, generated, held, reclaim, resume, window},
+        worker::{StartFailure, base, generated, held, outcome, reclaim, resume, window},
     },
 };
 use axum::extract::{Extension, Query, State};
@@ -158,13 +158,33 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
         .map(|document| serde_json::from_str::<crate::journal::types::Task>(&document))
         .transpose()?;
     let assigned = "SELECT id FROM workspace_threads WHERE session = ?1 AND target_key = ?2";
-    Ok(json!({
+    let registered = text(
+        "SELECT document FROM workspace_sessions WHERE id = ?1",
+        &[session],
+    )?
+    .map(|document| serde_json::from_str::<super::Session>(&document))
+    .transpose()?;
+    let mut facts = json!({
         "grant": text("SELECT id FROM workspace_grants WHERE id = ?1", &[&format!("{session}-grant")])?.is_some(),
         "taken": task.as_ref().is_some_and(|t| t.sorties.iter().any(|s| s.owner == session)),
         "reported": task.as_ref().is_some_and(|t| t.reports.iter().any(|r| r.actor == session)),
         "assigned": text(assigned, &[session, &target])?.is_some(),
-        "provider_session": text("SELECT json_extract(document, '$.provider_session') FROM workspace_sessions WHERE id = ?1", &[session])?,
-    }))
+        "provider_session": registered.as_ref().map(|s| &s.provider_session),
+    });
+    if registered.is_some_and(|s| s.engine == "opencode") {
+        facts["sortie"] = json!(outcome::active(&serde_json::to_value(&task)?, session));
+        if let Some(task) = task {
+            let mut notices = tx.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND actor=?2 AND id LIKE 'worker-limit-%' ORDER BY sequence DESC LIMIT 2")?;
+            facts["comments"] = json!(
+                notices
+                    .query_map([&task.id, session], |r| Ok(
+                        json!({"id":r.get::<_,String>(0)?})
+                    ))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+            );
+        }
+    }
+    Ok(facts)
 }
 
 #[derive(serde::Deserialize)]
@@ -226,6 +246,15 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         alive: agent.is_some(),
     };
     let standing = generated::stand(&facts);
+    outcome::Check {
+        record: &record,
+        agent,
+        facts: &facts,
+        registered: seen["provider_session"].as_str(),
+        sortie: &seen["sortie"],
+        comments: &seen["comments"],
+    }
+    .sync(endpoint, &key)?;
     let mut act = generated::standing_act(standing);
     let mut says = generated::standing_says(standing);
     let agent_name = record["agent"].as_str().unwrap_or_default();
