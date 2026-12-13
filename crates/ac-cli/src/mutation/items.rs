@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, fs, process::Command};
 #[derive(Clone, Serialize)]
 pub(super) struct Rule {
     pub spec: &'static str,
-    module: String,
+    pub module: String,
     pub rule: String,
     pub file: String,
     pub test: String,
@@ -160,7 +160,7 @@ pub(super) fn build(rules: &[Rule], only: Option<&str>) -> Result<Vec<Item>> {
             items.push(Item {
                 rule: rule.clone(),
                 kind,
-                name: format!("{}::{name}:{kind}", rule.spec),
+                name: format!("{}::{name}:{kind}", rule.module),
                 mode: if kind == "dispatch" {
                     "dispatch"
                 } else {
