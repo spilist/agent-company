@@ -22,29 +22,33 @@ pub fn own_tools() -> Result {
 }
 
 pub fn tools_share() -> Result {
-    let primary = primary()?.join(".tools");
+    let root = primary()?;
+    if env::current_dir()? == root {
+        return Err("This is the main checkout. Run cargo xtask bootstrap.".into());
+    }
+    let primary = root.join(".tools");
     let local = Path::new(".tools");
     if local.is_symlink() {
         fs::remove_file(local)?;
     }
-    if !primary.join("bin").is_dir() || !primary.join("lib").is_dir() {
-        return Err("Run cargo xtask bootstrap in the primary checkout first.".into());
-    }
     fs::create_dir_all(local)?;
-    if local.canonicalize()? == primary.canonicalize()?
-        || ["bin", "lib"].iter().any(|p| {
-            let path = local.join(p);
-            path.exists() && !path.is_symlink()
-        })
-    {
-        return Err("This checkout already has its own tools.".into());
-    }
+
     for dir in ["bin", "lib"] {
         let link = local.join(dir);
+        if link.exists() && !link.is_symlink() {
+            continue;
+        }
+        let source = primary.join(dir);
+        if !source.is_dir() {
+            return Err("Run cargo xtask bootstrap in the primary checkout first.".into());
+        }
+        if link.read_link().is_ok_and(|target| target == source) {
+            continue;
+        }
         if link.is_symlink() {
             fs::remove_file(&link)?;
         }
-        symlink(primary.join(dir), link)?;
+        symlink(source, link)?;
     }
     Ok(())
 }
@@ -67,6 +71,9 @@ fn primary() -> Result<PathBuf> {
 }
 
 pub fn share() -> Result {
+    if Path::new("web").is_symlink() {
+        return Err("Use this checkout’s own web directory.".into());
+    }
     let primary = primary()?.join("web");
     if primary.canonicalize()? == Path::new("web").canonicalize()? {
         return Err("This is the main checkout. Run cargo xtask web-bootstrap.".into());

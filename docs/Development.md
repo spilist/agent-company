@@ -131,8 +131,7 @@ The [structure view](../web/Structure.md) renders the company vocabulary as stan
 The [Cargo alias](../.cargo/config.toml) builds the [Rust runner](../tools/xtask/main.rs) from its own locked manifest under `target/xtask`.
 It can regenerate files even when ac itself does not compile.
 For a branch that still has the root Makefile, keep using its `make verify` and its own checkout hooks until you integrate the change.
-After updating, [refresh the slot dependencies](Landing.md#workers-already-running) and use `cargo xtask verify`.
-Skip `cargo xtask tools-share` in a slot with private tools.
+After updating, run `cargo xtask verify`. In a linked worktree it [prepares dependencies](Landing.md#workers-already-running) before the Lean build.
 Use [the installer](Landing.md#installation-and-recovery) for the live service.
 
 Run `cargo xtask generate` after changing Lean contracts, `cargo xtask rules` to read the derived document rules, and `cargo xtask format-docs` after editing Markdown.
@@ -221,7 +220,7 @@ In a slot, `cargo xtask web-share` links packages from the main checkout when it
 The `web-bootstrap` target records the lockfile in `node_modules/.ac-lock` after installation.
 When that evidence is missing or stale, the slot installs its own dependencies.
 Never link `web/node_modules` itself: SvelteKit writes a checkout's generated configuration and types into `web/node_modules/$app`, so through such a link the Svelte check resolves imports against the other checkout's sources, and the web targets refuse it.
-In a slot, `cargo xtask tools-share` likewise links the main checkout's `.tools/bin` and `.tools/lib` into the slot's own `.tools`.
+In a slot, `cargo xtask tools-share` links the primary checkout’s `.tools/bin` and `.tools/lib` under the slot’s own `.tools`, preserving either directory if it is private.
 Never link `.tools` itself: a hook build writes its generation there and selects it, so through such a link a slot's `cargo xtask verify` replaces the main checkout's hook with its branch's, and the hook build and `cargo xtask doctor` refuse it.
 Other temporary files go under one `mktemp -d` directory that is purged before the work is reported.
 The hook build bounds its generations and the build directory, `ac workspace upgrade` bounds releases and backups, and the slot count and a size limit applied at release bound working copies and the build output inside each.
