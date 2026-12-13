@@ -147,13 +147,18 @@ fn publish(
     {
         return Err("Resolve existing installation or red main before publication".into());
     }
+    if pending.try_exists()? {
+        // A merge request is in flight on this base. Publication must wait, not race it.
+        return Ok(json!({"queue":true,
+            "hold_reason":"Landing held. Inspect .git/ac-landing-pending and run ac worker merged"}));
+    }
     clean(repo)?;
     let base = fetch(repo)?;
     let Some((head, tree)) = integrate(repo, &base, &work.commit)? else {
         return Ok(json!({"conflict":true,"base":base}));
     };
     let identity = storage::digest(format!("{}:{base}", work.report).as_bytes());
-    let Some(pr) = github_publish::publish(
+    let published = github_publish::publish(
         REPO,
         &identity,
         &head,
@@ -161,9 +166,15 @@ fn publish(
         gh.executable,
         Path::new("git"),
         root,
-    )?
-    else {
-        return Ok(json!({}));
+    );
+    let pr = match published {
+        Ok(Some(pr)) => pr,
+        Ok(None) => return Ok(json!({"flight":true})),
+        Err(error) if error.is::<github_publish::PublicationUncertain>() => {
+            return Ok(json!({"flight":true,
+                "hold_reason":format!("Queue report {} held. {error}", work.report)}));
+        }
+        Err(error) => return Err(error),
     };
     let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
     let state = || Ok(serde_json::to_value(store::show(root, None, Some(actor))?)?);
@@ -191,10 +202,23 @@ fn publish(
     match result {
         Err(error) if error.is::<manual::Blocker>() => Ok(json!({
                 "review":"blocker","review_detail":format!("{label}. {error}")})),
-        Err(error) => Ok(json!({"review_detail":label,
-            "hold_reason":format!("Queue {label} held. {error}")})),
+        Err(error) => {
+            let mut facts = json!({"review_detail":label,
+                "hold_reason":format!("Queue {label} held. {error}")});
+            if let Some(ci) = manual::ci_facts(&*error)
+                && let Some(rows) = ci.as_object()
+            {
+                for (key, value) in rows {
+                    facts[key] = value.clone();
+                }
+            }
+            if manual::review_pending(&*error) {
+                facts["flight"] = json!(true);
+            }
+            Ok(facts)
+        }
         Ok(progress) if progress["review_request"].is_string() => Ok(json!({
-            "review_request": progress["review_request"], "hold_reason":progress["review_request"]
+            "flight":true, "review_request": progress["review_request"], "hold_reason":progress["review_request"]
         })),
         Ok(progress) if progress["ready"].is_boolean() => Ok(json!({
             "review_detail":label, "check":progress,
@@ -314,6 +338,16 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
             } else {
                 json!({})
             };
+            if let Some(ci) = manual::ci_facts(&*error)
+                && let Some(rows) = ci.as_object()
+            {
+                for (key, value) in rows {
+                    facts[key] = value.clone();
+                }
+            }
+            if manual::review_pending(&*error) {
+                facts["flight"] = json!(true);
+            }
             facts["hold_reason"] = json!(format!("Queue report {} held. {error}", work.report));
             facts
         }
@@ -333,6 +367,7 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
             facts["conflict"] == true,
             facts["review"] == "blocker",
             !facts.is_null(),
+            &facts["ci"].as_str().map(str::to_owned),
         );
         match action {
             Action::Open => {

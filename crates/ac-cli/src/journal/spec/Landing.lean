@@ -158,17 +158,14 @@ theorem review_replay_requires_original_receipt (main auth actor key comment thr
 def serialEntry (gatePassed unique : Bool) (mode : Option String) : Bool :=
   gatePassed && unique && (mode == some "routine" || mode == some "decision")
 
-/-- A saved check grants priority only. Only one owner may resume or enter final validation. -/
-def serialTurn (owner firstReady hasReady : Bool) (reservations : Nat) : Bool :=
-  if reservations == 0 then !hasReady || firstReady else reservations == 1 && owner
+/-- An installation reservation admits only its owner and must be unique. -/
+def serialTurn (owner : Bool) (reservations : Nat) : Bool :=
+  reservations == 1 && owner
 
-theorem only_owner_resumes (owner firstReady hasReady : Bool) (n : Nat) (h : n ≠ 0)
-    (turn : serialTurn owner firstReady hasReady n = true) : owner = true ∧ n = 1 := by
-  simp [serialTurn, h] at turn
+theorem only_owner_resumes (owner : Bool) (n : Nat)
+    (turn : serialTurn owner n = true) : owner = true ∧ n = 1 := by
+  simp [serialTurn] at turn
   exact turn.symm
-
-theorem check_all_without_owner_or_ready (first : Bool) :
-    serialTurn false first false 0 = true := by rfl
 
 def serialLoad (active ready fenced : Bool) : Bool := active && (ready || fenced)
 
@@ -207,20 +204,50 @@ def action (f : Facts) : Action :=
   else if f.tested then .merge
   else .wait
 
-/-- A durable attempt supersedes all new integration work, even on restart. -/
-def serialAction (held proven installed conflict blocker observed : Bool) : Action :=
+/-- A durable attempt supersedes all new integration work, even on restart.
+A failed Verify run needs the worker's repair and must not hold later reports. -/
+def serialAction (held proven installed conflict blocker observed : Bool)
+    (ci : Option String) : Action :=
   if held then
     if !proven then .wait else if installed then .done else .install
-  else if conflict || blocker then .retry else if observed then .wait else .open
+  else if conflict || blocker || ci == some "failure" || ci == some "cancelled" ||
+      ci == some "startup_failure" || ci == some "timed_out" then .retry
+  else if observed then .wait else .open
 
-theorem uncertain_serial_merge_holds (installed conflict blocker observed : Bool) :
-    serialAction true false installed conflict blocker observed = .wait := by rfl
+theorem uncertain_serial_merge_holds (installed conflict blocker observed : Bool)
+    (ci : Option String) :
+    serialAction true false installed conflict blocker observed ci = .wait := by rfl
 
 theorem serial_repair_requires_finding (held proven installed conflict blocker observed : Bool)
-    (h : serialAction held proven installed conflict blocker observed = .retry) :
-    held = false ∧ (conflict = true ∨ blocker = true) := by
+    (ci : Option String) (h : serialAction held proven installed conflict blocker observed ci = .retry) :
+    held = false ∧ (conflict = true ∨ blocker = true ∨ ci = some "failure" ∨
+      ci = some "cancelled" ∨ ci = some "startup_failure" ∨ ci = some "timed_out") := by
   simp only [serialAction] at h
   split at h <;> grind
+
+/-- Scan in delivery order after the reservation and any in-flight publication.
+A candidate must improve strictly on the current choice to displace it. -/
+def serialPrefer (parked empty ready priorReady : Bool) (attempts prior : Nat) : Bool :=
+  !parked && (empty || (ready && !priorReady) || (ready == priorReady && attempts < prior))
+
+theorem parked_never_selected (empty ready priorReady : Bool) (a b : Nat) :
+    serialPrefer true empty ready priorReady a b = false := by
+  simp [serialPrefer]
+
+theorem ready_takes_precedence (a b : Nat) :
+    serialPrefer false false true false a b = true := by
+  simp [serialPrefer]
+
+theorem equal_priority_preserves_order (ready : Bool) (a b : Nat) :
+    serialPrefer false false ready ready a b = true ↔ a < b := by
+  cases ready <;> simp [serialPrefer]
+
+/-- A parked, failed or finished report releases the lane it held. -/
+def serialRelease (parked retry done : Bool) : Bool :=
+  parked || retry || done
+
+theorem parked_report_releases_the_lane (retry done : Bool) :
+    serialRelease true retry done = true := by rfl
 
 /-- The built-in GitHub adapter merges the exact head without an update round.
 CI on the pull request already covers the merged result, so a changed head
@@ -371,8 +398,10 @@ rust_module rules where
   emit_fn manualClear
   emit_fn reviewReplay
   emit_fn serialEntry
-  emit_fn serialTurn
   emit_fn serialLoad
+  emit_fn serialTurn
+  emit_fn serialPrefer
+  emit_fn serialRelease
   emit_fn mainRed
   emit_fn infraFailure
   emit_fn testFailure
