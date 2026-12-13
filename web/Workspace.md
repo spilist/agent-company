@@ -475,9 +475,10 @@ Selecting a whiteboard or conversation changes the address, so reload, a sent li
 A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows level 0 with a not-found notice.
 The Agent Company favicon gains a red dot while a decision waits.
 At company level, [decision alerts](src/DecisionPush.svelte) show the commander retrying and unconfirmed deliveries across the workspace.
-While a decision waits, the page also shows historical losses separately and checks this browser’s enrollment even when another device is enabled.
+Before the first decision, the page shows when no device is enabled or the count is unknown. Supported browsers offer enrollment to an unregistered device without prompting for permission until the commander taps.
+While a decision waits, the page shows historical losses separately and checks this browser’s enrollment even when another device is enabled.
 On an unregistered device, **Enable decision alerts on this device** starts Agent Company enrollment directly. Allow the browser’s permission request if prompted. On iPhone or iPad, add the page to the Home Screen and open it there first.
-[Settings](src/PushSettings.svelte) lets the commander choose one route per device, Agent Company, Overlord or Off. Enrollment applies to future decisions and preserves choices saved on other devices.
+[Settings](src/PushSettings.svelte) lets the commander choose one route per device, Agent Company, Overlord or Off. Enrollment applies to future decisions. The shortcut preserves saved choices and directs the commander to Settings if replacing an existing browser subscription would be necessary.
 Agent Company sends no alerts for comments, reports or waits. Overlord manages its own notifications independently.
 The page shows no time of its last update; it says so only when the connection is lost, and until the first answer about who is looking it draws an empty frame, so the access-key form appears only when the tailnet identity is not recognised.
 The server answers a path under `/agent-company` that is no file and no API route with the page, only for a request that accepts HTML.

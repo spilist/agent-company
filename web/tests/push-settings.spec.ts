@@ -137,12 +137,14 @@ test('worker opens only workspace URLs and falls back for foreign destinations',
   expect(opened).toEqual(['https://ac.test/agent-company/ac/mission:test/thread', 'https://ac.test/agent-company/', 'https://ac.test/agent-company/']);
 });
 
-test('level 0 offers direct enrollment for this device while decisions wait, preserving saved routes and opt-outs', async ({ page }, info) => {
+test('level 0 offers enrollment before the first decision and preserves existing subscriptions, routes and opt-outs', async ({ page }, info) => {
   const f = new Fixture();
   const writes: unknown[] = [];
   let stored = { route: 'off', registered: false, decisions: true, comments: false };
   let eligible = 0;
-  let retrying = 7;
+  let retrying = 0;
+  let vapid = 'AQID';
+  let first = true;
   let legacy = false;
   try {
     await f.start();
@@ -154,36 +156,57 @@ test('level 0 offers direct enrollment for this device while decisions wait, pre
       const json = await response.json();
       if (eligible) json.push_decisions = eligible;
       if (legacy) delete json.push_decisions;
-      json.push_delivery = { rejected: 3, uncertain: 1, retrying, uncertainExpired: 0, dropped: 0, captureFailed: 0 };
+      if (!first) json.push_delivery = { rejected: 3, uncertain: 1, retrying, uncertainExpired: 0, dropped: 0, captureFailed: 0 };
       await route.fulfill({ response, json });
     });
-    await page.route('**/api/push/vapid', route => route.fulfill({ json: { publicKey: 'AQID' } }));
+    await page.route('**/api/push/vapid', route => route.fulfill({ json: { publicKey: vapid } }));
     await page.route('**/api/push/settings/*', async route => {
       if (route.request().method() === 'GET') {
         if (!eligible) return route.continue();
         return route.fulfill({ json: legacy ? { ...stored, registered: undefined } : stored });
       }
       writes.push(route.request().postDataJSON());
-      if (!eligible) return route.continue();
+      if (!first && !eligible) return route.continue();
       stored = { ...stored, registered: true, route: 'ac' };
       await route.fulfill({ json: stored });
     });
     await f.connect(page);
-    const area = page.getByRole('region', { name: 'Decisions waiting for you' });
+    const area = page.locator('main.workspace');
     const button = area.getByRole('button', { name: 'Enable decision alerts on this device' });
-    await expect(area).toContainText('7 retrying');
-    await expect(area).not.toContainText('history');
-    await expect(button).toHaveCount(0);
+    await expect(area).toContainText('No device has decision alerts enabled');
+    await expect(area).not.toContainText('Workspace alert history');
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath('empty-390.png') });
+    await button.click();
+    await expect(area).toContainText('set up for future decisions');
+    expect(writes).toHaveLength(1);
+    eligible = 1;
     for (let i = 1; i <= 3; i++) {
       const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'A matter to decide.', session: 'fixture-codex' })).result.thread;
       if (i === 1) await f.enroll();
       await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first? ' + i, options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null });
+      if (i === 1) {
+        await expect(area.locator('[data-decision]')).toHaveCount(1);
+        await expect(button).toHaveCount(0);
+        await expect(area).not.toContainText('No device has decision alerts enabled');
+        await page.screenshot({ path: info.outputPath('first-390.png') });
+      }
     }
+    first = false;
+    eligible = 0;
+    retrying = 7;
+    await page.evaluate(() => localStorage.removeItem('ac.push.device'));
     await page.reload();
     await expect(area).toContainText('No device has decision alerts enabled');
     await expect(area.locator('[data-decision]')).toHaveCount(3);
     await expect(button).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath('enroll-390.png') });
+    vapid = 'BAUG';
+    await button.click();
+    await expect(area.getByRole('alert')).toContainText('different subscription');
+    expect(await page.evaluate(() => 'oldUnsubscribed' in window)).toBe(false);
+    expect(writes).toHaveLength(1);
+    vapid = 'AQID';
     // Another tab opts out after the offer was rendered.
     const id = await page.evaluate(() => localStorage.getItem('ac.push.device'));
     const settings = `${f.origin}/agent-company/api/push/settings/${id}`;
@@ -195,14 +218,15 @@ test('level 0 offers direct enrollment for this device while decisions wait, pre
     expect(await (await page.request.get(settings, { headers })).json()).toMatchObject({ ...off, registered: true });
     await page.evaluate(() => localStorage.removeItem('ac.push.device'));
     eligible = 1;
+    stored = { route: 'off', registered: false, decisions: true, comments: false };
     await page.reload();
     await expect(area).toContainText('7 retrying · 1 unconfirmed');
     await expect(area).toContainText('Workspace alert history · 3 rejected');
     await expect(area).not.toContainText('No device');
     await button.click();
     await expect(area).toContainText('set up for future decisions');
-    expect(writes).toHaveLength(2);
-    expect(writes[1]).toMatchObject({ route: 'ac', registerOnly: true, comments: false, decisions: true, subscription: { endpoint: 'https://push.test/ac' } });
+    expect(writes).toHaveLength(3);
+    expect(writes[2]).toMatchObject({ route: 'ac', registerOnly: true, comments: false, decisions: true, subscription: { endpoint: 'https://push.test/ac' } });
     retrying = 0;
     for (const route of ['overlord', 'off', 'ac']) {
       stored = { ...stored, route, decisions: route !== 'ac' };
@@ -230,6 +254,6 @@ test('level 0 offers direct enrollment for this device while decisions wait, pre
     await page.reload();
     await expect(area).toContainText('Add this page to your Home Screen');
     await expect(button).toHaveCount(0);
-    expect(writes).toHaveLength(2);
+    expect(writes).toHaveLength(3);
   } finally { await f.close(); }
 });

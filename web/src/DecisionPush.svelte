@@ -9,6 +9,7 @@
   let error = $state('');
   let busy = $state(false);
   let saved = $state(false);
+  const checkDevice = $derived(pending || !data.push_decisions);
   const delivery = $derived(data.push_delivery);
   const problems = $derived([
     delivery?.retrying && `${delivery.retrying} retrying`,
@@ -22,7 +23,7 @@
   ].filter(Boolean).join(' · '));
 
   async function check() {
-    if (!pending || busy) return;
+    if (!checkDevice || busy) return;
     saved = false;
     busy = true;
     try {
@@ -35,7 +36,7 @@
       error = 'Could not check decision alerts on this device.';
     } finally { busy = false; }
   }
-  $effect(() => { if (pending) void untrack(check); });
+  $effect(() => { if (checkDevice) void untrack(check); });
   async function enable() {
     if (!status || busy) return;
     busy = true;
@@ -53,8 +54,8 @@
 
 <svelte:window onfocus={check} />
 {#if problems}<p>Workspace decision alerts · {problems}</p>{/if}
-{#if pending}
-  {#if history}<p>Workspace alert history · {history}</p>{/if}
+{#if checkDevice}
+  {#if pending && history}<p>Workspace alert history · {history}</p>{/if}
   {#if saved}
     <p role="status">This device is set up for future decisions.</p>
   {:else}
@@ -62,8 +63,8 @@
     {:else if data.push_decisions == null || !delivery}<p>Workspace decision alert status is unknown.</p>{/if}
     {#if status?.transportError}<p>{status.transportError}</p>
     {:else if status?.registered === false && status.route === 'off' && status.decisions}
-      {#if block}<p>{block}</p>
-      {:else}<button type="button" disabled={busy} onclick={enable}>Enable decision alerts on this device</button>{/if}
+      {#if !block}<button type="button" disabled={busy} onclick={enable}>Enable decision alerts on this device</button>
+      {:else if pending}<p>{block}</p>{/if}
     {:else if status?.route === 'ac' && status.decisions}
       {#if block}<p>{block}</p>
       {:else if status.subscriptionMissing}<p>Decision alerts need a new subscription on this device. Re-enroll in Settings.</p>{/if}

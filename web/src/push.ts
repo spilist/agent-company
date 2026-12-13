@@ -63,7 +63,7 @@ export function pushBlock(): string {
   if (Notification.permission === 'denied') return 'Allow notifications in your browser settings to receive decision alerts.';
   return '';
 }
-async function subscribe(endpoint: string, root: string, token: string): Promise<Subscription> {
+async function subscribe(endpoint: string, root: string, token: string, registerOnly = false): Promise<Subscription> {
   const block = pushBlock();
   if (block) throw new Error(block);
   const permission = await Notification.requestPermission();
@@ -79,6 +79,7 @@ async function subscribe(endpoint: string, root: string, token: string): Promise
     const previous = subscription.options.applicationServerKey;
     const bytes = previous ? new Uint8Array(previous) : new Uint8Array();
     if (bytes.length !== key.length || bytes.some((byte, index) => byte !== key[index])) {
+      if (registerOnly) throw new Error('This browser already has a different subscription. Review it in Settings.');
       if (!await subscription.unsubscribe()) throw new Error('The old subscription could not be replaced.');
       subscription = null;
     }
@@ -87,7 +88,7 @@ async function subscribe(endpoint: string, root: string, token: string): Promise
   return { endpoint: subscription.endpoint, p256dh: encodeKey(subscription.getKey('p256dh')), auth: encodeKey(subscription.getKey('auth')) };
 }
 export async function savePushSettings(endpoint: string, root: string, token: string, device: string, settings: PushSettings & { registerOnly?: boolean }, overlordEndpoint?: string): Promise<PushSettings> {
-  const subscription = settings.route === 'ac' ? await subscribe(endpoint, root, token) : undefined;
+  const subscription = settings.route === 'ac' ? await subscribe(endpoint, root, token, settings.registerOnly) : undefined;
   return request(`${endpoint}/push/settings/${encodeURIComponent(device)}`, token, 'PUT', { ...settings, ...(subscription ? { subscription } : {}), ...(overlordEndpoint ? { overlordEndpoint } : {}) });
 }
 /** Opens synchronously while the user gesture is active; only the selected Overlord window may reply. */
