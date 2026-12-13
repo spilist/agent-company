@@ -5,7 +5,7 @@ moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "AcDuty"
-roots = ["Duty"]
+roots = ["Duty", "Perf"]
 
 [[lean_exe]]
 name = "dutyspec"
