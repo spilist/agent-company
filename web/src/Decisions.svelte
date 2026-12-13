@@ -2,12 +2,23 @@
   import DecisionHistory from './DecisionHistory.svelte';
   import DecisionPush from './DecisionPush.svelte';
   import DecisionSubject from './DecisionSubject.svelte';
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
   import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, repositoryOf, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
   // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation.
-  let { archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds }: { archive?: Workspace; loadHistory?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
+  // The full board's head offers one tap past the list to the goals, shown only where Goals is drawn; the first read passes `goals`, which reads the board first.
+  let { archive, loadHistory, goals, data, root, open, visit, at, repository = '', enter, push, grounds }: { archive?: Workspace; loadHistory?: () => void; goals?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
   let expanded = $state(false);
   export function showHistory() { expanded = true; }
+  let section = $state<HTMLElement>(), said = $state(false);
+  /** Scrolls to Goals and moves focus there; with no goal drawn, says so beside the heading instead. */
+  export function toGoals() {
+    const goals = section?.closest('main')?.querySelector<HTMLElement>('.goals');
+    said = !goals;
+    if (goals) { goals.tabIndex = -1; goals.scrollIntoView({ block: 'start' }); goals.focus({ preventScroll: true }); return; }
+    void tick().then(() => { const none = section?.querySelector<HTMLElement>('.said'); none?.scrollIntoView({ block: 'nearest' }); none?.focus({ preventScroll: true }); });
+  }
+  // The notice holds only while no goal is open here.
+  const anyGoal = $derived(data.goals.some(g => !g.closed && (!repository || g.repository === repository)));
   let opened = $state<string[]>([]);
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
@@ -41,9 +52,11 @@
 </script>
 
 {#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
-<section class="decisions board-section" aria-label="Decisions waiting for you">
+<section class="decisions board-section" aria-label="Decisions waiting for you" bind:this={section}>
   <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
     {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => expanded = !expanded)}>History</button>{/if}
+    {#if goals || archive}<button class="past to-goals" onclick={goals ?? toGoals}>Go to goals<span aria-hidden="true">{' ↓'}</span></button>{/if}
+    {#if said && !anyGoal}<span class="none said" role="status" tabindex="-1" onblur={() => said = false}>No goal is open here.</span>{/if}
   </p>
   {#if expanded && archive}
     <DecisionHistory data={archive} {root} {repository} {navigate} />
@@ -79,6 +92,11 @@
   .head { gap: 0 var(--g3); align-items: center; }
   .past { margin: calc(-1 * var(--g3)) 0 calc(-1 * var(--g3)) auto; min-height: var(--tap); padding: 0; border: 0; background: transparent; text-decoration: underline; }
   .none { color: var(--dim); }
+  .past + .to-goals { margin-left: 0; }
+  .to-goals { display: none; }
+  :global(.stage:has(.goals, .first-read)) .to-goals { display: block; }
+  /* Goals reached this way sits at the top of the stage, so its keyboard outline is drawn inside. */
+  :global(main.workspace .goals:focus-visible) { outline-offset: -2px; }
   .decision { border-left: 6px solid var(--need); display: grid; gap: var(--g3); }
   .ask { margin: 0; font-size: var(--fs-read); line-height: 1.5; color: var(--fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .ask.whole { display: block; -webkit-line-clamp: none; line-clamp: none; overflow: visible; }
