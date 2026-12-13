@@ -92,6 +92,8 @@ A new or edited message restores the card. A question needing you or a kept draf
 This is a display preference. It leaves tasks, promises, delivery and reply obligations unchanged.
 
 Tap **Machines** on the left rail to check [CLI readiness and last work](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>).
+Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
+Machines without a current check or any reports appear below the table.
 When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
 Neither table opens when you expand the sidebar or select Terminals.
 Choose the other button to switch tables.
