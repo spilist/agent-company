@@ -349,7 +349,7 @@ Keep judgments reserved to the commander open for the decision below.
 Keep the task in `reported` through installation.
 Use the report's PR number as `PR`.
 Resolve any open questions on or affecting the task first.
-Asking a new question replaces the open question on that thread.
+Asking a new question replaces the open question on that thread, except that only a question for the commander can replace the commander's question.
 Check both current and previous filenames.
 The workspace builds from `web/` and imports shared components, styles and viewport logic from `vendor/overlord/web/`.
 Markdown documentation (`.md`) under either tree alone needs no screen decision.
@@ -434,11 +434,13 @@ Land counts main's choice only when all of these hold:
 
 - The same session asked and answered, and the server recorded both as written by main (`main_at_write`). A choice written as main survives relief. An answer written after relief does not count.
 - The question has grounds and offers exactly `Install <head>` for this report and head. The answer is exactly that option, and the question carries every difference image.
-- No commander message appeared on the task after main's question. Read any such message and decide again.
+- No commander message appeared in the task conversation after main's question. Read any such message, and later commander messages elsewhere, and decide again.
 - No commander hold applies. A commander's choice on this report always wins. A commander's `Hold` or other refusal on any report of the task stands until the commander approves. Main also cannot decide while a commander question on this report is unanswered and was not settled by the commander, for example one withdrawn by main, or while any related commander question is still open or being redone.
 - Withdrawn or stale commander questions from an older report do not block main. An earlier commander approval of another head neither carries over nor blocks main.
 
 Main's own question cannot replace a commander's question in the conversation, whether it is open or answered.
+To clear a hold or an unsettled commander question, ask the commander `Install <head>` on this report.
+Any commander answer other than the exact install option counts as a refusal until the commander approves.
 
 For a question to the commander, wait for the commander's affirmative choice on that report.
 A direct answer must be exactly `Install <head>`.

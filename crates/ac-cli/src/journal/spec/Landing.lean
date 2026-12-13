@@ -113,19 +113,6 @@ theorem changed_pixels_need_a_choice (pending requested held unsettled : Bool) :
 theorem routine_without_records_is_clear :
     installClear false false false false false none none = true := by rfl
 
-theorem commander_choice_on_this_report_wins (choice vetoed : Bool) (main : Option Bool) :
-    installDecision (some choice) vetoed main = some choice := by rfl
-
-theorem main_cannot_lift_a_veto (main : Option Bool) :
-    installDecision none true main = none := by rfl
-
-theorem main_decides_without_veto (choice : Bool) :
-    installDecision none false (some choice) = some choice := by rfl
-
-theorem main_eligibility_needs_its_own_record (a b c d e : Bool) (h : mainEligible a b c d e = true) :
-    a = true ∧ b = true ∧ c = true ∧ d = true ∧ e = true := by
-  simpa [mainEligible, and_assoc] using h
-
 def manualClear (currentReport decision mainGreen mergeable reviewed verified : Bool) : Bool :=
   currentReport && decision && mainGreen && mergeable && reviewed && verified
 

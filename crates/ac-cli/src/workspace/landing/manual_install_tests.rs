@@ -44,6 +44,8 @@ fn comment<'a>(view: &'a mut Value, id: &str) -> &'a mut Value {
         .unwrap()
 }
 
+type Break = (&'static str, fn(&mut Value));
+
 fn clear(view: &Value) -> bool {
     decision_for(
         view,
@@ -73,7 +75,7 @@ fn main_record_is_read_from_its_own_written_as_main_comments() {
     let mut base = workspace();
     decide(&mut base, "mq", "report", &install());
     assert!(clear(&base));
-    let breaks: [(&str, fn(&mut Value)); 7] = [
+    let breaks: [Break; 7] = [
         ("answer not written as main", |v| {
             comment(v, "mq-answer")["main_at_write"] = Value::Null
         }),

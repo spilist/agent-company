@@ -390,6 +390,7 @@ Main's corrections on the task added two more constraints:
 
 A commander question on the current report that main withdrew now holds a routine landing as well.
 Only the commander settles it.
+A commander answer other than the exact install option, such as a conditional free-text reply, also counts as a refusal across reports until the commander approves. This keeps conditions from being read by wording.
 Authorship comes from the server's write-time record in the comment source. Show projects it as `main_at_write`, and it is never inferred from commission intervals.
 The [review decision](#review-meaning) reads the same projection. `landing_review` only marks the record kind.
 
