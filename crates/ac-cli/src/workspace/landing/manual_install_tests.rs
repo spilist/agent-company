@@ -152,4 +152,21 @@ fn commander_precedence_and_the_older_report_cases() {
     view["questions"][0]["state"] = json!("stale");
     decide(&mut view, "mq", "report", &install());
     assert!(!clear(&view));
+
+    // Replacing a commander install question carries it only with another install question.
+    for (options, carried) in [
+        (json!(["Monday", "Tuesday"]), false),
+        (json!([install(), "Hold"]), true),
+    ] {
+        let mut view = workspace();
+        ask_commander(&mut view, "cq", "report", &install(), None);
+        let body = if carried { install() } else { "Monday".into() };
+        ask_commander(&mut view, "next", "report", "Monday", Some(&body));
+        view["questions"][1]["options"] = options;
+        view["questions"][0]["current"] = json!(false);
+        view["questions"][0]["state"] = json!("superseded");
+        view["questions"][0]["superseded_by"] = json!("next");
+        decide(&mut view, "mq", "report", &install());
+        assert_eq!(clear(&view), carried, "{}", view["questions"][1]["options"]);
+    }
 }

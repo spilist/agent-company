@@ -63,12 +63,17 @@ pub(in crate::workspace::landing) fn decision_for(
             q["state"] == "mending",
         );
         let same = direct && q["basis"]["task"]["report"] == report["id"];
-        // Only the commander settles a commander question: a withdrawal by anyone else or a
-        // replacement by another kind of question leaves it in force on this report.
+        // Only the commander settles a commander question: a withdrawal by anyone else, or a
+        // replacement that does not ask the same kind of decision, leaves it in force.
+        let successor = questions.iter().find(|n| n["id"] == q["superseded_by"]);
         let settled = q["withdrawal"]["actor"] == "commander"
-            || questions
-                .iter()
-                .any(|n| n["id"] == q["superseded_by"] && n["respondent"] == "commander");
+            || successor.is_some_and(|n| {
+                generated::carried_by(
+                    n["respondent"] == "commander",
+                    install_option(q).is_ok_and(|o| o.is_some()),
+                    install_option(n).is_ok_and(|o| o.is_some()),
+                )
+            });
         unsettled |= generated::commander_unsettled(
             for_commander,
             related,

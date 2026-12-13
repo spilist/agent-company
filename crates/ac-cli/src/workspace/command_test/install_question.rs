@@ -127,4 +127,30 @@ fn main_install_decision_keeps_write_time_authorship_and_the_commanders_question
             .iter()
             .all(|c| c["sequence"].is_i64())
     );
+    // A commander install question replaced by an unrelated commander question stays linked, and
+    // the successor offers no install choice, so decision_for keeps the original in force.
+    assert!(
+        ask(&w, "install-ask", "worker-b", &task, "commander", None)
+            .status
+            .success()
+    );
+    w.apply(
+        "unrelated",
+        "worker-b",
+        json!({"operation":"question","thread":task,"basis":thread(&w,&task)["basis"],"body":"Which day?",
+            "options":["Monday","Tuesday"],"respondent":"commander","affects":[],"supersedes":"install-ask"}),
+    );
+    let view = w.show();
+    let find = |id: &str| {
+        view["questions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|q| q["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(find("install-ask")["superseded_by"], "unrelated");
+    assert!(find("install-ask")["answer"].is_null());
+    assert_eq!(find("unrelated")["options"], json!(["Monday", "Tuesday"]));
 }

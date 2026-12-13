@@ -71,6 +71,15 @@ settled it, or it belongs to an older report and was withdrawn. A stale question
 def commanderUnsettled (forCommander related answered settled thisReport outstanding : Bool) : Bool :=
   forCommander && related && !answered && !settled && (thisReport || outstanding)
 
+/-- A replacement carries a commander question only when it is also for the commander and, for an
+installation question, asks an installation choice again. Anything else leaves the original in force. -/
+def carriedBy (commanderSuccessor installQuestion installSuccessor : Bool) : Bool :=
+  commanderSuccessor && (!installQuestion || installSuccessor)
+
+theorem an_unrelated_replacement_never_carries_an_install_question (commanderSuccessor : Bool) :
+    carriedBy commanderSuccessor true false = false := by
+  cases commanderSuccessor <;> rfl
+
 theorem closed_question_on_an_older_report_never_vetoes (f r a s : Bool) :
     commanderUnsettled f r a s false false = false := by
   cases f <;> cases r <;> cases a <;> cases s <;> rfl
@@ -353,6 +362,7 @@ rust_module rules where
   emit_fn illustrated
   emit_fn decisionClear
   emit_fn mainEligible
+  emit_fn carriedBy
   emit_fn commanderUnsettled
   emit_fn installDecision
   emit_fn installClear

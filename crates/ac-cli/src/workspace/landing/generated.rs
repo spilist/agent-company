@@ -105,6 +105,14 @@ pub fn main_eligible(self_asked: bool, asked_as_main: bool, answered_as_main: bo
     (((self_asked && asked_as_main) && answered_as_main) && grounded) && quiet
 }
 
+/// A replacement carries a commander question only when it is also for the commander and, for an
+/// installation question, asks an installation choice again. Anything else leaves the original in force.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn carried_by(commander_successor: bool, install_question: bool, install_successor: bool) -> bool {
+    commander_successor && (!install_question || install_successor)
+}
+
 /// An unanswered commander question leaves the decision to the commander unless the commander
 /// settled it, or it belongs to an older report and was withdrawn. A stale question still counts.
 #[rustfmt::skip]
@@ -491,6 +499,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "illustrated" => illustrated(Case::read(&args[0]), Case::read(&args[1])).show(),
         "decision_clear" => decision_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "main_eligible" => main_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "carried_by" => carried_by(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "commander_unsettled" => commander_unsettled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "install_decision" => install_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "install_clear" => install_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
