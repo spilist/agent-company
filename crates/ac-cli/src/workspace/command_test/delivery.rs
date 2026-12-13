@@ -595,3 +595,62 @@ fn upgrade_delivers_the_missed_commander_message_but_not_own_messages() {
     assert!(!text.contains("Missed by worker"), "{text}");
     assert!(!text.contains("Already seen by worker"), "{text}");
 }
+
+#[test]
+fn terminals_list_every_overlord_host_and_a_silent_one_holds_back_no_other() {
+    let mut w = Workspace::empty();
+    let far = Overlord::start(&w, vec![pane("%1", "claude", "there", "idle", json!({}))]);
+    let stand = Overlord::start(&w, vec![pane("%1", "codex", "here", "idle", json!({}))]);
+    w.start();
+    // Two peers that accept the connection and never answer: each costs its own timeout.
+    let silent: Vec<_> = (0..2).map(|_| Overlord::reserve()).collect();
+    let mut peers = vec![
+        json!({"name":"fixture","url":"http://127.0.0.1:9"}),
+        json!({"name":"far","url":far.0.lock().unwrap().base}),
+    ];
+    peers.extend(
+        silent
+            .iter()
+            .enumerate()
+            .map(|(i, (_, url))| json!({"name":format!("silent{i}"),"url":url})),
+    );
+    stand.set_peers(peers);
+    let commander = std::fs::read_to_string(w.credential("commander")).unwrap();
+    let begun = Instant::now();
+    let answer: Value = ureq::get(format!("{}/api/sidebar", w.endpoint))
+        .header("Authorization", format!("Bearer {commander}"))
+        .call()
+        .unwrap()
+        .body_mut()
+        .read_json()
+        .unwrap();
+    let took = begun.elapsed();
+    let hosts = answer["hosts"].as_array().unwrap();
+    let names: Vec<_> = hosts.iter().map(|h| h["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        ["fixture", "far", "silent0", "silent1"],
+        "own host first, itself never twice"
+    );
+    for (host, agent) in [(&hosts[0], "codex"), (&hosts[1], "claude")] {
+        assert_eq!(host["sessions"][0]["pane"], "%1", "{answer}");
+        assert_eq!(host["sessions"][0]["agent"], agent, "{answer}");
+    }
+    assert_eq!(hosts[2]["sessions"], Value::Null, "unknown, not empty");
+    assert_eq!(hosts[3]["sessions"], Value::Null, "unknown, not empty");
+    assert!(
+        took < Duration::from_millis(3500),
+        "silent hosts are read side by side: {took:?}"
+    );
+    for (listener, _) in &silent {
+        let (mut peer, _) = listener.accept().unwrap();
+        let mut head = [0u8; 2048];
+        let read = peer.read(&mut head).unwrap();
+        let head = String::from_utf8_lossy(&head[..read]).to_ascii_lowercase();
+        assert!(head.starts_with("get /api/sessions?watcher=1 "), "{head}");
+        assert!(
+            !head.contains("authorization") && !head.contains(commander.trim()),
+            "{head}"
+        );
+    }
+}

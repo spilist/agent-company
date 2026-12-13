@@ -112,6 +112,9 @@ pub fn peers(base: &str) -> Result<(String, Vec<Peer>)> {
         .get(format!("{base}/api/peers"))
         .header("x-overlord", "ac")
         .call()?;
+    if !response.status().is_success() {
+        return Err(format!("overlord answered {}", response.status()).into());
+    }
     let body: Value = response.body_mut().read_json()?;
     let name = body["self"]
         .as_str()
@@ -120,6 +123,19 @@ pub fn peers(base: &str) -> Result<(String, Vec<Peer>)> {
     let peers: Vec<Peer> = serde_json::from_value(body["peers"].clone())
         .map_err(|_| "overlord listed no readable peers")?;
     Ok((name, peers))
+}
+
+/// Each host to read with its address: this host first, then every peer that is not itself.
+pub fn hosts(base: &str) -> Result<Vec<(String, String)>> {
+    let (name, peers) = peers(base)?;
+    let mut hosts = vec![(name.clone(), base.to_owned())];
+    hosts.extend(
+        peers
+            .into_iter()
+            .filter(|p| p.name != name)
+            .map(|p| (p.name, p.url)),
+    );
+    Ok(hosts)
 }
 
 /// An answer from overlord, or its refusal.
