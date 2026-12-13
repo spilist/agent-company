@@ -170,6 +170,8 @@
   --width-note: 238px;
   --width-heading: calc(100% - var(--g8));
   --width-clock: 8ch;
+  --width-goal: 400px;
+  --width-goal-name: 9em;
   --width-source: min(300px, 75vw);
   --width-tip: 80vw;
   --width-thumb: 56px;
