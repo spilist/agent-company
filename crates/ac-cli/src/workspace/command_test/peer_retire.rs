@@ -44,8 +44,12 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
     peer.stand.set(vec![opencode("%5", 180, 1, "running", false)]);
     let registered = peer.step(&w);
     assert_eq!((entry(&registered, &a)["act"].clone(), registered["reserve"]["act"].clone()), (json!("register"), json!("busy")), "{registered}");
-    // A reports and commits; then Overlord cannot read its input box.
+    // A reports and commits; main revises the task and takes its conversation back, and then
+    // Overlord cannot read A's input box.
     take_and_report(&w, &a, TASK);
+    w.apply("revise", "commander", json!({"operation":"revise","task":TASK,"expected":w.basis_for(TASK),"title":"Peer work","requirements":"Reports again.","consumer":"commander","reason":"Main revised it"}));
+    let mine = thread(&w.show(), TASK);
+    w.apply("back", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":mine["generation"],"session":a}));
     peer.stand.set(vec![opencode("%5", 180, 1, "idle", true), shell("%5", 81, 2)]);
     let before = typed(&peer, "native-180");
     // With every slot taken the peer asks for nothing.
@@ -61,6 +65,10 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
     let b_start = next["reserve"].clone();
     assert_eq!((b_start["act"].clone(), b_start["task"].clone()), (json!("started"), json!(SECOND)), "{next}");
     let b = b_start["name"].as_str().unwrap().to_owned();
+    // A's reservation still fences its revised task: nothing on the controller can start it.
+    let hand = Command::new(env!("CARGO_BIN_EXE_ac")).args(["worker", "start"]).arg(&w.store).arg(&w.endpoint).arg(w.credential(MAIN))
+        .args(["by-hand", TASK, "codex", "%1"]).env("AC_SLOTS", w.directory.path().join("slots")).output().unwrap();
+    assert!(String::from_utf8_lossy(&hand.stderr).contains("already holds a slot"), "{hand:?}");
     assert_eq!(typed(&peer, "native-180"), before, "nothing is typed while A's input cannot be read");
     // B progresses through registration while A still waits.
     let unseen = peer.step(&w);
