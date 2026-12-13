@@ -290,7 +290,7 @@ fn worker_origin_separates_verified_words_from_corrections_that_came_after() {
     assert_eq!(ids(&source["commander_after_scope"]), ["after-post"]);
     assert_eq!(ids(&source["amended_after_creation"]), ["second"]);
     assert_eq!(
-        ids(&o["later"]["task_thread"]["commander"]),
+        ids(&o["later"]["task_threads"][0]["commander"]),
         ["task-correction"]
     );
     assert_eq!(o["later"]["terminal"]["state"], "unknown");
@@ -354,4 +354,16 @@ fn worker_origin_keeps_a_delegated_open_unknown_and_a_commander_open_verified() 
             .any(|m| m.as_str().unwrap().contains("unknown, not zero"))
     );
     assert!(!main.is_empty());
+    w.apply("second-conversation", "commander", json!({"operation":"discuss","target":{"kind":"task","id":delegated},"body":"A correction in a new conversation about this task.","session":null}));
+    let o = origin(&w, &delegated);
+    let threads = o["later"]["task_threads"].as_array().unwrap();
+    assert_eq!(threads.len(), 2);
+    assert_eq!(
+        threads
+            .iter()
+            .map(|t| t["commander"].as_array().unwrap().len())
+            .sum::<usize>(),
+        1
+    );
+    assert_eq!(o["scope"]["state"], "unlinked");
 }

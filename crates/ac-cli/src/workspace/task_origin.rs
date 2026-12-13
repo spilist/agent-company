@@ -8,7 +8,7 @@
 use super::generated::origin_words;
 use serde_json::{Value, json};
 
-fn find<'a>(list: &'a Value, pred: impl Fn(&Value) -> bool) -> Option<&'a Value> {
+fn find(list: &Value, pred: impl Fn(&Value) -> bool) -> Option<&Value> {
     list.as_array()?.iter().find(|v| pred(v))
 }
 
@@ -43,6 +43,18 @@ fn amended_after(comment: &Value, at: &str) -> bool {
     }
 }
 
+/// The actor of the revision that last changed the requirements, not of a later revision that
+/// kept them.
+fn requirements_author(revisions: &[Value]) -> &str {
+    let mut author = "";
+    for (i, r) in revisions.iter().enumerate() {
+        if i == 0 || r["requirements"] != revisions[i - 1]["requirements"] {
+            author = r["actor"].as_str().unwrap_or("");
+        }
+    }
+    author
+}
+
 /// Derive the origin summary for `task` from a `show` snapshot.
 pub(crate) fn derive(view: &Value, task: &str) -> Value {
     let Some(journal_task) = find(&view["journal"]["tasks"], |t| t["id"] == task) else {
@@ -52,23 +64,31 @@ pub(crate) fn derive(view: &Value, task: &str) -> Value {
             "missing": ["The task is not in this view, so nothing about its words can be established."],
         });
     };
-    let revisions = journal_task["revisions"].as_array();
-    let first_actor = revisions
-        .and_then(|r| r.first())
-        .and_then(|r| r["actor"].as_str())
-        .unwrap_or("");
-    let requirements_by = revisions
-        .and_then(|r| r.last())
-        .and_then(|r| r["actor"].as_str())
-        .unwrap_or("");
-    let task_thread = find(&view["threads"], |t| {
-        t["target"]["kind"] == "task" && t["target"]["id"] == task
-    })
-    .and_then(|t| t["id"].as_str());
+    let revisions = journal_task["revisions"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let first = revisions.first();
+    let first_actor = first.and_then(|r| r["actor"].as_str()).unwrap_or("");
+    let requirements_by = requirements_author(revisions);
+    let task_threads: Vec<&str> = view["threads"]
+        .as_array()
+        .map(|t| {
+            t.iter()
+                .filter(|t| t["target"]["kind"] == "task" && t["target"]["id"] == task)
+                .filter_map(|t| t["id"].as_str())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut task_comments: Vec<&Value> = task_threads
+        .iter()
+        .flat_map(|t| thread_comments(view, t))
+        .collect();
+    task_comments.sort_by_key(|c| c["sequence"].as_i64());
     let work = view["interpretations"].as_array().and_then(|i| {
         i.iter()
-            .filter(|i| i["kind"] == "work" && i["object"] == task)
-            .last()
+            .rev()
+            .find(|i| i["kind"] == "work" && i["object"] == task)
     });
     let mission_source = journal_task["mission"].as_str().and_then(|m| {
         find(&view["journal"]["missions"], |x| x["id"] == m)
@@ -85,23 +105,30 @@ pub(crate) fn derive(view: &Value, task: &str) -> Value {
                 .into(),
         );
     }
-    let task_comments = task_thread
-        .map(|t| thread_comments(view, t))
-        .unwrap_or_default();
+    if task_threads.is_empty() {
+        missing.push(
+            "No conversation about this task is visible, so corrections made on it are unknown."
+                .into(),
+        );
+    }
     let (kind, words, scope, opening) = if let Some(work) = work {
         let thread = work["thread"].as_str().unwrap_or("");
         let covered = work["basis"]["coverage"]["count"].as_u64();
-        let entry = find(&view["work_sources"], |e| e["task"] == task);
-        let verified = entry.is_some_and(|e| e["state"] == "verified");
+        let entry = view["work_sources"].as_array().and_then(|e| {
+            e.iter()
+                .rev()
+                .find(|e| e["task"] == task && e["thread"] == thread)
+        });
         let commander = entry
-            .filter(|_| verified)
+            .filter(|e| e["state"] == "verified" && covered.is_some())
             .and_then(|e| e["messages"].as_array())
             .map(|m| m.len() as u64);
-        let words = origin_words(true, verified && covered.is_some(), commander.unwrap_or(0));
-        match (verified, commander) {
-            (true, Some(0)) => missing.push(format!("The creation scope of conversation {thread} was verified with {} messages and none is the commander's: the commander's words for this work are not in that scope.", covered.unwrap_or(0))),
-            (true, _) => {}
-            _ => missing.push(format!("The creation scope of conversation {thread} could not be verified ({}); the commander's words at creation are unknown, not zero.", entry.and_then(|e| e["reason"].as_str()).unwrap_or("no source projection for this work"))),
+        let verified = commander.is_some();
+        let words = origin_words(true, verified, commander.unwrap_or(0));
+        match commander {
+            Some(0) => missing.push(format!("The creation scope of conversation {thread} was verified with {} messages and none is the commander's: where the commander's words for this work are is unknown, so read later, terminal and nearest_captured_input.", covered.unwrap_or(0))),
+            Some(_) => {}
+            None => missing.push(format!("The creation scope of conversation {thread} could not be verified ({}); the commander's words at creation are unknown, not zero.", entry.and_then(|e| e["reason"].as_str()).unwrap_or("no source projection for this work"))),
         }
         let scope = json!({
             "thread": thread,
@@ -118,14 +145,18 @@ pub(crate) fn derive(view: &Value, task: &str) -> Value {
         let commander_open = first_actor == "commander";
         let verified = commander_open && by == "commander";
         let words = origin_words(commander_open, verified, u64::from(verified));
-        if commander_open && !verified {
+        let state = if verified {
+            "verified"
+        } else if commander_open {
             missing.push("The commander opened this task but its opening message is not visible here; the commander's words at creation are unknown.".into());
-        }
-        if !commander_open {
+            "unknown"
+        } else {
             missing.push(format!("{first_actor} opened this task without a linked conversation; the commander's words at creation are unknown, not zero."));
-        }
+            "unlinked"
+        };
         let scope = json!({
-            "thread": task_thread,
+            "thread": opening.map(|c| c["thread"].clone()),
+            "state": state,
             "opening": opening.map(|c| c["id"].clone()),
             "opened_by": by,
         });
@@ -137,27 +168,30 @@ pub(crate) fn derive(view: &Value, task: &str) -> Value {
         (kind, words, scope, opening)
     };
     let mut later = serde_json::Map::new();
-    if let Some(thread) = task_thread {
-        let after: Vec<&Value> = task_comments
-            .iter()
-            .copied()
-            .filter(|c| opening.is_none_or(|o| c["id"] != o["id"]))
-            .collect();
-        let mut amended = Vec::new();
-        if let Some(o) = opening
-            && o["actor"] == "commander"
-            && let Some(at) = revisions
-                .and_then(|r| r.first())
-                .and_then(|r| r["recorded_at"].as_str())
-            && amended_after(o, at)
-        {
-            amended.push(o["id"].clone());
-        }
-        later.insert(
-            "task_thread".into(),
-            json!({"thread": thread, "commander": commander_ids(&after), "amended_after_creation": amended}),
-        );
-    }
+    let created = first.and_then(|r| r["recorded_at"].as_str());
+    let threads: Vec<Value> = task_threads
+        .iter()
+        .map(|thread| {
+            let comments: Vec<&Value> = task_comments
+                .iter()
+                .copied()
+                .filter(|c| c["thread"] == *thread)
+                .collect();
+            let after: Vec<&Value> = comments
+                .iter()
+                .copied()
+                .filter(|c| opening.is_none_or(|o| c["id"] != o["id"]))
+                .collect();
+            let amended: Vec<&Value> = comments
+                .iter()
+                .copied()
+                .filter(|c| opening.is_some_and(|o| c["id"] == o["id"]))
+                .filter(|c| created.is_some_and(|at| amended_after(c, at)))
+                .collect();
+            json!({"thread": thread, "commander": commander_ids(&after), "amended_after_creation": commander_ids(&amended)})
+        })
+        .collect();
+    later.insert("task_threads".into(), Value::Array(threads));
     if let Some(work) = work {
         let thread = work["thread"].as_str().unwrap_or("");
         let at = work["recorded_at"].as_str().unwrap_or("");
@@ -251,16 +285,35 @@ mod tests {
             "interpretations": [{"kind": "work", "object": "t", "thread": "c",
                 "recorded_at": "2026-01-01T00:00:00Z",
                 "basis": {"coverage": {"count": 2, "last_message": "hidden"}}}],
-            "work_sources": [{"task": "t", "state": "verified", "messages": [{}]}],
+            "work_sources": [{"task": "t", "thread": "c", "state": "verified", "messages": [{}]}],
             "comments": [{"id": "seen", "thread": "c", "actor": "commander", "sequence": 1}],
         });
         let o = derive(&view, "t");
         assert_eq!(o["words"], "verified");
         assert_eq!(o["later"]["source_conversation"]["state"], "unknown");
+        assert!(o["missing"].as_array().unwrap().iter().any(|m| {
+            m.as_str()
+                .unwrap()
+                .starts_with("No conversation about this task")
+        }));
         assert!(
             o["later"]["source_conversation"]
                 .get("commander_after_scope")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn the_requirements_author_is_who_last_changed_them_not_who_last_revised() {
+        let r = |actor: &str, req: &str| json!({"actor": actor, "requirements": req});
+        assert_eq!(
+            requirements_author(&[r("commander", "a"), r("main", "a")]),
+            "commander"
+        );
+        assert_eq!(
+            requirements_author(&[r("commander", "a"), r("main", "b")]),
+            "main"
+        );
+        assert_eq!(requirements_author(&[]), "");
     }
 }

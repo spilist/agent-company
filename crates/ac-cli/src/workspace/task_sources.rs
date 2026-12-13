@@ -204,6 +204,7 @@ pub(crate) fn terminal_after(
             "authorship": "unknown",
             "relevance": "unknown",
             "read": format!("ac conversations inputs {provider_session} {after_input}"),
+            "pages": "By input ID after the last input placed before the task opened, so it can also show inputs of the opening second and undated ones.",
         }),
         Err(e) => json!({
             "provider_session": provider_session,
