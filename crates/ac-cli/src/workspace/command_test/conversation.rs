@@ -33,7 +33,7 @@ pub(super) fn start(w: &Workspace) -> String {
     w.apply("bind-a", "worker-a", binding(0, "worker-a"));
     thread
 }
-fn binding(generation: u64, session: &str) -> Value {
+pub(super) fn binding(generation: u64, session: &str) -> Value {
     json!({"operation":"bind","commission":"commission","generation":generation,"session":session,"reason":"Reconstruct outstanding responsibilities within the enrolled set","evidence":[{"reference":"fixture provider enrollment","observation":"The named session is registered and the expected generation was read."}]})
 }
 fn thread(w: &Workspace, id: &str) -> Value {

@@ -126,6 +126,9 @@ It accepts a nullable route and explicit named consumer.
 For delegated creation the body remains an assistant message; the mission's original user source comes from the creation grant, without relabeling the author's text.
 `discuss` opens a non-task target conversation; it can yield knowledge without task creation or completion.
 `comment` and `acknowledge` identify `thread`; an acknowledgement names the `digest` of the text its session read, the message's own or one amendment's, records receipt of that text only, and never lowers what the session already holds.
+In a conversation routed to the bound main, another registered session may set `request_reply: true` on a `comment` with text. The [rule](../journal/spec/Workspace.lean) checks the sender and route when the write commits.
+[Reply obligations](owed.rs) retain each such request separately from the latest commander message. Each row in `owed_replies` names the sender as `actor` and the receiver as `session`.
+Main answers a peer with a comment carrying `in_reply_to` and `reply_digest`, or records a reason with `resolve_reply`. Both require the exact pending version. An amendment opens the corrected version again.
 Messages and source digests are immutable and ordered.
 `amend` gives a message a new text and is allowed only to the identity that wrote the message, so the commander's words are changed by the commander alone.
 The stored message keeps its original body, source and digest, and each amendment is its own preserved record with its own digest; `show` gives the latest text as `body` and the original, the amendment's id, time and digest under `amended`.

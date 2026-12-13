@@ -47,6 +47,8 @@ fn task_comment(key: String, main: &str, work: &Work, body: String) -> Request {
             images: None,
             image_releases: None,
             in_reply_to: None,
+            request_reply: None,
+            reply_digest: None,
             opinion_only: None,
             outcome: None,
             reason: None,

@@ -32,6 +32,7 @@ pub struct Promise {
 }
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
+    super::owed::check_request(db, request, facts.session)?;
     if let Command::ResolvePromise {
         thread, promise, ..
     }
@@ -416,6 +417,7 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         body,
         images,
         in_reply_to,
+        reply_digest,
         outcome,
         reason,
         report,
@@ -442,7 +444,12 @@ pub fn comment(db: &Connection, request: &Request, at: &str) -> Result<Value> {
             .map(|(report, commit)| (report.as_str(), commit.as_deref())),
         at,
     )?;
-    if let Some(source) = in_reply_to {
+    if let Some(digest) = reply_digest {
+        let source = in_reply_to
+            .as_deref()
+            .ok_or("A peer reply needs the request comment")?;
+        super::owed::answer(db, request, thread, source, digest)?;
+    } else if let Some(source) = in_reply_to {
         link_outcome(
             db,
             &request.key,

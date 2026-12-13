@@ -242,9 +242,16 @@ def Guard.name : Guard → String
   | .lifecycle => "lifecycle" | .enrolled => "enrolled" | .respondent => "respondent"
   | .author => "author"
 
+def peerRequest (session mainRoute currentMain : Bool) : Bool :=
+  session && mainRoute && !currentMain
+
+theorem a_peer_request_needs_another_session_on_the_main_route (session mainRoute currentMain : Bool) :
+    peerRequest session mainRoute currentMain = true ↔ session = true ∧ mainRoute = true ∧ currentMain = false := by
+  simp [peerRequest, and_assoc]
+
 /-- A reply is owed until the assigned session responds or records a reasoned resolution. -/
-def replyOwed (human : Bool) (messageOrder replyOrder resolutionOrder : Nat) : Bool :=
-  human && replyOrder < messageOrder && resolutionOrder < messageOrder
+def replyOwed (requested : Bool) (messageOrder replyOrder resolutionOrder : Nat) : Bool :=
+  requested && replyOrder < messageOrder && resolutionOrder < messageOrder
 
 theorem reply_owed_without_response : replyOwed true 1 0 0 = true := by decide
 
@@ -283,7 +290,7 @@ def Action.fields : Action → List (String × String)
   | .open => [("title", "String"), ("body", "String"), ("requirements", "String"), ("session", "Option<String>"), ("consumer", "String"), ("repository", "Option<String>")]
   | .discuss => [("target", "super::types::Target"), ("body", "String"), ("follow_up", "Option<String>"), ("session", "Option<String>"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>")]
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
-  | .comment => [("thread", "String"), ("opinion_only", "Option<bool>"), ("body", "String"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>"), ("in_reply_to", "Option<String>"), ("outcome", "Option<String>"), ("reason", "Option<String>"), ("report", "Option<String>")]
+  | .comment => [("thread", "String"), ("opinion_only", "Option<bool>"), ("request_reply", "Option<bool>"), ("reply_digest", "Option<String>"), ("body", "String"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>"), ("in_reply_to", "Option<String>"), ("outcome", "Option<String>"), ("reason", "Option<String>"), ("report", "Option<String>")]
   | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
   | .resolvePromise => [("thread", "String"), ("promise", "String"), ("evidence", "Option<String>"), ("reason", "Option<String>")]
   | .rebindPromise => [("thread", "String"), ("promise", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
@@ -339,7 +346,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if name == "rationale" || name == "opinion_only" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "rationale" || name == "opinion_only" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++
@@ -471,6 +478,7 @@ rust_module rules where
   emit_fn reviewBound
   emit_fn reviewReady
   emit_fn fresh
+  emit_fn peerRequest
   emit_fn replyOwed
   emit_fn partitionBasis
   emit_fn partitionSpan

@@ -1,6 +1,6 @@
 use super::*;
 
-fn key(w: &Workspace, id: &str) {
+pub(super) fn key(w: &Workspace, id: &str) {
     assert!(
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "key"])

@@ -32,12 +32,17 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
         .iter()
         .any(|p| !p.commander.is_empty());
     let id = store::identity()?;
-    let mut text = String::from(
-        "Unanswered commander messages on the workspace page. Reply on each conversation:\n",
-    );
+    let mut text =
+        String::from("Unanswered messages on the workspace page. Reply on each conversation:\n");
     let mut selected = Vec::new();
-    for reply in owed {
-        let fingerprint = serde_json::to_string(&(&reply.comment, &reply.digest))?;
+    for group in owed.chunk_by(|a, b| a.thread == b.thread) {
+        let reply = &group[0];
+        let ids: Vec<_> = group.iter().map(|r| (&r.comment, &r.digest)).collect();
+        let fingerprint = if let [one] = ids.as_slice() {
+            serde_json::to_string(one)?
+        } else {
+            serde_json::to_string(&ids)?
+        };
         let previous: Option<(String, String, i64)> = tx.query_row(
             "SELECT session,fingerprint,COALESCE(unixepoch('now')-unixepoch(sent_at),0) FROM workspace_nudges WHERE thread=?1",
             [&reply.thread], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
@@ -52,15 +57,27 @@ pub(super) fn tick(db: &mut Connection, base: &str, panes: &[overlord::Pane]) ->
             continue;
         }
         let thread = reply.thread.replace('\'', "'\\''");
-        let line = format!(
-            "- {}: ac workspace reply '{}' 'TEXT'; to ask a decision use ac workspace ask '{}' 'TEXT' (ask needs manage)\n",
-            reply.thread, thread, thread
-        );
+        let mut line = String::new();
+        for item in group {
+            if item.actor == "commander" {
+                line.push_str(&format!("- Commander: ac workspace reply '{thread}' 'TEXT'; to ask a decision use ac workspace ask '{thread}' 'TEXT' (ask needs manage)\n"));
+            } else {
+                line.push_str(&format!(
+                    "- Peer request from {}: ac workspace reply --to '{thread}' '{}' '{}' 'TEXT'\n",
+                    item.actor, item.comment, item.digest
+                ));
+            }
+        }
+        if text.len() + line.len() > usize::try_from(generated::limit())? && group.len() > 1 {
+            line = format!(
+                "- {thread}: read all owed_replies for this conversation. Answer each peer request with ac workspace reply --to '{thread}' COMMENT DIGEST 'TEXT' and the commander separately.\n"
+            );
+        }
         if text.len() + line.len() > usize::try_from(generated::limit())? {
             continue;
         }
         text.push_str(&line);
-        selected.push((reply.thread, fingerprint));
+        selected.push((&reply.thread, fingerprint));
     }
     if selected.is_empty() {
         return Ok(());

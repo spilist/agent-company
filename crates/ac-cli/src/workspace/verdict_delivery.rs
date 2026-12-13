@@ -90,6 +90,8 @@ pub fn deliver_verdict(
                     images: None,
                     image_releases: None,
                     in_reply_to: None,
+                    request_reply: None,
+                    reply_digest: None,
                     outcome: None,
                     reason: None,
                     report: None,

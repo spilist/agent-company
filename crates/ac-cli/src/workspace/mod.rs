@@ -117,7 +117,8 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace mcp ENDPOINT SESSION_CREDENTIAL THREAD
-       ac workspace reply THREAD TEXT
+       ac workspace reply [--request] THREAD TEXT
+       ac workspace reply --to THREAD COMMENT DIGEST TEXT
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]...
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
@@ -137,6 +138,8 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
 
 Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
+reply --request explicitly asks the bound main for a reply. Use your own session credential.
+reply --to answers one peer request by its comment and latest digest from owed_replies.
 reply, ask and resolve use the controller's current per-thread route, or the environment variables
 AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
 ask creates the same level-0 decision that a question record creates, in one line like reply; it reads the basis first, defaults to the commander with no options, and needs the question authority (manage) a plain reply does not.
@@ -260,7 +263,10 @@ pub fn run(args: &[String]) -> Result<()> {
         ["ask", ..] => {
             return Err(HELP.into());
         }
-        ["reply", thread, body] | ["resolve", thread, _, _, body] => {
+        ["reply", thread, body]
+        | ["reply", "--request", thread, body]
+        | ["reply", "--to", thread, _, _, body]
+        | ["resolve", thread, _, _, body] => {
             crate::journal::store::validate_key(thread)?;
             let (endpoint, credential) = reply_config::read(thread)?;
             let key = match std::env::var("AC_REPLY_KEY") {
@@ -277,6 +283,12 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             crate::journal::store::validate_key(&key)?;
             let command = match args.as_slice() {
+                ["reply", "--request", _, _] => {
+                    serde_json::json!({"operation":"comment", "thread":thread, "body":body, "request_reply":true})
+                }
+                ["reply", "--to", _, source, digest, _] => {
+                    serde_json::json!({"operation":"comment", "thread":thread, "body":body, "in_reply_to":source, "reply_digest":digest})
+                }
                 ["reply", _, _] => {
                     serde_json::json!({"operation":"comment", "thread":thread, "body":body})
                 }
