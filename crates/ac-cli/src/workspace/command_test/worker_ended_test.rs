@@ -157,7 +157,7 @@ fn has(w: &Workspace, session: &str, subject: &str) -> bool {
     shown(w, session, subject)["subject"].is_string()
 }
 
-fn pass_raw(w: &Workspace, name: &str) -> std::process::Output {
+pub(super) fn pass_raw(w: &Workspace, name: &str) -> std::process::Output {
     let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
     let args = ["pass", store, &w.endpoint, key.to_str().unwrap(), name];
     worker(w, "", &args).output().unwrap()
