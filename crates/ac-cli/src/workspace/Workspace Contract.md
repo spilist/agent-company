@@ -325,6 +325,7 @@ Only environment variable names and readiness flags belong in `settings`.
 The commander can enter readiness flags in the browser or prepare them from the local [vault CLI](vault/mod.rs).
 On the vault host, `ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR` prints a new target request for `ac workspace apply`.
 To refresh a target, feed the latest authenticated `ac workspace show` JSON to `ac vault project SLUG DESTINATION REQUEST_KEY --from-show` on stdin.
+The CLI streams one complete JSON document up to 128 MiB including formatting and rejects trailing data other than whitespace.
 The refresh preserves the existing host and executor, marks previously required names absent from the vault as missing and refuses pending releases.
 Review and save the emitted JSON before sending it with the commander credential, and use the saved request for identical retries.
 A ready flag from the vault means a nonempty value at projection time.

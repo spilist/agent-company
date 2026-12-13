@@ -119,15 +119,15 @@ fn project(slug: &str, destination: &str, key: &str, args: &[String]) -> Result<
             struct Snapshot {
                 repositories: Vec<super::repositories::Repository>,
             }
-            let mut snapshot = Vec::new();
-            io::stdin()
-                .take(16 * LIMIT as u64 + 1)
-                .read_to_end(&mut snapshot)?;
-            if snapshot.len() > 16 * LIMIT {
-                return Err("Workspace snapshot exceeds 16 MiB".into());
+            // Pretty-printed show can be larger than the state response on the wire.
+            const SHOW_MIB: u64 = 128;
+            let mut input = io::stdin().lock().take((SHOW_MIB << 20) + 1);
+            let snapshot = serde_json::from_reader::<_, Snapshot>(&mut input);
+            // Check the extra byte before accepting EOF or reporting a cut-off document.
+            if input.limit() == 0 {
+                return Err(format!("Workspace snapshot exceeds {SHOW_MIB} MiB").into());
             }
-            let view: Snapshot =
-                serde_json::from_slice(&snapshot).map_err(|_| "Invalid workspace snapshot")?;
+            let view = snapshot.map_err(|_| "Invalid workspace snapshot")?;
             view.repositories
                 .into_iter()
                 .find(|r| r.slug == slug)
