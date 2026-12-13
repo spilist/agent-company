@@ -9,6 +9,9 @@ EXTENDS FiniteSets, Naturals
 \* closes the row once its windows are gone. A reported worker may keep its window
 \* forever, as an OpenCode pane whose input state cannot be read does.
 \* Replies can be lost; asking again replays a reserved row.
+\* The model over-approximates the code: a window frees its slot when it goes, while the
+\* code holds the slot until finish, and the guard is on a window, while the code refuses
+\* any reply naming a slot it holds. Its safety results therefore hold for the code.
 \* Guarded: a reply naming a reservation whose window the peer holds opens none.
 \* Occupancy: a registered worker occupies the host until it reported.
 CONSTANTS Guarded, Occupancy, Slots
@@ -59,5 +62,8 @@ Next == \E t \in Tasks : Reserve(t) \/ Reply(t) \/ Open(t) \/ Register(t)
 OneWindow == \A t \in Tasks : windows[t] <= 1
 OneWorking == Cardinality({t \in Tasks : Working(t)}) <= 1
 WithinSlots == Used <= Slots
+\* Not an invariant: PeerHost-Progress requires TLC to violate it, which shows that a
+\* second task registers while the first, reported, keeps its window.
+Blocked == ~(reported["t1"] /\ windows["t1"] > 0 /\ row["t2"] = "registered")
 Spec == Init /\ [][Next]_vars
 ====

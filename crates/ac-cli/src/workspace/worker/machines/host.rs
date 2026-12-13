@@ -183,16 +183,18 @@ impl Controller<'_> {
             .into_iter()
             .filter(|r| r.host == self.host)
             .collect();
+        let reserved = mine.iter().find(|r| r.state == "reserved");
+        // A replay needs no journal read, so a lost reply is recovered whatever the tasks hold.
         let mut occupying = None;
-        for row in &mine {
+        for row in mine.iter().filter(|_| reserved.is_none()) {
             let registered = row.state != "reserved";
             let reported =
                 peer::reported(peer::task_document(journal, &row.task)?.as_ref(), &row.name);
-            if occupying.is_none() && rules::peer_occupies(registered, reported) {
+            if rules::peer_occupies(registered, reported) {
                 occupying = Some(row);
+                break;
             }
         }
-        let reserved = mine.iter().find(|r| r.state == "reserved");
         // A lost reply is recovered by asking again; a worker that reported only retires, so it
         // keeps its peer slot but leaves the host to the next reservation.
         match rules::peer_reserve(reserved.is_some(), occupying.is_some()) {

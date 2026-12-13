@@ -405,13 +405,21 @@ fn start(
         return Ok(reply);
     }
     let name = reply["name"].as_str().unwrap_or_default().to_owned();
-    if resume::held()?.iter().any(|(owner, _)| owner == &name) {
+    let holding = resume::held()?;
+    if holding.iter().any(|(owner, _)| owner == &name) {
         if held(&name).is_ok() {
             return Ok(json!({"act":"following","name":name,"task":reply["task"]}));
         }
         // A slot labelled NAME without a readable record: never claim a second one.
         return Ok(json!({"act":"look","name":name,
             "says":format!("Look: a slot is held for {name} without its start record")}));
+    }
+    let task = reply["task"].as_str().unwrap_or_default();
+    if resume::already_held(&holding, task, true) {
+        // The controller finished an earlier worker of TASK whose slot this peer still holds,
+        // as after a lost finish reply: a second slot for one task waits for that one's release.
+        return Ok(json!({"act":"look","name":name,"task":task,
+            "says":format!("Look: this peer still holds a slot for task {task}; {name} is not started")}));
     }
     match launch(store, [endpoint, target, base], &reply) {
         Ok(record) => Ok(json!({"act":"started","name":name,"task":record["task"],

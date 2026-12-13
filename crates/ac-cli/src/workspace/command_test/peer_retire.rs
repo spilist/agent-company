@@ -102,4 +102,14 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
     assert_eq!(ledger(&w).iter().map(|(n, _, s)| (n.clone(), s.clone())).collect::<Vec<_>>(), [(a.clone(), "finished".to_owned()), (b.clone(), "registered".to_owned())]);
     let view = w.show();
     assert_eq!((thread(&view, TASK)["session"].clone(), thread(&view, SECOND)["session"].clone()), (json!(MAIN), json!(b)));
+    // A finish whose reply was lost: the controller ended B and gave SECOND back while B's slot
+    // is still held here. A new reservation of SECOND gets no second slot on this peer.
+    w.apply("cancel", "commander", json!({"operation":"cancel","task":TASK,"expected":w.basis_for(TASK),"reason":"Only SECOND is left"}));
+    assert_eq!(answer(&w, "fixture", json!({"op":"finish","name":b,"gone":true}))["act"], "finished");
+    let windows = peer.stand.posts(201).len();
+    let lost = peer.tick(&w);
+    let lost_tick: Value = serde_json::from_slice(&lost.stdout).unwrap();
+    assert!(!lost.status.success(), "{lost_tick}");
+    assert_eq!((entry(&lost_tick, &b)["act"].clone(), lost_tick["reserve"]["act"].clone(), lost_tick["reserve"]["task"].clone()), (json!("look"), json!("look"), json!(SECOND)), "{lost_tick}");
+    assert_eq!(peer.stand.posts(201).len(), windows, "no second window for one task");
 }
