@@ -48,8 +48,8 @@
         {#if question.state === 'mending'}<b role="status">Redoing with {actorName(data, question.actor)}{thread.status.state === 'question_stale' ? ' · Premise changed' : ''}</b>{/if}
         {#if question.supersedes}<span class="replaces">This question replaces an earlier decision.</span>{/if}
         <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {waited(since)}</time>
+        <span class="board"><span class="label">{goal ? 'Goal' : 'Board'}</span> <a href={addressOf(data, root, keyOfTarget(data, board))} title={goal?.title ?? parentTitle(data, thread.target)} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span>
         {#if home && !repository}<span class="home"><span class="label">Repository</span> <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}
-        <span class="board"><span class="label">{goal ? 'Goal' : 'Board'}</span> <a href={addressOf(data, root, keyOfTarget(data, board))} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span>
       </p>
     </article>
   {/each}
@@ -76,8 +76,7 @@
     .also { padding-top: var(--g6); padding-bottom: var(--g6); }
     .facts b, .facts .replaces { flex-basis: 100%; }
     .facts .board, .facts .home { position: relative; display: flex; align-items: center; gap: var(--g2); }
-    .facts .board { order: 1; flex: 1 1 0; min-width: var(--width-goal-name); }
-    .facts .home { order: 2; }
+    .facts .board { flex: 1 1 0; min-width: var(--width-goal-name); }
     .facts .board a { display: block; min-width: 0; line-height: var(--tap); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   }
   @media (max-width: 650px) { .facts .label { position: absolute; inset: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }

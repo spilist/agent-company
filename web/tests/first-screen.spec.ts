@@ -375,7 +375,7 @@ test('desktop collapsed sidebar still shows decisions in the stage', async ({ pa
 
 // Level 0 with five goals and three decisions, photographed at the three widths the commander uses.
 // The waits are days long and one goal lives in another repository, so the facts row carries real lengths.
-const DENSITY_SIZES = [{ name: '390x844-touch', width: 390, height: 844, touch: true }, { name: '844x390-touch', width: 844, height: 390, touch: true }, { name: '1280x800', width: 1280, height: 800, touch: false }] as const;
+const DENSITY_SIZES = [{ name: '390x844-touch', width: 390, height: 844, touch: true }, { name: '844x390-touch', width: 844, height: 390, touch: true }, { name: '1280x800', width: 1280, height: 800, touch: false }, { name: '1920x1080', width: 1920, height: 1080, touch: false }] as const;
 const DENSITY_GOALS = [
   ['First use works without my help', 'overlord', ['Observe the installation journey', 'Name the failing caller']],
   ['Proofs replace tests', 'ac', ['No comments except annotations', 'Fresh-eye as more meaningful input']],
@@ -419,6 +419,7 @@ test('level 0 keeps each decision fact row on one line on a phone and lays goals
     await f.start();
     const setup = await browser.newPage();
     await seedDensity(f, setup);
+    await setup.close();
     for (const size of DENSITY_SIZES) {
       const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, hasTouch: size.touch, isMobile: size.touch });
       const page = await context.newPage();
@@ -428,6 +429,8 @@ test('level 0 keeps each decision fact row on one line on a phone and lays goals
       const decisions = page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
       await expect(decisions.locator('[data-decision]')).toHaveCount(3);
       await expect(decisions.locator('time').first()).toContainText('2d 14h');
+      await expect(decisions.locator('.facts b')).toHaveCount(1);
+      await expect(decisions.locator('.facts .replaces')).toHaveCount(1);
       const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
       await expect(goals.locator('[data-goal]')).toHaveCount(DENSITY_GOALS.length);
       await page.evaluate(() => scrollTo(0, 0));
@@ -438,7 +441,7 @@ test('level 0 keeps each decision fact row on one line on a phone and lays goals
       const facts = await decisions.locator('.facts').evaluateAll(rows => rows.map(row => {
         const boxes = [...row.children].filter(child => !child.matches('b, .replaces')).map(child => child.getBoundingClientRect()).sort((a, b) => a.top - b.top);
         const lines = boxes.reduce((count, box, i) => count + (i && box.top >= boxes[i - 1]!.bottom ? 1 : 0), 1);
-        const goal = row.querySelector(':scope > span:last-child > a')!.getBoundingClientRect();
+        const goal = row.querySelector('.board a')!.getBoundingClientRect();
         return { lines, overflow: row.scrollWidth - row.clientWidth, goalWidth: Math.round(goal.width), goalHeight: Math.round(goal.height), row: Math.round(row.getBoundingClientRect().width) };
       }));
       const columns = await goals.locator('[data-goal]').evaluateAll(cards => new Set(cards.map(card => Math.round(card.getBoundingClientRect().left))).size);
@@ -452,9 +455,11 @@ test('level 0 keeps each decision fact row on one line on a phone and lays goals
         if (size.touch) expect(row.goalHeight, 'goal link keeps the touch height').toBeGreaterThanOrEqual(44);
         expect(row.goalWidth, 'goal name keeps a readable width').toBeGreaterThanOrEqual(100);
       }
-      if (size.width === 1280) {
-        expect(columns, 'goals share the wide screen').toBeGreaterThanOrEqual(2);
-        expect(height).toBeLessThan(GOALS_HEIGHT_BEFORE);
+      if (size.width >= 1280) {
+        expect(columns, 'goals share the wide screen in two columns').toBe(2);
+        const gap = await goals.evaluate(el => Math.round(el.getBoundingClientRect().right - Math.max(...[...el.querySelectorAll('[data-goal]')].map(card => card.getBoundingClientRect().right))));
+        expect(gap, 'the goal columns reach the right edge').toBeLessThanOrEqual(1);
+        if (size.width === 1280) expect(height).toBeLessThan(GOALS_HEIGHT_BEFORE);
       } else expect(columns, 'one column of goals on a phone').toBe(1);
       await context.close();
     }
