@@ -50,8 +50,16 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     assert_eq!(first["decisions"], board["decisions"]);
     assert_eq!(first["boards"], board["boards"]);
     assert_eq!(first["repositories"], board["repositories"]);
+    // The viewer's read pages belong to the board the reader draws from, never to the first read.
+    assert_eq!(board["read_publications"], json!([]));
     for absent in [
-        "comments", "delivery", "schema", "drafts", "links", "promises",
+        "comments",
+        "delivery",
+        "schema",
+        "drafts",
+        "links",
+        "promises",
+        "read_publications",
     ] {
         assert!(
             absent == "comments" || first.get(absent).is_none(),
