@@ -96,6 +96,8 @@ pub(super) fn window(
         "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
     );
     prompt.push_str(tail);
+    let files = files.join(".ac");
+    fs::create_dir(&files).map_err(StartFailure::held)?;
     fs::write(files.join("prompt.txt"), prompt).map_err(StartFailure::held)?;
     let request = format!(
         "acw-{:x}",

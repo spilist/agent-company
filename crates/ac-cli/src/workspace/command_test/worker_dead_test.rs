@@ -92,7 +92,7 @@ fn closes(stand: &Overlord) -> usize {
 fn a_seat_start_that_lost_the_task_before_registering_closes_its_pane_and_frees_its_slot() {
     let (w, stand, root) = fixture();
     let home = format!("{}/slots/1", root.display());
-    let files = format!("{home}/tree/.worker");
+    let files = format!("{home}/tree/.worker/.ac");
     let (mut entered, _) = started_fixture(&w, &stand, &root, &home, &home, &files);
     main_works_the_task(&w);
     let before = w.show();
@@ -126,7 +126,7 @@ fn a_dead_assigned_clean_worker_releases_its_slot_and_returns_the_task_to_ready(
     let (w, stand, root) = fixture();
     let slot = format!("{}/slots/1", root.display());
     let home = slot.clone();
-    let files = format!("{home}/tree/.worker");
+    let files = format!("{home}/tree/.worker/.ac");
     let mut entered = taken_fixture(&w, &stand, &root, &slot, &home, &files);
     assert_eq!(w.show()["journal"]["tasks"][0]["state"]["phase"], "running");
     std::fs::write(format!("{home}/go"), "").unwrap();
@@ -159,7 +159,7 @@ fn a_dead_assigned_dirty_worker_keeps_its_slot_and_shows_the_ownerless_change() 
     let (w, stand, root) = fixture();
     let slot = format!("{}/slots/1", root.display());
     let home = slot.clone();
-    let files = format!("{home}/tree/.worker");
+    let files = format!("{home}/tree/.worker/.ac");
     let mut entered = taken_fixture(&w, &stand, &root, &slot, &home, &files);
     std::fs::write(format!("{home}/go"), "").unwrap();
     assert!(entered.wait().unwrap().success());
@@ -198,7 +198,7 @@ fn a_shell_only_dead_worker_releases_and_returns_to_ready() {
     let (w, stand, root) = fixture();
     let slot = format!("{}/slots/1", root.display());
     let home = slot.clone();
-    let files = format!("{home}/tree/.worker");
+    let files = format!("{home}/tree/.worker/.ac");
     let mut entered = taken_fixture(&w, &stand, &root, &slot, &home, &files);
     std::fs::write(format!("{home}/go"), "").unwrap();
     assert!(entered.wait().unwrap().success());
@@ -219,7 +219,7 @@ fn a_shell_only_dead_worker_releases_and_returns_to_ready() {
 fn a_seat_start_whose_session_was_registered_keeps_its_pane_even_without_a_grant() {
     let (w, stand, root) = fixture();
     let home = format!("{}/slots/1", root.display());
-    let files = format!("{home}/tree/.worker");
+    let files = format!("{home}/tree/.worker/.ac");
     let (mut entered, _) = started_fixture(&w, &stand, &root, &home, &home, &files);
     main_works_the_task(&w);
     seat_ledger(&w);

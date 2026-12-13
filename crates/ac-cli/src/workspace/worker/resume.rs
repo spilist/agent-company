@@ -16,7 +16,7 @@ pub(crate) fn held() -> Result<Vec<(String, Option<String>)>> {
         let (Some(owner), Some(tree)) = (slot["owner"].as_str(), slot["tree"].as_str()) else {
             continue;
         };
-        let record = fs::read(Path::new(tree).join(".worker/worker.json"));
+        let record = fs::read(super::reclaim::control(Path::new(tree))?.join("worker.json"));
         let task = record
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())

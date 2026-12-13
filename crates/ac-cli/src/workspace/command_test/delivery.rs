@@ -138,8 +138,8 @@ impl Overlord {
             }
             let root = sent["cwd"].as_str().unwrap();
             let record = [
-                format!("{root}/tree/.worker/worker.json"),
-                format!("{root}/.worker/worker.json"),
+                format!("{root}/tree/.worker/.ac/worker.json"),
+                format!("{root}/.worker/.ac/worker.json"),
             ]
             .into_iter()
             .find_map(|path| std::fs::read_to_string(path).ok());

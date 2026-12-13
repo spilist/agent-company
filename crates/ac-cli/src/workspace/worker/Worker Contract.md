@@ -8,7 +8,9 @@ The [design](<../../../../../docs/design/Worker Sessions.md>) owns the choice an
 With AGENT omitted, the seat loop, resume and hand starts use [automatic rotation](#automatic-rotation).
 Naming AGENT explicitly bypasses rotation and its quota checks.
 A slot is a worktree of that checkout detached at `HEAD`, so the checkout's own files and branches are not changed and only Git's record of its worktrees grows.
-`start` writes its files into `.worker` inside the slot's tree, a folder that ignores itself, so nothing outside the checkout is added to an agent: the prompt, the start record with task, agent, request id and the pane's facts, and the marks `entered`, `agent`, `status` and `exit`.
+`start` reserves `.worker/.ac` for its prompt, session record and lifecycle markers.
+A running worker from an earlier release keeps its original directory until release.
+The worker writes requests and evidence in the ignored `.worker` folder inside the checkout. A file such as `.worker/status` cannot mark a new worker as exited.
 The worker's credential is `credentials/NAME.key` in the workspace store, because the controller authenticates a session by reading that file; the prompt names that path and no other path in the store, and a worker running as the same user can still read the store.
 The prompt gives the worker its name, task, credential path, endpoint and `ac`, and names the `member` skill in `.agents/skills/member`, which owns what a worker does from orientation to its report.
 `pass` prints `standing`, a sentence in `says` and the act it took, and fails for a standing a person should look at.

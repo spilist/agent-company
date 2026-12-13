@@ -145,7 +145,7 @@ fn pickup_with(cli: &str, discover: bool, before_enable: impl FnOnce(&Workspace,
         .last()
         .unwrap()
         .to_owned();
-    let worker_files = root.join("slots/1/tree/.worker");
+    let worker_files = root.join("slots/1/tree/.worker/.ac");
     if discover {
         discovery::enter(&root, cli, &entry_name);
         w.stop();

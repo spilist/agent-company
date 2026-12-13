@@ -302,7 +302,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let name = started["name"].as_str().unwrap().to_owned();
     let entered = peer.stand.posts(200);
     assert!(entered[0]["text"].as_str().unwrap().ends_with(&format!("worker enter {name}")));
-    let files = peer.slot().join("tree/.worker");
+    let files = peer.slot().join("tree/.worker/.ac");
     let prompt = fs::read_to_string(files.join("prompt.txt")).unwrap();
     let kept = peer.store.canonicalize().unwrap().join(format!("credentials/{name}.key"));
     assert!(prompt.contains(&format!("KEY is {}", kept.display())), "{prompt}");
@@ -353,7 +353,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let next = peer.step(&w);
     assert_eq!((next["act"].clone(), next["task"].clone(), next["agent"].clone()), (json!("started"), json!(SECOND), json!("opencode")), "{next}");
     let go = next["name"].as_str().unwrap().to_owned();
-    fs::write(tree.join(".worker/agent"), "124").unwrap();
+    fs::write(tree.join(".worker/.ac/agent"), "124").unwrap();
     let opencode = |state: &str, finished: Value| pane("%5", "opencode", "native-go", state, json!({"pid":124,"started":8,"cwd":tree,"task":{"finished_at":finished}}));
     peer.stand.set(vec![opencode("running", Value::Null)]);
     assert_eq!(peer.step(&w)["act"], "register");

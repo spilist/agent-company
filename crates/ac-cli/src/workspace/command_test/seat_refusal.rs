@@ -344,7 +344,7 @@ fn the_loop_follows_a_main_rotation_through_the_store_credential() {
         .last()
         .unwrap()
         .to_owned();
-    let worker_files = root.join("slots/1/tree/.worker");
+    let worker_files = root.join("slots/1/tree/.worker/.ac");
     std::fs::write(worker_files.join("agent"), "123").unwrap();
     stand.set(vec![pane(
         "%5",

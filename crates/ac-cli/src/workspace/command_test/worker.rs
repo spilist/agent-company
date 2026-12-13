@@ -181,11 +181,13 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         "nothing is typed into an unfit pane"
     );
 
-    let (home, files) = (slot(5), format!("{}/tree/.worker", slot(5)));
+    let (home, files) = (slot(5), format!("{}/tree/.worker/.ac", slot(5)));
     stand.set(vec![shell(&home, json!({}))]);
     let lost = begin(&w, "w5", "codex", "lost").output().unwrap();
     assert!(lost.status.success(), "a create asked again names its pane");
     let line = stand.post(200, 0);
+    // An agent saved its workspace snapshot under this ordinary name while still running.
+    std::fs::write(format!("{home}/tree/.worker/status"), b"{}").unwrap();
     let entering = format!("{} worker enter w5", env!("CARGO_BIN_EXE_ac"));
     assert_eq!(
         line,
@@ -474,7 +476,7 @@ fn a_task_of_another_repository_starts_its_worker_in_that_checkout_from_any_dire
         common(&Path::new(&slot).join("tree")),
         format!("{}/.git", elsewhere.display())
     );
-    let prompt = std::fs::read_to_string(format!("{slot}/tree/.worker/prompt.txt")).unwrap();
+    let prompt = std::fs::read_to_string(format!("{slot}/tree/.worker/.ac/prompt.txt")).unwrap();
     assert!(prompt.contains(TASK), "{prompt}");
     // A machine that does not map the repository starts nothing.
     std::fs::write(&hosted, json!({"ac": project}).to_string()).unwrap();
