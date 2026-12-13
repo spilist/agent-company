@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { resolve } from 'node:path';
-import type { Thread, Workspace } from '../src/workspace.ts';
+import type { Comment, Thread, Workspace } from '../src/workspace.ts';
+import { shot } from './comment-fixture.ts';
 
 const head = 'a'.repeat(40);
 const basis = { context_revision: 1, coverage: { count: 1, digest: 'source', last_message: 'request' }, previous: null, task: null, mission_revision: null };
@@ -67,3 +68,85 @@ test('report card shows one-line review status for its own commit', async ({ pag
   const pane2 = page.getByRole('complementary', { name: 'Selected conversation' });
   await expect(pane2.locator('.review-status')).toHaveText('Review: pass · review-head-a');
 });
+
+// Landing review records as PR #376's show marks them: `landing_review` is true when written
+// as main, false otherwise and absent on every other comment. Bodies keep #376's shapes.
+const said = (sequence: number, actor: string, body: string, more: Partial<Comment> = {}): Comment => ({
+  sequence, id: `comment-${sequence}`, thread: 'work', actor, body, recorded_at: `2026-12-09T00:0${sequence}:00.000Z`,
+  source: { session: 'ac.workspace', event: `comment-${sequence}`, snapshot: `digest-${sequence}` },
+  acknowledged_by: [], images: [], report: null, report_commit: null, mark: 'covered', ...more,
+});
+const reference = 'https://github.com/owner/repository/pull/9#issuecomment-41';
+const receipt = { reference, observation: `Reviewed head: ${head}, Base: ${'b'.repeat(40)}, review SHA256 ${'c'.repeat(64)}, discussion SHA256 ${'d'.repeat(64)}` };
+
+for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] as const) {
+  test(`${name}: landing review records fold apart from replies and say nothing in previews`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    const data = fixture();
+    data.comments = [
+      said(1, 'owner', 'Looks right at this commit.', { report: 'report', report_commit: head }),
+      said(2, 'owner', JSON.stringify({ review: receipt, verdict: 'pass' }), { report: 'report', report_commit: head, landing_review: true }),
+      // Stored before this field existed, in the automatic record's words: still an ordinary message.
+      said(3, 'owner', '보고 report의 독립 검토 (pass): written before records were marked'),
+      said(4, 'owner', JSON.stringify({ review: receipt, verdict: 'blocker' }), { report: 'report', report_commit: head, landing_review: false }),
+      said(5, 'owner', '보고 report의 독립 검토 (unknown): no Independent review for this head', { landing_review: true }),
+    ];
+    await page.route('https://workspace.test/agent-company/**', async route => {
+      const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
+      if (path === 'api/state') await route.fulfill({ json: data });
+      else if (path === 'api/identity') await route.fulfill({ status: 404 });
+      else if (path.startsWith('api/')) await route.fulfill({ status: 405 });
+      else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
+    });
+    await page.goto('https://workspace.test/agent-company/');
+    await page.getByLabel('Access key', { exact: true }).fill('read-only-browser-test');
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
+    await page.locator('[data-board="mission:goal"]').getByRole('link', { name: 'Goal', exact: true }).click();
+    // The board note's last words skip the records and show the last ordinary message.
+    const note = page.locator('article[data-thread="work"]');
+    await expect(note).toContainText('written before records were marked');
+    await expect(note).not.toContainText('no Independent review');
+    await shot(page, info, `${name}-landing-board`);
+    await note.locator('.note-content').click();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    const card = pane.locator('.report-card');
+    // The ordinary reply keeps its place; both records fold apart from it, and the Wiki review line is unchanged.
+    await expect(card.locator('.reply')).toHaveCount(1);
+    await expect(card.locator('.reply')).toContainText('Looks right at this commit.');
+    await expect(card.locator('.review-status')).toHaveText('Review: unknown · no receipt for aaaaaaa');
+    const records = card.locator('details.landing-record');
+    await expect(records).toHaveCount(2);
+    await expect(records.nth(0).locator('summary')).toHaveText(/^Landing review record · owner · .+$/);
+    await expect(records.nth(1).locator('summary')).toContainText('not written as main');
+    // Folded, no conclusion shows; the summary carries no part of the body.
+    for (const record of await records.all()) {
+      await expect(record).not.toHaveAttribute('open');
+      await expect(record.locator('pre')).toBeHidden();
+      await expect(record.locator('summary')).not.toContainText(/pass|blocker|verdict/);
+    }
+    await shot(page, info, `${name}-landing-folded`);
+    await records.nth(0).locator('summary').click();
+    await expect(records.nth(0)).toContainText('not install approval or the current merge state');
+    await expect(records.nth(0).locator('pre')).toContainText(reference);
+    await expect(records.nth(0).locator('pre')).toContainText(receipt.observation);
+    await expect(records.nth(0).locator('pre')).toContainText('"verdict": "pass"');
+    expect(await records.nth(0).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await records.nth(0).scrollIntoViewIfNeeded();
+    await shot(page, info, `${name}-landing-open`);
+    // In the conversation the automatic record folds too, and the earlier unmarked message stays a message.
+    const conversation = pane.getByRole('region', { name: 'Conversation', exact: true });
+    await expect(conversation.locator('article.message')).toHaveCount(1);
+    await expect(conversation.locator('article.message')).toContainText('written before records were marked');
+    await expect(conversation.locator('details.landing-record')).toHaveCount(1);
+    await expect(conversation.locator('details.landing-record pre')).toBeHidden();
+    await conversation.locator('details.landing-record summary').click();
+    await expect(conversation.locator('details.landing-record pre')).toHaveText('보고 report의 독립 검토 (unknown): no Independent review for this head');
+    await conversation.locator('details.landing-record').scrollIntoViewIfNeeded();
+    await shot(page, info, `${name}-landing-conversation`);
+    // Recent conversations show the last ordinary message, not the record written after it.
+    await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await page.getByRole('button', { name: 'Recent', exact: true }).click();
+    await expect(page.locator('[data-recent="work"] b')).toHaveText('보고 report의 독립 검토 (pass): written before records were marked');
+  });
+}

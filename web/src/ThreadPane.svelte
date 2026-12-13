@@ -11,7 +11,8 @@
   import { keyboardDock } from './keyboard.svelte.ts';
   import Composer from './Composer.svelte';
   import MessageImage from './MessageImage.svelte';
-  import { actorName, frameOf, fileLink, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
+  import LandingRecord from './LandingRecord.svelte';
+  import { actorName, frameOf, fileLink, isLandingRecord, parentTitle, threadTitle, reviewLine, type Comment, type ImageRef, type Outbox, type SavedSubmission, type Submit, type Target, type Thread, type Workspace } from './workspace.ts';
   let { recovery, reading, refresh, data, thread, connected, pending, busy, send, disabled, outbox, upload, download, loadImage, loadEvidence, close, open, visit, here, root, token, home }: { recovery?: Snippet; reading?: { id: string }; refresh: () => Promise<void>; data: Workspace; thread: Thread; connected: boolean; pending: SavedSubmission | null; busy: boolean; send: Submit; disabled: boolean; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; download: (id: string, title: string) => Promise<void>; loadImage: (id: string) => Promise<string>; loadEvidence: (id: string) => Promise<string>; close: () => void; open: (id: string) => void; visit: (target: Target) => void; here: string; root: string; token: string; home: () => void } = $props();
   const dock = keyboardDock();
   let reader: ReturnType<typeof followConversation>;
@@ -103,8 +104,9 @@
               {:else if state.kind === 'failed'}<p class="preview failed" role="alert">Preview failed</p>
               {:else}<p class="preview">No preview</p>{/if}
               {#each data.comments.filter(c => c.thread === thread.id && c.report === card.id) as reply (reply.id)}
+                {#if isLandingRecord(reply)}<LandingRecord {data} record={reply} />{:else}
                 <p class="reply"><strong>{actorName(data, reply.actor)}</strong> · {clock(reply.recorded_at)}{#if reply.amended} · Edited{/if}<br />{reply.body}{#each reply.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}</p>
-                {@render receipt(reply)}
+                {@render receipt(reply)}{/if}
               {/each}
               <Composer context={`thread.${thread.id}.report.${card.id}`} thread={thread.id} target={thread.target} {outbox} {upload} {loadImage} label={`Reply on report ${card.id}`} placeholder="Reply on this report…" report={card.id} sendLabel="Send reply" />
             </article>

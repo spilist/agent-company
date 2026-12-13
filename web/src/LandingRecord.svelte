@@ -1,0 +1,20 @@
+<script lang="ts">
+  import { actorName, type Comment, type Workspace } from './workspace.ts';
+  let { data, record }: { data: Workspace; record: Comment } = $props();
+  const at = $derived(new Date(record.recorded_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
+  // The record is read as written. JSON is only indented; its conclusion is judged by the landing rules, not here.
+  const text = $derived.by(() => { try { return JSON.stringify(JSON.parse(record.body), null, 2); } catch { return record.body; } });
+</script>
+<details class="landing-record" data-comment={record.id}>
+  <summary><span>Landing review record · {actorName(data, record.actor)}{record.landing_review ? '' : ' · not written as main'} · <time datetime={record.recorded_at}>{at}</time>{#if record.amended} · Edited{/if}</span></summary>
+  <p class="note">A record for main's landing check, not install approval or the current merge state.</p>
+  <pre>{text}</pre>
+  {#if record.amended}<p class="note">Original</p><pre>{record.amended.original}</pre>{/if}
+</details>
+<style>
+  .landing-record { border-top: 1px solid var(--line); padding-top: var(--g2); margin: var(--g2) 0; font-size: var(--fs-ui); color: var(--fg-muted); }
+  summary { cursor: pointer; line-height: 1.5; overflow-wrap: anywhere; }
+  .note { margin: var(--g1) 0; }
+  pre { margin: var(--g1) 0; font-size: var(--fs-ui); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); }
+  @media (max-width: 650px), (pointer: coarse) { summary { min-height: var(--tap); display: flex; align-items: center; gap: var(--g1); } }
+</style>

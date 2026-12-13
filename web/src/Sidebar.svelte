@@ -8,7 +8,7 @@
   import Machines from './Machines.svelte';
   import QuotaBar from '../../vendor/overlord/web/src/QuotaBar.svelte';
   import { parseQuotas, type Quotas } from '../../vendor/overlord/web/src/quotas';
-  import { addressOf, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
+  import { addressOf, isLandingRecord, threadTitle, placeOf, type Submit, type Target, type Whiteboard, type Workspace } from './workspace.ts';
   let { disclosure, data, root, wide, zoomed, view, collapsed, menu, theme, cycleTheme, setView, toggle, zoomTo, open, send, disabled, visit, token, companyInfo, mode, setMode, home }: { disclosure?: { active: RailPanel | undefined; toggle: (panel: RailPanel) => void }; data: Workspace; root: string; token: string; wide: boolean; zoomed: string; view: 'boards' | 'recent' | 'links'; theme: string; cycleTheme: () => void; collapsed: boolean; menu: boolean; setView: (view: 'boards' | 'recent' | 'links') => void; toggle: () => void; zoomTo: (key: string) => void; open: (thread: string) => void; send: Submit; disabled: boolean; visit: (target: Target) => void; companyInfo: () => void; mode: 'boards' | 'terminals'; setMode: (mode: 'boards' | 'terminals') => void; home: () => void } = $props();
   let search = $state('');
   const q = $derived(search.trim().toLowerCase());
@@ -24,7 +24,7 @@
     const seen = new Set<string>();
     return data.comments.toReversed().flatMap(message => {
       const thread = threads.get(message.thread);
-      if (!thread || !showRecent(message.actor === data.actor, seen.has(thread.id))) return [];
+      if (!thread || isLandingRecord(message) || !showRecent(message.actor === data.actor, seen.has(thread.id))) return [];
       seen.add(thread.id);
       return [{ thread, message }];
     });
