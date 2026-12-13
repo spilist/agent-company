@@ -1,9 +1,11 @@
 <script lang="ts">
+  import DecisionHistory from './DecisionHistory.svelte';
   import DecisionPush from './DecisionPush.svelte';
   import DecisionSubject from './DecisionSubject.svelte';
   import { onMount } from 'svelte';
   import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, repositoryOf, threadTitle, type Question, type Target, type Workspace } from './workspace.ts';
-  let { data, root, open, visit, at, repository = '', enter, push }: { data: Workspace; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number } = $props();
+  let { archive, data, root, open, visit, at, repository = '', enter, push }: { archive?: Workspace; data: Workspace; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number } = $props();
+  let expanded = $state(false);
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
   // At the company every repository's decisions are listed; inside a repository, its own.
@@ -27,11 +29,22 @@
     return current.recorded_at;
   }
   function inside(e: MouseEvent, go: () => void) { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); }
+  function navigate(event: MouseEvent, href: string, question: Question) {
+    inside(event, () => {
+      history.pushState(history.state, '', href);
+      open(question.thread, question.id);
+    });
+  }
 </script>
 
 {#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
 <section class="decisions board-section" aria-label="Decisions waiting for you">
-  <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}</p>
+  <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
+    {#if archive}<button class="past" aria-expanded={expanded} onclick={() => expanded = !expanded}>History</button>{/if}
+  </p>
+  {#if expanded && archive}
+    <DecisionHistory data={archive} {root} {repository} {navigate} />
+  {/if}
   {#each cards as { question, thread, goal, repository: home } (question.id)}
     {@const board = goal ? { kind: 'mission' as const, id: goal.mission } : thread.target}
     {@const href = `${addressOf(data, root, placeOf(data, thread), thread.id)}?decision=${encodeURIComponent(question.id)}`}
@@ -40,10 +53,7 @@
     <article class="decision board-card" class:mending-card={question.state === 'mending'} data-decision={question.id}>
       <p class="ask"><span id={`preview-${question.id}`}>{excerpt}</span>{question.body.slice(excerpt.length)}</p>
       <DecisionSubject {root} {data} {question} />
-      <a class="grounds" {href} aria-describedby={`preview-${question.id}`} onclick={e => inside(e, () => {
-        history.pushState(history.state, '', href);
-        open(thread.id, question.id);
-      })}>{hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">↗</span></a>
+      <a class="grounds" {href} aria-describedby={`preview-${question.id}`} onclick={e => navigate(e, href, question)}>{hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">↗</span></a>
       <p class="facts">
         {#if question.state === 'mending'}<b role="status">Redoing with {actorName(data, question.actor)}{thread.status.state === 'question_stale' ? ' · Premise changed' : ''}</b>{/if}
         {#if question.supersedes}<span>This question replaces an earlier decision.</span>{/if}
@@ -59,6 +69,8 @@
 </section>
 
 <style>
+  .head { gap: 0 var(--g3); align-items: center; }
+  .past { margin: calc(-1 * var(--g3)) 0 calc(-1 * var(--g3)) auto; min-height: var(--tap); padding: 0; border: 0; background: transparent; text-decoration: underline; }
   .none { color: var(--dim); }
   .decision { border-left: 6px solid var(--need); display: grid; gap: var(--g3); }
   .ask { margin: 0; font-size: var(--fs-read); line-height: 1.5; color: var(--fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
