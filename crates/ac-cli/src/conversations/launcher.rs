@@ -152,11 +152,30 @@ fn run(provider: &str, pending: bool) -> Result<()> {
         .or_else(|| worktree(&cwd))
         .ok_or("missing checkout")?;
     env::set_current_dir(root)?;
+    let checkout = env::current_dir()?;
+    let manifest = sources();
+    if Path::new(".git").is_file()
+        && fs::symlink_metadata(CURRENT).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    {
+        let admin = PathBuf::from(crate::slots::line(
+            &checkout,
+            &["rev-parse", "--absolute-git-dir"],
+        )?);
+        let registry = admin
+            .parent()
+            .filter(|p| p.ends_with(".git/worktrees"))
+            .ok_or("not a linked worktree")?;
+        let back = fs::read_to_string(admin.join("gitdir"))?;
+        if fs::canonicalize(admin.join(back.trim_end()))? != checkout.join(".git") {
+            return Err("worktree registration mismatch".into());
+        }
+        env::set_current_dir(registry.join("../.."))?;
+    }
     let dir = selected()?;
-    let binary = dir.join("ac-context");
+    let binary = env::current_dir()?.join(&dir).join("ac-context");
     let valid = verified(&dir)?;
     let fresh = valid
-        && sources().is_ok_and(|s| {
+        && manifest.is_ok_and(|s| {
             fs::read_to_string(dir.join("source.manifest")).is_ok_and(|saved| saved == s)
         });
     let compatible = valid
@@ -175,7 +194,8 @@ fn run(provider: &str, pending: bool) -> Result<()> {
         return Err("unverified".into());
     }
     let mut cmd = Command::new(binary);
-    cmd.args(["conversations", "context-hook", provider])
+    cmd.current_dir(checkout)
+        .args(["conversations", "context-hook", provider])
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     if !fresh {
