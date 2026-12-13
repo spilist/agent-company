@@ -8,7 +8,7 @@ WorkingDirectory=%h/codes/agent-company
 EnvironmentFile=%h/.config/agent-company/mutation.env
 Environment=PATH=%h/.cargo/bin:%h/.elan/bin:/usr/local/bin:/usr/bin:/bin
 TimeoutStartSec=4h
-ExecStart=%h/.local/share/agent-company/runtime/current/ac mutation daily %h/.config/agent-company --publish
+ExecStart=%h/.local/share/agent-company/runtime/current/ac mutation daily %h/.config/agent-company --publish --ac %h/.local/share/agent-company/runtime/current/ac
 UMask=0077
 NoNewPrivileges=true
 
