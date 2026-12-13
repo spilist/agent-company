@@ -407,7 +407,9 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             }
         }
         if hook.moment == ac_agents::Moment::PreTool {
-            if owed.iter().any(|item| item["old"] == true) {
+            if owed.iter().any(|item| {
+                item["old"] == true && item["actor"].as_str().is_none_or(|a| a == "commander")
+            }) {
                 if safe_command(event) {
                     return Some(String::new());
                 }

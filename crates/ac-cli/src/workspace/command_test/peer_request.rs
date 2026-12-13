@@ -132,6 +132,14 @@ fn assigning_the_requester_moves_only_the_commander_debt() {
     let view = w.show();
     assert_eq!(view["owed_replies"].as_array().unwrap().len(), 1);
     assert_eq!(view["owed_replies"][0]["comment"], "peer");
+    super::age_reply(&w, "peer");
+    super::quiet(
+        &w,
+        "PreToolUse",
+        json!({"session_id":"fixture-worker-a","tool_name":"Read"}),
+        "an overdue peer request still allows investigation",
+    );
+    assert_eq!(w.show()["owed_replies"][0]["comment"], "peer");
     w.apply("direct", "worker-a", assign("worker-a"));
     w.reject("not-main-route", "worker-b", request);
     stand.set(vec![pane(
