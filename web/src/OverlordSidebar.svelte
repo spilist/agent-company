@@ -13,8 +13,6 @@
   const online = $derived(new Set(hosts.filter(isHostOnline).map(h => h.peer.name)));
   const unavailable = $derived(new Set(hosts.filter(h => !h.sessions || isHostFailed(h)).map(h => h.peer.name)));
   const missed = (h: Host): Host => ({ ...h, fails: h.fails + 1, error: 'unavailable' });
-  // Opening a terminal aborts the request in flight; that is not an outage.
-  let leaving = false;
   onMount(() => {
     let stopped = false, busy = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -33,18 +31,16 @@
           return ['sessions' in h && Array.isArray(h.sessions) ? { ...before, sessions: parseSessions(h).sessions, connected: true, fails: 0, error: null } : missed(before)];
         });
         if (!stopped) { hosts = next; error = ''; }
-      } catch { if (!stopped && !leaving) { hosts = hosts.map(missed); error = 'Terminal list unavailable'; } }
+      } catch { if (!stopped) { hosts = hosts.map(missed); error = 'Terminal list unavailable'; } }
       busy = false;
       if (!stopped && !document.hidden) timer = setTimeout(() => void refresh(), 5000);
     }
     const visible = () => void refresh();
-    const returned = () => { leaving = false; void refresh(); };
     document.addEventListener('visibilitychange', visible);
-    addEventListener('pageshow', returned);
     void refresh();
-    return () => { stopped = true; clearTimeout(timer); document.removeEventListener('visibilitychange', visible); removeEventListener('pageshow', returned); };
+    return () => { stopped = true; clearTimeout(timer); document.removeEventListener('visibilitychange', visible); };
   });
-  function open(peer: Peer, pane: string) { leaving = true; location.href = `${page}/t/${encodeURIComponent(peer.name)}/${encodeURIComponent(pane.replace(/^%/, ''))}?from=${encodeURIComponent(location.origin + location.pathname)}`; }
+  function open(peer: Peer, pane: string) { location.href = `${page}/t/${encodeURIComponent(peer.name)}/${encodeURIComponent(pane.replace(/^%/, ''))}?from=${encodeURIComponent(location.origin + location.pathname)}`; }
 </script>
 <section aria-label="Overlord terminals">
   {#if error && !hosts.length}<p role="status">{error}</p>{/if}

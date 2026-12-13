@@ -33,8 +33,7 @@
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
   let token = $state('');
-  let connected = $state(false);
-  let missed = false;
+  let connected = $state(false), missed = false; // Safari cancels a request as soon as another page opens while it still shows this one: one network miss of the observation waits for the next.
   let busy = $state(false);
   let activeSubmission = $state('');
   let loaded = $state(false);
@@ -230,9 +229,7 @@
       data = snapshot; connected = true; needsLogin = false; connectionError = ''; missed = false;
     } catch (cause) {
       if (controller.signal.aborted) return;
-      // Opening another page cancels this request at once on Safari, while it still shows this one:
-      // a single network miss is asked again before it reads as a disconnection.
-      if (cause instanceof TypeError && connected && !missed) { missed = true; setTimeout(() => void refresh(), 1000); return; }
+      if (cause instanceof TypeError && connected && !missed) { missed = true; return; }
       connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
     } finally { refreshing = false; if (refreshAfterCommit) void refresh(); }
     if (rejected) { rejected = false; if (!await identify() && !token) needsLogin = true; }
@@ -384,7 +381,6 @@
       for (const name of ['--app-height', '--app-top']) document.documentElement.style.removeProperty(name);
     };
   });
-
   const panelCovered = $derived(!wide && (menu || showCompany || !!filesRepo));
   let wasCovered = false;
   $effect.pre(() => {

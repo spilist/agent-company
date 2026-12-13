@@ -462,7 +462,7 @@ While the list is open and the page is visible, the browser asks the authenticat
 The controller reads each host's sessions at the same moment with its own two-second limit and sends no ac credential to any of them, so a slow or absent host delays the answer by at most that limit and hides no other host.
 A host that answered with no panes shows **no panes**; a host with no answer shows **unavailable**, and one that answered before keeps its last panes dimmed under **unavailable** once it has missed three readings in a row, as in Overlord.
 Selecting a pane opens `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, so the same pane number on two hosts opens each host's own pane; terminal input is not integrated into this shell.
-Opening another page cancels a request in flight at once on Safari while the old page is still shown, so a single network failure of the workspace observation is asked again a second later before the page reads as disconnected.
+Opening another page cancels a request in flight at once on Safari while the old page is still shown, so a single network failure of the workspace observation waits for the next observation, three seconds later, before the page reads as disconnected.
 
 Tap the text field on a phone to open Overlord's HTML keyboard.
 Only the active editor shows the Hide keyboard button. Messages, decisions, redo requests and edits share that control.
