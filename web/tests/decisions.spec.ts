@@ -356,6 +356,8 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     // Nothing is drawn as if it were the whole board: no goals, no new request, no conversations.
     for (const name of ['Everything else whiteboard', 'Goals']) await expect(touch.getByRole('region', { name, exact: true })).toHaveCount(0);
     await expect(touch.getByRole('form', { name: 'New request composer', exact: true })).toHaveCount(0);
+    // The way past the decisions to the goals is offered without reading anything more.
+    await expect(decisions.getByRole('button', { name: 'Go to goals', exact: true })).toBeVisible();
     await expect(touch).toHaveTitle('(1) Agent Company');
     await touch.screenshot({ path: info.outputPath('first-390x844.png') });
 
@@ -403,6 +405,150 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toHaveCount(0);
     expect(reads.map(read => read.view)).toEqual(['first', 'board']);
   } finally { await phone.close(); await f.close(); }
+});
+
+// Where the goals start on the board, against the top of the screen.
+const goalsTop = (page: Page) => page.locator('main').getByRole('region', { name: 'Goals', exact: true }).evaluate(el => el.getBoundingClientRect().top);
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+const stageTop = (page: Page) => page.locator('main.workspace').evaluate(el => el.scrollTop);
+
+test('one tap past a long list of decisions reaches the goals from the phone first read and on the desktop board', async ({ browser }, info) => {
+  test.setTimeout(180000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    await f.start();
+    const setup = await desk.newPage();
+    await f.connect(setup);
+    const thread = await f.say(setup, 'Make first use work without my help.');
+    await f.enroll();
+    const source = f.show().comments[0].source;
+    const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object as string;
+    await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: null });
+    // Ten decisions, each on its own conversation, make the list longer than any first screen.
+    for (let n = 1; n <= 10; n++) {
+      const own = (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title: `Choice ${n}`, requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object as string;
+      await f.apply('fixture-codex', { operation: 'question', thread: own, basis: f.thread(own).basis, body: `Decision ${n}: which of the two installation paths should the company keep once the failed caller is retained and the cause is named?`, options: ['Keep the first', 'Keep the second'], respondent: 'commander', affects: [], supersedes: null });
+    }
+
+    // Without the tap the board opens at its top, decisions first, and the goals are below the first screen.
+    const plain = await phone.newPage();
+    await login(plain, f);
+    await expect(cards(plain)).toHaveCount(10);
+    await f.whole(plain);
+    await expect(plain.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeAttached();
+    expect(await goalsTop(plain), 'the goals start below the first screen of a phone').toBeGreaterThanOrEqual(844);
+    expect(await stageTop(plain)).toBe(0);
+    await plain.close();
+
+    // From the first read one tap reads the full board once, even when tapped again while it loads.
+    const touch = await phone.newPage();
+    const views: string[] = [];
+    let hold: () => void = () => {};
+    const held = new Promise<void>(resolve => { hold = resolve; });
+    await touch.route('**/api/state', async route => {
+      // A poll of a board already read carries its tag; only an untagged board read is a new full read.
+      const view = (route.request().headers()['ac-view'] ?? '') + (route.request().headers()['if-none-match'] ? '+tag' : '');
+      views.push(view);
+      if (view === 'board') await held;
+      await route.continue();
+    });
+    await login(touch, f);
+    await expect(cards(touch)).toHaveCount(10);
+    const jump = region(touch).getByRole('button', { name: 'Go to goals', exact: true });
+    await expect(jump).toBeInViewport();
+    expect(views.every(view => view === 'first'), views.join(',')).toBe(true);
+    await touch.screenshot({ path: info.outputPath('goals-jump-first-390x844.png') });
+    await jump.tap();
+    await expect(touch.getByRole('status').filter({ hasText: 'Loading the full board…' })).toBeVisible();
+    await jump.tap();
+    await expect.poll(() => views.filter(view => view === 'board').length).toBe(1);
+    hold();
+    const goals = touch.locator('main').getByRole('region', { name: 'Goals', exact: true });
+    await expect(goals).toBeVisible();
+    expect(views.filter(view => view === 'board'), 'one full read for two taps').toHaveLength(1);
+    await expect.poll(() => focused(touch)).toBe('Goals');
+    expect(views.filter(view => view === 'board'), 'still one full read once the move is done').toHaveLength(1);
+    const top = await goalsTop(touch);
+    expect(top, 'the goals start on the screen').toBeGreaterThanOrEqual(0);
+    expect(top).toBeLessThan(844);
+    await expect(goals.getByRole('link', { name: 'First use works' })).toBeInViewport();
+    await touch.screenshot({ path: info.outputPath('goals-jump-after-390x844.png') });
+    // The decisions and the new request are still on the board above, as before.
+    await expect(cards(touch)).toHaveCount(10);
+    await expect(touch.getByRole('form', { name: 'New request composer', exact: true })).toBeAttached();
+    await touch.close();
+
+    // A read that fails drops the move: when a later poll brings the board, it stays at its top.
+    const failing = await phone.newPage();
+    // The first board read fails; the next waits until the failure has been seen on screen.
+    let refused = 0, retry: () => void = () => {};
+    const retried = new Promise<void>(resolve => { retry = resolve; });
+    await failing.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] !== 'board') return route.continue();
+      if (refused++ === 0) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      await retried; await route.continue();
+    });
+    await login(failing, f);
+    await region(failing).getByRole('button', { name: 'Go to goals', exact: true }).tap();
+    await expect(failing.getByRole('status').filter({ hasText: 'The full board could not be read: Workspace unavailable (503).' })).toBeVisible();
+    retry();
+    await expect(failing.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
+    await failing.waitForTimeout(500);
+    expect(await stageTop(failing), 'no later scroll past the decisions').toBe(0);
+    expect(await focused(failing)).not.toBe('Goals');
+    await failing.close();
+
+    // The desktop board skips the same list from its head, by keyboard as well.
+    const wide = await desk.newPage();
+    await login(wide, f);
+    await expect(wide.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
+    await expect(cards(wide)).toHaveCount(10);
+    expect(await goalsTop(wide), 'the goals start below the first screen of the desktop').toBeGreaterThanOrEqual(800);
+    const skip = region(wide).getByRole('button', { name: 'Go to goals', exact: true });
+    await expect(skip).toBeInViewport();
+    await skip.focus();
+    await wide.keyboard.press('Enter');
+    await expect.poll(() => focused(wide)).toBe('Goals');
+    const desktop = await goalsTop(wide);
+    expect(desktop).toBeGreaterThanOrEqual(-1);
+    expect(desktop).toBeLessThan(800);
+    await wide.screenshot({ path: info.outputPath('goals-jump-after-1280x800.png') });
+  } finally { await phone.close(); await desk.close(); await f.close(); }
+});
+
+test('with no goal open the desktop offers no jump and the phone says so after the one read', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    await f.start();
+    const wide = await desk.newPage();
+    await f.connect(wide);
+    const thread = await f.say(wide, 'Make first use work without my help.');
+    await f.enroll(); await f.frame(thread);
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which scope is reserved?', options: ['A', 'B'], respondent: 'commander', affects: [], supersedes: null });
+    await wide.goto(`${f.origin}/agent-company/`);
+    await expect(cards(wide)).toHaveCount(1);
+    await expect(wide.locator('main').getByRole('region', { name: 'Goals', exact: true })).toHaveCount(0);
+    await expect(region(wide).getByRole('button', { name: 'Go to goals', exact: true })).toBeHidden();
+
+    // The first read cannot know that no goal is open, so it offers the jump; the board it reads says there is none.
+    const touch = await phone.newPage();
+    await login(touch, f);
+    const jump = region(touch).getByRole('button', { name: 'Go to goals', exact: true });
+    await jump.tap();
+    const none = touch.getByRole('status').filter({ hasText: 'No goal is open here.' });
+    await expect(none).toBeInViewport();
+    await expect.poll(() => touch.evaluate(() => document.activeElement?.textContent)).toBe('No goal is open here.');
+    await expect(jump).toBeHidden();
+    await expect(cards(touch)).toHaveCount(1);
+    // Moving on clears it.
+    await touch.getByRole('form', { name: 'New request composer', exact: true }).getByRole('textbox').first().tap();
+    await expect(none).toHaveCount(0);
+  } finally { await phone.close(); await desk.close(); await f.close(); }
 });
 
 test('a widened screen reads the full board, a failed read recovers, and a refused key leaves nothing for another identity', async ({ browser }) => {
