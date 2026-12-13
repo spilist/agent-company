@@ -9,6 +9,7 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     let (mission, task) = create_work(&w, &main);
     let other = w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     let mut grounded = question(&w, &task, "commander");
+    grounded["about"] = json!({"kind":"thread","id":main});
     grounded["grounds"] = json!("Installation failed twice.\n\nThe last line of the grounds.");
     w.apply("first", "worker-a", grounded);
     w.apply("theirs", "worker-a", question(&w, &other, "worker-b"));
@@ -17,10 +18,10 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         .http_status_as_error(false)
         .build()
         .into();
-    let state = |actor: &str, view: &str, tag: &str| {
+    let read = |actor: &str, view: &str, tag: &str, query: &str| {
         let key = fs::read_to_string(w.credential(actor)).unwrap();
         let mut response = agent
-            .get(format!("{}/api/state", w.endpoint))
+            .get(format!("{}/api/state{query}", w.endpoint))
             .header("authorization", format!("Bearer {}", key.trim()))
             .header("accept-encoding", "identity")
             .header("ac-view", view)
@@ -31,6 +32,7 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, body)
     };
+    let state = |actor: &str, view: &str, tag: &str| read(actor, view, tag, "");
     let key = fs::read_to_string(w.credential("commander")).unwrap();
     let kept = agent
         .put(format!("{}/api/drafts/0f8fad5b-d9cb-469f-a165-70867728950e", w.endpoint))
@@ -39,6 +41,10 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         .unwrap();
     assert_eq!(kept.status().as_u16(), 200);
 
+    let folded = agent.put(format!("{}/api/conversation-fold", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .send_json(json!({"thread":main,"digest":thread(&w,&main)["coverage"]["digest"],"revision":0,"done":true})).unwrap();
+    assert_eq!(folded.status().as_u16(), 200);
     let (_, board_tag, board) = state("commander", "board", "none");
     let (status, first_tag, bytes) = state("commander", "first", "none");
     assert_eq!(status, 200);
@@ -51,12 +57,18 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     assert_eq!(first["boards"], board["boards"]);
     assert_eq!(first["repositories"], board["repositories"]);
     for absent in [
-        "comments", "delivery", "schema", "drafts", "links", "promises",
+        "delivery",
+        "links",
+        "message_outcomes",
+        "message_partitions",
+        "schema",
+        "drafts",
+        "promises",
+        "work_sources",
+        "owed_replies",
     ] {
-        assert!(
-            absent == "comments" || first.get(absent).is_none(),
-            "{absent}"
-        );
+        assert!(first.get(absent).is_none(), "{absent}");
+        assert!(board.get(absent).is_some(), "{absent}");
     }
     let row = |kind: &str, id: &Value| {
         board[kind]
@@ -67,6 +79,11 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
             .unwrap()
             .clone()
     };
+    // An unframed subject is named by its opening message, never a later question.
+    assert_eq!(
+        first["comments"],
+        json!([{"thread":main,"body":row("comments", &json!("intent"))["body"]}])
+    );
     let questions: Vec<_> = first["questions"]
         .as_array()
         .unwrap()
@@ -93,6 +110,7 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         threads.contains(&task) && threads.contains(&main) && !threads.contains(&other),
         "{threads:?}"
     );
+    assert_eq!(row("threads", &json!(main))["done"], true);
     for t in first["threads"].as_array().unwrap() {
         assert_eq!(*t, row("threads", &t["id"]));
     }
@@ -114,6 +132,21 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         state("commander", "first", &tag).0 == 304
     });
     assert!(unchanged);
+
+    // Decisions span sessions, while their rows follow the requested session.
+    let (status, selected_tag, selected) =
+        read("commander", "first", &first_tag, "?session=worker-b");
+    assert_eq!(status, 200);
+    let selected: Value = serde_json::from_slice(&selected).unwrap();
+    assert_eq!(selected["decisions"], first["decisions"]);
+    assert_eq!(selected["questions"], json!([]));
+    assert_eq!(selected["threads"], json!([]));
+    assert_eq!(selected["written"], 1);
+    let (status, _, routed) = read("commander", "first", &selected_tag, "?session=worker-a");
+    assert_eq!(status, 200);
+    let routed: Value = serde_json::from_slice(&routed).unwrap();
+    assert_eq!(routed["questions"], first["questions"]);
+    assert_eq!(routed["threads"], first["threads"]);
 
     let (_, _, theirs) = state("worker-b", "first", "none");
     let theirs: Value = serde_json::from_slice(&theirs).unwrap();
