@@ -289,9 +289,9 @@ pub fn run(args: &[&str]) -> Result<()> {
         return Err("Current workspace revision differs from the upgrade target".into());
     }
     // One installed state-build measurement per successful install, before GC.
-    let settings = super::settings::parse(&text);
-    let origin = settings.get("AC_PERF_ORIGIN").filter(|id| !id.is_empty());
-    super::perf::measure_and_append(store, revision, origin.map(String::as_str));
+    let origin =
+        super::settings::environment_value(&text, "AC_PERF_ORIGIN").filter(|id| !id.is_empty());
+    super::perf::measure_and_append(store, revision, origin.as_deref());
     for old in entries(&releases)? {
         if old != release && Some(old.as_path()) != previous.as_deref() {
             fs::remove_dir_all(old)?;

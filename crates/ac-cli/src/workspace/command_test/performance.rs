@@ -315,7 +315,12 @@ fn check_bad_origin(legacy_first: bool) {
         });
         w.stop();
     }
-    install(&w, 850, &origin);
+    let quoted = if legacy_first {
+        format!("'{origin}'")
+    } else {
+        format!("\"{origin}\"")
+    };
+    install(&w, 850, &quoted);
     w.start();
     until("corrected origin creates work", || {
         (latest(&series)["state"]["pending"] == json!([])).then_some(())
