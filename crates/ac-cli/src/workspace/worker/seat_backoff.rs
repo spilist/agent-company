@@ -1,4 +1,5 @@
 use super::seat::{read_state, reserved_db};
+use rusqlite::OptionalExtension;
 use serde_json::Value;
 use std::path::Path;
 
@@ -56,4 +57,20 @@ pub(super) fn seat_backoff_set(store: &Path, task: &str, basis: &str) {
                 .to_string(),
         );
     }
+}
+
+/// The seat loop launched this worker for this task: a confirmed ledger row names both.
+pub(super) fn started_by_seat(store: &Path, name: &str, task: &str) -> bool {
+    super::seat::read_db(store)
+        .and_then(|db| {
+            db.query_row(
+                "SELECT 1 FROM seat_starts WHERE name=?1 AND task=?2 AND state='confirmed'",
+                rusqlite::params![name, task],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+        })
+        .is_some()
 }

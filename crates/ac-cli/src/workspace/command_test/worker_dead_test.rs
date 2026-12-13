@@ -1,14 +1,14 @@
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
-fn taken_fixture(
+fn started_fixture(
     w: &Workspace,
     stand: &Overlord,
     root: &std::path::Path,
     _slot: &str,
     home: &str,
     files: &str,
-) -> std::process::Child {
+) -> (std::process::Child, Value) {
     let (project, bin) = (root.join("project"), root.join("bin"));
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
@@ -45,7 +45,19 @@ fn taken_fixture(
             .ok()
     });
     let agent_facts = json!({"pid":child,"started":6,"cwd":home,"task":{"finished_at":9}});
-    stand.set(vec![listed("codex", "working", agent_facts)]);
+    stand.set(vec![listed("codex", "working", agent_facts.clone())]);
+    (entered, agent_facts)
+}
+
+fn taken_fixture(
+    w: &Workspace,
+    stand: &Overlord,
+    root: &std::path::Path,
+    slot: &str,
+    home: &str,
+    files: &str,
+) -> std::process::Child {
+    let (entered, _) = started_fixture(w, stand, root, slot, home, files);
     // First pass registers the worker and assigns its task conversation.
     let _ = pass(w);
     assert!(
@@ -58,6 +70,51 @@ fn taken_fixture(
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
     entered
+}
+
+fn main_works_the_task(w: &Workspace) {
+    let thread = w.show()["threads"][0].clone();
+    w.apply("theirs", "commander", json!({"operation":"assign","thread":TASK,"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":STARTER,"reason":"Fixture"}));
+    w.apply("theirs-take", STARTER, json!({"operation":"take","task":TASK,"expected":w.basis()}));
+}
+
+fn closes(stand: &Overlord) -> usize {
+    stand.posts(200).iter().filter(|p| p["key"] == "C-b").count()
+}
+
+#[test]
+fn a_seat_start_that_lost_the_task_before_registering_closes_its_pane_and_frees_its_slot() {
+    let (w, stand, root) = fixture();
+    let home = format!("{}/slots/1", root.display());
+    let files = format!("{home}/tree/.worker");
+    let (mut entered, _) = started_fixture(&w, &stand, &root, &home, &home, &files);
+    main_works_the_task(&w);
+    let before = w.show();
+    // A manual start has no ledger row: the refusal stands and nothing is closed.
+    assert!(!pass_command(&w).output().unwrap().status.success());
+    assert!(Path::new(&files).exists() && closes(&stand) == 0);
+    // The seat loop's own ledger row makes it an automatic start, but a dirty slot is kept.
+    let ledger = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    ledger.execute_batch("CREATE TABLE IF NOT EXISTS seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'confirmed') STRICT;").unwrap();
+    ledger.execute("INSERT INTO seat_starts(name,task,started_at,state) VALUES('w5',?1,unixepoch('now'),'confirmed')", [TASK]).unwrap();
+    std::fs::write(format!("{home}/tree/left.txt"), "").unwrap();
+    assert!(!pass_command(&w).output().unwrap().status.success());
+    assert!(Path::new(&files).exists() && closes(&stand) == 0);
+    std::fs::remove_file(format!("{home}/tree/left.txt")).unwrap();
+    // Clean, unregistered, untaken and the task worked by main: the pane closes, then the slot frees.
+    assert_eq!(pass(&w), json!("seen"));
+    assert_eq!(closes(&stand), 1);
+    stand.set(vec![]);
+    assert_eq!(pass(&w), json!("released"));
+    assert!(!Path::new(&files).exists(), "the slot is released");
+    assert!(!w.credential("w5").exists());
+    let view = w.show();
+    assert_eq!(view["sessions"].as_array().unwrap().len(), before["sessions"].as_array().unwrap().len());
+    assert_eq!(view["threads"][0]["session"], STARTER, "main keeps its conversation");
+    assert_eq!(view["journal"]["tasks"][0]["state"]["phase"], "running", "main keeps its task");
+    assert!(view["grants"].as_array().unwrap().iter().all(|g| g["session"] != "w5"));
+    std::fs::write(format!("{home}/go"), "").unwrap();
+    let _ = entered.wait();
 }
 
 #[test]
