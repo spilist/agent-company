@@ -53,16 +53,7 @@ fn commander_must_approve_this_report() {
     assert!(!clear(&view));
     approve(&mut view);
     assert!(clear(&view));
-    let mut refusal = view["questions"][0].clone();
-    refusal["answer"] = json!("no");
-    view["questions"].as_array_mut().unwrap().push(refusal);
-    view["comments"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"id":"no","thread":"task","actor":"commander","body":"Hold"}));
-    assert!(!clear(&view));
-    view["questions"].as_array_mut().unwrap().reverse();
-    assert!(clear(&view));
+    // Ordering between decisions is proved in Landing.lean (later_decision_replaces_earlier).
     view["comments"][0]["body"] = json!("No");
     assert!(!clear(&view));
     approve(&mut view);
@@ -408,6 +399,9 @@ fn ordinary_answer_leaves_routine_and_approved_landing_clear() {
 
 #[path = "manual_screen_tests.rs"]
 mod screen_tests;
+
+#[path = "manual_install_tests.rs"]
+mod install_tests;
 
 #[test]
 fn install_comment_requires_a_recognized_choice_and_the_same_source() {

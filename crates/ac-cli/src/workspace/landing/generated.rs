@@ -49,11 +49,12 @@ pub fn blocks_landing(related: bool, superseded: bool, unanswered: bool, current
     ((related && !superseded) && unanswered) && (current || mending)
 }
 
-/// Workspace questions arrive in asked order. Only a later decision on this report replaces one.
+/// Workspace questions arrive in asked order. Only a later eligible decision on this report
+/// replaces one. The commander's and main's decisions are folded separately.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn latest_decision(earlier: Option<bool>, same_report: bool, superseded: bool, commander: bool, install_option: bool, approved: bool) -> Option<bool> {
-    if ((same_report && !superseded) && commander) && install_option {
+pub fn latest_decision(earlier: Option<bool>, same_report: bool, superseded: bool, eligible: bool, install_option: bool, approved: bool) -> Option<bool> {
+    if ((same_report && !superseded) && eligible) && install_option {
         Some(approved)
     } else {
         earlier
@@ -94,6 +95,46 @@ pub fn illustrated(changed: Option<bool>, attached: bool) -> bool {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn decision_clear(pending: bool, screen: bool, requested: bool, approved: bool) -> bool {
     !pending && (!(screen || requested) || approved)
+}
+
+/// Main may decide only on its own question, written as main, with grounds, on this report,
+/// and with no commander message after the question.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn main_eligible(self_asked: bool, asked_as_main: bool, answered_as_main: bool, grounded: bool, quiet: bool) -> bool {
+    (((self_asked && asked_as_main) && answered_as_main) && grounded) && quiet
+}
+
+/// An unanswered commander question leaves the decision to the commander unless the commander
+/// settled it, or it belongs to an older report and is no longer open.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn commander_unsettled(for_commander: bool, related: bool, answered: bool, settled: bool, this_report: bool, open: bool) -> bool {
+    (((for_commander && related) && !answered) && !settled) && (this_report || open)
+}
+
+/// The commander's decision on this report wins. Otherwise main decides unless vetoed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn install_decision(commander: Option<bool>, vetoed: bool, main: Option<bool>) -> Option<bool> {
+    match commander {
+        Some(choice) => Some(choice),
+        None => {
+            if vetoed {
+                None
+            } else {
+                main
+            }
+        }
+    }
+}
+
+/// Changed pixels and a decision report need a recorded choice. So does a commander hold still in
+/// force on this task, or any recorded choice.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn decision_needed(screen: bool, requested: bool, held: bool, recorded: bool) -> bool {
+    ((screen || requested) || held) || recorded
 }
 
 #[rustfmt::skip]
@@ -440,6 +481,10 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "screens_ready" => screens_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "illustrated" => illustrated(Case::read(&args[0]), Case::read(&args[1])).show(),
         "decision_clear" => decision_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "main_eligible" => main_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "commander_unsettled" => commander_unsettled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "install_decision" => install_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "decision_needed" => decision_needed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "manual_clear" => manual_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_replay" => review_replay(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "serial_entry" => serial_entry(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),

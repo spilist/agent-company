@@ -248,6 +248,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             report_commit: row.get("report_commit")?,
             amended,
             mark: super::board::generated::Mark::Covered,
+            main_at_write: source.record["main"] == true,
         });
     }
     acknowledgements(&tx, &mut comments)?;

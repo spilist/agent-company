@@ -31,9 +31,19 @@ theorem review_requires_exact_evidence (original same : Bool)
 def blocksLanding (related superseded unanswered current mending : Bool) : Bool :=
   related && !superseded && unanswered && (current || mending)
 
-/-- Workspace questions arrive in asked order. Only a later decision on this report replaces one. -/
-def latestDecision (earlier : Option Bool) (sameReport superseded commander installOption approved : Bool) : Option Bool :=
-  if sameReport && !superseded && commander && installOption then some approved else earlier
+/-- Workspace questions arrive in asked order. Only a later eligible decision on this report
+replaces one. The commander's and main's decisions are folded separately. -/
+def latestDecision (earlier : Option Bool) (sameReport superseded eligible installOption approved : Bool) : Option Bool :=
+  if sameReport && !superseded && eligible && installOption then some approved else earlier
+
+theorem later_decision_replaces_earlier (earlier : Option Bool) (approved : Bool) :
+    latestDecision earlier true false true true approved = some approved := by rfl
+
+theorem ineligible_question_keeps_earlier (earlier : Option Bool)
+    (same superseded eligible option approved : Bool)
+    (h : same = false ∨ superseded = true ∨ eligible = false ∨ option = false) :
+    latestDecision earlier same superseded eligible option approved = earlier := by
+  rcases h with h | h | h | h <;> simp [latestDecision, h]
 
 def captureRoom (entries : Nat) : Bool := entries < 4
 
@@ -50,6 +60,53 @@ def illustrated (changed : Option Bool) (attached : Bool) : Bool :=
 
 def decisionClear (pending screen requested approved : Bool) : Bool :=
   !pending && (!(screen || requested) || approved)
+
+/-- Main may decide only on its own question, written as main, with grounds, on this report,
+and with no commander message after the question. -/
+def mainEligible (selfAsked askedAsMain answeredAsMain grounded quiet : Bool) : Bool :=
+  selfAsked && askedAsMain && answeredAsMain && grounded && quiet
+
+/-- An unanswered commander question leaves the decision to the commander unless the commander
+settled it, or it belongs to an older report and is no longer open. -/
+def commanderUnsettled (forCommander related answered settled thisReport «open» : Bool) : Bool :=
+  forCommander && related && !answered && !settled && (thisReport || «open»)
+
+theorem closed_question_on_an_older_report_never_vetoes (f r a s : Bool) :
+    commanderUnsettled f r a s false false = false := by
+  cases f <;> cases r <;> cases a <;> cases s <;> rfl
+
+theorem withdrawing_this_reports_commander_question_keeps_the_veto («open» : Bool) :
+    commanderUnsettled true true false false true «open» = true := by
+  cases «open» <;> rfl
+
+/-- The commander's decision on this report wins. Otherwise main decides unless vetoed. -/
+def installDecision (commander : Option Bool) (vetoed : Bool) (main : Option Bool) : Option Bool :=
+  match commander with
+  | some choice => some choice
+  | none => if vetoed then none else main
+
+/-- Changed pixels and a decision report need a recorded choice. So does a commander hold still in
+force on this task, or any recorded choice. -/
+def decisionNeeded (screen requested held recorded : Bool) : Bool :=
+  screen || requested || held || recorded
+
+theorem commander_choice_on_this_report_wins (choice vetoed : Bool) (main : Option Bool) :
+    installDecision (some choice) vetoed main = some choice := by rfl
+
+theorem main_cannot_lift_a_veto (main : Option Bool) :
+    installDecision none true main = none := by rfl
+
+theorem a_commander_hold_needs_the_commander (pending screen requested : Bool) (main : Option Bool) :
+    decisionClear pending (decisionNeeded screen requested true (installDecision none true main).isSome) false
+      ((installDecision none true main).getD false) = false := by
+  simp [decisionClear, decisionNeeded, installDecision]
+
+theorem main_decides_without_veto (choice : Bool) :
+    installDecision none false (some choice) = some choice := by rfl
+
+theorem main_eligibility_needs_its_own_record (a b c d e : Bool) (h : mainEligible a b c d e = true) :
+    a = true ∧ b = true ∧ c = true ∧ d = true ∧ e = true := by
+  simpa [mainEligible, and_assoc] using h
 
 def manualClear (currentReport decision mainGreen mergeable reviewed verified : Bool) : Bool :=
   currentReport && decision && mainGreen && mergeable && reviewed && verified
@@ -281,6 +338,10 @@ rust_module rules where
   emit_fn screensReady
   emit_fn illustrated
   emit_fn decisionClear
+  emit_fn mainEligible
+  emit_fn commanderUnsettled
+  emit_fn installDecision
+  emit_fn decisionNeeded
   emit_fn manualClear
   emit_fn reviewReplay
   emit_fn serialEntry

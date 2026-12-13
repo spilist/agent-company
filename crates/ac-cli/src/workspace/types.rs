@@ -317,6 +317,10 @@ pub struct Comment {
     pub amended: Option<super::amendments::Amended>,
     /// How the message stands against the adopted knowledge and the latest interpretation.
     pub mark: super::board::generated::Mark,
+    /// Present only when the server recorded the author as main when the original was written.
+    /// Absence means not main or unknown (older records); amendments never change it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub main_at_write: bool,
 }
 
 /// The boldest daily retro: its thread, window and next-time proposal.
