@@ -66,7 +66,7 @@ fn the_administration_key_registers_grants_and_revokes_for_a_named_session_and_n
     }
     assert_eq!(w.show()["grants"].as_array().unwrap().len(), 4);
     let comment = json!({"operation":"comment","thread":TASK,"body":"Mine"});
-    let mut spoken = w.command("spoken", "worker-a", comment);
+    let mut spoken = w.command("spoken", "worker-a", comment.clone());
     let path = w.directory.path().join("spoken.json");
     let mut named: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     named["acting"] = json!("worker-b");
@@ -74,58 +74,41 @@ fn the_administration_key_registers_grants_and_revokes_for_a_named_session_and_n
     let code = spoken.output().unwrap().status.code();
     assert_eq!(code, Some(2), "only the key names another");
 
-    let command = |name: &str| {
-        let thread = w.show()["threads"][0].clone();
-        let expected = thread["basis"]["task"]["expected"].clone();
-        match name {
-            "comment" => json!({"operation":"comment","thread":TASK,"body":"Words"}),
-            "discuss" => {
-                json!({"operation":"discuss","target":{"kind":"task","id":TASK},"body":"Words","session":null})
-            }
-            "hold" => json!({"operation":"hold","thread":TASK,"seconds":60,"reason":"Fixture"}),
-            "take" => json!({"operation":"take","task":TASK,"expected":expected}),
-            "assign" => {
-                json!({"operation":"assign","thread":TASK,"generation":thread["generation"],"expected":expected,"session":"worker-b","reason":"Fixture"})
-            }
-            "revise" => {
-                json!({"operation":"revise","task":TASK,"expected":expected,"title":"Revised","requirements":"Revised.","consumer":"commander","reason":"Fixture"})
-            }
-            "bind" => {
-                json!({"operation":"bind","commission":"post","generation":0,"session":"administration","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Seen."}]})
-            }
-            "cancel" => {
-                json!({"operation":"cancel","task":TASK,"expected":expected,"reason":"Fixture"})
-            }
-            _ => {
-                json!({"operation":"open","title":"Second","body":"Words","requirements":"Any.","session":null,"consumer":"commander"})
-            }
-        }
+    // Exercise each distinct guard here. Lean proves same_authority_for_creation_and_management.
+    let kept = || {
+        let view = w.show();
+        let journal = ["tasks", "missions", "entries"].map(|field| &view["journal"][field]);
+        let workspace = ["comments", "threads", "commissions"].map(|field| &view[field]);
+        json!([journal, workspace])
     };
-    let refused = [
-        "comment", "discuss", "hold", "take", "assign", "revise", "cancel", "open", "bind",
-    ];
-    for name in refused {
-        let kept = || {
-            let (view, journal) = (w.show(), ["tasks", "missions", "entries"]);
-            let journal = journal.map(|field| view["journal"][field].clone());
-            json!([journal, view["comments"], view["threads"]])
-        };
+    let check = |actor: &str, command: Value| {
+        let name = command["operation"].as_str().unwrap();
         let before = kept();
-        let key = format!("administration-{name}");
-        let output = administer(&w, &key, A, command(name));
+        let output = administer(&w, &format!("administration-{name}"), A, command.clone());
         let said = String::from_utf8_lossy(&output.stderr);
         assert!(
             output.status.code() == Some(2) && said.contains("lacks authority"),
             "{name}: {said}"
         );
         assert_eq!(before, kept(), "{name}");
-    }
-    for name in refused {
-        let actor = if name == "take" {
-            "worker-a"
-        } else {
-            "commander"
-        };
-        w.apply(&format!("own-{name}"), actor, command(name));
-    }
+        w.apply(&format!("own-{name}"), actor, command);
+    };
+    check("commander", comment);
+    check(
+        "worker-a",
+        json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}),
+    );
+    let thread = &w.show()["threads"][0];
+    check(
+        "commander",
+        json!({"operation":"assign","thread":TASK,"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":"worker-b","reason":"Fixture"}),
+    );
+    check(
+        "commander",
+        json!({"operation":"open","title":"Second","body":"Words","requirements":"Any.","session":null,"consumer":"commander"}),
+    );
+    check(
+        "commander",
+        json!({"operation":"bind","commission":"post","generation":0,"session":"administration","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Seen."}]}),
+    );
 }

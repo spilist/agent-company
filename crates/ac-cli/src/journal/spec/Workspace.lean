@@ -78,21 +78,19 @@ theorem an_administration_request_stands_exactly_with_a_named_and_proved_acting_
 theorem only_an_administration_request_names_an_acting_session (named proved : Bool) :
     actingStands false named proved = true ↔ named = false := by simp [actingStands]
 
-/-- What the administration key presents: an identified administrator that is never the commander,
-a session, a participant, a holder of any capability or a party to a commission, whatever evidence
-the request carries. -/
-def administration (evidence : Guard → Bool) (guard : Guard) : Bool :=
-  match guard with
-  | .authenticated | .administrator => true
-  | .commander | .session | .participant | .create | .work | .manage | .assess | .publish
-  | .lifecycle => false
-  | other => evidence other
-
 theorem administration_passes_exactly_register_grant_and_revoke (action : Action)
-    (evidence : Guard → Bool) :
-    allowed action (administration evidence) = true ↔
-      action = .register ∨ action = .grant ∨ action = .revoke := by
-  cases action <;> simp [allowed, required, administration]
+    (facts : Guard → Bool) (identified : facts .authenticated = true) (admin : facts .administrator = true)
+    (person : facts .commander = false) (session : facts .session = false)
+    (participant : facts .participant = false) (create : facts .create = false)
+    (manage : facts .manage = false) (assess : facts .assess = false)
+    (publish : facts .publish = false) (lifecycle : facts .lifecycle = false) :
+    allowed action facts = true ↔ action = .register ∨ action = .grant ∨ action = .revoke := by
+  cases action <;> simp [allowed, required, *]
+
+theorem same_authority_for_creation_and_management (facts : Guard → Bool) :
+    allowed .discuss facts = allowed .open facts ∧ allowed .hold facts = allowed .assign facts ∧
+    allowed .revise facts = allowed .assign facts ∧ allowed .cancel facts = allowed .assign facts :=
+  ⟨rfl, rfl, rfl, rfl⟩
 
 /-- A recorded ended worker grant can recover its task route only if no later assignment
 supersedes the end. The identity and scoped grant are facts read from the store. -/
