@@ -32,6 +32,12 @@ The original comment adapter also made an automatic review or JSON verdict look 
 The generated comment field marks a separate landing record so the shared message selector excludes both from conversation coverage and reply accounting.
 The workspace fixture keeps a question owed through the verdict and then answers it on the same report card.
 
+A controller-authored review request exposed a second route to the assigned worker.
+With one message already pending for that worker, the notice raised the count to two and main’s acknowledgement left it there.
+The old selection let a non-worker author qualify through ordinary assignment even when the notice route was closed.
+The [delivery rule](../../../crates/ac-cli/src/journal/spec/Delivery/Recipient.lean) now uses only the main route for notices and excludes landing records from typing.
+The [fixture](../../../crates/ac-cli/src/workspace/landing/tests.rs) checks both recipients before and after acknowledgement.
+
 The [manual fixture](../../../crates/ac-cli/src/workspace/landing/manual_review_tests.rs) replaces the review, removes a reply or changes only its text during the final read.
 Each change stops before reservation and the unchanged discussion with an explicit pass reaches the pinned merge.
 The serial queue and other built-in adapter use the same observation and decision.
@@ -114,7 +120,8 @@ This reproduced the reported defect without a production merge.
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | Require the current tested pair, merge identity and all six merge conditions | Lean [currentTest and manualClear](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
-| Select the newest report-bound main comment, require original and exact evidence, classify its verdict | Lean reviewSlot, reviewCurrent, reviewPassed and reviewBlocked | Modeled alongside manualClear | Translated rules and workspace handoff |
+| Route notices only to main and keep landing records out of delivery | Lean selectedFor and noticePending | Modeled recipient selection | Main and worker pending counts before and after acknowledgement |
+| Select the newest report-bound main review record, require original and exact evidence, classify its verdict | Lean reviewSlot, reviewCurrent, reviewPassed and reviewBlocked | Modeled alongside manualClear | Translated rules and workspace handoff |
 | Collect review and subsequent issue comments, decode the decision and notify main | Handwritten adapter | GitHub pagination, workspace JSON and notice delivery | Changed replies before reservation, main notice and pinned merge fixtures |
 | Apply pending questions, decision precedence and approval | Lean blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |
 | Stop before staging a fifth comparison | Lean captureRoom | Modeled disk bound | Translated rule comparison |

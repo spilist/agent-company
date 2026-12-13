@@ -111,6 +111,44 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
         "question",
         json!({"operation":"comment","thread":work.task,"body":"What happened?"}),
     );
+    apply(
+        "peer",
+        json!({"operation":"register","session":"peer","engine":"codex","provider_session":"peer-session","label":"Peer"}),
+    );
+    apply(
+        "other",
+        json!({"operation":"open","title":"Other","body":"Check","requirements":"Check","session":"peer","consumer":"commander"}),
+    );
+    let other = Work {
+        task: "ws-other-task".into(),
+        ..work.clone()
+    };
+    let counts = || {
+        let threads = crate::workspace::threads::all(&db).unwrap();
+        let projection = crate::workspace::delivery::project(&db, None, &threads).unwrap();
+        let count = |name: &str| {
+            projection
+                .pending
+                .iter()
+                .find(|p| p.thread == other.task && p.session == name)
+                .map_or(0, |p| p.count)
+        };
+        (count("former"), count("peer"))
+    };
+    let before = counts();
+    let text = "Review the discussion";
+    repair::review_comment(&db, root, "former", &other, &json!({"review_request":text})).unwrap();
+    let after = counts();
+    let (id, digest): (String, String) = db
+        .query_row(
+            "SELECT id,digest FROM workspace_comments WHERE body=?1",
+            [text],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let ack=serde_json::from_value(json!({"key":"notice-ack","actor":"former","command":{"operation":"acknowledge","thread":other.task,"comment":id,"digest":digest}})).unwrap();
+    store::apply(root, &ack, "authenticated_workspace").unwrap();
+    assert_eq!((after, counts()), ((before.0 + 1, before.1), before));
     post("former", "main text", "pass").unwrap();
     assert!(
         crate::workspace::owed::all(&db)
