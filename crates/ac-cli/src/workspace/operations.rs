@@ -11,6 +11,7 @@ use crate::{
     journal::{self, Command as JournalCommand, Request as JournalRequest, types::Task},
     storage,
 };
+pub(super) use notice::insert as insert_report_or_wait_notice;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -19,9 +20,6 @@ pub(super) use support::{
     append_anchored, append_comment, append_notice, append_with_images, authority_text, event,
     nonblank, validate_consumer,
 };
-pub fn insert_report_or_wait_notice(tx: &Connection, request: &Request, at: &str) {
-    notice::insert(tx, request, at)
-}
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
     let Some(capability) = generated::action_capability(request.command.action()) else {
         return Ok((request.actor == "commander").then_some(Authority::Commander));
@@ -335,6 +333,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             Ok(result)
         }
         Command::Wait {
+            worker_limit: Some(_),
+            ..
+        } => notice::limit(db, request, assigned.as_deref(), at),
+        Command::Wait {
+            worker_limit: None,
             task,
             expected,
             sortie,

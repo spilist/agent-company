@@ -221,6 +221,14 @@ A scheduled report creates no question or decision push and preserves earlier qu
 The period check is translated from `retroDue`. Process tests exercise KST timing, collection and two periods around an explicit decision.
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
 A `take` that follows a `reject` delivers the latest reject in its result with current requirements and as a `controller` comment in the same transaction; a reject whose requirements differ is marked for the older revision, and `worker start` appends the same summary to its prompt.
+A [worker limit](<worker/Worker Contract.md#opencode-worker-limits>) uses the optional typed `worker_limit` field on `wait`.
+This observation requires the same work grant and the currently assigned OpenCode session, its provider identity, running sortie, current basis and episode key.
+It requires `uncertain: true`, empty reason and resume text and no commit.
+The controller constructs the notice from typed fields and commits it with the receipt without changing the journal.
+The supervisor observes the provider locally, so the controller relies on the worker for that evidence.
+Older controllers reject the unknown field.
+Without it the ordinary journal wait still applies.
+
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.
 `revise` names the new consumer as well as requirements and rationale.
 `assign` checks route generation; task routing additionally requires its journal basis and reopens the task to fence the previous sortie.
