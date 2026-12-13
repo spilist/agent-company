@@ -11,6 +11,8 @@ use conversation_helpers::{create_mission, upload_image};
 mod decisions;
 #[path = "grounds.rs"]
 mod grounds;
+#[path = "install_question.rs"]
+mod install_question;
 #[path = "intent.rs"]
 mod intent;
 #[path = "mcp.rs"]
