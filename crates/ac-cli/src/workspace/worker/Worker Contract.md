@@ -22,6 +22,10 @@ The exit mark is written only when overlord accepted the typed exit or the agent
 ## Coordinating active work
 
 Use the receiver's [workspace delivery](<../delivery/Delivery Contract.md>) first.
+OpenCode cannot report a clear composer, so even idle guarded input is refused. Neither queue nor steer is available.
+During active work the [member](../../../../../.agents/skills/member/SKILL.md#opencode-corrections) reads corrections at explicit checkpoints using `ac workspace show` and acknowledges each text with its session credential.
+This is delayed delivery. A worker pass cannot wake an idle model this way. For an idle worker, have the same worker resume the reading procedure. After a report, route later work through the task owner. A successor can only acknowledge for itself.
+
 For an authorized live handoff, inspect the target terminal and its bindings.
 Run `ac worker list` to see the adapter defaults in `working_shortcuts`.
 A null action has no qualified shortcut. Leave the request in the workspace and wait for the receiver.

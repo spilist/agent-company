@@ -103,6 +103,8 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
     stands(vec![agent("idle", json!({}))], "stalled");
+    let original = &w.show()["comments"][0];
+    w.apply("read", "w5", json!({"operation":"acknowledge","thread":original["thread"],"comment":original["id"],"digest":original["source"]["snapshot"]}));
     w.apply("report", "w5", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"fixture","observation":"Seen."}]}));
     stands(vec![agent("working", json!({}))], "finishing");
     stands(vec![agent("idle", json!({}))], "finished");
