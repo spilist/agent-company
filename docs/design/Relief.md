@@ -87,7 +87,7 @@ Choose the timing from the work that depends on the message.
 | Intent | Action | Evidence |
 |---|---|---|
 | Change work already in progress, especially who may publish | Steer the active turn through a supported channel for that exact conversation. Hold the dependent action until acknowledged. | The receiving agent cites the request ID and changed plan before acting. |
-| Independent follow-up | Queue for the next turn and check back. | A queue entry proves only that the request is waiting. |
+| Independent follow-up | Queue independently and check back. The CLI controls consumption timing. | A queue entry proves only that the request is waiting. |
 | Start a new turn | Submit to a verified idle session with an empty input and no open question. | Verify receipt and then check the result independently. |
 
 Confirm the machine, pane, foreground agent, conversation and actual repository together.
@@ -101,7 +101,7 @@ In a live Codex trial, Tab left the request queued while the agent worked.
 The agent independently discovered its local guide before the request arrived.
 The operator pressed Enter and the agent then acknowledged the ID in the same turn.
 Attribute that promotion to the operator. A queued item and a related reply without the ID are insufficient evidence of steering.
-Key meanings depend on the CLI and its current mode. Never automate Enter against a busy screen or use the trial as a keyboard recipe.
+Key meanings depend on the CLI and its current mode. For a supervised terminal handoff use the [worker adapter](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>). Never automate Enter against a busy screen.
 See [busy receivers](<Reaching A Busy Receiver.md>) and [live delivery evidence](<Live CLI Delivery Qualification.md>).
 
 Record timing, sender, acknowledgement and result in the [owning conversation](../../web/Workspace.md#use-a-delegated-cli).

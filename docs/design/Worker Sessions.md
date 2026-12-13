@@ -51,6 +51,7 @@ Considered: only agents whose session id can be chosen before the start, as Clau
 | What a pass does for one session, from its marker, exit status, pane facts, registration, sortie, report and exit mark: wait, register, type exit, close, release or keep | Lean | | |
 | What the check says: never started, died before a session id, registered and then died leaving its shell, pane gone without a report, question open, idle or age past its bound, work left in the slot, a task routed to an ended session, a grant to a worker that no held slot accounts for | Lean | | |
 | A start is recorded before overlord is asked, each line is typed at most once, a pane is closed only after its exit mark, and a slot is released only after its pane is gone, with a hand pass, a timer pass, a killed pass and a restarted overlord or tmux server in any order | TLA+ | | |
+| Interactive shortcut for a reviewed draft on a working CLI | Handwritten | The operator chooses the intent and verifies the live draft, queue and bindings. The worker adapter owns terminal bytes. This adds no automatic delivery transition. | Exercise the interactive command against a changing Overlord session and check the exact bytes and absence of a second submission. |
 | Calling overlord, reading slots and the workspace snapshot, matching pane facts, and the time arithmetic | Handwritten | HTTP, files and the clock are outside the model. | One process test with the delivery tests' stand-in overlord through each state the check names. |
 
 ## Recommendation

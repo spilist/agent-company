@@ -17,6 +17,25 @@ For up to eight seconds after launch, `start` checks the recorded live agent pan
 A pane is the recorded one while overlord lists its id with the recorded shell's pid and start time or, until the exit status is written, with the pid in the `agent` mark; overlord lists the agent's own pid and start time while one runs.
 The exit mark is written only when overlord accepted the typed exit or the agent had already exited, and a pane is closed only after a second reading still shows it as recorded.
 
+## Coordinating active work
+
+Use the receiver's [workspace delivery](<../delivery/Delivery Contract.md>) first.
+For an authorized live handoff, inspect the target terminal and its bindings.
+Run `ac worker list` to see the adapter defaults in `working_shortcuts`.
+A null action has no qualified shortcut. Leave the request in the workspace and wait for the receiver.
+
+With the intended draft already visible, set `AC_OVERLORD` to that host's daemon and run
+`ac worker shortcut HOST CWD PROVIDER_SESSION queue|steer` from a separate interactive terminal.
+Use the exact host name, absolute working directory and provider session reported by that daemon.
+Choose queue for an independent follow-up or steer to redirect current work.
+Inspect the pane again at the prompt. Cancel if there is a dialog, a different binding, another writer or any unrelated input that could be submitted.
+[Claude Code](https://code.claude.com/docs/en/interactive-mode#queue-messages-while-claude-works) can consume queued input before the turn ends and send-now can include other queued messages.
+
+The operator owns inspection. ac rechecks the working session after confirmation and Overlord checks the session under its input lock.
+A dialog, draft or turn can still change between inspection and receipt.
+The shortcut sends no draft, appends no submission and makes no automatic retry.
+`shortcut_sent` confirms only the terminal operation. Check the request ID in the receiver's response before proceeding, including after an uncertain send.
+
 ## Automatic rotation
 
 Install and sign in to the CLIs the machine should use, put them on the workspace service's PATH and make sure Overlord can observe their sessions.

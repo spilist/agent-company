@@ -269,3 +269,14 @@ pub(super) fn prompt_shape(base: &str, pane: &str) -> Option<String> {
     }
     Some(format!("cursor({x},{y}) marker={marker} trailing={ink}"))
 }
+
+/// One raw write keeps a multi-key binding together. Never append a submission.
+pub fn shortcut(base: &str, pane: &str, session: &str, bytes: &str) -> Result<()> {
+    post(
+        base,
+        "keys",
+        json!({"pane":pane,"expect_session_id":session,
+        "text":bytes,"raw":true,"submit":false}),
+    )??;
+    Ok(())
+}

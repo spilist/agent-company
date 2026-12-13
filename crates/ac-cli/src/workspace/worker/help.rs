@@ -1,5 +1,6 @@
 pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TASK [AGENT[:MODEL]] TARGET
        ac worker list
+       ac worker shortcut HOST CWD PROVIDER_SESSION queue|steer
        ac worker pass STORE ENDPOINT KEY NAME
        ac worker enter NAME
        ac worker review PR HEAD
@@ -9,6 +10,10 @@ pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TA
        ac worker offer PROVIDER_SESSION [CAPABILITY...]
        ac worker pull STORE ENDPOINT KEY SESSION
        ac worker merged
+
+shortcut sends only the chosen default shortcut for an already reviewed draft on
+a working agent in AC_OVERLORD. Inspect the live pane and confirm interactively.
+list reports working_shortcuts. Null means that action is unqualified.
 
 screens builds a trusted local merge and its base in temporary checkouts and records
 the paired photographs in .git/ac-screens/MERGE for land. See docs/Landing.md.

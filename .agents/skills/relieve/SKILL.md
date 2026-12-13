@@ -140,6 +140,7 @@ The worker designs the method.
 Before starting overlapping work, check the task, current destination and any session the commander identified.
 [Coordinate with the existing session](<../../../docs/design/Relief.md#coordinate-an-existing-session>) when it already owns part of the result.
 Steer changes to current work through a supported active-turn channel. Queue independent follow-ups only.
+For an authorized live terminal handoff use the [worker shortcuts](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>). Never guess a key or substitute an unsupported action.
 A queued message is still waiting. Track it until the receiver acknowledges the ID. Never rely on the commander to submit it.
 Keep one publisher per destination and hold conflicting actions until acknowledgement. Record the method and verified result in ac.
 
