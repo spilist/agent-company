@@ -62,8 +62,7 @@ An explicit model overrides the environment.
 Each start records the chosen value before creating a window.
 Entry passes one `--model` argument except for automatic OpenCode database logins, which use the interactive configuration below.
 A new start resolves the setting again.
-Without an override, automatic OpenCode uses the Go model below and other launches follow the CLI default.
-Automatic OpenCode accepts only `opencode-go/NAME` because only that provider's usage was checked.
+Without an override, launches follow the CLI default, except automatic OpenCode, which needs its [model pair](#automatic-opencode-model-pair).
 An invalid setting excludes the affected automatic candidate before the cursor advances.
 Availability of a specific model within a subscription remains the CLI's decision.
 
@@ -72,14 +71,14 @@ Availability of a specific model within a subscription remains the CLI's decisio
 | codex | Codex account ID under CODEX_HOME or the default profile, matching Overlord's codex account |
 | claude | Claude account UUID under CLAUDE_CONFIG_DIR or the default profile, matching Overlord's claude account |
 | muse | Default local profile and both allowance windows from `muse usage --json` |
-| opencode | OpenCode Go login matching the go account in Overlord, with [Go model](https://opencode.ai/docs/console/go/) `opencode-go/kimi-k3` by default on automatic starts |
+| opencode | OpenCode Go login matching the go account in Overlord and the [model pair](#automatic-opencode-model-pair); only a positive Go reading opens the paid [Go model](https://opencode.ai/docs/console/go/) |
 | agy | Active Google account in `~/.gemini/google_accounts.json` matching Overlord's google account |
 
 The [vendored collector](../../../../../vendor/overlord/src/quota_collect/go.rs) reports Pi and OpenCode separately when they use different Go logins.
 Updating ac alone leaves the running daemon unchanged.
 The collector queries each distinct nonblank key once per refresh, with concurrent requests for distinct profiles.
 Each response belongs to its own account, including failures.
-An older daemon can report only Pi, leaving OpenCode ineligible.
+An older daemon that reports only a different Pi login leaves the OpenCode Go fallback closed.
 The existing Overlord cache limit is 32 accounts including extensions.
 On overflow the daemon removes ambiguous IDs before taking the first 32 accounts, with built-ins first.
 
@@ -96,8 +95,8 @@ Remove the optional file and override to return to discovery.
 Each choice checks local executables and login files and reads the local Overlord capabilities and quota cache before taking the cursor lock.
 The worker uses the starter's executable, PATH, HOME and relevant provider directory.
 It rechecks the login before spawning and records a refusal in `status` if it changed.
-Only a unique, matching observation with positive remaining usage in every window qualifies.
-Missing, failed, malformed or expired observations, timestamps over twenty minutes old or more than two minutes ahead, and a missing quota feed exclude affected accounts.
+Only a unique, matching observation with positive remaining usage in every window qualifies, except for the OpenCode free route below.
+Missing, failed, malformed or expired observations, timestamps over twenty minutes old or more than two minutes ahead, and a missing quota feed exclude routes that require positive credit.
 An expired reset time needs a new observation.
 When none qualifies, no slot is claimed and the seat loop retries with its existing backoff.
 
@@ -114,6 +113,48 @@ The [worker registry](../../../../ac-agents/src/worker.rs) owns the name, profil
 Add a row for another CLI whose login file and quota follow these conventions.
 A new usage protocol or session observer requires its own adapter.
 Worker launch support alone does not implement transcript import or folder trust editing.
+
+### Automatic OpenCode model pair
+
+Automatic OpenCode runs only the installation's free-first pair of one model and has no default.
+Set both where that machine's automatic starts run: in `workspace.env` on the controller, and in the environment of the peer's tick unit or LaunchAgent on each peer:
+
+```sh
+AC_WORKER_FREE_MODEL_OPENCODE=opencode/deepseek-v4.1-flash-free
+AC_WORKER_MODEL_OPENCODE=opencode-go/deepseek-v4.1-flash
+```
+
+On macOS put them in the LaunchAgent plist's `EnvironmentVariables`.
+Then run `ac worker list` from a shell that exports the same two values and check that the OpenCode row shows both models and no `model_error`.
+The free model must be `opencode/NAME-free` for the Go model `opencode-go/NAME`, without a `#variant`, because the configuration's default model drops variants.
+Without both, rotation excludes OpenCode.
+A named start such as `opencode:MODEL`, or `opencode` alone, which reads `AC_WORKER_MODEL_OPENCODE`, binds no account and bypasses the pair, the check and the Go reading.
+
+Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`.
+The Go provider is enabled as the fallback only when the Go reading is fresh and positive in every window, as `goFallback` in [Rotation.lean](../../journal/spec/Rotation.lean) states.
+The saved `go_fallback` flag means the paid model passed selection and listing.
+Before entry on either host, ac reads the quota cache again from the selecting daemon recorded in `quota_base`, then verifies the bound login.
+A changed login refuses the start. A failed request, missing address, different quota account or expired reading at spawn leaves the free model alone.
+A later positive reading cannot enable a model that skipped the listing check.
+An exhausted, stale or missing Go reading leaves only the `opencode` provider, so no Go model, Kimi included, can run without a verified Go balance.
+OpenCode 2.5.1 ignores `provider.<id>.whitelist`: with only `opencode` enabled, main observed 11 models listed, and 42 with both providers. The other models of an enabled provider stay reachable, so the pinned models, the listing check below and the plugin's exact switch are the defence.
+A configured pair makes OpenCode eligible whatever the Go reading (`quotaAdmits`); the login and account match, the skip list, the cursor and slot reservation still apply.
+
+When the cursor chooses OpenCode, ac lists models before it claims a slot, outside the cursor lock, under the bound login in an empty temporary directory.
+`opencode models` with the start's own configuration, `--standalone` for a database login as the start itself, must list the free model, and the Go model when the fallback is enabled, each as an exact line, within 60 seconds.
+A missing model or a failed or late listing excludes OpenCode from this choice, and the same tick chooses again from the cursor, which now stands at OpenCode, so the next CLI in ring order starts and OpenCode waits for its next turn; the refusal names the missing model or the failure.
+The check calls no model and keeps no state, so it costs no allowance; main measured the listing alone at over 20 seconds on a Mac, which every OpenCode choice pays.
+The legacy seat runner called the free model inside the slot and moved to paid on any failure; ac adopts neither.
+Allowance exhaustion is left to the installed plugin: after a start, it moves from the free model to the same paid model only on its exact free-limit 429 for that model, and only when the Go provider is enabled.
+On a v2 login, the model a session actually ran is recorded in OpenCode's database, which is where main observed the free model with zero cost.
+
+A peer chooses its own CLI after the controller reserves a task for it, so the controller guards that choice through the reservation reply.
+Every reply, new or replayed, adds to the peer's skip list each CLI whose reading lacks its route (`routeReady`): OpenCode unless the peer's current survey reports the free route.
+A peer from an older release sends no route and would run its built-in Go default, so OpenCode is always skipped there even when another CLI's reading earned the reservation, and the machine view shows `No free-first model pair`.
+A free route counts only for OpenCode, so a reading that claims one for another CLI still needs that CLI's quota.
+Registration cannot be the guard, because a peer registers only after its CLI has started.
+Upgrade the controller before its peers, because an older controller refuses a peer reading that carries a free route.
+Running out of the free allowance during a session is a separate observation task; ac does not detect it.
 
 ## Whose authority
 
@@ -198,7 +239,7 @@ OpenCode needs a recognized process holding its SQLite database and exactly one 
 For a standalone TUI with no database handle, a single direct child with the same executable running `serve --stdio` may hold that handle.
 A named start without a model and an automatic database-bound start both use standalone mode.
 OpenCode 2.5.1 rejects `--model` on the primary interactive command.
-For a database-bound start, entry supplies the saved model and limits enabled providers to OpenCode Go through process-local `OPENCODE_CONFIG_CONTENT`.
+For a database-bound start, entry pins the free model and restricts providers to the free route and any verified Go fallback through process-local `OPENCODE_CONFIG_CONTENT`.
 Named starts with an explicit model and legacy automatic starts still require a CLI accepting `--model`.
 The observer matches a unique unarchived top-level `session_v2` row created since process start at second precision.
 It reads integer busy and idle times and leaves missing or ambiguous identity unconfirmed.

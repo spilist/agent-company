@@ -191,11 +191,14 @@ pub(in crate::workspace::worker) fn pull(
             let checked = offer.survey.checked_at;
             let current =
                 rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
-            let fit = offer
-                .survey
-                .agents
-                .get(&offer.agent)
-                .is_some_and(|r| r.fit(settings.skip.contains(&offer.agent), current, time));
+            let fit = offer.survey.agents.get(&offer.agent).is_some_and(|r| {
+                r.fit(
+                    &offer.agent,
+                    settings.skip.contains(&offer.agent),
+                    current,
+                    time,
+                )
+            });
             if !rules::peer_candidate(current, fit, mapped, equipped, allowed, !occupied) {
                 continue;
             }

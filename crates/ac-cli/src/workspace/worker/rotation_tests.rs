@@ -104,9 +104,11 @@ fn skips_an_unavailable_agent() {
             &quotas,
             || Ok(Vec::new()),
             |entry| entry.agent != "muse",
+            |_| false,
             |_| None
         )
-        .unwrap(),
+        .unwrap()
+        .0,
         "codex"
     );
 }
@@ -139,8 +141,10 @@ fn discovery_keeps_the_cursor_across_exhaustion_and_login_loss() {
             snapshot,
             || Ok(skip.to_vec()),
             |_| true,
+            |_| false,
             |name| (name != missing).then(|| name.to_string()),
         )
+        .map(|(c, _)| c)
     };
     assert_eq!(pick(&quotas, &[], "").unwrap(), "codex");
     assert_eq!(pick(&quotas, &[], "").unwrap(), "claude");
@@ -157,4 +161,51 @@ fn discovery_keeps_the_cursor_across_exhaustion_and_login_loss() {
         "muse"
     );
     assert!(!path.exists());
+}
+
+#[test]
+fn a_free_route_starts_while_go_is_exhausted_or_unknown_and_opens_go_only_when_positive() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.json");
+    fs::write(
+        &config,
+        r#"[{"agent":"opencode","account":"go:a","enabled":true}]"#,
+    )
+    .unwrap();
+    let now = UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    let go = |remaining: [u64; 3]| {
+        json!({"accounts":[{"id":"go:a","provider":"go","updated_at":now,"windows":[
+            {"label":"5h","remaining":remaining[0]},{"label":"7d","remaining":remaining[1]},
+            {"label":"month","remaining":remaining[2]}]}]})
+    };
+    let exhausted = go([0, 30, 50]);
+    let positive = go([70, 30, 50]);
+    let stale = {
+        let mut stale = positive.clone();
+        stale["accounts"][0]["updated_at"] = json!(now - 1_300_000);
+        stale
+    };
+    // Without a configured pair nothing changes: exhausted, stale and missing readings exclude it.
+    for quotas in [&exhausted, &stale, &json!({"accounts":[]})] {
+        assert!(choose(dir.path(), &config, quotas).is_err());
+    }
+    assert_eq!(choose(dir.path(), &config, &positive).unwrap(), "opencode");
+    // With the pair the free model starts anyway, and the paid Go form stays closed.
+    for quotas in [&exhausted, &stale, &json!({"accounts":[]})] {
+        assert_eq!(
+            choose_free(dir.path(), &config, quotas, "opencode").unwrap(),
+            ("opencode".into(), false)
+        );
+    }
+    assert_eq!(
+        choose_free(dir.path(), &config, &positive, "opencode").unwrap(),
+        ("opencode".into(), true)
+    );
+    // A skipped or disabled entry stays out whatever its route.
+    fs::write(
+        &config,
+        r#"[{"agent":"opencode","account":"go:a","enabled":false}]"#,
+    )
+    .unwrap();
+    assert!(choose_free(dir.path(), &config, &exhausted, "opencode").is_err());
 }
