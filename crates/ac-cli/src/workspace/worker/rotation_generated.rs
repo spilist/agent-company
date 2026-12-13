@@ -12,6 +12,45 @@ pub fn peer_candidate(current: bool, fit: bool, mapped: bool, equipped: bool, au
     ((((current && fit) && mapped) && equipped) && authorized) && unoccupied
 }
 
+/// A fresh peer start has no session yet: it needs no prior work grant or capability list,
+/// and the host may hold only one open reservation.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_start(current: bool, fit: bool, mapped: bool, unoccupied: bool) -> bool {
+    peer_candidate(current, fit, mapped, true, true, unoccupied)
+}
+
+/// What the controller does with a reserved peer's registration. A registration that already
+/// happened is replayed before any gate, so a lost reply never strands a started worker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeerRegister {
+    Refuse,
+    Replay,
+    Register,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_register(owned: bool, registered: bool, enabled: bool, skipped: bool, basis_same: bool) -> PeerRegister {
+    if !owned {
+        PeerRegister::Refuse
+    } else if registered {
+        PeerRegister::Replay
+    } else if (enabled && !skipped) && basis_same {
+        PeerRegister::Register
+    } else {
+        PeerRegister::Refuse
+    }
+}
+
+/// Only the reserving host finishes, and only after its pane is gone.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_finish(owned: bool, gone: bool) -> bool {
+    owned && gone
+}
+
 /// A start or a later assignment alone is never evidence of completed work.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Delivery {
@@ -155,6 +194,26 @@ pub fn choose(last: &Option<String>, candidates: &[Candidate]) -> Option<String>
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for PeerRegister {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Refuse" => Self::Refuse,
+            "Replay" => Self::Replay,
+            "Register" => Self::Register,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Refuse => serde_json::json!(["Refuse"]),
+            Self::Replay => serde_json::json!(["Replay"]),
+            Self::Register => serde_json::json!(["Register"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Delivery {
     fn read(value: &serde_json::Value) -> Self {
         Self { unique_host: crate::test_lean::Case::read(&value[0]), matching_host: crate::test_lean::Case::read(&value[1]), matching_engine: crate::test_lean::Case::read(&value[2]), matching_task: crate::test_lean::Case::read(&value[3]), matching_owner: crate::test_lean::Case::read(&value[4]), matching_sortie: crate::test_lean::Case::read(&value[5]), delivered: crate::test_lean::Case::read(&value[6]) }
@@ -215,6 +274,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "offer_current" => offer_current(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_candidate" => peer_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "peer_start" => peer_start(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "peer_register" => peer_register(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "peer_finish" => peer_finish(Case::read(&args[0]), Case::read(&args[1])).show(),
         "attributed" => attributed(&<Delivery>::read(&args[0])).show(),
         "test_marked" => test_marked(Case::read(&args[0]), Case::read(&args[1])).show(),
         "automatic_delivery" => automatic_delivery(Case::read(&args[0]), Case::read(&args[1])).show(),

@@ -76,3 +76,7 @@ fn only_the_commander_sets_the_seat_switch_and_skip_list() {
 
 #[path = "peer_pull.rs"]
 mod peer_pull;
+
+#[path = "peer_start.rs"]
+#[rustfmt::skip]
+mod peer_start;

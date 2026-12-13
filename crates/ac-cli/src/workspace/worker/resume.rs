@@ -16,7 +16,7 @@ pub(crate) fn held() -> Result<Vec<(String, Option<String>)>> {
         let (Some(owner), Some(tree)) = (slot["owner"].as_str(), slot["tree"].as_str()) else {
             continue;
         };
-        let record = fs::read(Path::new(tree).join(".worker/worker.json"));
+        let record = fs::read(super::window::control(Path::new(tree))?.join("worker.json"));
         let task = record
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
@@ -24,6 +24,14 @@ pub(crate) fn held() -> Result<Vec<(String, Option<String>)>> {
         found.push((owner.to_owned(), task));
     }
     Ok(found)
+}
+
+/// Local slots and open peer reservations: every starter on the controller must see both.
+pub(crate) fn held_all(store: &Path) -> Result<Vec<(String, Option<String>)>> {
+    let mut all = held()?;
+    let peers = super::machines::host::open(store)?;
+    all.extend(peers.into_iter().map(|row| (row.name, Some(row.task))));
+    Ok(all)
 }
 
 pub(crate) fn prefix(task: &str) -> String {
@@ -46,7 +54,7 @@ pub(super) fn already_held(held: &[(String, Option<String>)], task: &str, automa
 
 pub(super) fn launch_lock(store: &Path, task: &str, automatic: bool) -> Result<fs::File> {
     let lock = serialize_launches(store)?;
-    if already_held(&held()?, task, automatic) {
+    if already_held(&held_all(store)?, task, automatic) {
         return Err(format!("A worker already holds a slot for task {task}").into());
     }
     Ok(lock)
@@ -283,7 +291,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     // One sweep per tick even with no holders: a hand-released last worker left
     // no holder for pass to visit, so without this the row stays unknown forever.
     sweep::sweep_ended(endpoint, &key);
-    let active = held()?;
+    let active = held_all(store)?;
     let policy = super::machines::pull::policy(store)?;
     for task in tasks {
         let Some(id) = task["id"].as_str() else {

@@ -141,20 +141,29 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
         serde_json::from_slice::<Value>(&plain).unwrap()["schema"],
         "ac.workspace.v3"
     );
-    let (status, same, encoding, packed) = state("gzip", "none");
-    assert_eq!(
-        (status, same, encoding.as_deref()),
-        (200, tag.clone(), Some("gzip"))
-    );
-    assert_eq!(packed[..2], [0x1f, 0x8b]);
-    assert!(
-        packed.len() * 2 < plain.len(),
-        "{} of {}",
-        packed.len(),
-        plain.len()
-    );
-    let (status, same, _, body) = state("gzip", &tag);
-    assert_eq!((status, same, body.len()), (304, tag, 0));
+    for (accept, expected, magic) in [
+        ("gzip, zstd;q=0", "gzip", &[0x1f, 0x8b][..]),
+        (
+            "gzip, deflate, br, zstd",
+            "zstd",
+            &[0x28, 0xb5, 0x2f, 0xfd][..],
+        ),
+    ] {
+        let (status, same, encoding, packed) = state(accept, "none");
+        assert_eq!(
+            (status, &same, encoding.as_deref()),
+            (200, &tag, Some(expected))
+        );
+        assert!(packed.starts_with(magic));
+        assert!(
+            packed.len() * 2 < plain.len(),
+            "{} of {}",
+            packed.len(),
+            plain.len()
+        );
+        let (status, same, _, body) = state(accept, &tag);
+        assert_eq!((status, &same, body.len()), (304, &tag, 0));
+    }
 }
 
 #[test]

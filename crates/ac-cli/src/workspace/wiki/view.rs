@@ -5,34 +5,11 @@ use super::{
     types::*,
 };
 use crate::{journal, workspace::types::Thread};
-use rusqlite::{Connection, OptionalExtension};
-use std::{collections::HashSet, path::Path};
-
-fn raised_for(db: &Connection, proposal: &Proposal, threads: &[Thread]) -> Result<Vec<Raised>> {
-    let mut out = Vec::new();
-    for candidate in threads {
-        if candidate.id == proposal.thread {
-            continue;
-        }
-        let body: Option<i64> = db
-            .query_row(
-                "SELECT 1 FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id
-                 WHERE c.thread=?1 AND json_extract(r.request,'$.command.operation')='discuss'
-                 AND json_extract(r.request,'$.command.follow_up')=?2 LIMIT 1",
-                rusqlite::params![candidate.id, proposal.id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if body.is_some() {
-            out.push(Raised {
-                thread: candidate.id.clone(),
-                kind: "follow-up".into(),
-                reference: candidate.id.clone(),
-            });
-        }
-    }
-    Ok(out)
-}
+use rusqlite::Connection;
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 /// The question text as written: angle brackets and other mark text stay literal.
 pub fn verbatim(text: &str) -> String {
@@ -140,6 +117,35 @@ fn render(content: &str, published: bool) -> Result<String> {
 }
 
 pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki> {
+    // Proposals and publications share one read. The supplied threads define visibility and order.
+    let mut follow_ups = HashMap::<String, HashSet<String>>::new();
+    let mut links = db.prepare(
+        "SELECT json_extract(r.request,'$.command.follow_up') AS proposal, c.thread
+         FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id
+         WHERE EXISTS(SELECT 1 FROM workspace_proposals)
+           AND json_extract(r.request,'$.command.operation')='discuss' AND proposal IS NOT NULL",
+    )?;
+    let mut rows = links.query([])?;
+    while let Some(row) = rows.next()? {
+        follow_ups
+            .entry(row.get(0)?)
+            .or_default()
+            .insert(row.get(1)?);
+    }
+    let raised_for = |proposal: &Proposal| {
+        let Some(ids) = follow_ups.get(&proposal.id) else {
+            return vec![];
+        };
+        threads
+            .iter()
+            .filter(|t| t.id != proposal.thread && ids.contains(&t.id))
+            .map(|t| Raised {
+                thread: t.id.clone(),
+                kind: "follow-up".into(),
+                reference: t.id.clone(),
+            })
+            .collect()
+    };
     let mut proposals = vec![];
     for proposal in journal::store::query::<Proposal>(
         db,
@@ -156,7 +162,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                     .is_some_and(|b| head(db, &proposal.thread).is_ok_and(|h| h == b.previous));
             let review_ready = super::reviews::ready(db, &proposal)?;
             let decisions = super::decisions_for(db, &proposal.thread)?;
-            let raised = raised_for(db, &proposal, threads)?;
+            let raised = raised_for(&proposal);
             proposals.push(ProposalView {
                 current,
                 html: render(&proposal.content, false)?,
@@ -204,6 +210,10 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 None => "unavailable",
             };
             let is_head = head(db, &publication.thread)?.as_deref() == Some(&publication.id);
+            let proposal = proposals
+                .iter()
+                .find(|p| p.proposal.id == publication.proposal)
+                .ok_or("Publication has no visible proposal")?;
             let is_current = is_head
                 && observation == "matching"
                 && current(
@@ -213,8 +223,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                     super::standing(publication.progress),
                 )?
                 && super::covered(db, &publication.thread, publication.basis.as_ref())?
-                && super::reviews::ready(db, &super::load(db, &publication.proposal)?)?;
-            let proposal_row = super::load(db, &publication.proposal)?;
+                && proposal.review_ready;
             let mut decisions = vec![];
             let mut html = None;
             if state == "published"
@@ -231,7 +240,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 };
                 html = Some(render(article, true)?);
             }
-            let raised = raised_for(db, &proposal_row, threads)?;
+            let raised = proposal.raised.clone();
             publications.push(PublicationView {
                 current: is_current,
                 status: generated::conclusion_label(
@@ -261,10 +270,12 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
         let completed = super::completed(db, &thread.id)?;
         let published = head(db, &thread.id)?.is_some();
         let dismiss = super::dismissed(db, &thread.id)?;
-        let proposed = super::current_proposal_exists(db, &thread.id)?;
         let outstanding =
             crate::workspace::board::generated::wiki_outstanding(completed, published, dismiss);
         if outstanding {
+            let proposed = proposals
+                .iter()
+                .any(|p| p.current && p.proposal.thread == thread.id);
             let owner = super::owner(db, &thread.id)?;
             let task_id = match &thread.target {
                 crate::workspace::types::Target::Task { id } => Some(id.clone()),

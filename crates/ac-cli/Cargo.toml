@@ -49,7 +49,7 @@ time = { version = "0.3.55", features = ["parsing", "formatting"] }
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 axum = "0.8.9"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "signal"] }
-tower-http = { version = "0.7.1", features = ["fs", "compression-gzip"] }
+tower-http = { version = "0.7.1", features = ["fs", "compression-gzip", "compression-zstd"] }
 getrandom = "0.4.3"
 ammonia = "4.2.6"
 aes-gcm = "0.10"

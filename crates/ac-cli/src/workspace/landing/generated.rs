@@ -109,14 +109,21 @@ pub fn serial_entry(gate_passed: bool, unique: bool, mode: &Option<String>) -> b
     (gate_passed && unique) && ((*mode == *(&Some("routine".to_owned()))) || (*mode == *(&Some("decision".to_owned()))))
 }
 
+/// A saved check grants priority only. Only one owner may resume or enter final validation.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn serial_turn(active: bool, first: bool, reservations: u64) -> bool {
+pub fn serial_turn(owner: bool, first_ready: bool, has_ready: bool, reservations: u64) -> bool {
     if reservations == 0 {
-        first
+        !has_ready || first_ready
     } else {
-        (reservations == 1) && active
+        (reservations == 1) && owner
     }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_load(active: bool, ready: bool, fenced: bool) -> bool {
+    active && (ready || fenced)
 }
 
 #[rustfmt::skip]
@@ -428,7 +435,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "manual_clear" => manual_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_replay" => review_replay(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "serial_entry" => serial_entry(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
-        "serial_turn" => serial_turn(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "serial_turn" => serial_turn(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "serial_load" => serial_load(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "main_red" => main_red(&<Option<String>>::read(&args[0])).show(),
         "infra_failure" => infra_failure(&<Option<String>>::read(&args[0])).show(),
         "test_failure" => test_failure(&<Option<String>>::read(&args[0])).show(),

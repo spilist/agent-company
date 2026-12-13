@@ -35,5 +35,5 @@ Main adds a line whenever it answers the same question for a second worker.
 ## Workers and costs
 
 - Worker CLIs start in their no-ask mode; the slot folders are trusted by recorded consent on narnia and oc.
-- Codex and Claude quotas are nearly spent until they reset; new workers run on Muse.
+- Choose available workers under the [automatic rotation contract](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>).
 - A paid model experiment needs the commander's approval with a stated budget; the originals task holds $0.05 for Claude calls.

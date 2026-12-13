@@ -1,0 +1,325 @@
+//! One tick on a peer: follow the worker this machine started, or reserve one ready task from
+//! the controller and start a CLI for it. Every act that needs workspace authority goes to the
+//! controller through COMMAND; the peer keeps only the started worker's own key.
+use super::{Result, overlord, rotation, seat, survey};
+use crate::{
+    slots,
+    workspace::{
+        client, credentials, repositories,
+        worker::{StartFailure, base, generated, held, named, reclaim, resume, window},
+    },
+};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+const ANSWER: Duration = Duration::from_secs(120);
+
+/// Sends one request to the controller command and reads its one JSON answer.
+/// A missing or late answer changes nothing here; the same request is sent again next tick.
+fn ask(command: &[&str], request: &Value) -> Result<Value> {
+    let (program, args) = command.split_first().ok_or("Name the controller command")?;
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .ok_or("No controller input")?
+        .write_all(request.to_string().as_bytes())?;
+    let mut stdout = child.stdout.take().ok_or("No controller output")?;
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = (&mut stdout).take(1024 * 1024).read_to_end(&mut bytes);
+        bytes
+    });
+    let deadline = Instant::now() + ANSWER;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("The controller did not answer; nothing was changed here".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let bytes = reader.join().map_err(|_| "Controller output was lost")?;
+    if !status.success() {
+        return Err(format!("The controller refused: {status}; nothing was changed here").into());
+    }
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+fn key_path(store: &Path, name: &str) -> Result<PathBuf> {
+    credentials::path(store, Some(name))
+}
+
+/// Keeps the worker's key where its prompt says, readable only by this user.
+fn keep(store: &Path, name: &str, value: &str) -> Result<()> {
+    if !value.starts_with(&format!("{name}:")) {
+        return Err("The controller returned a key for another session".into());
+    }
+    let path = key_path(store, name)?;
+    let parent = path.parent().ok_or("Credential directory is missing")?;
+    crate::storage::create_directory(parent)?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    file.write_all(value.as_bytes())?;
+    file.as_file().sync_all()?;
+    match file.persist_noclobber(&path) {
+        Ok(_) => Ok(()),
+        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {
+            (fs::read_to_string(&path)? == value)
+                .then_some(())
+                .ok_or_else(|| "A different key is already kept for this worker".into())
+        }
+        Err(e) => Err(e.error.into()),
+    }
+}
+
+fn launch(
+    store: &Path,
+    [endpoint, target, base]: [&str; 3],
+    reply: &Value,
+) -> std::result::Result<Value, StartFailure> {
+    let text = |field: &str| reply[field].as_str().unwrap_or_default().to_owned();
+    let (name, task, slug, tail) = (text("name"), text("task"), text("repository"), text("tail"));
+    crate::journal::store::validate_key(&name)?;
+    let checkout = repositories::checkout(&slug)
+        .ok_or_else(|| format!("This machine has no checkout for repository {slug}"))?;
+    let skip: Vec<String> = serde_json::from_value(reply["skip"].clone())?;
+    let (agent, binding, model) = rotation::select_with(store, base, &|| Ok(skip.clone()))?;
+    let mut record = json!({"task":task,"agent":agent,"peer":true});
+    record["account_binding"] = serde_json::to_value(binding)?;
+    if let Some(model) = model {
+        record["model"] = json!(model);
+    }
+    let key = key_path(store, &name)?;
+    let (record, _) = window(
+        [&name, &task, endpoint, target],
+        base,
+        (&checkout, "HEAD"),
+        &key,
+        &tail,
+        record,
+        None,
+    )?;
+    Ok(record)
+}
+
+/// Releases the slot only after the controller confirmed the finish.
+fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()> {
+    let reply = ask(command, &json!({"op":"finish","name":name,"gone":true}))?;
+    if reply["act"] != "finished" {
+        return Err(format!("The controller did not finish {name}: {reply}").into());
+    }
+    let key = key_path(store, name)?;
+    if key.exists() {
+        fs::remove_file(key)?;
+    }
+    if !token.is_empty() {
+        slots::release(token, false)?;
+    }
+    Ok(())
+}
+
+fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str) -> Result<Value> {
+    let (token, tree, files, record) = held(name)?;
+    let mark = |file: &str| fs::read_to_string(files.join(file)).ok();
+    let (status, marked) = (super::super::exit_status(&files), mark("exit").is_some());
+    let child = mark("agent").filter(|_| status.is_none());
+    let ours = |p: &&overlord::Pane| {
+        let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
+        json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
+    };
+    let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
+    let panes = overlord::sessions(base)?;
+    let pane = panes.iter().find(ours);
+    let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
+    let certain = agent.and_then(|p| p.session_id.as_deref());
+    let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
+    // Without its key the worker can have taken nothing, so the journal facts are all false.
+    let key = key_path(store, name)?;
+    let view = match key.exists() {
+        true => client::json_call(endpoint, &key, "state", None)?,
+        false => Value::Null,
+    };
+    let grant = named(&view["grants"], "id", &json!(format!("{name}-grant")));
+    let task = named(&view["journal"]["tasks"], "id", &record["task"]);
+    let did =
+        |list: &str, key: &str| task.is_some_and(|t| named(&t[list], key, &json!(name)).is_some());
+    let assigned = view["threads"].as_array().is_some_and(|threads| {
+        threads.iter().any(|thread| {
+            thread["session"] == json!(name)
+                && thread["target"] == json!({"kind":"task","id":record["task"]})
+        })
+    });
+    let dirty = !slots::uncommitted(&tree)?.is_empty();
+    let facts = generated::Facts {
+        gone: pane.is_none(),
+        matching: pane.as_ref().is_some_and(here),
+        marked,
+        registered: key.exists() && grant.is_some(),
+        certain: certain.is_some(),
+        exited: status.is_some(),
+        taken: did("sorties", "owner"),
+        reported: did("reports", "actor"),
+        rested: agent.is_some_and(|p| p.state == "idle" && !asked(p)),
+        dirty,
+        assigned,
+        alive: agent.is_some(),
+    };
+    let standing = generated::stand(&facts);
+    let mut act = generated::standing_act(standing);
+    let mut says = generated::standing_says(standing);
+    let agent_name = record["agent"].as_str().unwrap_or_default();
+    let pane_id = record["pane"].as_str();
+    let request = record["request"].as_str().unwrap_or_default();
+    if generated::trust_alert(&facts, child.is_some(), true)
+        && !files.join("trust-asked").exists()
+        && let Some(pane_id) = pane_id
+        && overlord::screen(base, pane_id).is_ok_and(|screen| {
+            ac_agents::agent(agent_name).is_some_and(|a| a.trust_prompt(&screen))
+        })
+    {
+        ask(
+            command,
+            &json!({"op":"trust","name":name,"agent":agent_name,"request":request}),
+        )?;
+        fs::write(files.join("trust-asked"), "")?;
+    }
+    match (act, pane_id, certain) {
+        (generated::Act::Register, _, Some(session)) => {
+            let reply = ask(
+                command,
+                &json!({"op":"register","name":name,"agent":agent_name,"provider_session":session}),
+            )?;
+            if reply["act"] == "registered" {
+                keep(store, name, reply["key"].as_str().unwrap_or_default())?;
+            } else if dirty {
+                act = generated::Act::Look;
+                says =
+                    format!("Look: registration was refused and the slot holds changes: {reply}");
+            } else if let Some(pane_id) = pane_id
+                && overlord::sessions(base)?.iter().any(|p| here(&p))
+            {
+                // The CLI holds no key. Close its window and mark it ended; a later tick releases
+                // the slot through the ordinary release once the pane is seen gone.
+                overlord::close(base, pane_id)?;
+                fs::write(files.join("exit"), "")?;
+                act = generated::Act::Close;
+                says = format!("Refused by the controller; closing the window: {reply}");
+            } else {
+                act = generated::Act::Look;
+                says = format!("Look: registration was refused and the pane moved: {reply}");
+            }
+        }
+        (generated::Act::Exit, Some(pane_id), _) => {
+            let worker =
+                ac_agents::worker::worker(agent_name).ok_or("AGENT is not a known agent")?;
+            let session = named(&view["sessions"], "id", &json!(name))
+                .and_then(|session| session["provider_session"].as_str());
+            let refused = match (&status, session) {
+                (None, Some(session)) => {
+                    let id = format!("{request}-exit");
+                    if worker.exit_key {
+                        overlord::exit_key(base, pane_id, session, &id, worker.exit)?
+                    } else {
+                        overlord::keys(base, pane_id, Some(session), &id, worker.exit)?
+                    }
+                }
+                (None, None) => Some("no registered session to type into".to_owned()),
+                _ => None,
+            };
+            match refused {
+                None => fs::write(files.join("exit"), "")?,
+                Some(reason) => {
+                    act = generated::Act::Look;
+                    says = format!("Look: the exit text was not typed: {reason}");
+                }
+            }
+        }
+        (generated::Act::Close, Some(pane_id), _) => {
+            if !overlord::sessions(base)?.iter().any(|p| here(&p)) {
+                return Err("The pane changed; nothing was closed".into());
+            }
+            overlord::close(base, pane_id)?;
+        }
+        (generated::Act::Release, ..) => {
+            let cwd = record["cwd"].as_str().unwrap_or_default();
+            if let Some((live, program)) =
+                reclaim::live_in_slot(base, cwd, &tree.display().to_string())?
+            {
+                act = generated::Act::Look;
+                says = format!("Look: pane {live} still runs {program} in the slot of {name}");
+            } else {
+                finish(store, command, name, &token)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(
+        json!({"name":name,"task":record["task"],"agent":agent_name,"session":certain,
+        "registered":facts.registered,"taken":facts.taken,"reported":facts.reported,
+        "status":status,"standing":standing,"act":act,"says":says}),
+    )
+}
+
+/// One tick of the peer service. With TARGET as the pane beside which windows open.
+pub(in crate::workspace::worker) fn tick(
+    store: &Path,
+    endpoint: &str,
+    target: &str,
+    command: &[&str],
+) -> Result<Value> {
+    let base = base()?;
+    crate::storage::create_directory(store)?;
+    let store = fs::canonicalize(store)?;
+    // Overlapping ticks would both be handed the same replayed reservation; one runs at a time.
+    let _tick = resume::serialize_launches(&store)?;
+    for (owner, _) in resume::held()? {
+        if held(&owner).is_ok_and(|(_, _, _, record)| record["peer"] == true) {
+            return follow(&store, endpoint, &base, command, &owner);
+        }
+    }
+    let free = seat::free_slots()?;
+    if free == 0 {
+        return Ok(json!({"act":"idle","free_slots":0}));
+    }
+    let (survey, _) = survey(&base)?;
+    let mapped: Vec<String> = repositories::checkouts()
+        .into_iter()
+        .filter_map(|(slug, path)| path.is_dir().then_some(slug))
+        .collect();
+    let request = json!({"op":"reserve","survey":survey,"repositories":mapped,"free_slots":free});
+    let reply = ask(command, &request)?;
+    if reply["act"] != "reserved" {
+        return Ok(reply);
+    }
+    let name = reply["name"].as_str().unwrap_or_default().to_owned();
+    if held(&name).is_err() && resume::held()?.iter().any(|(owner, _)| owner == &name) {
+        // A slot labelled NAME without a readable record: never claim a second one.
+        return Ok(json!({"act":"look","name":name,
+            "says":format!("Look: a slot is held for {name} without its start record")}));
+    }
+    match launch(&store, [endpoint, target, &base], &reply) {
+        Ok(record) => Ok(json!({"act":"started","name":name,"task":record["task"],
+            "agent":record["agent"],"pane":record["pane"]})),
+        Err(failure) => {
+            // Only a start that holds no slot gives its reservation back; an uncertain window
+            // keeps the slot, and the next tick follows it.
+            if resume::held()?.iter().all(|(owner, _)| owner != &name) {
+                finish(&store, command, &name, "")?;
+            }
+            Err(failure.message.into())
+        }
+    }
+}

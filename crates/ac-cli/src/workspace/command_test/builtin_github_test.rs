@@ -356,7 +356,7 @@ print(json.dumps(result))
             .last()
             .unwrap()
             .to_owned();
-        let files = root.join("builtin-slots/1/tree/.worker");
+        let files = root.join("builtin-slots/1/tree/.worker/.ac");
         fs::write(files.join("agent"), "123").unwrap();
         stand.set(vec![pane("%5", "codex", "repair-native", "running", json!({"pid":123,"started":6,"cwd":root.join("builtin-slots/1"),"task":{"finished_at":null}}))]);
         until("repair registration", || {

@@ -114,7 +114,7 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
         };
         change("another");
         assert!(!enter().status.success());
-        assert!(!files.join("entered").exists());
+        assert!(!files.join(".ac/entered").exists());
         change("account-private");
     }
     let output = enter();
@@ -145,7 +145,7 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
     assert_eq!(
         seen,
         format!(
-            "{}\n{}\n{flags}\nRead the file {}/prompt.txt and do what it says.\n",
+            "{}\n{}\n{flags}\nRead the file {}/.ac/prompt.txt and do what it says.\n",
             root.display(),
             tree.display(),
             files.display()

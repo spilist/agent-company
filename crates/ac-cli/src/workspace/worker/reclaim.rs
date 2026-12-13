@@ -297,16 +297,32 @@ pub fn clear_live_agent(
     )
 }
 
-pub fn return_to_ready(
+/// After revocation, read again to include any last report. A handover
+/// after that read makes the revision stale, so the worker cannot reset its successor.
+pub(super) fn return_to_ready(
     endpoint: &str,
     starter: &Path,
     name: &str,
-    task: &Value,
-    thread: &Value,
-    revision: &Value,
+    id: &Value,
 ) -> Result<()> {
+    let view = client::json_call(endpoint, starter, "state", None)?;
+    let Some(task) = named(&view["journal"]["tasks"], "id", id) else {
+        return Ok(());
+    };
+    let current = &task["current_sortie"];
+    if !matches!(task["state"]["phase"].as_str(), Some("running" | "waiting"))
+        || !current.is_string()
+        || !named(&task["sorties"], "id", current).is_some_and(|s| s["owner"] == name)
+        || named(&task["reports"], "sortie", current).is_some()
+    {
+        return Ok(());
+    }
+    let thread = named(&view["threads"], "id", id).ok_or("Missing task thread")?;
+    let revision = task["revisions"]
+        .as_array()
+        .and_then(|r| r.last())
+        .ok_or("Missing task revision")?;
     let command = json!({"operation":"revise","task":task["id"],"expected":thread["basis"]["task"]["expected"],"title":revision["title"],"requirements":revision["requirements"],"consumer":revision["consumer"],"reason":"The worker session ended; returning the task to ready"});
-    let _ = name;
     client::json_call(
         endpoint,
         starter,
@@ -316,13 +332,37 @@ pub fn return_to_ready(
     Ok(())
 }
 
+/// Returns every conversation routed to NAME, read fresh, to the current main as KEY.
+/// A route that moved before this read is someone else's and is left alone.
+pub(super) fn return_threads(endpoint: &str, key: &Path, name: &str) -> Result<()> {
+    let view = client::json_call(endpoint, key, "state", None)?;
+    for thread in view["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|thread| thread["session"] == name)
+    {
+        let thread_id = thread["id"]
+            .as_str()
+            .ok_or("Conversation has no identity")?;
+        let generation = thread["generation"]
+            .as_u64()
+            .ok_or("Conversation has no generation")?;
+        let command = json!({"operation":"return_thread","thread":thread_id,"generation":generation,"session":name});
+        let digest = crate::storage::digest(thread_id.as_bytes());
+        let request = json!({"key":format!("{name}-return-{}-{generation}", &digest[..16]),"acting":null,"command":command});
+        client::acting_call(endpoint, key, None, "commands", Some(&request))?;
+    }
+    Ok(())
+}
+
 pub(super) fn held(name: &str) -> Result<(String, PathBuf, PathBuf, Value)> {
     let slots = slots::list()?;
     let mut all = slots["slots"].as_array().into_iter().flatten();
     let slot = all.find(|slot| slot["owner"] == name);
     let slot = slot.ok_or_else(|| format!("No work slot is held for worker {name}"))?;
     let tree = PathBuf::from(slot["tree"].as_str().unwrap_or_default());
-    let files = tree.join(".worker");
+    let files = super::window::control(&tree)?;
     let record = serde_json::from_slice(&fs::read(files.join("worker.json"))?)?;
     let token = slot["token"].as_str().unwrap_or_default();
     Ok((token.into(), tree, files, record))
