@@ -9,6 +9,7 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     let (mission, task) = create_work(&w, &main);
     let other = w.apply("other", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     let mut grounded = question(&w, &task, "commander");
+    grounded["about"] = json!({"kind":"thread","id":main});
     grounded["grounds"] = json!("Installation failed twice.\n\nThe last line of the grounds.");
     w.apply("first", "worker-a", grounded);
     w.apply("theirs", "worker-a", question(&w, &other, "worker-b"));
@@ -56,12 +57,18 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     assert_eq!(first["boards"], board["boards"]);
     assert_eq!(first["repositories"], board["repositories"]);
     for absent in [
-        "comments", "delivery", "schema", "drafts", "links", "promises",
+        "delivery",
+        "links",
+        "message_outcomes",
+        "message_partitions",
+        "schema",
+        "drafts",
+        "promises",
+        "work_sources",
+        "owed_replies",
     ] {
-        assert!(
-            absent == "comments" || first.get(absent).is_none(),
-            "{absent}"
-        );
+        assert!(first.get(absent).is_none(), "{absent}");
+        assert!(board.get(absent).is_some(), "{absent}");
     }
     let row = |kind: &str, id: &Value| {
         board[kind]
@@ -72,6 +79,11 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
             .unwrap()
             .clone()
     };
+    // An unframed subject is named by its opening message, never a later question.
+    assert_eq!(
+        first["comments"],
+        json!([{"thread":main,"body":row("comments", &json!("intent"))["body"]}])
+    );
     let questions: Vec<_> = first["questions"]
         .as_array()
         .unwrap()
