@@ -11,7 +11,7 @@
     Skipped: ['Skipped', 'Excluded in Settings → Seat loop.'],
     'Unreadable configuration': ['Config', 'Could not read the worker configuration.'],
     'Disabled, account mismatch or invalid model': ['Config', 'Check the enabled CLI, account and model.'],
-    'No free-first model pair': ['Config', 'Set the free-first OpenCode model pair on this machine.'],
+    'No free-first model pair': ['Config', 'Upgrade older workers and set the free-first OpenCode model pair on this machine.'],
     'Observer unknown': ['Unknown', 'Could not check session monitoring.'],
     'Observer unavailable': ['Untracked', 'Overlord cannot monitor this CLI.'],
     'Quota unknown': ['No data', 'No quota reading is available for this account.'],
@@ -58,6 +58,7 @@
     if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on PATH.'];
     if (a.profile === 'go_login') return ['Go login', 'Signed in to Go. Usage unavailable.'];
     if (a.profile === 'unverified') return ['Login?', 'Could not verify the CLI login.'];
+    if (a.name === 'opencode' && a.availability === 'Fit') return ['Ready', 'Eligible for a free start. The worker checks the model list at launch and enables Go only with verified credit.'];
     return reason[a.availability] ?? ['Unknown', a.availability];
   }
 </script>

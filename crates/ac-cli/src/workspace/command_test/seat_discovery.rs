@@ -301,6 +301,11 @@ fn invalid_automatic_model_is_excluded_before_cursor_commit() {
         let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
         let caps = |id: &str| json!({"id":id,"kind":"agent","builtin":true,"enabled":true,"missing_requires":[]});
         stand.extensions(vec![caps("opencode"), caps("codex")]);
+        // Codex has a valid login but cannot use the free route on a dropped connection.
+        stand.quota_feed(|| None);
+        let disconnected = attempt();
+        assert!(String::from_utf8_lossy(&disconnected.stderr).contains("No enabled worker CLI"));
+        assert_eq!(exists(), None);
         let quota = |provider: &str| json!({"id":format!("{provider}:1a40d318853e04e906f7"),"provider":provider,"updated_at":now,"windows":[{"remaining":10}]});
         let mut go = quota("go");
         go["windows"] = go_windows();

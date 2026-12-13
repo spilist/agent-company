@@ -164,7 +164,7 @@ for (const width of [390, 1280]) {
       await expect(code.locator('time')).toHaveCount(0);
       await expect(table.getByRole('columnheader').first()).toHaveText('Auto off');
       await expect(other).toHaveText('Config');
-      await expect(other).toHaveAttribute('title', 'Set the free-first OpenCode model pair on this machine.');
+      await expect(other).toHaveAttribute('title', 'Upgrade older workers and set the free-first OpenCode model pair on this machine.');
       await expect(cell('server Codex')).toHaveText('Ready');
       await expect(cell('server OpenCode')).toHaveText('Missing');
       await expect(cell('local Claude')).toHaveText('At limit');
@@ -185,7 +185,7 @@ for (const width of [390, 1280]) {
       await help.press('Enter');
       await expect(page.getByRole('region', { name: 'About readiness' })).toHaveCount(0);
       await other.click();
-      await expect(detail).toContainText('Set the free-first OpenCode model pair');
+      await expect(detail).toContainText('set the free-first OpenCode model pair');
       await shot(page, info, `no-pair-${width}`);
       await cell('local Claude').click();
       await expect(detail).toContainText('usage limit');
@@ -203,7 +203,7 @@ for (const width of [390, 1280]) {
       await expect(detail).toContainText('Check the install guide');
       await shot(page, info, `ready-${width}`);
       await code.click();
-      const refreshed = { ...laptop, agents: { codex, opencode: { ...opencode, quota: codex.quota, free: true } } };
+      const refreshed = { ...laptop, agents: { codex, opencode: { ...opencode, free: true } } };
       write('worker-peers.json', { laptop: refreshed, server });
       write('worker-runs.json', [{ ...run, test: false }]);
       const reported = f.show().journal.tasks.find(t => t.id === task)!.reports.at(-1)!.recorded_at;
@@ -212,6 +212,11 @@ for (const width of [390, 1280]) {
       await expect(code.locator('time')).toHaveText(/\d+\/\d+/);
       await expect(code).not.toHaveAccessibleName(/Test only/);
       await expect(other).toHaveAccessibleName(/Ready/);
+      await other.click();
+      await expect(detail).toContainText('Eligible for a free start.');
+      await expect(detail).toContainText('enables Go only with verified credit');
+      await shot(page, info, `free-ready-${width}`);
+      await other.click();
       await expect(table.locator('time')).toHaveCount(1);
       expect(await table.evaluate(el => el.getBoundingClientRect().right <= innerWidth && el.parentElement!.scrollWidth <= el.parentElement!.clientWidth)).toBe(true);
       await page.mouse.move(0, 0);
