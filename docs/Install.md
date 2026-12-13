@@ -23,6 +23,7 @@ Never copy a token, key or login from `MAIN` to `NEW`.
 
 | Point | Why an agent stops | What the commander does |
 |---|---|---|
+| The Mac worker has no graphical login | The LaunchAgent needs the worker’s GUI session. | Sign in to the Mac desktop as the worker and stay signed in. |
 | `NEW` is not on the tailnet | Joining needs an account approval. | Run `sudo tailscale up` on `NEW` and approve it in the Tailscale admin console. |
 | `NEW` cannot read the private repositories | Git needs a credential that belongs to a person. | Run `gh auth login` on `NEW`, then `gh auth setup-git`. |
 | The coding CLI is not logged in | The login is the person's account. | Run the CLI on `NEW` and log in; `codex login` for Codex. |
@@ -58,6 +59,11 @@ Both the Linux user unit and the macOS LaunchAgent inherit the absolute director
 Use a trusted PATH since these directories persist across restarts.
 If **Machines** shows **CLI not found by the service**, check the named command and its interpreter in the service environment.
 For example, a Node-based Codex installation needs both `codex` and `node`.
+
+On macOS, run `launchctl print "gui/$(id -u)" >/dev/null` as the worker **before installing**.
+If it fails, stop before writing any files and have the worker sign in to the Mac desktop. Repeat the check from the worker shell.
+An SSH session alone cannot provide the graphical login. Logging out of the desktop stops the LaunchAgent.
+
 For a new Mac worker, run `export PATH="$HOME/.cargo/bin:$PATH"` before building and in the worker shell.
 macOS ships a different `/usr/sbin/ac`.
 On a new Mac only, before running the installer below, set `export OVERLORD_HOSTS="NEW MAIN"` in that shell.
