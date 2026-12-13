@@ -49,3 +49,11 @@ Private trial logs are identified by SHA-256.
 | old-resume.log | 7500e01ce2924863ff2344fc000cc2ada9a4eef7663935fac34138e842bbcb25 |
 | implicit-resume.log | 2f09921fb47ef8be392c1fe9c1b9de1663028a1361626e5d2e8facfc8f189b9a |
 | status.log | 6ae29a1172e6fd8bfa2f613c2503b563348b41aca0209311c7dd05e2d3958da3 |
+
+## Test retirement
+
+The [proofs](../../../crates/ac-cli/src/journal/spec/Workspace/Answers.lean) now take the actual list of options, original text and proposed choice. A paraphrase with no rationale fails regardless of language. Examples phrased as questions or conditions used to fail for this same missing field. They offered no evidence about the meaning of the sentences.
+
+Nine command refusals were removed. The proofs cover exact text for an open question, one matching option, explanations for interpretations and follow-ups, and a conflicting literal choice. The remaining fixture exercises the permission check once and keeps a blank rationale distinct from an absent one. Stale snapshots, ineligible authors and comments that predate the question now carry a rationale so another check cannot mask a broken source guard.
+
+The shared translation check compares emitted Rust with Lean. Parsing the release ID, reading the report, ordering and locking citations, and recording the original body remain observable boundaries. See [proofs and tests](<../Proofs Replace Tests.md>).

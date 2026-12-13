@@ -293,26 +293,28 @@ pub fn commissioned(actor: bool, scope: bool, capability: bool, revoked: bool, g
     (granted(actor, scope, capability, revoked) && generation) && enrolled
 }
 
-/// Main supplies the interpretation. The journal checks the offered choice
-/// and the explanation without classifying the language of the conversation.
+/// Main interprets prose. The record binds the interpretation to the offered options.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn recognizes(verbatim: bool, no_options: bool, unique: bool, literal: bool, reviewed: bool, explained: bool) -> bool {
-    (!reviewed || explained) && ((no_options && verbatim) || (unique && (verbatim || (!literal && explained))))
+pub fn recognizes(options: &[String], body: &str, choice: &str, reviewed: bool, explained: bool) -> bool {
+    (!reviewed || explained) && (if options.is_empty() {
+        *body == *choice
+    } else {
+        ((options.iter().filter(|&x| (*x == *choice)).cloned().collect::<Vec<_>>().len() as u64) == 1) && ((*body == *choice) || (!options.iter().any(|candidate| *candidate == *body) && explained))
+    })
 }
 
-/// A release interpretation must name the only installation on a current report.
+/// The caller parses the exact installation object ID and reads the report.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn installation_bound(install: bool, reported: bool, verbatim: bool, binary: bool) -> bool {
-    !install || (reported && (verbatim || binary))
+pub fn installation_bound(options: &[String], install: bool, reported: bool, verbatim: bool) -> bool {
+    (options.is_empty() || !install) || (reported && (verbatim || (((options.to_owned().len() as u64) == 2) && options.iter().any(|candidate| *candidate == *(&"Hold".to_owned())))))
 }
 
-/// A later explicit alternative takes precedence over an earlier interpretation.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn compatible_review(literal: bool, same: bool) -> bool {
-    !literal || same
+pub fn compatible_review(options: &[String], later: &str, choice: &str) -> bool {
+    !options.iter().any(|candidate| *candidate == *later) || (*later == *choice)
 }
 
 #[rustfmt::skip]
@@ -691,9 +693,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "assign_wins" => assign_wins(Case::read(&args[0]), Case::read(&args[1])).show(),
         "granted" => granted(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "commissioned" => commissioned(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
-        "recognizes" => recognizes(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
-        "installation_bound" => installation_bound(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "compatible_review" => compatible_review(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "recognizes" => recognizes(&<Vec<String>>::read(&args[0]), &<String>::read(&args[1]), &<String>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "installation_bound" => installation_bound(&<Vec<String>>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "compatible_review" => compatible_review(&<Vec<String>>::read(&args[0]), &<String>::read(&args[1]), &<String>::read(&args[2])).show(),
         "review_eligible" => review_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_bound" => review_bound(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "review_ready" => review_ready(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

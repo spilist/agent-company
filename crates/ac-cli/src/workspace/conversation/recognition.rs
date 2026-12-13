@@ -86,12 +86,10 @@ pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
     if let Some(text) = rationale {
         operations::nonblank(text, "Reason for recognizing the answer")?;
     }
-    let unique = q.options.iter().filter(|o| *o == choice).count() == 1;
     let install = choice
         .strip_prefix("Install ")
         .is_some_and(crate::workspace::landing::oid);
     let reported = report.is_some() && phase == Some(Phase::Reported);
-    let binary = q.options.len() == 2 && q.options.iter().any(|o| o == "Hold");
     let mut previous = comment;
     for (i, id) in later.iter().enumerate() {
         let text = source(
@@ -103,24 +101,21 @@ pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
             report,
             later.get(i + 1).map(String::as_str),
         )?;
-        if !generated::compatible_review(q.options.contains(&text), text == *choice) {
+        if !generated::compatible_review(&q.options, &text, choice) {
             return Ok(false);
         }
         previous = id;
     }
-    Ok(generated::installation_bound(
-        !q.options.is_empty() && install,
-        reported,
-        body == *choice,
-        binary,
-    ) && generated::recognizes(
-        body == *choice,
-        q.options.is_empty(),
-        unique,
-        q.options.contains(&body),
-        !later.is_empty(),
-        rationale.is_some(),
-    ))
+    Ok(
+        generated::installation_bound(&q.options, install, reported, body == *choice)
+            && generated::recognizes(
+                &q.options,
+                &body,
+                choice,
+                !later.is_empty(),
+                rationale.is_some(),
+            ),
+    )
 }
 
 pub(super) fn record(db: &Connection, request: &Request, at: &str) -> Result<Value> {

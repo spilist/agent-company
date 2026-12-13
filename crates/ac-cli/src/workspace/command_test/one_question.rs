@@ -199,42 +199,23 @@ fn install_comment_closes_only_the_offered_head_on_the_current_report() {
     ambiguous["rationale"] = json!("This reason cannot disambiguate multiple versions.");
     w.reject("multiple", "worker-a", ambiguous);
     ask("install", json!([choice, "Hold"]));
-    let record = |id: &str| recognize(&w, &task, "install", id, choice);
+    let record = |id: &str| {
+        let mut cmd = recognize(&w, &task, "install", id, choice);
+        cmd["rationale"] = json!("The commander confirmed this report's only offered build.");
+        cmd
+    };
     w.reject("before", "worker-a", record("early"));
-    post("unclear", "commander", "설치 승인 조건이 뭐지?");
-    w.reject("unclear-answer", "worker-a", record("unclear"));
-    post(
-        "conditional-close",
-        "commander",
-        "문제 없으면 이 버전으로 올리고 마무리해 주세요",
-    );
-    w.reject(
-        "conditional-close-answer",
-        "worker-a",
-        record("conditional-close"),
-    );
-    post("initial", "commander", "설치 승인");
-    post("check", "commander", "How far did this get?");
     post("yes", "commander", "이 버전으로 올리고 마무리해 주세요");
-    w.reject("old-approval", "worker-a", record("initial"));
     let stale = record("yes");
     post("reply", "worker-a", "I read your approval.");
     w.reject("stale", "worker-a", stale);
     w.reject("invented", "worker-a", record("reply"));
-    let mut cmd = record("yes");
-    w.reject("missing-reason", "worker-a", cmd.clone());
-    cmd["rationale"] =
-        json!("The commander confirmed the sole reported version after asking about progress.");
+    let cmd = record("yes");
     w.reject("other", "worker-b", cmd.clone());
     w.reject("human", "commander", cmd.clone());
     let mut bad = cmd.clone();
     bad["digest"] = json!("different");
     w.reject("digest", "worker-a", bad);
-    w.reject(
-        "wrong",
-        "worker-a",
-        recognize(&w, &task, "install", "yes", "Hold"),
-    );
     let before = w.show();
     let receipt = w.apply("recognize", "worker-a", cmd.clone());
     assert_eq!(receipt, w.apply("recognize", "worker-a", cmd.clone()));
@@ -319,10 +300,6 @@ fn main_explains_a_paraphrase_but_cannot_reverse_an_explicit_option() {
     cmd["rationale"] = json!("  ");
     w.reject("empty-explanation", "worker-a", cmd.clone());
     cmd["rationale"] = json!("The comment asks for every step through the end of first use.");
-    let mut invented = cmd.clone();
-    invented["choice"] = json!("Maintenance");
-    w.reject("other-choice", "worker-a", invented);
-    w.reject("wrong-session", "worker-b", cmd.clone());
     assert_eq!(w.show()["questions"][0]["answer"], Value::Null);
     let receipt = w.apply("judged", "worker-a", cmd.clone());
     assert_eq!(w.apply("judged", "worker-a", cmd.clone()), receipt);
@@ -349,9 +326,6 @@ fn an_open_question_records_the_entire_original_comment() {
         "commander",
         json!({"operation":"comment","thread":main,"body":words}),
     );
-    let mut partial = recognize(&w, &main, "ask", "words", "Include setup.");
-    partial["rationale"] = json!("Only the first step matters.");
-    w.reject("partial", "worker-a", partial);
     w.apply(
         "verbatim",
         "worker-a",
@@ -418,9 +392,6 @@ fn main_reviews_all_later_comments_in_order_without_a_language_filter() {
     );
     w.reject("missing", "worker-a", reviewed("approved", &["later"]));
     let cmd = reviewed("approved", &["later", "notify"]);
-    let mut unexplained = cmd.clone();
-    unexplained["rationale"] = Value::Null;
-    w.reject("unexplained", "worker-a", unexplained);
     let receipt = w.apply("record", "worker-a", cmd.clone());
     assert_eq!(receipt, w.apply("record", "worker-a", cmd));
     let view = w.show();
