@@ -217,12 +217,13 @@ fn installed_regression_bad_origin_then_corrected() {
 }
 
 #[test]
-fn installed_regression_saved_validation_retry_delivers_without_install() {
-    check_saved_validation_retry(false);
-    check_saved_validation_retry(true);
+fn installed_regression_saved_retry_and_overflow_resume() {
+    check_saved_validation_retry(0);
+    check_saved_validation_retry(1);
+    check_saved_validation_retry(2);
 }
 
-fn check_saved_validation_retry(overflow: bool) {
+fn check_saved_validation_retry(mode: u8) {
     let mut w = Workspace::new();
     let main = start(&w);
     let mission = create_mission(&w, &main);
@@ -242,16 +243,32 @@ fn check_saved_validation_retry(overflow: bool) {
     sample["state"]["pending"] = json!([]);
     sample["state"]["retries"] = json!([{ "origin":origin, "invalid":false,
         "previous":previous, "current":current, "installed":true }]);
-    if overflow {
+    if mode != 0 {
         sample["state"]["retry_overflow"] = json!(true);
         sample["state"]["overflow_pending"] = json!(true);
         sample["state"]["overflow_paused"] = json!(true);
-        sample["state"]["overflow_origin"] = json!(origin);
+        sample["state"]["overflow_origin"] = if mode == 1 {
+            json!(origin)
+        } else {
+            Value::Null
+        };
         sample["state"]["overflow_first"] = json!(["omitted", sample["at"]]);
         sample["state"]["paused"] = json!(true);
     }
     fs::write(&series, format!("{sample}\n")).unwrap();
     w.start();
+    if mode == 2 {
+        until("retained work remains paused", || {
+            let last = latest(&series);
+            (last["state"]["retries"] == json!([])
+                && last["state"]["paused"] == true
+                && !last["state"]["pending"].as_array().unwrap().is_empty())
+            .then_some(())
+        });
+        w.stop();
+        install(&w, 0, &origin);
+        w.start();
+    }
     until("saved validation retry is delivered", || {
         let last = latest(&series);
         (last["state"]["retries"] == json!([]) && last["state"]["pending"] == json!([]))
