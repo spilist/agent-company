@@ -7,15 +7,16 @@ Three other pushes (49158211172, 49152941011 and 49149990864) had tails of 39, 3
 Removing the seed from the aggregate's dependencies had left it inside the same workflow.
 [Landing](../../../crates/ac-cli/src/workspace/landing/verify.rs) waits for a completed successful workflow, so an optional job could still delay or fail the release.
 Testing the aggregate alone missed that boundary.
-The [plan](../../../.github/workflows/verify.yml) now passes its existing seed decision through a short-lived artifact on skipped pushes.
-The [follow-up](../../../.github/workflows/lean-seed.yml) reads only the triggering run's marker and checks out its exact commit.
+The [plan](../../../.github/workflows/verify.yml) now passes its existing seed decision in the name of the successful scope self-test on skipped pushes.
+The [follow-up](../../../.github/workflows/lean-seed.yml) checks out the triggering commit and probes the existing Lean key without downloading caches.
+On a miss it checks the successful plan step for the same SHA and original run attempt before building Lean.
 The full push already saves its own cache.
 Running another planner could observe different PR evidence and start a second build.
 The generic GitHub adapter also needs to observe pushes specifically so a follow-up cannot replace the main verdict.
 
 ## Check the cost on hosted runs
 
-Count the marker upload against Verify and the artifact lookup against runner time, including pushes with no marker.
+Count checkout and cache lookup against runner time even on pushes with no marker.
 Compare the push start, aggregate end, workflow end, cache save and first subsequent PR restore for that base, including restores before the save.
 Check the restored key against the main entry and record proof time and cache use.
 A missing marker, failed seed or early restore can leave only a prefix match.

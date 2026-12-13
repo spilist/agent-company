@@ -384,6 +384,23 @@ fn red_main_survives_a_green_rerun_until_human_clearance() {
     let waiting = check_merged(&gh, &hold).unwrap_err().to_string();
     assert!(waiting.contains(MERGED) && waiting.contains("in_progress"));
     assert!(hold.exists() && !hold.with_extension("red").exists());
+    push("success", 1);
+    let mut jobs: Value = serde_json::from_slice(&fs::read(dir.join("push")).unwrap()).unwrap();
+    jobs["jobs"][0]["head_sha"] = json!(MERGED);
+    store(dir, "push", jobs);
+    assert_eq!(check_merged(&gh, &hold).unwrap()["merged"], MERGED);
+    store(
+        dir,
+        "commit",
+        json!({"sha":MERGED,"tree":{"sha":TREE},"parents":[{"sha":HEAD},{"sha":BASE}]}),
+    );
+    assert!(
+        check_merged(&gh, &hold)
+            .unwrap_err()
+            .to_string()
+            .contains("Merge parents")
+    );
+    fake(dir);
     push("failure", 2);
     assert!(check_merged(&gh, &hold).is_err());
     push("success", 3);
@@ -400,19 +417,7 @@ fn red_main_survives_a_green_rerun_until_human_clearance() {
     );
     fs::remove_file(hold.with_extension("red")).unwrap();
     assert!(check_merged(&gh, &hold).is_err());
-    push("success", 1);
-    assert_eq!(check_merged(&gh, &hold).unwrap()["merged"], MERGED);
-    store(
-        dir,
-        "commit",
-        json!({"sha":MERGED,"tree":{"sha":TREE},"parents":[{"sha":HEAD},{"sha":BASE}]}),
-    );
-    assert!(
-        check_merged(&gh, &hold)
-            .unwrap_err()
-            .to_string()
-            .contains("Merge parents")
-    );
+    assert!(hold.exists());
 }
 
 #[test]

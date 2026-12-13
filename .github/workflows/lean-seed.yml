@@ -24,33 +24,35 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
-      # Pattern lookup succeeds with zero matches on ordinary pushes.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          github-token: ${{ github.token }}
-          run-id: ${{ github.event.workflow_run.id }}
-          pattern: lean-seed-${{ github.event.workflow_run.head_sha }}
-          path: request
-          merge-multiple: true
-      - id: checkout
-        if: hashFiles('request/lean-toolchain') != ''
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
-      - id: setup
-        if: steps.checkout.outcome == 'success'
+      # Ordinary pushes stop here without downloading tools or compiling xtask.
+      - id: lookup
         uses: ./.github/actions/verify-setup
         with:
           lean: 'true'
+          lookup-only: 'true'
+      - id: setup
+        if: steps.lookup.outputs.lean_cache_hit != 'true'
+        uses: ./.github/actions/verify-setup
+        with:
+          lean: 'true'
+      - id: request
+        if: steps.setup.outcome == 'success' && steps.setup.outputs.lean_cache_hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: cargo xtask ci-seed-request
       - name: Install the pinned Lean toolchain
-        if: steps.setup.outputs.lean_cache_hit != 'true' && steps.setup.outcome == 'success'
+        if: steps.request.outputs.seed == 'true'
         run: cargo xtask ci-lean
       - name: Lean proofs (cache seed)
-        if: steps.setup.outputs.lean_cache_hit != 'true' && steps.setup.outcome == 'success'
+        if: steps.request.outputs.seed == 'true'
         run: cargo xtask formal
       - name: Save the Lean build cache (main seed, on a miss)
-        if: ${{ success() && steps.setup.outcome == 'success' && steps.setup.outputs.lean_cache_hit != 'true' && github.ref == 'refs/heads/main' }}
+        if: steps.request.outputs.seed == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |

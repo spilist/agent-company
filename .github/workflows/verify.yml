@@ -54,19 +54,9 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: cargo xtask ci-plan
-      - name: Scope self-test
+      # The follow-up reads this successful step on the original push.
+      - name: "Scope self-test${{ steps.scope.outputs.run == 'false' && steps.scope.outputs.seed == 'true' && ' (seed Lean)' || '' }}"
         run: cargo xtask ci-test
-      # A one-file marker carries ci_seed to the exact run's follow-up.
-      # Cache transport is best effort and cannot turn a green plan red.
-      - name: Request main Lean cache
-        if: github.event_name == 'push' && github.run_attempt == '1' && steps.scope.outputs.run == 'false' && steps.scope.outputs.seed == 'true'
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: lean-seed-${{ github.sha }}
-          path: lean-toolchain
-          retention-days: 1
 
   formal:
     needs: [plan]

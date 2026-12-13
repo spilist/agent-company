@@ -510,7 +510,7 @@ Open a broken-main task using **Open work**, notify the commander and retain the
 Only after recording that clearance remove the red marker and repeat verification.
 The push and its successful verify job must both be on attempt one of the same run.
 A green main rerun cannot authorize installation even after clearance.
-Keep the reservation for operator recovery if the original push proof is unavailable.
+If the original push proof is unavailable, main keeps the reservation and opens a broken-main task for the commander to decide recovery.
 The separate [Lean cache build](<design/reviews/Lean Cache Handoff.md>) has no release authority.
 For a runner failure on PR CI, inspect `gh run view "$RUN" --log-failed` and rerun failed jobs once with `gh run rerun "$RUN" --failed`.
 Return test failures to the worker.
