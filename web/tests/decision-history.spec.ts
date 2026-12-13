@@ -27,6 +27,7 @@ for (const width of [390, 1280]) {
       await f.apply('fixture-codex', { operation: 'withdraw_question', thread, question: replacement.key, reason: 'Scheduled already.' });
       await ask('Still pending?');
 
+      let projected = true;
       let extraReads = 0;
       await page.route('**/api/state', async route => {
         if (route.request().headers()['ac-view'] !== 'board') {
@@ -38,8 +39,8 @@ for (const width of [390, 1280]) {
         const board = await response.json();
         // Model the optional projection and an older answer from the same respondent.
         for (const c of board.comments) {
-          if (c.body === 'Keep the original') c.main_at_write = true;
-          if (c.body === 'No role recorded') delete c.main_at_write;
+          if (projected && c.body === 'Keep the original') c.main_at_write = true;
+          else delete c.main_at_write;
         }
         return route.fulfill({ response, json: board });
       });
@@ -81,10 +82,13 @@ for (const width of [390, 1280]) {
       await expect(closed.locator('[data-state="answered"]')).toBeVisible();
       await expect(pending).toHaveCount(1);
       await f.apply('fixture-codex', { operation: 'withdraw_question', thread, question: f.show().questions.find(q => q.current)!.id, reason: 'Resolved elsewhere.' });
+      projected = false;
       await page.goto(`${f.origin}/agent-company/`);
       await expect(pending).toHaveCount(0);
       await toggle.click();
       await expect(entries).toHaveCount(6);
+      await expect(filter.getByRole('option', { name: 'Main', exact: true })).toHaveCount(0);
+      await expect(entries.filter({ hasText: 'Keep the original' })).toHaveCount(1);
       expect(extraReads).toBe(0);
     } finally {
       await context.close();

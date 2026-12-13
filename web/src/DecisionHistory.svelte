@@ -23,14 +23,18 @@
       return [{ q, by, group, at, answer, next, source: conversation(data, root, q.thread, q.id) }];
     }).sort((a, b) => (b.at ?? '').localeCompare(a.at ?? ''));
   });
+  const hasMain = $derived(rows.some(row => row.group === 'Main'));
+  const selected = $derived(filter === 'Main' && !hasMain ? 'All' : filter);
 </script>
 
 <section aria-label="Decision history" class="board-card">
   <label>Decided by
-    <select bind:value={filter}><option>All</option><option>Commander</option><option>Main</option></select>
+    <select value={selected} onchange={event => filter = event.currentTarget.value}>
+      <option>All</option><option>Commander</option>{#if hasMain}<option>Main</option>{/if}
+    </select>
   </label>
-  {#if filter === 'Main'}<p class="muted">Only answers recorded as main when written. Older records may lack this detail.</p>{/if}
-  {#each rows.filter(row => filter === 'All' || row.group === filter) as { q, by, group, at, answer, next, source } (q.id)}
+  {#if selected === 'Main'}<p class="muted">Only answers recorded as main when written. Older records may lack this detail.</p>{/if}
+  {#each rows.filter(row => selected === 'All' || row.group === selected) as { q, by, group, at, answer, next, source } (q.id)}
     <details>
       <summary>
         <span class="muted">{#if by}Answered by {group === 'Main' ? 'Main · ' : ''}{by === 'commander' ? 'Commander' : by}{:else if q.withdrawal}Withdrawn by {q.withdrawal.actor}{:else}Replaced by {next?.actor ?? 'unknown'}{/if}

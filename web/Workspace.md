@@ -127,7 +127,7 @@ The **Decisions** heading counts the cards in the current view.
 Open **History** beside **Decisions** to read past answers, withdrawals and replacements in this view, newest first.
 History uses the questions and answer comments already loaded with the board.
 Expand a question to see its outcome and grounds. **Open in conversation** goes to the original question, including attached evidence.
-**Commander** includes choices recognized from a commander comment. **Main** includes only answers whose linked comment records the respondent as main when written (`main_at_write: true`).
+**Commander** includes choices recognized from a commander comment. **Main** appears when at least one answer qualifies and includes only answers whose linked comment records the respondent as main when written (`main_at_write: true`).
 Answers without that evidence remain under **All** with their respondent. History never adds to the waiting count or grants approval.
 **Decisions** lists questions waiting for the connected identity, longest wait first.
 Each card shows up to three lines of the question, a direct link to its subject when known, a link to the full decision, then the waiting time, repository at company level when known, and goal or board.
