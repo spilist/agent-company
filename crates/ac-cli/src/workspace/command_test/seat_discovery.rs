@@ -5,7 +5,11 @@ pub(crate) mod entry;
 pub(super) fn pickup(cli: &str, discover: bool) {
     pickup_with(cli, discover, |_, _| {});
 }
-pub(super) fn pickup_with(cli: &str, discover: bool, before: impl FnOnce(&Workspace, &Overlord)) {
+pub(super) fn pickup_with(
+    cli: &str,
+    discover: bool,
+    before: impl FnOnce(&mut Workspace, &Overlord),
+) {
     pickup_through(cli, discover, before, |_, _, _| {});
 }
 
