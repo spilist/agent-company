@@ -19,7 +19,7 @@ Existing delivery and journal rules continue to require current authority and se
 
 ## Bounded observation
 
-The existing `workspace show` endpoint materializes the wider journal and comments before filtering, and its client has a 16 MiB response limit; a small client-side display is therefore not a bounded query.
+The existing `workspace show` endpoint materializes the wider journal and comments before filtering, and its client has a 64 MiB snapshot limit; a small client-side display is therefore not a bounded query.
 Add a controller-owned, authenticated recovery projection rather than a new data owner.
 Each page reads at most a declared fixed number of indexed or rowid-ordered source rows and emits a smaller fixed number of references, with last-examined cursors and explicit more/unknown coverage.
 Before deserializing variable-sized documents, enforce explicit per-record and aggregate byte budgets as well as row and output limits; a skipped oversized record advances the last-examined cursor but makes coverage unknown.
@@ -27,7 +27,7 @@ The cursor, omission and unknown indicators must fit within the response budget 
 Separate task, delivery, publication and unread-input scans preserve their distinct identities and status; individual records are read through existing authenticated owners or a bounded exact-object read.
 Each page records its observed basis and time; a multi-page scan is not a globally consistent snapshot unless the controller can establish an unchanged relevant revision across the scan.
 If that cannot be established, the aggregate stays coverage-unknown even at the end of pagination, and callers re-read current basis before effects.
-Missing source, oversized record, invalid cursor, 16 MiB transport failure, concurrent changes or provider unavailability is visible as unknown, never an empty inbox.
+Missing source, oversized record, invalid cursor, a response over its transport limit, concurrent changes or provider unavailability is visible as unknown, never an empty inbox.
 
 ## Native continuation and activation
 

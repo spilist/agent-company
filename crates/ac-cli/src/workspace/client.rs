@@ -2,6 +2,18 @@ use super::{Result, types::ClientRequest};
 use serde_json::Value;
 use std::{fs, path::Path, time::Duration};
 
+/// Every response is read whole, so each has a finite bound after decoding.
+/// Only the full snapshot may exceed the general one; image, vault and request-body limits are separate.
+const RESPONSE_LIMIT: u64 = 16 << 20;
+const STATE_LIMIT: u64 = 64 << 20;
+
+fn limit(route: &str) -> u64 {
+    match route.split_once('?').map_or(route, |(path, _)| path) {
+        "state" => STATE_LIMIT,
+        _ => RESPONSE_LIMIT,
+    }
+}
+
 pub fn call(
     endpoint: &str,
     credential: &Path,
@@ -50,7 +62,7 @@ fn acting_call_timed(
     seconds: u64,
 ) -> Result<Value> {
     let (agent, url, authorization) = connection(endpoint, credential, route, seconds)?;
-    send(agent, url, authorization, acting, request)
+    send(agent, url, authorization, acting, request, limit(route))
 }
 
 // Check the same bytes that go on the wire, even if the file changes between calls.
@@ -68,7 +80,7 @@ pub(super) fn session_call(
         .filter(|id| !super::generated::reserved(id))
         .ok_or("MCP requires a session credential")?;
     crate::journal::store::validate_key(session)?;
-    send(agent, url, authorization, None, request)
+    send(agent, url, authorization, None, request, limit(route))
 }
 
 fn send(
@@ -77,6 +89,7 @@ fn send(
     authorization: String,
     acting: Option<&Path>,
     request: Option<&Value>,
+    limit: u64,
 ) -> Result<Value> {
     let acting = acting.map(fs::read_to_string).transpose()?;
     let acting = acting.as_deref().map_or("", str::trim);
@@ -98,8 +111,23 @@ fn send(
     })?;
     let status = response.status();
     // Plain-text 422 is a refusal, not an uncertain outcome.
-    let bytes = response.body_mut().with_config().limit(16*1024*1024).read_to_vec()
-        .map_err(|_| "Workspace response could not be read; outcome unknown, retry the identical request")?;
+    // Too large is certain and repeats on retry; only a write leaves its outcome unknown.
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(limit)
+        .read_to_vec()
+        .map_err(|error| match (error, request) {
+            (ureq::Error::BodyExceedsLimit(limit), None) => {
+                format!("Workspace response exceeds the {} MiB limit for this read", limit >> 20)
+            }
+            (ureq::Error::BodyExceedsLimit(limit), Some(_)) => format!(
+                "Workspace response exceeds the {} MiB limit; outcome unknown, inspect show before retrying",
+                limit >> 20
+            ),
+            _ => "Workspace response could not be read; outcome unknown, retry the identical request"
+                .to_owned(),
+        })?;
     let parsed = serde_json::from_slice::<Value>(&bytes);
     if !status.is_success() {
         let detail = parsed
