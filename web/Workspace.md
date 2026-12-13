@@ -92,6 +92,8 @@ A new or edited message restores the card. A question needing you or a kept draf
 This is a display preference. It leaves tasks, promises, delivery and reply obligations unchanged.
 
 Tap **Machines** on the left rail to check [CLI readiness and last work](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>).
+Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
+Machines without a current check or any reports appear below the table.
 When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
 Neither table opens when you expand the sidebar or select Terminals.
 Choose the other button to switch tables.
@@ -484,8 +486,8 @@ Open **Links** to browse **Wiki** and **Documents**.
 Wiki opens with the latest current publication and its opening line.
 **Earlier publications** holds the remaining current pages, newest first.
 **Archive** holds outdated, historical and unavailable pages.
-Expand **Documents** to browse the listed folders by repository.
-The commander can open a document in the reader or use **Files** to explore the rest of the checkout.
+Expand **Documents** to browse each repository’s `docs` folder and its listed subfolders. A single repository opens automatically.
+The commander can open a document in the reader and use the browser’s Back button to return to its row. Use **Files** to explore the rest of the checkout.
 **Other links** holds the remaining groups and the company index.
 Only the latest current page can show **Unread in this browser**.
 The marker clears when the verified article opens for this account in a visible tab.

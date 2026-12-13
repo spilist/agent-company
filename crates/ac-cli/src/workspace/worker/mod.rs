@@ -64,6 +64,7 @@ pub mod generated;
 mod launch;
 pub(crate) mod machines;
 mod reclaim;
+mod shortcut;
 mod sweep;
 use launch::{KEPT, begin};
 pub(super) use reclaim::repository;
@@ -433,6 +434,9 @@ pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
         ["list"] => rotation::inventory(),
+        ["shortcut", host, cwd, session, intent @ ("queue" | "steer")] => {
+            shortcut::run(host, cwd, session, intent)?
+        }
         ["start", store, endpoint, key, name, task, agent, target] => start(
             Path::new(store),
             endpoint,

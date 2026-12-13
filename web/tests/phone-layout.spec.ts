@@ -475,3 +475,30 @@ test.describe('phone workspace', () => {
     } finally { await f.close(); }
   });
 });
+
+for (const width of [390, 1280]) test(`Back restores a document activated without focus at ${width}px`, async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width, height: 844 }, hasTouch: width === 390, isMobile: width === 390 });
+  const page = await context.newPage();
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.documentPreview(page);
+    await f.connect(page);
+    await page.getByRole('button', { name: 'Links', exact: true }).click();
+    const tree = page.getByRole('navigation', { name: 'Reading' });
+    await tree.getByText('Documents', { exact: true }).click();
+    await tree.getByText('design', { exact: true }).click();
+    const guide = tree.getByRole('link', { name: 'Workspace Visual Language.md' });
+    await expect(guide).not.toBeFocused();
+    await guide.evaluate((link: HTMLElement) => link.click());
+    await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
+    await page.goBack();
+    await expect(guide).toBeInViewport();
+    await expect(guide).toBeFocused();
+    await page.goForward();
+    await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
+    await page.goBack();
+    await expect(guide).toBeInViewport();
+    await expect(guide).toBeFocused();
+  } finally { await context.close(); await f.close(); }
+});

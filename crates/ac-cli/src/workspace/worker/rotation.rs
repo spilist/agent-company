@@ -78,6 +78,7 @@ pub(super) fn inventory() -> Value {
                 let model = launch::model(worker, None, true);
                 serde_json::json!({
                     "agent": worker.name,
+                    "working_shortcuts": ac_agents::worker::bindings::shortcuts(worker.name),
                     "recognized": profile.is_ok() || profile.as_ref().is_err_and(|e| e.is::<ac_agents::account::GoLogin>()),
                     "problem": profile.err().map(|e| e.to_string()),
                     "observer": caps.as_ref().map(|c| observable(c, worker)),

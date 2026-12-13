@@ -1,39 +1,63 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
-  import Pie from '../../vendor/overlord/web/src/Pie.svelte';
   import type { Machine, MachineWork, Workspace } from './workspace.ts';
   let { data, open }: { data: Workspace; open: (id: string) => void } = $props();
   type Agent = Machine['agents'][number];
+  const remote = 'Remote · No auto-starts from this workspace';
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };
-  const reason: Record<string, string> = {
-    Fit: 'Ready', Skipped: 'Skipped', 'Unreadable configuration': 'Setup error',
-    'Disabled, account mismatch or invalid model': 'Check setup',
-    'Observer unknown': 'No signal', 'Observer unavailable': 'No monitor',
-    'Quota unknown': 'No usage data', 'Quota expired': 'Old usage', 'Quota exhausted': 'At limit'
+  const reason: Record<string, [string, string]> = {
+    Fit: ['Ready', 'Login, model, monitoring and quota checks passed.'],
+    Skipped: ['Skipped', 'Excluded in Settings → Seat loop.'],
+    'Unreadable configuration': ['Config', 'Could not read the worker configuration.'],
+    'Disabled, account mismatch or invalid model': ['Config', 'Check the enabled CLI, account and model.'],
+    'Observer unknown': ['Unknown', 'Could not check session monitoring.'],
+    'Observer unavailable': ['Untracked', 'Overlord cannot monitor this CLI.'],
+    'Quota unknown': ['No data', 'No quota reading is available for this account.'],
+    'Quota expired': ['Expired', 'The quota reading expired. A fresh check is needed.'],
+    'Quota exhausted': ['At limit', 'The usage limit has been reached. Wait for the quota to reset.'],
+    'Stale or clock mismatch': ['Stale', 'The check expired or the machine clocks disagree.'],
+    'No reading': ['No data', 'No current CLI check is available.']
   };
   const stamp = (at: number | string) => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const day = (at: string) => new Date(at).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
-  const time = (at: string | number) => new Date(at).toLocaleTimeString(undefined, { hourCycle: 'h23', hour: '2-digit', minute: '2-digit' });
   const serviceMissing = (a: Agent) => a.availability === 'CLI not found by the service';
   const machines: Machine[] = $derived(data.seat?.machines ?? []);
-  const rows = $derived([...new Map(machines.flatMap(m => m.agents
+  const local = $derived(machines.find(m => m.local));
+  const hasEvidence = (m: Machine) => m.fresh || m.agents.some(a => a.last || a.test);
+  const columns = $derived(machines.filter(hasEvidence));
+  const rows = $derived([...new Map(columns.flatMap(m => m.agents
     .filter(a => a.last || a.test || serviceMissing(a) || (a.profile && a.profile !== 'missing'))
     .map(a => [a.name, a.label] as const)))]);
-  let selected = $state<{ host: string; cli?: string }>();
-  const host = $derived(machines.find(m => m.host === selected?.host));
+  let selected = $state<{ host: string; cli?: string } | 'help'>();
+  const selection = $derived(selected === 'help' ? undefined : selected);
+  const host = $derived(machines.find(m => m.host === selection?.host));
   const cell = (m: Machine, cli: string) => m.agents.find(a => a.name === cli && (a.profile || a.last || a.test || serviceMissing(a)));
-  const agent = $derived(host && selected?.cli && rows.some(([cli]) => cli === selected?.cli) ? cell(host, selected.cli) : undefined);
+  const cliName = $derived(selection?.cli);
+  const agent = $derived(host && cliName && rows.some(([cli]) => cli === cliName) ? cell(host, cliName) : undefined);
   $effect(() => {
-    if (selected && (!host || (selected.cli && !agent))) selected = undefined;
+    if (selection && (!host || (cliName && !agent))) selected = undefined;
   });
 
-  function status(a: Agent) {
-    if (serviceMissing(a)) return a.availability;
-    if (!a.profile) return a.availability === 'Stale or clock mismatch' ? 'Stale' : 'Unchecked';
-    if (a.profile === 'missing') return 'Missing';
-    if (a.profile === 'go_login') return 'No Go usage';
-    if (a.profile === 'unverified') return 'Check login';
-    return reason[a.availability] ?? a.availability;
+  // A survey can move the focused machine between the list and the table.
+  let panel: HTMLDivElement;
+  $effect.pre(() => {
+    const focused = panel?.querySelector<HTMLButtonElement>('[data-machine]:focus');
+    const machine = machines.find(m => m.host === focused?.dataset.machine);
+    if (!focused || !machine) return;
+    void tick().then(() => {
+      if (!focused.isConnected && document.activeElement === document.body) {
+        panel?.querySelector<HTMLButtonElement>(`[data-machine="${CSS.escape(machine.host)}"]`)?.focus();
+      }
+    });
+  });
+
+  function status(a: Agent): [string, string] {
+    if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + a.name + '. Check the Overlord service PATH.'];
+    if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on PATH.'];
+    if (a.profile === 'go_login') return ['Go login', 'Signed in to Go. Usage unavailable.'];
+    if (a.profile === 'unverified') return ['Login?', 'Could not verify the CLI login.'];
+    return reason[a.availability] ?? ['Unknown', a.availability];
   }
 </script>
 
@@ -50,39 +74,43 @@
   </div>
 {/snippet}
 
-<div class="machines">
-  {#if machines.some(m => m.checked_at) || rows.length}
+{#snippet machine(m: Machine)}
+  {@const active = host === m && !cliName}
+  {@const issue = m.checked_at == null ? 'No reading' : 'Stale'}
+  <button class="host" data-machine={m.host} aria-pressed={active} onclick={() => selected = active ? undefined : { host: m.host }}
+    aria-label={m.host + ' ' + (m.fresh && m.checked_at ? 'Checked ' + stamp(m.checked_at) : issue) + (m.local ? '' : ', ' + remote)}>
+    <strong>{m.host}</strong>{#if !m.fresh}<span>{issue}</span>{/if}
+  </button>
+{/snippet}
+
+<div class="machines" bind:this={panel}>
+  {#if machines.length}
     <div class="grid">
-      <table class:many={machines.length > 3} aria-label="Machines and CLIs">
-        <thead><tr><th scope="col">{data.seat?.enabled ? 'Auto on locally' : 'Auto off'}</th>
-          {#each machines as m (m.host)}
-            {@const checked = m.fresh && m.checked_at ? time(m.checked_at) : m.checked_at ? 'Stale' : 'Unchecked'}
-            <th scope="col">
-              <button aria-pressed={host === m && !selected?.cli} title={m.host + ' · ' + checked}
-                aria-label={m.host + ' ' + checked} onclick={() => selected = host === m && !selected?.cli ? undefined : { host: m.host }}>
-                <span>{m.host}</span>{#if !m.fresh}<span class="warn">!</span>{/if}
-              </button>
-            </th>
+      <table class:many={columns.length > 3} aria-label="Machines and CLIs">
+        <thead><tr>
+          <th scope="col">
+            <button class="help" aria-expanded={selected === 'help'} onclick={() => selected = selected === 'help' ? undefined : 'help'}>
+              Auto {data.seat?.enabled ? 'on' : 'off'}
+              <svg role="img" aria-label="About readiness and automatic starts" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><path d="M7.5 7.5a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1.1-1.5 2M10 14v.1"/></svg>
+            </button>
+          </th>
+          {#each columns as m (m.host)}
+            <th scope="col">{@render machine(m)}</th>
           {/each}
         </tr></thead>
         <tbody>
           {#each rows as [cli, label] (cli)}
             <tr><th scope="row" aria-label={label}><AgentLabel agent={cli} title={label} /></th>
-              {#each machines as m (m.host)}
+              {#each columns as m (m.host)}
                 {@const a = cell(m, cli)}
                 <td>
                   {#if a}
-                    {@const state = status(a)}
-                    {@const description = [m.host + ' ' + label, state, a.last ? 'Last report ' + stamp(a.last.reported_at) : a.test ? 'Test only' : '', pickup[a.pickup]].filter(Boolean).join(', ')}
-                    <button aria-pressed={host === m && agent === a} aria-label={description} title={description}
+                    {@const [state, explanation] = status(a)}
+                    {@const description = [m.host + ' ' + label, state, a.last ? 'Last report ' + stamp(a.last.reported_at) : a.test ? 'Test only' : '', m.local ? pickup[a.pickup] : remote].filter(Boolean).join(', ')}
+                    <button aria-pressed={host === m && agent === a} aria-label={description} title={explanation}
+                      class:warn={serviceMissing(a) || a.availability === 'Quota exhausted'} class:ready={a.availability === 'Fit'}
                       onclick={() => selected = host === m && agent === a ? undefined : { host: m.host, cli }}>
-                      {#if state === 'Ready' || state === 'At limit'}
-                        <Pie fill={state === 'Ready' ? 100 : 0} color={state === 'Ready' ? 'var(--fg-muted)' : 'var(--err)'} label={state} />
-                      {:else if serviceMissing(a)}
-                        <b class="warn">!</b>
-                      {:else}
-                        <b>{state === 'Missing' ? '–' : '?'}</b>
-                      {/if}
+                      {state}
                       {#if a.last}<time datetime={a.last.reported_at}>{day(a.last.reported_at)}</time>{/if}
                     </button>
                   {/if}
@@ -94,56 +122,72 @@
       </table>
     </div>
     {#if !rows.length}<p>No current CLI readings to show.</p>{/if}
-    {#if host && !selected?.cli}
-      {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => a.label)}
-      <section aria-label="Machine details">
-        <strong>{host.host}</strong> · {host.checked_at ? 'Checked ' + stamp(host.checked_at) : 'Unchecked'}{host.checked_at && !host.fresh ? ' · Stale' : ''}
-        {#if !host.local}<div>Automatic starts run on the local machine only.</div>{/if}
-        {#if missing.length}<div>Missing from PATH · {missing.join(', ')}</div>{/if}
+    {#each machines.filter(m => !hasEvidence(m)) as m (m.host)}
+      <div class="unread">{@render machine(m)}</div>
+    {/each}
+    {#if selected === 'help'}
+      <section aria-label="About readiness">
+        <p><strong>Ready</strong> means the CLI passed its checks. Dates show the last report, excluding tests.</p>
+        <p>This workspace starts workers automatically only on <strong>{local?.host ?? 'the local machine'}</strong>. Turn Auto on or off in Settings → Seat loop.</p>
+        <p>Select a machine or status for details.</p>
       </section>
-    {:else if host && agent}
-      {#key [host.host, agent.name].join('/')}
-        <section aria-label="CLI details">
-          <details>
-            <summary class:warn={serviceMissing(agent)}>{host.host} · {agent.label} {status(agent)}</summary>
-            {#if serviceMissing(agent)}<div>Check the service PATH for {agent.name}.</div>
-            {:else if agent.profile === 'recognized'}<div>Login found{agent.availability === 'Fit' ? '' : ' · ' + agent.availability}</div>
-            {:else if agent.profile === 'go_login'}<div>Signed in to Go · Usage unavailable</div>
-            {:else if agent.profile === 'unverified'}<div>Could not verify login</div>
-            {:else if agent.profile === 'missing'}<div>CLI missing from PATH</div>{/if}
-            {pickup[agent.pickup]}{#if host.checked_at} · Checked {stamp(host.checked_at)}{host.fresh ? '' : ' · Stale'}{/if}
-            {#if agent.last}{@render report(agent.last, 'Last report')}{/if}
-            {#if agent.test}{@render report(agent.test, 'Test')}{/if}
-          </details>
-        </section>
-      {/key}
+    {:else if host}
+      <section aria-label={agent ? 'CLI details' : 'Machine details'}>
+        <strong>{host.host}{agent ? ' · ' + agent.label + ' · ' + status(agent)[0] : ''}</strong>
+        {#if agent}
+          <p>{status(agent)[1]}</p>
+        {:else if host.local && host.checked_at == null}
+          <p>The workspace has no local CLI check. Check the connection to Overlord.</p>
+        {:else if host.checked_at == null}
+          <p>Overlord lists this machine, but the workspace has no CLI survey for it. The operator can import its survey to show availability.</p>
+        {:else if !host.fresh}
+          <p>The last check expired or the machine clocks disagree.</p>
+        {:else}
+          {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => a.label)}
+          {#if missing.length}<p>Missing from PATH · {missing.join(', ')}</p>{/if}
+        {/if}
+        <div class="meta">
+          {#if !host.local}{remote}{:else if agent}{pickup[agent.pickup]}{:else}Local{/if}
+          {#if host.checked_at != null}<div>Checked {stamp(host.checked_at)}</div>{/if}
+        </div>
+        {#if agent?.last}{@render report(agent.last, 'Last report')}{/if}
+        {#if agent?.test}{@render report(agent.test, 'Test')}{/if}
+      </section>
     {/if}
   {:else}
-    <p>No CLI observations yet.</p>
+    <p>No CLI observations yet. Check the connection to Overlord.</p>
   {/if}
 </div>
 
 <style>
   .machines { padding: var(--g2) var(--g3) var(--g3); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); overflow-wrap: anywhere; }
   .grid { overflow-x: auto; container-type: inline-size; }
-  table { width: 100%; table-layout: fixed; border-collapse: collapse; white-space: nowrap; }
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; }
   th, td { padding: 0; text-align: left; font-weight: normal; }
   th:first-child { width: var(--width-quota-label); }
   @container (max-width: 278px) { th:not(:first-child) { width: var(--width-machine); } }
   .many th:not(:first-child) { width: var(--width-machine); }
-  button, summary { display: flex; align-items: center; min-height: var(--g8); gap: var(--g1); padding: 0; cursor: pointer; }
-  button { width: 100%; background: transparent; color: inherit; text-align: left; }
-  button span, time { overflow: hidden; text-overflow: ellipsis; }
-  time { font-size: var(--fs-ui); }
-  button[aria-pressed="true"] { color: var(--fg); box-shadow: inset 0 -2px var(--fg-muted); border-radius: 0; }
-  td button, th button { padding-left: var(--g1); }
-  th button { padding-right: var(--g0); }
-  @media (hover: hover) and (pointer: fine) { button:hover { background: var(--surface-hi); } }
-  button:focus-visible { outline-offset: calc(-1 * var(--g0)); }
-  b { flex: 0 0 var(--fs-meta); text-align: center; font-size: var(--fs-body); }
+  button { display: flex; align-items: center; justify-content: center; min-height: var(--g9); width: 100%; padding: 0; cursor: pointer; background: transparent; color: inherit; text-align: center; }
+  .help { justify-content: flex-start; gap: var(--g1); }
+  .help svg { width: var(--width-icon); height: var(--g8); stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; fill: none; }
+  .host, td button { flex-direction: column; line-height: 1.35; }
+  th .host { padding-inline: var(--g0); }
+  strong { color: var(--fg); }
+  .ready { color: var(--fg-muted); }
   .warn { color: var(--err); }
-  section { color: var(--fg-muted); }
-  .link { text-decoration: underline; }
+  table:has(time) td button { min-height: var(--g11); }
+  time, .meta { color: var(--dim); }
+  time { font-size: var(--fs-tag); }
+  button[aria-pressed="true"], button[aria-expanded="true"] { background: var(--surface-hi); }
+  @media (hover: hover) and (pointer: fine) { button:hover:not([aria-pressed="true"], [aria-expanded="true"]) { background: var(--surface); } }
+  button:focus-visible { outline-offset: calc(-1 * var(--g0)); }
+  .unread .host { flex-direction: row; justify-content: space-between; gap: var(--g3); padding-inline: var(--g1); }
+  .unread span { white-space: nowrap; }
+  .grid + .unread, section { border-top: 1px solid var(--line); margin-top: var(--g1); padding-top: var(--g1); }
+  section { display: grid; gap: var(--g1); color: var(--fg-muted); }
+  section strong { font-size: var(--fs-ui); }
+  section p { font: var(--fs-body)/1.4 var(--sans); }
+  .link { justify-content: flex-start; text-decoration: underline; }
   p { margin: 0; }
-  @media (any-pointer: coarse) { button, summary { min-height: var(--tap); } }
+  @media (any-pointer: coarse) { button, table:has(time) td button { min-height: var(--tap); } }
 </style>
