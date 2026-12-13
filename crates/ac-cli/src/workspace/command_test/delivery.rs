@@ -114,7 +114,9 @@ impl Overlord {
         } else if head.starts_with("get /api/capabilities ") {
             (200, json!({"extensions":stand.extensions}))
         } else if head.starts_with("get /api/quotas ") {
-            let Some(snapshot) = stand.quota_reply() else { return; };
+            let Some(snapshot) = stand.quota_reply() else {
+                return;
+            };
             (200, snapshot)
         } else if head.starts_with("get /api/peers ") {
             (200, json!({"self":"fixture","peers":stand.peers}))
