@@ -176,7 +176,7 @@
   .last span { color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   details { margin-top: var(--g1); color: var(--dim); }
   summary { padding: var(--g2) var(--g4); }
-  .toolbar { order: -1; display: flex; flex-direction: column; gap: var(--g0); flex: 0 0 var(--rail); overflow-y: auto; padding: var(--space-top) var(--space-hairline) var(--space-safe) var(--sl); border-right: 1px solid var(--line); }
+  .toolbar { order: -1; display: flex; flex-direction: column; gap: var(--g0); flex: 0 0 var(--rail); overflow-y: auto; padding: var(--space-top) 0 var(--space-safe) var(--sl); border-right: 1px solid var(--line); }
   .toolbar button { flex: none; background: none; min-height: var(--tap); border-radius: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-hairline); padding: 0; }
   .home { margin-top: auto; }
   @media (min-width: 900px) { .toolbar { padding-bottom: var(--g12); } }
