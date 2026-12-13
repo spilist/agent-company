@@ -154,6 +154,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         )
         .route("/sidebar", get(sidebar::snapshot))
         .route("/quotas", get(sidebar::quotas))
+        .route("/worker-facts", get(super::worker::machines::serve_facts))
         .route("/terminal-open", post(terminal::open))
         .route("/conversation-fold", put(fold::save))
         .route("/repo-files", get(repo_files::list))
@@ -169,7 +170,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
         .route("/source-observations/{id}", get(source_observation))
         .route("/evidence/{id}", get(super::evidence::read))
-        .route("/wiki/{id}", get(document))
+        .route("/wiki/{id}", get(super::wiki::read))
         .route(
             "/images",
             post(image_upload).layer(DefaultBodyLimit::max(super::images::LIMIT)),
@@ -407,13 +408,6 @@ pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'st
             Json(json!({"error":e.to_string()})),
         )
     })?
-}
-
-async fn document(
-    State(app): State<Arc<App>>,
-    axum::extract::Path(id): axum::extract::Path<String>,
-) -> ApiResult {
-    blocking(move || Ok(json!({"content":super::wiki::download(&app.root,&id)?}))).await
 }
 
 async fn image_upload(
