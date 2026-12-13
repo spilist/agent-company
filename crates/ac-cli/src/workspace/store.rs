@@ -270,7 +270,12 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         .transpose()?;
     let asked = all_questions.as_ref().unwrap_or(&questions);
     let possible_answers = super::brief::possible_answers(&tx, viewer, &journal, &every, asked)?;
-    let mut goals = super::board::goals(&journal, &every, asked);
+    let mut goals = super::board::goals(
+        &journal,
+        &every,
+        asked,
+        super::repositories::placement::current(&tx)?,
+    );
     let decisions = super::board::decisions(&journal, &every, asked);
     let mut conditions = standing(&tx, root)?;
     super::duty::attach(&tx, &mut conditions)?;
@@ -448,6 +453,17 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
     let perf = serde_json::to_string(&super::perf::status(root))?;
     let machines = super::worker::machines::tag(root);
     let devices = super::push::devices::counts_readonly(root);
+    let checkouts = super::repositories::checkouts();
+    let catalogs: Vec<_> = super::repositories::all(&tx)?
+        .into_iter()
+        .filter_map(|repo| checkouts.get(&repo.slug))
+        .map(|path| {
+            let info = fs::metadata(path.join("docs/Areas.yaml"))
+                .map(|m| (m.len(), m.modified().ok()))
+                .ok();
+            (path, info)
+        })
+        .collect();
     let files: Vec<_> = tx
         .prepare("SELECT json_extract(document,'$.path') FROM workspace_publications")?
         .query_map([], |row| row.get::<_, String>(0))?
@@ -462,7 +478,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{perf}{machines}{devices:?}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
             .as_bytes(),
     ))
 }

@@ -40,6 +40,8 @@ pub struct ThreadView {
 
 #[derive(Debug, Serialize)]
 pub struct Goal {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<super::placement::Placement>,
     pub mission: String,
     /// The repository the goal belongs to; a goal that names none belongs to the home repository.
     pub repository: String,

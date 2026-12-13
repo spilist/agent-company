@@ -31,7 +31,6 @@ crates/ac-cli/src/workspace/duty/schema.sql	1	generate storage operations from f
 crates/ac-cli/src/workspace/hold.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/landing/github.rs	1	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/landing/github_publish.rs	2	repo-landing GitHub and installer
-crates/ac-cli/src/workspace/landing/github_tests.rs	5	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/landing/tests.rs	6	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/look.rs	1	Rust browser driver for installed captures
 crates/ac-cli/src/workspace/partition.sql	1	generate storage operations from formal schema

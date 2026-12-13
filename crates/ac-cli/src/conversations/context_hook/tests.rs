@@ -197,24 +197,20 @@ fn input_history_paginates_without_claiming_selection_or_completion() {
 #[test]
 fn stale_output_preserves_recovery_context_and_reports_its_version() {
     let stale = |moment, output| format_output(agent("codex").unwrap(), moment, output, true);
-    let result: Value = serde_json::from_str(&stale(Moment::Start, "source marker")).unwrap();
-    assert!(
-        result["systemMessage"]
-            .as_str()
-            .unwrap()
-            .contains("last verified")
-    );
-    let context = result["hookSpecificOutput"]["additionalContext"].as_str();
+    let warning = |moment, text| {
+        let result: Value = serde_json::from_str(&stale(moment, text)).unwrap();
+        let message = result["systemMessage"].as_str().unwrap();
+        assert!(message.contains("last verified"));
+        result
+    };
+    let start = warning(Moment::Start, "source marker");
+    let context = start["hookSpecificOutput"]["additionalContext"].as_str();
     assert!(context.unwrap().contains("source marker"));
+    let decision = r#"{"hookSpecificOutput":{"permissionDecision":"deny"}}"#;
+    assert_eq!(stale(Moment::PreTool, decision), decision);
     assert_eq!(stale(Moment::Stop, "handed"), "handed");
-    let result: Value = serde_json::from_str(&stale(Moment::Prompt, "{}")).unwrap();
-    assert!(
-        result["systemMessage"]
-            .as_str()
-            .unwrap()
-            .contains("last verified")
-    );
-    assert!(result.get("hookSpecificOutput").is_none());
+    let prompt = warning(Moment::Prompt, "{}");
+    assert!(prompt.get("hookSpecificOutput").is_none());
 }
 
 #[test]

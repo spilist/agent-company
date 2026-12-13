@@ -240,6 +240,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         | Command::ReleaseObservation { .. } => {
             super::repositories::releases::execute(db, request, at)
         }
+        Command::PlaceGoal { .. } => super::repositories::placement::place(db, request),
         Command::Repository {
             slug,
             remote,

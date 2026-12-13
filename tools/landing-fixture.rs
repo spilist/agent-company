@@ -405,6 +405,18 @@ fn main() {
                 .spawn()
                 .unwrap();
         }
+        "gh-response" => {
+            let dir = path.parent().unwrap();
+            fs::write(dir.join("args"), args.join(" ")).unwrap();
+            if args.contains(&"--input") {
+                io::copy(&mut io::stdin(), &mut io::sink()).unwrap();
+            }
+            if let Ok(error) = fs::read_to_string(dir.join("err")) {
+                eprintln!("{error}");
+                exit(1);
+            }
+            print!("{}", fs::read_to_string(dir.join("out")).unwrap());
+        }
         "gh" if env::var_os("SERIAL_FIXTURE").is_some() => {
             github(Path::new(&env::var_os("SERIAL_FIXTURE").unwrap()), &args)
         }

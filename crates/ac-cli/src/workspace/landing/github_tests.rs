@@ -1,13 +1,21 @@
 use super::*;
-use std::{fs, os::unix::fs::PermissionsExt};
+use std::fs;
+
+fn executable(dir: &Path) -> std::path::PathBuf {
+    let path = dir.join("gh-response");
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/landing-fixture"),
+        &path,
+    )
+    .unwrap();
+    path
+}
 
 #[test]
 fn sha_ci_ignores_other_heads_and_uses_latest_run_for_each_workflow() {
     let dir = tempfile::tempdir().unwrap();
-    let binary = dir.path().join("gh");
-    let runs = dir.path().join("runs.json");
-    fs::write(&binary, format!("#!/bin/sh\ncat '{}'\n", runs.display())).unwrap();
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+    let binary = executable(dir.path());
+    let runs = dir.path().join("out");
     let gh = GitHub {
         repository: "o/r",
         executable: &binary,
@@ -37,14 +45,9 @@ fn sha_ci_ignores_other_heads_and_uses_latest_run_for_each_workflow() {
 #[test]
 fn rerun_targets_failed_jobs_on_the_same_run() {
     let dir = tempfile::tempdir().unwrap();
-    let binary = dir.path().join("gh");
+    let binary = executable(dir.path());
     let args = dir.path().join("args");
-    fs::write(
-        &binary,
-        format!("#!/bin/sh\nprintf '%s' \"$@\" > {}\n", args.display()),
-    )
-    .unwrap();
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(dir.path().join("out"), "").unwrap();
     let gh = GitHub {
         repository: "o/r",
         executable: &binary,
@@ -58,32 +61,22 @@ fn rerun_targets_failed_jobs_on_the_same_run() {
 #[test]
 fn merge_rejections_are_distinct_from_uncertain_outcomes() {
     let dir = tempfile::tempdir().unwrap();
-    let binary = dir.path().join("gh");
+    let binary = executable(dir.path());
     let gh = GitHub {
         repository: "o/r",
         executable: &binary,
     };
+    let error = dir.path().join("err");
     for status in [405, 409, 422] {
-        fs::write(
-            &binary,
-            format!("#!/bin/sh\ncat >/dev/null\necho 'rejected (HTTP {status})' >&2\nexit 1\n"),
-        )
-        .unwrap();
-        fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(&error, format!("rejected (HTTP {status})")).unwrap();
         assert!(gh.merge_head(1, &"1".repeat(40)).unwrap().is_none());
     }
-    fs::write(
-        &binary,
-        "#!/bin/sh\ncat >/dev/null\necho 'network timeout' >&2\nexit 1\n",
-    )
-    .unwrap();
+    fs::write(&error, "network timeout").unwrap();
     assert!(gh.merge_head(1, &"1".repeat(40)).is_err());
+    fs::remove_file(error).unwrap();
     fs::write(
-        &binary,
-        format!(
-            "#!/bin/sh\ncat >/dev/null\nprintf '%s' '{{\"merged\":true,\"sha\":\"{}\"}}'\n",
-            "2".repeat(40)
-        ),
+        dir.path().join("out"),
+        json!({"merged":true,"sha":"2".repeat(40)}).to_string(),
     )
     .unwrap();
     assert_eq!(

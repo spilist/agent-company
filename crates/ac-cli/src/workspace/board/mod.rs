@@ -4,7 +4,7 @@ pub use waiting::{Wait, waiting};
 mod view;
 pub use view::*;
 
-use super::repositories::{Shown, generated as repository};
+use super::repositories::{Shown, generated as repository, placement};
 use super::{Result, delivery, types::*, wiki::Wiki};
 use crate::journal::Journal;
 use generated::Asking;
@@ -50,7 +50,21 @@ pub fn boards(
     let missions: Vec<String> = journal.missions.iter().map(|m| m.id.clone()).collect();
     let goal_of =
         |view: &ThreadView| generated::goal_of(&object(&view.thread.target), &missions, &works);
-    let claims: Vec<(String, String)> = vec![];
+    let claims: Vec<_> = goals
+        .iter()
+        .filter_map(|goal| {
+            let area = goal.area.as_ref()?;
+            let repo = repositories
+                .iter()
+                .find(|r| r.record.slug == goal.repository)?;
+            repo.areas.iter().any(|a| a.id == area.id).then(|| {
+                (
+                    goal.mission.clone(),
+                    repository::area_key(&goal.repository, &area.id),
+                )
+            })
+        })
+        .collect();
     let goal_boards = |closed: bool| -> Vec<Whiteboard> {
         goals
             .iter()
@@ -75,11 +89,12 @@ pub fn boards(
         let slug = &shown.record.slug;
         for area in &shown.areas {
             let id = &area.id;
+            let key = repository::area_key(slug, id);
             let owned = |goal: &&Goal| {
-                generated::area_of(&Some(goal.mission.clone()), &claims).as_deref() == Some(id)
+                generated::area_of(&Some(goal.mission.clone()), &claims).as_ref() == Some(&key)
             };
             list.push(Whiteboard {
-                key: repository::area_key(slug, id),
+                key: key.clone(),
                 kind: "area",
                 repository: Some(slug.clone()),
                 title: area.name.clone(),
@@ -359,7 +374,12 @@ pub fn decisions(
         .collect()
 }
 
-pub fn goals(journal: &Journal, threads: &[Thread], questions: &[QuestionView]) -> Vec<Goal> {
+pub fn goals(
+    journal: &Journal,
+    threads: &[Thread],
+    questions: &[QuestionView],
+    mut placements: HashMap<String, placement::Placement>,
+) -> Vec<Goal> {
     let asks: Vec<_> = questions
         .iter()
         .map(|q| {
@@ -409,6 +429,7 @@ pub fn goals(journal: &Journal, threads: &[Thread], questions: &[QuestionView]) 
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();
             Goal {
+                area: placements.remove(&mission.id),
                 repository: repository::repository_of(&None, &mission.repository),
                 mission: mission.id.clone(),
                 title: mission.current().title.clone(),
