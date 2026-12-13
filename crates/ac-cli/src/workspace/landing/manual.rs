@@ -193,24 +193,6 @@ pub(super) fn report<'a>(view: &'a Value, task: &str) -> Result<&'a Value> {
     Ok(report)
 }
 
-#[cfg(test)]
-fn decision(
-    view: &Value,
-    task: &str,
-    report: &Value,
-    screens: &Value,
-    requested: bool,
-) -> Result<bool> {
-    decision_for(
-        view,
-        task,
-        report,
-        screens,
-        requested,
-        field(report, "commit")?,
-    )
-}
-
 pub(super) fn decision_for(
     view: &Value,
     task: &str,
@@ -285,6 +267,7 @@ pub(super) struct Integration<'a> {
     pub head: &'a str,
     pub base: &'a str,
     pub tree: &'a str,
+    pub final_check: bool,
 }
 
 pub(super) fn submit(
@@ -369,7 +352,19 @@ pub(super) fn submit(
         } else {
             format!(". See .git/ac-screens/{}/screens.json", pair.merge)
         };
-        return Err(format!("Merge held. Report unchanged={}, decision clear={clear}, base verified={same_base}, mergeable={mergeable}, review evidence matches={reviewed}{evidence}",current == original).into());
+        let reason = format!(
+            "Merge held. Report unchanged={}, decision clear={clear}, base verified={same_base}, mergeable={mergeable}, review evidence matches={reviewed}{evidence}",
+            current == original
+        );
+        if integration.is_some() && !clear && current == original && same_base {
+            return Ok(
+                json!({"ready":false,"head":head,"base":base,"screens":screens,"reason":reason}),
+            );
+        }
+        return Err(reason.into());
+    }
+    if integration.is_some_and(|i| !i.final_check) {
+        return Ok(json!({"ready":true,"head":head,"base":base}));
     }
     let refreshed = refreshed.ok_or("Missing final review")?.evidence;
     let mut reservation = json!({"task":task,"report":current["id"],"pr":number,"head":head,"base":base,"review":refreshed,"screens":screens});

@@ -46,6 +46,13 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     let record: Value =
         serde_json::from_str(stand.posts(201)[0]["record"].as_str().unwrap()).unwrap();
     assert_eq!(record["agent"], json!("opencode"));
+    // Simulate a held worker from before the directory split. An unrelated
+    // .ac directory and a saved snapshot must not hide the record or live PID.
+    for entry in std::fs::read_dir(format!("{files}/.ac")).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::rename(entry.path(), Path::new(&files).join(entry.file_name())).unwrap();
+    }
+    std::fs::write(format!("{files}/status"), b"{}").unwrap();
     let prompt = std::fs::read_to_string(format!("{files}/prompt.txt")).unwrap();
     assert!(!prompt.contains("commander.key") && prompt.contains("credentials/w5.key"));
     assert_eq!(

@@ -62,6 +62,7 @@ mod exit_summary;
 mod fresh;
 pub mod generated;
 mod launch;
+mod lost_seat;
 pub(crate) mod machines;
 mod reclaim;
 mod shortcut;
@@ -80,6 +81,8 @@ pub(super) mod seat_settings;
 mod seat_skip;
 mod trust_alert;
 mod usage;
+mod window;
+use window::{prompt_tail, window};
 
 mod help;
 use help::HELP;
@@ -169,6 +172,15 @@ fn start(
     };
     let agent = selected.as_deref().unwrap_or(requested);
     let slug = repository(&view, &json!(task))?;
+    if resume.is_none()
+        && slug == "ac"
+        && seat::landing_full(
+            &crate::storage::read_database(&store.join("journal.sqlite3"))
+                .map_err(|e| e.to_string())?,
+        )?
+    {
+        return Err("Landing backlog has priority for this repository".into());
+    }
     let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
         format!(
             "This machine has no checkout for repository {slug}; map it in {}",
@@ -187,160 +199,39 @@ fn start(
     if is_seat {
         seat::record_start(&store, name, task)?;
     }
-    let claim = match slots::claim(&checkout, name, commit) {
-        Ok(claim) => claim,
-        Err(error) => {
-            if is_seat {
-                seat::forget_requested(&store, name);
-            }
-            return Err(StartFailure::from(error.to_string()));
-        }
-    };
-    let tree =
-        fs::canonicalize(claim["tree"].as_str().unwrap_or_default()).map_err(StartFailure::held)?;
-    let files = tree.join(".worker");
-    let _ = fs::remove_dir_all(&files);
-    fs::create_dir(&files).map_err(StartFailure::held)?;
-    fs::write(files.join(".gitignore"), "*\n").map_err(StartFailure::held)?;
-    let (ac, key) = (
-        std::env::current_exe().map_err(StartFailure::held)?,
-        store.join(format!("credentials/{name}.key")),
-    );
-    let (ac, key, at, folder) = (ac.display(), key.display(), tree.display(), files.display());
-    let mut prompt = format!(
-        "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
-    );
-    if slug == "ac" && super::landing::serial::enabled() {
-        prompt.push_str("Use the automatic queue handoff in docs/Landing.md. Keep a clean local worker branch. Skip worker push, PR and external review. For public repository work only, after verification and publication checks include the ac:queue evidence row. The queue owns publication, review and installation. Omit this row when publication is forbidden.\n");
-    } else if slug == "ac" {
-        prompt.push_str("Unless the task forbids publication, you are authorized and expected to push your own worker branch to spilist/agent-company, open its PR, and answer its review there. Follow docs/Landing.md and report the PR, Reviewed head, Blocker count and answers. Only main merges and installs.\n");
-    }
-    if let Some((report, _, Some(commit))) = resume {
-        prompt.push_str(&format!("This checkout starts at checkpoint {commit} from {report}; read the task conversation and retain that work.\n"));
-    }
-    if let Some(t) = named(&view["journal"]["tasks"], "id", &json!(task))
-        && let Some(a) = t["assessments"]
-            .as_array()
-            .and_then(|v| v.last().filter(|x| x["verdict"] == json!("reject")))
-    {
-        // Marker mirrors verdict_delivery from the same stored basis.
-        let revisions = t["revisions"].as_array();
-        let current = revisions.and_then(|revisions| revisions.last());
-        let basis_revision = a["basis"]["revision"].as_u64();
-        let older = match (
-            revisions.and_then(|revisions| {
-                revisions
-                    .iter()
-                    .find(|revision| revision["revision"].as_u64() == basis_revision)
-            }),
-            current,
-        ) {
-            (Some(old), Some(current)) => {
-                old["requirements"] != current["requirements"]
-                    || old["consumer"] != current["consumer"]
-            }
-            _ => true,
-        };
-        let marker = if older {
-            " This verdict is for an older revision of the requirements."
-        } else {
-            ""
-        };
-        prompt.push_str(&format!(
-            "Previous verdict on {task}: reject from {} — {}.{marker} Read it before planning.\n",
-            a["report"].as_str().unwrap_or(""),
-            a["summary"].as_str().unwrap_or("")
-        ));
-    }
-    fs::write(files.join("prompt.txt"), prompt).map_err(StartFailure::held)?;
-    let request = format!(
-        "acw-{:x}",
-        std::time::UNIX_EPOCH
-            .elapsed()
-            .map_err(StartFailure::held)?
-            .as_nanos()
-    );
-    let mut record = json!({"task":task,"agent":agent,"request":request});
+    let mut record = json!({"task":task,"agent":agent});
     if let Some((report, trigger, commit)) = resume {
         record["resume_report"] = json!(report);
         record["resume_trigger"] = json!(trigger);
         record["resume_commit"] = json!(commit);
     }
     if let Some(binding) = binding {
-        record["account_binding"] = serde_json::to_value(binding).map_err(StartFailure::held)?;
+        record["account_binding"] = serde_json::to_value(binding)?;
     }
     if let Some(model) = model {
         record["model"] = json!(model);
     }
-    let (begun, _) = begin(&record, &tree, &files).map_err(StartFailure::held)?;
-    let cwd = begun.cwd.to_string_lossy();
-    let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
-    save(&record).map_err(StartFailure::held)?;
-    let pane = match overlord::create(&base, &request, target, &cwd) {
-        Ok(pane) => pane,
-        Err(overlord::CreateError::Down(error)) => {
-            slots::release(claim["token"].as_str().unwrap_or_default(), false)
-                .map_err(StartFailure::held)?;
-            if is_seat {
-                seat::forget_requested(&store, name);
-            }
-            return Err(StartFailure {
-                message: format!("No window was created; the slot is released: {error}"),
-            });
-        }
-        Err(overlord::CreateError::Refused(error)) => {
-            slots::release(claim["token"].as_str().unwrap_or_default(), false)
-                .map_err(StartFailure::held)?;
-            if is_seat {
-                seat::forget_requested(&store, name);
-            }
-            return Err(StartFailure {
-                message: format!("No window was created; the slot is released: {error}"),
-            });
-        }
-        Err(overlord::CreateError::Uncertain(error)) => {
-            return Err(StartFailure {
-                message: format!("Window creation is uncertain; the slot stays held: {error}"),
-            });
-        }
-    };
-    let listed = overlord::sessions(&base).map_err(StartFailure::held)?;
-    let mut shells = listed
-        .iter()
-        .filter(|p| p.agent == "shell" && p.started.is_some());
-    let Some(shell) = shells.find(|p| p.pane == pane && p.cwd == cwd) else {
-        return Err(StartFailure::held(format!(
-            "Overlord does not list pane {pane} as a shell in {cwd}; nothing was typed and the slot stays held"
-        )));
-    };
-    record["pane"] = json!(pane);
-    record["pid"] = json!(shell.pid);
-    record["started"] = json!(shell.started);
-    record["cwd"] = json!(shell.cwd);
-    save(&record).map_err(StartFailure::held)?;
-    if is_seat && let Err(error) = seat::confirm_start(&store, name) {
-        if resume::held()
-            .map(|held| held.iter().all(|(owner, _)| owner != name))
-            .unwrap_or(false)
-        {
-            seat::forget_requested(&store, name);
-        }
-        return Err(StartFailure::held(error));
-    }
-    let line = format!("{ac} worker enter {name}");
-    if let Some(refusal) =
-        overlord::keys(&base, &pane, None, &request, &line).map_err(StartFailure::held)?
-    {
-        return Err(StartFailure::held(format!(
-            "The enter line was not typed: {refusal}"
-        )));
-    }
+    let checkpoint = resume.and_then(|(report, _, commit)| commit.map(|c| (report, c)));
+    let tail = prompt_tail(&view, task, &slug, checkpoint);
+    let seat = is_seat.then_some(store.as_path());
+    let key = store.join(format!("credentials/{name}.key"));
+    let (mut record, files) = window(
+        [name, task, endpoint, target],
+        &base,
+        (&checkout, commit),
+        &key,
+        &tail,
+        record,
+        seat,
+    )?;
+    let pane = record["pane"].as_str().unwrap_or_default().to_owned();
+    let cwd = record["cwd"].as_str().unwrap_or_default().to_owned();
     // Watch the bounded startup interval as well as later passes. A slow launch remains unknown
     // and is checked again by pass; never infer a dialog from a missing session.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
     while std::time::Instant::now() < until {
         if let Ok(child) = fs::read_to_string(files.join("agent")) {
-            if files.join("status").exists() {
+            if exit_status(&files).is_some() {
                 break;
             }
             if let Ok(panes) = overlord::sessions(&base)
@@ -430,6 +321,16 @@ fn enter(name: &str) -> Result<()> {
     Ok(fs::write(files.join("status"), status)?)
 }
 
+// Older workers wrote exit records next to their own evidence. Only accept the
+// three forms written by enter, so an unrelated file cannot hide a live child.
+fn exit_status(files: &Path) -> Option<String> {
+    fs::read_to_string(files.join("status")).ok().filter(|s| {
+        s.parse::<i32>().is_ok_and(|code| code.to_string() == *s)
+            || s == "signal"
+            || s.starts_with("not started: ")
+    })
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
@@ -461,6 +362,12 @@ pub fn run(args: &[String]) -> Result<()> {
             super::landing::manual::land(endpoint, Path::new(key), task, pr.parse()?, mode)?
         }
         ["offer", provider, capabilities @ ..] => machines::pull::offer(provider, capabilities)?,
+        ["pull", store, endpoint, key, "--host", host] => {
+            machines::host::serve(Path::new(store), endpoint, Path::new(key), host)?
+        }
+        ["peer", store, endpoint, target, "--", command @ ..] if !command.is_empty() => {
+            machines::peer::tick(Path::new(store), endpoint, target, command)?
+        }
         ["pull", store, endpoint, key, session] => {
             machines::pull::pull(Path::new(store), endpoint, Path::new(key), session)?
         }

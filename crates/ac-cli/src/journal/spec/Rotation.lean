@@ -157,9 +157,62 @@ theorem peer_requires_all_observations (current fit mapped equipped authorized u
     authorized = true ∧ unoccupied = true := by
   simp [peerCandidate, and_assoc]
 
+
+/-- A fresh peer start has no session yet: it needs no prior work grant or capability list,
+and the host may hold only one open reservation. -/
+def peerStart (current fit mapped unoccupied : Bool) : Bool :=
+  peerCandidate current fit mapped true true unoccupied
+
+theorem peer_start_is_a_peer_candidate (current fit mapped unoccupied : Bool) :
+    peerStart current fit mapped unoccupied =
+      peerCandidate current fit mapped true true unoccupied := rfl
+
+theorem an_old_offer_cannot_reserve (ageMs aheadMs : Nat) (old : 30000 ≤ ageMs)
+    (fit mapped unoccupied : Bool) :
+    peerStart (offerCurrent ageMs aheadMs) fit mapped unoccupied = false := by
+  simp [peerStart, peerCandidate, offerCurrent, Nat.not_lt.mpr old]
+
+/-- What the controller does with a reserved peer's registration. A registration that already
+happened is replayed before any gate, so a lost reply never strands a started worker. -/
+inductive PeerRegister where
+  | refuse | replay | register
+  deriving Repr, DecidableEq
+
+def peerRegister (owned registered enabled skipped basisSame : Bool) : PeerRegister :=
+  if !owned then .refuse
+  else if registered then .replay
+  else if enabled && !skipped && basisSame then .register
+  else .refuse
+
+theorem another_host_never_registers (registered enabled skipped basisSame : Bool) :
+    peerRegister false registered enabled skipped basisSame = .refuse := by
+  simp [peerRegister]
+
+theorem replay_precedes_the_switch (skipped basisSame : Bool) :
+    peerRegister true true false skipped basisSame = .replay := by
+  simp [peerRegister]
+
+theorem off_or_skipped_never_registers (registered enabled skipped basisSame : Bool)
+    (gate : enabled = false ∨ skipped = true) :
+    peerRegister true registered enabled skipped basisSame = .register → False := by
+  rcases gate with h | h <;> cases registered <;> simp [peerRegister, h]
+
+/-- Only the reserving host finishes, and only after its pane is gone. -/
+def peerFinish (owned gone : Bool) : Bool := owned && gone
+
+theorem a_live_pane_never_finishes (owned : Bool) : peerFinish owned false = false := by
+  simp [peerFinish]
+
+theorem another_host_never_finishes (gone : Bool) : peerFinish false gone = false := by
+  simp [peerFinish]
+
 rust_module rules where
   emit_fn offerCurrent
   emit_fn peerCandidate
+  emit_fn peerStart
+  emit_type PeerRegister "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerRegister
+  emit_fn peerFinish
   emit_type Delivery
   emit_fn attributed
   emit_fn testMarked

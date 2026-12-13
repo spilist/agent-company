@@ -1,0 +1,179 @@
+//! The part of a start that needs no workspace authority: a slot, the prompt, a window and the
+//! typed enter line. A local start and a peer start both use it.
+use super::{StartFailure, launch::begin, named, seat};
+use crate::{slots, workspace::delivery::overlord};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+const CONTROL: &str = ".ac";
+
+/// A worker already running during upgrade keeps its original control directory.
+pub(super) fn control(tree: &Path) -> std::io::Result<PathBuf> {
+    let work = tree.join(".worker");
+    let private = work.join(CONTROL);
+    if private.is_dir() && private.join("worker.json").try_exists()? {
+        Ok(private)
+    } else {
+        Ok(work)
+    }
+}
+
+/// The lines after the fixed head of a worker prompt, read from the workspace on the controller.
+pub(super) fn prompt_tail(
+    view: &Value,
+    task: &str,
+    slug: &str,
+    checkpoint: Option<(&str, &str)>,
+) -> String {
+    let mut prompt = String::new();
+    if slug == "ac" && super::super::landing::serial::enabled() {
+        prompt.push_str("Use the automatic queue handoff in docs/Landing.md. Keep a clean local worker branch. Skip worker push, PR and external review. For public repository work only, after verification and publication checks include the ac:queue evidence row. The queue owns publication, review and installation. Omit this row when publication is forbidden.\n");
+    } else if slug == "ac" {
+        prompt.push_str("Unless the task forbids publication, you are authorized and expected to push your own worker branch to spilist/agent-company, open its PR, and answer its review there. Follow docs/Landing.md and report the PR, Reviewed head, Blocker count and answers. Only main merges and installs.\n");
+    }
+    if let Some((report, commit)) = checkpoint {
+        prompt.push_str(&format!("This checkout starts at checkpoint {commit} from {report}; read the task conversation and retain that work.\n"));
+    }
+    if let Some(t) = named(&view["journal"]["tasks"], "id", &json!(task))
+        && let Some(a) = t["assessments"]
+            .as_array()
+            .and_then(|v| v.last().filter(|x| x["verdict"] == json!("reject")))
+    {
+        // Marker mirrors verdict_delivery from the same stored basis.
+        let revisions = t["revisions"].as_array();
+        let current = revisions.and_then(|revisions| revisions.last());
+        let basis_revision = a["basis"]["revision"].as_u64();
+        let older = match (
+            revisions.and_then(|revisions| {
+                revisions
+                    .iter()
+                    .find(|revision| revision["revision"].as_u64() == basis_revision)
+            }),
+            current,
+        ) {
+            (Some(old), Some(current)) => {
+                old["requirements"] != current["requirements"]
+                    || old["consumer"] != current["consumer"]
+            }
+            _ => true,
+        };
+        let marker = if older {
+            " This verdict is for an older revision of the requirements."
+        } else {
+            ""
+        };
+        prompt.push_str(&format!(
+            "Previous verdict on {task}: reject from {} — {}.{marker} Read it before planning.\n",
+            a["report"].as_str().unwrap_or(""),
+            a["summary"].as_str().unwrap_or("")
+        ));
+    }
+    prompt
+}
+
+/// Claims a slot labelled NAME, writes the prompt and record, asks overlord for a window beside
+/// TARGET and types the enter line. With `seat`, keeps that store's start ledger in step.
+pub(super) fn window(
+    [name, task, endpoint, target]: [&str; 4],
+    base: &str,
+    (checkout, commit): (&Path, &str),
+    key: &Path,
+    tail: &str,
+    mut record: Value,
+    seat: Option<&Path>,
+) -> std::result::Result<(Value, PathBuf), StartFailure> {
+    let forget = || {
+        if let Some(store) = seat {
+            seat::forget_requested(store, name);
+        }
+    };
+    let claim = match slots::claim(checkout, name, commit) {
+        Ok(claim) => claim,
+        Err(error) => {
+            forget();
+            return Err(StartFailure::from(error.to_string()));
+        }
+    };
+    let tree =
+        fs::canonicalize(claim["tree"].as_str().unwrap_or_default()).map_err(StartFailure::held)?;
+    let files = tree.join(".worker");
+    let _ = fs::remove_dir_all(&files);
+    fs::create_dir(&files).map_err(StartFailure::held)?;
+    fs::write(files.join(".gitignore"), "*\n").map_err(StartFailure::held)?;
+    let ac = std::env::current_exe().map_err(StartFailure::held)?;
+    let (ac, key, at, folder) = (ac.display(), key.display(), tree.display(), files.display());
+    let mut prompt = format!(
+        "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
+    );
+    prompt.push_str(tail);
+    let files = files.join(CONTROL);
+    fs::create_dir(&files).map_err(StartFailure::held)?;
+    fs::write(files.join("prompt.txt"), prompt).map_err(StartFailure::held)?;
+    let request = format!(
+        "acw-{:x}",
+        std::time::UNIX_EPOCH
+            .elapsed()
+            .map_err(StartFailure::held)?
+            .as_nanos()
+    );
+    record["request"] = json!(request);
+    let (begun, _) = begin(&record, &tree, &files).map_err(StartFailure::held)?;
+    let cwd = begun.cwd.to_string_lossy();
+    let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
+    save(&record).map_err(StartFailure::held)?;
+    let release = |error: String| {
+        slots::release(claim["token"].as_str().unwrap_or_default(), false)
+            .map_err(StartFailure::held)?;
+        forget();
+        Err(StartFailure {
+            message: format!("No window was created; the slot is released: {error}"),
+        })
+    };
+    let pane = match overlord::create(base, &request, target, &cwd) {
+        Ok(pane) => pane,
+        Err(overlord::CreateError::Down(error)) => return release(error.to_string()),
+        Err(overlord::CreateError::Refused(error)) => return release(error.to_string()),
+        Err(overlord::CreateError::Uncertain(error)) => {
+            return Err(StartFailure {
+                message: format!("Window creation is uncertain; the slot stays held: {error}"),
+            });
+        }
+    };
+    let listed = overlord::sessions(base).map_err(StartFailure::held)?;
+    let mut shells = listed
+        .iter()
+        .filter(|p| p.agent == "shell" && p.started.is_some());
+    let Some(shell) = shells.find(|p| p.pane == pane && p.cwd == cwd) else {
+        return Err(StartFailure::held(format!(
+            "Overlord does not list pane {pane} as a shell in {cwd}; nothing was typed and the slot stays held"
+        )));
+    };
+    record["pane"] = json!(pane);
+    record["pid"] = json!(shell.pid);
+    record["started"] = json!(shell.started);
+    record["cwd"] = json!(shell.cwd);
+    save(&record).map_err(StartFailure::held)?;
+    if let Some(store) = seat
+        && let Err(error) = seat::confirm_start(store, name)
+    {
+        if super::resume::held()
+            .map(|held| held.iter().all(|(owner, _)| owner != name))
+            .unwrap_or(false)
+        {
+            seat::forget_requested(store, name);
+        }
+        return Err(StartFailure::held(error));
+    }
+    let line = format!("{ac} worker enter {name}");
+    if let Some(refusal) =
+        overlord::keys(base, &pane, None, &request, &line).map_err(StartFailure::held)?
+    {
+        return Err(StartFailure::held(format!(
+            "The enter line was not typed: {refusal}"
+        )));
+    }
+    Ok((record, files))
+}

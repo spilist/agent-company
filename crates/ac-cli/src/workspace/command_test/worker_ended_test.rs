@@ -102,7 +102,7 @@ fn poisoned() -> (u16, Arc<AtomicUsize>, Arc<AtomicBool>) {
 }
 
 fn poison_record(root: &std::path::Path, w: &Workspace, port: u16) {
-    let record_path = root.join("slots/1/tree/.worker/worker.json");
+    let record_path = root.join("slots/1/tree/.worker/.ac/worker.json");
     let mut record: Value =
         serde_json::from_str(&std::fs::read_to_string(&record_path).unwrap()).unwrap();
     record["endpoint"] = json!(format!("http://127.0.0.1:{port}/agent-company"));

@@ -145,6 +145,9 @@ Never run manual land or install alongside the queue.
 journalctl --user -u agent-company-workspace.service -f
 ```
 
+The supervisor can publish and check several integrations against one base.
+It keeps a pending decision on its original head and checks other reports while the question is open.
+The oldest ready report gets the next merge turn. The supervisor repeats verification, review and approval checks under the installation fence.
 Watch the task conversation and the journal for the integrated PR number and head.
 Check that the PR head has current main and the report commit as parents.
 The queue reads the external Ready review on that head and base without running an internal reviewer.
@@ -171,7 +174,7 @@ Only after assessment remove the local worker branch and comparison folder and c
 
 ### Hold or disable
 
-The service logs a queue hold once while the reason and integration or report stay the same.
+The service logs the current set of holds when it changes.
 Polling continues and a restart logs the current hold again.
 An unavailable slot or failed build leaves the comparison pending.
 Each automatic Cargo or npm step has fifteen minutes and each browser run has five minutes.
@@ -179,7 +182,9 @@ Inspect failed or interrupted comparisons as under **Decision and merge**, inclu
 Pause the queue before manual recovery with `ac worker screens` on the exact trusted trial.
 The queue never replaces an existing comparison.
 
+When a decision clears, the queue checks the current base before proceeding.
 A fresh main before reservation produces a fresh integration and invalidates old review and approval.
+Use the new head for any required decision.
 Only a Git conflict or outstanding review blocker before reservation uses the existing bounded repair path.
 A conflict can precede creation of a PR.
 When automatic worker resume is enabled, watch for the repair comment and restart from the reported commit.
