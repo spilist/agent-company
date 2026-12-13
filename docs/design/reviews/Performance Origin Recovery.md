@@ -1,5 +1,4 @@
-# Performance origin recovery
-
+The [performance contract](<../../../crates/ac-cli/src/workspace/Workspace Contract.md>) connects installed measurements to work.
 The rejected integration could retain a nonblank, invalid origin on an opening. The controller repeatedly tried to load the absent task, so the first undelivered event prevented later events from reaching their consumer. The measurement itself had been saved. The existing installation tests exercised unset and valid origins, but not a nonblank invalid origin.
 
 The intended behavior is that an installed regression creates one traceable work item after a valid task and its source conversation are configured. Measurements survive configuration errors; no invalid opening may block later work. A temporary database error cannot prove that an origin is invalid, and an already committed opening remains attached to its original task.
