@@ -75,21 +75,50 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
         return Ok(Proof::default());
     }
     let steps = job["steps"].as_array().ok_or("Missing steps")?;
-    let unique = |prefix: &str| {
-        let mut matches = steps.iter().filter_map(|s| {
-            let value = s["name"].as_str()?.strip_prefix(prefix)?;
-            Some((value, s["conclusion"] == "success"))
-        });
-        match (matches.next(), matches.next()) {
-            (Some((value, true)), None) => Some(value),
-            _ => None,
-        }
-    };
-    let same = unique("Verified tree ") == Some(tree)
-        && unique("Record tree for PR ")
+    let same = unique_step(steps, "Verified tree ") == Some(tree)
+        && unique_step(steps, "Record tree for PR ")
             .and_then(|stamp| stamp.strip_prefix(&format!("#{number} base {base} merge ")))
             .is_some_and(oid);
     Ok(Proof { green, same })
+}
+
+fn unique_step<'a>(steps: &'a [Value], prefix: &str) -> Option<&'a str> {
+    let mut matches = steps.iter().filter_map(|s| {
+        let value = s["name"].as_str()?.strip_prefix(prefix)?;
+        Some((value, s["conclusion"] == "success"))
+    });
+    match (matches.next(), matches.next()) {
+        (Some((value, true)), None) => Some(value),
+        _ => None,
+    }
+}
+
+fn requested(data: &Value, id: u64, head: &str) -> Result<bool> {
+    let jobs = data["jobs"].as_array().ok_or("Missing jobs")?;
+    let mut plans = jobs.iter().filter(|job| job["name"] == "plan");
+    let plan = plans.next().ok_or("Missing plan")?;
+    if data["total_count"] != jobs.len()
+        || plans.next().is_some()
+        || plan["run_id"] != id
+        || plan["run_attempt"] != 1
+        || plan["head_sha"] != head
+        || plan["conclusion"] != "success"
+    {
+        return Err("No matching original push plan".into());
+    }
+    let steps = plan["steps"].as_array().ok_or("Missing plan steps")?;
+    Ok(unique_step(steps, "Scope self-test") == Some(" (seed Lean)"))
+}
+
+pub fn seed_request() -> Result {
+    let id: u64 = env::var("VERIFY_RUN_ID")?.parse()?;
+    let data = api(&format!("actions/runs/{id}/attempts/1/jobs?per_page=100"))?;
+    let seed = requested(&data, id, &git(&["rev-parse", "HEAD"])?)?;
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .open(env::var("GITHUB_OUTPUT")?)?;
+    writeln!(file, "seed={seed}")?;
+    Ok(())
 }
 
 fn changed(dir: &Path, base: &str, head: &str) -> Result<Vec<String>> {
