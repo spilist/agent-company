@@ -91,6 +91,11 @@ export class PageRelease {
     } finally { --this.uploads; }
   }
 
+  /** Whether this load resumes a position saved before a release reload. */
+  get resuming() {
+    try { return !!sessionStorage.getItem(positionKey); } catch { return false; /* @recovery Without storage there is no saved position. */ }
+  }
+
   restore(setView: (view: View) => void) {
     const raw = sessionStorage.getItem(positionKey);
     if (!raw) return;

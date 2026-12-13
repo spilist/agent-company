@@ -1,6 +1,6 @@
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, fold, json, store, terminal,
+    blocking, first, fold, json, store, terminal,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -16,7 +16,13 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
-    let board = headers.get("ac-view").is_some_and(|v| v == "board");
+    // The first read is the board's rows cut down to what a phone draws first.
+    let kind = match headers.get("ac-view").and_then(|v| v.to_str().ok()) {
+        Some("board") => "board",
+        Some("first") => "first",
+        _ => "full",
+    };
+    let board = kind != "full";
     let known = headers.get("if-none-match").cloned();
     let Json(mut answer) = blocking(move || {
         if let Some((base, _)) = &app.overlord
@@ -30,7 +36,7 @@ pub(super) async fn snapshot(
         let session = selection.session.as_deref();
         let chosen = delivery::chosen(&app.root, &panes)?;
         let view = format!(
-            "{:?}{}{session:?}{overlord:?}{chosen:?}{board}",
+            "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}",
             app.started, actor.0
         );
         let tag = format!("\"{}\"", store::tag(&app.root, &view)?);
@@ -74,6 +80,9 @@ pub(super) async fn snapshot(
             }
         }
         fold::annotate(&app.root, &actor.0, &mut view)?;
+        if kind == "first" {
+            return Ok(json!({"tag": tag, "view": first::project(&view)?}));
+        }
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
         let mut answer = json!({"tag": tag});
         answer["view"] = view;
