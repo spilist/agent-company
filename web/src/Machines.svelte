@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import AgentLabel from '../../vendor/overlord/web/src/AgentLabel.svelte';
-  import type { Machine, MachineWork, Workspace } from './workspace.ts';
-  let { data, open }: { data: Workspace; open: (id: string) => void } = $props();
+  import type { Listing, Machine, MachineWork } from './workspace.ts';
+  let { data, open }: { data: Listing; open: (id: string) => void } = $props();
   type Agent = Machine['agents'][number];
   const remote = 'Remote · No auto-starts from this workspace';
   const pickup = { off: 'Auto off', unobserved: 'Auto unconfirmed', test_only: 'Auto tested', in_use: 'Auto in use' };

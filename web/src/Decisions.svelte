@@ -1,9 +1,11 @@
 <script lang="ts">
   import DecisionPush from './DecisionPush.svelte';
   import DecisionSubject from './DecisionSubject.svelte';
-  import { onMount } from 'svelte';
-  import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, repositoryOf, threadTitle, type Question, type Target, type Workspace } from './workspace.ts';
-  let { data, root, open, visit, at, repository = '', enter, push }: { data: Workspace; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number } = $props();
+  import { onMount, type Snippet } from 'svelte';
+  import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, repositoryOf, threadTitle, type Listing, type Question, type Target } from './workspace.ts';
+  // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation.
+  let { data, root, open, visit, at, repository = '', enter, push, grounds }: { data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
+  let opened = $state<string[]>([]);
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
   // At the company every repository's decisions are listed; inside a repository, its own.
@@ -37,13 +39,16 @@
     {@const href = `${addressOf(data, root, placeOf(data, thread), thread.id)}?decision=${encodeURIComponent(question.id)}`}
     {@const since = rootSince(question)}
     {@const excerpt = question.body.split('\n', 1)[0].slice(0, 100)}
+    {@const whole = !!grounds && opened.includes(question.id)}
     <article class="decision board-card" class:mending-card={question.state === 'mending'} data-decision={question.id}>
-      <p class="ask"><span id={`preview-${question.id}`}>{excerpt}</span>{question.body.slice(excerpt.length)}</p>
+      <p class="ask" class:whole><span id={`preview-${question.id}`}>{excerpt}</span>{question.body.slice(excerpt.length)}</p>
       <DecisionSubject {root} {data} {question} />
-      <a class="grounds" {href} aria-describedby={`preview-${question.id}`} onclick={e => inside(e, () => {
+      <a class="grounds" {href} aria-describedby={`preview-${question.id}`} aria-expanded={grounds ? whole : undefined} onclick={e => inside(e, () => {
+        if (grounds) { opened = whole ? opened.filter(id => id !== question.id) : [...opened, question.id]; return; }
         history.pushState(history.state, '', href);
         open(thread.id, question.id);
-      })}>{hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">↗</span></a>
+      })}>{whole ? 'Close' : hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">{grounds ? (whole ? '▴' : '▾') : '↗'}</span></a>
+      {#if whole}{@render grounds!(question)}{/if}
       <p class="facts">
         {#if question.state === 'mending'}<b role="status">Redoing with {actorName(data, question.actor)}{thread.status.state === 'question_stale' ? ' · Premise changed' : ''}</b>{/if}
         {#if question.supersedes}<span>This question replaces an earlier decision.</span>{/if}
@@ -62,6 +67,7 @@
   .none { color: var(--dim); }
   .decision { border-left: 6px solid var(--need); display: grid; gap: var(--g3); }
   .ask { margin: 0; font-size: var(--fs-read); line-height: 1.5; color: var(--fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+  .ask.whole { display: block; -webkit-line-clamp: none; line-clamp: none; overflow: visible; }
   .grounds { display: inline-flex; align-items: center; justify-self: start; gap: var(--g2); padding: var(--g2) var(--g5); min-height: var(--tap); border-radius: var(--r); border: 1px solid var(--fg); color: var(--fg); font-weight: 600; text-decoration: none; }
   @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { .grounds:hover { background: var(--fg); color: var(--bg); } }
   .grounds:focus-visible { background: var(--fg); color: var(--bg); }
