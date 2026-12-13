@@ -356,26 +356,13 @@ pub(super) fn return_threads(endpoint: &str, key: &Path, name: &str) -> Result<(
     Ok(())
 }
 
-/// A worker already running during upgrade keeps its original control directory.
-pub(super) fn control(tree: &Path) -> Result<PathBuf> {
-    let work = tree.join(".worker");
-    let private = work.join(".ac");
-    Ok(
-        if private.is_dir() && private.join("worker.json").try_exists()? {
-            private
-        } else {
-            work
-        },
-    )
-}
-
 pub(super) fn held(name: &str) -> Result<(String, PathBuf, PathBuf, Value)> {
     let slots = slots::list()?;
     let mut all = slots["slots"].as_array().into_iter().flatten();
     let slot = all.find(|slot| slot["owner"] == name);
     let slot = slot.ok_or_else(|| format!("No work slot is held for worker {name}"))?;
     let tree = PathBuf::from(slot["tree"].as_str().unwrap_or_default());
-    let files = control(&tree)?;
+    let files = super::window::control(&tree)?;
     let record = serde_json::from_slice(&fs::read(files.join("worker.json"))?)?;
     let token = slot["token"].as_str().unwrap_or_default();
     Ok((token.into(), tree, files, record))

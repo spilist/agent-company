@@ -8,6 +8,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const CONTROL: &str = ".ac";
+
+/// A worker already running during upgrade keeps its original control directory.
+pub(super) fn control(tree: &Path) -> std::io::Result<PathBuf> {
+    let work = tree.join(".worker");
+    let private = work.join(CONTROL);
+    if private.is_dir() && private.join("worker.json").try_exists()? {
+        Ok(private)
+    } else {
+        Ok(work)
+    }
+}
+
 /// The lines after the fixed head of a worker prompt, read from the workspace on the controller.
 pub(super) fn prompt_tail(
     view: &Value,
@@ -96,7 +109,7 @@ pub(super) fn window(
         "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
     );
     prompt.push_str(tail);
-    let files = files.join(".ac");
+    let files = files.join(CONTROL);
     fs::create_dir(&files).map_err(StartFailure::held)?;
     fs::write(files.join("prompt.txt"), prompt).map_err(StartFailure::held)?;
     let request = format!(
