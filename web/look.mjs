@@ -176,7 +176,7 @@ async function main() {
     { name: '390x844-touch', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
     { name: '1280x800', viewport: { width: 1280, height: 800 } },
   ];
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: ['--disable-partial-raster'] });
   const report = { origin, screens: [] };
   try {
     for (const size of sizes) {
