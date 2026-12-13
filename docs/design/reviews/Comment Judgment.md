@@ -57,3 +57,5 @@ The [proofs](../../../crates/ac-cli/src/journal/spec/Workspace/Answers.lean) now
 Nine command refusals were removed. The proofs cover exact text for an open question, one matching option, explanations for interpretations and follow-ups, and a conflicting literal choice. The remaining fixture exercises the permission check once and keeps a blank rationale distinct from an absent one. Stale snapshots, ineligible authors and comments that predate the question now carry a rationale so another check cannot mask a broken source guard.
 
 The shared translation check compares emitted Rust with Lean. Parsing the release ID, reading the report, ordering and locking citations, and recording the original body remain observable boundaries. See [proofs and tests](<../Proofs Replace Tests.md>).
+
+The independent boundary review found a gap in the follow-up case. A paraphrase already required an explanation, so dropping the reviewed flag in Rust could pass the trial. One refusal now uses a literal answer and a later comment. This checks the flag passed from the source reader to Lean and brings the net reduction to eight command refusals.

@@ -445,6 +445,7 @@ fn prior_review_evidence_stays_visible_and_locked() {
     }
     let mut cmd = recognize(&w, &main, "ask", "approved", "Installation");
     cmd["reviewed"] = json!(["later"]);
+    w.reject("literal-followup-needs-reason", "worker-a", cmd.clone());
     cmd["rationale"] = json!("The later message asks for progress.");
     w.apply("record", "worker-a", cmd);
     w.stop();
