@@ -161,10 +161,7 @@ def Standing.says : Standing → String
   | .stalled => "Look: the agent rests with taken work unreported"
   | .working => "Waiting: the agent is working"
 
-local macro "facts" : tactic => `(tactic| (
-  intro f; obtain ⟨g, m, k, r, c, e, t, p, s, d, a, l⟩ := f
-  cases g <;> cases m <;> cases k <;> cases r <;> cases c <;> cases e <;> cases t <;> cases p <;>
-    cases s <;> cases d <;> cases a <;> cases l <;> simp [stand, Standing.act]))
+local macro "facts" : tactic => `(tactic| (intro f; unfold stand; grind [Standing.act]))
 
 theorem a_session_is_registered_exactly_when_its_matching_pane_shows_a_certain_running_agent :
     ∀ f : Facts, (stand f).act = .register ↔ f.gone = false ∧ f.matching = true ∧
