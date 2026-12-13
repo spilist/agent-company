@@ -79,6 +79,10 @@ pub fn checks() -> Result {
 
 pub fn verify(hosted: bool) -> Result {
     checks()?;
+    playwright(hosted)
+}
+
+pub fn playwright(hosted: bool) -> Result {
     let mut cmd = suite("node_modules/.bin/playwright", hosted)?;
     cmd.current_dir("web").arg("test");
     if !hosted {

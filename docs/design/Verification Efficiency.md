@@ -2,7 +2,7 @@
 profile: design
 ---
 
-Verification consumes repeated build time and slot disk space, while its phases have no elapsed-time output.
+Verification reports elapsed time so developers can find repeated work and slow phases.
 Developers and CI need the same checks with less repeated work and visible costs, as described in [development](../Development.md).
 
 ## Existing practice
@@ -18,6 +18,17 @@ The current workflow already caches Cargo artifacts and package downloads, and L
 | Cache Lake builds, run independent model groups together, and reduce debug information | Retains every check, bounds parallel model groups to three and keeps line-level debug locations. | The initial run spent 36 seconds on Lean and 90 seconds on serial models. |
 | Share one Cargo target directory across slots | Reuses more artifacts, but slot cleanup and concurrent builds would share ownership and the hook assumes a local target. | Slot release owns its ignored files and the context hook reads `target/debug/ac`. |
 | Keep the existing serial pipeline | Adds no scheduling or cache machinery, but repeats the measured costs. | The warm run still spent two minutes in TLC under contention. |
+
+## Local verification
+
+On a 36-CPU Linux host, one isolated run spent 276 seconds in the workspace command tests and another 252 seconds in Playwright.
+The local runner builds and checks the web application before overlapping Playwright with the Rust tests.
+Playwright reads the host debug executable and built assets while Cargo targets the explicit host triple in a separate output directory.
+Both runners finish before the native observer rebuilds the shared dashboard.
+Either failure fails verification.
+Ten available CPUs cover the default six Rust test threads and four browser workers.
+Use an explicit `RUST_TEST_THREADS` setting to keep the suites serial on a constrained host.
+The total includes the work before and after both suites, so adding individual phase times would double count the overlap.
 
 ## Hosted measurement
 
