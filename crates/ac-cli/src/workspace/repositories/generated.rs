@@ -115,17 +115,14 @@ pub fn may_place(commander: bool, main: bool, current: bool, listed: bool) -> bo
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn edits_title(revision: Option<u64>) -> bool {
-    match revision {
-        Some(_) => true,
-        None => false,
-    }
+    revision.is_some()
 }
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn valid_title_edit(revision: Option<u64>, current: u64, named: bool) -> bool {
     match revision {
-        Some(val) => val == current,
+        Some(expected) => expected == current,
         None => !named,
     }
 }

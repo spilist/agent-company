@@ -77,10 +77,7 @@ theorem an_ambiguous_area_is_refused (area : String) :
     listedArea area [area, area] = false := by simp [listedArea]
 
 /-- A revision marks an explicit edit, including clearing a name. Area moves preserve it. -/
-def editsTitle (revision : Option Nat) : Bool :=
-  match revision with
-  | some _ => true
-  | none => false
+def editsTitle (revision : Option Nat) : Bool := revision.isSome
 
 def validTitleEdit (revision : Option Nat) (current : Nat) (named : Bool) : Bool :=
   match revision with
