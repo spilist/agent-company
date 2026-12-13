@@ -169,7 +169,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       await expect(pane(page).getByRole('alert')).toHaveText('Declined');
       await expect(jump).toHaveCount(0);
       await stable();
-    } finally { image.release(); post.release(); await f.close(); }
+    } finally { image.release(); post.release(); await f.closeRouted(page); }
   });
 
   test('retrying a new post keeps the conversation opened after the first attempt', async ({ page }) => {
