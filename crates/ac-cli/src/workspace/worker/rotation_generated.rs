@@ -92,6 +92,14 @@ pub fn clock_within_tolerance(ahead_ms: u64) -> bool {
     ahead_ms <= 120000
 }
 
+/// A failed lookup belongs to the latest local collection, even when it
+/// retained older windows. Repeating a survey cannot renew that collection.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn service_missing(survey_current: bool, failure_current: bool) -> bool {
+    survey_current && failure_current
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn refresh_due(elapsed_seconds: u64) -> bool {
@@ -207,6 +215,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "enabled_for_rotation" => enabled_for_rotation(Case::read(&args[0]), Case::read(&args[1])).show(),
         "recent_reading" => recent_reading(Case::read(&args[0])).show(),
         "clock_within_tolerance" => clock_within_tolerance(Case::read(&args[0])).show(),
+        "service_missing" => service_missing(Case::read(&args[0]), Case::read(&args[1])).show(),
         "refresh_due" => refresh_due(Case::read(&args[0])).show(),
         "eligible" => eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "finish" => finish(&<Walk>::read(&args[0])).show(),

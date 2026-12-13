@@ -167,3 +167,38 @@ The earlier disclosure test switched layouts with the same data throughout.
 The [refresh test](../../../web/tests/frame-currency.spec.ts) now removes and restores each control while its panel is open.
 Clearing the selection when the control disappears keeps the panel closed on return until another tap.
 This exercises replacement snapshots, independent of whether a running server changes configuration.
+
+## Selection follows the visible cell
+
+A service lookup failure can be the last observation keeping a CLI row visible.
+At `e6179ffd`, [Machines](../../../web/src/Machines.svelte) filtered those rows at lines 17–19 but resolved the selected CLI against the full host inventory at line 22.
+A missing profile was enough to render details at lines 92–100.
+Replacing the selected service failure with ordinary missing profiles on every host removed the row but left “CLI missing from PATH” visible.
+Restoring the failure reopened the selection without a tap.
+The Chromium fixture reproduced both results at 390 and 1280 pixels in a work slot with a temporary home and PATH limited to system binaries.
+
+The [browser test](../../../web/tests/seat-loop.spec.ts) at line 196 checked only for the departing button.
+It now checks for a departing explanation and an unselected button on return.
+The [survey](../../../crates/ac-cli/src/workspace/worker/machines.rs) still owns the reading and its expiry.
+The browser resolves the selection through the same row and cell predicates as the table.
+A host heading also loses selection when its host disappears.
+A stale reading with a report retains its cell, updates the selected reason and keeps the report date.
+The rail already clears an unavailable panel, and the account quota display has no selected cell.
+
+The same fixture previously measured a 76-pixel row for a service warning beside 45-pixel rows.
+Independent design review identified both the selection and row height gaps.
+The browser checks equal heights with and without report dates, and a touch target of at least 44 pixels.
+The [atlas](../../../web/src/routes/design/+page.svelte) renders the production table with four states for visual review.
+
+## Icons on the served page
+
+At `544c2370` Chromium showed the CLI names but empty icon slots in both Machines and its atlas specimen.
+The [shared icon](../../../vendor/overlord/web/src/AgentIcon.svelte) at lines 2–6 imported small SVG files as URLs.
+The build inlined them as data URLs, which the [workspace image policy](../../../crates/ac-cli/src/workspace/server.rs) at line 283 excludes.
+A browser fixture serving the build directly showed all icons.
+The isolated workspace server instead produced image policy errors at both widths, including in Tokens on the earlier build.
+
+A visibility assertion on the icon container still passed because its mask had dimensions.
+The [browser check](../../../web/tests/seat-loop.spec.ts) now decodes the actual mask URL from the served table.
+The [build](../../../web/vite.config.ts) emits the icons as same-origin assets so Machines, Tokens and the atlas can use the same marks under the existing policy.
+The comparison uses disposable workspace servers with synthetic readings.

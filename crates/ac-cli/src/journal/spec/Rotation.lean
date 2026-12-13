@@ -19,6 +19,17 @@ def clockWithinTolerance (aheadMs : Nat) : Bool := aheadMs ≤ 120000
 theorem stale_reading_is_unknown :
     recentReading 1200001 = false ∧ clockWithinTolerance 120001 = false := by decide
 
+/-- A failed lookup belongs to the latest local collection, even when it
+retained older windows. Repeating a survey cannot renew that collection. -/
+def serviceMissing (surveyCurrent failureCurrent : Bool) : Bool :=
+  surveyCurrent && failureCurrent
+
+theorem expired_failure_cannot_be_renewed (surveyCurrent : Bool) :
+    serviceMissing surveyCurrent false = false := by simp [serviceMissing]
+
+theorem stale_survey_hides_failure (failureCurrent : Bool) :
+    serviceMissing false failureCurrent = false := by simp [serviceMissing]
+
 def refreshDue (elapsedSeconds : Nat) : Bool := 300 ≤ elapsedSeconds
 
 theorem skipped_never_enabled (configured : Bool) :
@@ -140,6 +151,7 @@ rust_module rules where
   emit_fn enabledForRotation
   emit_fn recentReading
   emit_fn clockWithinTolerance
+  emit_fn serviceMissing
   emit_fn refreshDue
   emit_fn eligible
   emit_type Walk

@@ -158,6 +158,8 @@
   --space-safe: max(var(--g1), var(--sb));
   --space-dock: calc(var(--g3) + var(--sb));
   --width-fold: 30px;
+  --width-quota-label: 110px;
+  --width-machine: 56px;
   --width-tokens: min(320px, 100vw - var(--width-rail) - var(--sl) - var(--sr));
   --width-sidebar: 340px;
   --width-rail: 46px;

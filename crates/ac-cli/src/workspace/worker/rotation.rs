@@ -154,15 +154,20 @@ impl Quota {
     }
 }
 
-pub(super) fn observed(accounts: &[Value], entry: &Entry, now: u64) -> Option<Quota> {
+pub(super) fn matching_account<'a>(
+    accounts: &'a [Value],
+    id: &str,
+    provider: &str,
+) -> Option<&'a Value> {
     let mut matching = accounts
         .iter()
-        .filter(|account| account["id"].as_str() == Some(&entry.account));
+        .filter(|account| account["id"].as_str() == Some(id));
     let account = matching.next()?;
-    if matching.next().is_some()
-        || !account["error"].is_null()
-        || account["provider"].as_str() != Some(worker(&entry.agent)?.provider)
-    {
+    (matching.next().is_none() && account["provider"].as_str() == Some(provider)).then_some(account)
+}
+
+pub(super) fn observed(account: &Value, now: u64) -> Option<Quota> {
+    if !account["error"].is_null() {
         return None;
     }
     let windows = account["windows"].as_array().filter(|w| !w.is_empty())?;
@@ -248,7 +253,10 @@ fn choose_with(
     let candidates: Vec<_> = entries
         .iter()
         .map(|entry| {
-            let quota = observed(accounts, entry, now).map(|q| q.positive);
+            let quota = worker(&entry.agent)
+                .and_then(|spec| matching_account(accounts, &entry.account, spec.provider))
+                .and_then(|account| observed(account, now))
+                .map(|q| q.positive);
             if entry.enabled {
                 match quota {
                     None => unknown += 1,

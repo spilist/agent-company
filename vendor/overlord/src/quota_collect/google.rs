@@ -70,7 +70,7 @@ pub(super) fn google(env: &Env) -> Option<Value> {
     let active = config["active"].as_str().filter(|s| !s.is_empty())?;
     let mut out = new_account("google", active, env.now_ms);
     let Some(bin) = env.executable("agy") else {
-        out["error"] = json!("usage unavailable");
+        out["error"] = super::missing_cli("agy");
         return Some(out);
     };
     let mut cmd = Command::new(bin);
