@@ -1,4 +1,4 @@
-//! The reservation reply guards a peer's own CLI choice against a missing model route.
+//! Peer CLI readiness, model routes and evidence of automatic starts.
 use super::*;
 
 #[test]
@@ -63,3 +63,27 @@ fn quota_boundary_peer_other_account() { peer_entry(Case::OtherAccount); }
 fn quota_boundary_peer_positive() { peer_entry(Case::Positive); }
 #[test]
 fn quota_boundary_peer_age() { peer_entry(Case::Expire); }
+
+pub(super) fn machine(w: &Workspace, agent: &str) -> Value {
+    let view = w.show();
+    let hosts = view["seat"]["machines"].as_array().unwrap();
+    let peer = hosts.iter().find(|m| m["host"] == "fixture").unwrap();
+    let agents = peer["agents"].as_array().unwrap();
+    agents.iter().find(|a| a["name"] == agent).unwrap().clone()
+}
+
+pub(super) fn check_delivery(w: &Workspace, task: &str) {
+    let path = w.store.join("worker-peers.json");
+    let mut survey = reserve("fixture")["survey"].clone();
+    // Changing readiness neither erases a delivery nor proves the timer still runs.
+    for (positive, availability) in [(true, "Fit"), (false, "Quota exhausted")] {
+        survey["agents"]["codex"]["quota"]["positive"] = json!(positive);
+        fs::write(&path, json!({"fixture": survey}).to_string()).unwrap();
+        let row = machine(w, "codex");
+        assert_eq!(row["availability"], availability);
+        assert_eq!(row["pickup"], "unobserved");
+        assert_eq!(row["last"]["task"], task);
+        assert_eq!(row["last"]["seat_start"], true);
+    }
+    fs::remove_file(path).unwrap();
+}
