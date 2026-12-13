@@ -368,6 +368,22 @@ pub fn review_commit_recordable(names_commit: bool, matches_expected: bool, name
     (!names_commit || matches_expected) || !named_by_report
 }
 
+/// A review is recorded with a block only when it names a finding, so every block can be settled
+/// by a disposition of a delivered finding.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn block_names_finding(block_verdict: bool, findings_empty: bool) -> bool {
+    !block_verdict || !findings_empty
+}
+
+/// A receipt is accepted when it is a message kept in the proposal's conversation that no other
+/// review of the proposal already cites, so one kept result backs one review.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn receipt_accepted(kept: bool, cited: bool) -> bool {
+    kept && !cited
+}
+
 /// A reading stands for the present only while its source keeps reporting: past its validity it
 /// is shown as unknown, whatever level it last carried.
 #[rustfmt::skip]
@@ -742,6 +758,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "review_ready" => review_ready(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "disposer" => disposer(Case::read(&args[0]), Case::read(&args[1])).show(),
         "review_commit_recordable" => review_commit_recordable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "block_names_finding" => block_names_finding(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "receipt_accepted" => receipt_accepted(Case::read(&args[0]), Case::read(&args[1])).show(),
         "fresh" => fresh(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_request" => peer_request(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "reply_owed" => reply_owed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

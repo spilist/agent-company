@@ -34,6 +34,7 @@ The authenticated recorder may preserve an external native-agent result; its pro
 The adapter checks subject equality, structural completeness and context independence from the proposal's provider context.
 It does not cryptographically attest a model's identity, actual reading or judgment.
 Duplicate recordings from the same context are rejected; eligible reviews count only distinct contexts and normalized lenses.
+A `block` verdict must name at least one finding, so that every block can be settled.
 A review on a task's conversation names in `commit` the full head it read, which may be a candidate no report has named yet; it counts once the task's report names that head, and a head that a report named and that is no longer expected is refused.
 A `receipt` must be the ID of a message in the proposal's conversation that keeps the delivered result, cited by no other review of that proposal; only existence and that uniqueness are checked.
 Eligibility is computed when read, in one transaction, so a review recorded before its report adds no interleaving to the publication model.

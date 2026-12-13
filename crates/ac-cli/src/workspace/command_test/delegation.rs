@@ -607,6 +607,10 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
     let mut shared = bound(&w, task, "plan", "state", &head_x);
     shared["review"]["receipt"] = json!("kept-intent");
     w.reject("shared-receipt", "worker-a", shared);
+    // A block that names no finding could never be settled, so it is refused.
+    let mut bare = bound(&w, task, "plan", "state", &head_x);
+    bare["review"]["verdict"] = json!("block");
+    w.reject("bare-block", "worker-a", bare);
     w.apply(
         "state-x",
         "worker-a",

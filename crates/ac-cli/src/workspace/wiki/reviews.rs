@@ -70,20 +70,23 @@ fn expected_commit(db: &Connection, proposal: &Proposal) -> Result<Option<String
         .find(|r| &r.id == report_id)
         .and_then(|r| r.commit.clone()))
 }
+fn unresolved(entry: &RecordedReview) -> bool {
+    entry.review.findings.iter().any(|f| {
+        let settled = entry.dispositions.iter().find(|d| d.finding == f.id);
+        board::finding_unresolved(
+            settled.is_some(),
+            settled.is_some_and(|d| {
+                matches!(d.decision, Decision::ActBeforeShip | Decision::BundleAnyway)
+            }),
+            settled.is_some_and(|d| evidence(&d.resolution)),
+        )
+    })
+}
 fn blocking(entry: &RecordedReview) -> bool {
     board::review_blocking(
         entry.review.verdict == Verdict::Block,
         entry.review.findings.is_empty(),
-        entry.review.findings.iter().any(|f| {
-            let settled = entry.dispositions.iter().find(|d| d.finding == f.id);
-            board::finding_unresolved(
-                settled.is_some(),
-                settled.is_some_and(|d| {
-                    matches!(d.decision, Decision::ActBeforeShip | Decision::BundleAnyway)
-                }),
-                settled.is_some_and(|d| evidence(&d.resolution)),
-            )
-        }),
+        unresolved(entry),
     )
 }
 fn eligible(proposal: &Proposal, entry: &RecordedReview, want: &Option<String>) -> bool {
@@ -185,11 +188,13 @@ pub fn report_status(
     for proposal in proposals {
         let all = recorded(db, &proposal.id)?;
         // A finding left unresolved on any head or plan of the task blocks every card.
-        blocked |= all.iter().any(blocking);
+        blocked |= all.iter().any(unresolved);
         let entries: Vec<RecordedReview> = all
             .into_iter()
             .filter(|e| e.review.commit.as_ref() == Some(commit))
             .collect();
+        // A stored block without findings cannot be settled, so it holds only its own head.
+        blocked |= entries.iter().any(blocking);
         delivered_block |= entries.iter().any(|e| e.review.verdict == Verdict::Block);
         let credited = credited(proposal, &entries, &want);
         let needed = proposal
@@ -244,7 +249,7 @@ pub fn record(
             params![proposal.id, receipt],
             |r| r.get(0),
         )?;
-        if !kept || cited {
+        if !generated::receipt_accepted(kept, cited) {
             return Err("A review receipt must be the ID of a message in the proposal's conversation that keeps this review's own delivered result".into());
         }
     }
@@ -262,6 +267,10 @@ pub fn record(
         named,
     ) {
         return Err("Review commit names a head that a later report replaced".into());
+    }
+    if !generated::block_names_finding(review.verdict == Verdict::Block, review.findings.is_empty())
+    {
+        return Err("A block must name at least one finding so that it can be settled".into());
     }
     let mut findings = HashSet::new();
     for finding in &review.findings {

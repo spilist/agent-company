@@ -177,6 +177,19 @@ theorem a_superseded_head_is_never_recorded :
 theorem a_candidate_head_is_recorded_before_its_report :
     reviewCommitRecordable true false false = true := by decide
 
+/-- A review is recorded with a block only when it names a finding, so every block can be settled
+by a disposition of a delivered finding. -/
+def blockNamesFinding (blockVerdict findingsEmpty : Bool) : Bool := !blockVerdict || !findingsEmpty
+
+theorem a_bare_block_is_never_recorded : blockNamesFinding true true = false := by decide
+
+/-- A receipt is accepted when it is a message kept in the proposal's conversation that no other
+review of the proposal already cites, so one kept result backs one review. -/
+def receiptAccepted (kept cited : Bool) : Bool := kept && !cited
+
+theorem a_cited_receipt_is_refused (kept : Bool) : receiptAccepted kept true = false := by
+  simp [receiptAccepted]
+
 def reviewReady (needed eligible : Nat) (blockers : Bool) : Bool :=
   needed ≤ 2 && eligible ≥ needed && !blockers
 
@@ -501,6 +514,8 @@ rust_module rules where
   emit_fn reviewReady
   emit_fn disposer
   emit_fn reviewCommitRecordable
+  emit_fn blockNamesFinding
+  emit_fn receiptAccepted
   emit_fn fresh
   emit_fn peerRequest
   emit_fn replyOwed

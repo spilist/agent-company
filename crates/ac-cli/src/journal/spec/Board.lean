@@ -393,13 +393,15 @@ theorem attention_is_listed_before_unknown_and_unknown_before_fine :
 
 /-- The review status one line on a report card shows for that report's own commit, computed by
 the server from the reviews on the proposals of the task's conversations. A commitless report is
-unknown. Any unresolved finding, or a delivered block without findings, on any of those reviews,
-whatever head or plan it was delivered on, is blocked, whatever else passed. Coverage counts only
+unknown. Any unresolved finding on any of those reviews, whatever head or plan it was delivered
+on, is blocked, whatever else passed; so is a delivered block without findings at the report's
+commit, which only a stored record from before such blocks were refused can be. Coverage counts only
 reviews recorded with the report's exact commit, per proposal: fewer credited reviews than that
 proposal's critique selection, or a selection of zero, is unknown, never a pass; the server reads
 the card as covered when some proposal of the task meets its own selection, and shows the receipt
-of that proposal's first credited review. A delivered block whose findings were all settled without a fix is shown as
-overruled, so a disposition never turns a reviewer's block into a pass. The web client draws the
+of that proposal's first credited review. A block delivered at the report's commit is shown as
+overruled once all its findings are settled, by a fix without a new head or by a rejection, so a
+disposition never turns a reviewer's block into a pass. The web client draws the
 status and repeats no rule. -/
 inductive ReviewStatus where
   | unknown | pass | overruled | blocked
