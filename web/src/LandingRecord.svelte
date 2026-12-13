@@ -6,7 +6,7 @@
   const at = $derived(new Date(record.recorded_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
 </script>
 <details class="landing-record" data-comment={record.id}>
-  <summary><span>Landing review record · {actorName(data, record.actor)}{record.main_at_write ? '' : ' · not recorded as main'} · <time datetime={record.recorded_at}>{at}</time>{record.amended ? ' · Edited' : ''}</span></summary>
+  <summary><span>Landing review record · {actorName(data, record.actor)}{record.main_at_write ? ' · written as main' : ''} · <time datetime={record.recorded_at}>{at}</time>{record.amended ? ' · Edited' : ''}</span></summary>
   <p class="note">A record for the landing check. It is not install approval, the current merge state or a Wiki review.</p>
   <!-- The record is shown exactly as written; its conclusion is judged by the landing rules, not here. -->
   <pre>{record.body}</pre>
