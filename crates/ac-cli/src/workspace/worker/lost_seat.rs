@@ -10,7 +10,7 @@ pub(super) fn lost_to_other(view: &Value, task: &Value, name: &str) -> bool {
     let holder = named(&view["threads"], "id", task).map(|thread| &thread["session"]);
     let sorties = entry["sorties"].as_array();
     let current = sorties.and_then(|list| list.iter().find(|s| s["id"] == entry["current_sortie"]));
-    entry["state"]["phase"] == json!("running")
+    (entry["state"]["phase"] == json!("running") || entry["state"]["phase"] == json!("reported"))
         && holder.is_some_and(|h| h.is_string() && *h != json!(name))
         && current.is_some_and(|s| Some(&s["owner"]) == holder)
         && named(&view["sessions"], "id", &json!(name)).is_none()
@@ -36,6 +36,11 @@ mod tests {
     fn only_an_unambiguous_loss_with_nothing_registered_is_lost() {
         assert!(lost_to_other(
             &view("running", json!("main"), "main"),
+            &json!("t"),
+            "w"
+        ));
+        assert!(lost_to_other(
+            &view("reported", json!("main"), "main"),
             &json!("t"),
             "w"
         ));

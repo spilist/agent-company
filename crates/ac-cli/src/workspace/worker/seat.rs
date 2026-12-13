@@ -64,6 +64,20 @@ pub(crate) fn forget_requested(store: &Path, name: &str) {
     });
 }
 
+/// Before requested starts were recorded, every row was a confirmed start.
+pub(super) fn starts_query(db: &Connection) -> Result<Option<&'static str>> {
+    let columns = db.query_row(
+        "SELECT count(*), count(*) FILTER (WHERE name IN ('name','task','started_at')) FROM pragma_table_info('seat_starts')",
+        [],
+        |row| Ok((row.get::<_,i64>(0)?, row.get::<_,i64>(1)?)),
+    )?;
+    Ok(match columns {
+        (0, _) => None,
+        (3, 3) => Some("SELECT task,name,'confirmed' AS state FROM seat_starts"),
+        _ => Some("SELECT task,name,state FROM seat_starts"),
+    })
+}
+
 pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
     let held_now = match slots::held_owners() {
         Ok(held) => held,
@@ -72,31 +86,11 @@ pub(crate) fn never_took(store: &Path) -> Vec<(String, String)> {
     let Some(db) = read_db(store) else {
         return Vec::new();
     };
-    let table: Option<i64> = db
-        .query_row(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='seat_starts'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()
-        .ok()
-        .flatten();
-    if table.is_none() {
+    let Ok(Some(sql)) = starts_query(&db) else {
         return Vec::new();
-    }
-    let has_state: bool = db
-        .query_row(
-            "SELECT 1 FROM pragma_table_info('seat_starts') WHERE name='state'",
-            [],
-            |r| r.get::<_, i64>(0),
-        )
-        .is_ok();
+    };
     let rows: Vec<(String, String, String)> = db
-        .prepare(if has_state {
-            "SELECT task,name,state FROM seat_starts"
-        } else {
-            "SELECT task,name,'confirmed' FROM seat_starts"
-        })
+        .prepare(sql)
         .and_then(|mut stmt| {
             stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                 .collect::<rusqlite::Result<Vec<_>>>()
