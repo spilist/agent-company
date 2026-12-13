@@ -153,7 +153,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let policy = HeaderValue::from_str(&policy(&state.overlord, &script_hashes(&assets)?))?;
     let api = Router::new()
         .route("/state", get(snapshot).layer(CompressionLayer::new()))
-        .route("/worker-facts", get(worker_facts))
+        .route("/worker-facts", get(super::worker::machines::serve_facts))
         .route("/sidebar", get(sidebar::snapshot))
         .route("/quotas", get(sidebar::quotas))
         .route("/terminal-open", post(terminal::open))
@@ -171,7 +171,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
         .route("/source-observations/{id}", get(source_observation))
         .route("/evidence/{id}", get(super::evidence::read))
-        .route("/wiki/{id}", get(document))
+        .route("/wiki/{id}", get(super::wiki::read))
         .route(
             "/images",
             post(image_upload).layer(DefaultBodyLimit::max(super::images::LIMIT)),
@@ -367,24 +367,6 @@ async fn snapshot(
     })
 }
 
-#[derive(Deserialize)]
-struct Observed {
-    task: String,
-}
-
-/// A peer's follow of its own worker: facts about the key's own session only.
-async fn worker_facts(
-    State(app): State<Arc<App>>,
-    Extension(Actor(actor)): Extension<Actor>,
-    Query(Observed { task }): Query<Observed>,
-) -> ApiResult {
-    blocking(move || {
-        crate::journal::store::validate_key(&task)?;
-        super::worker::machines::own_facts(&app.root, &actor, &task)
-    })
-    .await
-}
-
 async fn command(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
@@ -479,13 +461,6 @@ pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'st
             Json(json!({"error":e.to_string()})),
         )
     })?
-}
-
-async fn document(
-    State(app): State<Arc<App>>,
-    axum::extract::Path(id): axum::extract::Path<String>,
-) -> ApiResult {
-    blocking(move || Ok(json!({"content":super::wiki::download(&app.root,&id)?}))).await
 }
 
 async fn image_upload(

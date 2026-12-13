@@ -4,11 +4,19 @@ use super::{
     head,
     types::*,
 };
-use crate::{journal, workspace::types::Thread};
+use crate::{
+    journal,
+    workspace::{
+        server::{ApiResult, App, blocking},
+        types::Thread,
+    },
+};
+use axum::extract::State;
 use rusqlite::Connection;
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
+    sync::Arc,
 };
 
 /// The question text as written: angle brackets and other mark text stay literal.
@@ -308,6 +316,14 @@ pub fn download(root: &Path, id: &str) -> Result<String> {
     )?;
     let publication = published(&db, id)?;
     files::observe(root,&publication.path,&publication.digest)?.content.ok_or_else(|| "The published file is missing or changed; inspect it before using it as verified knowledge".into())
+}
+
+/// GET handler: one published page's text as JSON.
+pub(in crate::workspace) async fn read(
+    State(app): State<Arc<App>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> ApiResult {
+    blocking(move || Ok(serde_json::json!({"content":download(&app.root,&id)?}))).await
 }
 
 pub(in crate::workspace) fn published(db: &Connection, id: &str) -> Result<Publication> {

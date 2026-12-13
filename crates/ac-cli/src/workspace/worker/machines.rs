@@ -14,7 +14,7 @@ pub(super) mod host;
 pub(super) mod peer;
 pub(super) mod pull;
 pub(super) use history::registered;
-pub(in crate::workspace) use peer::own_facts;
+pub(in crate::workspace) use peer::serve_facts;
 
 const LOCAL: &str = "worker-local.json";
 const PEERS: &str = "worker-peers.json";

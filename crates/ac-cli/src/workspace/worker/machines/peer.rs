@@ -6,9 +6,11 @@ use crate::{
     slots,
     workspace::{
         client, credentials, repositories,
+        server::{Actor, ApiResult, App, blocking},
         worker::{StartFailure, base, generated, held, reclaim, resume, window},
     },
 };
+use axum::extract::{Extension, Query, State};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::{
@@ -16,6 +18,7 @@ use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -136,7 +139,7 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
 /// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
 /// the answer stays about a hundred bytes however many tasks and comments the workspace holds.
 /// A revoked grant still counts, and an absent task gives false facts, as in `/state`.
-pub(in crate::workspace) fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
+fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -162,6 +165,24 @@ pub(in crate::workspace) fn own_facts(root: &Path, session: &str, task: &str) ->
         "assigned": text(assigned, &[session, &target])?.is_some(),
         "provider_session": text("SELECT json_extract(document, '$.provider_session') FROM workspace_sessions WHERE id = ?1", &[session])?,
     }))
+}
+
+#[derive(serde::Deserialize)]
+pub(in crate::workspace) struct Observed {
+    task: String,
+}
+
+/// GET handler for `/worker-facts`: [`own_facts`] of the presented key's session, never another's.
+pub(in crate::workspace) async fn serve_facts(
+    State(app): State<Arc<App>>,
+    Extension(Actor(actor)): Extension<Actor>,
+    Query(Observed { task }): Query<Observed>,
+) -> ApiResult {
+    blocking(move || {
+        crate::journal::store::validate_key(&task)?;
+        own_facts(&app.root, &actor, &task)
+    })
+    .await
 }
 
 fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str) -> Result<Value> {
