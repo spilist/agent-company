@@ -78,6 +78,7 @@ mod rotation;
 pub mod rotation_generated;
 pub(super) mod seat;
 mod seat_backoff;
+mod seat_idle;
 pub(super) mod seat_settings;
 mod seat_skip;
 mod trust_alert;

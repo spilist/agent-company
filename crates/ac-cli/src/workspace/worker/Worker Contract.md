@@ -491,6 +491,11 @@ A missing or unreadable seat ledger leaves a local delivery's origin unknown (`n
 Only a confirmed local seat start for the same session and task can establish automatic use.
 Off takes precedence when the loop is disabled or a CLI is excluded.
 When all claimable slots are held, the tick authenticates main against the same store and records the full capacity without fetching the board. [Worker.lean](../../journal/spec/Worker.lean) proves this decision independent of pending reports and available work.
+With a free slot, the tick reads tasks, conversation targets and holds from one journal snapshot with the types the board uses; when no task is a candidate even without an open predecessor and with a routable conversation, it authenticates main the same way and records `no_work` (nothing ready) or `ready_held` (with taken, held and conversationless counts) without fetching the board.
+[Worker.lean](../../journal/spec/Worker.lean) proves that such a task is no candidate under any predecessor or route, and that a loop without work starts nothing; goals, landing and machine policy only remove candidates.
+An unreadable or unexpected snapshot fetches the board as before.
+Errors that only the board would raise surface on the next tick that fetches it, or in the server log from the resume loop, which still reads the board every tick.
+When the fetched board selects nothing, the tick records `no_work` without ready tasks and `ready_blocked` when ready tasks are kept by a question, route, goal or policy.
 An enabled loop needs a successful authenticated tick in this serving process for the current settings version within the last thirty seconds.
 After a restart, failed preflight or stalled tick, pickup stays unobserved until the next successful check.
 In use means currently fit with a real automatic delivery in the retained history.
