@@ -219,3 +219,23 @@ fn a_question_to_anyone_but_the_commander_or_main_names_nobody() {
         (0, 0, 30 * 60)
     );
 }
+
+#[test]
+fn main_is_whoever_held_main_when_the_question_was_asked() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE workspace_requests(sequence INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, request TEXT NOT NULL, receipt TEXT NOT NULL);
+         INSERT INTO workspace_requests(key, request, receipt) VALUES
+           ('bind-a', '{\"command\":{\"operation\":\"bind\",\"commission\":\"main\",\"session\":\"session-a\"}}', '{}'),
+           ('ask-1', '{\"command\":{\"operation\":\"question\"}}', '{}'),
+           ('bind-b', '{\"command\":{\"operation\":\"bind\",\"commission\":\"main\",\"session\":\"session-b\"}}', '{}'),
+           ('ask-2', '{\"command\":{\"operation\":\"question\"}}', '{}');",
+    )
+    .unwrap();
+    crate::workspace::delivery::main_history::ensure(&db).unwrap();
+    // Asked of A while A held main; asked of B before B took main; and the reverse after.
+    assert!(held_main(&db, "ask-1", "session-a").unwrap());
+    assert!(!held_main(&db, "ask-1", "session-b").unwrap());
+    assert!(held_main(&db, "ask-2", "session-b").unwrap());
+    assert!(!held_main(&db, "ask-2", "session-a").unwrap());
+}

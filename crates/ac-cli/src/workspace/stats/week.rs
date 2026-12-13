@@ -42,6 +42,21 @@ pub struct Asked {
     pub answered: bool,
 }
 
+/// Whether `session` held main when the request that asked `question` was recorded, read
+/// from the same bind history delivery uses to tell main's own comments.
+fn held_main(
+    db: &rusqlite::Connection,
+    question: &str,
+    session: &str,
+) -> crate::workspace::Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main_binds b JOIN workspace_requests r ON r.key=?1
+         WHERE b.session=?2 AND b.sequence<r.sequence AND r.sequence<b.until)",
+        [question, session],
+        |row| row.get(0),
+    )?)
+}
+
 /// The questions about each task, with the time of the comment that answered each one.
 pub fn asked(
     db: &rusqlite::Connection,
@@ -49,19 +64,13 @@ pub fn asked(
     questions: &[QuestionView],
 ) -> crate::workspace::Result<Vec<Asked>> {
     use rusqlite::OptionalExtension;
-    let commissions = super::super::lifecycle::all(db)?;
+    super::super::delivery::main_history::ensure(db)?;
     let mut found = Vec::new();
     for view in questions {
         let question = &view.question;
-        let at = &question.recorded_at;
         let respondent = if question.respondent == "commander" {
             Respondent::Commander
-        } else if commissions.iter().any(|c| {
-            c.commission.role == "main"
-                && c.session.as_deref() == Some(question.respondent.as_str())
-                && &c.commission.recorded_at <= at
-                && c.revoked_at.as_ref().is_none_or(|revoked| at < revoked)
-        }) {
+        } else if held_main(db, &question.id, &question.respondent)? {
             Respondent::Main
         } else {
             Respondent::Other
