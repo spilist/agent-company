@@ -144,9 +144,8 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
         return Err("Question evidence page must contain at most 262144 bytes; split it into Markdown grounds and images instead".into());
     }
     send(
-        thread,
+        (thread, &respondent),
         body,
-        &respondent,
         &options,
         about,
         grounds_text.as_deref(),
@@ -156,9 +155,8 @@ pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
 }
 
 fn send(
-    thread: &str,
+    (thread, respondent): (&str, &str),
     body: &str,
-    respondent: &str,
     options: &[String],
     about: Option<types::QuestionSubject>,
     grounds: Option<&str>,
