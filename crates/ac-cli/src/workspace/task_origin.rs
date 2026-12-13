@@ -5,7 +5,7 @@
 //! author and from what arrived after creation. It names records by ID and count only; bodies stay
 //! where `show` already carries them. Nothing here guesses relevance or authorship.
 
-use super::generated::origin_words;
+use super::source_inventory::generated::origin_words;
 use serde_json::{Value, json};
 
 fn find(list: &Value, pred: impl Fn(&Value) -> bool) -> Option<&Value> {

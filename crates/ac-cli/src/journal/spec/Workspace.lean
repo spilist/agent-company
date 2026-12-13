@@ -454,27 +454,6 @@ def historicalSourceKnown (count last digest : Bool) : Bool := count && last && 
 theorem historical_source_wrong_digest_unknown (count last : Bool) :
     historicalSourceKnown count last false = false := by simp [historicalSourceKnown]
 
-/-- What a worker may say about the commander's words at a task's creation. -/
-inductive OriginWords where
-  | verified | noneInScope | unknown
-  deriving Repr, DecidableEq
-
-/-- Only a linked creation scope whose recovery is verified can count the commander's messages;
-a verified scope without one is distinct from a scope nobody can establish. An authority source
-is no input, so it can never stand in for the request. -/
-def originWords (linked verified : Bool) (commander : Nat) : OriginWords :=
-  if linked && verified then (if commander == 0 then .noneInScope else .verified) else .unknown
-
-theorem unlinked_origin_is_unknown (verified : Bool) (commander : Nat) :
-    originWords false verified commander = .unknown := by simp [originWords]
-
-theorem unverified_origin_is_unknown (linked : Bool) (commander : Nat) :
-    originWords linked false commander = .unknown := by simp [originWords]
-
-theorem no_commander_message_is_never_verified (linked verified : Bool) :
-    originWords linked verified 0 ≠ .verified := by
-  unfold originWords; split <;> simp
-
 rust_module rules where
   emit_type Action
   emit_type Guard "#[allow(dead_code)]"
@@ -507,8 +486,6 @@ rust_module rules where
   emit_fn partitionComplete
   emit_fn partitionDestination
   emit_fn historicalSourceKnown
-  emit_type OriginWords "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
-  emit_fn originWords
   emit_type Source
   emit_type Identity
   emit_fn identity

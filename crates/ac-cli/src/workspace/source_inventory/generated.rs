@@ -168,6 +168,32 @@ pub fn row_counted(row: &Row) -> Vec<String> {
     (&(&row.mentions).iter().filter(|&m| counts(row.marked, m.standing)).cloned().collect::<Vec<_>>()).iter().map(|x| x.delivery.to_owned()).collect::<Vec<_>>()
 }
 
+/// What a worker may say about the commander's words at a task's creation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OriginWords {
+    Verified,
+    NoneInScope,
+    Unknown,
+}
+
+/// Only a linked creation scope whose recovery is verified can count the commander's messages;
+/// a verified scope without one is distinct from a scope nobody can establish. An authority source
+/// is no input, so it can never stand in for the request.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn origin_words(linked: bool, verified: bool, commander: u64) -> OriginWords {
+    if linked && verified {
+        if commander == 0 {
+            OriginWords::NoneInScope
+        } else {
+            OriginWords::Verified
+        }
+    } else {
+        OriginWords::Unknown
+    }
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for Origin {
@@ -278,6 +304,26 @@ impl crate::test_lean::Case for Row {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for OriginWords {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Verified" => Self::Verified,
+            "NoneInScope" => Self::NoneInScope,
+            "Unknown" => Self::Unknown,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Verified => serde_json::json!(["Verified"]),
+            Self::NoneInScope => serde_json::json!(["NoneInScope"]),
+            Self::Unknown => serde_json::json!(["Unknown"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
@@ -292,6 +338,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "row_claim" => row_claim(&<Vec<String>>::read(&args[0]), &<Vec<Mention>>::read(&args[1])).show(),
         "row_sender" => row_sender(&<Vec<String>>::read(&args[0]), &<Row>::read(&args[1])).show(),
         "row_counted" => row_counted(&<Row>::read(&args[0])).show(),
+        "origin_words" => origin_words(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         _ => return None,
     })
 }
