@@ -59,14 +59,18 @@ fn requirements_author(revisions: &[Value]) -> &str {
     author
 }
 
-/// Derive the origin summary for `task` from a `show` snapshot.
-pub(crate) fn derive(view: &Value, task: &str) -> Value {
+/// Derive the origin summary for `task` from a `show` snapshot, with the `work_sources` entry the
+/// verdict was judged on, so the caller prints the very source the words came from.
+pub(crate) fn derive(view: &Value, task: &str) -> (Value, Option<Value>) {
     let Some(journal_task) = find(&view["journal"]["tasks"], |t| t["id"] == task) else {
-        return json!({
-            "kind": "unknown",
-            "words": origin_words(false, false, 0),
-            "missing": ["The task is not in this view, so nothing about its words can be established."],
-        });
+        return (
+            json!({
+                "kind": "unknown",
+                "words": origin_words(false, false, 0),
+                "missing": ["The task is not in this view, so nothing about its words can be established."],
+            }),
+            None,
+        );
     };
     let revisions = journal_task["revisions"]
         .as_array()
@@ -118,6 +122,7 @@ pub(crate) fn derive(view: &Value, task: &str) -> Value {
                 .into(),
         );
     }
+    let mut source = None;
     let (kind, words, scope, opening) = if let Some(work) = work {
         let thread = work["thread"].as_str().unwrap_or("");
         let covered = work["basis"]["coverage"]["count"].as_u64();
@@ -126,6 +131,7 @@ pub(crate) fn derive(view: &Value, task: &str) -> Value {
                 .rev()
                 .find(|e| e["task"] == task && e["thread"] == thread)
         });
+        source = entry.cloned();
         let commander = entry
             .filter(|e| e["state"] == "verified" && covered.is_some())
             .and_then(|e| e["messages"].as_array())
@@ -241,7 +247,7 @@ pub(crate) fn derive(view: &Value, task: &str) -> Value {
             json!({"thread": reference, "commander": commander_ids(&comments), "scope": "current"}),
         );
     }
-    json!({
+    let origin = json!({
         "kind": kind,
         "words": words,
         "scope": scope,
@@ -249,7 +255,8 @@ pub(crate) fn derive(view: &Value, task: &str) -> Value {
         "requirements_by": requirements_by,
         "later": later,
         "missing": missing,
-    })
+    });
+    (origin, source)
 }
 
 #[cfg(test)]
@@ -278,7 +285,7 @@ mod tests {
                 {"id": "said", "thread": "origin", "actor": "commander", "sequence": 0},
             ],
         });
-        let o = derive(&view, "t");
+        let (o, _) = derive(&view, "t");
         assert_eq!(o["kind"], "delegated_open");
         assert_eq!(o["words"], "unknown");
         assert_eq!(o["later"]["reference_thread"]["commander"], json!(["said"]));
@@ -296,7 +303,7 @@ mod tests {
             "work_sources": [{"task": "t", "thread": "c", "state": "verified", "messages": [{}]}],
             "comments": [{"id": "seen", "thread": "c", "actor": "commander", "sequence": 1}],
         });
-        let o = derive(&view, "t");
+        let (o, _) = derive(&view, "t");
         assert_eq!(o["words"], "verified");
         assert_eq!(o["later"]["source_conversation"]["state"], "unknown");
         assert!(o["missing"].as_array().unwrap().iter().any(|m| {
@@ -332,7 +339,7 @@ mod tests {
             "threads": [{"id": "own", "target": {"kind": "task", "id": "t"}}, {"id": "other", "target": {"kind": "task", "id": "t"}}],
             "comments": [{"id": "late", "thread": "other", "actor": "commander", "sequence": 9, "recorded_at": "2026-01-02T00:00:00Z"}],
         });
-        let o = derive(&view, "t");
+        let (o, _) = derive(&view, "t");
         assert_eq!(o["kind"], "commander_open");
         assert_eq!(o["words"], "unknown");
         assert!(o["scope"]["opening"].is_null());
