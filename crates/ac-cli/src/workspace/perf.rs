@@ -8,6 +8,17 @@ use std::{
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
+mod incident;
+pub(crate) use incident::{automatic, tick};
+
+fn ratio(ms: f64, baseline: f64) -> Option<f64> {
+    (baseline >= FLOOR_MS).then(|| ms / baseline)
+}
+
+fn slow(ratio: Option<f64>) -> bool {
+    ratio.is_some_and(|r| r > REGRESSION)
+}
+
 pub const REGRESSION: f64 = 1.5;
 pub const FLOOR_MS: f64 = 100.0;
 pub const MAX_LINES: usize = 500;
@@ -35,6 +46,10 @@ pub(crate) struct Ci {
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 struct Row {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    state: Option<incident::State>,
     #[serde(
         default,
         deserialize_with = "optional",
@@ -129,12 +144,19 @@ fn text(path: &Path) -> Option<String> {
     std::io::read_to_string(crate::storage::open_regular(path, false).ok()?).ok()
 }
 
-fn read_rows(file: &Path) -> Vec<Row> {
-    text(file)
-        .unwrap_or_default()
+fn read_rows(file: &Path) -> Result<Vec<Row>> {
+    if !file.try_exists()? {
+        return Ok(Vec::new());
+    }
+    std::io::read_to_string(crate::storage::open_regular(file, false)?)?
         .lines()
-        .filter_map(|line| serde_json::from_str::<Row>(line).ok())
-        .filter(|r| r.ms.is_finite() && r.ms > 0.0)
+        .map(|line| {
+            let row: Row = serde_json::from_str(line)?;
+            if !row.ms.is_finite() || row.ms <= 0.0 {
+                return Err("Invalid stored measurement".into());
+            }
+            Ok(row)
+        })
         .collect()
 }
 
@@ -156,10 +178,20 @@ fn timings(revision: &str) -> Option<(Option<u64>, Option<Ci>)> {
     Some((local, super::landing::manual::installed_ci(commit)))
 }
 
-fn pending_at(store: &Path) -> Option<(String, i64)> {
+fn sample_id() -> Result<String> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|_| "Cannot identify installation attempt")?;
+    Ok(format!("{:032x}", u128::from_le_bytes(bytes)))
+}
+
+fn pending_at(store: &Path) -> Option<(String, i64, Option<String>)> {
     let text = text(&pending_file(store))?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
-    Some((value["rev"].as_str()?.to_string(), value["at"].as_i64()?))
+    Some((
+        value["rev"].as_str()?.to_string(),
+        value["at"].as_i64()?,
+        value["id"].as_str().map(String::from),
+    ))
 }
 
 /// Mark this install attempt as unmeasured until its sample arrives.
@@ -168,7 +200,9 @@ pub(crate) fn mark_pending(store: &Path, revision: &str) -> Result<()> {
     let tmp = pending_file(store).with_extension("json.tmp");
     fs::write(
         &tmp,
-        serde_json::to_string(&serde_json::json!({"rev": revision, "at": now_secs()}))?,
+        serde_json::to_string(
+            &serde_json::json!({"rev": revision, "at": now_secs(), "id":sample_id()?}),
+        )?,
     )?;
     fs::rename(&tmp, pending_file(store))?;
     Ok(())
@@ -176,7 +210,7 @@ pub(crate) fn mark_pending(store: &Path, revision: &str) -> Result<()> {
 
 /// Append one measured line, pruning to the bound while holding the lock.
 /// Never fails the install: callers print the error and keep going.
-pub(crate) fn append(store: &Path, revision: &str, ms: f64) -> Result<()> {
+fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
     if !ms.is_finite() || ms <= 0.0 {
         return Err("perf ms must be positive and finite".into());
     }
@@ -186,16 +220,37 @@ pub(crate) fn append(store: &Path, revision: &str, ms: f64) -> Result<()> {
     let file = series_file(store);
     let _guard = acquire_lock(&lock_file(store))?;
     let now = now_secs();
-    let mut rows = read_rows(&file);
+    let mut rows = read_rows(&file)?;
+    let id = match pending_at(store) {
+        Some((rev, _, Some(id))) if rev == revision => id,
+        _ => sample_id()?,
+    };
+    if rows.last().is_some_and(|row| row.id == id) {
+        fs::remove_file(pending_file(store))?;
+        return Ok(());
+    }
+    let mut state = rows
+        .last_mut()
+        .and_then(|row| row.state.take())
+        .unwrap_or_default();
     rows.retain(|r| (-3600..=MAX_AGE_SECS).contains(&now.saturating_sub(r.at)));
-    rows.push(Row {
+    let mut current = Row {
+        id,
+        state: None,
         local_ms,
         ci,
         rev: revision.to_string(),
         at: now,
         ms,
-    });
-    rows.sort_by_key(|r| r.at);
+    };
+    state.record(
+        origin,
+        rows.last(),
+        &current,
+        installed_rev(store).as_deref() == Some(revision),
+    );
+    current.state = Some(state);
+    rows.push(current);
     write_rows_atomic(&file, &rows[rows.len().saturating_sub(MAX_LINES)..])?;
     let _ = fs::remove_file(pending_file(store));
     Ok(())
@@ -204,7 +259,7 @@ pub(crate) fn append(store: &Path, revision: &str, ms: f64) -> Result<()> {
 /// Upgrade hook: measure and append, degrading to a printed unknown on failure.
 /// The pending marker was written before the units started serving and is
 /// cleared only on success, so a repeat install reads unknown until its sample arrives.
-pub(crate) fn measure_and_append(store: &Path, revision: &str) {
+pub(crate) fn measure_and_append(store: &Path, revision: &str, origin: Option<&str>) {
     let ms = match measure(store) {
         Ok(ms) => ms,
         Err(error) => {
@@ -212,7 +267,7 @@ pub(crate) fn measure_and_append(store: &Path, revision: &str) {
             return;
         }
     };
-    if let Err(error) = append(store, revision, ms) {
+    if let Err(error) = append(store, revision, ms, origin) {
         eprintln!("perf append skipped: {error}");
     }
 }
@@ -230,9 +285,17 @@ pub(crate) fn summary(view: &serde_json::Value) -> String {
 /// corrupt or read-failed states are unknown and never fail the board.
 /// A sample recorded for another revision never reads as current.
 pub(crate) fn status(store: &Path) -> Perf {
-    let mut history = read_rows(&series_file(store));
+    let mut history = read_rows(&series_file(store)).unwrap_or_default();
     history.reverse();
     history.truncate(12);
+    let current_id = history
+        .first()
+        .map(|row| row.id.clone())
+        .unwrap_or_default();
+    for row in &mut history {
+        row.state = None;
+        row.id.clear();
+    }
     let mut result = Perf {
         history,
         level: Level::Unknown,
@@ -254,9 +317,11 @@ pub(crate) fn status(store: &Path) -> Perf {
             );
             return result;
         }
-        if let Some((pending_rev, pending_at)) = pending_at(store)
+        if let Some((pending_rev, pending_at, attempt)) = pending_at(store)
             && pending_rev == installed
-            && cur.at <= pending_at
+            && attempt
+                .as_ref()
+                .map_or(cur.at <= pending_at, |id| *id != current_id)
         {
             result.summary = format!(
                 "state-build: unmeasured for installed build {installed} (attempt pending)"
@@ -285,13 +350,13 @@ pub(crate) fn status(store: &Path) -> Perf {
         );
         return result;
     };
-    let ratio = (prev.ms >= FLOOR_MS).then(|| cur.ms / prev.ms);
+    let ratio = ratio(cur.ms, prev.ms);
     let pair = format!(
         "{} ({:.0}ms) vs {} ({:.0}ms)",
         cur.rev, cur.ms, prev.rev, prev.ms
     );
     let (level, summary) = match ratio {
-        Some(r) if r > REGRESSION => (
+        Some(r) if slow(ratio) => (
             Level::Attention,
             format!("state-build: regression {pair} = {r:.1}x (quiet store, show once)"),
         ),
@@ -330,15 +395,15 @@ mod tests {
     fn first_sample_is_unknown_and_regression_is_attention() {
         let store = tmp();
         assert_eq!(status(&store).level, Level::Unknown);
-        append(&store, "a", 640.0).unwrap();
+        append(&store, "a", 640.0, None).unwrap();
         let one = status(&store);
         assert_eq!(one.level, Level::Unknown, "{one:?}");
         assert_eq!(one.ms, Some(640.0));
-        append(&store, "b", 640.0).unwrap();
+        append(&store, "b", 640.0, None).unwrap();
         let calm = status(&store);
         assert_eq!(calm.level, Level::Ok, "{calm:?}");
         assert_eq!(calm.ratio, Some(1.0));
-        append(&store, "c", 7700.0).unwrap();
+        append(&store, "c", 7700.0, None).unwrap();
         let reg = status(&store);
         assert_eq!(reg.level, Level::Attention, "{reg:?}");
         assert!(reg.summary.contains("12"), "{}", reg.summary);
@@ -350,13 +415,13 @@ mod tests {
         let store = tmp();
         fs::create_dir_all(store.join("runtime/current")).unwrap();
         fs::write(store.join("runtime/current/revision"), "newrev\n").unwrap();
-        append(&store, "oldrev", 640.0).unwrap();
+        append(&store, "oldrev", 640.0, None).unwrap();
         let old = status(&store);
         assert_eq!(old.level, Level::Unknown, "{old:?}");
         assert!(old.summary.contains("newrev"), "{}", old.summary);
-        append(&store, "newrev", 7700.0).unwrap();
+        append(&store, "newrev", 7700.0, None).unwrap();
         let file = series_file(&store);
-        let mut rows = read_rows(&file);
+        let mut rows = read_rows(&file).unwrap();
         let mut current = serde_json::to_value(rows.pop().unwrap()).unwrap();
         current["ci"] = serde_json::json!({"run": 1});
         fs::write(
@@ -379,8 +444,8 @@ mod tests {
         let store = tmp();
         fs::create_dir_all(store.join("runtime/current")).unwrap();
         fs::write(store.join("runtime/current/revision"), "r1\n").unwrap();
-        append(&store, "r1", 640.0).unwrap();
-        append(&store, "r1", 640.0).unwrap();
+        append(&store, "r1", 640.0, None).unwrap();
+        append(&store, "r1", 640.0, None).unwrap();
         assert_eq!(status(&store).level, Level::Ok);
         // Repeat install of the same revision: pending marks unmeasured until its sample arrives.
         mark_pending(&store, "r1").unwrap();
@@ -391,7 +456,7 @@ mod tests {
             "{}",
             pending.summary
         );
-        append(&store, "r1", 660.0).unwrap();
+        append(&store, "r1", 660.0, None).unwrap();
         let now = status(&store);
         assert_eq!(now.level, Level::Ok, "{now:?}");
         let _ = fs::remove_dir_all(&store);
@@ -400,8 +465,8 @@ mod tests {
     #[test]
     fn bound_and_floor_hold() {
         let store = tmp();
-        append(&store, "a", 50.0).unwrap();
-        append(&store, "b", 7700.0).unwrap();
+        append(&store, "a", 50.0, None).unwrap();
+        append(&store, "b", 7700.0, None).unwrap();
         let below = status(&store);
         assert_eq!(
             below.level,
@@ -409,7 +474,7 @@ mod tests {
             "below floor must not alert: {below:?}"
         );
         for i in 0..(MAX_LINES as u64 + 10) {
-            append(&store, &format!("r{i:04}"), 100.0).unwrap();
+            append(&store, &format!("r{i:04}"), 100.0, None).unwrap();
         }
         let history = status(&store).history;
         assert_eq!(history.len(), 12);
