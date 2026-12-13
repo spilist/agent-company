@@ -34,6 +34,14 @@ theorem seat_candidate_excludes_automatic_incidents (ready taken held predecesso
       ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧ routed = true ∧ incident = false := by
   cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;> cases incident <;> decide
 
+/-- A task that is no candidate without an open predecessor and with a routable conversation is no
+candidate under any predecessor or route, so a tick can rule it out from the journal alone. -/
+theorem favorable_facts_bound_every_candidate (ready taken held predecessor routed : Bool)
+    (h : seatCandidate ready taken held false true = false) :
+    seatCandidate ready taken held predecessor routed = false := by
+  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;>
+    simp_all [seatCandidate]
+
 /-- What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
 nothing. Landing priority applies within the repository. -/
 inductive SeatAct where
@@ -56,6 +64,9 @@ theorem landing_outranks_a_new_start (enabled freeSlot hasWork : Bool) :
 
 theorem a_full_loop_needs_no_board (enabled landingPending hasWork : Bool) :
     seatAct enabled landingPending false hasWork = .idle := by simp [seatAct]
+
+theorem a_loop_without_work_needs_no_board (enabled landingPending freeSlot : Bool) :
+    seatAct enabled landingPending freeSlot false = .idle := by simp [seatAct]
 
 theorem an_enabled_loop_with_slot_and_work_starts (enabled freeSlot hasWork : Bool)
     (h : enabled = true) (f : freeSlot = true) (w : hasWork = true) :
@@ -103,6 +114,23 @@ structure Facts where
   dirty : Bool
   assigned : Bool
   alive : Bool
+
+/-- A restart key follows the same attempt, its live route and the revision created by assignment. -/
+def restartKey (attempt routed : Bool) (before current : Nat) (sameGeneration : Bool) : Bool :=
+  attempt && routed && before < current && current == before + 1 && sameGeneration
+
+/-- A wait is overtaken by any later revision while no claim has started another generation.
+    Ready after a wait already implies a later revision; the comparison only guards bad data. -/
+def overtaken (waited current : Nat) (sameGeneration : Bool) : Bool :=
+  sameGeneration && waited < current
+
+def restartEvidence (exact ready keyless unowned samePane : Bool) : Bool :=
+  exact && ready && keyless && unowned && samePane
+
+/-- Only a proven, displaced restart can stand as marked without an exit file. -/
+def displaced (f : Facts) (proven : Bool) : Bool :=
+  proven && !f.marked && !f.dirty && !f.taken && !f.assigned &&
+    (f.gone || (f.matching && (f.certain || f.exited)))
 
 /-- A detected trust prompt is actionable only in the still-running recorded startup pane. -/
 def trustAlert (f : Facts) (child detected : Bool) : Bool :=
@@ -201,6 +229,10 @@ rust_module rules where
   emit_fn landingFull
   emit_fn seatAct
   emit_type Facts
+  emit_fn restartKey
+  emit_fn overtaken
+  emit_fn restartEvidence
+  emit_fn displaced
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand

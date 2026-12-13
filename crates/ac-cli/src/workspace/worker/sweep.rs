@@ -12,6 +12,18 @@ use std::{
 };
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
+const PREFIX: &str = "Worker ";
+
+/// A prior view can rule out work, but never authorize a retract.
+pub(super) fn may_have_worker_rows(view: &Value) -> bool {
+    view["conditions"].as_array().is_none_or(|rows| {
+        rows.iter().any(|row| {
+            row["subject"]
+                .as_str()
+                .is_none_or(|subject| subject.starts_with(PREFIX))
+        })
+    })
+}
 
 fn tag(prefix: &str) -> String {
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
@@ -58,7 +70,7 @@ pub fn sweep_ended(endpoint: &str, starter: &Path) {
         let Some(subject) = condition.get("subject").and_then(Value::as_str) else {
             continue;
         };
-        let Some(rest) = subject.strip_prefix("Worker ") else {
+        let Some(rest) = subject.strip_prefix(PREFIX) else {
             continue;
         };
         let name = SUFFIXES
