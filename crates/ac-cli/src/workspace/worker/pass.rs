@@ -52,6 +52,22 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         assigned,
         alive,
     };
+    if record["agent"] == "opencode" {
+        let registered = named(&view["sessions"], "id", &json!(name))
+            .filter(|s| s["engine"] == record["agent"])
+            .and_then(|s| s["provider_session"].as_str());
+        super::outcome::Check {
+            record: &record,
+            agent,
+            facts: &facts,
+            registered,
+            sortie: task
+                .and_then(|t| super::outcome::active(t, name))
+                .unwrap_or(&Value::Null),
+            comments: &view["comments"],
+        }
+        .sync(endpoint, &credentials::path(store, Some(name))?)?;
+    }
     let acting = fs::read_to_string(starter)?;
     let acting = acting.split_once(':').map(|(session, _)| session);
     let restart = super::lost_restart::Restart {
