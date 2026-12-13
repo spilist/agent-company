@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { resolve } from 'node:path';
-import { threadTitle, type Comment, type Thread, type Workspace } from '../src/workspace.ts';
+import type { Comment, Thread, Workspace } from '../src/workspace.ts';
 import { shot } from './comment-fixture.ts';
 
 const head = 'a'.repeat(40);
@@ -28,15 +28,6 @@ function fixture(): Workspace {
     },
   } as Workspace;
 }
-
-test('first read does not mistake an unmarked projection for an ordinary title', () => {
-  const data = fixture();
-  const thread = data.threads[0]!;
-  data.comments = [said(1, 'owner', '{"verdict":"private-marker"}', { landing_review: true }), said(2, 'owner', 'Ordinary title')];
-  const first = { ...data, view: 'first', written: 0, comments: [{ thread: 'work', body: data.comments[0]!.body }] };
-  expect(threadTitle(first, thread)).toBe('Work');
-  expect(threadTitle(data, thread)).toBe('Ordinary title');
-});
 
 // A report whose review has no receipt is unknown, not a pass. A head-bound review with a
 // receipt is a pass. Both read as one line on the report card without repeating the summary.
@@ -81,7 +72,7 @@ test('report card shows one-line review status for its own commit', async ({ pag
 // Landing review records in both wire shapes. #376 sends `landing_review` true (written as main)
 // or false; #382 sends it only as true and adds `main_at_write`. Other comments carry neither.
 const said = (sequence: number, actor: string, body: string, more: Partial<Comment> = {}): Comment => ({
-  sequence, id: `comment-${sequence}`, thread: 'work', actor, body, recorded_at: `2026-12-09T00:0${sequence}:00.000Z`,
+  sequence, id: `comment-${sequence}`, thread: 'work', actor, body, recorded_at: `2026-12-09T00:${String(sequence).padStart(2, '0')}:00.000Z`,
   source: { session: 'ac.workspace', event: `comment-${sequence}`, snapshot: `digest-${sequence}` },
   acknowledged_by: [], images: [], report: null, report_commit: null, mark: 'covered', ...more,
 });
@@ -101,10 +92,23 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
       said(4, 'owner', JSON.stringify({ review: receipt, verdict: 'blocker' }), { report: 'report', report_commit: head, landing_review: false }),
       said(5, 'owner', '보고 report의 독립 검토 (unknown): no Independent review for this head', { landing_review: true }),
     ];
+    const titles = ['Ordinary title', '{"verdict":"unmarked"}'];
+    const openings = titles.map((body, i) => ({ thread: `main-${i}`, body }));
+    for (const [i, title] of [...titles, ''].entries()) {
+      const thread = `main-${i}`, base = data.threads[0]!;
+      data.threads.push({ ...base, id: thread, target: { kind: 'main' }, status: { ...base.status, also_needs_me: true } });
+      data.boards.list[1]!.threads.push(thread);
+      data.comments.push(said(6 + i * 2, 'reviewer', 'Review only', { thread, landing_review: true }));
+      if (title) data.comments.push(said(7 + i * 2, 'reviewer', title, { thread }));
+    }
+    const reads: string[] = [];
     await page.route('https://workspace.test/agent-company/**', async route => {
       const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
-      if (path === 'api/state') await route.fulfill({ json: data });
-      else if (path === 'api/identity') await route.fulfill({ status: 404 });
+      if (path === 'api/state') {
+        const view = route.request().headers()['ac-view'] ?? 'full';
+        reads.push(view);
+        await route.fulfill({ json: view === 'first' ? { ...data, view, written: 0, comments: openings } : data });
+      } else if (path === 'api/identity') await route.fulfill({ status: 404 });
       else if (path === 'api/images/record-image') await route.fulfill({ contentType: 'image/png', body: Buffer.from(pixel, 'base64') });
       else if (path.startsWith('api/')) await route.fulfill({ status: 405 });
       else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
@@ -112,6 +116,19 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     await page.goto('https://workspace.test/agent-company/');
     await page.getByLabel('Access key', { exact: true }).fill('read-only-browser-test');
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    const checkTitles = async () => {
+      for (const [i, title] of [...titles, 'Main role'].entries()) {
+        await expect(page.locator(`[data-also="main-${i}"] span`)).toHaveText(`${title} ↗`);
+      }
+    };
+    if (width === 390) {
+      await checkTitles();
+      await shot(page, info, 'p390-landing-first');
+      expect([...new Set(reads)]).toEqual(['first']);
+      await page.getByRole('button', { name: 'Open new request, goals and conversations' }).click();
+    }
+    await expect(page.locator('.first-read')).toHaveCount(0);
+    await checkTitles();
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
     await page.locator('[data-board="mission:goal"]').getByRole('link', { name: 'Goal', exact: true }).click();
     // The board note's last words skip the records and show the last ordinary message.
