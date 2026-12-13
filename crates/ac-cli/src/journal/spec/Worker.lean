@@ -54,6 +54,9 @@ theorem a_disabled_loop_starts_nothing (landingPending freeSlot hasWork : Bool) 
 theorem landing_outranks_a_new_start (enabled freeSlot hasWork : Bool) :
     seatAct enabled true freeSlot hasWork = .idle := by simp [seatAct]
 
+theorem a_full_loop_needs_no_board (enabled landingPending hasWork : Bool) :
+    seatAct enabled landingPending false hasWork = .idle := by simp [seatAct]
+
 theorem an_enabled_loop_with_slot_and_work_starts (enabled freeSlot hasWork : Bool)
     (h : enabled = true) (f : freeSlot = true) (w : hasWork = true) :
     seatAct enabled false freeSlot hasWork = .start := by simp [seatAct, h, f, w]
