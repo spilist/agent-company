@@ -240,6 +240,9 @@ mod tests {
         assert!(recover(&db, &queue(), false, true).is_err());
         assert!(reserve(&db, &items[0].1, &ready).is_err());
         drop(db);
+        // A parallel test may fork while this descriptor is open. Release the shared
+        // file description explicitly before simulating an immediate new pass.
+        lock.unlock().unwrap();
         drop(lock);
         let _lock = super::super::lock(dir.path()).unwrap();
         let db = Connection::open(path).unwrap();
