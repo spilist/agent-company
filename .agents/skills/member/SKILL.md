@@ -76,7 +76,8 @@ When the task cannot be taken, comment why (show-only) and stop.
 2. Before reporting, give two fresh read-only reviewers the latest originals first, then the plan and diff for [critique](../critique/SKILL.md) of the delivered result as the commander will see it (on a phone for page work).
    Record both verdicts on the thread, fix departures and show what ruled out the counterexample in the relevant condition’s evidence.
    Keep them as review records the same way, on a proposal of the plan and diff summary, each `review` naming in `commit` the full head the reviewer read; dispose every finding, citing the fixing commit in an Act Before Ship resolution.
-   The report card shows a pass only when that head is the reported commit, so review again after a later fix instead of reporting an earlier review.
+   The report card shows a pass only when that head is the reported commit and no finding of any earlier head or plan stays unresolved, so review again after a later fix instead of reporting an earlier review.
+   These proposals carry reviews only; never publish them, and propose a knowledge conclusion separately.
    Run any claim that can be run; what cannot be run is not a pass.
 3. `report` with `commit` set only for repository changes to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, `gate` with `status` `pass`/`fail`/`not_run` and its `observation`, and a `summary` that names any condition left unmet.
 4. End the turn and take no other work; the pass that follows closes the session and releases the slot.

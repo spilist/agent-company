@@ -6,7 +6,7 @@
 {#if proposal}
   <p class="muted">{proposal.critique_status} · {proposal.critique?.reason ?? 'Legacy coverage unknown'}</p>
   {#each proposal.reviews as critique}
-    <details><summary>{critique.lens} · delivered {critique.verdict} · {critique.complete ? 'complete' : 'incomplete'} · {critique.available ? 'available' : 'unavailable'}{critique.commit ? ` · for ${critique.commit.slice(0, 7)}${critique.commit === head ? '' : ' · earlier head'}` : ''}</summary>
+    <details><summary>{critique.lens} · delivered {critique.verdict} · {critique.complete ? 'complete' : 'incomplete'} · {critique.available ? 'available' : 'unavailable'}{critique.commit ? ` · for ${critique.commit.slice(0, 7)}${critique.commit === head ? '' : ' · not the reported head'}` : ''}</summary>
       <p>Context: <code>{critique.context}</code> · recorded by {critique.recorder}{#if critique.receipt}{' · receipt '}<code>{critique.receipt}</code>{/if}</p><p>{critique.provenance}</p><p>Unread scope: {critique.unread}</p>
       {#each critique.evidence as evidence}<p>{evidence.observation} · <code>{evidence.reference}</code></p>{/each}
       {#each critique.findings as finding}<p><strong>{finding.id}:</strong> {finding.description}</p>{#each finding.evidence as evidence}<p>{evidence.observation} · <code>{evidence.reference}</code></p>{/each}{/each}

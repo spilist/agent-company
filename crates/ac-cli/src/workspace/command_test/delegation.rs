@@ -577,7 +577,15 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
         .to_owned();
     let (head_x, head_y) = ("3".repeat(40), "4".repeat(40));
     for context in [
-        "intent", "state", "block", "second", "defer", "late", "plan",
+        "intent",
+        "state",
+        "block",
+        "second",
+        "defer",
+        "late",
+        "plan",
+        "planfinding",
+        "gitless",
     ] {
         keep_result(&w, task, &format!("kept-{context}"));
     }
@@ -595,6 +603,10 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
     let mut unkept = bound(&w, task, "plan", "unkept", &head_x);
     unkept["review"]["receipt"] = json!("no-such-message");
     w.reject("unkept-receipt", "worker-a", unkept);
+    // One kept result backs one review only: a summary cannot stand for two perspectives.
+    let mut shared = bound(&w, task, "plan", "state", &head_x);
+    shared["review"]["receipt"] = json!("kept-intent");
+    w.reject("shared-receipt", "worker-a", shared);
     w.apply(
         "state-x",
         "worker-a",
@@ -669,5 +681,27 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
         bound(&w, task, "plan", "second", &head_y),
     );
     assert_eq!(card(&w, &report_y)["status"], "unknown");
+    // A finding left unresolved on the plan, which names no head, blocks the reported head's card.
+    let mut planned = review(&w, task, "plan", "planfinding", "planfinding");
+    planned["review"]["receipt"] = json!("kept-planfinding");
+    planned["review"]["findings"] = json!([{"id":"scope","description":"The plan omits a case.","evidence":[{"reference":"fixture","observation":"Case missing."}]}]);
+    w.apply("plan-finding", "worker-a", planned);
+    assert_eq!(card(&w, &report_y)["status"], "blocked");
+    w.apply("plan-settled","worker-a",json!({"operation":"dispose","thread":task,"review":"plan-finding","dispositions":[{"finding":"scope","decision":"act_before_ship","reason":"Cover the case.","resolution":[{"reference":"head Y","observation":"The case is covered at head Y."}]}]}));
+    assert_eq!(card(&w, &report_y)["status"], "unknown");
+    // A later report without a commit falls back to the head its proposal's basis report named.
+    w.apply("after-y", "worker-a", proposal(&w, task, 2));
+    let expected = basis(&w, task)["task"]["expected"].clone();
+    w.apply("report-z","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported a document-only change.","commit":null,"evidence":[{"reference":"fixture","observation":"No commit."}]}));
+    w.reject(
+        "gitless-plan",
+        "worker-a",
+        bound(&w, task, "plan", "gitless", &head_y),
+    );
+    w.apply(
+        "gitless-after-y",
+        "worker-a",
+        bound(&w, task, "after-y", "gitless", &head_y),
+    );
     let _ = document;
 }

@@ -392,10 +392,13 @@ theorem attention_is_listed_before_unknown_and_unknown_before_fine :
     urgency .attention < urgency .unknown ∧ urgency .unknown < urgency .ok := by decide
 
 /-- The review status one line on a report card shows for that report's own commit, computed by
-the server from the reviews recorded with that exact commit. A commitless report is unknown. Any
-unresolved finding, or a delivered block without findings, at that commit is blocked, whatever else
-passed. Fewer credited reviews than the proposal's critique selection, or a selection of zero, is
-unknown, never a pass. A delivered block whose findings were all settled without a fix is shown as
+the server from the reviews on the proposals of the task's conversations. A commitless report is
+unknown. Any unresolved finding, or a delivered block without findings, on any of those reviews,
+whatever head or plan it was delivered on, is blocked, whatever else passed. Coverage counts only
+reviews recorded with the report's exact commit, per proposal: fewer credited reviews than that
+proposal's critique selection, or a selection of zero, is unknown, never a pass; the server reads
+the card as covered when some proposal of the task meets its own selection, and shows the receipt
+of that proposal's first credited review. A delivered block whose findings were all settled without a fix is shown as
 overruled, so a disposition never turns a reviewer's block into a pass. The web client draws the
 status and repeats no rule. -/
 inductive ReviewStatus where
@@ -412,6 +415,13 @@ theorem an_undisposed_finding_is_unresolved (promisesFix resolved : Bool) :
 
 theorem a_promised_fix_without_evidence_is_unresolved :
     findingUnresolved true true false = true := by decide
+
+/-- A review blocks when it delivered a block without naming a finding, or any of its findings is
+unresolved. -/
+def reviewBlocking (blockVerdict findingsEmpty anyUnresolved : Bool) : Bool :=
+  (blockVerdict && findingsEmpty) || anyUnresolved
+
+theorem a_bare_block_blocks : reviewBlocking true true false = true := by decide
 
 /-- Credited reviews cover a commit when the proposal selected review at all and at least that
 many distinct contexts and perspectives were credited at that commit. -/
@@ -554,6 +564,7 @@ rust_module rules where
   emit_fn reportBound
   emit_type ReviewStatus "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn findingUnresolved
+  emit_fn reviewBlocking
   emit_fn reviewCovered
   emit_fn reviewStatus
   emit_fn offerable

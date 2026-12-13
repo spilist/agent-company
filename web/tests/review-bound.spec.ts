@@ -76,7 +76,7 @@ test('report card shows one-line review status for its own commit', async ({ pag
   await pane2.locator('details.proposal > summary').click();
   const summaries = pane2.locator('details.proposal details > summary');
   await expect(summaries.nth(0)).toHaveText(`intent · delivered pass · complete · available · for ${head.slice(0, 7)}`);
-  await expect(summaries.nth(1)).toHaveText('intent · delivered pass · complete · available · for bbbbbbb · earlier head');
+  await expect(summaries.nth(1)).toHaveText('intent · delivered pass · complete · available · for bbbbbbb · not the reported head');
   await summaries.nth(1).click();
   await expect(pane2.getByText('receipt review-head-b')).toBeVisible();
 });

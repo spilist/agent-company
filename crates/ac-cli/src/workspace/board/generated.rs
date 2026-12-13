@@ -595,10 +595,13 @@ pub fn report_bound(has_report: bool, found: bool, same_work: bool) -> bool {
 }
 
 /// The review status one line on a report card shows for that report's own commit, computed by
-/// the server from the reviews recorded with that exact commit. A commitless report is unknown. Any
-/// unresolved finding, or a delivered block without findings, at that commit is blocked, whatever else
-/// passed. Fewer credited reviews than the proposal's critique selection, or a selection of zero, is
-/// unknown, never a pass. A delivered block whose findings were all settled without a fix is shown as
+/// the server from the reviews on the proposals of the task's conversations. A commitless report is
+/// unknown. Any unresolved finding, or a delivered block without findings, on any of those reviews,
+/// whatever head or plan it was delivered on, is blocked, whatever else passed. Coverage counts only
+/// reviews recorded with the report's exact commit, per proposal: fewer credited reviews than that
+/// proposal's critique selection, or a selection of zero, is unknown, never a pass; the server reads
+/// the card as covered when some proposal of the task meets its own selection, and shows the receipt
+/// of that proposal's first credited review. A delivered block whose findings were all settled without a fix is shown as
 /// overruled, so a disposition never turns a reviewer's block into a pass. The web client draws the
 /// status and repeats no rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -616,6 +619,14 @@ pub enum ReviewStatus {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn finding_unresolved(disposed: bool, promises_fix: bool, resolved: bool) -> bool {
     !disposed || (promises_fix && !resolved)
+}
+
+/// A review blocks when it delivered a block without naming a finding, or any of its findings is
+/// unresolved.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_blocking(block_verdict: bool, findings_empty: bool, any_unresolved: bool) -> bool {
+    (block_verdict && findings_empty) || any_unresolved
 }
 
 /// Credited reviews cover a commit when the proposal selected review at all and at least that
@@ -940,6 +951,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "urgency" => urgency(Case::read(&args[0])).show(),
         "report_bound" => report_bound(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "finding_unresolved" => finding_unresolved(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "review_blocking" => review_blocking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "review_covered" => review_covered(Case::read(&args[0]), Case::read(&args[1])).show(),
         "review_status" => review_status(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "offerable" => offerable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

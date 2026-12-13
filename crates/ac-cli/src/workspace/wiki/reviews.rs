@@ -71,8 +71,10 @@ fn expected_commit(db: &Connection, proposal: &Proposal) -> Result<Option<String
         .and_then(|r| r.commit.clone()))
 }
 fn blocking(entry: &RecordedReview) -> bool {
-    (entry.review.verdict == Verdict::Block && entry.review.findings.is_empty())
-        || entry.review.findings.iter().any(|f| {
+    board::review_blocking(
+        entry.review.verdict == Verdict::Block,
+        entry.review.findings.is_empty(),
+        entry.review.findings.iter().any(|f| {
             let settled = entry.dispositions.iter().find(|d| d.finding == f.id);
             board::finding_unresolved(
                 settled.is_some(),
@@ -81,7 +83,8 @@ fn blocking(entry: &RecordedReview) -> bool {
                 }),
                 settled.is_some_and(|d| evidence(&d.resolution)),
             )
-        })
+        }),
+    )
 }
 fn eligible(proposal: &Proposal, entry: &RecordedReview, want: &Option<String>) -> bool {
     let review = &entry.review;
@@ -180,11 +183,13 @@ pub fn report_status(
     let want = Some(commit.clone());
     let (mut blocked, mut delivered_block, mut covered, mut receipt) = (false, false, false, None);
     for proposal in proposals {
-        let entries: Vec<RecordedReview> = recorded(db, &proposal.id)?
+        let all = recorded(db, &proposal.id)?;
+        // A finding left unresolved on any head or plan of the task blocks every card.
+        blocked |= all.iter().any(blocking);
+        let entries: Vec<RecordedReview> = all
             .into_iter()
             .filter(|e| e.review.commit.as_ref() == Some(commit))
             .collect();
-        blocked |= entries.iter().any(blocking);
         delivered_block |= entries.iter().any(|e| e.review.verdict == Verdict::Block);
         let credited = credited(proposal, &entries, &want);
         let needed = proposal
@@ -234,8 +239,13 @@ pub fn record(
             params![receipt, proposal.thread],
             |r| r.get(0),
         )?;
-        if !kept {
-            return Err("A review receipt must be the ID of a message in the proposal's conversation that keeps the delivered result".into());
+        let cited: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_reviews WHERE proposal=?1 AND json_extract(document,'$.receipt')=?2)",
+            params![proposal.id, receipt],
+            |r| r.get(0),
+        )?;
+        if !kept || cited {
+            return Err("A review receipt must be the ID of a message in the proposal's conversation that keeps this review's own delivered result".into());
         }
     }
     let want = expected_commit(db, proposal)?;
