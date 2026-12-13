@@ -319,7 +319,16 @@ fn verify_docs() -> Result {
 
 fn verify() -> Result {
     phase("Isolation", || isolation(false))?;
+    let slot = git(&["rev-parse", "--absolute-git-dir"])?
+        != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    if slot {
+        prepare::own_tools()?;
+        prepare::tools_share()?;
+    }
     phase("Doctor", pins::doctor)?;
+    if slot {
+        phase("Web dependencies", prepare::share)?;
+    }
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
     phase("TLC models and broken variants", formal::models)?;

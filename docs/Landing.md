@@ -575,15 +575,9 @@ git merge origin/main
 
 Resolve any merge conflicts before running the Cargo commands.
 Keep the Rust targets when porting recipe changes.
-For a shared slot or one with no tools yet, run `cargo xtask tools-share`.
-If `.tools/bin` or `.tools/lib` is a private directory, keep the private tools and skip that command.
 Regenerate changed contracts with `cargo xtask generate` when needed.
-Then run both commands in the updated slot.
-
-```sh
-cargo xtask web-share
-cargo xtask verify
-```
+Run `cargo xtask verify` in the updated slot. It links missing tools from the bootstrapped primary checkout, keeps private tool directories and checks the Node pin before preparing web dependencies.
+When the installed lock differs, npm installs in the slot. The primary checkout still needs its own [initial setup](Development.md).
 
 Report the actual gate and obtain fresh review and CI for the updated head.
 
