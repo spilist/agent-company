@@ -179,7 +179,7 @@ fn tick(
             params![task, report],
             |r| r.get(0),
         )?;
-        if fenced || root.join("landing-install.json").exists() {
+        if fenced || (!serial && root.join("landing-install.json").exists()) {
             tx.commit()?;
             return Err(
                 "Stale report has an uncertain installation; reconcile its unit before continuing"

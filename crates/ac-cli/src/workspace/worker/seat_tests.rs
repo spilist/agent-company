@@ -54,7 +54,7 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
         INSERT INTO landing_progress VALUES('a','a','active'),('b','b','active'),('c','c','active'),('d','d','active'),('e','e','active');
         INSERT INTO tasks SELECT task,json_object('state',json_object('phase','reported'),'latest_report',report) FROM landing_progress;"#).unwrap();
     crate::workspace::landing::checks::prepare(&db).unwrap();
-    db.execute_batch(r#"INSERT INTO landing_checks VALUES('a','{"ready":false}'),('b','{"ready":false}'),('c','{"ready":true}'),('d','{"ready":true}');"#).unwrap();
+    db.execute_batch(r#"INSERT INTO landing_checks VALUES('a','{'),('b','{"ready":false}'),('c','{"ready":true}'),('d','{"ready":true}');"#).unwrap();
     assert!(!landing_full(&db).unwrap());
     db.execute("INSERT INTO landing_install_fence VALUES('e','e')", [])
         .unwrap();

@@ -51,7 +51,7 @@ pub(super) fn record(db: &Connection, work: &Work, facts: &Value) -> Result<()> 
     if facts["action"] == "done" {
         // Main advanced. An outstanding question still refers to the original head.
         db.execute(
-            "DELETE FROM landing_checks WHERE json_extract(snapshot,'$.ready')=1",
+            "DELETE FROM landing_checks WHERE CASE WHEN json_valid(snapshot) THEN json_type(snapshot,'$.ready')='true' ELSE 0 END",
             [],
         )?;
     }
@@ -172,7 +172,7 @@ pub(in crate::workspace) fn load(db: &Connection) -> Result<u64> {
     if !db.table_exists(None, "landing_checks")? {
         return Ok(0);
     }
-    let mut rows = db.prepare("SELECT p.status='active', coalesce(json_extract(c.snapshot,'$.ready'),0), f.report IS NOT NULL
+    let mut rows = db.prepare("SELECT p.status='active', CASE WHEN json_valid(c.snapshot) THEN json_type(c.snapshot,'$.ready') IS 'true' ELSE 0 END, f.report IS NOT NULL
         FROM landing_progress p JOIN tasks t ON t.id=p.task AND p.status='active'
         LEFT JOIN landing_checks c ON c.report=p.report
         LEFT JOIN landing_install_fence f ON f.report=p.report AND f.task=p.task

@@ -414,6 +414,16 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
             assert!(!w.store.join("landing-install.json").exists() && hold.exists());
             w.apply("clear-install", "worker-a", json!({"operation":"withdraw_question","thread":task,"question":"pause-install","reason":"Settled"}));
             assert_eq!(log().matches(reason).count(), 1);
+            wait(&root, "installation reserved", || {
+                w.store.join("landing-install.json").exists()
+                    && fs::read_to_string(&revision).ok() == Some(merged.clone())
+            });
+            w.stop();
+            let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+            // An unrelated superseded report must not prevent the owner from completing.
+            db.execute("INSERT INTO landing_progress(task,report,status) VALUES('superseded','old','active')", []).unwrap();
+            assert!(hold.exists() && w.store.join("landing-install.json").exists());
+            w.start();
         }
         wait(&root, "installation", || {
             !hold.exists() && fs::read_to_string(&revision).ok() == Some(merged.clone())
