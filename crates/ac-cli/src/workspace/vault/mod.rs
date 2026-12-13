@@ -127,7 +127,11 @@ fn project(slug: &str, destination: &str, key: &str, args: &[String]) -> Result<
             if input.limit() == 0 {
                 return Err(format!("Workspace snapshot exceeds {SHOW_MIB} MiB").into());
             }
-            let view = snapshot.map_err(|_| "Invalid workspace snapshot")?;
+            let view = match snapshot {
+                Ok(view) => view,
+                Err(error) if error.is_io() => return Err(error.into()),
+                Err(_) => return Err("Invalid workspace snapshot".into()),
+            };
             view.repositories
                 .into_iter()
                 .find(|r| r.slug == slug)
