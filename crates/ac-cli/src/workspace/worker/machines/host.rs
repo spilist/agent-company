@@ -78,17 +78,16 @@ fn read(row: &rusqlite::Row) -> rusqlite::Result<Reservation> {
 const COLUMNS: &str =
     "SELECT name,task,host,expected,generation,reserved_at,state FROM peer_starts";
 
-fn ledger(store: &Path) -> Result<Connection> {
+pub(super) fn ledger(store: &Path) -> Result<Connection> {
     let db = seat::reserved_db(store)?;
     db.execute_batch(TABLE)?;
     Ok(db)
 }
 
-/// Reservations not yet finished. A ledger that exists but cannot be read stops every starter.
-pub(in crate::workspace::worker) fn open(store: &Path) -> Result<Vec<Reservation>> {
+fn read_ledger(store: &Path) -> Result<Option<Connection>> {
     let path = store.join("worker-resume.sqlite");
     if !path.exists() {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let db = storage::read_database(&path)?;
     let table: Option<i64> = db
@@ -98,12 +97,54 @@ pub(in crate::workspace::worker) fn open(store: &Path) -> Result<Vec<Reservation
             |r| r.get(0),
         )
         .optional()?;
-    if table.is_none() {
+    Ok(table.map(|_| db))
+}
+
+/// Reservations not yet finished. A ledger that exists but cannot be read stops every starter.
+pub(in crate::workspace::worker) fn open(store: &Path) -> Result<Vec<Reservation>> {
+    let Some(db) = read_ledger(store)? else {
         return Ok(Vec::new());
-    }
+    };
     let mut statement = db.prepare(&format!("{COLUMNS} WHERE state!='finished'"))?;
     let rows = statement.query_map([], read)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// One row of the peer ledger as evidence: the session name, task, host, the CLI it
+/// registered and whether registration completed.
+pub(super) struct PeerStart {
+    pub name: String,
+    pub task: String,
+    pub host: String,
+    pub agent: Option<String>,
+    pub registered: bool,
+}
+
+/// Every peer reservation, including finished ones. Every peer start writes this ledger, so
+/// a missing file or table means none was recorded. `None` means the ledger cannot be read,
+/// so a remote origin is unknown rather than manual. Only a registered or
+/// finished row with its CLI is evidence of a start; a reserved row may hide a registration
+/// whose ledger update was lost, so it leaves its session's origin unknown.
+pub(super) fn evidence(store: &Path) -> Option<Vec<PeerStart>> {
+    let Some(db) = read_ledger(store).ok()? else {
+        return Some(Vec::new());
+    };
+    let mut statement = db
+        .prepare("SELECT name,task,host,agent,state FROM peer_starts")
+        .ok()?;
+    let rows = statement
+        .query_map([], |r| {
+            let state: String = r.get(4)?;
+            Ok(PeerStart {
+                name: r.get(0)?,
+                task: r.get(1)?,
+                host: r.get(2)?,
+                agent: r.get(3)?,
+                registered: matches!(state.as_str(), "registered" | "finished"),
+            })
+        })
+        .ok()?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().ok()
 }
 
 /// The seat reason for a task a peer holds: the worker, host and reservation time.

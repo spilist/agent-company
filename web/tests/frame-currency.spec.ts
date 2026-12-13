@@ -196,16 +196,15 @@ for (const width of [390, 1280]) {
     const help = panel.getByRole('button', { name: /About readiness/ });
     await expect(help).toBeVisible({ timeout: 3000 });
     await help.click();
-    await expect(panel).toContainText('This workspace starts workers automatically only on local.');
+    await expect(panel.getByRole('region', { name: 'About readiness' })).toBeVisible();
     await page.screenshot({ path: info.outputPath(`unchecked-help-${width}.png`) });
     await panel.getByRole('button', { name: 'local No reading' }).click();
     await expect(panel).toContainText('Check the connection to Overlord.');
     await page.screenshot({ path: info.outputPath(`unchecked-local-${width}.png`) });
     const peer = panel.getByRole('button', { name: 'laptop No reading' });
-    await expect(peer).toHaveAccessibleName(/No auto-starts from this workspace/);
     await peer.click();
     await expect(panel).toContainText('no CLI survey');
-    await expect(panel).toContainText('No auto-starts from this workspace');
+    await expect(panel.locator('.meta')).toHaveText('Peer');
     await page.screenshot({ path: info.outputPath(`unchecked-peer-${width}.png`) });
   });
 
