@@ -1,27 +1,31 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { Fixture } from './workspace-fixture.ts';
+
+async function pushBrowser(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'Notification', { value: { get permission() { return sessionStorage.getItem('testPermission') ?? 'default'; }, requestPermission: async () => 'granted' } });
+    Object.defineProperty(window, 'PushManager', { value: function PushManager() {} });
+    const previous = { endpoint: 'https://push.test/ac', options: { applicationServerKey: new Uint8Array([1, 2, 3]).buffer }, getKey: () => new Uint8Array([1, 2, 3]).buffer, unsubscribe: async () => { Object.assign(window, { oldUnsubscribed: true }); return true; } };
+    Object.defineProperty(navigator, 'serviceWorker', { value: { getRegistration: async () => undefined, register: async () => ({ active: true, pushManager: { getSubscription: async () => previous, subscribe: async () => previous } }) } });
+    const original = window.open;
+    window.open = (url, target, features) => {
+      const popup = original.call(window, 'about:blank', target, features);
+      Object.assign(window, { testPopup: popup, testPopupUrl: String(url) });
+      return popup;
+    };
+  });
+}
 
 test('device settings preserve the selected route on errors and verify Overlord enrollment replies', async ({ page }) => {
   const fixture = new Fixture();
   const writes: Record<string, unknown>[] = [];
-  let stored = { route: 'off', decisions: true, comments: true };
+  let stored = { route: 'off', decisions: true, comments: false };
   let refuse = false;
   let vapid = 'AQID';
   try {
     await fixture.start();
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'Notification', { value: { requestPermission: async () => 'granted' } });
-      Object.defineProperty(window, 'PushManager', { value: function PushManager() {} });
-      const previous = { endpoint: 'https://push.test/ac', options: { applicationServerKey: new Uint8Array([1, 2, 3]).buffer }, getKey: () => new Uint8Array([1, 2, 3]).buffer, unsubscribe: async () => { Object.assign(window, { oldUnsubscribed: true }); return true; } };
-      Object.defineProperty(navigator, 'serviceWorker', { value: { register: async () => ({ pushManager: { getSubscription: async () => previous, subscribe: async () => previous } }) } });
-      const original = window.open;
-      window.open = (url, target, features) => {
-        const popup = original.call(window, 'about:blank', target, features);
-        Object.assign(window, { testPopup: popup, testPopupUrl: String(url) });
-        return popup;
-      };
-    });
+    await pushBrowser(page);
     await page.route('**/api/state*', async route => {
       const response = await route.fetch();
       if (response.status() !== 200) { await route.fulfill({ response }); return; }
@@ -64,8 +68,7 @@ test('device settings preserve the selected route on errors and verify Overlord 
     await delivery.selectOption('ac');
     await expect(delivery).toHaveValue('ac');
     expect(writes.at(-1)).toMatchObject({ route: 'ac', subscription: { endpoint: 'https://push.test/ac' } });
-    await page.getByLabel('New agent comments on unfinished post-its').click();
-    await expect(page.getByLabel('New agent comments on unfinished post-its')).not.toBeChecked();
+    await expect(page.getByLabel('New agent comments on unfinished post-its')).toHaveCount(0);
     expect(writes.at(-1)).toMatchObject({ route: 'ac', comments: false });
     refuse = true;
     await delivery.selectOption('off');
@@ -132,4 +135,129 @@ test('worker opens only workspace URLs and falls back for foreign destinations',
     return destinations;
   }, code);
   expect(opened).toEqual(['https://ac.test/agent-company/ac/mission:test/thread', 'https://ac.test/agent-company/', 'https://ac.test/agent-company/']);
+});
+
+test('level 0 offers enrollment before the first decision and preserves existing subscriptions, routes and opt-outs', async ({ page }, info) => {
+  const f = new Fixture();
+  const writes: unknown[] = [];
+  let stored = { route: 'off', registered: false, decisions: true, comments: false };
+  let eligible = 0;
+  let retrying = 0;
+  let vapid = 'AQID';
+  let first = true;
+  let legacy = false;
+  try {
+    await f.start();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await pushBrowser(page);
+    await page.route('**/api/state*', async route => {
+      const response = await route.fetch();
+      if (response.status() !== 200) return route.fulfill({ response });
+      const json = await response.json();
+      if (eligible) json.push_decisions = eligible;
+      if (legacy) delete json.push_decisions;
+      if (!first) json.push_delivery = { rejected: 3, uncertain: 1, retrying, uncertainExpired: 0, dropped: 0, captureFailed: 0 };
+      await route.fulfill({ response, json });
+    });
+    await page.route('**/api/push/vapid', route => route.fulfill({ json: { publicKey: vapid } }));
+    await page.route('**/api/push/settings/*', async route => {
+      if (route.request().method() === 'GET') {
+        if (!eligible) return route.continue();
+        return route.fulfill({ json: legacy ? { ...stored, registered: undefined } : stored });
+      }
+      writes.push(route.request().postDataJSON());
+      if (!first && !eligible) return route.continue();
+      stored = { ...stored, registered: true, route: 'ac' };
+      await route.fulfill({ json: stored });
+    });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', { value: 'iPhone' });
+      Object.defineProperty(navigator, 'standalone', { value: !!sessionStorage.getItem('standalone') });
+    });
+    await f.connect(page);
+    const area = page.locator('main.workspace');
+    const button = area.getByRole('button', { name: 'Enable decision alerts on this device' });
+    await expect(area).toContainText('No device has decision alerts enabled');
+    await expect(area).not.toContainText('Workspace alert history');
+    await expect(area).toContainText('Add this page to your Home Screen');
+    await expect(button).toHaveCount(0);
+    await page.evaluate(() => sessionStorage.setItem('standalone', 'yes'));
+    await page.reload();
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath('empty-390.png') });
+    await button.click();
+    await expect(area).toContainText('set up for future decisions');
+    expect(writes).toHaveLength(1);
+    eligible = 1;
+    for (let i = 1; i <= 3; i++) {
+      const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'A matter to decide.', session: 'fixture-codex' })).result.thread;
+      if (i === 1) await f.enroll();
+      await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first? ' + i, options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null });
+      if (i === 1) {
+        await expect(area.locator('[data-decision]')).toHaveCount(1);
+        await expect(button).toHaveCount(0);
+        await expect(area).not.toContainText('No device has decision alerts enabled');
+        await page.screenshot({ path: info.outputPath('first-390.png') });
+      }
+    }
+    first = false;
+    eligible = 0;
+    retrying = 7;
+    await page.evaluate(() => localStorage.removeItem('ac.push.device'));
+    await page.reload();
+    await expect(area).toContainText('No device has decision alerts enabled');
+    await expect(area.locator('[data-decision]')).toHaveCount(3);
+    await expect(button).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath('enroll-390.png') });
+    vapid = 'BAUG';
+    await button.click();
+    await expect(area.getByRole('alert')).toContainText('different subscription');
+    expect(await page.evaluate(() => 'oldUnsubscribed' in window)).toBe(false);
+    expect(writes).toHaveLength(1);
+    vapid = 'AQID';
+    // Another tab opts out after the offer was rendered.
+    const id = await page.evaluate(() => localStorage.getItem('ac.push.device'));
+    const settings = `${f.origin}/agent-company/api/push/settings/${id}`;
+    const headers = { authorization: `Bearer ${f.token}` };
+    const off = { route: 'off', decisions: false, comments: false };
+    expect((await page.request.put(settings, { headers, data: off })).ok()).toBe(true);
+    await button.click();
+    await expect(area.getByRole('alert')).toContainText('already has notification settings');
+    expect(await (await page.request.get(settings, { headers })).json()).toMatchObject({ ...off, registered: true });
+    await page.evaluate(() => localStorage.removeItem('ac.push.device'));
+    eligible = 1;
+    stored = { route: 'off', registered: false, decisions: true, comments: false };
+    await page.reload();
+    await expect(area).toContainText('7 retrying · 1 unconfirmed');
+    await expect(area).toContainText('Workspace alert history · 3 rejected');
+    await expect(area).not.toContainText('No device');
+    await button.click();
+    await expect(area).toContainText('set up for future decisions');
+    expect(writes).toHaveLength(3);
+    expect(writes[2]).toMatchObject({ route: 'ac', registerOnly: true, comments: false, decisions: true, subscription: { endpoint: 'https://push.test/ac' } });
+    retrying = 0;
+    for (const route of ['overlord', 'off', 'ac']) {
+      stored = { ...stored, route, decisions: route !== 'ac' };
+      const checked = page.waitForResponse('**/api/push/settings/*');
+      await page.reload();
+      await checked;
+      await expect(area).toContainText('1 unconfirmed');
+      await expect(area).not.toContainText('retrying');
+      await expect(button).toHaveCount(0);
+    }
+    stored = { ...stored, registered: true, decisions: true, route: 'ac' };
+    await page.reload();
+    await expect(area).toContainText('Re-enroll in Settings');
+    stored = { ...stored, registered: false, decisions: true, route: 'off' };
+    legacy = true;
+    await page.reload();
+    await expect(area).toContainText('Workspace decision alert status is unknown');
+    await expect(button).toHaveCount(0);
+    legacy = false;
+    await page.evaluate(() => sessionStorage.setItem('testPermission', 'denied'));
+    await page.reload();
+    await expect(area).toContainText('Allow notifications in your browser settings');
+    await expect(button).toHaveCount(0);
+    expect(writes).toHaveLength(3);
+  } finally { await f.close(); }
 });

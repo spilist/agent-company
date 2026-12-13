@@ -72,7 +72,7 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     let push_before = super::push::outbox::start(&tx, root, &request.command);
     let result = operations::execute(&tx, root, request, &at)?;
     operations::insert_report_or_wait_notice(&tx, request, &at);
-    super::push::outbox::finish(&tx, root, push_before, &request.key, &at);
+    super::push::outbox::finish(&tx, root, push_before, &at);
     let mut receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
     if let Some(acting) = &request.acting {
         receipt["acting"] = json!(acting);
@@ -359,7 +359,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     let idle_offer = super::idle_offer::project(&journal, &threads, &questions, &hold_details);
     let links = super::links::all(&boards, &wiki, &repositories);
     let main_brief = super::brief::project(&tx, &journal, possible_answers, session, &delivery)?;
-    let push_devices = super::push::devices::count_readonly(root);
+    let counts = super::push::devices::counts_readonly(root);
     let perf = super::perf::status(root);
     Ok(View {
         schema: "ac.workspace.v3",
@@ -397,7 +397,9 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         retro: super::retro::view(&tx)?,
         seat,
         main_brief,
-        push_devices,
+        push_devices: counts.map(|(total, _)| total),
+        push_decisions: counts.map(|(_, enabled)| enabled),
+        push_delivery: super::push::delivery_status(&tx, None).ok(),
         perf,
     })
 }
@@ -445,7 +447,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
     let schedules = serde_json::to_string(&super::schedule::project(&tx)?)?;
     let perf = serde_json::to_string(&super::perf::status(root))?;
     let machines = super::worker::machines::tag(root);
-    let devices = format!("{:?}", super::push::devices::count_readonly(root));
+    let devices = super::push::devices::counts_readonly(root);
     let files: Vec<_> = tx
         .prepare("SELECT json_extract(document,'$.path') FROM workspace_publications")?
         .query_map([], |row| row.get::<_, String>(0))?
@@ -460,7 +462,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{perf}{machines}{devices}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{perf}{machines}{devices:?}{files:?}")
             .as_bytes(),
     ))
 }

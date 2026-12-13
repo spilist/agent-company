@@ -1,7 +1,7 @@
 /** Per-device notification settings. The server chooses a single destination for each device. */
 export type PushRoute = 'off' | 'ac' | 'overlord';
 export type PushSettings = { route: PushRoute; decisions: boolean; comments: boolean };
-export type PushStatus = PushSettings & { delivery?: { dropped: number; uncertainExpired: number; rejected: number; captureFailed: number; uncertain: number; retrying: number }; subscriptionMissing?: boolean; transportError?: string };
+export type PushStatus = PushSettings & { registered?: boolean; delivery?: { dropped: number; uncertainExpired: number; rejected: number; captureFailed: number; uncertain: number; retrying: number }; subscriptionMissing?: boolean; transportError?: string };
 type Subscription = { endpoint: string; p256dh: string; auth: string };
 
 const DEVICE_KEY = 'ac.push.device';
@@ -24,8 +24,16 @@ async function request<T>(url: string, token: string, method = 'GET', body?: unk
   return result as T;
 }
 
-export function readPushSettings(endpoint: string, token: string, device: string): Promise<PushStatus> {
-  return request(`${endpoint}/push/settings/${encodeURIComponent(device)}`, token);
+export async function readPushSettings(endpoint: string, root: string, token: string, device: string): Promise<PushStatus> {
+  const status = await request<PushStatus>(`${endpoint}/push/settings/${encodeURIComponent(device)}`, token);
+  if (status.route === 'ac' && !status.transportError && !status.subscriptionMissing && !pushBlock()) {
+    try {
+      const scope = new URL(`${root.replace(/\/$/, '')}/`, location.origin).href;
+      const registration = await navigator.serviceWorker.getRegistration(scope);
+      status.subscriptionMissing = registration?.scope !== scope || !await registration.pushManager.getSubscription();
+    } catch { status.transportError = 'Could not check the subscription in this browser.'; }
+  }
+  return status;
 }
 
 export async function forgetPushDevice(endpoint: string, root: string, token: string, device: string): Promise<void> {
@@ -46,20 +54,32 @@ function encodeKey(value: ArrayBuffer | null): string {
   if (!value) throw new Error('The browser did not provide a push encryption key.');
   return btoa(String.fromCharCode(...new Uint8Array(value))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
-async function subscribe(endpoint: string, root: string, token: string): Promise<Subscription> {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) throw new Error('Push notifications are not supported in this browser.');
+export function pushBlock(): string {
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
+    if (!matchMedia('(display-mode: standalone)').matches && !(navigator as Navigator & { standalone?: boolean }).standalone)
+      return 'Add this page to your Home Screen and open it there to enable decision alerts.';
+  }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'Push notifications are not supported in this browser.';
+  if (Notification.permission === 'denied') return 'Allow notifications in your browser settings to receive decision alerts.';
+  return '';
+}
+async function subscribe(endpoint: string, root: string, token: string, registerOnly = false): Promise<Subscription> {
+  const block = pushBlock();
+  if (block) throw new Error(block);
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') throw new Error('Notification permission was not granted.');
   const { publicKey } = await request<{ publicKey: string }>(`${endpoint}/push/vapid`, token);
   if (!publicKey) throw new Error('The notification server has no public key.');
   const base = `${root.replace(/\/$/, '')}/`;
   const registration = await navigator.serviceWorker.register(`${base}sw.js`, { scope: base });
+  if (!registration.active) await navigator.serviceWorker.ready;
   const key = decodeKey(publicKey);
   let subscription = await registration.pushManager.getSubscription();
   if (subscription) {
     const previous = subscription.options.applicationServerKey;
     const bytes = previous ? new Uint8Array(previous) : new Uint8Array();
     if (bytes.length !== key.length || bytes.some((byte, index) => byte !== key[index])) {
+      if (registerOnly) throw new Error('This browser already has a different subscription. Review it in Settings.');
       if (!await subscription.unsubscribe()) throw new Error('The old subscription could not be replaced.');
       subscription = null;
     }
@@ -67,8 +87,8 @@ async function subscribe(endpoint: string, root: string, token: string): Promise
   subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   return { endpoint: subscription.endpoint, p256dh: encodeKey(subscription.getKey('p256dh')), auth: encodeKey(subscription.getKey('auth')) };
 }
-export async function savePushSettings(endpoint: string, root: string, token: string, device: string, settings: PushSettings, overlordEndpoint?: string): Promise<PushSettings> {
-  const subscription = settings.route === 'ac' ? await subscribe(endpoint, root, token) : undefined;
+export async function savePushSettings(endpoint: string, root: string, token: string, device: string, settings: PushSettings & { registerOnly?: boolean }, overlordEndpoint?: string): Promise<PushSettings> {
+  const subscription = settings.route === 'ac' ? await subscribe(endpoint, root, token, settings.registerOnly) : undefined;
   return request(`${endpoint}/push/settings/${encodeURIComponent(device)}`, token, 'PUT', { ...settings, ...(subscription ? { subscription } : {}), ...(overlordEndpoint ? { overlordEndpoint } : {}) });
 }
 /** Opens synchronously while the user gesture is active; only the selected Overlord window may reply. */

@@ -159,6 +159,7 @@ fn real_event_handoff_respects_preferences_and_does_not_retry_unknown() {
         .unwrap_or(0)
             == 1
     });
+    assert_eq!(w.show()["push_delivery"]["uncertain"], 1);
     settings(&w, "off", true, false);
     settings(&w, "overlord", true, false);
     std::thread::sleep(Duration::from_secs(3));

@@ -13,24 +13,18 @@ pub fn finished(x: Phase) -> bool {
     }
 }
 
-/// A new agent comment is eligible unless it is the decision already notified, or its
-/// referenced task or goal has finished. Missing referenced work is not assumed unfinished.
+/// A configured decision route needs an endpoint and explicit consent.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn comment_push(registered: bool, duplicate_decision: bool, task: bool, goal: bool, phase: Option<Phase>, closed: Option<bool>) -> bool {
-    (registered && !duplicate_decision) && (if task {
-        match phase {
-            Some(p) => !finished(p),
-            None => false,
-        }
-    } else if goal {
-        match closed {
-            Some(c) => !c,
-            None => false,
-        }
-    } else {
-        true
-    })
+pub fn decision_enabled(routed: bool, endpoint: bool, consent: bool) -> bool {
+    (routed && endpoint) && consent
+}
+
+/// Recheck the device even for legacy events already in the outbox.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn decision_push(enabled: bool, decision: bool, newer: bool) -> bool {
+    (enabled && decision) && newer
 }
 
 /// A goal is closed once it has work and all of it is finished.
@@ -423,7 +417,7 @@ pub fn status(t: &Thread) -> Status {
         Status::KnowledgeStale
     } else {
         match t.phase.filter(|&a| finished(a)) {
-            Some(p) => Status::Work(p),
+            Some(phase) => Status::Work(phase),
             None => {
                 if !t.owned {
                     Status::NeedsOwner
@@ -437,7 +431,7 @@ pub fn status(t: &Thread) -> Status {
                     Status::MainToResolve
                 } else {
                     match t.phase {
-                        Some(p_1) => Status::Work(p_1),
+                        Some(phase_1) => Status::Work(phase_1),
                         None => {
                             if t.pending {
                                 Status::Awaiting
@@ -834,7 +828,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     use crate::test_lean::Case;
     Some(match name {
         "finished" => finished(Case::read(&args[0])).show(),
-        "comment_push" => comment_push(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "decision_enabled" => decision_enabled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "decision_push" => decision_push(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),
         "wip_room" => wip_room(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retro_due" => retro_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

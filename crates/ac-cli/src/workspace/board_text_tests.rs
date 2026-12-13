@@ -32,6 +32,8 @@ fn fixture() -> Value {
         ],
         "sessions": [],
         "push_devices": 0,
+        "push_decisions": 0,
+        "push_delivery": {"retrying":1,"uncertain":2,"rejected":3},
         "panes": {"a": {}, "b": {}},
         "terminal_openings": [{}]
     })
@@ -46,7 +48,9 @@ fn zero_decisions_with_open_questions_stays_visible_with_short_drills() {
     assert!(!all.contains("question q2"));
     assert!(all.contains("needs me also 1"));
     assert!(all.contains("thread t1 session s1 Waiting"));
-    assert!(all.contains("push devices 0"));
+    assert!(all.contains(
+        "push devices 0 decision-enabled 0 retrying 1 uncertain 2 rejected (all time) 3"
+    ));
     assert!(all.contains("conditions attention 1 unknown 0 ok 1"));
     assert!(all.contains("waiting 1 '.waiting'"));
     assert!(all.contains("held 0 '.idle_offer.held'"));
@@ -82,12 +86,14 @@ fn zero_decisions_with_open_questions_stays_visible_with_short_drills() {
 fn missing_optional_fields_print_as_unknown() {
     let mut view = fixture();
     view["push_devices"] = Value::Null;
+    view["push_decisions"] = Value::Null;
+    view["push_delivery"] = Value::Null;
     view["panes"] = Value::Null;
     view["terminal_openings"] = Value::Null;
     view["sessions"] = Value::Null;
     let lines = board_lines(&view, "E", "K");
     let all = lines.join("\n");
-    assert!(all.contains("push devices 기록 없음"));
+    assert!(all.contains("push devices 기록 없음 decision-enabled 기록 없음 retrying 기록 없음"));
     assert!(all.contains("sessions unclosed 기록 없음 (panes not observed)"));
     assert!(
         all.contains(

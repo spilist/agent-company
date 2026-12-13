@@ -102,6 +102,20 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
     ];
 
     questions::append(&mut lines, view);
+    let number = |v: &Value| {
+        v.as_u64()
+            .map_or_else(|| "기록 없음".to_owned(), |n| n.to_string())
+    };
+    let delivery = &view["push_delivery"];
+    lines.push(format!(
+        "push devices {} decision-enabled {} retrying {} uncertain {} rejected (all time) {} {}",
+        number(&view["push_devices"]),
+        number(&view["push_decisions"]),
+        number(&delivery["retrying"]),
+        number(&delivery["uncertain"]),
+        number(&delivery["rejected"]),
+        drill("{push_devices, push_decisions, push_delivery}")
+    ));
     // Non-question attention: the page's `also` list beside decisions.
     let also: Vec<Value> = array(&view["threads"])
         .iter()
@@ -291,11 +305,6 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         )
     });
 
-    // Push devices and overlord panes ride in the snapshot; missing stays unknown.
-    match view["push_devices"].as_u64() {
-        Some(count) => lines.push(format!("push devices {count} {}", drill(".push_devices"))),
-        None => lines.push(format!("push devices 기록 없음 {}", drill(".push_devices"))),
-    }
     let panes_map = view["panes"].as_object();
     let openings = view["terminal_openings"]
         .as_array()

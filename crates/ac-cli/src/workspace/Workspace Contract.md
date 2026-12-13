@@ -197,6 +197,9 @@ A stale question still counts as undecided for its goal's conditions and reads `
 Cancellation is not stale visibility: a question on cancelled work simply leaves `decisions`.
 New text alone does not invalidate the answer — main writing "ignore these options" does not cancel the question, and the commander's pressed option is still accepted, so main who changes his mind must replace or withdraw it.
 A notification goes out once per question inside the push eviction window (a superseding question is a new decision).
+The [device registry](push/devices.rs) supplies `push_devices` (registered) and `push_decisions` (a selected route with decision notifications enabled) to `show` and `look`. An absent registry means zero, an unreadable registry means unknown. Neither count establishes receipt on any phone.
+The [delivery summary](push/mod.rs) exposes counts only. In `push_delivery`, `retrying` includes retries already due and `uncertain` includes in-flight handoffs for decisions. The existing global `rejected`, `captureFailed`, `dropped` and `uncertainExpired` totals are historical. The state tag follows these counts, including expiry.
+[Browser settings](server/push.rs) report `registered` for that device. Saving with `registerOnly` checks for an existing choice under the dispatch lock before changing a subscription.
 For `answer`, the `basis`, `covered` and `previous` guards all mean subject equality (old `response_basis` and a fresh basis both pass while the subject holds); `covered` is not an exact coverage-prefix check there, while `frame`, `question`, `interpret`, `work`, `propose` and `publish` keep the exact basis check.
 The asker (main) replaces a stale question with `supersedes`; the commander opens the conversation from the `also` link.
 

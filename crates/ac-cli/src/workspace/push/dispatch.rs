@@ -42,14 +42,11 @@ fn path(view: &View, thread: &str) -> Option<String> {
     Some(format!("/agent-company/{}", parts.join("/")))
 }
 fn eligible(device: &devices::Device, kind: &str, sequence: i64) -> bool {
-    // Decisions only: comments never dispatch, even when an old device
-    // preference still allows them; this covers events left queued
-    // before the upgrade (including retryable deliveries).
-    device.route != devices::Route::Off
-        && device.endpoint.is_some()
-        && kind == "decision"
-        && device.decisions
-        && sequence > device.decision_after
+    crate::workspace::board::generated::decision_push(
+        device.decision_enabled(),
+        kind == "decision",
+        sequence > device.decision_after,
+    )
 }
 fn setup(db: &Connection) -> Result<()> {
     db.execute_batch(SCHEMA)?;
@@ -292,6 +289,30 @@ pub(in crate::workspace) fn tick(
 mod tests {
     use super::*;
     #[test]
+    fn board_distinguishes_active_retries_from_historical_rejections() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(super::super::outbox::SCHEMA).unwrap();
+        db.execute_batch(
+            "INSERT INTO workspace_push_outbox(id,kind,thread,body,recorded_at)
+            VALUES ('a','decision','t','b',datetime('now')),('b','comment','t','b',datetime('now'));
+            INSERT INTO workspace_push_delivery(event,device,uncertain)
+            VALUES (1,'phone',1),(1,'tablet',1),(2,'old',1);",
+        )
+        .unwrap();
+        let status = || super::super::delivery_status(&db, None).unwrap();
+        record_outcome(&db, 1, "phone", Outcome::Retry).unwrap();
+        db.execute(
+            "UPDATE workspace_push_delivery SET next_attempt=1 WHERE device='phone'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(status()["retrying"], 1);
+        assert_eq!(status()["uncertain"], 1);
+        record_outcome(&db, 1, "phone", Outcome::Rejected).unwrap();
+        assert_eq!(status()["retrying"], 0);
+        assert_eq!(status()["rejected"], 1);
+    }
+    #[test]
     fn wake_time_tracks_ready_retries_and_uncertain_expiry() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(super::super::outbox::SCHEMA).unwrap();
@@ -401,9 +422,7 @@ mod tests {
     fn fanout_only_delivers_decisions_and_respects_cutoff() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch(super::super::outbox::SCHEMA).unwrap();
-        db.execute("INSERT INTO workspace_push_outbox(id,kind,thread,body,recorded_at) VALUES ('old','comment','t','b',datetime('now'))", []).unwrap();
-        db.execute("INSERT INTO workspace_push_outbox(id,kind,thread,body,recorded_at) VALUES ('new','comment','t','b',datetime('now'))", []).unwrap();
-        db.execute("INSERT INTO workspace_push_outbox(id,kind,thread,body,recorded_at) VALUES ('decision','decision','t','b',datetime('now'))", []).unwrap();
+        db.execute("INSERT INTO workspace_push_outbox(id,kind,thread,body,recorded_at) VALUES ('old','decision','t','b',datetime('now')),('legacy','comment','t','b',datetime('now')),('new','decision','t','b',datetime('now'))", []).unwrap();
         let device = devices::Device {
             route: devices::Route::Ac,
             endpoint: Some("https://example.test/x".into()),
@@ -414,29 +433,7 @@ mod tests {
         };
         fanout(&db, &[("phone".into(), device)]).unwrap();
         let ids: Vec<String> = db.prepare("SELECT o.id FROM workspace_push_delivery d JOIN workspace_push_outbox o ON o.sequence=d.event").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
-        assert_eq!(ids, vec!["decision"]);
-    }
-    #[test]
-    fn pre_existing_comment_never_dispatches_even_with_comment_preference() {
-        // One comment and one decision that were already queued before the
-        // upgrade, on a device whose old preference allows comments.
-        let device = devices::Device {
-            route: devices::Route::Ac,
-            endpoint: Some("https://example.test/x".into()),
-            decisions: true,
-            comments: true,
-            decision_after: 0,
-            comment_after: 0,
-        };
-        assert!(!eligible(&device, "comment", 10));
-        assert!(eligible(&device, "decision", 10));
-        let db = Connection::open_in_memory().unwrap();
-        db.execute_batch(super::super::outbox::SCHEMA).unwrap();
-        db.execute("INSERT INTO workspace_push_outbox(id,kind,thread,body,recorded_at) VALUES ('comment:queued','comment','t','old comment',datetime('now'))", []).unwrap();
-        db.execute("INSERT INTO workspace_push_outbox(id,kind,thread,body,recorded_at) VALUES ('decision:q1','decision','t','Which boundary?',datetime('now'))", []).unwrap();
-        fanout(&db, &[("phone".into(), device)]).unwrap();
-        let ids: Vec<String> = db.prepare("SELECT o.id FROM workspace_push_delivery d JOIN workspace_push_outbox o ON o.sequence=d.event").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
-        assert_eq!(ids, vec!["decision:q1"]);
+        assert_eq!(ids, vec!["new"]);
         let remaining: Vec<String> = db
             .prepare("SELECT id FROM workspace_push_outbox ORDER BY sequence")
             .unwrap()
@@ -446,8 +443,8 @@ mod tests {
             .unwrap();
         assert_eq!(
             remaining,
-            vec!["decision:q1"],
-            "a comment with no eligible device leaves the outbox"
+            vec!["new"],
+            "ineligible historical events leave the outbox"
         );
     }
     #[test]

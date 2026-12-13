@@ -117,6 +117,13 @@ For screen work also view [installed captures](../../../docs/Development.md#look
 Read `main_brief` from **`ac workspace show ENDPOINT KEY`** as the bound main.
 The commander view omits possible answers.
 Check `main_brief.possible_answers` and `owed_replies` even when delivery is empty.
+Check what the outgoing main asked the commander to decide in active conversations, including waits and handoff notes.
+Read the exchange and compare it with the current questions, recorded answers and standing decisions.
+If a choice is still needed and appears only in prose, [ask on the original thread](../../../web/Workspace.md#reply-from-a-delegated-cli) with `ac workspace ask THREAD TEXT`.
+Confirm the question is waiting for the commander in `show`. Reuse an existing question or receipt.
+Do the same before leaving work waiting on a choice of your own. Keep routine progress in replies.
+Check delivery separately in `look`. An enabled device cannot establish phone receipt.
+
 Review each possible answer against the whole conversation and the current question.
 When a commander comment settles the question, [record it as main](../../../web/Workspace.md#reply-from-a-delegated-cli) with `recognize_answer`.
 For choices expressed in different words, give the exact option and a `rationale` explaining why the comment selects it.

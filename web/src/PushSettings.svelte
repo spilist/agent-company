@@ -12,7 +12,7 @@
   let notice = $state('');
   onMount(() => {
     void (async () => {
-      try { device = pushDevice(); const status = await readPushSettings(endpoint, token, device); settings = { route: status.route, decisions: status.decisions, comments: status.comments }; delivery = status.delivery; subscriptionMissing = !!status.subscriptionMissing; transportError = status.transportError ?? '';  }
+      try { device = pushDevice(); const status = await readPushSettings(endpoint, root, token, device); settings = { route: status.route, decisions: status.decisions, comments: status.comments }; delivery = status.delivery; subscriptionMissing = !!status.subscriptionMissing; transportError = status.transportError ?? '';  }
       catch (cause) { error = cause instanceof Error ? cause.message : String(cause); }
       finally { busy = false; }
     })();
@@ -50,7 +50,7 @@
 
 <section aria-label="Notifications" aria-busy={busy}>
   <h3>Notifications</h3>
-  <p>Choose how this device receives Agent Company notifications. On iPhone or iPad, add this page to your Home Screen, open it there, then choose Agent Company and allow notifications.</p>
+  <p>Choose how this device receives new decisions. Agent Company sends no alerts for comments, reports or waits. On iPhone or iPad, add this page to your Home Screen, open it there, then choose Agent Company and allow notifications.</p>
   <label>Delivery
     <select aria-label="Notification delivery" value={settings.route} disabled={busy} onchange={event => { const route = event.currentTarget.value as PushRoute; event.currentTarget.value = settings.route; void save({ ...settings, route }); }}>
       <option value="off">Off</option>
@@ -59,7 +59,6 @@
     </select>
   </label>
   <label><input type="checkbox" checked={settings.decisions} disabled={busy} onchange={event => { const decisions = event.currentTarget.checked; event.currentTarget.checked = settings.decisions; void save({ ...settings, decisions }); }} /> Decisions waiting for me</label>
-  <label><input type="checkbox" checked={settings.comments} disabled={busy} onchange={event => { const comments = event.currentTarget.checked; event.currentTarget.checked = settings.comments; void save({ ...settings, comments }); }} /> New agent comments on unfinished post-its</label>
   {#if transportError}<p role="alert">Notification storage could not be read: {transportError}. Check the server and retry.</p>{/if}
   {#if subscriptionMissing}<p role="alert">This device's Agent Company subscription is missing.</p><button type="button" disabled={busy} onclick={() => void save({ ...settings, route: 'ac' })}>Re-enroll this device</button>{/if}
   {#if delivery}
