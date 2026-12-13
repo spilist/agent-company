@@ -1,7 +1,56 @@
 Manual landing uses a single operator and the repository's existing worker and GitHub commands.
 The [guide](../../Landing.md) owns the procedure.
-The [Lean rules](../../../crates/ac-cli/src/journal/spec/Landing.lean) require distinct blocker coverage, choose the latest applicable decision in workspace order and require all six observed merge conditions.
+The [Lean rules](../../../crates/ac-cli/src/journal/spec/Landing.lean) require a current review decision, choose the latest applicable decision in workspace order and require all six observed merge conditions.
 The GitHub and workspace adapters own the wire formats, effect requests, durable hold and recovery observations.
+
+## Review meaning
+
+At `372bc343`, replaying the GitHub issue comments for PRs 368, 371 and 374 through `ac worker review` returned zero blockers despite unresolved findings.
+PR 373 stopped with one blocker.
+The isolated worker slot used a temporary HOME, PATH limited to the fixture directory and system binaries, and a simulated open PR matching each recorded head and base.
+This reproduced the wrong receipt without issuing a live merge.
+
+The reviewer supplied a completed document.
+At that revision `external.rs` lines 28–63 counted a bold marker and compared the count to numbered answers.
+The zero case passed without any evidence of a judgment.
+The tests varied negation and numbering within the assumed grammar.
+The manual and serial adapters shared that receipt and the other built-in GitHub path used the same count through a separate verdict adapter.
+No later gate required an agent to read the findings.
+The old digest exception described [below](#refreshing-an-edited-review) also allowed new findings to inherit an earlier decision.
+
+The [current procedure](../../Landing.md#review-decision) supersedes the counting and refresh rules in the historical investigations below.
+The CLI collects a receipt, including a digest over the review and all following issue comments.
+Only an explicit main decision on that evidence can authorize submission.
+A new main can rely on a recorded decision made as main.
+A worker comment cannot become a decision through promotion.
+The latest main review record bound to that report takes precedence even if malformed or amended.
+The separate installation decision still applies.
+
+[PR 376 review](https://github.com/spilist/agent-company/pull/376#issuecomment-7677103500) identified a recovery gap at `5a96777b`.
+Leaving a reply in the [isolated serial fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) stopped the queue at `Integrated review changed after reservation` before it checked the push.
+Merge confirmation compared the discussion to the immutable hold on every poll, so even a new decision could never reach the installer.
+The earlier fixture removed the late finding.
+The queue now confirms the reserved merge independently, checks the current discussion before launch and saves the approved receipt with the installer reservation.
+The fixture keeps the reply, requires a fresh notice and pass, adds another reply after launch and checks the installed revision and recorded receipt.
+A final workspace read after collecting the GitHub comments catches a correction made while the last request was in flight.
+Before installation the queue checks main’s decision again.
+An ordinary main reply clears an outstanding question in the conversation.
+The original comment adapter also made an automatic review or JSON verdict look like a reply.
+The generated comment field marks a separate landing record so the shared message selector excludes both from conversation coverage and reply accounting.
+The workspace fixture keeps a question owed through the verdict and then answers it on the same report card.
+
+A controller-authored review request exposed a second route to the assigned worker.
+With one message already pending for that worker, the notice raised the count to two and main’s acknowledgement left it there.
+The old selection let a non-worker author qualify through ordinary assignment even when the notice route was closed.
+The [delivery rule](../../../crates/ac-cli/src/journal/spec/Delivery/Recipient.lean) now uses only the main route for notices and excludes landing records from typing.
+The [fixture](../../../crates/ac-cli/src/workspace/landing/tests.rs) checks both recipients before and after acknowledgement.
+
+The [manual fixture](../../../crates/ac-cli/src/workspace/landing/manual_review_tests.rs) replaces the review, removes a reply or changes only its text during the final read.
+Each change stops before reservation and the unchanged discussion with an explicit pass reaches the pinned merge.
+The serial queue and other built-in adapter use the same observation and decision.
+The internal reviewer command supplies its own structured verdict and cannot substitute for main.
+Custom providers remain responsible for their own protocol.
+A live edit after the last read remains outside the atomic GitHub precondition.
 
 ## Edited review reproduction
 
@@ -78,7 +127,10 @@ This reproduced the reported defect without a production merge.
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | Require the current tested pair, merge identity and all six merge conditions | Lean [currentTest and manualClear](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
-| Count distinct answers and apply pending questions, decision precedence and approval | Lean allAnswered, blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |
+| Route notices only to main and keep landing records out of delivery | Lean selectedFor and noticePending | Modeled recipient selection | Main and worker pending counts before and after acknowledgement |
+| Select the newest report-bound main review record, require original and exact evidence, classify its verdict | Lean reviewSlot, reviewCurrent, reviewPassed and reviewBlocked | Modeled alongside manualClear | Translated rules and workspace handoff |
+| Collect review and subsequent issue comments, decode the decision and notify main | Handwritten adapter | GitHub pagination, workspace JSON and notice delivery | Changed replies before reservation, main notice and pinned merge fixtures |
+| Apply pending questions, decision precedence and approval | Lean blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |
 | Stop before staging a fifth comparison | Lean captureRoom | Modeled disk bound | Translated rule comparison |
 | Claim and release the build slot, then publish the complete comparison | Handwritten capture adapter using the existing slot rules | Local build products and atomic directory rename | Local two-revision replay with a single reusable slot |
 | Require the observed merged tree to equal the saved tree when a comparison exists | Lean capturedTree | Modeled alongside currentTest | Mismatched tree during recovery and translated rule comparison |

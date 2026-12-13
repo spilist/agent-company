@@ -447,8 +447,10 @@ pub fn goals(
 pub fn mark(comments: &mut [Comment], frames: &[Frame], wiki: &Wiki) {
     let mut places = HashMap::<String, u64>::new();
     for comment in comments {
-        let is_notice =
-            comment.source_kind == "report_notice" || comment.source_kind == "wait_notice";
+        let is_notice = matches!(
+            comment.source_kind.as_str(),
+            "report_notice" | "wait_notice" | "landing_review"
+        );
         if is_notice {
             comment.mark = generated::Mark::Covered;
             continue;

@@ -69,6 +69,7 @@ struct Observation {
     review: Option<String>,
     #[serde(default)]
     review_detail: Option<String>,
+    review_request: Option<String>,
     #[serde(default)]
     already_failing: bool,
     #[serde(default)]

@@ -42,8 +42,7 @@ pub fn validate_target(db: &Connection, value: &Target) -> Result<()> {
     Ok(())
 }
 /// The conversation prefix and replies exclude controller-generated status notices.
-pub(super) const MESSAGE: &str =
-    "COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice')";
+pub(super) const MESSAGE: &str = "COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice','landing_review')";
 
 pub fn coverage(db: &Connection, thread: &str) -> Result<wiki::Coverage> {
     let entries: Vec<(String, String)> = db

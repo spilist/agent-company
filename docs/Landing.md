@@ -150,9 +150,10 @@ It keeps a pending decision on its original head and checks other reports while 
 The oldest ready report gets the next merge turn. The supervisor repeats verification, review and approval checks under the installation fence.
 Watch the task conversation and the journal for the integrated PR number and head.
 Check that the PR head has current main and the report commit as parents.
-The queue reads the external Ready review on that head and base without running an internal reviewer.
+The queue sends main a report notice for the integration.
+[Record the review decision](#review-decision) on that head and base.
 Check the Verify tree stamp against the integration tree.
-For web inputs the queue fetches the PR merge after green Verify and a passing Ready review.
+For web inputs the queue fetches the PR merge after green Verify and a complete Ready review.
 It checks the merge ID, parents and tree before using the same comparison as `worker screens`.
 The next pass checks Verify and review again and validates the saved evidence.
 With identical stills and a clear routine report, the queue continues through installation on its own.
@@ -166,6 +167,10 @@ Main asks the question and the queue rechecks the exact `Install <integrated hea
 Stop before the manual `worker land` command.
 
 Inspect `.git/ac-landing-pending` for both heads, base, tree, receipt and screen evidence.
+If the discussion changes before launch, the queue requests a fresh main decision after Verify passes on the merge.
+Read the new discussion and record the decision on the same report using the new notice.
+Keep the original merge hold in place.
+The installer reservation records the receipt used for launch, so later replies cannot change the installation evidence or trigger another launch.
 Watch Verify on the actual merge and then `$STORE/landing-install.json` for the unit name.
 Check `systemctl --user status "$unit"`, the live board, the installed revision and the task’s installation comment.
 Inspect installed captures and assess as under **Install the held merge**.
@@ -264,12 +269,13 @@ while true; do
 done
 ```
 
-The loop waits up to 15 minutes and stops immediately for blockers or other errors.
+The loop waits up to 15 minutes for a complete review.
+Ready means the reviewer finished writing. Read the full body and subsequent comments before reporting.
 Only a successful check produces evidence.
 The command reads the latest complete Ready review for that full head and current base from the repository's reviewer account (`spilist`).
 This account also publishes PRs, so main must check provenance and the substance of answers during review.
 Treat a missing review, timeout or read failure as unknown.
-For each **Blocker** in review order, fix and push a new commit or give evidence in a PR author comment created after the latest review edit, one numbered answer per line.
+For each blocking finding regardless of wording or formatting, fix and push a new commit or give evidence in a PR author comment created after the latest review edit, one numbered answer per line.
 
 ```sh
 gh pr comment "$PR" --repo "$repo" --body-file .worker/answers.md
@@ -278,8 +284,9 @@ gh pr comment "$PR" --repo "$repo" --body-file .worker/answers.md
 For example, `External answered: #1 The linked test exercises the stopped path and verifies zero writes.`
 Only use an answer that the evidence supports.
 Repeat the check and append its successful JSON object unchanged to the report evidence.
-The receipt identifies the PR comment, reviewed head, base, blocker count and answers.
-Its SHA256 records the review text at collection.
+The receipt identifies the PR comment, reviewed head, base, review text digest and discussion digest.
+Report the blocker count and answers separately after reading them.
+A successful receipt only establishes which discussion to judge.
 Use `wait` with the commit on a real block, including unavailable publication or review, and give main the PR and missing evidence.
 An older report without this evidence needs a new worker report.
 
@@ -300,6 +307,36 @@ For a conflict or changed base, fetch main and merge it into this new branch.
 Resolve conflicts, run `cargo xtask generate` if needed and repeat verification and publication.
 When only review was missing and the exact commit is unchanged, recover the review on the original PR and report its evidence.
 For changed work use a fresh PR and report, then main closes the superseded PR after confirming the replacement contains the work.
+
+## Review decision
+
+Main judges the external review independently of the worker and any installation approval.
+For a manual PR use the report receipt. For the queue use the receipt in the main notice for the integration.
+Save that exact JSON evidence object as `review.json` outside the checkout.
+Read the linked review and all later issue comments, checking authors, edit times, each finding and whether the evidence answers it.
+Independently check the diff against the task requirements, tests and worker evidence on that revision.
+For ac, compare `"$AC" worker review "$PR" "$head"` with the saved object before and after reading.
+If anything differs, start again from the new evidence.
+Never attach a previous judgment to newly collected evidence.
+Choose `pass` only if every blocking concern is resolved, `blocker` for unresolved findings and `unknown` for uncertainty.
+Main makes this call without asking the commander.
+
+Set `REPORT` to the report ID, `VERDICT` to that choice and `REQUEST` to a fresh key.
+Use a new file outside the checkout for `FILE`.
+
+```sh
+jq -e --arg key "$REQUEST" --arg task "$TASK" --arg report "$REPORT" --arg verdict "$VERDICT" '
+  {key:$key,command:{operation:"comment",thread:$task,report:$report,landing_review:true,
+    body:({review:.,verdict:$verdict}|tojson)}}' review.json > "$FILE"
+"$AC" workspace apply "$ENDPOINT" "$KEY" "$FILE"
+```
+
+The latest report-bound `landing_review` comment written as main controls this decision across handoff.
+Use a new comment for corrections. Amendments, unrelated text in that slot and stale evidence hold the merge.
+Ordinary report replies remain conversation. Only review records carry the flag, so a verdict cannot answer a pending commander question.
+The queue sends a new notice when the evidence changes.
+A manual attempt with no current decision prints the evidence needed.
+Before launching installation the queue checks the recorded decision again. A later blocker keeps the hold until main resolves it.
 
 ## Decision and merge
 
@@ -405,32 +442,19 @@ The run's PR association must match the current head and base.
 The successful tree recording step must also name this PR, the event's base and a merge commit, since GitHub can update a run's PR association after it completes.
 If either check fails or the run predates this step format, follow **Repair after release** and push a new head incorporating current main for fresh CI, review and report.
 Rerunning an old event cannot establish a new base.
-After refreshing the PR and workspace, land reads the review again as its last remote check.
+After refreshing the PR, land reads the discussion again and then refreshes the workspace to check the report and latest decision together.
 Both readings must be complete Ready reviews by the recognized account for the tested head and base.
-One worker receipt must match both reads.
-By default it must be in the report.
-For a review with zero blockers and an explicit matching base, only the review SHA256 may differ.
-Land automatically records the latest receipt in the pending file and the successful command's `review` field, preserving the worker report and its installation decision.
-To inspect the latest receipt without merging, run `"$AC" worker review "$PR" "$head"`.
-
-If main wrote the report and only the base advanced, main can supply a fresh receipt for that report.
-Inspect the new integration, the review and the current screen comparison first.
-Use this only when the original decision still covers all effects.
-Both reviews must have zero blockers and name the same PR comment and head with explicit, different bases.
-The fresh receipt must match both live reads exactly.
-The existing report, decision and required images still apply.
-Any other change requires the usual repair procedure.
+Both live receipts must agree exactly with the evidence main judged.
+A change to the PR, head, base, review identity, body or any subsequent issue comment requires a new decision.
+For manual submission the worker report must also contain the exact receipt.
+When only the base advanced and the same reviewer comment covers the same head, main can supply a fresh receipt for its own report after reviewing the new integration and recording a new decision.
+The existing installation decision and screen checks still apply.
 
 ```sh
-"$AC" worker review "$PR" "$head" > .worker/current-review.json
-"$AC" worker land "$ENDPOINT" "$KEY" "$TASK" "$PR" "$MODE" --review "$REPORT" .worker/current-review.json
+"$AC" worker land "$ENDPOINT" "$KEY" "$TASK" "$PR" "$MODE" --review "$REPORT" review.json
 ```
 
-Older receipts without a separate base and reviews with any blockers still require an exact match, including the digest.
-A new finding can replace an old one without changing the count.
-Recheck the substance of each finding and require answers posted after the latest edit.
-A different answer, changed count, replacement comment or missing current review stops the attempt before reservation.
-Follow [Repair after release](#repair-after-release) for a changed review that needs new worker evidence.
+For other stale or legacy worker receipts follow [Repair after release](#repair-after-release).
 Land writes one durable hold before requesting a merge with GitHub's head SHA precondition and reads the actual merge commit back.
 Both land and merged verify the actual merge parents against the reserved base and head before installation.
 For photographed changes they also require the actual tree to match the photographed tree.
