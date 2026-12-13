@@ -231,7 +231,7 @@ test('a main handoff moves the waiting row to the bound session', async ({ page 
   } finally { await f.close(); }
 });
 
-test('a tall waiting list does not push Goals off the phone first screen', async ({ browser }) => {
+test('a tall waiting list does not push Goals off the first screen of the full board on a phone', async ({ browser }) => {
   test.setTimeout(90000);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
   const page = await context.newPage();
@@ -246,6 +246,7 @@ test('a tall waiting list does not push Goals off the phone first screen', async
     }
     await submitReport(f, work);
     await page.goto(`${f.origin}/agent-company/`);
+    await f.whole(page);
     const decisions = page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });

@@ -96,7 +96,15 @@ export class Fixture {
     await page.goto(`${this.origin}/agent-company/`);
     await page.getByLabel('Access key', { exact: true }).fill(this.token);
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
+    await this.whole(page);
+  }
+  /** Opens the full board; a phone at the root first shows only its decisions and boards. */
+  async whole(page: Page) {
+    const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
+    const rest = page.getByRole('button', { name: 'Open new request, goals and conversations', exact: true });
+    await expect(board.or(rest)).toBeVisible();
+    if (await rest.isVisible()) await rest.click();
+    await expect(board).toBeVisible();
   }
   /** The new post-it input of a board, opened if it is closed. */
   async fresh(page: Page, board = 'Everything else') {

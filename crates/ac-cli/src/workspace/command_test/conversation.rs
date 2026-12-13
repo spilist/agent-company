@@ -9,6 +9,8 @@ mod handoff;
 use conversation_helpers::{create_mission, upload_image};
 #[path = "decisions.rs"]
 mod decisions;
+#[path = "first_read.rs"]
+mod first_read;
 #[path = "grounds.rs"]
 mod grounds;
 #[path = "intent.rs"]
