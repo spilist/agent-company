@@ -194,6 +194,11 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     // One task, one row: work rows count matches the two genuine waits.
     const workRows = await waits.locator('.row[data-kind="work"]').count();
     expect(workRows, 'one row per genuinely waiting task').toBe(2);
+    const lines = f.look();
+    expect(lines).toContain(`waiting ${await waits.locator('.row').count()} '.waiting'`);
+    expect(lines).toContain(`reported ${reported} judge fixture-claude`);
+    expect(lines).toContain(`waiting ${waiting} session`);
+    expect(lines).not.toContain(`waiting ${running} `);
   } finally { await f.close(); }
 });
 
@@ -211,11 +216,18 @@ test('a main handoff moves the waiting row to the bound session', async ({ page 
     await page.goto(`${f.origin}/agent-company/`);
     const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
     await expect(waits.locator('.row', { hasText: 'Waiting for main handoff' })).toContainText('fixture-codex');
+    expect(f.look()).toContain(`waiting ${waiting} session fixture-codex`);
+    // A side discussion cannot reroute the wait or let this session see
+    // the task wait in an inbox containing only the side discussion.
+    await f.apply('commander', { operation: 'discuss', target: { kind: 'task', id: waiting }, body: 'Discuss the same task elsewhere.', session: 'fixture-claude' });
+    expect(f.look()).toContain(`waiting ${waiting} session fixture-codex`);
+    expect(f.inbox('fixture-claude').waiting?.some(w => w.kind === 'work' && w.task === waiting)).toBe(false);
     // Bind the second enrolled session as main; the row follows the bound session.
     const commission = f.show().commissions.find(c => c.role === 'main' && !c.revoked_at)!;
     await f.apply('fixture-claude', { operation: 'bind', commission: commission.id, generation: commission.generation, session: 'fixture-claude', reason: 'Handoff to the second session.', evidence: [{ reference: 'browser fixture', observation: 'Bound the second session.' }] });
     await page.goto(`${f.origin}/agent-company/`);
     await expect(waits.locator('.row', { hasText: 'Waiting for main handoff' })).toContainText('fixture-claude');
+    expect(f.look()).toContain(`waiting ${waiting} session fixture-claude`);
   } finally { await f.close(); }
 });
 

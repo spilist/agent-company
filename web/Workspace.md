@@ -109,6 +109,9 @@ A stale reading marks its account, and a failed refresh marks the whole bar stal
 Escape dismisses either table before closing the conversation.
 Goals show the outstanding work and the date or time of a current wait or report.
 The Waiting shortcut beside Goals scrolls to the first waiting list when present.
+The first screen and `ac workspace look` use the same viewer's `.waiting` list from `ac workspace show`.
+A report names its judge and a conditional wait names the session assigned to its conversation.
+The narrower `main_brief.waiting_tasks` lists tasks in the journal's waiting phase.
 Waiting shows elapsed time from the same journal report and identifies a missing time explicitly.
 The board input precedes its work history and stays behind an open conversation.
 After Send saves the draft, the virtual keys close on boards and on short screens if the field is still empty.

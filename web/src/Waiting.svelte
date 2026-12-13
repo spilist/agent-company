@@ -20,44 +20,35 @@
     });
   });
   const rows = $derived.by((): Row[] => {
-    // Genuine task waits only: reported waits for its judge, waiting waits for its resume subject.
-    // Running and ready work is general status and stays in Goals.
-    // One task gets one row: a task already covered by Decisions or a needs row is skipped,
-    // and a reported task the viewer must judge keeps its work row (judge as next actor)
-    // instead of a needs row that would name the worker.
-    const decidedThreads = new Set((data.decisions ?? []).map(d => d.thread));
-    const workWaits = new Map<string, { goal: string; work: (typeof data.goals)[number]['work'][number]; thread: (typeof data.threads)[number] | undefined }>();
-    for (const goal of data.goals.filter(g => !g.closed && (!repo || g.repository === repo))) {
-      for (const work of goal.work) {
-        if (work.phase !== 'reported' && work.phase !== 'waiting') continue;
-        if (work.standing === 'Complete') continue;
-        const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === work.task);
-        if (thread && decidedThreads.has(thread.id)) continue;
-        workWaits.set(work.task, { goal: goal.mission, work, thread });
-      }
-    }
     const out: Row[] = [];
-    for (const thread of data.threads.filter(t => t.status.needs_me)) {
-      if (repo && repositoryOf(data, placeOf(data, thread)) !== repo) continue;
-      if (thread.target.kind === 'task' && workWaits.has(thread.target.id)) continue;
-      if (decidedThreads.has(thread.id)) continue;
-      out.push({ key: `needs:${thread.id}`, kind: 'needs', who: actorName(data, data.actor), what: threadTitle(data, thread), body: null, waiting: null, why: null, href: addressOf(data, root, placeOf(data, thread), thread.id), go: () => open(thread.id) });
-    }
-    for (const { goal, work, thread } of workWaits.values()) {
-      const report = latestReport(data, work.task);
-      const who = work.phase === 'reported' ? actorName(data, work.judge) : (thread?.session ? actorName(data, thread.session) : 'Unassigned');
+    for (const wait of data.waiting ?? []) {
+      const thread = data.threads.find(t => t.id === wait.thread);
+      const who = wait.session ? actorName(data, wait.session) : 'Unassigned';
+      if (wait.kind === 'needs') {
+        if (!thread) continue;
+        const place = placeOf(data, thread);
+        if (repo && repositoryOf(data, place) !== repo) continue;
+        out.push({ key: `needs:${thread.id}`, kind: 'needs', who, what: threadTitle(data, thread), body: null, waiting: null, why: null, href: addressOf(data, root, place, thread.id), go: () => open(thread.id) });
+        continue;
+      }
+      if (repo && !data.goals.some(g => g.mission === wait.mission && g.repository === repo)) continue;
+      const place = `mission:${wait.mission}`;
+      const report = latestReport(data, wait.task);
       out.push({
-        key: `work:${work.task}`, kind: 'work',
-        who, what: work.title, body: null, waiting: report ? waited(report.recorded_at) : null, why: work.phase === 'waiting' ? report?.resume_when || work.standing : work.standing,
-        href: addressOf(data, root, `mission:${goal}`, thread?.id ?? ''),
-        go: thread ? () => open(thread.id) : () => zoom(`mission:${goal}`),
+        key: `work:${wait.task}`, kind: 'work', who, what: wait.title,
+        waiting: report ? waited(report.recorded_at) : null, body: null,
+        why: wait.phase === 'waiting' ? report?.resume_when || wait.standing : wait.standing,
+        href: addressOf(data, root, place, wait.thread ?? ''),
+        go: thread ? () => open(thread.id) : () => zoom(place),
       });
     }
     return out;
   });
 </script>
 
-{#if rows.length}
+{#if !data.waiting}
+  <section class="waiting board-section" aria-label="Waiting"><p>Waiting list unavailable on this server.</p></section>
+{:else if rows.length}
   <section class="waiting board-section" aria-label="Waiting">
     <p class="head section-title"><strong>Waiting</strong><span class="count">{rows.length}</span></p>
     {#each rows as row (row.key)}

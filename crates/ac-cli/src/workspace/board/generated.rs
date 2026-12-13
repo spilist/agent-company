@@ -323,6 +323,29 @@ pub fn untouched(asked: bool, work: &[Phase]) -> bool {
     !asked && work.iter().all(|&x| (x == Phase::Ready))
 }
 
+/// The person who can move work on the first screen. A pending decision
+/// already has a row of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WaitRole {
+    Judge,
+    Session,
+    OmitRow,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn wait_role(closed: bool, decided: bool, phase: Phase) -> WaitRole {
+    if closed || decided {
+        WaitRole::OmitRow
+    } else {
+        match phase {
+            Phase::Reported => WaitRole::Judge,
+            Phase::Waiting => WaitRole::Session,
+            _ => WaitRole::OmitRow,
+        }
+    }
+}
+
 /// What a conversation shows as its standing on the board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -718,6 +741,26 @@ impl crate::test_lean::Case for Replacement {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for WaitRole {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Judge" => Self::Judge,
+            "Session" => Self::Session,
+            "OmitRow" => Self::OmitRow,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Judge => serde_json::json!(["Judge"]),
+            Self::Session => serde_json::json!(["Session"]),
+            Self::OmitRow => serde_json::json!(["OmitRow"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Status {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -816,6 +859,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "met" => met(&<Vec<Phase>>::read(&args[0])).show(),
         "dropped" => dropped(&<Vec<Phase>>::read(&args[0])).show(),
         "untouched" => untouched(Case::read(&args[0]), &<Vec<Phase>>::read(&args[1])).show(),
+        "wait_role" => wait_role(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "wiki_outstanding" => wiki_outstanding(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "needs_new_proposal" => needs_new_proposal(Case::read(&args[0]), Case::read(&args[1])).show(),
         "assessing" => assessing(&<Thread>::read(&args[0])).show(),

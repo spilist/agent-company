@@ -236,6 +236,24 @@ theorem a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work (wor
 /-- A goal nobody has begun or questioned, which the board keeps to one line. -/
 def untouched (asked : Bool) (work : List Phase) : Bool := !asked && work.all (· == .ready)
 
+/-- The person who can move work on the first screen. A pending decision
+already has a row of its own. -/
+inductive WaitRole where
+  | judge | session | omitRow
+  deriving Repr, DecidableEq
+
+def waitRole (closed decided : Bool) (phase : Phase) : WaitRole :=
+  if closed || decided then .omitRow
+  else match phase with
+    | .reported => .judge
+    | .waiting => .session
+    | _ => .omitRow
+
+theorem first_screen_names_exactly_the_pending_actor (closed decided : Bool) (phase : Phase) :
+    (waitRole closed decided phase = .judge ↔ closed = false ∧ decided = false ∧ phase = .reported) ∧
+    (waitRole closed decided phase = .session ↔ closed = false ∧ decided = false ∧ phase = .waiting) := by
+  cases closed <;> cases decided <;> cases phase <;> decide
+
 /-- Whom the latest interpretation asks to look. -/
 inductive Raised where
   | owner | main | commander | none
@@ -520,6 +538,8 @@ rust_module rules where
   emit_fn met
   emit_fn dropped
   emit_fn untouched
+  emit_type WaitRole
+  emit_fn waitRole
   emit_type Status
   emit_type Thread
   emit_fn wikiOutstanding

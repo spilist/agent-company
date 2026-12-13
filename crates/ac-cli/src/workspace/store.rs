@@ -368,6 +368,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         commissions: super::lifecycle::all(&tx)?,
         frames,
         questions,
+        waiting: super::board::waiting(&goals, &threads, &decisions, viewer, session.is_some()),
         decisions,
         interpretations,
         work_sources,

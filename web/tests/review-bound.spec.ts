@@ -8,7 +8,7 @@ const basis = { context_revision: 1, coverage: { count: 1, digest: 'source', las
 function fixture(): Workspace {
   const thread: Thread = { id: 'work', target: { kind: 'task', id: 'work' }, revision: 1, generation: 1, session: 'owner', route_role: null, coverage: basis.coverage, basis, status: { state: 'work', label: 'Needs consumer assessment', needs_me: false, also_needs_me: false }, interpretation: null };
   return {
-    schema: 'ac.workspace.v3', actor: 'owner', sessions: [], grants: [], commissions: [], questions: [], decisions: [], interpretations: [], frames: [], threads: [thread],
+    schema: 'ac.workspace.v3', actor: 'owner', waiting: [{ kind: 'work', mission: 'goal', task: 'work', thread: 'work', session: 'consumer', phase: 'reported', title: 'Work', standing: 'Awaiting judgement' }], sessions: [], grants: [], commissions: [], questions: [], decisions: [], interpretations: [], frames: [], threads: [thread],
     goals: [{ mission: 'goal', repository: 'ac', title: 'Goal', closed: false, met: 0, dropped: 0, untouched: false, work: [{ task: 'work', repository: 'ac', title: 'Work', judge: 'consumer', phase: 'reported', label: 'Needs consumer assessment', standing: 'Awaiting judgement', undecided: false, conditions: [{ text: 'Work', square: 'unmet' }] }] }],
     links: [], repositories: [{ slug: 'ac', remote: null, actor: 'upgrade', reason: 'Home', recorded_at: '2026-12-09T00:00:00.000Z', checkout: true, areas: [] }],
     boards: { no_area: { goals: 1, threads: 1 }, list: [{ key: 'mission:goal', kind: 'goal', repository: 'ac', title: 'Goal', threads: ['work'], goals: [], readings: [] }, { key: 'other', kind: 'other', repository: null, title: 'Everything else', threads: [], goals: [], readings: [] }] },
