@@ -173,7 +173,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     assert_eq!(asked["sent"], create);
     assert_eq!(
         record,
-        json!({"task":TASK,"agent":"codex","request":request})
+        json!({"task":TASK,"agent":"codex","seat_start":false,"request":request})
     );
     assert_eq!(
         stand.posts(200).len(),

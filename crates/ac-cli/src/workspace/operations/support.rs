@@ -1,5 +1,8 @@
 use super::decision_authority;
-use crate::workspace::{Result, images, store, types::Request};
+use crate::workspace::{
+    Result, images, store, threads,
+    types::{Command, Request},
+};
 use crate::{conversations::Event, journal::Source, storage};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -9,6 +12,16 @@ pub(crate) fn validate_consumer(db: &Connection, consumer: &str) -> Result<()> {
         store::load_session(db, consumer)?;
     }
     Ok(())
+}
+pub(super) fn target_key(db: &Connection, request: &Request) -> Result<Option<String>> {
+    match &request.command {
+        Command::Discuss { target, .. } => Ok(Some(target.key())),
+        _ => request
+            .command
+            .thread()
+            .map(|id| Ok(threads::target(db, id)?.key()))
+            .transpose(),
+    }
 }
 pub(crate) fn authority_text(db: &Connection, request: &Request) -> Result<String> {
     Ok(format!(

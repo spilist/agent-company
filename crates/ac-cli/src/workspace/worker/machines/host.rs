@@ -303,7 +303,7 @@ impl Controller<'_> {
         if thread["session"] != json!(name) {
             self.command(
                 format!("{name}-assign"),
-                json!({"operation":"assign","thread":thread["id"],"generation":row.generation,"expected":row.expected,"session":name,"reason":format!("Started as a worker for this task on {}", self.host)}),
+                json!({"operation":"assign","thread":thread["id"],"generation":row.generation,"expected":row.expected,"session":name,"seat_ready":true,"reason":format!("Started as a worker for this task on {}", self.host)}),
             )?;
         }
         db.execute(

@@ -60,8 +60,7 @@ def reserved (name : String) : Bool :=
 
 /-- Whether an actor counts as a session: it is registered, and not under a reserved name, which an
 older store may hold as a registered session. -/
-def sessionActor (name : String) (registered : Bool) : Bool :=
-  !reserved name && registered
+def sessionActor (name : String) (registered : Bool) : Bool := !reserved name && registered
 
 theorem a_reserved_name_is_never_a_session (name : String) (registered : Bool)
     (h : reserved name = true) : sessionActor name registered = false := by simp [sessionActor, h]
@@ -110,8 +109,12 @@ theorem return_never_overrides_a_changed_route (sameSession : Bool) :
 def assignWins (observed current : Nat) : Bool := decide (observed ≤ current)
 theorem an_assignment_observed_before_a_return_still_wins (observed before : Nat) (h : observed ≤ before) : assignWins observed (before + 1) = true := by simp [assignWins]; omega
 
-def granted (actor scope capability revoked : Bool) : Bool :=
-  actor && scope && capability && !revoked
+/-- A fresh automatic seat may assign only a task still ready at commit. -/
+def seatAssignAllowed (seat ready : Bool) : Bool := !seat || ready
+
+theorem seat_cannot_assign_nonready : seatAssignAllowed true false = false := by decide
+
+def granted (actor scope capability revoked : Bool) : Bool := actor && scope && capability && !revoked
 
 def commissioned (actor scope capability revoked generation enrolled : Bool) : Bool :=
   granted actor scope capability revoked && generation && enrolled
@@ -122,11 +125,9 @@ theorem replaced_binding_denied (actor scope capability revoked enrolled : Bool)
 theorem revoked_commission_denied (actor scope capability generation enrolled : Bool) :
     commissioned actor scope capability true generation enrolled = false := by simp [commissioned, granted]
 
-theorem enrolled_successor_witness :
-    allowed .bind (fun g => g != .commander) = true := by decide
+theorem enrolled_successor_witness :   allowed .bind (fun g => g != .commander) = true := by decide
 
-theorem delegated_interpretation_witness :
-    allowed .interpret (fun g => g != .commander) = true := by decide
+theorem delegated_interpretation_witness :   allowed .interpret (fun g => g != .commander) = true := by decide
 
 theorem wrong_respondent_denied (facts : Guard → Bool) (h : facts .respondent = false) :
     allowed .answer facts = false := by simp [allowed, required, h]
@@ -295,7 +296,7 @@ def Action.fields : Action → List (String × String)
   | .messageOutcome => [("thread", "String"), ("source", "String"), ("kind", "String"), ("reference", "String"), ("reason", "Option<String>")]
   | .partition => [("thread", "String"), ("source", "String"), ("digest", "String"), ("previous", "Option<String>"), ("spans", "Vec<super::partition::Span>")]
   | .resolveReply => [("thread", "String"), ("source", "String"), ("digest", "String"), ("reason", "String")]
-  | .assign => [("thread", "String"), ("generation", "u64"), ("expected", "Option<crate::journal::Expected>"), ("session", "Option<String>"), ("reason", "String"), ("resume_report", "Option<String>"), ("resume_trigger", "Option<String>")]
+  | .assign => [("thread", "String"), ("generation", "u64"), ("expected", "Option<crate::journal::Expected>"), ("session", "Option<String>"), ("reason", "String"), ("resume_report", "Option<String>"), ("resume_trigger", "Option<String>"), ("seat_ready", "Option<bool>")]
   | .returnThread => [("thread", "String"), ("generation", "u64"), ("session", "String")]
   | .take => [("task", "String"), ("expected", "crate::journal::Expected")]
   | .report => [("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>"), ("commit", "Option<String>"), ("gate", "Option<crate::journal::Gate>")]
@@ -345,7 +346,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if name == "rationale" || name == "opinion_only" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++
@@ -468,6 +469,7 @@ rust_module rules where
   emit_fn recoverWorkerRoute
   emit_fn returnRoute
   emit_fn assignWins
+  emit_fn seatAssignAllowed
   emit_fn granted
   emit_fn commissioned
   emit_fn recognizes
