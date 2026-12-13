@@ -113,6 +113,16 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
     let w = Workspace::new();
     let main = start(&w);
     let (mission, task) = create_work(&w, &main);
+    // The controller records this receiver asynchronously. Wait for the
+    // actual write before comparing tags across representations.
+    crate::delivery::until("unconfigured delivery receiver", || {
+        w.show()["delivery"]["receivers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["session"] == "worker-a" && r["receiver"] == "unconfigured")
+            .then_some(())
+    });
     let key = fs::read_to_string(w.credential("commander")).unwrap();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
