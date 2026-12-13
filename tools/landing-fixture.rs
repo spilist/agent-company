@@ -370,6 +370,31 @@ fn main() {
                 r#"{{"id":2,"result":{{"rateLimits":{{"primary":{{"windowDurationMins":300,"usedPercent":12}}}}}}}}"#
             );
         }
+        "landing-fixture" => match args.as_slice() {
+            ["inherited"] => {
+                // The process group belongs to the bounded runner, which kills the writer.
+                std::process::Command::new("sleep")
+                    .arg("10")
+                    .spawn()
+                    .unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            ["close"] => {
+                use std::os::unix::process::CommandExt;
+                panic!(
+                    "{}",
+                    std::process::Command::new(path)
+                        .arg("fail")
+                        .stdout(std::process::Stdio::null())
+                        .exec()
+                );
+            }
+            ["fail"] => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                exit(1);
+            }
+            _ => panic!("unexpected pipe fixture arguments"),
+        },
         "slow-systemd" => {
             std::process::Command::new("sleep")
                 .arg("10")
