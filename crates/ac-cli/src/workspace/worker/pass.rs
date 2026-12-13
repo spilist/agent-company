@@ -4,7 +4,8 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 use super::generated::{Act, Facts};
-use super::reclaim::{base, conversation, held, named, source, worked_elsewhere};
+use super::lost_seat::{lost_to_other, route_left};
+use super::reclaim::{base, conversation, held, named, source};
 
 pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
     super::sweep::sweep_ended(endpoint, Path::new(starter));
@@ -86,11 +87,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             // A moved route releases the slot; a route still ours, or one that cannot be read, keeps it.
             if let Err(error) = sent {
                 let current = client::json_call(endpoint, starter, "state", None);
-                let moved = current.is_ok_and(|now| {
-                    named(&now["threads"], "id", &json!(thread_id))
-                        .is_some_and(|t| t["session"] != json!(name))
-                });
-                if moved {
+                if current.is_ok_and(|now| route_left(&now, thread_id, name)) {
                     continue;
                 }
                 return Err(error);
@@ -125,15 +122,11 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         && !facts.assigned
         && !dirty
         && super::seat_backoff::started_by_seat(store, name, task_id.as_str().unwrap_or_default())
-        && worked_elsewhere(&view, task_id, name)
+        && lost_to_other(&view, task_id, name)
     {
         // Decide again on fresh state: one that registered, took or changed hands in between stays.
         let now = client::json_call(endpoint, starter, "state", None)?;
-        let ours = named(&now["grants"], "id", &json!(format!("{name}-grant"))).is_some()
-            || named(&now["journal"]["tasks"], "id", task_id)
-                .is_some_and(|t| named(&t["sorties"], "owner", &json!(name)).is_some())
-            || named(&now["threads"], "id", task_id).is_some_and(|t| t["session"] == json!(name));
-        if !ours && worked_elsewhere(&now, task_id, name) && slots::uncommitted(&tree)?.is_empty() {
+        if lost_to_other(&now, task_id, name) && slots::uncommitted(&tree)?.is_empty() {
             fs::write(files.join("exit"), "")?;
             act = Act::Close;
             says = format!(

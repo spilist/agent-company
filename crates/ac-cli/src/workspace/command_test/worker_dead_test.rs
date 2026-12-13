@@ -78,6 +78,12 @@ fn main_works_the_task(w: &Workspace) {
     w.apply("theirs-take", STARTER, json!({"operation":"take","task":TASK,"expected":w.basis()}));
 }
 
+fn seat_ledger(w: &Workspace) {
+    let ledger = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    ledger.execute_batch("CREATE TABLE IF NOT EXISTS seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'confirmed') STRICT;").unwrap();
+    ledger.execute("INSERT INTO seat_starts(name,task,started_at,state) VALUES('w5',?1,unixepoch('now'),'confirmed')", [TASK]).unwrap();
+}
+
 fn closes(stand: &Overlord) -> usize {
     stand.posts(200).iter().filter(|p| p["key"] == "C-b").count()
 }
@@ -94,9 +100,7 @@ fn a_seat_start_that_lost_the_task_before_registering_closes_its_pane_and_frees_
     assert!(!pass_command(&w).output().unwrap().status.success());
     assert!(Path::new(&files).exists() && closes(&stand) == 0);
     // The seat loop's own ledger row makes it an automatic start, but a dirty slot is kept.
-    let ledger = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    ledger.execute_batch("CREATE TABLE IF NOT EXISTS seat_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, started_at INTEGER NOT NULL, state TEXT NOT NULL DEFAULT 'confirmed') STRICT;").unwrap();
-    ledger.execute("INSERT INTO seat_starts(name,task,started_at,state) VALUES('w5',?1,unixepoch('now'),'confirmed')", [TASK]).unwrap();
+    seat_ledger(&w);
     std::fs::write(format!("{home}/tree/left.txt"), "").unwrap();
     assert!(!pass_command(&w).output().unwrap().status.success());
     assert!(Path::new(&files).exists() && closes(&stand) == 0);
@@ -209,4 +213,21 @@ fn a_shell_only_dead_worker_releases_and_returns_to_ready() {
     )]);
     assert_eq!(pass(&w), json!("released"));
     assert_eq!(w.show()["journal"]["tasks"][0]["state"]["phase"], "ready");
+}
+
+#[test]
+fn a_seat_start_whose_session_was_registered_keeps_its_pane_even_without_a_grant() {
+    let (w, stand, root) = fixture();
+    let home = format!("{}/slots/1", root.display());
+    let files = format!("{home}/tree/.worker");
+    let (mut entered, _) = started_fixture(&w, &stand, &root, &home, &home, &files);
+    main_works_the_task(&w);
+    seat_ledger(&w);
+    // The register reply was lost before the grant: the name is known, the grant is not.
+    w.apply("lost-grant", "commander", json!({"operation":"register","session":"w5","engine":"codex","provider_session":"thread-9","label":"w5"}));
+    assert!(!pass_command(&w).output().unwrap().status.success());
+    assert!(Path::new(&files).exists() && closes(&stand) == 0);
+    assert_eq!(w.show()["threads"][0]["session"], STARTER);
+    std::fs::write(format!("{home}/go"), "").unwrap();
+    let _ = entered.wait();
 }

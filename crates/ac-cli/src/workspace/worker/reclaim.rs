@@ -420,14 +420,6 @@ pub(super) fn live_in_slot(
 }
 
 /// The task's own conversation, refused while another session is working the task.
-/// Another named session is working the task: it is running and its conversation is held by a
-/// different session. The one rule `start`, `pass` and the lost-race reclaim share.
-pub(super) fn worked_elsewhere(view: &Value, task: &Value, name: &str) -> bool {
-    let phase = named(&view["journal"]["tasks"], "id", task).map(|task| &task["state"]["phase"]);
-    let holder = named(&view["threads"], "id", task).map(|thread| &thread["session"]);
-    phase == Some(&json!("running")) && holder.is_some_and(|h| h.is_string() && *h != json!(name))
-}
-
 pub(super) fn conversation<'a>(view: &'a Value, task: &Value, name: &str) -> Result<&'a Value> {
     let thread = named(&view["threads"], "id", task).ok_or("The task has no conversation")?;
     let phase = named(&view["journal"]["tasks"], "id", task).map(|task| &task["state"]["phase"]);
