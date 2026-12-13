@@ -191,7 +191,7 @@ export function threadTitle(data: Listing, thread: Thread): string {
   if (first?.body) return first.body.trim().replace(/\s+/g, ' ').slice(0, 95);
   const target = thread.target;
   if (target.kind === 'task') return data.journal.tasks.find(t => t.id === target.id)?.revisions.at(-1)?.title ?? target.id;
-  if (target.kind === 'mission') return data.journal.missions.find(m => m.id === target.id)?.revisions.at(-1)?.title ?? target.id;
+  if (target.kind === 'mission') return parentTitle(data, target);
   if (target.kind === 'session') return data.sessions.find(s => s.id === target.id)?.label ?? target.id;
   return target.kind === 'main' ? 'Main role' : target.id;
 }
@@ -242,7 +242,7 @@ export function frameOf<D extends Listing>(data: D, thread: Thread): D['frames']
 export function actorName(data: Listing, actor: string | null): string { return actor === 'commander' ? 'You' : data.sessions.find(s => s.id === actor)?.label ?? actor ?? 'No owner'; }
 export function parentTitle(data: Listing, target: Target): string {
   if (target.kind === 'main') return 'Main';
-  if (target.kind === 'mission') return data.journal.missions.find(m => m.id === target.id)?.revisions.at(-1)?.title ?? target.id;
+  if (target.kind === 'mission') return data.goals.find(g => g.mission === target.id)?.title ?? target.id;
   if (target.kind === 'task') return data.journal.tasks.find(t => t.id === target.id)?.revisions.at(-1)?.title ?? target.id;
   if (target.kind === 'session') return actorName(data, target.id);
   return target.id;

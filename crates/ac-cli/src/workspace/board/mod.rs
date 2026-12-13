@@ -428,11 +428,12 @@ pub fn goals(
                 })
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();
+            let area = placements.remove(&mission.id);
             Goal {
-                area: placements.remove(&mission.id),
+                title: placement::title(area.as_ref(), mission),
+                area,
                 repository: repository::repository_of(&None, &mission.repository),
                 mission: mission.id.clone(),
-                title: mission.current().title.clone(),
                 closed: generated::goal_closed(&phases),
                 met: generated::met(&phases),
                 dropped: generated::dropped(&phases),
