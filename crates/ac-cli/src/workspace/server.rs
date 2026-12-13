@@ -128,6 +128,17 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     }
     let local = format!("http://{address}/agent-company");
     refresh_markers(&state.root, &local)?;
+    let perf_endpoint = local.clone();
+    let mut idle_series = None;
+    every(
+        2,
+        state.root.clone(),
+        "deliver installation evidence",
+        move |store| {
+            super::perf::tick(store, &perf_endpoint, &mut idle_series)?;
+            Ok(None) // An install appends to a file without changing the journal revision.
+        },
+    );
     super::worker::machines::start(&state.root, overlord.as_deref());
     clock::delivery(&state.root, overlord, local);
     push::start(state.clone());
