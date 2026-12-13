@@ -22,15 +22,17 @@ pub fn own_tools() -> Result {
 }
 
 pub fn tools_share() -> Result {
-    let primary = primary()?.join(".tools");
+    let root = primary()?;
+    if env::current_dir()? == root {
+        return Err("This is the main checkout. Run cargo xtask bootstrap.".into());
+    }
+    let primary = root.join(".tools");
     let local = Path::new(".tools");
     if local.is_symlink() {
         fs::remove_file(local)?;
     }
     fs::create_dir_all(local)?;
-    if local.canonicalize()? == primary.canonicalize()? {
-        return Err("This is the main checkout. Run cargo xtask bootstrap.".into());
-    }
+
     for dir in ["bin", "lib"] {
         let link = local.join(dir);
         if link.exists() && !link.is_symlink() {
