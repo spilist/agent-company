@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Squares from './Squares.svelte';
+  import ConditionList from './ConditionList.svelte';
   import { addressOf, areaGoals, repositoryAddress, placeOf, threadTitle, lastWords, type ImageRef, type Outbox, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, open, zoom, enter, company, repo }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void; company: () => void; repo: string; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
@@ -28,7 +28,7 @@
     <section class="plot" class:closed={goal(board)?.closed} data-board={board.key} data-kind={board.kind} aria-label={`${board.title} whiteboard`}>
       <h2>{#if board.kind === 'goal'}<span class="number" aria-hidden="true">{shown.slice(0, index + 1).filter(b => b.kind === 'goal').length}.</span>{/if}<a href={addressOf(data, root, board.key)} onclick={e => inside(e, () => zoom(board.key))}>{board.title}</a>{#if wrong(board).length}<span class="flag" role="img" aria-label="Needs attention" title={wrong(board).map(c => c.subject).join(', ')}>● {wrong(board).slice(0, 2).map(c => c.subject).join(', ')}{wrong(board).length > 2 ? ` +${wrong(board).length - 2}` : ''}</span>{/if}</h2>
       {#if board.kind === 'goal'}
-        <ul class="conditions">{#each goal(board)?.work.flatMap(w => w.conditions) ?? [] as condition}<li><Squares squares={[condition.square]} /><span title={condition.text}>{condition.text}</span></li>{/each}</ul>
+        <ConditionList conditions={goal(board)?.work.flatMap(w => w.conditions) ?? []} />
       {/if}
       {#if board.kind === 'area'}
         {@const members = areaGoals(data, board)}
@@ -56,9 +56,6 @@
   .repo-heading a { color: inherit; font-size: var(--fs-ui); }
   h1 { margin: var(--g1) 0 var(--g3); font-size: var(--fs-title); line-height: 1.3; overflow-wrap: anywhere; }
   .line { margin: var(--g1) 0 0; color: var(--dim); font-size: var(--fs-ui); }
-  .conditions { list-style: none; padding: 0; margin: var(--g2) 0; display: grid; gap: var(--g1); font-size: var(--fs-ui); }
-  .conditions li { display: grid; grid-template-columns: 1em minmax(0, 1fr); gap: var(--g2); align-items: center; }
-  .conditions li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .notes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: var(--g3); margin-top: var(--g4); }
   .note { display: flex; flex-direction: column; gap: var(--g1); min-width: 0; min-height: var(--tap); padding: var(--g3); border: 1px solid var(--line-strong); background: var(--row); color: var(--fg); font-size: var(--fs-ui); text-decoration: none; }
   .note b, .note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
