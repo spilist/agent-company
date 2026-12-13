@@ -199,7 +199,7 @@ fn start(
     if is_seat {
         seat::record_start(&store, name, task)?;
     }
-    let mut record = json!({"task":task,"agent":agent});
+    let mut record = json!({"task":task,"agent":agent,"seat_start":is_seat});
     if let Some((report, trigger, commit)) = resume {
         record["resume_report"] = json!(report);
         record["resume_trigger"] = json!(trigger);

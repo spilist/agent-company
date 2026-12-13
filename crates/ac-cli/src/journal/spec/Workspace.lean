@@ -110,6 +110,11 @@ theorem return_never_overrides_a_changed_route (sameSession : Bool) :
 def assignWins (observed current : Nat) : Bool := decide (observed ≤ current)
 theorem an_assignment_observed_before_a_return_still_wins (observed before : Nat) (h : observed ≤ before) : assignWins observed (before + 1) = true := by simp [assignWins]; omega
 
+/-- A fresh automatic seat may assign only a task still ready at commit. -/
+def seatAssignAllowed (seat ready : Bool) : Bool := !seat || ready
+
+theorem seat_cannot_assign_nonready : seatAssignAllowed true false = false := by decide
+
 def granted (actor scope capability revoked : Bool) : Bool :=
   actor && scope && capability && !revoked
 
@@ -295,7 +300,7 @@ def Action.fields : Action → List (String × String)
   | .messageOutcome => [("thread", "String"), ("source", "String"), ("kind", "String"), ("reference", "String"), ("reason", "Option<String>")]
   | .partition => [("thread", "String"), ("source", "String"), ("digest", "String"), ("previous", "Option<String>"), ("spans", "Vec<super::partition::Span>")]
   | .resolveReply => [("thread", "String"), ("source", "String"), ("digest", "String"), ("reason", "String")]
-  | .assign => [("thread", "String"), ("generation", "u64"), ("expected", "Option<crate::journal::Expected>"), ("session", "Option<String>"), ("reason", "String"), ("resume_report", "Option<String>"), ("resume_trigger", "Option<String>")]
+  | .assign => [("thread", "String"), ("generation", "u64"), ("expected", "Option<crate::journal::Expected>"), ("session", "Option<String>"), ("reason", "String"), ("resume_report", "Option<String>"), ("resume_trigger", "Option<String>"), ("seat_ready", "Option<bool>")]
   | .returnThread => [("thread", "String"), ("generation", "u64"), ("session", "String")]
   | .take => [("task", "String"), ("expected", "crate::journal::Expected")]
   | .report => [("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>"), ("commit", "Option<String>"), ("gate", "Option<crate::journal::Gate>")]
@@ -468,6 +473,7 @@ rust_module rules where
   emit_fn recoverWorkerRoute
   emit_fn returnRoute
   emit_fn assignWins
+  emit_fn seatAssignAllowed
   emit_fn granted
   emit_fn commissioned
   emit_fn recognizes

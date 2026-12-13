@@ -101,6 +101,15 @@ fn a_seat_start_that_lost_the_task_before_registering_closes_its_pane_and_frees_
     assert!(Path::new(&files).exists() && closes(&stand) == 0);
     // The seat loop's own ledger row makes it an automatic start, but a dirty slot is kept.
     seat_ledger(&w);
+    let ledger = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    ledger.execute("UPDATE seat_starts SET state='requested' WHERE name='w5'", []).unwrap();
+    let record_path = format!("{files}/worker.json");
+    let mut record: Value = serde_json::from_slice(&std::fs::read(&record_path).unwrap()).unwrap();
+    record["seat_start"] = json!(true);
+    std::fs::write(&record_path, record.to_string()).unwrap();
+    assert!(!pass_command(&w).output().unwrap().status.success());
+    assert!(Path::new(&files).exists() && closes(&stand) == 0, "unconfirmed seat is retained");
+    ledger.execute("UPDATE seat_starts SET state='confirmed' WHERE name='w5'", []).unwrap();
     std::fs::write(format!("{home}/tree/left.txt"), "").unwrap();
     assert!(!pass_command(&w).output().unwrap().status.success());
     assert!(Path::new(&files).exists() && closes(&stand) == 0);
@@ -228,6 +237,28 @@ fn a_seat_start_whose_session_was_registered_keeps_its_pane_even_without_a_grant
     assert!(!pass_command(&w).output().unwrap().status.success());
     assert!(Path::new(&files).exists() && closes(&stand) == 0);
     assert_eq!(w.show()["threads"][0]["session"], STARTER);
+    std::fs::write(format!("{home}/go"), "").unwrap();
+    let _ = entered.wait();
+}
+
+#[test]
+fn a_late_seat_does_not_reopen_a_report_before_registration() {
+    let (w, stand, root) = fixture();
+    let home = format!("{}/slots/1", root.display());
+    let files = format!("{home}/tree/.worker/.ac");
+    let (mut entered, _) = started_fixture(&w, &stand, &root, &home, &home, &files);
+    seat_ledger(&w);
+    main_works_the_task(&w);
+    let sortie = w.show()["journal"]["tasks"][0]["current_sortie"].clone();
+    w.apply("main-report", STARTER, json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Done","evidence":[{"reference":"fixture","observation":"Done"}]}));
+    let before = w.show();
+    assert_eq!(pass(&w), json!("seen"));
+    assert_eq!(closes(&stand), 1);
+    stand.set(vec![]);
+    assert_eq!(pass(&w), json!("released"));
+    let after = w.show();
+    assert_eq!(before["journal"]["tasks"], after["journal"]["tasks"]);
+    assert_eq!(before["threads"][0]["session"], after["threads"][0]["session"]);
     std::fs::write(format!("{home}/go"), "").unwrap();
     let _ = entered.wait();
 }

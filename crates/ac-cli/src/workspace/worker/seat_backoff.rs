@@ -60,17 +60,50 @@ pub(super) fn seat_backoff_set(store: &Path, task: &str, basis: &str) {
 }
 
 /// The seat loop launched this worker for this task: a confirmed ledger row names both.
-pub(super) fn started_by_seat(store: &Path, name: &str, task: &str) -> bool {
-    super::seat::read_db(store)
-        .and_then(|db| {
-            db.query_row(
-                "SELECT 1 FROM seat_starts WHERE name=?1 AND task=?2 AND state='confirmed'",
-                rusqlite::params![name, task],
-                |r| r.get::<_, i64>(0),
-            )
-            .optional()
-            .ok()
-            .flatten()
-        })
-        .is_some()
+pub(super) fn started_by_seat(
+    store: &Path,
+    name: &str,
+    task: &str,
+) -> super::Result<Option<String>> {
+    let path = store.join("worker-resume.sqlite");
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let db =
+        rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let table: Option<i64> = db
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='seat_starts'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if table.is_none() {
+        return Ok(None);
+    }
+    let found: Option<String> = db
+        .query_row(
+            "SELECT state FROM seat_starts WHERE name=?1 AND task=?2",
+            rusqlite::params![name, task],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreadable_ledger_does_not_classify_an_old_start_as_manual() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            started_by_seat(dir.path(), "seat", "task")
+                .unwrap()
+                .is_none()
+        );
+        std::fs::write(dir.path().join("worker-resume.sqlite"), b"not a database").unwrap();
+        assert!(started_by_seat(dir.path(), "seat", "task").is_err());
+    }
 }

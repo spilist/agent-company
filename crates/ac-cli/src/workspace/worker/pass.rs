@@ -116,12 +116,16 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     // A seat start that lost the race to a session already working the task, before any
     // registration or grant, holds nothing: close its pane so the standing flow releases the slot.
     let task_id = &record["task"];
+    let seat_state =
+        super::seat_backoff::started_by_seat(store, name, task_id.as_str().unwrap_or_default())?;
+    let confirmed_seat = seat_state.as_deref() == Some("confirmed");
+    let seat_start = record["seat_start"] == json!(true) || seat_state.is_some();
     if act == Act::Register
         && !facts.registered
         && !facts.taken
         && !facts.assigned
         && !dirty
-        && super::seat_backoff::started_by_seat(store, name, task_id.as_str().unwrap_or_default())
+        && confirmed_seat
         && lost_to_other(&view, task_id, name)
     {
         // Decide again on fresh state: one that registered, took or changed hands in between stays.
@@ -148,7 +152,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 json!({"operation":"grant","session":name,"scope":scope,"capabilities":["work"],"source":source(&view, &record["task"])?,"reason":"Started as a worker for this task"}),
             )?;
             if thread["session"] != json!(name) {
-                let assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task", "resume_report":record["resume_report"], "resume_trigger":record["resume_trigger"]});
+                let assign = json!({"operation":"assign","thread":thread["id"],"generation":thread["generation"],"expected":thread["basis"]["task"]["expected"],"session":name,"reason":"Started as a worker for this task", "resume_report":record["resume_report"], "resume_trigger":record["resume_trigger"], "seat_ready":seat_start});
                 send(starter, "assign", None, assign)?;
             }
             if let Err(error) = super::machines::registered(store, &base, name, &record) {

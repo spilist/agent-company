@@ -42,3 +42,33 @@ fn restart_assignment_fences_the_exact_wait_and_newer_authorized_comment() {
     );
     assert_eq!(thread(&w, &task)["session"], "worker-b");
 }
+
+#[test]
+fn automatic_assignment_does_not_reopen_a_report_after_its_read() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let picked = w.apply("seat-race-take", "worker-a", json!({"operation":"take","task":task,"expected":thread(&w,&task)["basis"]["task"]["expected"]}));
+    let before = thread(&w, &task);
+    let assignment = json!({"operation":"assign","thread":task,"generation":before["generation"],"expected":before["basis"]["task"]["expected"],"session":"worker-b","reason":"automatic start","seat_ready":true});
+    w.apply("seat-race-report", "worker-a", json!({"operation":"report","task":task,"expected":before["basis"]["task"]["expected"],"sortie":picked["result"]["key"],"summary":"Done","evidence":[{"reference":"fixture","observation":"Done"}]}));
+    let reported = w.show();
+    w.reject("seat-race-assign", "worker-a", assignment);
+    let after = w.show();
+    assert_eq!(reported["journal"]["tasks"], after["journal"]["tasks"]);
+    assert_eq!(thread(&w, &task)["session"], before["session"]);
+}
+
+#[test]
+fn automatic_assignment_receipt_replays_after_success() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let (_, task) = create_work(&w, &main);
+    let before = thread(&w, &task);
+    let assignment = json!({"operation":"assign","thread":task,"generation":before["generation"],"expected":before["basis"]["task"]["expected"],"session":"worker-b","reason":"automatic start","seat_ready":true});
+    let receipt = w.apply("seat-replay", "worker-a", assignment.clone());
+    let after = w.show();
+    assert_eq!(w.apply("seat-replay", "worker-a", assignment), receipt);
+    assert_eq!(w.show()["journal"]["tasks"], after["journal"]["tasks"]);
+    assert_eq!(thread(&w, &task)["session"], "worker-b");
+}

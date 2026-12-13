@@ -428,6 +428,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
             resume_report,
             resume_trigger,
+            seat_ready,
         } => {
             nonblank(reason, "Assignment rationale")?;
             let current: i64 = db.query_row(
@@ -441,6 +442,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             if let Target::Task { id } = threads::target(db, thread)? {
                 let task: Task =
                     journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", &id)?;
+                if !generated::seat_assign_allowed(
+                    seat_ready.unwrap_or(false),
+                    task.state.phase == journal::generated::Phase::Ready,
+                ) {
+                    return Err("Automatic seat assignment requires a ready task".into());
+                }
                 match (resume_report, resume_trigger) {
                     (Some(report), Some(trigger)) => {
                         let repair = task.state.phase == journal::generated::Phase::Reported
