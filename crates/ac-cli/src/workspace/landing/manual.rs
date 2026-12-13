@@ -51,69 +51,9 @@ impl std::fmt::Display for Blocker {
 }
 impl std::error::Error for Blocker {}
 
-struct Receipt {
-    evidence: Value,
-    legacy: Value,
-    clear: bool,
-}
-
-impl Receipt {
-    fn matches(&self, recorded: &Value) -> bool {
-        self.evidence == *recorded
-            || self.legacy == *recorded
-            || (self.clear
-                && review_key(&self.evidence).is_some_and(|key| review_key(recorded) == Some(key)))
-    }
-}
-
-fn receipt(gh: &GitHub, number: u64, head: &str, pr: &Value) -> Result<Receipt> {
-    let items = gh.issue_comments(number)?;
-    let author = field(&pr["user"], "login")?;
-    let comments = external::comments_from_api(&items);
-    let base = field(&pr["base"], "sha")?;
-    let review = external::review_for(head, Some(base), &comments, author)
-        .ok_or("No complete Independent review · Ready for this head and base yet")?;
-    let comment = &items[review.index];
-    if comment["user"]["login"] != "spilist" {
-        return Err("Unrecognized independent review account".into());
-    }
-    let id = comment["id"].as_u64().ok_or("Missing review identity")?;
-    if !review.passed() {
-        return Err(Blocker(format!(
-            "Reviewed head: {head}, Blocker {}, {} answered. See PR #{number} comment {id}. {}",
-            review.blockers,
-            review.answers.len(),
-            review.samples.join("\n")
-        ))
-        .into());
-    }
-    let digest = crate::storage::digest(comments[review.index].body.as_bytes());
-    let answers = serde_json::to_string(&review.answers)?;
-    let observation = format!(
-        "Reviewed head: {head}, Blocker {}, answers {answers}",
-        review.blockers
-    );
-    let evidence = |scope: &str| {
-        json!({
-            "reference": format!("https://github.com/{REPO}/pull/{number}#issuecomment-{id}"),
-            "observation": format!("{observation}{scope}, review SHA256 {digest}")
-        })
-    };
-    Ok(Receipt {
-        evidence: evidence(&format!(", Base: {base}")),
-        legacy: evidence(""),
-        clear: review.blockers == 0,
-    })
-}
-
-fn review_key(receipt: &Value) -> Option<(&str, &str)> {
-    let reference = receipt["reference"].as_str()?;
-    let (observation, digest) = receipt["observation"]
-        .as_str()?
-        .rsplit_once(", review SHA256 ")?;
-    (digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
-        .then_some((reference, observation))
-}
+#[path = "manual_receipt.rs"]
+mod receipts;
+use receipts::receipt;
 
 pub fn review(number: u64, head: &str) -> Result<Value> {
     let gh = github();
@@ -251,6 +191,7 @@ pub(super) fn decision_for(
     ))
 }
 
+#[cfg(test)]
 fn attempt(
     gh: &GitHub,
     pending: &Path,
@@ -259,7 +200,15 @@ fn attempt(
     requested: bool,
     state: impl FnMut() -> Result<Value>,
 ) -> Result<Value> {
-    submit(gh, pending, task, number, requested, None, state)
+    submit(
+        gh,
+        pending,
+        task,
+        number,
+        requested,
+        Source::Manual(None),
+        state,
+    )
 }
 
 pub(super) struct Integration<'a> {
@@ -270,13 +219,18 @@ pub(super) struct Integration<'a> {
     pub final_check: bool,
 }
 
+pub(super) enum Source<'a> {
+    Manual(Option<(&'a str, &'a Value)>),
+    Queue(&'a Integration<'a>),
+}
+
 pub(super) fn submit(
     gh: &GitHub,
     pending: &Path,
     task: &str,
     number: u64,
     requested: bool,
-    integration: Option<&Integration<'_>>,
+    source: Source<'_>,
     mut state: impl FnMut() -> Result<Value>,
 ) -> Result<Value> {
     let red = pending.with_extension("red");
@@ -288,6 +242,10 @@ pub(super) fn submit(
             "Landing held. Inspect .git/ac-landing-pending and run ac worker merged".into(),
         );
     }
+    let (integration, supplement) = match source {
+        Source::Manual(review) => (None, review),
+        Source::Queue(i) => (Some(i), None),
+    };
     let first = state()?;
     let original = report(&first, task)?;
     let reported = field(original, "commit")?;
@@ -334,6 +292,16 @@ pub(super) fn submit(
     let reviewed = refreshed.as_ref().is_some_and(|last| {
         if integration.is_some() {
             return last.matches(&first_review.evidence);
+        }
+        if let Some((id, row)) = supplement {
+            return current["id"] == id
+                && current["actor"] == view["actor"]
+                && first["actor"] == view["actor"]
+                && *row == first_review.evidence
+                && *row == last.evidence
+                && recorded
+                    .iter()
+                    .any(|old| receipts::renewed(old, last, head, base));
         }
         recorded
             .iter()
@@ -436,19 +404,35 @@ fn confirmed(gh: &GitHub, reservation: &Value) -> Result<String> {
     Ok(sha.into())
 }
 
-pub fn land(endpoint: &str, key: &Path, task: &str, number: u64, mode: &str) -> Result<Value> {
+pub fn land(
+    endpoint: &str,
+    key: &Path,
+    task: &str,
+    number: u64,
+    mode: &str,
+    options: &[&str],
+) -> Result<Value> {
     let requested = match mode {
         "routine" => false,
         "decision" => true,
         _ => return Err("Select routine or decision".into()),
     };
     github_publish::verify_remote(Path::new("git"), Path::new("."), REPO)?;
-    attempt(
+    let renewed: Option<(&str, Value)> = match options {
+        [] => None,
+        ["--review", id, file] => Some((
+            *id,
+            serde_json::from_reader(crate::storage::open_regular(Path::new(file), false)?)?,
+        )),
+        _ => return Err("Expected --review REPORT FILE".into()),
+    };
+    submit(
         &github(),
         Path::new(PENDING),
         task,
         number,
         requested,
+        Source::Manual(renewed.as_ref().map(|(id, row)| (*id, row))),
         || client::json_call(endpoint, key, "state", None),
     )
 }

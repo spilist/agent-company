@@ -188,7 +188,7 @@ fn routine_integration_needs_the_illustrated_answer_for_changed_pixels() {
             "task",
             7,
             false,
-            Some(&candidate),
+            Source::Queue(&candidate),
             || Ok(view.clone()),
         )
     };

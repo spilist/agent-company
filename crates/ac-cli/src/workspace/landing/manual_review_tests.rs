@@ -165,6 +165,57 @@ fn receipt_for_another_base_stops_before_reservation() {
         .to_string();
     assert!(err.contains("review evidence matches=false"), "{err}");
     assert!(!dir.join("sent").exists() && !hold.exists());
+
+    let fresh = receipt(&gh, 7, HEAD, &pull(&gh, 7, HEAD).unwrap())
+        .unwrap()
+        .evidence;
+    let run = |v: &Value, id: &str, row: &Value| {
+        submit(
+            &gh,
+            &hold,
+            "task",
+            7,
+            true,
+            Source::Manual(Some((id, row))),
+            || Ok(v.clone()),
+        )
+    };
+    view["journal"]["tasks"][0]["reports"][0]["actor"] = json!("worker");
+    assert!(run(&view, "report", &fresh).is_err());
+    view["journal"]["tasks"][0]["reports"][0]["actor"] = json!("main");
+    assert!(run(&view, "another", &fresh).is_err());
+    let mut altered = fresh.clone();
+    altered["observation"] = json!(fresh["observation"].as_str().unwrap().replace(BASE, TRIAL));
+    assert!(run(&view, "report", &altered).is_err());
+    let mut refused = view.clone();
+    refused["comments"][0]["body"] = json!("Hold");
+    assert!(run(&refused, "report", &fresh).is_err());
+    assert!(!dir.join("sent").exists() && !hold.exists());
+    let source = Source::Manual(Some(("report", &fresh)));
+    let mut first = true;
+    let changed = submit(&gh, &hold, "task", 7, true, source, || {
+        if !first {
+            store(
+                dir,
+                "comments",
+                json!([{"id":12,"user":{"login":"spilist"},
+                "body":ready_review("Revised after submission.")}]),
+            );
+        }
+        first = false;
+        Ok(view.clone())
+    });
+    assert!(
+        changed
+            .unwrap_err()
+            .to_string()
+            .contains("review evidence matches=false")
+    );
+    assert!(!dir.join("sent").exists() && !hold.exists());
+    fake(dir);
+    let result = run(&view, "report", &fresh).unwrap();
+    assert_eq!(result["review"], fresh);
+    assert_eq!(result["merged"], MERGED);
 }
 
 #[test]

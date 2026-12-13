@@ -425,9 +425,8 @@ fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
     view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
     view["journal"]["tasks"][0]["reports"][0]["evidence"] = json!([]);
     let run = |view: &Value, candidate: &Integration| {
-        submit(&gh, &hold, "task", 7, true, Some(candidate), || {
-            Ok(view.clone())
-        })
+        let source = Source::Queue(candidate);
+        submit(&gh, &hold, "task", 7, true, source, || Ok(view.clone()))
     };
     approve(&mut view);
     view["questions"][0]["options"] = json!([format!("Install {TRIAL}")]);

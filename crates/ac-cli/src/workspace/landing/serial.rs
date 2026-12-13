@@ -185,7 +185,7 @@ fn publish(
         &work.task,
         number,
         requested,
-        Some(&candidate),
+        manual::Source::Queue(&candidate),
         || initial.take().map_or_else(state, Ok),
     );
     match result {
