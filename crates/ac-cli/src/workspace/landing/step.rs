@@ -82,7 +82,9 @@ pub(super) fn step(
         || !authenticated
         || lifecycle::main_session(&tx)?.as_deref() != Some(actor)
     {
-        checks::yield_lane(&tx, work)?;
+        if serial {
+            checks::yield_lane(&tx, work)?;
+        }
         tx.commit()?;
         return Ok(());
     }
