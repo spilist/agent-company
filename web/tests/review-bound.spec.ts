@@ -69,8 +69,8 @@ test('report card shows one-line review status for its own commit', async ({ pag
   await expect(pane2.locator('.review-status')).toHaveText('Review: pass · review-head-a');
 });
 
-// Landing review records as PR #376's show marks them: `landing_review` is true when written
-// as main, false otherwise and absent on every other comment. Bodies keep #376's shapes.
+// Landing review records as show marks them: `landing_review` marks the record kind and
+// `main_at_write` says main wrote it (#382); neither appears on other comments. Bodies keep #376's shapes.
 const said = (sequence: number, actor: string, body: string, more: Partial<Comment> = {}): Comment => ({
   sequence, id: `comment-${sequence}`, thread: 'work', actor, body, recorded_at: `2026-12-09T00:0${sequence}:00.000Z`,
   source: { session: 'ac.workspace', event: `comment-${sequence}`, snapshot: `digest-${sequence}` },
@@ -86,11 +86,11 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     const data = fixture();
     data.comments = [
       said(1, 'owner', 'Looks right at this commit.', { report: 'report', report_commit: head }),
-      said(2, 'owner', JSON.stringify({ review: receipt, verdict: 'pass' }), { report: 'report', report_commit: head, landing_review: true, images: [{ id: 'record-image', mime: 'image/png', size: 68 }], amended: { id: 'amend-2', at: '2026-12-09T00:06:00.000Z', digest: 'amended-2', original: 'first draft of the decision' } }),
+      said(2, 'owner', JSON.stringify({ review: receipt, verdict: 'pass' }), { report: 'report', report_commit: head, landing_review: true, main_at_write: true, images: [{ id: 'record-image', mime: 'image/png', size: 68 }], amended: { id: 'amend-2', at: '2026-12-09T00:06:00.000Z', digest: 'amended-2', original: 'first draft of the decision' } }),
       // Stored before this field existed, in the automatic record's words: still an ordinary message.
       said(3, 'owner', '보고 report의 독립 검토 (pass): written before records were marked'),
-      said(4, 'owner', JSON.stringify({ review: receipt, verdict: 'blocker' }), { report: 'report', report_commit: head, landing_review: false }),
-      said(5, 'owner', '보고 report의 독립 검토 (unknown): no Independent review for this head', { landing_review: true }),
+      said(4, 'owner', JSON.stringify({ review: receipt, verdict: 'blocker' }), { report: 'report', report_commit: head, landing_review: true }),
+      said(5, 'owner', '보고 report의 독립 검토 (unknown): no Independent review for this head', { landing_review: true, main_at_write: true }),
     ];
     await page.route('https://workspace.test/agent-company/**', async route => {
       const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
@@ -120,7 +120,8 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     const records = card.locator('details.landing-record');
     await expect(records).toHaveCount(2);
     await expect(records.nth(0).locator('summary')).toHaveText(/^Landing review record · owner · .+ · Edited$/);
-    await expect(records.nth(1).locator('summary')).toContainText('not written as main');
+    await expect(records.nth(1).locator('summary')).toContainText('not recorded as main');
+    await expect(records.nth(0).locator('summary')).not.toContainText('not recorded as main');
     // Folded, no conclusion shows; the summary carries no part of the body.
     for (const record of await records.all()) {
       await expect(record).not.toHaveAttribute('open');
