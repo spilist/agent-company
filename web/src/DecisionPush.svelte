@@ -64,7 +64,7 @@
     {#if status?.transportError}<p>{status.transportError}</p>
     {:else if status?.registered === false && status.route === 'off' && status.decisions}
       {#if !block}<button type="button" disabled={busy} onclick={enable}>Enable decision alerts on this device</button>
-      {:else if pending}<p>{block}</p>{/if}
+      {:else}<p>{block}</p>{/if}
     {:else if status?.route === 'ac' && status.decisions}
       {#if block}<p>{block}</p>
       {:else if status.subscriptionMissing}<p>Decision alerts need a new subscription on this device. Re-enroll in Settings.</p>{/if}

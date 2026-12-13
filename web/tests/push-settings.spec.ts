@@ -170,11 +170,19 @@ test('level 0 offers enrollment before the first decision and preserves existing
       stored = { ...stored, registered: true, route: 'ac' };
       await route.fulfill({ json: stored });
     });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', { value: 'iPhone' });
+      Object.defineProperty(navigator, 'standalone', { value: !!sessionStorage.getItem('standalone') });
+    });
     await f.connect(page);
     const area = page.locator('main.workspace');
     const button = area.getByRole('button', { name: 'Enable decision alerts on this device' });
     await expect(area).toContainText('No device has decision alerts enabled');
     await expect(area).not.toContainText('Workspace alert history');
+    await expect(area).toContainText('Add this page to your Home Screen');
+    await expect(button).toHaveCount(0);
+    await page.evaluate(() => sessionStorage.setItem('standalone', 'yes'));
+    await page.reload();
     await expect(button).toBeInViewport({ ratio: 1 });
     await page.screenshot({ path: info.outputPath('empty-390.png') });
     await button.click();
@@ -249,10 +257,6 @@ test('level 0 offers enrollment before the first decision and preserves existing
     await page.evaluate(() => sessionStorage.setItem('testPermission', 'denied'));
     await page.reload();
     await expect(area).toContainText('Allow notifications in your browser settings');
-    await expect(button).toHaveCount(0);
-    await page.addInitScript(() => Object.defineProperty(navigator, 'userAgent', { value: 'iPhone' }));
-    await page.reload();
-    await expect(area).toContainText('Add this page to your Home Screen');
     await expect(button).toHaveCount(0);
     expect(writes).toHaveLength(3);
   } finally { await f.close(); }
