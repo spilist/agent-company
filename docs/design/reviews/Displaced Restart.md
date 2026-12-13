@@ -3,7 +3,7 @@ The [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contra
 
 ## Reproduction and cause
 
-The isolated process test in `worker_resume_test.rs` starts the real AC supervisor with a temporary HOME, PATH `/guard:/usr/bin:/bin` and a simulated Overlord.
+The isolated process test in `revised_wait.rs` starts the real AC supervisor with a temporary HOME, PATH `/guard:/usr/bin:/bin` and a simulated Overlord.
 Run `cargo xtask rust-test --test workspace-command revised_wait`.
 With the original pass, the second pass still failed with “Waiting report or restart trigger changed; read it again”.
 The task had returned to ready and the grant existed without a credential.
@@ -21,6 +21,8 @@ Only a proven displaced attempt can substitute for the exit mark on that pass.
 The process fixture observes the close command and exercises recovery from committed requests whose replies are unavailable to the next pass.
 It observes a replacement starting in the same slot, receiving its key and taking the revised requirements.
 A successful assignment followed by a returned route, another provider, another conversation, a credential and a dirty tree each prevent the stale cleanup.
+Disabling automatic revoke failed the live grant assertion.
+Bypassing credential validation failed the retry after a revision that kept the same route.
 The fixture models lost replies at operation boundaries and makes no claim about a real terminal or atomicity across Git, Overlord and the journal.
 
 The existing seat-loss path requires an unregistered worker.

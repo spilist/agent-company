@@ -26,17 +26,20 @@ impl Restart<'_> {
         let receipt: Value = serde_json::from_str(&output)?;
         let cmd = &request["command"];
         let current = &thread["basis"]["task"]["expected"];
-        Ok(thread["session"] == self.name
+        let routed = thread["session"] == self.name
             && receipt["result"]["session"] == self.name
-            && receipt["result"]["generation"] == thread["generation"]
-            && cmd["thread"] == self.record["task"]
+            && receipt["result"]["generation"] == thread["generation"];
+        let attempt = cmd["thread"] == self.record["task"]
             && cmd["resume_report"] == self.record["resume_report"]
-            && cmd["resume_trigger"] == self.record["resume_trigger"]
-            && cmd["expected"]["revision"]
-                .as_u64()
-                .and_then(|n| n.checked_add(1))
-                == current["revision"].as_u64()
-            && cmd["expected"]["generation"] == current["generation"])
+            && cmd["resume_trigger"] == self.record["resume_trigger"];
+        let revision = |basis: &Value| basis["revision"].as_u64().ok_or("Missing restart revision");
+        Ok(generated::restart_key(
+            attempt,
+            routed,
+            revision(&cmd["expected"])?,
+            revision(current)?,
+            cmd["expected"]["generation"] == current["generation"],
+        ))
     }
 
     pub fn displaced(
