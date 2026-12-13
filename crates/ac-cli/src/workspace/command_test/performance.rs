@@ -216,6 +216,58 @@ fn installed_regression_bad_origin_then_corrected() {
     check_bad_origin(true);
 }
 
+#[test]
+fn installed_regression_saved_validation_retry_delivers_without_install() {
+    check_saved_validation_retry(false);
+    check_saved_validation_retry(true);
+}
+
+fn check_saved_validation_retry(overflow: bool) {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    let mission = create_mission(&w, &main);
+    let origin = w.apply("origin", "worker-a", work(&w, &main, &mission))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let series = prepare(&mut w);
+    let previous = latest(&series);
+    install(&w, 850, &origin);
+    let mut sample = latest(&series);
+    let id = sample["id"].as_str().unwrap().to_owned();
+    let mut current = sample.clone();
+    current.as_object_mut().unwrap().remove("state");
+    sample["state"]["active"] = Value::Null;
+    sample["state"]["deferred"] = Value::Null;
+    sample["state"]["pending"] = json!([]);
+    sample["state"]["retries"] = json!([{ "origin":origin, "invalid":false,
+        "previous":previous, "current":current, "installed":true }]);
+    if overflow {
+        sample["state"]["retry_overflow"] = json!(true);
+        sample["state"]["overflow_pending"] = json!(true);
+        sample["state"]["overflow_paused"] = json!(true);
+        sample["state"]["overflow_origin"] = json!(origin);
+        sample["state"]["overflow_first"] = json!(["omitted", sample["at"]]);
+        sample["state"]["paused"] = json!(true);
+    }
+    fs::write(&series, format!("{sample}\n")).unwrap();
+    w.start();
+    until("saved validation retry is delivered", || {
+        let last = latest(&series);
+        (last["state"]["retries"] == json!([]) && last["state"]["pending"] == json!([]))
+            .then_some(())
+    });
+    let view = w.show();
+    let incident = view["journal"]["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == format!("ws-state-build-{id}"))
+        .unwrap();
+    assert_eq!(incident["reference"], format!("ac:thread:{origin}"));
+    assert_eq!(incident["assessments"], json!([]));
+}
+
 fn check_bad_origin(legacy_first: bool) {
     let mut w = Workspace::new();
     let main = start(&w);

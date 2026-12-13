@@ -37,6 +37,14 @@ def retainRetiredBaseline (activeMatches : Bool) : Bool := activeMatches
 def samplePaused (paused configured transient : Bool) : Bool :=
   if transient then paused else !configured
 
+def retryFull (count limit : Nat) : Bool := limit ≤ count
+
+def retryFrozen (overflow replay : Bool) : Bool := overflow && !replay
+
+theorem overflow_blocks_new_classification : retryFrozen true false = true := by decide
+
+theorem retry_full_at_limit (limit : Nat) : retryFull limit limit = true := by simp [retryFull]
+
 theorem transient_keeps_pause (paused configured : Bool) : samplePaused paused configured true = paused := by
   cases paused <;> cases configured <;> decide
 

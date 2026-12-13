@@ -322,6 +322,15 @@ pub(crate) fn summary(view: &serde_json::Value) -> String {
 /// A sample recorded for another revision never reads as current.
 pub(crate) fn status(store: &Path) -> Perf {
     let mut history = read_rows(&series_file(store)).unwrap_or_default();
+    let retry_overflow = history
+        .last()
+        .and_then(|r| r.state.as_ref())
+        .is_some_and(incident::State::retry_overflowed);
+    let overflow_boundary = history
+        .last()
+        .and_then(|r| r.state.as_ref())
+        .and_then(incident::State::overflow_boundary)
+        .cloned();
     history.reverse();
     history.truncate(12);
     let current_id = history
@@ -345,6 +354,13 @@ pub(crate) fn status(store: &Path) -> Perf {
     let Some(cur) = result.history.first() else {
         return result;
     };
+    if retry_overflow {
+        result.summary = match overflow_boundary {
+            Some((id, at)) => format!("state-build: validation backlog overflow from sample {id} at {at}; some incident transitions were not retained"),
+            None => "state-build: validation backlog overflow; some incident transitions were not retained".into(),
+        };
+        return result;
+    }
     if let Some(installed) = installed_rev(store) {
         if cur.rev != installed {
             result.summary = format!(

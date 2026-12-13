@@ -7,7 +7,7 @@ use crate::{
         authority, client, credentials,
         duty::generated::{
             SampleAction, SampleBasis, SampleDelivery, defer_invalid, retain_retired_baseline,
-            sample_action, sample_basis, sample_delivery, sample_paused,
+            retry_frozen, retry_full, sample_action, sample_basis, sample_delivery, sample_paused,
         },
         lifecycle, threads,
         types::{Capability, Target},
@@ -61,12 +61,28 @@ pub(super) struct State {
     deferred: Option<Baseline>,
     #[serde(default)]
     retries: Vec<Retry>,
+    #[serde(default)]
+    retry_overflow: bool,
+    #[serde(default)]
+    overflow_paused: bool,
+    #[serde(default)]
+    overflow_pending: bool,
+    #[serde(default)]
+    overflow_origin: Option<String>,
+    #[serde(default)]
+    overflow_first: Option<(String, i64)>,
     pending: Vec<Event>,
 }
 
 impl State {
+    pub(super) fn retry_overflowed(&self) -> bool {
+        self.retry_overflow
+    }
+    pub(super) fn overflow_boundary(&self) -> Option<&(String, i64)> {
+        self.overflow_first.as_ref()
+    }
     pub(super) fn retry_validation(&mut self, root: &Path) -> Result<()> {
-        if self.retries.is_empty() {
+        if self.retries.is_empty() && !self.overflow_pending {
             return Ok(());
         }
         let db = storage::read_database(&root.join("journal.sqlite3"))?;
@@ -91,6 +107,19 @@ impl State {
                 true,
             );
             self.retries.remove(0);
+        }
+        if self.overflow_pending {
+            self.paused = if let Some(origin) = self.overflow_origin.as_deref() {
+                let valid = valid_origin(&db, origin)?;
+                if !valid {
+                    eprintln!("Invalid AC_PERF_ORIGIN: {origin}");
+                }
+                !valid
+            } else {
+                self.overflow_paused
+            };
+            self.overflow_pending = false;
+            self.overflow_origin = None;
         }
         Ok(())
     }
@@ -155,7 +184,34 @@ impl State {
         transient: bool,
         replay: bool,
     ) {
+        if retry_frozen(self.retry_overflow, replay) {
+            self.overflow_pending = true;
+            self.overflow_origin = if transient {
+                origin.map(str::to_owned)
+            } else {
+                None
+            };
+            self.overflow_paused = origin.is_none() || invalid;
+            return;
+        }
         if !replay && (transient || !self.retries.is_empty()) {
+            if retry_full(self.retries.len() as u64, MAX_LINES as u64) {
+                if !self.retry_overflow {
+                    eprintln!(
+                        "Performance validation backlog exceeded its limit; some incident transitions were not retained"
+                    );
+                }
+                self.retry_overflow = true;
+                self.overflow_first = Some((current.id.clone(), current.at));
+                self.overflow_paused = origin.is_none() || invalid;
+                self.overflow_pending = true;
+                self.overflow_origin = if transient {
+                    origin.map(str::to_owned)
+                } else {
+                    None
+                };
+                return;
+            }
             let mut current = current.clone();
             current.state = None;
             let previous = previous.cloned().map(|mut row| {
@@ -390,7 +446,7 @@ pub(crate) fn tick(
     if rows
         .last()
         .and_then(|r| r.state.as_ref())
-        .is_some_and(|s| !s.retries.is_empty())
+        .is_some_and(|s| !s.retries.is_empty() || s.overflow_pending)
     {
         let _guard = acquire_lock(&lock_file(root))?;
         let mut latest = read_rows(&file)?;
@@ -461,6 +517,48 @@ mod tests {
         assert!(state.active.is_none());
         assert_eq!(state.pending.len(), 2);
         assert!(state.pending[1].recovered);
+    }
+
+    #[test]
+    fn validation_backlog_is_bounded_and_overflow_is_visible() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("evidence")).unwrap();
+        let mut state = State::default();
+        let mut row = Row {
+            id: "sample".into(),
+            state: None,
+            local_ms: None,
+            ci: None,
+            rev: "same".into(),
+            at: now_secs(),
+            ms: 850.,
+        };
+        for index in 0..(MAX_LINES + 10) {
+            let origin = if index % 2 == 0 { Some("valid") } else { None };
+            state.record(origin, None, &row, true, false, index == 0);
+        }
+        assert_eq!(state.retries.len(), MAX_LINES);
+        assert!(state.retry_overflowed());
+        let first = state.overflow_first.clone();
+        state.record(Some("valid"), None, &row, true, true, true);
+        assert_eq!(state.overflow_first, first);
+        let db = rusqlite::Connection::open(root.join("journal.sqlite3")).unwrap();
+        db.execute_batch("CREATE TABLE tasks(id TEXT); CREATE TABLE workspace_threads(id TEXT, target TEXT); INSERT INTO tasks VALUES ('valid'); INSERT INTO workspace_threads VALUES ('valid', '{\"kind\":\"task\",\"id\":\"valid\"}');").unwrap();
+        state.retry_validation(root).unwrap();
+        assert!(!state.paused);
+        assert!(state.retries.is_empty());
+        state.record(Some("missing"), None, &row, true, true, true);
+        state.retry_validation(root).unwrap();
+        assert!(state.paused);
+        let pending_before = state.pending.len();
+        state.record(Some("valid"), Some(&row), &row, true, false, false);
+        assert_eq!(state.pending.len(), pending_before);
+        row.state = Some(state);
+        write_rows_atomic(&series_file(root), &[row]).unwrap();
+        let status = status(root);
+        assert_eq!(status.level, Level::Unknown);
+        assert!(status.summary.contains("backlog overflow"));
     }
 
     #[test]

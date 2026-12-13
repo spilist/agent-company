@@ -109,6 +109,18 @@ pub fn sample_paused(paused: bool, configured: bool, transient: bool) -> bool {
     }
 }
 
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retry_full(count: u64, limit: u64) -> bool {
+    limit <= count
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retry_frozen(overflow: bool, replay: bool) -> bool {
+    overflow && !replay
+}
+
 /// Only a measured install can supply recovery evidence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SampleAction {
@@ -549,6 +561,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "defer_invalid" => defer_invalid(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retain_retired_baseline" => retain_retired_baseline(Case::read(&args[0])).show(),
         "sample_paused" => sample_paused(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "retry_full" => retry_full(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "retry_frozen" => retry_frozen(Case::read(&args[0]), Case::read(&args[1])).show(),
         "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "default_unknown_seconds" => default_unknown_seconds().show(),
         "maximum_unknown_seconds" => maximum_unknown_seconds().show(),
