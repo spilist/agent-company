@@ -231,7 +231,7 @@ test('a main handoff moves the waiting row to the bound session', async ({ page 
   } finally { await f.close(); }
 });
 
-test('a tall waiting list does not push Goals off the phone first screen', async ({ browser }) => {
+test('a tall waiting list does not push Goals off the first screen of the full board on a phone', async ({ browser }) => {
   test.setTimeout(90000);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: 'light' });
   const page = await context.newPage();

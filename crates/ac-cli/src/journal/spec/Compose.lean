@@ -182,7 +182,8 @@ theorem unknown_exactly_without_observation_receipt_or_active_fetch (observed co
 
 /-- A phone opened at the company's own address reads the small first view of decisions and
 boards. It reads the full board as before when the address names a place, when the identity keeps
-written drafts or a saved submission (known only once the first view names the identity), and once
+written drafts, a saved submission or text a composer keeps on the device (known only once the
+first view names the identity), and once
 anything that needs the full board was asked for. -/
 def firstRead (narrow root written saved asked : Bool) : Bool :=
   narrow && root && !written && !saved && !asked

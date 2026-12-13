@@ -131,6 +131,7 @@
     <p class="eyebrow">YOUR DECISION</p>
     {#if redoReason}<p class="redone">Redo requested: {redoReason}</p>{/if}
     {#if elsewhere}
+    {#if answer || images.length}<p class="redone" role="status">Your saved answer is waiting in the conversation.</p>{/if}
     <ul class="choices" aria-label="Choices">{#each question.options as option}<li>{option}</li>{/each}</ul>
     <button type="button" class="elsewhere" onclick={elsewhere}>Answer in the conversation ↗</button>
     {:else}

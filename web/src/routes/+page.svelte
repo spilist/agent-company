@@ -42,7 +42,12 @@
   let queued: { actor: string; run: () => void } | undefined;
   const shown = $derived<First | Workspace | null>(data ?? first);
   const narrow = () => !matchMedia('(min-width: 900px)').matches;
-  const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && !!loadPending(seen.actor), asked);
+  // Text a composer keeps on this device for the identity, as Composer names it, is written work too.
+  const composing = (actor: string) => {
+    try { return Object.keys(localStorage).some(key => actor === 'commander' ? key.startsWith('ac.compose.') && !key.startsWith('ac.compose.actor.') : key.startsWith(`ac.compose.actor.${actor}.`)); }
+    catch { return false; /* @recovery Without storage nothing is kept on this device. */ }
+  };
+  const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && (!!loadPending(seen.actor) || composing(seen.actor)), asked);
   let token = $state('');
   let connected = $state(false);
   let busy = $state(false);
@@ -265,7 +270,7 @@
       refreshing = false;
       if (refreshAfterCommit) void refresh();
       // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
-      else if (again(firstOnly, !data && firstWanted(first))) await refresh();
+      else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh();
     }
     if (rejected) { rejected = false; first = null; firstTag = ''; queued = undefined; asked = false; if (!await identify() && !token) needsLogin = true; }
   }
@@ -363,7 +368,7 @@
     if (data) { action?.(); return; }
     if (!first) return;
     asked = true;
-    queued = action && { actor: first.actor, run: action };
+    if (action) queued = { actor: first.actor, run: action };
     if (landing && !landing.length) landing = null;
     void refresh();
   }
@@ -467,7 +472,7 @@
     {#key sideKey}<Sidebar whole={() => need()} disclosure={!wide && !menu ? { active: inlinePanel, toggle: togglePanel } : undefined} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered}>
       {#if !data}
-        <p class="scope first-read" role="status">{asked ? 'Loading the full board…' : 'Decisions and boards first.'} <button type="button" disabled={asked} onclick={() => need()}>Open new request, goals and conversations</button></p>
+        <p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : 'Only decisions and boards are loaded.'} <button type="button" disabled={asked} onclick={() => need()}>Open new request, goals and conversations</button></p>
         <Decisions data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} />
       {:else if view === 'links'}
         <Links {data} {root} zoom={zoomTo} />
