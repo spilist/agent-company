@@ -94,13 +94,8 @@ pub(crate) fn due_deadline(
 pub(crate) fn until_text(deadline: i64) -> String {
     time::OffsetDateTime::from_unix_timestamp(deadline)
         .map(|t| {
-            format!(
-                "{} {:02}:{:02}:{:02}",
-                t.date(),
-                t.hour(),
-                t.minute(),
-                t.second()
-            )
+            let (h, m, s) = t.to_hms();
+            format!("{} {h:02}:{m:02}:{s:02}", t.date())
         })
         .unwrap_or_else(|_| deadline.to_string())
 }

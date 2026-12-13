@@ -1,13 +1,4 @@
-//! Installed state-build timing: one line per upgrade, read back as a board line.
-//!
-//! `ac workspace upgrade` times one `show()` after the units come back and appends
-//! `{rev, at, ms, ci?}` to `STORE/evidence/perf-series.jsonl` (30 days, 500 lines, flock;
-//! the lock file is never unlinked, an OS lock releases on exit).
-//! `show()` and the level-0 text board read the last two valid lines and report
-//! current, previous and ratio; above the legacy 1.5x line (bin/perf_metrics.py:18)
-//! the board line is attention, first sample or stale/missing is unknown.
-//! A sample whose revision is not the installed one never reads as current.
-//! Nothing here is tracked in git; the series never leaves STORE/evidence.
+//! Installed state-build samples with optional timings for the same Git tree.
 
 use super::{Result, types::Level};
 use serde::{Deserialize, Serialize};
@@ -46,7 +37,13 @@ pub(crate) struct Ci {
 struct Row {
     #[serde(
         default,
-        deserialize_with = "optional_ci",
+        deserialize_with = "optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    local_ms: Option<u64>,
+    #[serde(
+        default,
+        deserialize_with = "optional",
         skip_serializing_if = "Option::is_none"
     )]
     ci: Option<Ci>,
@@ -55,9 +52,9 @@ struct Row {
     ms: f64,
 }
 
-fn optional_ci<'de, D: serde::Deserializer<'de>>(
+fn optional<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
     d: D,
-) -> std::result::Result<Option<Ci>, D::Error> {
+) -> std::result::Result<Option<T>, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
 }
 
@@ -125,33 +122,41 @@ fn write_rows_atomic(file: &Path, rows: &[Row]) -> Result<()> {
     Ok(())
 }
 
+fn text(path: &Path) -> Option<String> {
+    if !path.is_file() {
+        return None;
+    }
+    std::io::read_to_string(crate::storage::open_regular(path, false).ok()?).ok()
+}
+
 fn read_rows(file: &Path) -> Vec<Row> {
-    if !file.is_file() {
-        return Vec::new();
+    text(file)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Row>(line).ok())
+        .filter(|r| r.ms.is_finite() && r.ms > 0.0)
+        .collect()
+}
+
+fn timings(revision: &str) -> Option<(Option<u64>, Option<Ci>)> {
+    if !super::landing::oid(revision) {
+        return None;
     }
-    let Ok(text) = fs::read_to_string(file) else {
-        return Vec::new();
-    };
-    let mut rows = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        match serde_json::from_str::<Row>(line) {
-            Ok(row) if row.ms.is_finite() && row.ms > 0.0 => rows.push(row),
-            _ => {
-                // One trailing partial line (crash mid-append) is unknown, not a panic.
-                // Surface it by returning what we have; status() marks unknown via stale/missing rules.
-                continue;
-            }
-        }
+    let output = std::process::Command::new("git")
+        .args(["show", "-s", "--format=%T %P", revision])
+        .output()
+        .ok()?;
+    let commit = std::str::from_utf8(&output.stdout).ok()?.trim();
+    let tree = commit.split_whitespace().next()?;
+    if !output.status.success() || !super::landing::oid(tree) {
+        return None;
     }
-    rows
+    let local = text(&Path::new(".git/ac-verify").join(tree)).and_then(|text| text.parse().ok());
+    Some((local, super::landing::manual::installed_ci(commit)))
 }
 
 fn pending_at(store: &Path) -> Option<(String, i64)> {
-    let text = fs::read_to_string(pending_file(store)).ok()?;
+    let text = text(&pending_file(store))?;
     let value: serde_json::Value = serde_json::from_str(&text).ok()?;
     Some((value["rev"].as_str()?.to_string(), value["at"].as_i64()?))
 }
@@ -174,7 +179,7 @@ pub(crate) fn append(store: &Path, revision: &str, ms: f64) -> Result<()> {
     if !ms.is_finite() || ms <= 0.0 {
         return Err("perf ms must be positive and finite".into());
     }
-    let ci = super::landing::manual::installed_ci(revision);
+    let (local_ms, ci) = timings(revision).unwrap_or_default();
     let evidence = store.join("evidence");
     fs::create_dir_all(&evidence)?;
     let file = series_file(store);
@@ -183,16 +188,14 @@ pub(crate) fn append(store: &Path, revision: &str, ms: f64) -> Result<()> {
     let mut rows = read_rows(&file);
     rows.retain(|r| (-3600..=MAX_AGE_SECS).contains(&now.saturating_sub(r.at)));
     rows.push(Row {
+        local_ms,
         ci,
         rev: revision.to_string(),
         at: now,
         ms,
     });
     rows.sort_by_key(|r| r.at);
-    while rows.len() > MAX_LINES {
-        rows.remove(0);
-    }
-    write_rows_atomic(&file, &rows)?;
+    write_rows_atomic(&file, &rows[rows.len().saturating_sub(MAX_LINES)..])?;
     let _ = fs::remove_file(pending_file(store));
     Ok(())
 }
@@ -281,32 +284,20 @@ pub(crate) fn status(store: &Path) -> Perf {
         );
         return result;
     };
-    let ratio = if prev.ms >= FLOOR_MS {
-        Some(cur.ms / prev.ms)
-    } else {
-        None
-    };
+    let ratio = (prev.ms >= FLOOR_MS).then(|| cur.ms / prev.ms);
+    let pair = format!(
+        "{} ({:.0}ms) vs {} ({:.0}ms)",
+        cur.rev, cur.ms, prev.rev, prev.ms
+    );
     let (level, summary) = match ratio {
         Some(r) if r > REGRESSION => (
             Level::Attention,
-            format!(
-                "state-build: regression {} ({:.0}ms) vs {} ({:.0}ms) = {:.1}x (quiet store, show once)",
-                cur.rev, cur.ms, prev.rev, prev.ms, r
-            ),
+            format!("state-build: regression {pair} = {r:.1}x (quiet store, show once)"),
         ),
-        Some(r) => (
-            Level::Ok,
-            format!(
-                "state-build: {} ({:.0}ms) vs {} ({:.0}ms) = {:.1}x",
-                cur.rev, cur.ms, prev.rev, prev.ms, r
-            ),
-        ),
+        Some(r) => (Level::Ok, format!("state-build: {pair} = {r:.1}x")),
         None => (
             Level::Unknown,
-            format!(
-                "state-build: {} ({:.0}ms) vs {} ({:.0}ms) — ratio below floor {:.0}ms",
-                cur.rev, cur.ms, prev.rev, prev.ms, FLOOR_MS
-            ),
+            format!("state-build: {pair} — ratio below floor {FLOOR_MS:.0}ms"),
         ),
     };
     Perf {
@@ -363,7 +354,21 @@ mod tests {
         assert_eq!(old.level, Level::Unknown, "{old:?}");
         assert!(old.summary.contains("newrev"), "{}", old.summary);
         append(&store, "newrev", 7700.0).unwrap();
+        let file = series_file(&store);
+        let mut rows = read_rows(&file);
+        let mut current = serde_json::to_value(rows.pop().unwrap()).unwrap();
+        current["ci"] = serde_json::json!({"run": 1});
+        fs::write(
+            &file,
+            format!(
+                "{}\n{}\n",
+                serde_json::to_string(&rows[0]).unwrap(),
+                current
+            ),
+        )
+        .unwrap();
         let now = status(&store);
+        assert!(now.history[0].ci.is_none());
         assert_eq!(now.level, Level::Attention, "{now:?}");
         let _ = fs::remove_dir_all(&store);
     }

@@ -334,7 +334,38 @@ fn verify_docs() -> Result {
     phase("Structural checks", structural)
 }
 
+fn clean_tree() -> Option<String> {
+    if git(&["status", "--porcelain"]).ok()?.is_empty() {
+        git(&["rev-parse", "HEAD^{tree}"]).ok()
+    } else {
+        None
+    }
+}
+
+fn record_duration(tree: &str, millis: u128) -> Result {
+    let dir = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?).join("ac-verify");
+    fs::create_dir_all(&dir)?;
+    let file = tempfile::NamedTempFile::new_in(&dir)?;
+    fs::write(file.path(), millis.to_string())?;
+    file.persist(dir.join(tree))?;
+    Ok(())
+}
+
 fn verify() -> Result {
+    let tree = clean_tree();
+    let start = Instant::now();
+    phase("Local verification", verify_local)?;
+    let elapsed = start.elapsed().as_millis();
+    if let Some(tree) = tree
+        && clean_tree().as_ref() == Some(&tree)
+        && let Err(error) = record_duration(&tree, elapsed)
+    {
+        eprintln!("Local verification timing unavailable: {error}");
+    }
+    Ok(())
+}
+
+fn verify_local() -> Result {
     phase("Isolation", || isolation(false))?;
     let slot = git(&["rev-parse", "--absolute-git-dir"])?
         != git(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
@@ -363,7 +394,7 @@ fn main() -> Result {
     }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
     match args.as_slice() {
-        [] | ["verify"] => phase("Local verification", verify),
+        [] | ["verify"] => verify(),
         ["test", domain] => focused(domain.strip_prefix("D=").unwrap_or(domain)),
         ["rust-test", args @ ..] => rust_tests(args, false),
         ["isolation-test"] => isolation(false),

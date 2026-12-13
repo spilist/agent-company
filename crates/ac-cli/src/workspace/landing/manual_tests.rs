@@ -241,6 +241,14 @@ fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
         assert!(!dir.join("sent").exists() && !dir.join("hold").exists());
         fake(dir);
     }
+    let mut jobs: Value = serde_json::from_slice(&fs::read(dir.join("jobs")).unwrap()).unwrap();
+    jobs["jobs"][1]["run_attempt"] = json!(2);
+    store(dir, "jobs", jobs);
+    let trial = verify(&gh, HEAD, Some((7, BASE)), &dir.join("red"))
+        .unwrap()
+        .unwrap();
+    assert!(trial.ci.is_none());
+    fake(dir);
     let reads = std::cell::Cell::new(0);
     assert!(
         attempt(&gh, &dir.join("hold"), "task", 7, false, || {
@@ -259,6 +267,8 @@ fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
         hold["ci"],
         json!({"pr":7,"run":9,"queue_seconds":3,"run_seconds":34})
     );
+    assert!(matching_ci(&hold, &format!("{TREE} {BASE} {HEAD}")).is_some());
+    assert!(matching_ci(&hold, &format!("{MERGED} {BASE} {HEAD}")).is_none());
     let sent = fs::read_to_string(dir.join("sent")).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&sent).unwrap(),

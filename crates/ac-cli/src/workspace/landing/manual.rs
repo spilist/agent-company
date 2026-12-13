@@ -458,25 +458,21 @@ pub fn land(endpoint: &str, key: &Path, task: &str, number: u64, mode: &str) -> 
     )
 }
 
-pub(crate) fn installed_ci(revision: &str) -> Option<crate::workspace::perf::Ci> {
+pub(crate) fn installed_ci(merge: &str) -> Option<crate::workspace::perf::Ci> {
     let held = crate::storage::open_regular(Path::new(PENDING), false).ok()?;
     let hold: Value = serde_json::from_reader(held).ok()?;
+    matching_ci(&hold, merge)
+}
+
+fn matching_ci(hold: &Value, merge: &str) -> Option<crate::workspace::perf::Ci> {
     let ci = serde_json::from_value::<crate::workspace::perf::Ci>(hold["ci"].clone()).ok()?;
-    if hold["pr"] != ci.pr || !oid(revision) {
-        return None;
-    }
-    let parents = std::process::Command::new("git")
-        .args(["show", "-s", "--format=%P %T", revision])
-        .output()
-        .ok()?;
     let expected = format!(
         "{} {} {}",
+        hold["tree"].as_str()?,
         hold["base"].as_str()?,
-        hold["head"].as_str()?,
-        hold["tree"].as_str()?
+        hold["head"].as_str()?
     );
-    (parents.status.success() && std::str::from_utf8(&parents.stdout).ok()?.trim() == expected)
-        .then_some(ci)
+    (hold["pr"] == ci.pr && merge == expected).then_some(ci)
 }
 
 pub fn merged() -> Result<Value> {
