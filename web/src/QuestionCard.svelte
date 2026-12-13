@@ -87,7 +87,7 @@
   const redoReason = $derived(data.questions.find(q => q.id === question.supersedes)?.mend_reason);
   async function attach(files: File[]) {
     uploading = true; problem = '';
-    try { for (const file of files) { if (images.length >= 8) throw new Error('An answer can include up to eight images.'); images = [...images, await upload(file)]; } }
+    try { for (const file of files) { if (images.length >= 8) throw new Error('An answer can include up to eight images.'); const image = await upload(file); images = [...images, image]; } }
     catch (e) { problem = e instanceof Error ? e.message : String(e); }
     finally { uploading = false; }
   }
@@ -120,7 +120,7 @@
           {:else}<p class="muted">Loading evidence…</p>{/if}
         {/if}
         {#if question.grounds_html}<div class="grounds-html">{@html question.grounds_html}</div>{/if}
-        {#each question.images ?? [] as id (id)}
+        {#each question.images ?? [] as id}
           {#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer"><img class="grounds-pic" src={url} alt="Decision grounds. Tap to enlarge." /></a>{:catch}<span class="muted">Image unavailable</span>{/await}
         {/each}
       </div>
@@ -133,7 +133,7 @@
     <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void respondWithSelection(option)}>{option}</button>{/each}</div>
     <form onsubmit={e => { e.preventDefault(); answerInput?.flush(); void respond(answer); }}>
       <AnswerInput bind:this={answerInput!} bind:value={answer} bind:composing bind:draft placeholder="Your opinion (optional)" onpaste={paste}>
-        {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{#await loadImage(image.id)}…{:then url}<img src={url} alt="Attached" />{:catch}Image unavailable{/await}<button type="button" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}>×</button></span>{/each}</div>{/if}
+        {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{#await loadImage(image.id)}…{:then url}<img src={url} alt="Attached" />{:catch}Image unavailable{/await}<button type="button" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}>×</button></span>{/each}</div>{/if}
         <input bind:this={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images to the answer" onchange={() => { void attach([...input?.files ?? []]); if (input) input.value = ''; }} />
         <div class="actions"><button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{#if uploading}…{:else}+<span> Image</span>{/if}</button>
           <button type="button" class="opinion" disabled={cannotPost} onclick={() => void postComment(true)}>Note only</button>

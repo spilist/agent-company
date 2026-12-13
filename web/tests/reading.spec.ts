@@ -109,6 +109,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       const snapshot = f.show();
       const first = snapshot.comments[0];
       const photo = await page.screenshot({ clip: { x: 0, y: 0, width: 320, height: 260 } });
+      const requested = page.waitForRequest('**/api/images/delayed');
       await page.route('**/api/images/*', async route => { await image.wait; await route.fulfill({ body: photo, contentType: 'image/png' }); });
       first.images = [{ id: 'delayed', mime: 'image/png', size: photo.length }];
       const append = (body: string) => snapshot.comments.push({ ...first, images: [], actor: 'fixture-codex', body, id: crypto.randomUUID(), recorded_at: new Date().toISOString() });
@@ -121,6 +122,9 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       const reading = log.getByText('History 3', { exact: true });
       const jump = pane(page).getByRole('button', { name: /New messages/ });
       await expect(log.getByText('History 21')).toBeInViewport();
+      // Visit the attachment, then read below it while the download is pending.
+      await box.evaluate(el => { el.scrollTop = 0; });
+      await requested;
       await reading.evaluate(el => el.scrollIntoView({ block: 'start' }));
       await expect(reading).toBeInViewport();
       await message(page).fill('Keep typing here');

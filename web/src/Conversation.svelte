@@ -62,7 +62,7 @@
       {:else}<p class="prose">{#each mentions(data, root, message.body) as part}{#if part.href}<a data-sveltekit-reload href={part.href}>{part.title}</a>{:else}{part.title}{/if}{/each}</p>{/if}
       {@render receipt?.(message)}
       {#if message.amended}<details class="original"><summary>Original · edited <time datetime={message.amended.at}>{clock(message.amended.at)}</time></summary><p class="prose">{message.amended.original}</p></details>{/if}
-      {#each message.images ?? [] as image (image.id)}<MessageImage {image} load={loadImage} />{/each}
+      {#each message.images ?? [] as image}<MessageImage {image} load={loadImage} />{/each}
       {#if message.actor === 'commander'}
         {#if partition}
           <div class="outcome"><strong>Proposed interpretation · {actorName(data, partition.actor)}</strong>{#each partition.spans as span}<p>“{spanText(message.body, span.start, span.end)}” · {span.kind}{#if span.reference} · {outcomeText(span.kind, span.reference)}{/if}{#if span.reason} · {span.reason}{/if}</p>{/each}</div>
@@ -83,7 +83,7 @@
       {@const item = entry.value}
       <div class="meta"><strong>{actorName(data, data.actor)}</strong><span role="status">{item.label}</span></div>
       <p class="prose">{item.command.body}</p>
-      {#each item.command.images ?? [] as id (id)}
+      {#each item.command.images ?? [] as id}
         {#await loadImage(id)}<span class="muted">Loading…</span>{:then url}<a href={url} target="_blank" rel="noreferrer"><img class="preview" src={url} alt="Attached to this message" /></a>{:catch}<span class="muted">Image unavailable</span>{/await}
       {/each}
     {/if}
