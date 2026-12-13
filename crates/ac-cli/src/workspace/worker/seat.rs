@@ -1,7 +1,7 @@
 use super::{
     Result, client, generated, resume,
     seat_backoff::{seat_backoff_set, seat_cooldown},
-    seat_settings,
+    seat_idle, seat_settings,
     seat_skip::apply_skip,
     start,
 };
@@ -148,7 +148,11 @@ fn resume_preflight(store: &Path, main: &str) -> Option<String> {
     None
 }
 
-fn fail(store: &Path, what: &str, error: impl std::fmt::Display) -> Box<dyn std::error::Error> {
+pub(super) fn fail(
+    store: &Path,
+    what: &str,
+    error: impl std::fmt::Display,
+) -> Box<dyn std::error::Error> {
     set_reason(store, &format!("{what}: {error}"));
     format!("Seat loop cannot {what}: {error}").into()
 }
@@ -177,6 +181,7 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
     }
 }
 
+/// `seat_idle` skips the board when this would select nothing; a new source of work here belongs there too.
 pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
     let tasks = view["journal"]["tasks"].as_array();
     let threads = view["threads"].as_array();
@@ -348,13 +353,16 @@ fn tick(
     let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
     // Even the most favorable board cannot start a worker without a slot.
     if generated::seat_act(true, false, free, true) != generated::SeatAct::Start {
-        let token = fs::read_to_string(&key).map_err(|e| fail(store, "authenticate main", e))?;
-        if crate::workspace::credentials::authenticate(store, token.trim()).as_ref() != Some(&main)
-        {
-            return Err(fail(store, "authenticate main", "invalid seat key"));
-        }
+        seat_idle::authenticate_main(store, &key, &main)?;
         *checked = Some(seat_settings.version);
         set_reason(store, "slots_full");
+        return Ok(Some(Duration::from_secs(2)));
+    }
+    // No task can be a candidate at this journal snapshot, so the state would start nothing.
+    if let Some(idle) = seat_idle::idle(&db) {
+        seat_idle::authenticate_main(store, &key, &main)?;
+        *checked = Some(seat_settings.version);
+        set_reason(store, &idle.reason());
         return Ok(Some(Duration::from_secs(2)));
     }
     let view = client::json_call(endpoint, &key, "state", None)
@@ -364,8 +372,8 @@ fn tick(
     list.retain(|id| !policy.tasks.contains_key(id));
     let act = generated::seat_act(true, landing, free, !list.is_empty());
     if act != generated::SeatAct::Start {
-        let why = if landing { "landing" } else { "no_work" };
-        set_reason(store, why);
+        let why = seat_idle::board_reason(&view, landing);
+        set_reason(store, &why);
         return Ok(Some(Duration::from_secs(2)));
     }
     let held_now =

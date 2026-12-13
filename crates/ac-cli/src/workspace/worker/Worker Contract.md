@@ -167,6 +167,13 @@ The order is register, grant, assign, then the credential file, so a worker that
 A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
 The same starter must repeat that `pass`, because the stored register and grant requests name it.
 
+If a revision overtakes a waiting restart, the next pass can close the exact keyless startup pane and later revoke its task grant and release its clean slot.
+The [reproduction](<../../../../../docs/design/reviews/Displaced Restart.md>) covers the order of events.
+The reservation must still match the name, wait and trigger, the task must be ready at a later revision of the same work generation with no report or claim since the wait, and the registration and sole work grant must belong to this launch.
+A successful assignment receipt, a conversation or sortie belonging to the worker, local changes, a credential or uncertain pane identity prevents this recovery.
+Each pass checks again before acting, including after a lost revoke reply, without writing an exit file, returning a conversation or revising the task.
+A restart credential also requires the current assignment generation and task basis to match the committed restart.
+
 ## What a start refuses
 
 - A KEY that is the commander's or the administration's, before a slot is claimed; whether KEY's session has `manage` on the task is not checked until `pass` assigns.
@@ -494,6 +501,11 @@ A missing or unreadable seat ledger leaves a local delivery's origin unknown (`n
 Only a confirmed local seat start for the same session and task can establish automatic use.
 Off takes precedence when the loop is disabled or a CLI is excluded.
 When all claimable slots are held, the tick authenticates main against the same store and records the full capacity without fetching the board. [Worker.lean](../../journal/spec/Worker.lean) proves this decision independent of pending reports and available work.
+With a free slot, the tick reads tasks, conversation targets and holds from one journal snapshot with the types the board uses; when no task is a candidate even without an open predecessor and with a routable conversation, it authenticates main the same way and records `no_work` (nothing ready) or `ready_held` (with taken, held and conversationless counts) without fetching the board.
+[Worker.lean](../../journal/spec/Worker.lean) proves that such a task is no candidate under any predecessor or route, and that a loop without work starts nothing; goals, landing and machine policy only remove candidates.
+An unreadable or unexpected snapshot fetches the board as before.
+Errors that only the board would raise surface on the next tick that fetches it, or in the server log from the resume loop, which still reads the board every tick.
+When the fetched board selects nothing, the tick records `no_work` without ready tasks and `ready_blocked` when ready tasks are kept by a question, route, goal or policy.
 An enabled loop needs a successful authenticated tick in this serving process for the current settings version within the last thirty seconds.
 After a restart, failed preflight or stalled tick, pickup stays unobserved until the next successful check.
 In use means currently fit with a real automatic delivery in the retained history.
