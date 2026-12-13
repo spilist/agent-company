@@ -31,7 +31,9 @@ Choose queue for an independent follow-up or steer to redirect current work.
 Inspect the pane again at the prompt. Cancel if there is a dialog, a different binding, another writer or any unrelated input that could be submitted.
 [Claude Code](https://code.claude.com/docs/en/interactive-mode#queue-messages-while-claude-works) can consume queued input before the turn ends and send-now can include other queued messages.
 
-The operator owns inspection. ac rechecks the working session after confirmation and Overlord checks the session under its input lock.
+The operator owns inspection. After confirmation, Overlord scans again under its input lock.
+It checks the exact working session, process, directory and latest request, refuses pending questions, tmux modes and pending prefixes, and writes the entire binding together.
+This requires the [separately installed daemon](<../../../../../docs/Development.md>) with `/api/shortcut`. An older host refuses the new route. Never fall back to unguarded keys.
 A dialog, draft or turn can still change between inspection and receipt.
 The shortcut sends no draft, appends no submission and makes no automatic retry.
 `shortcut_sent` confirms only the terminal operation. Check the request ID in the receiver's response before proceeding, including after an uncertain send.

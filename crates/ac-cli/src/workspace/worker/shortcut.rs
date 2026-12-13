@@ -46,23 +46,7 @@ pub(super) fn run(host: &str, cwd: &str, session: &str, intent: &str) -> Result<
     if answer.trim() != intent {
         return Err("Canceled without sending".into());
     }
-    let now = target(&base, host, cwd, session)?;
-    if (
-        p.pane.as_str(),
-        &p.agent,
-        p.pid,
-        p.started,
-        &p.latest_request,
-    ) != (
-        now.pane.as_str(),
-        &now.agent,
-        now.pid,
-        now.started,
-        &now.latest_request,
-    ) {
-        return Err("Target changed during inspection".into());
-    }
-    overlord::shortcut(&base, &p.pane, session, keys.bytes())?;
+    overlord::shortcut(&base, host, &p, keys.bytes())?;
     Ok(
         json!({"host":host,"cwd":cwd,"session":session,"pane":p.pane,"agent":p.agent,
         "intent":intent,"shortcut":keys,"status":"shortcut_sent","receipt":"unknown"}),

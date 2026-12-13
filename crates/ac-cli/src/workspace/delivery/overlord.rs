@@ -270,13 +270,17 @@ pub(super) fn prompt_shape(base: &str, pane: &str) -> Option<String> {
     Some(format!("cursor({x},{y}) marker={marker} trailing={ink}"))
 }
 
-/// One raw write keeps a multi-key binding together. Never append a submission.
-pub fn shortcut(base: &str, pane: &str, session: &str, bytes: &str) -> Result<()> {
-    post(
+/// A distinct route makes an old daemon refuse instead of ignoring a new guard.
+pub fn shortcut(base: &str, host: &str, p: &Pane, bytes: &str) -> Result<()> {
+    let result = post(
         base,
-        "keys",
-        json!({"pane":pane,"expect_session_id":session,
-        "text":bytes,"raw":true,"submit":false}),
+        "shortcut",
+        json!({"host":host,"pane":p.pane,"session_id":p.session_id,
+        "agent":p.agent,"cwd":p.cwd,"pid":p.pid,"started":p.started,
+        "latest_request":p.latest_request,"text":bytes}),
     )??;
+    if result["ok"] != true {
+        return Err("Unknown shortcut outcome. Inspect the pane before any retry".into());
+    }
     Ok(())
 }

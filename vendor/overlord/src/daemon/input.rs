@@ -12,6 +12,9 @@ use super::scan::Session;
 use crate::fs_util::lock;
 use crate::tmux;
 
+mod shortcut;
+const PREFIX_TTL: Duration = Duration::from_secs(3);
+
 /// Keys the dashboard may send (tmux key names). Digits/arrows answer TUI menus; BTab cycles modes.
 const ALLOWED_KEYS: &[&str] = &[
     "Enter", "Escape", "C-c", "Up", "Down", "Left", "Right", "S-Up", "S-Down", "S-Left", "S-Right", "Home", "End",
@@ -207,7 +210,6 @@ impl Http {
     }
 
     fn handle_prefix(&self, k: &KeysReq) -> Option<(bool, Result<(), String>)> {
-        const PREFIX_TTL: Duration = Duration::from_secs(3);
         let had_prefix = {
             let mut map = lock(&self.prefix);
             map.remove(&k.pane).is_some_and(|at| at.elapsed() < PREFIX_TTL)

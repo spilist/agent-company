@@ -358,6 +358,7 @@ impl Http {
             "/api/terminal-create" => self.api_terminal_create(req),
             "/api/pane-move" => self.api_pane_move(req),
             "/api/keys" => self.api_keys(req),
+            "/api/shortcut" => self.api_shortcut(req),
             _ => err(404, "not found"),
         }
     }
