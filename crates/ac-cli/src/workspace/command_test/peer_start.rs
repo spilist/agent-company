@@ -235,6 +235,7 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert_eq!(answer(&w, winner, register("codex"))["act"], "refused");
     assert_eq!(thread(&w.show(), TASK)["session"], "other");
     assert!(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace", "key"]).arg(&w.store).arg("other").output().unwrap().status.success());
+    assert_eq!(observed(&w, "other", TASK)["grant"], false, "a live key without its grant");
     w.apply("grant-other", "commander", json!({"operation":"grant","session":"other","scope":{"kind":"target","key":format!("task:{TASK}")},"capabilities":["work"],"source":view["comments"][0]["source"],"reason":"Replacement worker"}));
     w.apply("successor", "other", json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     let task = |v: &Value| v["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap().clone();
@@ -261,9 +262,6 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     eprintln!("peer observation bytes: worker-facts {}; state before bulk {whole}, after bulk {plain} plain, {packed} gzip", small.len());
     assert!(small.len() * 100 <= packed && whole < plain, "{} {packed} {whole} {plain}", small.len());
     // The owner finishes once its pane is gone: grant and key go back, the moved route stays.
-    // A revoked grant still counts while the key lives, as in /state.
-    w.apply("revoke-early", "commander", json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"Main revoked early"}));
-    assert_eq!(fact("grant"), true);
     let finish = json!({"op":"finish","name":name,"gone":true});
     let before_finish = fs::read_to_string(w.credential(&name)).unwrap();
     assert_eq!(answer(&w, winner, finish.clone())["act"], "finished");
@@ -277,6 +275,12 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert_eq!(task(&view)["state"]["phase"], "running");
     let grant = view["grants"].as_array().unwrap().iter().find(|g| g["id"] == format!("{name}-grant")).unwrap().clone();
     assert!(!grant["revoked_at"].is_null());
+    assert_eq!(grant["revocation_reason"], "The peer worker session ended");
+    // A revoked grant still counts while the key lives, as in /state.
+    let source = view["comments"][0]["source"].clone();
+    w.apply("other-grant", "commander", json!({"operation":"grant","session":"other","scope":{"kind":"target","key":format!("task:{TASK}")},"capabilities":["work"],"source":source,"reason":"Revoked below"}));
+    w.apply("other-revoke", "commander", json!({"operation":"revoke","grant":"other-grant","reason":"Main revoked it"}));
+    assert_eq!(observed(&w, "other", TASK)["grant"], true);
     assert!(!w.credential(&name).exists());
     assert!(ledger(&w).iter().any(|(n, h, s)| *n == name && h == winner && s == "finished"));
 }
@@ -408,6 +412,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     w.apply("peer-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["current_sortie"].clone();
     w.apply("peer-report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"A peer started me.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
+    assert_eq!(observed(&w, &name, TASK)["reported"], true);
     peer.stand.set(vec![running("idle", json!(1))]);
     assert_eq!(peer.step(&w)["act"], "exit");
     assert!(files.join("exit").exists());

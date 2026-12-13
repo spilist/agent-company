@@ -378,7 +378,11 @@ async fn worker_facts(
     Extension(Actor(actor)): Extension<Actor>,
     Query(Observed { task }): Query<Observed>,
 ) -> ApiResult {
-    blocking(move || super::worker::machines::facts(&app.root, &actor, &task)).await
+    blocking(move || {
+        crate::journal::store::validate_key(&task)?;
+        super::worker::machines::own_facts(&app.root, &actor, &task)
+    })
+    .await
 }
 
 async fn command(

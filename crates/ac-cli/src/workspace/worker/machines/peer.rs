@@ -134,9 +134,9 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
 
 /// What `follow` reads about its own worker, served as `/worker-facts?task=TASK` for the session
 /// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
-/// the answer stays a few hundred bytes however many tasks and comments the workspace holds.
+/// the answer stays about a hundred bytes however many tasks and comments the workspace holds.
 /// A revoked grant still counts, and an absent task gives false facts, as in `/state`.
-pub(in crate::workspace) fn facts(root: &Path, session: &str, task: &str) -> Result<Value> {
+pub(in crate::workspace) fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;

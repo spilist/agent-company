@@ -393,6 +393,7 @@ A tick does one thing:
   Once the worker's key is kept, each follow reads `GET /api/worker-facts?task=TASK` with that key instead of the whole `state`.
   The answer covers only the key's own session: whether its `NAME-grant` exists, revoked or not, whether it took or reported TASK, whether TASK's conversation is assigned to it, and its provider session.
   An absent task gives false facts, and a finished worker's deleted key is refused as for `state`, so the tick fails until the peer's copy is gone.
+  A controller without this route answers `404` and every follow tick fails, so upgrade the controller before its peers.
   The answer stays about a hundred bytes however many tasks and comments the workspace holds; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
 - Otherwise, with a free slot, it sends `reserve` with its survey, mapped repositories and free slot count.
   Under the controller's seat and launch locks, `reserve` applies the seat switch, the landing backlog and the seat candidate rule, requires a current survey with at least one fit CLI under the central skip list and a mapped repository (`peerStart` in [Rotation.lean](../../journal/spec/Rotation.lean)), takes a numbered name as a restart does and records the reservation in the `peer_starts` table of `worker-resume.sqlite`.
