@@ -159,4 +159,25 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     );
     assert_eq!(theirs["written"], 0);
     assert_eq!(theirs["questions"].as_array().unwrap().len(), 1);
+
+    // Exercise a stored record before any ordinary message, including a record-only thread.
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_comments SET source=json_set(source,'$.kind','landing_review') WHERE thread=?1",
+        [&main],
+    ).unwrap();
+    let opening = || {
+        let (_, _, bytes) = state("commander", "first", "none");
+        serde_json::from_slice::<Value>(&bytes).unwrap()["comments"].clone()
+    };
+    assert_eq!(opening(), json!([]));
+    let body = r#"{"verdict":"unmarked"}"#;
+    for (key, text) in [("ordinary", body), ("later", "Later reply")] {
+        w.apply(
+            key,
+            "worker-a",
+            json!({"operation":"comment","thread":main,"body":text}),
+        );
+    }
+    assert_eq!(opening(), json!([{"thread":main,"body":body}]));
 }
