@@ -133,6 +133,25 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
     Ok(())
 }
 
+/// TASK's journal document, absent for an unknown task.
+pub(super) fn task_document(
+    db: &rusqlite::Connection,
+    task: &str,
+) -> Result<Option<crate::journal::types::Task>> {
+    let document: Option<String> = db
+        .query_row("SELECT document FROM tasks WHERE id = ?1", [task], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(document.map(|d| serde_json::from_str(&d)).transpose()?)
+}
+
+/// Whether SESSION reported TASK. The peer's `follow` and the controller's `reserve` read this one
+/// fact, so they cannot disagree on whether a worker only retires.
+pub(super) fn reported(task: Option<&crate::journal::types::Task>, session: &str) -> bool {
+    task.is_some_and(|t| t.reports.iter().any(|r| r.actor == session))
+}
+
 /// What `follow` reads about its own worker, served as `/worker-facts?task=TASK` for the session
 /// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
 /// the answer stays about a hundred bytes however many tasks and comments the workspace holds.
@@ -152,14 +171,12 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
             .flatten())
     };
     let target = format!("task:{task}");
-    let task = text("SELECT document FROM tasks WHERE id = ?1", &[task])?
-        .map(|document| serde_json::from_str::<crate::journal::types::Task>(&document))
-        .transpose()?;
+    let task = task_document(&tx, task)?;
     let assigned = "SELECT id FROM workspace_threads WHERE session = ?1 AND target_key = ?2";
     Ok(json!({
         "grant": text("SELECT id FROM workspace_grants WHERE id = ?1", &[&format!("{session}-grant")])?.is_some(),
         "taken": task.as_ref().is_some_and(|t| t.sorties.iter().any(|s| s.owner == session)),
-        "reported": task.as_ref().is_some_and(|t| t.reports.iter().any(|r| r.actor == session)),
+        "reported": reported(task.as_ref(), session),
         "assigned": text(assigned, &[session, &target])?.is_some(),
         "provider_session": text("SELECT json_extract(document, '$.provider_session') FROM workspace_sessions WHERE id = ?1", &[session])?,
     }))
@@ -319,6 +336,12 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
 }
 
 /// One tick of the peer service. With TARGET as the pane beside which windows open.
+///
+/// Every worker this peer started is followed, each on its own: one worker's failure, or a worker
+/// that waits because its CLI's input cannot be read, is reported in its own entry and never keeps
+/// the others or a new reservation from progressing. A failure every worker shares (Overlord's
+/// session list) stops the tick before anything is reserved. The tick fails, after the reserve
+/// step, when any worker needs a person, so a held worker stays visible on every tick.
 pub(in crate::workspace::worker) fn tick(
     store: &Path,
     endpoint: &str,
@@ -330,16 +353,48 @@ pub(in crate::workspace::worker) fn tick(
     let store = fs::canonicalize(store)?;
     // Overlapping ticks would both be handed the same replayed reservation; one runs at a time.
     let _tick = resume::serialize_launches(&store)?;
+    overlord::sessions(&base)?;
+    let mut workers = Vec::new();
     for (owner, _) in resume::held()? {
         if held(&owner).is_ok_and(|(_, _, _, record)| record["peer"] == true) {
-            return follow(&store, endpoint, &base, command, &owner);
+            workers.push(
+                follow(&store, endpoint, &base, command, &owner).unwrap_or_else(
+                    |error| json!({"name":owner,"act":"look","says":format!("Look: {error}")}),
+                ),
+            );
         }
     }
+    let reserve = start(&store, endpoint, target, &base, command)
+        .unwrap_or_else(|error| json!({"act":"look","says":format!("Look: {error}")}));
+    let looking: Vec<&str> = workers
+        .iter()
+        .chain([&reserve])
+        .filter(|w| w["act"] == "look")
+        .filter_map(|w| w["says"].as_str())
+        .collect();
+    let mut answer = json!({"act":reserve["act"],"reserve":reserve,"workers":workers});
+    if !looking.is_empty() {
+        answer["act"] = json!("look");
+        answer["says"] = json!(looking.join("; "));
+    }
+    Ok(answer)
+}
+
+/// With a free slot, asks the controller for one reservation and starts a CLI for it. A replayed
+/// reservation names a worker this peer already holds a slot for; it is being followed, so no
+/// second window opens for it (`Locked` in PeerHost.tla).
+fn start(
+    store: &Path,
+    endpoint: &str,
+    target: &str,
+    base: &str,
+    command: &[&str],
+) -> Result<Value> {
     let free = seat::free_slots()?;
     if free == 0 {
         return Ok(json!({"act":"idle","free_slots":0}));
     }
-    let (survey, _) = survey(&base)?;
+    let (survey, _) = survey(base)?;
     let mapped: Vec<String> = repositories::checkouts()
         .into_iter()
         .filter_map(|(slug, path)| path.is_dir().then_some(slug))
@@ -350,19 +405,22 @@ pub(in crate::workspace::worker) fn tick(
         return Ok(reply);
     }
     let name = reply["name"].as_str().unwrap_or_default().to_owned();
-    if held(&name).is_err() && resume::held()?.iter().any(|(owner, _)| owner == &name) {
+    if resume::held()?.iter().any(|(owner, _)| owner == &name) {
+        if held(&name).is_ok() {
+            return Ok(json!({"act":"following","name":name,"task":reply["task"]}));
+        }
         // A slot labelled NAME without a readable record: never claim a second one.
         return Ok(json!({"act":"look","name":name,
             "says":format!("Look: a slot is held for {name} without its start record")}));
     }
-    match launch(&store, [endpoint, target, &base], &reply) {
+    match launch(store, [endpoint, target, base], &reply) {
         Ok(record) => Ok(json!({"act":"started","name":name,"task":record["task"],
             "agent":record["agent"],"pane":record["pane"]})),
         Err(failure) => {
             // Only a start that holds no slot gives its reservation back; an uncertain window
             // keeps the slot, and the next tick follows it.
             if resume::held()?.iter().all(|(owner, _)| owner != &name) {
-                finish(&store, command, &name, "")?;
+                finish(store, command, &name, "")?;
             }
             Err(failure.message.into())
         }

@@ -2,7 +2,7 @@
 //! ready work, register the CLI it started, raise a trust dialog and finish. The main key never
 //! leaves the controller; the peer receives one session key with work on one task.
 use super::{
-    Result, Survey, history, now,
+    Result, Survey, history, now, peer,
     pull::{input, on_roster, policy},
     rules, seat,
 };
@@ -179,14 +179,33 @@ impl Controller<'_> {
         }
         on_roster(&self.view, self.host)?;
         let db = ledger(self.root)?;
-        let mine = open(self.root)?.into_iter().find(|r| r.host == self.host);
-        if let Some(row) = mine {
-            // A lost reply is recovered by asking again; the host keeps one reservation.
-            return match row.state.as_str() {
-                "reserved" => self.reserved(&row, survey),
-                _ => Ok(json!({"act":"busy","name":row.name,"task":row.task})),
-            };
+        let mine: Vec<Reservation> = open(self.root)?
+            .into_iter()
+            .filter(|r| r.host == self.host)
+            .collect();
+        let mut occupying = None;
+        for row in &mine {
+            let registered = row.state != "reserved";
+            let reported =
+                peer::reported(peer::task_document(journal, &row.task)?.as_ref(), &row.name);
+            if occupying.is_none() && rules::peer_occupies(registered, reported) {
+                occupying = Some(row);
+            }
         }
+        let reserved = mine.iter().find(|r| r.state == "reserved");
+        // A lost reply is recovered by asking again; a worker that reported only retires, so it
+        // keeps its peer slot but leaves the host to the next reservation.
+        match rules::peer_reserve(reserved.is_some(), occupying.is_some()) {
+            rules::PeerReserve::Replay => {
+                return self.reserved(reserved.ok_or("No reserved row")?, survey);
+            }
+            rules::PeerReserve::Busy => {
+                let row = occupying.ok_or("No occupying row")?;
+                return Ok(json!({"act":"busy","name":row.name,"task":row.task}));
+            }
+            rules::PeerReserve::Fresh => {}
+        }
+        let unoccupied = occupying.is_none();
         let pulled = policy(self.root)?;
         let held = resume::held_all(self.root)?;
         let (mut candidates, landing) = seat::available(&self.view, &self.main, journal)?;
@@ -210,7 +229,7 @@ impl Controller<'_> {
         });
         for task in candidates {
             let mapped = repositories.contains(&repository(&self.view, &json!(task))?);
-            if !rules::peer_start(current, fit, mapped, true) {
+            if !rules::peer_start(current, fit, mapped, unoccupied) {
                 continue;
             }
             let thread =

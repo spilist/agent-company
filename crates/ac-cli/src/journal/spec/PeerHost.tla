@@ -1,0 +1,63 @@
+---- MODULE PeerHost ----
+EXTENDS FiniteSets, Naturals
+\* One peer host with Slots work slots, its rows in the controller's ledger and two
+\* ready tasks. The controller answers each `reserve` by `peerReserve` in Rotation.lean
+\* over all of the host's open rows: it replays a reserved row, is busy while a row
+\* occupies the host (`peerOccupies`), and otherwise writes a fresh reservation while
+\* the peer reports a free slot. The peer opens a window for a reply, the controller
+\* registers it, its worker reports, and the pane may go away at any time; finish
+\* closes the row once its windows are gone. A reported worker may keep its window
+\* forever, as an OpenCode pane whose input state cannot be read does.
+\* Replies can be lost; asking again replays a reserved row.
+\* Guarded: a reply naming a reservation whose window the peer holds opens none.
+\* Occupancy: a registered worker occupies the host until it reported.
+CONSTANTS Guarded, Occupancy, Slots
+Tasks == {"t1", "t2"}
+VARIABLES row, reported, windows, told
+vars == <<row, reported, windows, told>>
+
+Init == /\ row = [t \in Tasks |-> "none"] /\ reported = [t \in Tasks |-> FALSE]
+        /\ windows = [t \in Tasks |-> 0] /\ told = {}
+
+Used == windows["t1"] + windows["t2"]
+Occupies(t) == row[t] = "reserved" \/ (Occupancy /\ row[t] = "registered" /\ ~reported[t])
+Working(t) == row[t] = "reserved" \/ (row[t] = "registered" /\ ~reported[t])
+
+\* A fresh reservation, under the controller's seat lock.
+Reserve(t) == /\ row[t] = "none"
+              /\ \A u \in Tasks : ~Occupies(u)
+              /\ Used < Slots
+              /\ row' = [row EXCEPT ![t] = "reserved"]
+              /\ UNCHANGED <<reported, windows, told>>
+\* The reply, sent again for every later `reserve` while the row is reserved.
+Reply(t) == /\ row[t] = "reserved" /\ t \notin told
+            /\ told' = told \cup {t}
+            /\ UNCHANGED <<row, reported, windows>>
+\* The peer claims a slot and opens a window for the reply it received.
+Open(t) == /\ t \in told /\ Used < Slots
+           /\ (Guarded => windows[t] = 0)
+           /\ windows' = [windows EXCEPT ![t] = @ + 1]
+           /\ told' = told \ {t}
+           /\ UNCHANGED <<row, reported>>
+Register(t) == /\ row[t] = "reserved" /\ windows[t] > 0
+               /\ row' = [row EXCEPT ![t] = "registered"]
+               /\ UNCHANGED <<reported, windows, told>>
+Report(t) == /\ row[t] = "registered" /\ windows[t] > 0 /\ ~reported[t]
+             /\ reported' = [reported EXCEPT ![t] = TRUE]
+             /\ UNCHANGED <<row, windows, told>>
+Gone(t) == /\ windows[t] > 0
+           /\ windows' = [windows EXCEPT ![t] = @ - 1]
+           /\ UNCHANGED <<row, reported, told>>
+Finish(t) == /\ row[t] \in {"reserved", "registered"} /\ windows[t] = 0
+             /\ row' = [row EXCEPT ![t] = "finished"]
+             /\ told' = told \ {t}
+             /\ UNCHANGED <<reported, windows>>
+
+Next == \E t \in Tasks : Reserve(t) \/ Reply(t) \/ Open(t) \/ Register(t)
+                         \/ Report(t) \/ Gone(t) \/ Finish(t)
+
+OneWindow == \A t \in Tasks : windows[t] <= 1
+OneWorking == Cardinality({t \in Tasks : Working(t)}) <= 1
+WithinSlots == Used <= Slots
+Spec == Init /\ [][Next]_vars
+====
