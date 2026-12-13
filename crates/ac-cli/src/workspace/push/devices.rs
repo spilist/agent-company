@@ -39,6 +39,14 @@ pub struct Device {
 }
 
 impl Device {
+    pub(super) fn decision_enabled(&self) -> bool {
+        crate::workspace::board::generated::decision_enabled(
+            self.route != Route::Off,
+            self.endpoint.is_some(),
+            self.decisions,
+        )
+    }
+
     /// Preserve a cutoff through an enabled route switch; start at the current outbox
     /// sequence when a kind becomes enabled, including when an off device resumes.
     pub fn with_cutoffs(mut self, previous: Option<&Self>, sequence: i64) -> Self {
@@ -204,10 +212,20 @@ pub fn counts_readonly(root: &Path) -> Option<(u32, u32)> {
         rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .ok()?;
     db.busy_timeout(std::time::Duration::ZERO).ok()?;
-    db.query_row(
-        "SELECT count(*), count(*) FILTER (WHERE route <> 'off' AND decisions=1 AND endpoint IS NOT NULL) FROM devices",
-        [], |row| Ok((row.get(0)?, row.get(1)?)),
-    ).ok()
+    let mut stmt = db
+        .prepare("SELECT route <> 'off', endpoint IS NOT NULL, decisions FROM devices")
+        .ok()?;
+    let mut rows = stmt.query([]).ok()?;
+    let (mut registered, mut enabled) = (0, 0);
+    while let Some(row) = rows.next().ok()? {
+        registered += 1;
+        enabled += u32::from(crate::workspace::board::generated::decision_enabled(
+            row.get(0).ok()?,
+            row.get(1).ok()?,
+            row.get(2).ok()?,
+        ));
+    }
+    Some((registered, enabled))
 }
 
 /// All configured devices; dispatch must re-check a device when serializing with a switch.

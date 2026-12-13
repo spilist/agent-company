@@ -72,7 +72,7 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     let push_before = super::push::outbox::start(&tx, root, &request.command);
     let result = operations::execute(&tx, root, request, &at)?;
     operations::insert_report_or_wait_notice(&tx, request, &at);
-    super::push::outbox::finish(&tx, root, push_before, &request.key, &at);
+    super::push::outbox::finish(&tx, root, push_before, &at);
     let mut receipt = json!({"key":request.key,"actor":request.actor,"boundary":boundary,"authority":authority,"recorded_at":at,"result":result});
     if let Some(acting) = &request.acting {
         receipt["acting"] = json!(acting);

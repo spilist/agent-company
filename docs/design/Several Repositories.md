@@ -70,8 +70,7 @@ Dropped because ac's repository would then be the company, and every cross-repos
 | Which address segment is a repository, a board or a conversation, and that a missing or stale repository segment resolves by the board to its current repository | Lean | | |
 | The company level lists first the questions waiting for the connected identity, over all repositories, by the existing level 0 predicate | Lean | | |
 | A worker's slot is claimed in its task's repository | Lean | | |
-| A decision starts waiting for the commander or an agent adds a comment to an unfinished post-it; each enabled kind is eligible for a push | Lean | | |
-| Each device has at most one selected ac route; event preferences and route selection determine its destination (proposed) | Lean | | Compare route and preference selection against the implementation, including disabled kinds. |
+| Only a decision after activation can reach a device with an enabled route, endpoint and consent | [Lean](../../crates/ac-cli/src/journal/spec/Board.lean) | | One SQLite fanout checks the cutoff, legacy comments and removal of ineligible events. |
 | Route switches and sends are ordered; an old-route send cannot begin after the switch commits | TLA+ | | The bounded one-device, one-event model explores switching, crashes and uncertain handoffs; tests cover the implementation boundary. |
 | Enrollment, subscription, sending and opening the post-it | Handwritten | Browser subscriptions, push services and cross-service HTTP are outside the model. | Test authorization, origin and nonce checks, enrollment expiry, switching, uncertain responses and click navigation with both routes. |
 | Reading a repository's checkout on this host from a per-host list and reading its areas file | Handwritten | Files and the host are outside the model. | One process test with two repositories in a fixture store. |

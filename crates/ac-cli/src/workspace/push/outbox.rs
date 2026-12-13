@@ -1,6 +1,6 @@
 //! Transactional capture for workspace notification events.
 //!
-//! Call `before` immediately before executing a workspace request and `after` immediately
+//! Call `start` immediately before executing a workspace request and `finish` immediately
 //! afterwards, on the same SQLite transaction. The consumer must remove an event only after
 //! it has durably handed it to its delivery mechanism. See the module's caller for that handoff.
 use crate::workspace::{Result, board, conversation, threads, types::Command};
@@ -43,15 +43,10 @@ pub fn relevant(command: &Command) -> bool {
 fn enabled(root: &Path) -> Result<bool> {
     Ok(super::devices::all(root)?
         .iter()
-        .any(|(_, d)| d.route != super::devices::Route::Off && d.decisions))
+        .any(|(_, d)| d.decision_enabled()))
 }
 
-pub struct Before {
-    decisions: HashSet<String>,
-    #[allow(dead_code)]
-    comment_sequence: i64,
-    comment_only: bool,
-}
+type Before = HashSet<String>;
 
 /// Create with `CREATE TABLE IF NOT EXISTS` while migrating the workspace database.
 pub const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS workspace_push_outbox (\
@@ -85,15 +80,6 @@ pub fn start(db: &Connection, root: &Path, command: &Command) -> Option<Before> 
             return None;
         }
     }
-    // A Comment only appends one message and never changes a question's premise,
-    // so it cannot make an existing question current or create a decision.
-    if matches!(command, Command::Comment { .. }) {
-        return Some(Before {
-            decisions: HashSet::new(),
-            comment_sequence: 0,
-            comment_only: true,
-        });
-    }
     match before(db, root) {
         Ok(before) => Some(before),
         Err(error) => {
@@ -105,7 +91,7 @@ pub fn start(db: &Connection, root: &Path, command: &Command) -> Option<Before> 
 
 /// Called after command execution, before committing its enclosing transaction. The savepoint
 /// encloses only notification capture, so a capture failure cannot undo the user's command.
-pub fn finish(db: &Connection, root: &Path, before: Option<Before>, request_key: &str, at: &str) {
+pub fn finish(db: &Connection, root: &Path, before: Option<Before>, at: &str) {
     let Some(before) = before else {
         return;
     };
@@ -113,7 +99,7 @@ pub fn finish(db: &Connection, root: &Path, before: Option<Before>, request_key:
         failure(db, &error);
         return;
     }
-    if let Err(error) = after(db, root, before, request_key, at) {
+    if let Err(error) = after(db, root, before, at) {
         if let Err(rollback) = db.execute_batch("ROLLBACK TO push_capture") {
             failure(db, &rollback);
         }
@@ -131,21 +117,11 @@ fn decisions(db: &Connection, root: &Path) -> Result<Vec<board::Decision>> {
     Ok(board::decisions(&journal, &all, &questions))
 }
 
-pub fn before(db: &Connection, root: &Path) -> Result<Before> {
-    let decisions = decisions(db, root)?
+fn before(db: &Connection, root: &Path) -> Result<Before> {
+    Ok(decisions(db, root)?
         .into_iter()
         .map(|d| d.question)
-        .collect();
-    let comment_sequence = db.query_row(
-        "SELECT COALESCE(MAX(sequence),0) FROM workspace_comments",
-        [],
-        |r| r.get(0),
-    )?;
-    Ok(Before {
-        decisions,
-        comment_sequence,
-        comment_only: false,
-    })
+        .collect())
 }
 
 fn insert(db: &Connection, id: &str, kind: &str, thread: &str, body: &str, at: &str) -> Result<()> {
@@ -181,24 +157,12 @@ fn insert(db: &Connection, id: &str, kind: &str, thread: &str, body: &str, at: &
 /// subject flips, so the same question never notifies twice inside the eviction window.
 /// When full, the oldest event is evicted and the drop counter is incremented.
 /// Only decisions notify; comments and notices never push.
-pub fn after(
-    db: &Connection,
-    root: &Path,
-    prior: Before,
-    request_key: &str,
-    at: &str,
-) -> Result<()> {
-    if prior.comment_only {
-        return comment(db, request_key, at);
-    }
+fn after(db: &Connection, root: &Path, prior: Before, at: &str) -> Result<()> {
     let all = threads::all(db, None)?;
     let questions = conversation::questions(db, &all, Some("commander"))?;
     let journal = crate::journal::store::show_in(db, root, None)?;
     let current = board::decisions(&journal, &all, &questions);
-    for decision in current
-        .into_iter()
-        .filter(|d| !prior.decisions.contains(&d.question))
-    {
+    for decision in current.into_iter().filter(|d| !prior.contains(&d.question)) {
         let Some(question) = questions
             .iter()
             .find(|q| q.question.id == decision.question)
@@ -215,15 +179,6 @@ pub fn after(
         )?;
     }
     Ok(())
-}
-
-/// Comments never notify; kept for the capture signature.
-fn comment(_db: &Connection, _request_key: &str, _at: &str) -> Result<()> {
-    Ok(())
-}
-#[allow(dead_code)]
-fn _keep_comment_push() -> bool {
-    board::generated::comment_push(true, false, true, false, None, None)
 }
 
 #[cfg(test)]
@@ -287,17 +242,7 @@ mod tests {
         tx.execute("INSERT INTO work(value) VALUES ('committed')", [])
             .unwrap();
         // Missing workspace tables force after() to fail inside its savepoint.
-        finish(
-            &tx,
-            Path::new("."),
-            Some(Before {
-                decisions: HashSet::new(),
-                comment_sequence: 0,
-                comment_only: false,
-            }),
-            "key",
-            "now",
-        );
+        finish(&tx, Path::new("."), Some(Before::new()), "now");
         tx.commit().unwrap();
         assert_eq!(
             db.query_row("SELECT value FROM work", [], |r| r.get::<_, String>(0))
