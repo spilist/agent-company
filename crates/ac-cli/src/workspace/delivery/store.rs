@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     journal, storage,
-    workspace::{Result, generated as ws_generated, images, store, threads},
+    workspace::{Result, generated as ws_generated, images, store, threads, types::Thread},
 };
 use rusqlite::{Connection, params};
 use std::{fs, path::Path, time::Duration};
@@ -74,11 +74,18 @@ impl Waiting {
 }
 
 pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
+    pending_for(db, session, &threads::all(db)?)
+}
+
+fn pending_for(db: &Connection, session: Option<&str>, every: &[Thread]) -> Result<Vec<Pending>> {
     rules(db)?;
     prior::refresh(db)?;
     let mut pending = vec![];
     let main = super::super::lifecycle::main_session(db)?;
-    for thread in threads::all(db, None)? {
+    let mut unread = db.prepare(&format!(
+        "SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander') {UNREAD}"
+    ))?;
+    for thread in every {
         let mut recipients = Vec::new();
         if let Some(assigned) = thread.session.as_deref() {
             recipients.push(assigned);
@@ -92,11 +99,8 @@ pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pend
             .into_iter()
             .filter(|recipient| session.is_none_or(|s| s == *recipient))
         {
-            let (count, ids): (i64, String) = db.query_row(
-                &format!("SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander') {UNREAD}"),
-                params![thread.id, session],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
+            let (count, ids): (i64, String) =
+                unread.query_row(params![thread.id, session], |r| Ok((r.get(0)?, r.get(1)?)))?;
             if count > 0 {
                 pending.push(Pending {
                     commander: serde_json::from_str(&ids)?,
@@ -119,7 +123,7 @@ pub(super) fn unseen(db: &Connection, session: &str) -> Result<Vec<u64>> {
         .collect::<Result<_>>()
 }
 
-pub fn project(db: &Connection, session: Option<&str>) -> Result<Projection> {
+pub fn project(db: &Connection, session: Option<&str>, every: &[Thread]) -> Result<Projection> {
     let attempts = db
         .prepare("SELECT document,sent_at,seen_at,problem FROM workspace_deliveries WHERE ?1 IS NULL OR session=?1 ORDER BY rowid")?
         .query_map([session], |r| Ok((r.get::<_, String>(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
@@ -141,7 +145,7 @@ pub fn project(db: &Connection, session: Option<&str>) -> Result<Projection> {
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
-    let pending = pending(db, session)?;
+    let pending = pending_for(db, session, every)?;
     let prior_main = db
         .prepare(
             "SELECT p.comment,p.session,p.evidence,p.attempt FROM prior_main p

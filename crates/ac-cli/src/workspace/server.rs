@@ -353,7 +353,9 @@ async fn snapshot(
         }
         fold::annotate(&app.root, &actor.0, &mut view)?;
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
-        Ok(json!({"tag": tag, "view": view}))
+        let mut answer = json!({"tag": tag});
+        answer["view"] = view;
+        Ok(answer)
     })
     .await?;
     let etag = answer["tag"].as_str().unwrap_or_default().to_owned();

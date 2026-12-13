@@ -49,7 +49,7 @@ fn reply_routes(db: &Connection, root: &Path, endpoint: &str) -> Result<()> {
     let mut wanted = BTreeMap::new();
     if let Some(main) = main {
         let credential = credentials::file(root, &main)?;
-        for thread in crate::workspace::threads::all(db, None)? {
+        for thread in crate::workspace::threads::all(db)? {
             if thread.session.as_deref() == Some(&main) {
                 validate_key(&thread.id)?;
                 wanted.insert(thread.id, format!("{endpoint}\n{}\n", credential.display()));

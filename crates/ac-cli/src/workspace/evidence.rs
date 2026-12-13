@@ -31,7 +31,7 @@ fn load(root: &Path, id: &str) -> Result<Value> {
     if q.evidence_html.len() > 262144 {
         return Err("Evidence page exceeds its read limit".into());
     }
-    if !threads::all(&db, None)?.iter().any(|t| t.id == q.thread) {
+    if !threads::all(&db)?.iter().any(|t| t.id == q.thread) {
         return Err("Evidence unavailable".into());
     }
     Ok(json!({"evidence_html": q.evidence_html}))

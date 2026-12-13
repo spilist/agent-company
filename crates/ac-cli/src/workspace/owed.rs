@@ -59,7 +59,7 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
 }
 
 pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
-    project(db, &threads::all(db, None)?)
+    project(db, &threads::all(db)?)
 }
 
 pub fn resolve(

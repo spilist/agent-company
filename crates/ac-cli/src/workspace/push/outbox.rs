@@ -111,7 +111,7 @@ pub fn finish(db: &Connection, root: &Path, before: Option<Before>, at: &str) {
 }
 
 fn decisions(db: &Connection, root: &Path) -> Result<Vec<board::Decision>> {
-    let all = threads::all(db, None)?;
+    let all = threads::all(db)?;
     let questions = conversation::questions(db, &all, Some("commander"))?;
     let journal = crate::journal::store::show_in(db, root, None)?;
     Ok(board::decisions(&journal, &all, &questions))
@@ -158,7 +158,7 @@ fn insert(db: &Connection, id: &str, kind: &str, thread: &str, body: &str, at: &
 /// When full, the oldest event is evicted and the drop counter is incremented.
 /// Only decisions notify; comments and notices never push.
 fn after(db: &Connection, root: &Path, prior: Before, at: &str) -> Result<()> {
-    let all = threads::all(db, None)?;
+    let all = threads::all(db)?;
     let questions = conversation::questions(db, &all, Some("commander"))?;
     let journal = crate::journal::store::show_in(db, root, None)?;
     let current = board::decisions(&journal, &all, &questions);
