@@ -346,8 +346,8 @@ fn record_duration(tree: &str, millis: u128) -> Result {
     let dir = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?).join("ac-verify");
     fs::create_dir_all(&dir)?;
     let file = tempfile::NamedTempFile::new_in(&dir)?;
-    fs::write(file.path(), millis.to_string())?;
-    file.persist(dir.join(tree))?;
+    fs::write(file.path(), format!("{tree} {millis}"))?;
+    file.persist(dir.join(&tree[..2]))?;
     Ok(())
 }
 

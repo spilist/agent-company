@@ -151,7 +151,8 @@ fn timings(revision: &str) -> Option<(Option<u64>, Option<Ci>)> {
     if !output.status.success() || !super::landing::oid(tree) {
         return None;
     }
-    let local = text(&Path::new(".git/ac-verify").join(tree)).and_then(|text| text.parse().ok());
+    let local = text(&Path::new(".git/ac-verify").join(&tree[..2]))
+        .and_then(|s| s.strip_prefix(tree)?.strip_prefix(' ')?.parse().ok());
     Some((local, super::landing::manual::installed_ci(commit)))
 }
 
