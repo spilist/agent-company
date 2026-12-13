@@ -146,8 +146,18 @@ function rulesFor(page, found, screen, size) {
   return out;
 }
 
+// A phone at the root first reads only its decisions and boards; the stills are of the full board.
+async function whole(page) {
+  const rest = page.getByRole('button', { name: 'Open new request, goals and conversations', exact: true });
+  const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
+  await board.or(rest).first().waitFor({ state: 'visible' });
+  if (await rest.isVisible()) await rest.click();
+  await board.waitFor({ state: 'visible' });
+}
+
 async function openScreen(page, screen) {
   await page.goto(`${origin}${screen.goto}`);
+  if (screen.goto === root && !screen.open) await whole(page);
   const until = async locate => {
     try {
       await locate.waitFor({ state: 'visible' });
@@ -185,7 +195,7 @@ async function main() {
       await page.goto(`${origin}${root}`);
       await page.getByLabel('Access key', { exact: true }).fill(token);
       await page.getByRole('button', { name: 'Connect', exact: true }).click();
-      await page.getByRole('region', { name: 'Everything else whiteboard', exact: true }).waitFor({ state: 'visible' });
+      await whole(page);
       for (const screen of screensOf) {
         await openScreen(page, screen);
         const file = `${screen.name}-${size.name}.png`;
