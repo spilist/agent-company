@@ -337,7 +337,7 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
   await page.getByRole('region', { name: 'Everything else whiteboard', exact: true }).getByRole('link', { name: 'Everything else', exact: true }).click();
   // The board composer is always open now: no button tap is needed to reach it.
-  await page.getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
+  await page.getByLabel('New post-it', { exact: true }).tap();
   const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
   const form = page.getByRole('form', { name: 'New post-it composer' });
   for (const [width, height] of [[844, 390], [390, 844], [390, 664]]) {
@@ -356,15 +356,15 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await keyboard.getByRole('button', { name: 'ㅏ', exact: true }).click();
   await expect(page.getByLabel('New post-it', { exact: true })).toHaveValue('하');
   await expect(page.getByLabel('Composing')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
+  await page.getByRole('button', { name: 'Hide keyboard' }).click();
   const editor = page.getByLabel('New post-it', { exact: true });
   await expect(editor).toHaveValue('하');
+  await editor.tap();
   await editor.fill('A👩‍💻');
   await editor.evaluate((node: HTMLTextAreaElement) => { node.setSelectionRange(node.value.length, node.value.length); node.dispatchEvent(new Event('select')); });
-  await page.getByRole('button', { name: 'Toggle virtual keyboard' }).click();
   await keyboard.getByRole('button', { name: 'Backspace', exact: true }).click();
   await expect(editor).toHaveValue('A');
-  await page.getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
+  await page.getByRole('button', { name: 'Hide keyboard' }).tap();
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.locator('.note-content').first().click();
   await page.setViewportSize({ width: 844, height: 390 });

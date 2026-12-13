@@ -65,9 +65,17 @@
   }
   async function respondOpinionOnly() {
     answerInput?.flush();
-    const opinion = answer.trim();
+    const submitted = answer;
+    const attached = images;
+    const opinion = submitted.trim();
     if (!opinion && !images.length) return;
-    if (await send({ operation: 'comment', thread: question.thread, body: opinion, ...attachments(images) })) { answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, ''); images = []; }
+    if (await send({ operation: 'comment', opinion_only: true, thread: question.thread, body: opinion, ...attachments(attached) })) {
+      if (answer === submitted && !composing) {
+        answerInput?.hide();
+        answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, '');
+      }
+      images = images.filter(image => !attached.includes(image));
+    }
   }
   async function requestMend() {
     mendInput?.flush();
@@ -95,6 +103,10 @@
 </script>
 <section bind:this={card!} class="question board-card" data-state={question.state} aria-label="Decision in this conversation">
   {#if question.state === 'answered'}<p class="muted">Response recorded · this question is closed.</p>
+    {#if question.recognition}
+      <p class="prose">{actorName(data, question.recognition.actor)} recorded the commander's comment as <strong>{question.recognition.choice}</strong>.</p>
+      {#if question.recognition.rationale}<p class="prose reason">{question.recognition.rationale}</p>{/if}
+    {/if}
   {:else if question.state === 'withdrawn' && question.withdrawal}
     <p class="muted" role="status">Withdrawn by {actorName(data, question.withdrawal.actor)}</p>
     <p class="prose reason">{question.withdrawal.reason}</p>
@@ -125,20 +137,20 @@
   {#if question.state === 'yours'}
     <p class="eyebrow">YOUR DECISION</p>
     {#if redoReason}<p class="redone">Redo requested: {redoReason}</p>{/if}
-    <p class="muted">A choice includes your opinion. Send answer closes the question. Opinion only keeps it open.</p>
+    <p class="muted">{question.options.length ? 'A choice sends your opinion and closes the decision.' : 'Send answer closes the decision.'} Opinion only keeps it open.</p>
     <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void respondWithSelection(option)}>{option}</button>{/each}</div>
     <form onsubmit={e => { e.preventDefault(); answerInput?.flush(); void respond(answer); }}>
       <AnswerInput bind:this={answerInput!} bind:value={answer} bind:composing bind:draft placeholder="Your opinion (optional)" onpaste={paste}>
         {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{#await loadImage(image.id)}…{:then url}<img src={url} alt="Attached" />{:catch}Image unavailable{/await}<button type="button" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}>×</button></span>{/each}</div>{/if}
         <input bind:this={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images to the answer" onchange={() => { void attach([...input?.files ?? []]); if (input) input.value = ''; }} />
-        <div class="actions"><button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{#if uploading}…{:else}+<span> Image</span>{/if}</button><button type="button" class="opinion" disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)} onclick={() => void respondOpinionOnly()}>Opinion only</button><button disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)}>Send answer ↗</button></div>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
+        <div class="actions"><button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{#if uploading}…{:else}+<span> Image</span>{/if}</button><button type="button" class="opinion" disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)} onclick={() => void respondOpinionOnly()}>Opinion only</button><button type="submit" disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)}>Send answer ↗</button></div>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
       </AnswerInput>
     </form>
     {#if question.respondent === data.actor && !mendOpen}
       <div class="mend"><button type="button" disabled={disabled} onclick={() => mendOpen = true}>Redo this decision instead</button></div>
     {:else if mendOpen}
       <form class="mend-form" onsubmit={e => { e.preventDefault(); void requestMend(); }}>
-        <AnswerInput bind:this={mendInput!} bind:value={mendReason} label="Why should this be redone?" rows={2} />
+        <AnswerInput bind:this={mendInput!} bind:value={mendReason} label="Why should this be redone?" placeholder="What needs to change?" rows={2} />
         <div class="actions"><button type="submit" disabled={disabled || !mendReason.trim()}>Ask to redo</button><button type="button" onclick={() => mendOpen = false}>Cancel</button></div>
       </form>
     {/if}
@@ -147,7 +159,7 @@
 </section>
 <style>
   .reason { overflow-wrap: anywhere; white-space: pre-wrap; }
-  input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: var(--g0); }.thumb img { width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: var(--g6); }form button { justify-self: end; font-size: var(--fs-body); }form button:not(:disabled) { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.stale { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
+  input[type=file] { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); }.thumb { display: flex; align-items: end; gap: var(--g0); }.thumb img { width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); }.question { border-left: 5px solid var(--dim); }.question[data-state="yours"] { border-left-color: var(--need); }.options { display: flex; flex-wrap: wrap; gap: var(--g3); margin: var(--g4) 0; }.options button { text-align: left; font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); max-width: 100%; overflow-wrap: anywhere; }form { display: grid; gap: var(--g4); margin-top: var(--g6); }form button { justify-self: end; font-size: var(--fs-body); }form button[type=submit]:enabled { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); }.eyebrow { margin: 0; font-size: var(--fs-ui); font-weight: 600; letter-spacing: .05em; color: var(--need); }.stale { font-size: var(--fs-ui); line-height: 1.6; color: var(--need); margin: 0; }
   .redone { margin: var(--g1) 0 0; font-size: var(--fs-ui); color: var(--fg); }
   .grounds-toggle { margin-top: var(--g4); font-size: var(--fs-body); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
   .grounds { margin-top: var(--g4); padding: var(--g5) var(--g7); background: var(--surface); border-left: 3px solid var(--line-strong); overflow-wrap: anywhere; font-size: var(--fs-read); line-height: 1.7; }
@@ -159,6 +171,7 @@
   .grounds-pic { display: block; width: 100%; margin-top: var(--g4); }
   .mend { margin-top: var(--g4); }
   .mend button { font-size: var(--fs-ui); padding: var(--g2) var(--g5); color: var(--fg); text-decoration: underline; box-shadow: inset 0 0 0 1px var(--fg); }
+  .attach { margin-right: auto; }
   .actions { display: flex; justify-content: flex-end; gap: var(--g4); flex-wrap: wrap; }
   @media (max-width: 650px), (pointer: coarse) {
     .attach { min-width: var(--tap); font-size: var(--fs-title); }

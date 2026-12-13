@@ -16,5 +16,5 @@
   {/each}</ul>
 </details>
 <style>
-  .related { font-size: var(--fs-meta); margin-top: var(--g5); }summary { cursor: pointer; }ul { padding-left: var(--g7); }li { margin: var(--g5) 0; overflow-wrap: anywhere; }button { font-size: var(--fs-meta); text-align: left; }p { margin: var(--g2) 0; }blockquote { margin: var(--g3) 0; padding-left: var(--g4); border-left: 2px solid var(--line-strong); }
+  .related { font-size: var(--fs-meta); margin-top: var(--g5); }summary { cursor: pointer; }ul { padding-left: var(--g7); }li { margin: var(--g5) 0; overflow-wrap: anywhere; }button { min-height: var(--tap); font-size: var(--fs-meta); text-align: left; }p { margin: var(--g2) 0; }blockquote { margin: var(--g3) 0; padding-left: var(--g4); border-left: 2px solid var(--line-strong); }
 </style>

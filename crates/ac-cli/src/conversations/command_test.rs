@@ -250,6 +250,8 @@ fn statements_prints_only_the_persons_messages_from_the_archive() {
     );
 }
 
+#[path = "command_test/recent.rs"]
+mod recent;
 #[path = "command_test/sources.rs"]
 mod sources;
 
@@ -258,10 +260,11 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
     use sha2_10::{Digest, Sha256};
     use std::{io::Write, os::unix::fs::symlink, process::Stdio};
     let tmp = tempfile::tempdir().unwrap();
-    let root = tmp.path();
+    let tree = recent::worktree(tmp.path());
+    let root = tree.as_path();
     let dir = root.join(".tools/context-generations/gen.test");
     fs::create_dir_all(&dir).unwrap();
-    fs::create_dir(root.join(".git")).unwrap();
+
     fs::create_dir(root.join("nested")).unwrap();
     symlink(
         "context-generations/gen.test",
@@ -297,6 +300,7 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
             .current_dir(root.join("nested"))
             .env("HOME", root)
             .env("XDG_STATE_HOME", root)
+            .env("AC_CONTEXT_GOAL", "shared")
             .env("CLAUDE_PROJECT_DIR", root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -375,5 +379,17 @@ fn wrapper_survives_missing_target_and_reports_stale_or_missing_binary() {
             .unwrap();
         assert_eq!(count, 1);
     }
+    let feed = recent::read(root, &["goal", "shared"]);
+    assert_eq!(feed["entries"].as_array().unwrap().len(), 4);
+    assert_eq!(feed["entries"][0]["excerpt"], "captured");
+    let local = recent::read(root, &["recent"]);
+    assert_eq!(local["entries"], feed["entries"]);
+    let nested = recent::read_in(root, &root.join("nested"), &["recent"]);
+    assert_eq!(nested["entries"].as_array().unwrap().len(), 4);
+    assert_eq!(nested, local);
+    assert_eq!(
+        recent::read_in(root, tmp.path(), &["recent"])["entries"],
+        json!([])
+    );
     assert!(!root.join("target").exists());
 }

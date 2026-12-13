@@ -33,6 +33,10 @@ path = "src/workspace/command_test.rs"
 name = "slots-command"
 path = "src/slots/command_test.rs"
 
+[[test]]
+name = "vault-command"
+path = "src/workspace/vault/command_test.rs"
+
 [dependencies]
 ac-agents = { path = "../ac-agents" }
 serde = { version = "1.0.229", features = ["derive"] }

@@ -15,11 +15,13 @@
   import Zoom from '../Zoom.svelte';
   import { restoreMenuFocus } from '../menu-focus';
   import Sidebar, { type RailPanel } from '../Sidebar.svelte';
+  import { receiptTimeoutMs } from '../compose.generated';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
   import Goals from '../Goals.svelte';
   import Waiting from '../Waiting.svelte';
   import Links from '../Links.svelte';
+  import Releases from '../Releases.svelte';
   import RepositoryFiles from '../RepositoryFiles.svelte';
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
   import { updateFavicon } from '../favicon';
@@ -28,7 +30,6 @@
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte';
   import { actorName, addressOf, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type Outbox, type Submission, type SavedSubmission, type Target, type Workspace } from '../workspace.ts';
-
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
   let token = $state('');
@@ -160,7 +161,6 @@
     sendAll,
   };
   const main = $derived(data?.commissions.find(c => c.role === 'main' && !c.revoked_at));
-
   function loadPending(actor: string): SavedSubmission | null {
     try { return JSON.parse(localStorage.getItem(`ac.pending.actor.${actor}`) ?? 'null'); }
     catch { error = 'A saved submission could not be decoded. Its original record is retained.'; return null; }
@@ -259,7 +259,7 @@
     const submission = pending; activeSubmission = `${submission.actor}:${submission.input.key}`;
     const current = () => epoch === connection && data?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
     try {
-      const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(15000) });
+      const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(receiptTimeoutMs) });
       const result = await response.json();
       if (!response.ok) {
         const detail = result.error ?? 'The operation was rejected. Read the current conversation before trying again.';
@@ -420,6 +420,7 @@
         {#if !zoomedBoard}
           <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
           <Decisions {data} {root} {open} {visit} {enter} repository={repo} />
+          {#if repository && data.actor === 'commander'}{#key repository.slug}<Releases {repository} sessions={data.sessions} {send} disabled={blocked} />{/key}{/if}
           <Goals {data} {root} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Retro {data} {open} />

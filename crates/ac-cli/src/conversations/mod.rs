@@ -79,7 +79,7 @@ pub struct SelectionReceipt {
     pub imports: Vec<Receipt>,
 }
 
-pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations select AGENT STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check|--apply|--drop-originals]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json]\n       ac conversations build-hook\n       ac conversations launch|pending AGENT\n       ac conversations context-hook AGENT\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
+pub const USAGE: &str = "usage: ac conversations import AGENT STORE LOG...\n       ac conversations select AGENT STORE EXPECTED_HEAD_OR_none HEAD_LOG ANCESTOR_LOG...\n       ac conversations show STORE SESSION [EVENT_ID]\n       ac conversations history STORE SESSION [EVENT_ID]\n       ac conversations export STORE SESSION [--history]\n       ac conversations migrate-sources STORE [--check|--apply|--drop-originals]\n       ac conversations statements STORE SESSION [--deliveries WORKSPACE_STORE] [--sender person|sent-by-ac|automated|unknown] [--json]\n       ac conversations build-hook\n       ac conversations launch|pending AGENT\n       ac conversations context-hook AGENT\n       ac conversations recent [BEFORE_ID]\n       ac conversations goal GOAL [BEFORE_ID]\n       ac conversations inputs SESSION [AFTER_ID]\n       ac conversations input SESSION ID [OFFSET]";
 
 const HELP: &str = "Preserve agent sessions' messages and read their selected or historical context.
 
@@ -99,6 +99,11 @@ const HELP: &str = "Preserve agent sessions' messages and read their selected or
   pending       Forward stdin only if this session has a pending marker.
   context-hook  Read the hook event of AGENT's CLI from stdin; preserve the input, or recover
                 recent inputs after compaction, resume or a new session in the same checkout.
+  recent        Read the newest local prompt evidence across sessions in this checkout.
+  goal          Read local prompts captured across checkouts with AC_CONTEXT_GOAL=GOAL.
+                Set the label when starting the client. Follow next_before for older entries.
+                Use recent anywhere in the checkout to discover unlabeled side conversations.
+                Capture order does not establish intent, selection, human authorship or approval.
   inputs        Read captured input history in pages; selected-lineage membership is unknown.
   input         Read one captured input in character-offset chunks, without inferring membership.
 
@@ -155,7 +160,8 @@ pub fn run(args: &[String]) -> Result<bool> {
     match args.as_slice() {
         ["--help" | "-h"]
         | [
-            "import" | "select" | "show" | "history" | "export" | "statements" | "migrate-sources",
+            "recent" | "goal" | "import" | "select" | "show" | "history" | "export" | "statements"
+            | "migrate-sources",
             "--help" | "-h",
         ] => println!("{USAGE}\n\n{}", HELP.replace("{AGENTS}", &agents())),
         ["import", agent, root, paths @ ..] if !paths.is_empty() => {
@@ -183,6 +189,10 @@ pub fn run(args: &[String]) -> Result<bool> {
         }
         ["context-hook", provider] => context_hook::run(provider)?,
         ["context-hook-version"] => println!("3"),
+        ["recent", cursor @ ..] if cursor.len() <= 1 => context_hook::read_recent(None, cursor)?,
+        ["goal", goal, cursor @ ..] if cursor.len() <= 1 => {
+            context_hook::read_recent(Some(goal), cursor)?
+        }
         ["inputs", session] => context_hook::read_inputs(session, 0)?,
         ["inputs", session, after] => context_hook::read_inputs(session, after.parse()?)?,
         ["input", session, id] => context_hook::read_input(session, id.parse()?, 0)?,

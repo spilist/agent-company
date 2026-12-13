@@ -13,6 +13,8 @@ mod decisions;
 mod grounds;
 #[path = "intent.rs"]
 mod intent;
+#[path = "mcp.rs"]
+mod mcp;
 #[path = "one_question.rs"]
 mod one_question;
 #[path = "partition_tests.rs"]

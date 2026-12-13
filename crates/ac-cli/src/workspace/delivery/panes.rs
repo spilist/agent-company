@@ -62,7 +62,7 @@ pub fn chosen(root: &Path, panes: &Panes) -> Result<BTreeMap<String, String>> {
         .collect())
 }
 
-pub(super) fn facts(panes: &[&overlord::Pane]) -> Vec<generated::Pane> {
+pub(in crate::workspace) fn facts(panes: &[&overlord::Pane]) -> Vec<generated::Pane> {
     panes
         .iter()
         .map(|p| generated::Pane {

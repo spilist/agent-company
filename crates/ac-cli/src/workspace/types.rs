@@ -184,6 +184,21 @@ pub struct Question {
     pub mending: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub withdrawal: Option<Withdrawal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recognition: Option<Recognition>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Recognition {
+    pub key: String,
+    pub actor: String,
+    pub choice: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rationale: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_comment: Option<String>,
+    pub digest: String,
+    pub recorded_at: String,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

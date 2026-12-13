@@ -170,7 +170,8 @@ pub fn possible_answers(
         let mut stmt = db.prepare(
             "SELECT c.id, c.actor, json_extract(r.request,'$.command.operation'), c.thread, c.sequence, asked.sequence, c.body, c.digest
              FROM workspace_comments asked JOIN workspace_comments c ON c.thread=asked.thread AND c.sequence>asked.sequence
-             JOIN workspace_requests r ON r.key=c.id WHERE asked.id=?1 ORDER BY c.sequence"
+             JOIN workspace_requests r ON r.key=c.id WHERE asked.id=?1
+             AND coalesce(json_extract(r.request,'$.command.opinion_only'),0)=0 ORDER BY c.sequence"
         )?;
         let mut rows = stmt.query([&q.question.id])?;
         while let Some(row) = rows.next()? {

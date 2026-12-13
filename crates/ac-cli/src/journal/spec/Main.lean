@@ -31,6 +31,7 @@ def artifacts : List (String × String) := [
   ("crates/ac-cli/src/workspace/worker/rotation_generated.rs", AcRotation.rustSource),
   ("crates/ac-cli/src/workspace/drafts/generated.rs", AcCompose.rustSource),
   ("web/src/compose.generated.ts", AcCompose.tsSource),
+  ("crates/ac-cli/src/journal/spec/generated/ReceiptRules.tla", AcCompose.tlaSource),
   ("crates/ac-cli/src/journal/spec/generated/PublicationRules.tla", AcPublication.tlaSource),
   ("crates/ac-cli/src/journal/spec/generated/JournalRules.tla", tlaSource)]
 

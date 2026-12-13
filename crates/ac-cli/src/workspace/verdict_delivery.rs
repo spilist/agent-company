@@ -84,6 +84,7 @@ pub fn deliver_verdict(
                 actor: "controller".into(),
                 acting: None,
                 command: Command::Comment {
+                    opinion_only: None,
                     thread: task.to_owned(),
                     body: body.clone(),
                     images: None,

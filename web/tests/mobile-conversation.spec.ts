@@ -52,7 +52,7 @@ test('a tap targets Message, with the conversation and the growing field above t
     for (let i = 0; i < 9; i++) await key('Backspace').tap();
     expect(await height(field)).toBe(small);
     expect(await original!.evaluate(el => el === document.activeElement && !el.hasAttribute('data-blurred'))).toBe(true);
-    await pane(page).getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
+    await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
     await page.setViewportSize({ width: 390, height: 544 });
     expect(await height(pane(page).locator('.pane-body'))).toBeGreaterThan(200);
     expect(await field.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(544);

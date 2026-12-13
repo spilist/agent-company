@@ -30,14 +30,24 @@ pub(crate) fn prefix(task: &str) -> String {
     format!("ar-{}-", &storage::digest(task.as_bytes())[..16])
 }
 
-/// Serialize starts and refuse auto/manual collisions, including a partially recorded auto start.
-pub(super) fn launch_lock(store: &Path, task: &str, automatic: bool) -> Result<fs::File> {
+pub(super) fn serialize_launches(store: &Path) -> Result<fs::File> {
     let lock = fs::File::create(store.join("worker-launch.lock"))?;
     lock.lock()?;
-    for (owner, held_task) in held()? {
-        if owner.starts_with(&prefix(task)) || (automatic && held_task.as_deref() == Some(task)) {
-            return Err(format!("A worker already holds a slot for task {task}").into());
-        }
+    Ok(lock)
+}
+
+/// Include a partially recorded automatic start when looking for a collision.
+pub(super) fn already_held(held: &[(String, Option<String>)], task: &str, automatic: bool) -> bool {
+    let prefix = prefix(task);
+    held.iter().any(|(owner, held_task)| {
+        owner.starts_with(&prefix) || (automatic && held_task.as_deref() == Some(task))
+    })
+}
+
+pub(super) fn launch_lock(store: &Path, task: &str, automatic: bool) -> Result<fs::File> {
+    let lock = serialize_launches(store)?;
+    if already_held(&held()?, task, automatic) {
+        return Err(format!("A worker already holds a slot for task {task}").into());
     }
     Ok(lock)
 }
@@ -275,10 +285,14 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     // no holder for pass to visit, so without this the row stays unknown forever.
     sweep::sweep_ended(endpoint, &key);
     let active = held()?;
+    let policy = super::machines::pull::policy(store)?;
     for task in tasks {
         let Some(id) = task["id"].as_str() else {
             continue;
         };
+        if policy.tasks.contains_key(id) {
+            continue;
+        }
         let Some(report) = task["latest_report"].as_str() else {
             continue;
         };

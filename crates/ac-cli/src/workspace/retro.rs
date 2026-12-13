@@ -1,7 +1,7 @@
 use super::{
     Result,
     board::generated::retro_due,
-    operations, push,
+    operations,
     types::{Command, Request, Target},
 };
 use crate::journal::types::Task;
@@ -267,7 +267,9 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
         }
     }
     let mut stmt = db.prepare(
-        "SELECT c.body,c.recorded_at,c.id FROM workspace_answers a JOIN workspace_comments c ON c.id=a.id WHERE c.actor='commander' ORDER BY c.sequence",
+        "SELECT c.body,coalesce(json_extract(q.document,'$.recognition.recorded_at'),c.recorded_at),c.id
+         FROM workspace_answers a JOIN workspace_comments c ON c.id=a.id JOIN workspace_questions q ON q.id=a.question
+         WHERE c.actor='commander' ORDER BY 2,c.sequence",
     )?;
     let decisions: Vec<String> = stmt
         .query_map([], |row| {
@@ -331,7 +333,7 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
 
 fn section(name: &str, items: &[String]) -> String {
     if items.is_empty() {
-        format!("{name}\n- 창 안 없음")
+        format!("{name}\n- 해당 기록 없음")
     } else {
         format!(
             "{name}\n{}",
@@ -340,29 +342,6 @@ fn section(name: &str, items: &[String]) -> String {
                 .map(|i| format!("- {i}"))
                 .collect::<Vec<_>>()
                 .join("\n")
-        )
-    }
-}
-
-/// One next-time proposal line from last cycle results; settings change only through `retro`.
-fn propose(s: &Settings, r: &Retrospective) -> String {
-    let clock = format!("{:02}:{:02}", s.hour, s.minute);
-    let shorter = (s.period_hours / 2).max(MIN_PERIOD);
-    let longer = (s.period_hours * 2).min(MAX_PERIOD);
-    if r.overdue > 0 || r.blocked.len() > 2 {
-        format!(
-            "다음 회고는 {clock}(KST)로 유지하고 주기를 {shorter}시간으로 단축하는 것을 제안합니다(막힌 일 {}건, 연체 약속 {}건).",
-            r.blocked.len(),
-            r.overdue
-        )
-    } else if r.completed.is_empty() && r.blocked.is_empty() && r.decisions.is_empty() {
-        format!(
-            "다음 회고는 {clock}(KST)로 유지하고 주기를 {longer}시간으로 늘리는 것을 제안합니다(창 안에 기록 없음)."
-        )
-    } else {
-        format!(
-            "다음 회고는 {clock}(KST)로 유지하고 주기를 {}시간으로 유지하는 것을 제안합니다.",
-            s.period_hours
         )
     }
 }
@@ -377,6 +356,7 @@ fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Resul
         actor: "controller".into(),
         acting: None,
         command: Command::Comment {
+            opinion_only: None,
             thread: thread.into(),
             body: body.into(),
             images: None,
@@ -432,62 +412,32 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
     })?;
     let id = retro_id(&end);
     let thread = format!("{id}-thread");
-    let s = settings(&tx)?;
     let r = collect(&tx, &start, &end)?;
-    let proposal = propose(&s, &r);
+    let limit = super::wip::limit(&tx)?;
+    let open = super::wip::open_count(&tx)?;
+    let summary = format!(
+        "열린 목표 {open} / {limit} · 완료 {}건 · 대기 보고 {}건 · 기한이 지난 약속 {}건",
+        r.completed.len(),
+        r.blocked.len(),
+        r.overdue
+    );
     let body = format!(
-        "회고 {start} ~ {end}(UTC) · 매일 {:02}:{:02}(KST) 주기 {}시간\n{}\n{}\n{}\n{}\n{}\n비고: 레거시에서 옮긴 것은 아직 원장이 없어 이름에 레거시/legacy가 있는 창 안 활동 작업만 추립니다.",
-        s.hour,
-        s.minute,
-        s.period_hours,
+        "회고 {start} ~ {end} (UTC)\n{summary}\n{}\n{}\n{}\n{}\n{}\n이관 원장이 없어 이름에 레거시/legacy가 있는 기간 내 활동만 표시합니다.",
         section("끝난 일", &r.completed),
         section("막힌 일", &r.blocked),
         section("사령관 결정", &r.decisions),
-        section("열린 약속 (현재 열린 것)", &r.promises),
+        section("열린 약속", &r.promises),
         section("레거시에서 옮긴 것", &r.migrated),
-    );
-    let wip_limit = super::wip::limit(&tx)?;
-    let wip_open = super::wip::open_count(&tx)?;
-    let goals = format!(
-        "목표·실험 정하기: 열린 목표 {wip_open} / 상한 {wip_limit}. 이 대화에서 다음 목표와 실험을 함께 정해주세요. 새 목표는 WIP 상한 안에서만 열립니다.\n{proposal}",
     );
     tx.execute(
         "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session) VALUES (?1,'main',?2,1,1,NULL)",
         params![thread, serde_json::to_string(&Target::Main)?],
     )?;
     super::threads::initial_route(&tx, &thread, None)?;
-    let prior = crate::workspace::retro_questions::open_retro_question(&tx)?;
-    let push_before = push::outbox::start(
-        &tx,
-        root,
-        &Command::Question {
-            thread: thread.clone(),
-            basis: super::threads::basis(&tx, &thread)?,
-            body: goals.clone(),
-            options: vec![],
-            respondent: "commander".into(),
-            affects: vec![],
-            supersedes: prior.clone(),
-            about: None,
-            grounds: None,
-            images: None,
-            evidence_html: None,
-        },
-    );
     post(&tx, &format!("{id}-body"), &thread, &body, &at)?;
-    post(&tx, &format!("{id}-goals"), &thread, &goals, &at)?;
-    crate::workspace::retro_questions::ask_retro(
-        &tx,
-        &format!("{id}-goals"),
-        &thread,
-        &goals,
-        prior.as_deref(),
-        &at,
-    )?;
-    push::outbox::finish(&tx, root, push_before, &format!("{id}-goals"), &at);
     tx.execute(
         "INSERT OR IGNORE INTO workspace_retros(id,thread,window_start,window_end,next_proposal,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
-        params![id, thread, start, end, proposal, at],
+        params![id, thread, start, end, summary, at],
     )?;
     tx.commit()?;
     Ok(None)

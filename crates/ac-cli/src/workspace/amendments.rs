@@ -91,7 +91,9 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         )?,
     };
     let answer = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_answers WHERE id=?1)",
+        "SELECT EXISTS(SELECT 1 FROM workspace_answers WHERE id=?1)
+         OR EXISTS(SELECT 1 FROM workspace_questions WHERE id=?1 AND json_type(document,'$.recognition')='object')
+         OR EXISTS(SELECT 1 FROM workspace_questions WHERE json_extract(document,'$.recognition.status_comment')=?1)",
         [comment],
         |r| r.get(0),
     )?;

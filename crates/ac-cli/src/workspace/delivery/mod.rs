@@ -15,6 +15,7 @@ pub use hook::{ask, hand, replies};
 pub(crate) use mention::NOTICE;
 pub(crate) use mention::mentions;
 pub use overlord::{host, quotas, sidebar as overlord_sidebar};
+pub(super) use panes::facts;
 pub use panes::{Watch, chosen};
 pub(super) use store::main_history;
 pub use store::{held, project, tick};

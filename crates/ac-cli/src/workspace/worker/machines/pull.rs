@@ -1,0 +1,212 @@
+//! An offer can reserve one assignment for a registered peer. Only that peer can take it.
+use super::{Result, Survey, history, load, now, overlord, rules, seat, survey};
+use crate::{
+    storage,
+    workspace::{
+        authority, client, credentials, delivery, lifecycle, repositories,
+        types::Capability,
+        worker::{base, generated, named, repository, resume, seat_settings},
+    },
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, fs, io::Read, path::Path};
+
+const POLICY: &str = "worker-pull.json";
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::workspace::worker) struct Policy {
+    sessions: BTreeMap<String, String>,
+    pub(in crate::workspace::worker) tasks: BTreeMap<String, Need>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::workspace::worker) struct Need {
+    expected: crate::journal::Expected,
+    capabilities: Vec<String>,
+}
+
+pub(in crate::workspace::worker) fn policy(root: &Path) -> Result<Policy> {
+    match root.join(POLICY).symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Policy::default()),
+        _ => load(root, POLICY).ok_or_else(|| format!("Unreadable or invalid {POLICY}").into()),
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Offer {
+    survey: Survey,
+    provider_session: String,
+    agent: String,
+    capabilities: Vec<String>,
+    repositories: Vec<String>,
+    free_slots: usize,
+}
+
+pub(in crate::workspace::worker) fn offer(provider: &str, capabilities: &[&str]) -> Result<Value> {
+    let base = base()?;
+    let (survey, _) = survey(&base)?;
+    let panes = overlord::sessions(&base)?;
+    let matching: Vec<_> = panes
+        .iter()
+        .filter(|p| p.session_id.as_deref() == Some(provider))
+        .collect();
+    let receiver = delivery::generated::receiver(true, true, false, &delivery::facts(&matching));
+    if receiver != delivery::generated::Receiver::Ready || !matching[0].task["finished_at"].is_u64()
+    {
+        return Err("Offer requires one confirmed idle session without pending questions".into());
+    }
+    let pane = matching[0];
+    Ok(serde_json::to_value(Offer {
+        survey,
+        provider_session: provider.into(),
+        agent: pane.agent.clone(),
+        capabilities: capabilities.iter().map(|s| (*s).to_owned()).collect(),
+        repositories: repositories::checkouts()
+            .into_iter()
+            .filter_map(|(slug, path)| path.is_dir().then_some(slug))
+            .collect(),
+        free_slots: seat::free_slots()?,
+    })?)
+}
+
+impl Offer {
+    fn validate(&self, view: &Value, session: &str, policy: &Policy) -> Result<()> {
+        let host = &self.survey.host;
+        let registered =
+            named(&view["sessions"], "id", &json!(session)).ok_or("Unregistered peer session")?;
+        if host.trim().is_empty()
+            || policy.sessions.get(session) != Some(host)
+            || registered["engine"] != self.agent
+            || registered["provider_session"] != self.provider_session
+            || ac_agents::worker::worker(&self.agent).is_none()
+        {
+            return Err("Peer offer does not match the allowed host and registered session".into());
+        }
+        let machines = &view["seat"]["machines"];
+        if machines[0]["fresh"] != true
+            || !named(machines, "host", &json!(host)).is_some_and(|m| m["local"] == false)
+        {
+            return Err("Peer absent from the current controller roster".into());
+        }
+        Ok(())
+    }
+}
+
+pub(in crate::workspace::worker) fn pull(
+    root: &Path,
+    endpoint: &str,
+    key: &Path,
+    session: &str,
+) -> Result<Value> {
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(1024 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 1024 * 1024 {
+        return Err("Peer offer exceeds one MiB".into());
+    }
+    let offer: Offer = serde_json::from_slice(&bytes)?;
+    // Never wait for a peer to send the offer while holding the controller's seat lock.
+    let lock = fs::File::create(root.join("worker-seat.lock"))?;
+    lock.lock()?;
+    let _launch = resume::serialize_launches(root)?;
+    let db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let main = lifecycle::main_session(&db)?.ok_or("No current main")?;
+    if session == main
+        || credentials::authenticate(root, &fs::read_to_string(key)?).as_ref() != Some(&main)
+    {
+        return Err("Use the current main credential and a separate worker session".into());
+    }
+    let policy = policy(root)?;
+    let view = client::json_call(endpoint, key, "state", None)?;
+    offer.validate(&view, session, &policy)?;
+    let host = &offer.survey.host;
+    let occupied = view["threads"]
+        .as_array()
+        .ok_or("Missing routes")?
+        .iter()
+        .any(|thread| {
+            thread["target"]["kind"] == "task"
+                && thread["session"]
+                    .as_str()
+                    .is_some_and(|owner| policy.sessions.get(owner) == Some(host))
+        });
+    let settings = seat_settings::settings(&db)?;
+    let candidates = seat::candidates(&view, &main);
+    let act = generated::seat_act(
+        settings.enabled,
+        seat::landing_count(&view) > 2,
+        offer.free_slots > 0,
+        !candidates.is_empty(),
+    );
+    if act == generated::SeatAct::Start {
+        let held = resume::held()?;
+        for task in candidates {
+            let Some(need) = policy.tasks.get(&task) else {
+                continue;
+            };
+            let thread =
+                named(&view["threads"], "id", &json!(task)).ok_or("No task conversation")?;
+            if thread["basis"]["task"]["expected"] != json!(need.expected)
+                || resume::already_held(&held, &task, true)
+            {
+                continue;
+            }
+            if settings != seat_settings::settings(&db)?
+                || lifecycle::main_session(&db)?.as_ref() != Some(&main)
+            {
+                return Err("Seat settings or main changed during pickup".into());
+            }
+            let allowed = authority::find(
+                &db,
+                session,
+                Some(&format!("task:{task}")),
+                Capability::Work,
+            )?
+            .is_some();
+            let mapped = offer
+                .repositories
+                .contains(&repository(&view, &json!(task))?);
+            let equipped = need
+                .capabilities
+                .iter()
+                .all(|c| offer.capabilities.contains(c));
+            let time = now();
+            let checked = offer.survey.checked_at;
+            let current =
+                rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
+            let fit = offer
+                .survey
+                .agents
+                .get(&offer.agent)
+                .is_some_and(|r| r.fit(settings.skip.contains(&offer.agent), current, time));
+            if !rules::peer_candidate(current, fit, mapped, equipped, allowed, !occupied) {
+                continue;
+            }
+            // A session can win once, even if delivery of the reply is interrupted.
+            // A different peer with the same observation loses at the journal basis check.
+            let request = json!({"key":format!("pull-{}", storage::digest(session.as_bytes())),
+                "command":{"operation":"assign","thread":task,"session":session,
+                "generation":thread["generation"],"expected":need.expected,
+                "reason":format!("Peer offer from {host} checked at {checked} for {}",offer.agent)}});
+            client::json_call(endpoint, key, "commands", Some(&request))?;
+            if let Err(e) = history::save(
+                root,
+                session,
+                &json!({"task":task,"agent":offer.agent}),
+                host,
+            ) {
+                eprintln!("Assigned, but machine attribution failed: {e}");
+            }
+            return Ok(
+                json!({"act":"assigned","session":session,"host":host,"task":task,"checked_at":checked}),
+            );
+        }
+    }
+    Ok(json!({"act":"idle","session":session,"host":host}))
+}

@@ -957,13 +957,13 @@ fn watch_reports_each_check_by_its_exit_status_and_a_broken_check_as_unknown() {
     assert!(!refused.status.success());
     assert_eq!(w.show()["comments"], json!([]));
 }
-
+#[path = "command_test/releases.rs"]
+mod releases;
 mod reply_command;
-#[path = "command_test/upgrade_test.rs"]
-mod upgrade_test;
-
 #[path = "command_test/terminal.rs"]
 mod terminal;
+#[path = "command_test/upgrade_test.rs"]
+mod upgrade_test;
 #[path = "command_test/wiki_completion.rs"]
 mod wiki_completion;
 

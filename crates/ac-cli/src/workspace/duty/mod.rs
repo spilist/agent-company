@@ -203,6 +203,7 @@ fn announce(db: &Connection, at: &str) -> Result<()> {
             actor: "controller".into(),
             acting: None,
             command: Command::Comment {
+                opinion_only: None,
                 thread: thread.clone(),
                 body: body.clone(),
                 images: None,

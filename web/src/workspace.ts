@@ -22,7 +22,7 @@ export interface Goal { mission: string; repository: string; title: string; clos
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
 /** A whiteboard of level 0 as the server draws it: its key is its address, and each conversation is on exactly one. */
 export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; repository: string | null; title: string; threads: string[]; goals: string[]; readings: string[] }
-export interface Question { about?: { kind: 'wiki' | 'thread'; id: string }; id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; mending?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'mending' | 'stale' | 'waiting' | 'yours' }
+export interface Question { recognition?: { key: string; actor: string; choice: string; rationale?: string; status_comment?: string; digest: string; recorded_at: string }; about?: { kind: 'wiki' | 'thread'; id: string }; id: string; thread: string; actor: string; basis: KnowledgeBasis; response_basis: KnowledgeBasis; body: string; body_html?: string; options: string[]; respondent: string; affects: Target[]; supersedes: string | null; recorded_at: string; grounds?: string; grounds_html?: string; images?: string[]; evidence_present?: boolean; mending?: boolean; answer: string | null; superseded_by: string | null; withdrawal?: { actor: string; reason: string; recorded_at: string }; current: boolean; state: 'withdrawn' | 'answered' | 'superseded' | 'mending' | 'stale' | 'waiting' | 'yours' }
 export function hasGrounds(question: Question) {
   return !!question.grounds_html || !!question.evidence_present || !!question.images?.length;
 }
@@ -31,7 +31,12 @@ export interface Decision { question: string; thread: string; goal: string | nul
 /** A commander's message waiting for the session responsible for its conversation. */
 export interface OwedReply { thread: string; comment: string; session: string; body: string; recorded_at: string }
 /** A repository of the company: its record, and what the server reads of the checkout it keeps for it. */
-export interface Repository { slug: string; remote: string | null; actor: string; reason: string; recorded_at: string; checkout: boolean; areas: { id: string; name: string }[] }
+export interface ReleaseTarget {
+  key: string; host: string; executor: string; settings: Record<string, boolean>;
+  status: 'idle' | 'requested' | 'uncertain' | 'confirmed' | 'different';
+  release: string | null; revision: string | null; observed: string | null; updated_at: string;
+}
+export interface Repository { release_targets?: Record<string, ReleaseTarget>; slug: string; remote: string | null; actor: string; reason: string; recorded_at: string; checkout: boolean; areas: { id: string; name: string }[] }
 export interface Interpretation { id: string; kind: 'mission' | 'work'; thread: string; basis: KnowledgeBasis; object: string; actor: string; recorded_at: string; revision?: number; mission?: string; source?: Source; reason?: string }
 export interface Board { key: string; target: Target; title: string; threads: Thread[] }
 export interface PromiseRecord { id: string; thread: string; actor: string; body: string; source: string; source_digest: string; deadline: string; recorded_at: string; status: 'open' | 'fulfilled' | 'withdrawn'; overdue: boolean; evidence: string | null; reason: string | null; outcome_kind: string | null; outcome_reference: string | null; outcome_phase: string | null; checkable: boolean; outcome_holds: boolean; notified_at: string | null; alert: boolean }

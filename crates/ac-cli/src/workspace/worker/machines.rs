@@ -10,6 +10,7 @@ use std::{
 };
 
 mod history;
+pub(super) mod pull;
 pub(super) use history::registered;
 
 const LOCAL: &str = "worker-local.json";
@@ -151,6 +152,18 @@ fn fresh(at: u64, now: u64) -> bool {
         && rules::clock_within_tolerance(at.saturating_sub(now))
 }
 
+impl Reading {
+    fn fit(&self, skipped: bool, current: bool, time: u64) -> bool {
+        rules::eligible(
+            rules::enabled_for_rotation(self.configured == Some(true), skipped),
+            self.quota
+                .as_ref()
+                .is_some_and(|q| q.positive && q.fresh(time)),
+            current && self.observer == Some(true) && self.profile == Profile::Recognized,
+        )
+    }
+}
+
 fn availability(
     read: Option<&Reading>,
     skipped: bool,
@@ -267,15 +280,7 @@ pub(crate) fn project(
                         status.enabled && local && read.is_none_or(|r| r.configured != Some(false)),
                         skipped,
                     );
-                    let fit = read.is_some_and(|r| {
-                        rules::eligible(
-                            rules::enabled_for_rotation(r.configured == Some(true), skipped),
-                            r.quota
-                                .as_ref()
-                                .is_some_and(|q| q.positive && q.fresh(time)),
-                            fresh && r.observer == Some(true) && r.profile == Profile::Recognized,
-                        )
-                    });
+                    let fit = read.is_some_and(|r| r.fit(skipped, fresh, time));
                     let pickup = rules::pickup(
                         enabled,
                         ready,

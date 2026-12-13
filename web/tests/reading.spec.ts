@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { receiptTimeoutMs } from '../src/compose.generated.ts';
 import { Fixture } from './workspace-fixture.ts';
 import { message, open, pane, send, shot, started } from './comment-fixture.ts';
 
@@ -209,14 +210,27 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
         expect(await y(original)).toBeCloseTo(position, 0);
         expect(await y(message(page))).toBeCloseTo(input, 0);
       };
+      // Hold one request until the browser's own deadline. The other cases fail immediately.
+      const stalled = width === 390 && author === 'commander';
+      if (stalled) test.setTimeout(info.timeout + receiptTimeoutMs);
       await page.route('**/api/commands', route => {
         keys.push(route.request().postDataJSON().key);
-        return keys.length === 1 ? route.abort('failed') : route.continue();
+        if (keys.length > 1) return route.continue();
+        if (!stalled) return route.abort('failed');
       });
       await message(page).fill('Recoverable');
+      const startSend = performance.now();
       await send(page).click();
       const log = pane(page).locator('.conversation');
-      await expect(log.getByRole('status')).toHaveText('Receipt unknown');
+      const status = log.getByRole('status');
+      if (stalled) await expect(status.filter({ hasText: 'Sending…' })).toBeVisible();
+      const echoMs = performance.now() - startSend;
+      await expect(status.filter({ hasText: 'Receipt unknown' })).toBeVisible(stalled ? { timeout: info.timeout } : {});
+      if (stalled) {
+        const recoveryMs = performance.now() - startSend;
+        console.log({ echoMs, recoveryMs, receiptTimeoutMs });
+        expect(recoveryMs).toBeGreaterThanOrEqual(receiptTimeoutMs);
+      }
       await expect(log.getByText('Recoverable')).toHaveCount(1);
       await message(page).fill('Later draft');
       await stable();
@@ -447,7 +461,7 @@ test.describe('touch composer during delivery', () => {
       expect(await field.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([1, 1]);
       await expect(field).toHaveValue('hi');
       expect(await position()).toBeCloseTo(before, 0);
-      await pane(page).getByRole('button', { name: 'Toggle virtual keyboard' }).tap();
+      await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
       await expect(keys).toBeHidden();
       await expect(earlier).toBeInViewport();
       expect(await position()).toBeCloseTo(before, 0);

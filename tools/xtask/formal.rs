@@ -121,6 +121,7 @@ fn domain_models(domain: &str) -> Result {
             "Journal",
             "Publication",
             "Delivery",
+            "Receipt",
             "Rotation",
             "Continuation",
             "TerminalOpen",

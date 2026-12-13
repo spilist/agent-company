@@ -54,7 +54,7 @@ fn decisions_before(
          FROM workspace_questions q JOIN workspace_answers a ON a.question=q.id
          JOIN workspace_comments asked ON asked.id=q.id
          JOIN workspace_comments answered ON answered.id=a.id
-         WHERE q.thread=?1 AND (?2 IS NULL OR (SELECT sequence FROM workspace_requests WHERE key=a.id) < (SELECT sequence FROM cutoff))
+         WHERE q.thread=?1 AND (?2 IS NULL OR (SELECT sequence FROM workspace_requests WHERE key=coalesce(json_extract(q.document,'$.recognition.key'),a.id)) < (SELECT sequence FROM cutoff))
          ORDER BY q.sequence",
     )?;
     Ok(stmt

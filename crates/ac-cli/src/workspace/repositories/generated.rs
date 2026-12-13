@@ -1,4 +1,32 @@
 // Generated from journal/spec/Repository.lean.
+/// Replacing the target can withdraw an unclaimed request. An uncertain claim blocks both actions.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn release_idle(current: bool, replacing: bool, status: &str) -> bool {
+    current && ((((*status == *(&"idle".to_owned())) || (*status == *(&"confirmed".to_owned()))) || (*status == *(&"different".to_owned()))) || (replacing && (*status == *(&"requested".to_owned()))))
+}
+
+/// The first claim puts a release in doubt, even before contacting the provider.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn release_step(executor: bool, host: bool, current: bool, claiming: bool, status: &str) -> bool {
+    ((executor && host) && current) && (*status == *(&(if claiming {
+        "requested".to_owned()
+    } else {
+        "uncertain".to_owned()
+    })))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn release_result(revision: &str, observed: &str) -> String {
+    if *revision == *observed {
+        "confirmed".to_owned()
+    } else {
+        "different".to_owned()
+    }
+}
+
 /// File access requires the commander and a registered, locally mapped checkout.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -75,6 +103,9 @@ pub fn area_key(repository: &str, area: &str) -> String {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "release_idle" => release_idle(Case::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2])).show(),
+        "release_step" => release_step(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), &<String>::read(&args[4])).show(),
+        "release_result" => release_result(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "file_access" => file_access(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "terminal_access" => terminal_access(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "file_component" => file_component(Case::read(&args[0]), Case::read(&args[1])).show(),

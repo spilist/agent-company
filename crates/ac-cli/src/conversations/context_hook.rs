@@ -1,4 +1,6 @@
 mod output;
+mod recent;
+pub(super) use recent::read_recent;
 
 use super::Result;
 use ac_agents::{Agent, Hook, Moment};
@@ -45,7 +47,7 @@ pub fn run(name: &str) -> Result<()> {
     let pushed: Value = serde_json::from_reader(io::stdin().lock())?;
     let home = env::var_os("HOME").ok_or("HOME is unavailable")?;
     let state = state_root(&home);
-    let checkout = env::current_dir()?;
+    let checkout = super::launcher::current_checkout()?;
     let env = Env {
         state: &state,
         vars: env::vars_os().collect(),
@@ -157,21 +159,10 @@ fn handle_event(hook: &Hook, name: &str, env: &Env, event: &Value) -> Result<Str
             Ok(crate::workspace::ask_hook(agent(name)?, hook, event))
         }
         Moment::Prompt => {
-            db()?.execute(
-                "INSERT INTO input_event(session, turn, text, provider, checkout, source, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    session,
-                    hook.turn,
-                    hook.prompt.as_deref().ok_or("missing prompt")?,
-                    name,
-                    env.checkout,
-                    source,
-                    env.now
-                ],
-            )?;
+            recent::capture(&db()?, env, name, hook)?;
             Ok("{}\n".into())
         }
-        Moment::Start | Moment::Clear => handoff(&db()?, env, session),
+        Moment::Start | Moment::Clear => recent::start(&db()?, env, session),
         Moment::Resume | Moment::Compact => {
             let mut out = String::from(
                 "After compaction or resume: restore the active task from user inputs and workspace evidence before asking the user to repeat it. ",
@@ -309,7 +300,7 @@ fn recover(
     let executable = executable
         .to_str()
         .ok_or("Hook executable path is not UTF-8")?;
-    out.push_str(&format!("Inspect captured input history with {} conversations inputs {} and follow next_after. Store: {}.\n", quote(executable), quote(session), env.state.join(STORE).display()));
+    out.push_str(&format!("Find corrections across this checkout with ac conversations recent or by label with ac conversations goal GOAL. Inspect captured input history with {} conversations inputs {} and follow next_after. Store: {}.\n", quote(executable), quote(session), env.state.join(STORE).display()));
     let locate = || adapter.locate(&env.vars, session, source).path;
     let tail = match checked_source(&locate, |path| read_tail(adapter, path)) {
         Ok((path, tail)) => {
@@ -378,6 +369,8 @@ fn open_store(root: &Path) -> Result<Connection> {
         ("checkout", "TEXT"),
         ("source", "TEXT"),
         ("at", "INTEGER"),
+        ("goal", "TEXT"),
+        ("repeat_of", "INTEGER"),
     ];
     let present = |db: &Connection| {
         db.prepare("SELECT name FROM pragma_table_info('input_event')")?
@@ -402,7 +395,14 @@ fn open_store(root: &Path) -> Result<Connection> {
         }
     }
     tx.execute_batch(
-        "CREATE INDEX IF NOT EXISTS input_event_checkout ON input_event(checkout, id)",
+        "CREATE INDEX IF NOT EXISTS input_event_checkout ON input_event(checkout, id);
+         CREATE INDEX IF NOT EXISTS input_event_goal ON input_event(goal, id);
+         CREATE INDEX IF NOT EXISTS input_event_turn ON input_event(session, turn);
+         CREATE INDEX IF NOT EXISTS input_event_repeat ON input_event(repeat_of) WHERE repeat_of IS NOT NULL;
+         CREATE TABLE IF NOT EXISTS input_gap (
+           provider TEXT, session TEXT, checkout TEXT, goal TEXT, at INTEGER,
+           PRIMARY KEY(provider, session, checkout, goal)
+         )",
     )?;
     tx.commit()?;
     Ok(db)

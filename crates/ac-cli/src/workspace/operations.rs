@@ -134,6 +134,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Frame { .. }
         | Command::Question { .. }
         | Command::Answer { .. }
+        | Command::RecognizeAnswer { .. }
         | Command::RequestMend { .. }
         | Command::WithdrawQuestion { .. }
         | Command::Interpret { .. }
@@ -234,6 +235,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
         } => threads::context(db, request, thread, *revision, target, reason, at),
         Command::Hold { .. } => threads::hold(db, request, at),
+        Command::ReleaseTarget { .. }
+        | Command::Release { .. }
+        | Command::ReleaseClaim { .. }
+        | Command::ReleaseObservation { .. } => {
+            super::repositories::releases::execute(db, request, at)
+        }
         Command::Repository {
             slug,
             remote,

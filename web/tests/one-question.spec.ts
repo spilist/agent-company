@@ -30,6 +30,13 @@ for (const width of [390, 1280]) {
       await expect(page.locator('[data-state="answered"].question')).toBeVisible();
       await expect(old.locator('.question').getByRole('button')).toHaveCount(0);
       await page.screenshot({ path: info.outputPath(`answered-${width}.png`) });
+      const recognized = await ask('Keep this milestone?');
+      const comment = (await f.apply('commander', { operation: 'comment', thread, body: 'Leave that milestone in place.' })).key;
+      const digest = f.show().comments.find(c => c.id === comment)!.source.snapshot;
+      await f.apply('fixture-codex', { operation: 'recognize_answer', thread, question: recognized, basis: f.thread(thread).basis, comment, digest, choice: 'Keep it', rationale: 'The commander asked to retain this milestone.' });
+      await page.goto(new URL(href!.replace(original, recognized), page.url()).href);
+      await expect(page.locator(`[data-decision-target="${recognized}"]`)).toContainText("fixture-codex recorded the commander's comment as Keep it.");
+      await expect(page.locator(`[data-decision-target="${recognized}"]`)).toContainText('The commander asked to retain this milestone.');
       const question = await ask('Which tools should run?');
       const reason = 'Both tools can start automatically, as you clarified in the conversation.';
       await f.apply('fixture-codex', { operation: 'withdraw_question', thread, question, reason });

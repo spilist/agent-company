@@ -21,7 +21,7 @@
   let editInput = $state<AnswerInput>();
   const clock = (at: string) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-  const answers = (id: string) => data.questions.some(q => q.answer === id);
+  const answers = (id: string) => data.questions.some(q => q.answer === id || q.recognition?.status_comment === id || (q.id === id && q.recognition));
   const outcomeText = (kind: string, reference: string) => kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
   const spanText = (body: string, start: number, end: number) => new TextDecoder().decode(new TextEncoder().encode(body).slice(start, end));
   // An amendment is sent at once: the message is already with the workspace, and only its author may change it. An unchanged text closes the editor and a blank one keeps it open; neither is sent.

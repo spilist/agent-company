@@ -243,7 +243,14 @@ pub(super) fn decision_for(
                 c["thread"] == task
                     && c["actor"] == "commander"
                     && c["id"] == q["answer"]
-                    && c["body"] == expected
+                    && (if q["recognition"].is_null() {
+                        c["body"] == expected
+                    } else {
+                        q["recognition"]["choice"] == expected
+                            && c["amended"].is_null()
+                            && c["source"]["snapshot"].is_string()
+                            && c["source"]["snapshot"] == q["recognition"]["digest"]
+                    })
             });
         answer = generated::latest_decision(
             answer,

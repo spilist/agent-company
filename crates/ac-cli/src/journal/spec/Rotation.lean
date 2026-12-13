@@ -127,7 +127,27 @@ theorem use_requires_fit_and_automatic_work (enabled ready fit work test : Bool)
     pickup enabled ready fit work test = .inUse → ready = true ∧ fit = true ∧ work = true := by
   cases ready <;> cases enabled <;> cases fit <;> cases work <;> cases test <;> decide
 
+/-- Peer offers are point-in-time observations, never a lease on assigned work. -/
+def offerCurrent (ageMs aheadMs : Nat) : Bool :=
+  ageMs < 30000 && aheadMs < 30000
+
+def peerCandidate (current fit mapped equipped authorized unoccupied : Bool) : Bool :=
+  current && fit && mapped && equipped && authorized && unoccupied
+
+theorem an_old_offer_cannot_claim (ageMs aheadMs : Nat) (old : 30000 ≤ ageMs)
+    (fit mapped equipped authorized unoccupied : Bool) :
+    peerCandidate (offerCurrent ageMs aheadMs) fit mapped equipped authorized unoccupied = false := by
+  simp [peerCandidate, offerCurrent, Nat.not_lt.mpr old]
+
+theorem peer_requires_all_observations (current fit mapped equipped authorized unoccupied : Bool) :
+    peerCandidate current fit mapped equipped authorized unoccupied = true ↔
+    current = true ∧ fit = true ∧ mapped = true ∧ equipped = true ∧
+    authorized = true ∧ unoccupied = true := by
+  simp [peerCandidate, and_assoc]
+
 rust_module rules where
+  emit_fn offerCurrent
+  emit_fn peerCandidate
   emit_type Delivery
   emit_fn attributed
   emit_fn testMarked

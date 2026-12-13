@@ -40,6 +40,7 @@ mod landing;
 mod lifecycle;
 mod links;
 pub mod look;
+mod mcp;
 mod operations;
 mod owed;
 mod partition;
@@ -53,7 +54,6 @@ mod readings;
 mod reply_config;
 mod repositories;
 mod retro;
-mod retro_questions;
 mod schedule;
 mod server;
 mod settings;
@@ -67,6 +67,7 @@ mod threads;
 #[cfg(unix)]
 mod types;
 mod upgrade;
+pub mod vault;
 mod verdict_delivery;
 mod watch;
 mod wiki;
@@ -115,6 +116,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace describe [OPERATION...]
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
+       ac workspace mcp ENDPOINT SESSION_CREDENTIAL THREAD
        ac workspace reply THREAD TEXT
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]...
        ac workspace resolve THREAD COMMENT DIGEST REASON
@@ -139,7 +141,7 @@ reply, ask and resolve use the controller's current per-thread route, or the env
 AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL when both are set.
 ask creates the same level-0 decision that a question record creates, in one line like reply; it reads the basis first, defaults to the commander with no options, and needs the question authority (manage) a plain reply does not.
 --about links the decision to a published wiki revision or a conversation.
---grounds or --grounds-file attaches Markdown grounds, --evidence-file attaches an HTML evidence page read from FILE, and --image or --image-file attaches already uploaded or local images; a new question replaces the conversation's open question. Main reviews .main_brief.possible_answers in show or inbox. To close a question without an answer, use apply with withdraw_question (thread, question, reason).
+--grounds or --grounds-file attaches Markdown grounds, --evidence-file attaches an HTML evidence page read from FILE, and --image or --image-file attaches already uploaded or local images; a new question replaces the conversation's open question. Main reviews .main_brief.possible_answers in show or inbox and can record a clear choice with recognize_answer (thread, question, current thread basis, comment, digest, choice, plus rationale for a paraphrase or a reviewed installation status_comment). To close a question without an answer, use apply with withdraw_question (thread, question, reason).
 Set AC_REPLY_KEY to the printed request key to retry an uncertain reply or ask with the same text.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
@@ -251,6 +253,7 @@ pub fn run(args: &[String]) -> Result<()> {
                 Some(&request),
             )?)?;
         }
+        ["mcp", endpoint, credential, thread] => mcp::run(endpoint, Path::new(credential), thread)?,
         ["ask", thread, body, tail @ ..] => {
             ask_command::run(thread, body, tail)?;
         }

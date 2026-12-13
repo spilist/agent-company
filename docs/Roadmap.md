@@ -5,6 +5,29 @@ The [intent-restoration flow](<design/Intent Restoration.md>) is qualified for d
 
 The [growth gate research](<design/Growth Gate.md>) records the legacy size checks and the unresolved measurement decisions for the requested new gate.
 
+## One company across conversations
+
+The [end picture](<design/End Picture.md#one-memory-across-conversations>) sets the direction.
+Qualify each step with a consumer who can continue work without reconstructing a conversation.
+
+1. Use a Codex side discussion and the web board to verify source preservation, later corrections, links to work and discovery by a successor.
+   Distinguish recovered records from automatic capture and surface any missing interval.
+   Then exercise the same actions through the first daily chat client, including a decision whose author and scope survive a retry.
+2. Start with [one shared goal](<design/Several Repositories.md#one-goal-across-repositories>) and work in distinct checkouts.
+   Compare the local rules with current company principles and execute only approved changes.
+   Check an unchanged second visit and a project that needs no work.
+3. Match work to observed capabilities and qualify one reservation across machines, including a disconnected host and a lost report.
+   Exercise a request from outside the release host with a disposable target and verify the deployed revision before retry.
+4. Use a presentation site as a consumer outside ac.
+   Compare first view, direct entry in the middle, next slide and return under a slow connection before and after loading media on demand.
+   Separate public comments and moderation from private editing and anchored change requests.
+   Follow one request through revision, side-by-side comparison after reorder, and HTML and PDF export.
+5. Extend [proof-based verification](<design/Proofs Replace Tests.md>) to one interaction from local feedback through receipt to completion or visible uncertainty and recovery.
+   Specify time assumptions and suspension in TLA+, derive transition rules from Lean and measure the browser and process boundaries that remain.
+   Check the Aside CLI on Linux and macOS separately from the browser host.
+   Compare Aside, Playwright and agent-browser on the same task before replacing any harness.
+   Distinguish headless runs, authenticated desktop sessions and real mobile devices.
+
 ## Development foundation
 
 Use actual owned inputs and representative violations to qualify each tool before treating its gate as complete.
@@ -79,7 +102,7 @@ Migrate the existing watch loops, cron jobs, hooks, and services with explicit o
 Reuse the incoming terminal and mobile keyboard implementation when available.
 That implementation is overlord, and the page links to it instead of drawing a terminal, as the [adoption design](<design/Overlord Adoption.md#page>) describes.
 Keep terminal sessions connected to their goals and conversations without blocking the earlier company work.
-The [end picture](<design/End Picture.md>) restates the commander's whole picture of the board and overlord as one product, maps it to what exists and orders the steps; none of it is built.
+The [original board proposal](<design/End Picture.md#original-board-proposal>) records the earlier sequence for joining the board and terminal.
 The product's [areas](Areas.yaml) name its five lasting concerns and what good means in each; their [design](<design/Areas.md>) records the borders and what the legacy learned, and the page does not draw them yet.
 
 The [growth gate](<design/Growth Gate.md>) limits individual handwritten source files and reports category totals.
