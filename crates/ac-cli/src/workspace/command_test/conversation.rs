@@ -478,3 +478,6 @@ mod work_sources_test;
 
 #[path = "resume_fence_test.rs"]
 mod resume_fence_test;
+
+#[path = "performance.rs"]
+mod performance;
