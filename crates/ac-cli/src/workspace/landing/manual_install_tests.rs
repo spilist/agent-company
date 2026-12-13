@@ -133,9 +133,12 @@ fn unanswered_commander_question_needs_a_withdrawal() {
 }
 
 #[test]
-fn only_an_install_replacement_resolves_the_original_question() {
+fn only_the_same_install_decision_carries_a_replaced_question() {
+    // Both questions belong to an earlier report, so no commander choice decides this head and
+    // main's approval clears only while the replacement carries the open original.
     let mut view = workspace();
     approve(&mut view);
+    view["questions"][0]["basis"]["task"]["report"] = json!("earlier");
     let mut original = view["questions"][0].clone();
     original["id"] = json!("original");
     original["answer"] = Value::Null;
@@ -148,13 +151,26 @@ fn only_an_install_replacement_resolves_the_original_question() {
     main_approves(&mut view, "report");
     assert!(clear(&view));
 
-    // An earlier approval cannot override an unresolved question on its own.
-    let mut earlier = view.clone();
-    earlier["questions"][0]["basis"]["task"]["report"] = json!("earlier");
-    earlier["questions"][1]["basis"]["task"]["report"] = json!("earlier");
-    assert!(clear(&earlier));
-
-    view["questions"][1]["options"] = json!(["Monday", "Tuesday"]);
-    view["comments"][0]["body"] = json!("Monday");
-    assert!(!clear(&view));
+    let breaks: [Break; 4] = [
+        ("another topic", |v| {
+            v["questions"][1]["options"] = json!(["Monday", "Tuesday"]);
+            v["comments"][0]["body"] = json!("Monday");
+        }),
+        ("another head", |v| {
+            let older = format!("Install {OLDER}");
+            v["questions"][1]["options"][0] = json!(older);
+            v["comments"][0]["body"] = json!(older);
+        }),
+        ("another report", |v| {
+            v["questions"][1]["basis"]["task"]["report"] = json!("other")
+        }),
+        ("not for the commander", |v| {
+            v["questions"][1]["respondent"] = json!("main")
+        }),
+    ];
+    for (name, change) in breaks {
+        let mut broken = view.clone();
+        change(&mut broken);
+        assert!(!clear(&broken), "{name}");
+    }
 }
