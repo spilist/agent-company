@@ -1,7 +1,7 @@
 use super::{Result, types::*};
 use crate::{
     journal,
-    workspace::{generated, operations::nonblank, types::Request},
+    workspace::{board::generated as board, generated, operations::nonblank, types::Request},
 };
 use rusqlite::{Connection, params};
 use std::collections::{BTreeMap, HashSet};
@@ -30,17 +30,20 @@ use super::super::landing::oid;
 /// conversation is about a task whose latest report carries one. `None` means no head is
 /// expected (document-only work or a report without a commit). A new head therefore
 /// retires the old review even when the proposal itself is unchanged.
-fn expected_commit(db: &Connection, proposal: &Proposal) -> Result<Option<String>> {
+fn task_of(db: &Connection, proposal: &Proposal) -> Result<Option<journal::types::Task>> {
     let target = crate::workspace::threads::target(db, &proposal.thread)?;
-    let task_id = match target {
-        crate::workspace::types::Target::Task { id } => id,
-        _ => return Ok(None),
+    let crate::workspace::types::Target::Task { id } = target else {
+        return Ok(None);
     };
-    let Ok(task) = journal::store::load::<journal::types::Task>(
+    Ok(journal::store::load::<journal::types::Task>(
         db,
         "SELECT document FROM tasks WHERE id=?1",
-        &task_id,
-    ) else {
+        &id,
+    )
+    .ok())
+}
+fn expected_commit(db: &Connection, proposal: &Proposal) -> Result<Option<String>> {
+    let Some(task) = task_of(db, proposal)? else {
         return Ok(None);
     };
     let latest = task
@@ -67,18 +70,24 @@ fn expected_commit(db: &Connection, proposal: &Proposal) -> Result<Option<String
         .find(|r| &r.id == report_id)
         .and_then(|r| r.commit.clone()))
 }
+fn unresolved(entry: &RecordedReview) -> bool {
+    entry.review.findings.iter().any(|f| {
+        let settled = entry.dispositions.iter().find(|d| d.finding == f.id);
+        board::finding_unresolved(
+            settled.is_some(),
+            settled.is_some_and(|d| {
+                matches!(d.decision, Decision::ActBeforeShip | Decision::BundleAnyway)
+            }),
+            settled.is_some_and(|d| evidence(&d.resolution)),
+        )
+    })
+}
 fn blocking(entry: &RecordedReview) -> bool {
-    (entry.review.verdict == Verdict::Block && entry.review.findings.is_empty())
-        || entry.review.findings.iter().any(|f| {
-            entry
-                .dispositions
-                .iter()
-                .find(|d| d.finding == f.id)
-                .is_none_or(|d| {
-                    matches!(d.decision, Decision::ActBeforeShip | Decision::BundleAnyway)
-                        && !evidence(&d.resolution)
-                })
-        })
+    board::review_blocking(
+        entry.review.verdict == Verdict::Block,
+        entry.review.findings.is_empty(),
+        unresolved(entry),
+    )
 }
 fn eligible(proposal: &Proposal, entry: &RecordedReview, want: &Option<String>) -> bool {
     let review = &entry.review;
@@ -133,6 +142,23 @@ pub fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> 
     }
     Ok(entries)
 }
+/// The eligible reviews of distinct contexts and perspectives, in recording order.
+fn credited<'a>(
+    proposal: &Proposal,
+    entries: impl IntoIterator<Item = &'a RecordedReview>,
+    want: &Option<String>,
+) -> Vec<&'a RecordedReview> {
+    let mut contexts = HashSet::new();
+    let mut lenses = HashSet::new();
+    entries
+        .into_iter()
+        .filter(|entry| {
+            eligible(proposal, entry, want)
+                && contexts.insert(entry.review.context.clone())
+                && lenses.insert(entry.review.lens.trim().to_lowercase())
+        })
+        .collect()
+}
 pub fn ready(db: &Connection, proposal: &Proposal) -> Result<bool> {
     let Some(critique) = &proposal.critique else {
         return Ok(false);
@@ -141,22 +167,48 @@ pub fn ready(db: &Connection, proposal: &Proposal) -> Result<bool> {
     let entries = recorded(db, &proposal.id)?;
     let want = expected_commit(db, proposal)?;
     let blockers = entries.iter().any(blocking);
-    let mut contexts = HashSet::new();
-    let mut lenses = HashSet::new();
-    let mut count = 0;
-    for entry in entries {
-        if eligible(proposal, &entry, &want)
-            && contexts.insert(entry.review.context)
-            && lenses.insert(entry.review.lens.trim().to_lowercase())
-        {
-            count += 1;
-        }
-    }
     Ok(generated::review_ready(
         u64::from(critique.required),
-        count,
+        credited(proposal, &entries, &want).len() as u64,
         blockers,
     ))
+}
+/// The status one report card shows for its own commit, from the reviews recorded with exactly
+/// that commit on the proposals of the task's conversations, and the receipt of the first credited one.
+/// Each proposal comes with the reviews already read for it, so the board reads them once.
+pub fn report_status(
+    proposals: &[(&Proposal, &[RecordedReview])],
+    commit: Option<&String>,
+) -> (board::ReviewStatus, Option<String>) {
+    let Some(commit) = commit else {
+        return (board::review_status(false, false, false, false), None);
+    };
+    let want = Some(commit.clone());
+    let (mut blocked, mut delivered_block, mut covered, mut receipt) = (false, false, false, None);
+    for (proposal, all) in proposals {
+        // A finding left unresolved on any head or plan of the task blocks every card.
+        blocked |= all.iter().any(unresolved);
+        let entries: Vec<&RecordedReview> = all
+            .iter()
+            .filter(|e| e.review.commit.as_ref() == Some(commit))
+            .collect();
+        // A stored block without findings cannot be settled, so it holds only its own head.
+        blocked |= entries.iter().any(|e| blocking(e));
+        delivered_block |= entries.iter().any(|e| e.review.verdict == Verdict::Block);
+        let credited = credited(proposal, entries, &want);
+        let needed = proposal
+            .critique
+            .as_ref()
+            .map_or(0, |c| u64::from(c.required));
+        if board::review_covered(needed, credited.len() as u64) {
+            covered = true;
+            receipt = receipt.or_else(|| credited.first().and_then(|e| e.review.receipt.clone()));
+        }
+    }
+    (
+        board::review_status(true, blocked, covered, delivered_block),
+        receipt,
+    )
 }
 pub fn record(
     db: &Connection,
@@ -185,14 +237,34 @@ pub fn record(
     {
         return Err("Review commit must be a full lowercase Git object ID".into());
     }
-    if let Some(receipt) = review.receipt.as_ref()
-        && receipt.trim().is_empty()
-    {
-        return Err("Review receipt must contain nonblank text when one is saved".into());
+    if let Some(receipt) = review.receipt.as_ref() {
+        let cited: bool = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM workspace_reviews WHERE proposal=?1 AND json_extract(document,'$.receipt')=?2)",
+            params![proposal.id, receipt],
+            |r| r.get(0),
+        )?;
+        if !generated::receipt_accepted(!receipt.trim().is_empty(), cited) {
+            return Err("A review receipt must point to this review's own saved result, which no other review of the proposal cites".into());
+        }
     }
     let want = expected_commit(db, proposal)?;
-    if want != review.commit && (want.is_some() || review.commit.is_some()) {
-        return Err("Review commit differs from the report commit it reviews".into());
+    let named = match (&review.commit, task_of(db, proposal)?) {
+        (Some(commit), Some(task)) => task
+            .reports
+            .iter()
+            .any(|r| r.commit.as_ref() == Some(commit)),
+        _ => false,
+    };
+    if !generated::review_commit_recordable(
+        review.commit.is_some(),
+        review.commit.is_some() && review.commit == want,
+        named,
+    ) {
+        return Err("Review commit names a head that a later report replaced".into());
+    }
+    if !generated::block_names_finding(review.verdict == Verdict::Block, review.findings.is_empty())
+    {
+        return Err("A block must name at least one finding so that it can be settled".into());
     }
     let mut findings = HashSet::new();
     for finding in &review.findings {
