@@ -18,6 +18,9 @@ def ciFailure (conflict current : Bool) (ci : Option String) : Bool :=
   conflict || (current && ci == some "failure")
 def ciSuccess (current : Bool) (ci : Option String) : Bool := current && ci == some "success"
 
+/-- Main must be green on its original push attempt, including the aggregate job. -/
+def originalPush (attempt jobAttempt : Nat) : Bool := attempt == 1 && jobAttempt == 1
+
 /-- Scan newest first. A stale or malformed decision supersedes earlier passes. -/
 def reviewSlot (sameTask sameReport wasMain : Bool) : Bool :=
   sameTask && sameReport && wasMain
@@ -386,6 +389,7 @@ rust_module rules where
   emit_fn mergeProven
   emit_fn ciFailure
   emit_fn ciSuccess
+  emit_fn originalPush
   emit_fn reviewSlot
   emit_fn reviewCurrent
   emit_fn blocksLanding

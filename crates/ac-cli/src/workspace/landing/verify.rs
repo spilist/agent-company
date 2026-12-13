@@ -139,42 +139,23 @@ fn jobs_of(gh: &GitHub, run: Option<u64>) -> Result<Vec<Value>> {
     Ok(rows(&data, "jobs")?.to_vec())
 }
 
-pub(super) fn verify(
+fn require_success(
     gh: &GitHub,
+    run: &Value,
+    event: &str,
     sha: &str,
-    pr: Option<(u64, &str)>,
-    red: &Path,
-) -> Result<Option<Trial>> {
-    let event = if pr.is_some() { "pull_request" } else { "push" };
-    let query = if pr.is_some() {
-        format!("head_sha={sha}")
-    } else {
-        "branch=main".into()
-    };
-    let runs = get(
-        gh,
-        &format!("actions/workflows/verify.yml/runs?event={event}&{query}&per_page=1"),
-    )?;
-    let Some(run) = rows(&runs, "workflow_runs")?.first() else {
-        return Err(CiHold::pending(format!("No Verify {event} run found for {sha}")).into());
-    };
+    red: Option<&Path>,
+) -> Result<()> {
     let conclusion = run["conclusion"].as_str().map(str::to_owned);
     let matches = run["event"] == event
         && run["name"] == "Verify"
         && run["head_sha"] == sha
-        && (pr.is_some() || run["head_branch"] == "main");
-    if let Some((number, base)) = pr
-        && !rows(run, "pull_requests")?.iter().any(|p| {
-            p["number"] == number
-                && p["head"]["sha"] == sha
-                && p["base"]["ref"] == "main"
-                && p["base"]["sha"] == base
-        })
-    {
-        return Err(format!("Verify run does not identify PR #{number} at PR base {base}").into());
-    }
+        && (event != "push" || run["head_branch"] == "main");
     let current = matches && run["status"] == "completed";
-    if current && pr.is_none() && generated::main_red(&conclusion) {
+    if current
+        && generated::main_red(&conclusion)
+        && let Some(red) = red
+    {
         reserve(red, sha)?;
         return Err("Main is red. Open a broken-main task and await human clearance".into());
     }
@@ -195,7 +176,7 @@ pub(super) fn verify(
             .into());
         }
         // A failed main run is never evidence that this worker needs repair.
-        if pr.is_none() {
+        if event == "push" {
             return Err(
                 format!("Verify push for {sha} has status {status}, conclusion {outcome}").into(),
             );
@@ -230,33 +211,95 @@ pub(super) fn verify(
         )
         .into());
     }
-    let id = run["id"].as_u64().ok_or("Missing Verify run ID")?;
-    let data = get(gh, &format!("actions/runs/{id}/jobs?per_page=100"))?;
-    let jobs = rows(&data, "jobs")?;
-    let passed = |name: &str| -> Result<&Value> {
-        let mut candidates = jobs.iter().filter(|j| j["name"] == name);
-        candidates
-            .next()
-            .filter(|j| {
-                j["conclusion"] == "success" && j["head_sha"] == sha && candidates.next().is_none()
-            })
-            .ok_or_else(|| {
-                format!("Verify run {id} lacks a unique successful {name} job for {sha}").into()
-            })
-    };
+    Ok(())
+}
+
+fn passed<'a>(data: &'a Value, id: u64, sha: &str, name: &str) -> Result<&'a Value> {
+    let jobs = rows(data, "jobs")?;
     if data["total_count"] != jobs.len() {
         return Err(format!("Incomplete jobs for Verify run {id}").into());
     }
-    let aggregate = passed("verify")?;
+    let mut candidates = jobs.iter().filter(|j| j["name"] == name);
+    candidates
+        .next()
+        .filter(|j| {
+            j["conclusion"] == "success" && j["head_sha"] == sha && candidates.next().is_none()
+        })
+        .ok_or_else(|| {
+            format!("Verify run {id} lacks a unique successful {name} job for {sha}").into()
+        })
+}
+
+pub(super) fn verify(
+    gh: &GitHub,
+    sha: &str,
+    pr: Option<(u64, &str)>,
+    red: &Path,
+) -> Result<Option<Trial>> {
+    let event = if pr.is_some() { "pull_request" } else { "push" };
+    let query = if pr.is_some() {
+        format!("head_sha={sha}")
+    } else {
+        "branch=main".into()
+    };
+    let runs = get(
+        gh,
+        &format!("actions/workflows/verify.yml/runs?event={event}&{query}&per_page=1"),
+    )?;
+    let Some(run) = rows(&runs, "workflow_runs")?.first() else {
+        return Err(CiHold::pending(format!("No Verify {event} run found for {sha}")).into());
+    };
+    if let Some((number, base)) = pr
+        && !rows(run, "pull_requests")?.iter().any(|p| {
+            p["number"] == number
+                && p["head"]["sha"] == sha
+                && p["base"]["ref"] == "main"
+                && p["base"]["sha"] == base
+        })
+    {
+        return Err(format!("Verify run does not identify PR #{number} at PR base {base}").into());
+    }
+    require_success(gh, run, event, sha, pr.is_none().then_some(red))?;
+    let id = run["id"].as_u64().ok_or("Missing Verify run ID")?;
+    let path = format!("actions/runs/{id}");
     if let Some((number, base)) = pr {
-        passed("docs")?;
+        let data = get(gh, &format!("{path}/jobs?per_page=100"))?;
+        let aggregate = passed(&data, id, sha, "verify")?;
+        passed(&data, id, sha, "docs")?;
         return Ok(Some(tested_pair(
-            timing(run, jobs, number),
+            timing(run, rows(&data, "jobs")?, number),
             aggregate,
             number,
             sha,
             base,
         )?));
+    }
+
+    let attempt = run["run_attempt"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or("Missing Verify push attempt")?;
+    if attempt > 1 {
+        let latest = get(gh, &format!("{path}/jobs?per_page=100"))?;
+        let job = passed(&latest, id, sha, "verify")?;
+        if job["run_id"] != id || job["run_attempt"] != attempt {
+            return Err(format!("Mismatched Verify job for run {id} attempt {attempt}").into());
+        }
+    }
+    // The latest success is a prerequisite. Only the original attempt supplies proof.
+    let first = format!("{path}/attempts/1");
+    let original = get(gh, &first)?;
+    require_success(gh, &original, "push", sha, None)?;
+    let data = get(gh, &format!("{first}/jobs?per_page=100"))?;
+    let aggregate = passed(&data, id, sha, "verify")?;
+    if original["id"] != id
+        || aggregate["run_id"] != id
+        || !generated::original_push(
+            original["run_attempt"].as_u64().unwrap_or_default(),
+            aggregate["run_attempt"].as_u64().unwrap_or_default(),
+        )
+    {
+        return Err(format!("Missing original Verify push proof for {sha} on run {id}").into());
     }
     Ok(None)
 }

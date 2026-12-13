@@ -30,6 +30,13 @@ pub fn ci_success(current: bool, ci: &Option<String>) -> bool {
     current && (*ci == *(&Some("success".to_owned())))
 }
 
+/// Main must be green on its original push attempt, including the aggregate job.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn original_push(attempt: u64, job_attempt: u64) -> bool {
+    (attempt == 1) && (job_attempt == 1)
+}
+
 /// Scan newest first. A stale or malformed decision supersedes earlier passes.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -502,6 +509,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "merge_proven" => merge_proven(&<Option<String>>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Option<String>>::read(&args[2]), &<Option<String>>::read(&args[3]), &<Option<String>>::read(&args[4]), &<Option<String>>::read(&args[5])).show(),
         "ci_failure" => ci_failure(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
         "ci_success" => ci_success(Case::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
+        "original_push" => original_push(Case::read(&args[0]), Case::read(&args[1])).show(),
         "review_slot" => review_slot(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "review_current" => review_current(Case::read(&args[0]), Case::read(&args[1])).show(),
         "blocks_landing" => blocks_landing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
