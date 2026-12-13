@@ -117,7 +117,7 @@ test('a new request can be written at level 0 and the sent conversation opens', 
   } finally { await f.close(); }
 });
 
-test('goals show squares and standing words with no tap; decisions live in Decisions, not Waiting', async ({ page }) => {
+test('goals show squares and counts with no tap and list work on one tap; decisions live in Decisions, not Waiting', async ({ page }) => {
   test.setTimeout(60000);
   const f = new Fixture();
   try {
@@ -128,6 +128,7 @@ test('goals show squares and standing words with no tap; decisions live in Decis
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     await expect(goals).toContainText('First use works');
     await expect(goals.locator('[data-square]')).not.toHaveCount(0);
+    await goals.getByRole('button', { name: /^1 remaining/ }).click();
     await expect(goals).toContainText('Observe the journey');
     // A question makes a decision card; Waiting must not repeat it.
     const thread = f.show().threads[0].id;
@@ -149,7 +150,7 @@ test('goals show squares and standing words with no tap; decisions live in Decis
     // No genuine wait exists in this fixture, so Waiting must be hidden entirely.
     await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
     // Ready work is general status in Goals, not a wait.
-    await expect(goals).toContainText('Observe the journey');
+    await expect(goals.getByRole('button', { name: /^1 remaining/ })).toBeVisible();
   } finally { await f.close(); }
 });
 
@@ -177,8 +178,12 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await page.goto(`${f.origin}/agent-company/`);
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
+    // Goals counts the work and lists it on one tap; Waiting lists genuine waits with their judge and time.
+    await expect(goals.getByRole('button', { name: /^1 for review/ })).toHaveAttribute('aria-expanded', 'false');
+    await expect(goals).not.toContainText('Reported repair task');
+    await expect(goals.locator('time')).toHaveCount(0);
+    await goals.getByRole('button', { name: /^3 remaining/ }).click();
     await expect(goals).toContainText('Running repair task');
-    await expect(goals).toContainText('Reported repair task');
     await expect(goals).toContainText('Waiting repair task');
     // Running work must not be named as waiting on anybody.
     await expect(waits).not.toContainText('Running repair task');
@@ -190,6 +195,9 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).toContainText('fixture-codex');
     await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).not.toContainText('fixture-claude');
     await expect(waits.locator('.row[data-kind="work"]')).toHaveText([/Waiting \d+m/, /Waiting \d+m/]);
+    await expect(goals.locator('time')).toHaveCount(1);
+    await goals.getByRole('button', { name: /^1 for review/ }).click();
+    await expect(goals).toContainText('Reported repair task');
     await expect(goals.locator('time')).toHaveCount(2);
     // One task, one row: work rows count matches the two genuine waits.
     const workRows = await waits.locator('.row[data-kind="work"]').count();
@@ -229,6 +237,122 @@ test('a main handoff moves the waiting row to the bound session', async ({ page 
     await expect(waits.locator('.row', { hasText: 'Waiting for main handoff' })).toContainText('fixture-claude');
     expect(f.look()).toContain(`waiting ${waiting} session fixture-claude`);
   } finally { await f.close(); }
+});
+
+test('goals tell accepted, awaiting review, remaining and cancelled apart by area, and a large goal folds without pushing a small one off a phone', async ({ browser }) => {
+  test.setTimeout(180000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    await f.start();
+    const page = await phone.newPage();
+    await company(f, page);
+    const large = f.show().goals[0].mission;
+    const thread = f.show().threads[0].id;
+    const conditions = Array.from({ length: 12 }, (_, i) => `${i + 1}. Condition ${i + 1} holds.`).join('\n');
+    const long = 'A long condition that names the exact screen, the width, the tap that opens it and the evidence that settles it, so that it cannot fit on one line of a phone.';
+    const make = async (title: string, requirements = conditions) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: large, mission_revision: 1, title, requirements, consumer: 'commander', session: null })).result.object as string;
+    const take = async (task: string) => (await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected })).result.key as string;
+    const report = async (task: string) => { const sortie = await take(task); return (await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] })).result.key as string; };
+    for (const n of [1, 2, 3, 4]) {
+      const task = await make(`Accepted part ${n}`);
+      const reported = await report(task);
+      await f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: reported, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: nothing delivered.\nRuled out by reading the result.' }] });
+    }
+    for (const n of [1, 2, 3]) await report(await make(`Reported part ${n}`));
+    const dropped = await make('Dropped part');
+    await f.apply('commander', { operation: 'cancel', task: dropped, expected: f.thread(dropped).basis.task!.expected, reason: 'No longer needed.' });
+    const late = [await make('Ready part 1'), await make('Ready part 2'), await make('Ready part 3', `${conditions}\n13. ${long}`)];
+    // A small goal in a later area; its only task is reported, so Waiting lists it.
+    const own = (await f.apply('commander', { operation: 'open', title: 'Readable board on a phone', body: 'Readable board on a phone', requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object as string;
+    const small = f.show().goals.find(g => g.work.some(w => w.task === own))!.mission;
+    await f.apply('commander', { operation: 'place_goal', mission: large, area: 'board', previous: null, reason: 'This goal concerns the board.' });
+    await f.apply('commander', { operation: 'place_goal', mission: small, area: 'company', previous: null, reason: 'This goal concerns the company.' });
+    await report(own);
+
+    // The phone's first read stays light: no full board request and no Goals until asked.
+    const views: string[] = [];
+    page.on('request', r => { if (r.url().endsWith('/api/state')) views.push(r.headers()['ac-view'] ?? ''); });
+    await page.goto(`${f.origin}/agent-company/`);
+    const rest = page.getByRole('button', { name: 'Open new request, goals and conversations', exact: true });
+    await expect(rest).toBeVisible();
+    await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toHaveCount(0);
+    expect(views.every(v => v === 'first'), `views before the tap: ${views.join(',')}`).toBe(true);
+    await rest.click();
+
+    const pages = [page, await desk.newPage()];
+    await pages[1]!.goto(`${f.origin}/agent-company/`);
+    await pages[1]!.getByLabel('Access key', { exact: true }).fill(f.token);
+    await pages[1]!.getByRole('button', { name: 'Connect', exact: true }).click();
+    for (const p of pages) {
+      const goals = p.locator('main').getByRole('region', { name: 'Goals', exact: true });
+      await expect(goals.locator(`[data-goal="${small}"]`)).toBeVisible();
+      await expect(goals.locator('h3.area')).toHaveText(['The board', "The company's work"]);
+      await expect(goals.locator('h3.area a').first()).toHaveAttribute('href', /area%3Aac%3Aboard|area:ac:board/);
+      const big = goals.locator(`[data-goal="${large}"]`);
+      // Each place is counted from its own tasks, never added into the accepted count.
+      await expect(big.locator('[data-tally="accepted"]')).toHaveText(/^4\s*accepted$/);
+      await expect(big.locator('button[data-tally]')).toHaveText([/^3\D*for review$/, /^4\D*remaining$/, /^1\D*cancelled$/]);
+      expect(await goals.innerText()).not.toMatch(/\d+\s*\/\s*\d+|%|\bdone\b|\bof \d/);
+      // The large goal folds; its squares keep three rows and hide the rest until Conditions opens.
+      expect(await big.locator('button[data-tally]').evaluateAll(all => all.map(b => b.getAttribute('aria-expanded')))).toEqual(['false', 'false', 'false']);
+      await expect(big.locator('.rows')).toHaveCount(0);
+      const clip = await big.locator('.squares-row .squares').evaluate(el => [el.clientHeight, el.scrollHeight]);
+      expect(clip[0]).toBeLessThanOrEqual(34);
+      // 135 squares fill more than two rows only on the phone.
+      if (p.viewportSize()!.width < 900) expect(clip[1]).toBeGreaterThan(clip[0]!);
+      // The small goal is not pushed off the first screen of the full board.
+      await goals.evaluate(el => el.scrollIntoView());
+      const box = (await goals.locator(`[data-goal="${small}"]`).boundingBox())!;
+      expect(box.y + box.height, 'the small goal fits on the first screen beside the large one').toBeLessThanOrEqual(p.viewportSize()!.height);
+      // Every list starts folded; Waiting shows the small goal's reported task with its time.
+      const mine = goals.locator(`[data-goal="${small}"] button[data-tally="awaiting"]`);
+      await expect(mine).toHaveAttribute('aria-expanded', 'false');
+      await expect(p.locator('main').getByRole('region', { name: 'Waiting', exact: true }).locator('.row', { hasText: 'Readable board on a phone' })).toContainText(/Waiting \d+m/);
+      // One tap opens each list with its original wait time, and the condition detail.
+      await big.locator('button[data-tally="awaiting"]').click();
+      await expect(big.locator('.rows[data-tally="awaiting"] time')).toHaveCount(3);
+      await big.locator('button[data-tally="remaining"]').click();
+      await expect(big.locator('.rows[data-tally="remaining"] [data-task]')).toHaveCount(4);
+      await big.locator('button[data-conditions]').click();
+      await expect(big.locator('.conditions li')).toHaveCount(2 + 11 * 12 + 1);
+      // An opened condition reads in full: the long one wraps instead of being cut.
+      const read = await big.locator('.conditions li', { hasText: 'A long condition' }).locator('span').last().evaluate(el => [el.scrollWidth <= el.clientWidth, el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)]);
+      expect(read[0]).toBe(true);
+      if (p.viewportSize()!.width < 900) expect(read[1]).toBeGreaterThan(1.5);
+      const open = await big.locator('.squares-row .squares').evaluate(el => [el.clientHeight, el.scrollHeight]);
+      expect(open[0]).toBe(open[1]);
+      await expect(big.getByRole('link', { name: 'First use works' })).toHaveAttribute('href', /mission/);
+    }
+    // A question on a late task turns a square red: the squares are no longer cut and its list opens.
+    await f.apply('fixture-codex', { operation: 'question', thread: late[2]!, basis: f.thread(late[2]!).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: late[2]! }], supersedes: null });
+    await page.goto(`${f.origin}/agent-company/`);
+    await f.whole(page);
+    const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
+    const big = goals.locator(`[data-goal="${large}"]`);
+    await big.scrollIntoViewIfNeeded();
+    // The large goal stays folded: its red squares come first within the three rows, and only the
+    // undecided task is listed, linked to its conversation.
+    await expect(big.locator('.squares-row [data-square]').first()).toHaveAttribute('data-square', 'undecided');
+    await expect(big.locator('.squares-row [data-square="undecided"]').last()).toBeInViewport();
+    const kept = await big.locator('.squares-row .squares').evaluate(el => [el.clientHeight, el.scrollHeight]);
+    expect(kept[1]).toBeGreaterThan(kept[0]!);
+    await expect(big.locator('button[data-tally="remaining"]')).toHaveAttribute('aria-expanded', 'false');
+    await expect(big.locator('.rows[data-tally="remaining"] [data-task]')).toHaveCount(1);
+    await expect(big.locator(`.rows[data-tally="remaining"] [data-task="${late[2]}"] a`)).toHaveAttribute('href', new RegExp(late[2]!));
+    // The small goal after it is still on the first screen of Goals.
+    await goals.evaluate(el => el.scrollIntoView());
+    const after = (await goals.locator(`[data-goal="${small}"]`).boundingBox())!;
+    expect(after.y + after.height, 'the small goal stays on the first screen beside a large goal with a question').toBeLessThanOrEqual(844);
+    // One tap opens the small goal's folded list with its wait time.
+    await goals.locator(`[data-goal="${small}"] button[data-tally="awaiting"]`).click();
+    await expect(goals.locator(`[data-goal="${small}"] .rows[data-tally="awaiting"] time`)).toHaveCount(1);
+    // At 320px nothing is cut sideways.
+    await page.setViewportSize({ width: 320, height: 700 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    expect(await goals.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  } finally { await phone.close(); await desk.close(); await f.close(); }
 });
 
 test('a tall waiting list does not push Goals off the first screen of the full board on a phone', async ({ browser }) => {
