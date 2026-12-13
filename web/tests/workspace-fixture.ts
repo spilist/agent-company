@@ -74,6 +74,10 @@ export class Fixture {
     }
     this.server = null;
   }
+  /** Release any gates first so active routes can finish using the server. */
+  async closeRouted(page: Page) {
+    try { await page.unrouteAll({ behavior: 'wait' }); } finally { await this.close(); }
+  }
   async close() { await this.stop(); await rm(this.directory, { recursive: true, force: true }); }
   async apply(actor: string, command: Record<string, unknown>) {
     const path = join(this.directory, `command-${++this.serial}.json`);
