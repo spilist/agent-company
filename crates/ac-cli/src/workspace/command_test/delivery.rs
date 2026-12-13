@@ -180,7 +180,7 @@ impl Overlord {
     fn then(&self, panes: Vec<Value>) {
         self.0.lock().unwrap().then = Some(panes);
     }
-    fn answers(&self, answer: Option<(u16, &'static str)>) {
+    pub(super) fn answers(&self, answer: Option<(u16, &'static str)>) {
         self.0.lock().unwrap().answer = answer;
     }
     fn draft(&self, value: &str) {
