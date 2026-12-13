@@ -1,11 +1,6 @@
 // Generated from workspace/duty/spec/Duty.lean.
 pub const RULES: &str = "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells nobody when there is no owner or the occurrence was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n";
 
-/// Whether the record keeps an ended occurrence of this age and rank among the newest.
-pub fn kept(age_days: u64, rank: u64) -> bool {
-    age_days <= kept_days() && rank < kept_rows()
-}
-
 /// The key of the one post about an occurrence: its number, then its author.
 pub fn duty_key(number: u64, author: &str) -> String {
     format!("duty-occurrence-{number}-{author}")
@@ -95,6 +90,13 @@ pub fn kept_days() -> u64 {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn kept_rows() -> u64 {
     2000
+}
+
+/// The record keeps an occurrence while it is recent enough and among the newest.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn kept(age_days: u64, rank: u64) -> bool {
+    (age_days <= kept_days()) && (rank < kept_rows())
 }
 
 #[rustfmt::skip]
@@ -396,6 +398,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "count_days" => count_days().show(),
         "kept_days" => kept_days().show(),
         "kept_rows" => kept_rows().show(),
+        "kept" => kept(Case::read(&args[0]), Case::read(&args[1])).show(),
         "valid_unknown_seconds" => valid_unknown_seconds(Case::read(&args[0])).show(),
         "valid_settle_seconds" => valid_settle_seconds(Case::read(&args[0])).show(),
         "settling" => settling(Case::read(&args[0]), Case::read(&args[1])).show(),

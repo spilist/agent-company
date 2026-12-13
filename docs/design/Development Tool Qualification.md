@@ -1,4 +1,4 @@
-The December 5 qualification adds Oxlint, rev-dep and cargo-deny to the existing checks, and records why compiler and performance-tool replacements remain deferred.
+Tool trials record which checks we use, what they cover and when to reconsider alternatives.
 The [runner](../../tools/xtask/main.rs), [tool pins](../../tools/xtask/pins.rs), [web lockfile](../../web/package-lock.json) and tool configurations own execution; this page records scope and observations.
 
 ## Decisions
@@ -10,7 +10,9 @@ The [runner](../../tools/xtask/main.rs), [tool pins](../../tools/xtask/pins.rs),
 | cargo-deny 0.22.3 | Adopt RustSec advisory and registry/Git source checks; current lockfile passes, known vulnerable and unapproved Git-source fixtures fail | Network/database failures are unavailable evidence; this does not audit all source code or establish license policy |
 | tsrs 7.1.0-beta.tsrs9 | Defer replacing the pinned stable TypeScript 7 checker; the registry and upstream describe this release as beta | Reconsider on a stable release and qualify Svelte integration and diagnostic compatibility on owned files before timing comparisons |
 | cargo-nextest 0.9.152 | Defer replacing `cargo test`; the last full run's Rust test groups took 0.60, 0.21, 0.05, 0.58, 1.37 and 1.20 seconds | This is one observed run, not a performance comparison; benchmark when test isolation, scheduling or latency becomes an actual constraint |
-| sccache, linker changes and cargo-gc | Retain the current build/cache path | No measured bottleneck or cache-pressure incident justifies a replacement; compare cold, warm, no-op and small-edit cost on the same revision and host before adoption |
+| sccache and linker changes | Retain the current build path | Compare cold, warm, no-op and small-edit costs on the same revision and host if builds become a bottleneck |
+| [cargo-gc](https://github.com/leostera/cargo-gc) 0.2 | Keep optional for disk pressure in long-lived targets | In the [cache trial](#cache-trial), eviction saved 27% but made returning to the oldest configuration expensive |
+| [Anneal](https://github.com/google/anneal) 0.2.0-alpha.18 | Keep the existing Lean generation and checks | The [rotation trial](#rotation-trial) caught a mutation but needed extra proof code and produced a tainted receipt |
 
 Oxlint's [supported inputs](https://oxc.rs/docs/guide/usage/linter) include Svelte script blocks; its JavaScript plugin support does not imply complete Svelte-template analysis.
 Rev-dep's [Svelte support](https://rev-dep.com/docs/other-concepts-and-features/svelte-support) describes script-based resolution and its markup/style limits.
@@ -48,3 +50,23 @@ Individual web probes took approximately 0.05–0.10 seconds on this host; this 
 The release archive pins cover Linux x86_64/ARM64 and macOS ARM64 for cargo-deny; its release did not provide an Intel macOS archive, so that bootstrap recipe uses the exact locked crate release.
 Only Linux x86_64 was executed here; the other recipes remain unqualified.
 Oxlint and rev-dep retain their upstream MIT package licensing, and cargo-deny retains its Apache-2.0/MIT release licensing; no upstream source was copied into the runtime.
+
+## Cache trial
+
+On revision `26167a16`, run `cargo check --offline --locked -p ac-agents` and `cargo gc check --offline --locked -p ac-agents` in separate empty target directories on the same host.
+Alternate which runs first while varying `RUSTFLAGS` from `--cfg probe_0` through `--cfg probe_10`.
+The default retention reduced allocated space from 1,289,116 to 938,596 KiB.
+Cold checks took 8.07 and 8.13 seconds, respectively.
+Three unchanged runs at the last setting had medians of 112 and 155 ms.
+Returning to the first setting took 131 and 9,234 ms.
+Three subsequent whitespace edits to the library root had medians of 246 and 272 ms.
+This synthetic configuration churn measures eviction on one package.
+Slot release also manages non-Cargo files, so this trial retires no cleanup code.
+
+## Rotation trial
+
+A standalone request paired the generated [Rust function](../../crates/ac-cli/src/workspace/worker/rotation_generated.rs) `enabled_for_rotation` with [its Lean definition](../../crates/ac-cli/src/journal/spec/Rotation.lean) on `26167a16`.
+The proof covered all four combinations of the two Boolean inputs and failed when the Rust expression lost the negation of `skipped`.
+The host lacked supported elaborator isolation, so the [alpha verifier](https://github.com/google/anneal/blob/main/docs/alpha.md) marked the local result as tainted.
+The experiment used 65 lines across specification and proof modules for one isolated function.
+Reconsider when a contained run can reuse the specification directly and retire an existing check with equivalent coverage.

@@ -88,17 +88,12 @@ fn reimport_does_not_renew_a_reading_or_extend_a_quota_past_reset() {
     let tag1 = tag(root);
     save(&peer);
     assert_eq!(tag1, tag(root));
-    assert!(!fresh(
-        readings(root).1["peer"].as_ref().unwrap().checked_at,
-        now()
-    ));
-    let q = rotation::Quota {
-        positive: true,
-        updated_at: 1,
-        reset_at: Some(5),
-    };
-    assert!(q.fresh(4));
-    assert!(!q.fresh(5));
+    assert_eq!(readings(root).1["peer"].as_ref().unwrap().checked_at, 1);
+    let account = json!({"updated_at": 1000, "windows": [
+        {"remaining": 20, "resets_at": 9}, {"remaining": 10, "resets_at": 5}, {"remaining": 5, "resets_at": 8}
+    ]});
+    let q = rotation::observed(&account, 4999).unwrap();
+    assert!(!q.fresh(5000));
 }
 
 #[test]

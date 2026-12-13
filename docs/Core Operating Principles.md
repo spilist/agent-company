@@ -19,7 +19,7 @@ Judge by consumer outcomes, repair causes, and achieve more useful outcomes with
 ## Less but better
 
 - **Capabilities over features.** Prefer a few orthogonal, composable primitives that enable more useful work; for the same capability, prefer fewer features.
-- Given the same features, prefer less code.
+- When options provide the same capabilities and meet the required quality, prefer the one that leaves us less code to maintain.
 - Given the same amount of code, prefer a greater share of open source.
 - Given the same amount of code, prefer declarative over procedural code.
 - Derive behavior, contract documentation, and proofs from [one formal definition](<adr/Specification Origin.md>); use verified implementation guarantees to retire redundant gates, retaining checks for uncovered assumptions and boundaries.
