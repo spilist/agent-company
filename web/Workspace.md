@@ -107,7 +107,10 @@ Each account row shows remaining allowance as a pie beside the time until reset 
 A live limit outside the fixed columns appears below its account when it has the least allowance remaining, including ties.
 A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
 Escape dismisses either table before closing the conversation.
-Goals show the outstanding work and the date or time of a current wait or report.
+Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last.
+Each goal shows its squares, how many tasks were accepted, and the tasks awaiting review, remaining or cancelled, each counted on its own and never added into the accepted count or a completion rate.
+A goal with more than five unaccepted tasks folds those lists, as does a list whose tasks all appear in Waiting; a list holding an undecided task stays open, and one tap opens any list with the date or time of a current wait or report, and each listed task opens its conversation.
+Squares beyond three rows stay folded until Conditions opens the condition lines, unless one of them is undecided.
 The Waiting shortcut beside Goals scrolls to the first waiting list when present.
 The first screen and `ac workspace look` use the same viewer's `.waiting` list from `ac workspace show`.
 A report names its judge and a conditional wait names the session assigned to its conversation.
