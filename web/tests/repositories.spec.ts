@@ -25,6 +25,8 @@ for (const width of [390, 1280]) test(`one goal shows the repository of its othe
     });
     await f.connect(page);
     const goal = page.locator(`[data-goal="${mission}"]`);
+    // Goal lists start folded; open the remaining work as a user would.
+    await goal.getByRole('button', { name: /^2 remaining/ }).click();
     await expect(goal.locator(`[data-task="${task}"]`)).toContainText('overlord');
     await expect(goal.locator(`[data-task="${initial.goals[0].work[0].task}"]`)).not.toContainText(/\b(?:ac|overlord)\b/);
     await page.screenshot({ path: info.outputPath(`goal-${width}.png`) });
