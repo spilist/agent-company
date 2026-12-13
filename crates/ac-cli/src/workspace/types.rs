@@ -305,9 +305,9 @@ pub struct Comment {
     pub images: Vec<serde_json::Value>,
     #[serde(skip)]
     pub source_kind: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    /// Present only on landing records. True when authored as main.
-    pub landing_review: Option<bool>,
+    /// Present only on landing review records; `main_at_write` says whether main wrote one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub landing_review: bool,
     /// The work report this message answers, when it was written on a report card.
     pub report: Option<String>,
     /// That report's commit as recorded when this message was written.
@@ -317,6 +317,10 @@ pub struct Comment {
     pub amended: Option<super::amendments::Amended>,
     /// How the message stands against the adopted knowledge and the latest interpretation.
     pub mark: super::board::generated::Mark,
+    /// Present only when the server recorded the author as main when the original was written.
+    /// Absence means not main or unknown (older records); amendments never change it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub main_at_write: bool,
 }
 
 /// The boldest daily retro: its thread, window and next-time proposal.

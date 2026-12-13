@@ -21,7 +21,7 @@ fn workspace() -> Value {
     )
     .unwrap()
     .evidence;
-    let decision = json!({"thread":"task","actor":"main","landing_review":true,"report":"report","body":json!({"review":evidence,"verdict":"pass"}).to_string()});
+    let decision = json!({"thread":"task","actor":"main","landing_review":true,"main_at_write":true,"report":"report","body":json!({"review":evidence,"verdict":"pass"}).to_string()});
     json!({
         "actor":"main", "main_brief":{"main_session":"main"},
         "threads":[{"id":"task","basis":{"task":{"report":"report"}}}],
@@ -53,6 +53,7 @@ fn commander_must_approve_this_report() {
     assert!(!clear(&view));
     approve(&mut view);
     assert!(clear(&view));
+    // Show lists questions in asked order; the later commander answer decides.
     let mut refusal = view["questions"][0].clone();
     refusal["answer"] = json!("no");
     view["questions"].as_array_mut().unwrap().push(refusal);
@@ -408,6 +409,9 @@ fn ordinary_answer_leaves_routine_and_approved_landing_clear() {
 
 #[path = "manual_screen_tests.rs"]
 mod screen_tests;
+
+#[path = "manual_install_tests.rs"]
+mod install_tests;
 
 #[test]
 fn install_comment_requires_a_recognized_choice_and_the_same_source() {
