@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { terminalLink, type Thread, type Workspace } from './workspace.ts';
+  import { isLandingRecord, terminalLink, type Thread, type Workspace } from './workspace.ts';
   let { data, thread, here, root, token, disabled }: { data: Workspace; thread: Thread; here: string; root: string; token: string; disabled: boolean } = $props();
   const receiver = $derived(terminalLink(data, thread, here));
   let opening = $state(false);
@@ -37,7 +37,7 @@
   let copiedCommand = $state('');
   let errorCommand = $state('');
   const command = $derived.by(() => {
-    for (const comment of data.comments.filter(c => c.thread === thread.id && c.actor !== 'commander').toReversed()) {
+    for (const comment of data.comments.filter(c => c.thread === thread.id && c.actor !== 'commander' && !isLandingRecord(c)).toReversed()) {
       const found = /^[ \t]*사령관이 터미널에서 할 일[ \t]*:[ \t]*/m.exec(comment.body);
       if (!found) continue;
       const rest = comment.body.slice(found.index + found[0].length).replace(/^[ \t]*\r?\n[ \t]*/, '');
