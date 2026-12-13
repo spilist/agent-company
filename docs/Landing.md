@@ -365,10 +365,12 @@ AC_WORKSPACE_ENDPOINT="$ENDPOINT" AC_SESSION_CREDENTIAL="$KEY" \
 For a decision, wait for the commander's affirmative choice on that report.
 A direct answer must be exactly `Install <head>`.
 Main can also [record a commander comment](../web/Workspace.md#reply-from-a-delegated-cli) choosing that option.
-For a reported task offering just `Install <head>` and `Hold`, the entire comment `설치 승인` identifies that single installation.
+For a reported task offering just `Install <head>` and `Hold`, main judges the original comment in context and records why it directs installation of that version.
+No phrase automatically approves a version.
 The recorded choice must still match the exact head under review, including when an integration head differs from the worker report's commit.
 Send comments separately because the decision form appends any opinion to the selected option.
-If the commander qualifies approval, resolve the conditions and ask again. A single later inquiry about the decision remaining open may accompany an earlier explicit approval under the [status review rule](<../crates/ac-cli/src/workspace/Workspace Contract.md>).
+Leave ambiguous, conditional or retracted instructions open.
+Include every later commander message in the [review](<../crates/ac-cli/src/workspace/Workspace Contract.md>) and explain why the decision still holds.
 The latest unsuperseded commander question offering the exact install option on this task and report determines approval, in the order asked.
 An unanswered current question on or affecting the task still holds the merge.
 A refusal, an outstanding related question or a changed report stops the attempt.

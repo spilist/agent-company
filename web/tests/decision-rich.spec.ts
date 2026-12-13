@@ -47,10 +47,13 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     const opinion = pane.locator(`[data-decision-target="${secondId}"]`);
     await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Keep the old backup?', { exact: true })).toBeVisible();
     const field = opinion.getByLabel('Your answer', { exact: true });
-    const post = opinion.getByRole('button', { name: 'Opinion only', exact: true });
+    const post = opinion.getByRole('button', { name: 'Note only', exact: true });
     const hide = pane.getByRole('button', { name: 'Hide keyboard', exact: true });
     await field.tap();
     await field.fill('Yes, keep it for a week.');
+    const actions = opinion.locator('.actions button');
+    await expect(actions).toHaveCount(4);
+    expect(await actions.evaluateAll(nodes => new Set(nodes.map(el => Math.round(el.getBoundingClientRect().top))).size)).toBe(1);
     await expect(hide).toHaveCount(1);
     await post.tap();
     await expect(hide).toHaveCount(0);

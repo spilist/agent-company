@@ -452,13 +452,13 @@ fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
 }
 
 #[test]
-fn install_shorthand_requires_a_recognized_choice_and_the_same_source() {
+fn install_comment_requires_a_recognized_choice_and_the_same_source() {
     let mut view = workspace();
     approve(&mut view);
     let clear =
         |v: &Value| decision(v, "task", report(v, "task").unwrap(), &Value::Null, true).unwrap();
     view["questions"][0]["options"] = json!([format!("Install {HEAD}"), "Hold"]);
-    view["comments"][0]["body"] = json!("설치 승인");
+    view["comments"][0]["body"] = json!("Ship the version you just showed me.");
     view["comments"][0]["source"] = json!({"snapshot":"observed"});
     assert!(!clear(&view));
     view["questions"][0]["recognition"] =

@@ -173,7 +173,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     const takeReported = await f.apply('fixture-codex', { operation: 'take', task: reported, expected: f.thread(reported).basis.task!.expected });
     await f.apply('fixture-codex', { operation: 'report', task: reported, expected: f.thread(reported).basis.task!.expected, sortie: takeReported.result.key, summary: 'Ready for the judge.', evidence: [{ reference: 'browser fixture', observation: 'Delivered result.' }] });
     const takeWaiting = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: f.thread(waiting).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: takeWaiting.result.key, reason: 'Need a main answer.', resume_when: 'main replies.', uncertain: false, commit: null });
+    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: takeWaiting.result.key, reason: 'Need a main answer.', resume_when: 'The other service needs a new reading.', uncertain: false, commit: null });
     await page.goto(`${f.origin}/agent-company/`);
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
@@ -185,7 +185,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     // Genuine waits are listed with the person who can move them.
     await expect(waits).toContainText('Reported repair task');
     await expect(waits).toContainText('Waiting repair task');
-    // Reported waits for its judge; waiting waits for its resume subject (main), not the judge.
+    // Reported uses the judge. A wait follows the routed conversation even when another session is mentioned.
     await expect(waits.locator('.row', { hasText: 'Reported repair task' })).toContainText('fixture-claude');
     await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).toContainText('fixture-codex');
     await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).not.toContainText('fixture-claude');
@@ -207,7 +207,7 @@ test('a main handoff moves the waiting row to the bound session', async ({ page 
     const thread0 = f.show().threads[0].id;
     const waiting = (await f.apply('fixture-codex', { operation: 'work', thread: thread0, basis: f.thread(thread0).basis, mission: goalId, mission_revision: 1, title: 'Waiting for main handoff', requirements: 'Handoff.', consumer: 'fixture-claude', session: null })).result.object as string;
     const take = await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: f.thread(waiting).basis.task!.expected });
-    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: take.result.key, reason: 'Need a main answer.', resume_when: 'main replies.', uncertain: false, commit: null });
+    await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: take.result.key, reason: 'Need a main answer.', resume_when: 'The other service needs a new reading.', uncertain: false, commit: null });
     await page.goto(`${f.origin}/agent-company/`);
     const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
     await expect(waits.locator('.row', { hasText: 'Waiting for main handoff' })).toContainText('fixture-codex');

@@ -76,3 +76,27 @@ fn a_decision_made_while_the_task_runs_is_knowledge_in_progress_until_acceptance
             .starts_with("In progress · ")
     );
 }
+
+#[test]
+fn only_an_explicit_proposal_reference_opens_a_wiki_follow_up() {
+    let w = Workspace::new();
+    let original = discuss(&w, "original", "commander", "authority-source");
+    grant(
+        &w,
+        "delegation",
+        json!(["create", "publish"]),
+        json!({"kind":"company"}),
+    );
+    w.apply("wiki-source", "worker-a", proposal(&w, &original, 0));
+    let mention = discuss(&w, "mention", "commander", "authority-source");
+    w.apply("text", "commander", json!({"operation":"comment","thread":mention,"body":"Wiki follow-up from proposal wiki-source"}));
+    assert_eq!(w.show()["wiki"]["proposals"][0]["raised"], json!([]));
+    let mut cmd = json!({"operation":"discuss","target":{"kind":"main"},"body":"What changed?","follow_up":"wiki-source"});
+    w.reject("wrong", "commander", cmd.clone());
+    cmd["target"] = w.show()["threads"][0]["target"].clone();
+    let linked = w.apply("linked", "commander", cmd);
+    let view = w.show();
+    let raised = &view["wiki"]["proposals"][0]["raised"];
+    assert_eq!(raised.as_array().unwrap().len(), 1);
+    assert_eq!(raised[0]["thread"], linked["result"]["thread"]);
+}

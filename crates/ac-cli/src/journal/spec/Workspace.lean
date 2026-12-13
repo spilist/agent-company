@@ -281,7 +281,7 @@ def Action.fields : Action → List (String × String)
   | .grant => [("session", "String"), ("scope", "super::types::Scope"), ("capabilities", "Vec<Capability>"), ("source", "crate::journal::Source"), ("reason", "String")]
   | .revoke => [("grant", "String"), ("reason", "String")]
   | .open => [("title", "String"), ("body", "String"), ("requirements", "String"), ("session", "Option<String>"), ("consumer", "String"), ("repository", "Option<String>")]
-  | .discuss => [("target", "super::types::Target"), ("body", "String"), ("session", "Option<String>"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>")]
+  | .discuss => [("target", "super::types::Target"), ("body", "String"), ("follow_up", "Option<String>"), ("session", "Option<String>"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>")]
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
   | .comment => [("thread", "String"), ("opinion_only", "Option<bool>"), ("body", "String"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>"), ("in_reply_to", "Option<String>"), ("outcome", "Option<String>"), ("reason", "Option<String>"), ("report", "Option<String>")]
   | .promise => [("thread", "String"), ("body", "String"), ("source", "String"), ("deadline", "String"), ("outcome_kind", "Option<String>"), ("outcome_reference", "Option<String>"), ("outcome_phase", "Option<String>")]
@@ -309,7 +309,7 @@ def Action.fields : Action → List (String × String)
   | .bind => [("commission", "String"), ("generation", "u64"), ("session", "String"), ("reason", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .frame => [("thread", "String"), ("basis", "super::wiki::Basis"), ("title", "String"), ("summary", "String"), ("next", "String"), ("attention", "super::types::Attention"), ("links", "Vec<super::types::Target>"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .question => [("thread", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("options", "Vec<String>"), ("respondent", "String"), ("affects", "Vec<super::types::Target>"), ("supersedes", "Option<String>"), ("about", "Option<super::types::QuestionSubject>"), ("grounds", "Option<String>"), ("images", "Option<Vec<String>>"), ("evidence_html", "Option<String>")]
-  | .recognizeAnswer => [("thread", "String"), ("question", "String"), ("basis", "super::wiki::Basis"), ("comment", "String"), ("digest", "String"), ("choice", "String"), ("rationale", "Option<String>"), ("status_comment", "Option<String>")]
+  | .recognizeAnswer => [("thread", "String"), ("question", "String"), ("basis", "super::wiki::Basis"), ("comment", "String"), ("digest", "String"), ("choice", "String"), ("rationale", "Option<String>"), ("reviewed", "Option<Vec<String>>")]
   | .answer => [("thread", "String"), ("question", "String"), ("basis", "super::wiki::Basis"), ("body", "String"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>")]
   | .requestMend | .withdrawQuestion => [("thread", "String"), ("question", "String"), ("reason", "String")]
   | .interpret => [("thread", "String"), ("basis", "super::wiki::Basis"), ("mission", "Option<String>"), ("mission_revision", "Option<u64>"), ("title", "String"), ("intent", "String"), ("source", "crate::journal::Source"), ("reason", "String"), ("repository", "Option<String>")]
@@ -465,10 +465,8 @@ rust_module rules where
   emit_fn granted
   emit_fn commissioned
   emit_fn recognizes
-  emit_fn koreanStatus
-  emit_fn englishStatus
-  emit_fn statusFollowup
-  emit_fn interpretedAnswer
+  emit_fn installationBound
+  emit_fn compatibleReview
   emit_fn reviewEligible
   emit_fn reviewBound
   emit_fn reviewReady

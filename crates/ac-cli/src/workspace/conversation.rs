@@ -233,6 +233,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 images: image_ids,
                 evidence_html: evidence_text,
                 mending: false,
+                mend_reason: None,
                 withdrawal: None,
                 recognition: None,
             };
@@ -328,6 +329,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 question_id,
             )?;
             document["mending"] = json!(true);
+            document["mend_reason"] = json!(reason);
             db.execute(
                 "UPDATE workspace_questions SET document=?1 WHERE id=?2",
                 params![document.to_string(), question_id],

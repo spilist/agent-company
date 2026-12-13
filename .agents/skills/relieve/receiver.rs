@@ -107,10 +107,32 @@ fn guard(store: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
-fn launch(provider: &str) -> Command {
+// Closing the frontend need not release the server's thread writer.
+// Probe only. Codex owns the lock and decides whether it can actually resume.
+fn writer_busy(home: &Path, provider: &str) -> Result<bool> {
+    let path = home
+        .join("thread-writer-locks")
+        .join(format!("{provider}.lock"));
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    match file.try_lock_shared() {
+        Ok(()) => Ok(false),
+        Err(fs::TryLockError::WouldBlock) => Ok(true),
+        Err(fs::TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
+fn launch(provider: &str, busy: bool) -> Command {
     let mut cmd = Command::new("codex");
+    if busy {
+        cmd.args(["--remote", "unix://"]);
+    } else {
+        cmd.arg("--no-daemon");
+    }
     cmd.args([
-        "--no-daemon",
         "-c",
         r#"tui.terminal_title=["spinner","run-state","thread-id"]"#,
         "resume",
@@ -161,6 +183,11 @@ pub fn operator(args: &[&str]) -> Result {
         }
         inspect(&serde_json::from_slice(&output.stdout)?, me, provider)
     };
+    let home = env::var_os("CODEX_HOME")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|h| h.join(".codex")))
+        .ok_or("Cannot locate Codex home")?;
     let first = read()?;
     println!("{first}");
     let snapshot = survey(overlord)?;
@@ -176,7 +203,10 @@ pub fn operator(args: &[&str]) -> Result {
                 })
             })
             .collect();
-        println!("{}", json!({"matching_panes":matches}));
+        println!(
+            "{}",
+            json!({"matching_panes":matches,"writer_busy":writer_busy(&home, provider)?})
+        );
         return Ok(());
     }
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
@@ -194,7 +224,13 @@ pub fn operator(args: &[&str]) -> Result {
         return Err("Main or delivery changed. Inspect again".into());
     }
     stopped(rows(&survey(overlord)?, "sessions")?, provider, &shell)?;
-    super::run(&mut launch(provider))
+    let busy = writer_busy(&home, provider)?;
+    if busy {
+        eprintln!(
+            "Thread writer active. Connecting to the local Codex server. Verify delivery separately."
+        );
+    }
+    super::run(&mut launch(provider, busy))
 }
 
 #[path = "receiver_tests.rs"]

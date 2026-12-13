@@ -195,27 +195,36 @@ fn install_comment_closes_only_the_offered_head_on_the_current_report() {
         ]),
     );
     post("early", "commander", "설치 승인");
-    w.reject(
-        "multiple",
-        "worker-a",
-        recognize(&w, &task, "ambiguous", "early", choice),
-    );
+    let mut ambiguous = recognize(&w, &task, "ambiguous", "early", choice);
+    ambiguous["rationale"] = json!("This reason cannot disambiguate multiple versions.");
+    w.reject("multiple", "worker-a", ambiguous);
     ask("install", json!([choice, "Hold"]));
     let record = |id: &str| recognize(&w, &task, "install", id, choice);
     w.reject("before", "worker-a", record("early"));
     post("unclear", "commander", "설치 승인 조건이 뭐지?");
     w.reject("unclear-answer", "worker-a", record("unclear"));
-    for (key, option) in [("reason-install", choice), ("reason-hold", "Hold")] {
-        let mut invented = recognize(&w, &task, "install", "unclear", option);
-        invented["rationale"] = json!("I believe this is the intended choice.");
-        w.reject(key, "worker-a", invented);
-    }
-    post("yes", "commander", "설치 승인");
+    post(
+        "conditional-close",
+        "commander",
+        "문제 없으면 이 버전으로 올리고 마무리해 주세요",
+    );
+    w.reject(
+        "conditional-close-answer",
+        "worker-a",
+        record("conditional-close"),
+    );
+    post("initial", "commander", "설치 승인");
+    post("check", "commander", "How far did this get?");
+    post("yes", "commander", "이 버전으로 올리고 마무리해 주세요");
+    w.reject("old-approval", "worker-a", record("initial"));
     let stale = record("yes");
     post("reply", "worker-a", "I read your approval.");
     w.reject("stale", "worker-a", stale);
     w.reject("invented", "worker-a", record("reply"));
-    let cmd = record("yes");
+    let mut cmd = record("yes");
+    w.reject("missing-reason", "worker-a", cmd.clone());
+    cmd["rationale"] =
+        json!("The commander confirmed the sole reported version after asking about progress.");
     w.reject("other", "worker-b", cmd.clone());
     w.reject("human", "commander", cmd.clone());
     let mut bad = cmd.clone();
@@ -355,85 +364,131 @@ fn an_open_question_records_the_entire_original_comment() {
 }
 
 #[test]
-fn status_question_preserves_explicit_approval_only_after_review() {
-    for status in [
-        "이 결정이 왜 안 사라지지?",
-        "Why is this decision still pending?",
-    ] {
-        let (w, task) = reported_install();
-        let choice = "Install 1111111111111111111111111111111111111111";
-        let mut q = question(&w, &task, "commander");
-        q["options"] = json!([choice, "Hold"]);
-        w.apply("ask", "worker-a", q);
-        let post = |id: &str, body: &str| {
-            w.apply(
-                id,
-                "commander",
-                json!({"operation":"comment","thread":task,"body":body}),
-            );
-        };
-        let reviewed = |id: &str, later: &str| {
-            let mut cmd = recognize(&w, &task, "ask", id, choice);
-            cmd["status_comment"] = json!(later);
-            cmd["rationale"] = json!("The later question asks about the open indicator only.");
-            cmd
-        };
-        post("unclear", "Is approval required?");
-        post("inquiry", status);
-        w.reject("invent", "worker-a", reviewed("unclear", "inquiry"));
-        post("before", "설치 승인");
-        post("wait", "Hold");
-        post("second", status);
-        w.reject("skip-withdrawal", "worker-a", reviewed("before", "second"));
-        post("conditional", "설치 승인");
-        post("conditions", &format!("{status} Wait until Friday."));
-        w.reject(
-            "trailing",
-            "worker-a",
-            reviewed("conditional", "conditions"),
-        );
-        post("edit-source", "설치 승인");
-        post("withdrawal", "Hold");
+fn main_reviews_all_later_comments_in_order_without_a_language_filter() {
+    let (w, task) = reported_install();
+    let choice = "Install 1111111111111111111111111111111111111111";
+    let mut q = question(&w, &task, "commander");
+    q["options"] = json!([choice, "Hold"]);
+    w.apply("ask", "worker-a", q);
+    let post = |id: &str, body: &str| {
         w.apply(
-            "change-to-status",
+            id,
             "commander",
-            json!({"operation":"amend","thread":task,"comment":"withdrawal","body":status}),
+            json!({"operation":"comment","thread":task,"body":body}),
         );
-        w.reject(
-            "edited-status",
-            "worker-a",
-            reviewed("edit-source", "withdrawal"),
+    };
+    let reviewed = |id: &str, later: &[&str]| {
+        let mut cmd = recognize(&w, &task, "ask", id, choice);
+        cmd["reviewed"] = json!(later);
+        cmd["rationale"] = json!(
+            "The commander selected this build. The follow-ups concern progress and notification."
         );
-        post("approved", "설치 승인");
-        post("later", status);
-        let cmd = reviewed("approved", "later");
-        w.reject(
-            "no-review",
-            "worker-a",
-            recognize(&w, &task, "ask", "approved", choice),
-        );
-        let mut blank = cmd.clone();
-        blank["rationale"] = json!("");
-        w.reject("blank", "worker-a", blank);
+        cmd
+    };
+    post("before", choice);
+    post("wait", "Hold");
+    post("second", "Any news?");
+    w.reject("skip", "worker-a", reviewed("before", &["second"]));
+    w.reject(
+        "override",
+        "worker-a",
+        reviewed("before", &["wait", "second"]),
+    );
+    post("first", choice);
+    post("edited", "Wait");
+    w.apply(
+        "edit",
+        "commander",
+        json!({"operation":"amend","thread":task,"comment":"edited","body":"How long?"}),
+    );
+    w.reject(
+        "edited-followup",
+        "worker-a",
+        reviewed("first", &["edited"]),
+    );
+    post("approved", "Adelante con esta versión.");
+    post("later", "진행 상황은 어때?");
+    let stale = reviewed("approved", &["later"]);
+    post("notify", "Let me know when done.");
+    w.reject("stale", "worker-a", stale);
+    w.reject(
+        "unordered",
+        "worker-a",
+        reviewed("approved", &["notify", "later"]),
+    );
+    w.reject("missing", "worker-a", reviewed("approved", &["later"]));
+    let cmd = reviewed("approved", &["later", "notify"]);
+    let mut unexplained = cmd.clone();
+    unexplained["rationale"] = Value::Null;
+    w.reject("unexplained", "worker-a", unexplained);
+    let receipt = w.apply("record", "worker-a", cmd.clone());
+    assert_eq!(receipt, w.apply("record", "worker-a", cmd));
+    let view = w.show();
+    let q = &view["questions"][0];
+    assert_eq!(q["answer"], "approved");
+    assert_eq!(q["recognition"]["reviewed"], json!(["later", "notify"]));
+    assert_eq!(q["recognition"]["choice"], choice);
+    assert_eq!(view["decisions"], json!([]));
+    w.reject(
+        "change-status",
+        "commander",
+        json!({"operation":"amend","thread":task,"comment":"later","body":"Hold"}),
+    );
+}
+
+#[test]
+fn ordinary_install_wording_does_not_imply_a_release() {
+    let w = Workspace::new();
+    let main = start(&w);
+    let mut ask = question(&w, &main, "commander");
+    let head = "Install 1111111111111111111111111111111111111111";
+    ask["options"] = json!([head, "Install locally", "Use hosted"]);
+    w.apply("ask", "worker-a", ask);
+    for (key, body) in [("unreported", head), ("local", "Install locally")] {
         w.apply(
-            "reply",
-            "worker-a",
-            json!({"operation":"comment","thread":task,"body":"Checking."}),
-        );
-        w.reject("stale", "worker-a", cmd);
-        let cmd = reviewed("approved", "later");
-        let receipt = w.apply("record", "worker-a", cmd.clone());
-        assert_eq!(receipt, w.apply("record", "worker-a", cmd));
-        let view = w.show();
-        let q = &view["questions"][0];
-        assert_eq!(q["answer"], "approved");
-        assert_eq!(q["recognition"]["status_comment"], "later");
-        assert_eq!(q["recognition"]["choice"], choice);
-        assert_eq!(view["decisions"], json!([]));
-        w.reject(
-            "change-status",
+            key,
             "commander",
-            json!({"operation":"amend","thread":task,"comment":"later","body":"Hold"}),
+            json!({"operation":"comment","thread":main,"body":body}),
+        );
+        let cmd = recognize(&w, &main, "ask", key, body);
+        if body == head {
+            w.reject("no-report", "worker-a", cmd);
+        } else {
+            w.apply("select", "worker-a", cmd);
+        }
+    }
+    assert_eq!(w.show()["questions"][0]["answer"], "local");
+}
+
+#[test]
+fn prior_review_evidence_stays_visible_and_locked() {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    w.apply("ask", "worker-a", question(&w, &main, "commander"));
+    for (key, body) in [("approved", "Installation"), ("later", "Any news?")] {
+        w.apply(
+            key,
+            "commander",
+            json!({"operation":"comment","thread":main,"body":body}),
         );
     }
+    let mut cmd = recognize(&w, &main, "ask", "approved", "Installation");
+    cmd["reviewed"] = json!(["later"]);
+    cmd["rationale"] = json!("The later message asks for progress.");
+    w.apply("record", "worker-a", cmd);
+    w.stop();
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute("UPDATE workspace_questions SET document=json_set(json_remove(document,'$.recognition.reviewed'),'$.recognition.status_comment','later') WHERE id='ask'", []).unwrap();
+    drop(db);
+    w.start();
+    let view = w.show();
+    w.reject(
+        "rewrite",
+        "commander",
+        json!({"operation":"amend","thread":main,"comment":"later","body":"Changed my mind"}),
+    );
+    assert_eq!(
+        view["questions"][0]["recognition"]["reviewed"],
+        json!(["later"])
+    );
 }

@@ -21,7 +21,7 @@
   let editInput = $state<AnswerInput>();
   const clock = (at: string) => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-  const answers = (id: string) => data.questions.some(q => q.answer === id || q.recognition?.status_comment === id || (q.id === id && q.recognition));
+  const answers = (id: string) => data.questions.some(q => q.answer === id || q.recognition?.reviewed?.includes(id) || (q.id === id && q.recognition));
   const outcomeText = (kind: string, reference: string) => kind === 'work' ? data.journal.tasks.find(t => t.id === reference)?.revisions.at(-1)?.title ?? reference : kind === 'resolved' ? actorName(data, reference) : data.comments.find(c => c.id === reference)?.body ?? reference;
   const spanText = (body: string, start: number, end: number) => new TextDecoder().decode(new TextEncoder().encode(body).slice(start, end));
   // An amendment is sent at once: the message is already with the workspace, and only its author may change it. An unchanged text closes the editor and a blank one keeps it open; neither is sent.
@@ -66,7 +66,7 @@
         {@const partition = (data.message_partitions ?? []).find(p => p.source === message.id && p.current)}
         {#if partition}
           <div class="outcome"><strong>Proposed interpretation · {actorName(data, partition.actor)}</strong>{#each partition.spans as span}<p>“{spanText(message.body, span.start, span.end)}” · {span.kind}{#if span.reference} · {outcomeText(span.kind, span.reference)}{/if}{#if span.reason} · {span.reason}{/if}</p>{/each}</div>
-        {:else}<p class="outcome">Coverage of this message is unknown.</p>{/if}
+        {:else}<p class="outcome">No record shows how each part of this message was handled.</p>{/if}
         {@const outcomes = (data.message_outcomes ?? []).filter(o => o.source === message.id)}
         {#if outcomes.length}<p class="outcome">These links reference the message.{#if message.amended} Their applicability to the edited text is unverified.{/if}</p>{#each outcomes as outcome}<p class="outcome"><strong>{outcome.kind === 'answered' ? 'Answered' : outcome.kind === 'work' ? 'Work created' : outcome.kind === 'resolved' ? 'Reply obligation resolved' : 'Not doing'}</strong> · {outcomeText(outcome.kind, outcome.reference)}{#if outcome.reason}<br />Reason: {outcome.reason}{/if}</p>{/each}{:else}<p class="outcome">No outcome recorded yet</p>{/if}
         {#each (data.promises ?? []).filter(p => p.source === message.id) as promise (promise.id)}

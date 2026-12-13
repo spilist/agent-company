@@ -31,6 +31,8 @@ struct Reading {
     observer: Option<bool>,
     configured: Option<bool>,
     quota: Option<rotation::Quota>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    missing_cli_at: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -65,22 +67,36 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
             _ => Profile::Unverified,
         };
-        let entry = binding.ok().map(|b| rotation::Entry {
-            agent: spec.name.into(),
-            account: b.account().into(),
-            enabled: true,
-        });
+        let account = binding
+            .as_ref()
+            .ok()
+            .filter(|_| profile == Profile::Recognized)
+            .map(|b| b.account());
         let configured = config.as_ref().map(|entries| {
             super::launch::model(spec, None, true).is_ok()
                 && entries.as_ref().is_none_or(|entries| {
-                    entries.iter().any(|e| {
-                        e.agent == spec.name
-                            && e.enabled
-                            && entry.as_ref().is_some_and(|b| b.account == e.account)
-                    })
+                    entries
+                        .iter()
+                        .any(|e| e.agent == spec.name && e.enabled && account == Some(&e.account))
                 })
         });
-        let quota = entry.and_then(|entry| rotation::observed(accounts, &entry, checked_at));
+        // A profile alone can explain a failed probe, never authorize a start.
+        let missing = format!("{} CLI not found by the service", spec.name);
+        let profile_only = if account.is_none() && accounts.iter().any(|a| a["error"] == missing) {
+            ac_agents::account::profile_account(spec.name).ok()
+        } else {
+            None
+        };
+        let local = account
+            .or(profile_only.as_deref())
+            .and_then(|id| rotation::matching_account(accounts, id, spec.provider));
+        let quota = local
+            .filter(|_| profile == Profile::Recognized)
+            .and_then(|a| rotation::observed(a, checked_at));
+        // A failed refresh can retain older windows and their timestamp.
+        let missing_cli_at = local
+            .filter(|a| a["error"] == missing)
+            .and_then(|_| quotas["updated_at"].as_u64());
         agents.insert(
             spec.name.to_owned(),
             Reading {
@@ -88,6 +104,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
                 observer,
                 configured,
                 quota,
+                missing_cli_at,
             },
         );
     }
@@ -159,8 +176,15 @@ impl Reading {
             self.quota
                 .as_ref()
                 .is_some_and(|q| q.positive && q.fresh(time)),
-            current && self.observer == Some(true) && self.profile == Profile::Recognized,
+            current
+                && !self.service_missing(current, time)
+                && self.observer == Some(true)
+                && self.profile == Profile::Recognized,
         )
+    }
+
+    fn service_missing(&self, current: bool, at: u64) -> bool {
+        rules::service_missing(current, self.missing_cli_at.is_some_and(|t| fresh(t, at)))
     }
 }
 
@@ -171,10 +195,13 @@ fn availability(
     at: u64,
     fit: bool,
 ) -> &'static str {
+    let Some(r) = read else { return "No reading" };
+    if r.service_missing(current, at) {
+        return "CLI not found by the service";
+    }
     if fit {
         return "Fit";
     }
-    let Some(r) = read else { return "No reading" };
     if !current {
         return "Stale or clock mismatch";
     }
@@ -224,11 +251,17 @@ pub(crate) fn tag(root: &Path) -> String {
         .iter()
         .chain(remote.values().flatten())
         .map(|s| {
+            let current = fresh(s.checked_at, time);
             (
-                fresh(s.checked_at, time),
+                current,
                 s.agents
                     .values()
-                    .map(|r| r.quota.as_ref().is_some_and(|q| q.fresh(time)))
+                    .map(|r| {
+                        (
+                            r.quota.as_ref().is_some_and(|q| q.fresh(time)),
+                            r.service_missing(current, time),
+                        )
+                    })
                     .collect::<Vec<_>>(),
             )
         })

@@ -63,13 +63,14 @@
     const body = opinion ? `${option}\n\n${opinion}` : option;
     await respond(body);
   }
-  async function respondOpinionOnly() {
+  const cannotPost = $derived(disabled || uploading || (!answer.trim() && !composing && !images.length));
+  async function postComment(opinionOnly: boolean) {
     answerInput?.flush();
     const submitted = answer;
     const attached = images;
     const opinion = submitted.trim();
     if (!opinion && !images.length) return;
-    if (await send({ operation: 'comment', opinion_only: true, thread: question.thread, body: opinion, ...attachments(attached) })) {
+    if (await send({ operation: 'comment', opinion_only: opinionOnly, thread: question.thread, body: opinion, ...attachments(attached) })) {
       if (answer === submitted && !composing) {
         answerInput?.hide();
         answer = ''; draft = ''; localStorage.setItem(`ac.answer.${question.id}`, '');
@@ -83,16 +84,7 @@
     if (await send({ operation: 'request_mend', thread: question.thread, question: question.id, reason: mendReason.trim() })) { mendReason = ''; mendOpen = false; }
   }
   const replacement = $derived(data.questions.find(q => q.id === question.superseded_by));
-  const redoReason = $derived.by(() => {
-    if (!question.supersedes) return '';
-    const old = data.questions.find(q => q.id === question.supersedes);
-    const from = old?.recorded_at ?? '';
-    const reasons = data.comments
-      .filter(c => c.thread === question.thread && c.body.startsWith('Redo this decision: ') && (!from || c.recorded_at >= from))
-      .sort((a, b) => a.recorded_at.localeCompare(b.recorded_at));
-    const last = reasons.at(-1);
-    return last ? last.body.slice('Redo this decision: '.length) : '';
-  });
+  const redoReason = $derived(data.questions.find(q => q.id === question.supersedes)?.mend_reason);
   async function attach(files: File[]) {
     uploading = true; problem = '';
     try { for (const file of files) { if (images.length >= 8) throw new Error('An answer can include up to eight images.'); images = [...images, await upload(file)]; } }
@@ -137,13 +129,17 @@
   {#if question.state === 'yours'}
     <p class="eyebrow">YOUR DECISION</p>
     {#if redoReason}<p class="redone">Redo requested: {redoReason}</p>{/if}
-    <p class="muted">{question.options.length ? 'A choice sends your opinion and closes the decision.' : 'Send answer closes the decision.'} Opinion only keeps it open.</p>
+    <p class="muted">Answers close this decision. Main reviews comments. Notes keep it open.</p>
     <div class="options">{#each question.options as option}<button disabled={disabled} onclick={() => void respondWithSelection(option)}>{option}</button>{/each}</div>
     <form onsubmit={e => { e.preventDefault(); answerInput?.flush(); void respond(answer); }}>
       <AnswerInput bind:this={answerInput!} bind:value={answer} bind:composing bind:draft placeholder="Your opinion (optional)" onpaste={paste}>
         {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{#await loadImage(image.id)}…{:then url}<img src={url} alt="Attached" />{:catch}Image unavailable{/await}<button type="button" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}>×</button></span>{/each}</div>{/if}
         <input bind:this={input} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images to the answer" onchange={() => { void attach([...input?.files ?? []]); if (input) input.value = ''; }} />
-        <div class="actions"><button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{#if uploading}…{:else}+<span> Image</span>{/if}</button><button type="button" class="opinion" disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)} onclick={() => void respondOpinionOnly()}>Opinion only</button><button type="submit" disabled={disabled || uploading || (!answer.trim() && !composing && !images.length)}>Send answer ↗</button></div>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
+        <div class="actions"><button type="button" class="attach" aria-label="Attach an image to the answer" disabled={uploading} onclick={() => input?.click()}>{#if uploading}…{:else}+<span> Image</span>{/if}</button>
+          <button type="button" class="opinion" disabled={cannotPost} onclick={() => void postComment(true)}>Note only</button>
+          {#if !images.length}<button type="button" disabled={cannotPost} onclick={() => void postComment(false)}>Comment</button>{/if}
+          <button type="submit" aria-label="Send answer ↗" disabled={cannotPost}>Answer ↗</button>
+        </div>{#if problem}<p class="stale" role="alert">{problem}</p>{/if}
       </AnswerInput>
     </form>
     {#if question.respondent === data.actor && !mendOpen}
@@ -179,7 +175,7 @@
     .question:has(:global(.keyboard-open)) form { gap: var(--g1); }
     .question:has(:global(.keyboard-open)) .mend { margin-top: var(--g1); }
     .actions { gap: var(--g1); }
-    .actions button { padding-inline: var(--g2); }
+    .actions button { padding-inline: var(--g1); }
     .options button, form button, .grounds-toggle, .mend button { min-height: var(--tap); }
   }
 </style>

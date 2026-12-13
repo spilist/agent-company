@@ -2,50 +2,32 @@ import Lean
 
 namespace AcWorkspace
 
-/-- Main can record a unique literal choice. Installation shorthand needs the single
-installation choice on a reported task and its Hold alternative. -/
-def recognizes (body choice : String) (unique install reported binary : Bool) : Bool :=
-  unique && (!install || reported) && (body == choice || (install && binary && body == "설치 승인"))
+/-- Main supplies the interpretation. The journal checks the offered choice
+and the explanation without classifying the language of the conversation. -/
+def recognizes (verbatim noOptions unique literal reviewed explained : Bool) : Bool :=
+  (!reviewed || explained) &&
+  ((noOptions && verbatim) || (unique && (verbatim || (!literal && explained))))
 
-theorem shorthand_needs_a_single_installation_on_a_report (body choice : String)
-    (unique install reported binary : Bool) (different : body ≠ choice)
-    (h : recognizes body choice unique install reported binary = true) :
-    unique ∧ install ∧ reported ∧ binary := by
-  simp [recognizes, different] at h
-  grind
+theorem interpretation_needs_explanation (noOptions unique literal reviewed : Bool)
+    : recognizes false noOptions unique literal reviewed false = false := by
+  simp [recognizes]
 
-/-- For ordinary choices, main may explain a clear paraphrase but cannot override
-a literal choice. Open questions take the commander's words unchanged. -/
-def interpretedAnswer (verbatim noOptions unique literal installation explained : Bool) : Bool :=
-  !installation && ((noOptions && verbatim) || (unique && !literal && explained))
+theorem cannot_reverse_a_literal_option (noOptions unique reviewed explained : Bool)
+    : recognizes false noOptions unique true reviewed explained = false := by
+  simp [recognizes]
 
-theorem interpretation_never_authorizes_installation
-    (verbatim noOptions unique literal explained : Bool) :
-    interpretedAnswer verbatim noOptions unique literal true explained = false := by
-  simp [interpretedAnswer]
+/-- A release interpretation must name the only installation on a current report. -/
+def installationBound (install reported verbatim binary : Bool) : Bool :=
+  !install || (reported && (verbatim || binary))
 
-theorem interpretation_cannot_overrule_a_literal_choice
-    (verbatim unique installation explained : Bool) :
-    interpretedAnswer verbatim false unique true installation explained = false := by
-  simp [interpretedAnswer]
+theorem interpreted_installation_is_bound_to_a_report (reported binary : Bool)
+    (h : installationBound true reported false binary = true) :
+    reported ∧ binary := by
+  simpa [installationBound] using h
 
-/-- Accept a question about the open decision only when its full subject and
-predicate match. Partial matches, extra sentences and conditions fail closed. -/
-def koreanStatus (subject predicate : String) : Bool :=
-  (subject == "결정" || subject == "결정이") &&
-  (predicate == "안없어지지?" || predicate == "안사라지지?" || predicate == "아직열려있나요?")
+/-- A later explicit alternative takes precedence over an earlier interpretation. -/
+def compatibleReview (literal same : Bool) : Bool := !literal || same
 
-def englishStatus (subject predicate : String) : Bool :=
-  (subject == "why is this decision" || subject == "why is the decision") &&
-  (predicate == "open?" || predicate == "pending?")
-
-def statusFollowup (status approved binary explained : Bool) : Bool :=
-  status && approved && binary && explained
-
-theorem followup_cannot_supply_approval (status approved binary explained : Bool)
-    (h : statusFollowup status approved binary explained = true) :
-    approved ∧ binary ∧ explained := by
-  simp [statusFollowup] at h
-  grind
+theorem later_alternative_blocks : compatibleReview true false = false := by decide
 
 end AcWorkspace

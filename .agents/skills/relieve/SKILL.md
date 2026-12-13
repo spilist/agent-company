@@ -98,7 +98,7 @@ Preserve an existing positive hold and verify the result.
 - Read `delivery.receivers`, `delivery.pending` and `delivery.attempts` for `ME`.
   Report receiver readiness separately from authority and distinguish sent from seen.
   A missing observation is unknown and `approximate` cannot receive typed input.
-  Codex needs both `--no-daemon` and the [configured title](../../../web/Workspace.md#deliver-input-through-overlord).
+  For exact pane identification this version of Overlord needs both `--no-daemon` and the [configured title](../../../web/Workspace.md#deliver-input-through-overlord).
   Changing only the title cannot qualify a default launch.
   While delivery is degraded, use `ac workspace show ENDPOINT KEY` to read pending commander messages and corrections.
   For each pending message read manually, send `acknowledge` with `KEY`, a fresh request key, `thread`, `comment` (its ID) and `digest` (`amended.digest` if present, otherwise `source.snapshot` from that same read).
@@ -108,7 +108,7 @@ Preserve an existing positive hold and verify the result.
 - Before restarting Codex, inspect unacknowledged history, outstanding corrections and uncertain attempts with the bound main credential.
   Becoming ready can release pending input immediately.
   If the history is unresolved or a turn is active, keep reading manually and leave the pane running.
-  When ready to restore delivery use the [guarded foreground resume](#codex-receiver).
+  For a closed client only, see [reopening Codex](#codex-receiver).
   After the first turn verify that Overlord identifies exactly one pane for that provider session with certainty and recheck pending input and delivery attempts.
   Report the receiver state separately until a genuine delivery is observed.
 
@@ -118,10 +118,13 @@ Read `main_brief` from **`ac workspace show ENDPOINT KEY`** as the bound main.
 The commander view omits possible answers.
 Check `main_brief.possible_answers` and `owed_replies` even when delivery is empty.
 Review each possible answer against the whole conversation and the current question.
-When the latest commander comment settles the question, [record it as main](../../../web/Workspace.md#reply-from-a-delegated-cli) with `recognize_answer`.
-For ordinary choices expressed in different words, give the exact option and a `rationale` explaining why the comment selects it.
+When a commander comment settles the question, [record it as main](../../../web/Workspace.md#reply-from-a-delegated-cli) with `recognize_answer`.
+For choices expressed in different words, give the exact option and a `rationale` explaining why the comment selects it.
 For questions with no options, use the full original comment as `choice`.
-Installation requires the [explicit installation choice or supported shorthand](../../../docs/Landing.md).
+Judge the complete exchange, including corrections and conditions. Do not classify wording by a phrase list.
+If later commander messages leave the decision intact, cite each in order and explain why.
+For [installation](../../../docs/Landing.md), verify that the commander intended this exact version before recording the choice.
+Confirm the decision left the board and check installation separately.
 Keep unclear or qualified choices open.
 For a decision comment, match its ID, latest text and digest with the thread assignment and the intended recipient’s delivery evidence.
 An ordinary comment on delegated work may only reach its assigned session.
@@ -150,7 +153,10 @@ cargo xtask main-receiver check "$STORE" "$ENDPOINT" "$AC_OVERLORD" "$ME" "$PROV
 Require one matching pane with `approximate` false before reporting certain identification.
 Busy, unanswered questions or missing delivery evidence can still delay input.
 If degraded, keep handling messages manually as described above.
-The check also builds the helper for the operator.
+Main stays commissioned while the shared server holds its writer lock.
+An active session needs no restart or separate executable.
+When reopening a closed client with a busy writer, use `codex --remote unix:// resume "$PROVIDER_SESSION"` from the same Codex home.
+Never stop the shared server or remove its lock to obtain exact delivery.
 
 After reviewing pending input and finishing the old session, the operator can resume the **same** UUID in one shell pane of the local tmux server.
 Run the built helper directly so process nesting stays within Overlord's search depth.
@@ -159,7 +165,11 @@ Run the built helper directly so process nesting stays within Overlord's search 
 target/xtask/debug/xtask main-receiver resume "$STORE" "$ENDPOINT" "$AC_OVERLORD" "$ME" "$PROVIDER_SESSION"
 ```
 
-The helper runs `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]' resume PROVIDER_SESSION` without a prompt.
+The optional helper runs Codex resume with the configured title and no prompt.
+After the second survey it probes the thread writer lock.
+A busy writer uses `--remote unix://` to reconnect to the local Codex server explicitly. A missing server is a stop, never a reason to fork the conversation.
+Only a free or absent lock selects `--no-daemon`.
+Codex still arbitrates concurrent opens. If it refuses, leave the other client intact.
 It checks the binding and panes twice and holds a store-local lock until Codex exits.
 It refuses a matching pane even if approximate, an unidentified Codex pane, outstanding replies and unconfirmed typed attempts.
 Resolve the reported condition and repeat the check.

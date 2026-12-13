@@ -341,7 +341,7 @@ test.describe('standalone keyboard', () => {
       await page.getByRole('button', { name: 'ㅎ', exact: true }).tap();
       await expect(opinion).toHaveValue('ㅎ');
       const actions = pane(page).locator('.question .actions button');
-      await expect(actions).toHaveCount(3);
+      await expect(actions).toHaveCount(4);
       for (const action of await actions.all()) await reachable(action);
       expect(await actions.evaluateAll(items => new Set(items.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
       await reachable(pane(page).getByRole('button', { name: 'Redo this decision instead' }));

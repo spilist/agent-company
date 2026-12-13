@@ -127,8 +127,8 @@ An explicit subject takes precedence. Otherwise a distinct page title in the que
 An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.
 **Read grounds** opens the conversation at the full question with its Markdown grounds, static evidence page and up to eight images expanded when present.
 A question without grounds uses **Open decision**.
-In the conversation, a choice sends the optional opinion with the answer, while **Opinion only** posts a comment and keeps the question open.
-A choice or written answer closes the question and removes it from the list.
+A choice sends the optional opinion with the answer. **Comment** sends text for main to review. **Note only** leaves the question open and excludes the note from answer recognition.
+A choice or **Answer ↗** closes the question and removes it from the list.
 If the question changes before submission, the conversation shows its current state.
 The respondent can ask for a redo in the full view.
 A card being redone stays on the list, and the full view of the new question includes the redo reason.
@@ -208,20 +208,22 @@ The [phone review](<../docs/design/reviews/Phone Scroll Ownership.md>) records t
 
 Main can review possible answers from commander comments with `ac workspace look ENDPOINT KEY` and read their text in `.main_brief.possible_answers` in `show` or `inbox`.
 Save `ac workspace show "$ENDPOINT" "$KEY" > show.json` in a private scratch directory and review the question, grounds, alternatives and full conversation there.
-When the latest commander comment clearly settles the question, record it with main's credential.
-Set `CHOICE` to the exact offered option. For an ordinary choice expressed in other words, set `RATIONALE` to the reason those words select that option.
+When a commander comment clearly settles the question, record it with main's credential.
+Set `CHOICE` to the exact offered option. For a choice expressed in other words, set `RATIONALE` to the reason those words select that option.
 For example, “Keep the current dates” can select “No schedule changes” because the commander explicitly asked to retain the dates.
 For a question without options, leave `CHOICE` unset to copy the complete answer from the comment.
-For [installation](../docs/Landing.md), the exact option including the full head or the recognized shorthand is required. A rationale grants no approval. If the sole later commander message just asks why the decision remains open, check the [accepted wording](../crates/ac-cli/src/journal/spec/Workspace/Answers.lean) and set `STATUS_COMMENT` to that message ID and `RATIONALE` to your explanation. Keep `COMMENT` on the original approval. Otherwise leave `STATUS_COMMENT` unset and use the latest eligible comment.
+For [installation](../docs/Landing.md), confirm the exact reported version and the commander's intent in context.
+When the commander added further comments, list all their IDs in order as a JSON array in `REVIEWED` and explain in `RATIONALE` why the decision still stands.
+Never infer consent from a status inquiry, or proceed after a withdrawal.
 The [workspace contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) gives the evidence checks.
 
 ```sh
-jq --arg q "$QUESTION" --arg c "$COMMENT" --arg choice "${CHOICE:-}" --arg rationale "${RATIONALE:-}" --arg status "${STATUS_COMMENT:-}" --arg key "$REQUEST_KEY" '
+jq --arg q "$QUESTION" --arg c "$COMMENT" --arg choice "${CHOICE:-}" --arg rationale "${RATIONALE:-}" --argjson reviewed "${REVIEWED:-[]}" --arg key "$REQUEST_KEY" '
   . as $view | .main_brief.possible_answers[] | select(.question==$q and .comment==$c) |
   .thread as $thread |
   {key:$key,command:{operation:"recognize_answer",thread:$thread,question:$q,comment:$c,
     choice:(if $choice=="" then .body else $choice end),
-    rationale:(if $rationale=="" then null else $rationale end),status_comment:(if $status=="" then null else $status end),
+    rationale:(if $rationale=="" then null else $rationale end),reviewed:$reviewed,
     basis:($view.threads[] | select(.id==$thread) | .basis),
     digest:($view.comments[] | select(.id==$c) | .source.snapshot)}}' show.json > REQUEST.json
 ac workspace apply "$ENDPOINT" "$KEY" REQUEST.json
@@ -286,7 +288,8 @@ The controller types a conversation's unread input into the receiver's CLI throu
 Set `AC_OVERLORD=http://127.0.0.1:7378` in `~/.config/agent-company/workspace.env` and restart the controller; without it nothing is delivered and pending input reads "Not delivered: AC_OVERLORD is not set".
 A receiver is a registered session whose `provider_session` is the id overlord reports for its pane on the default tmux server; no pane, host, unit or credential is configured for it, and overlord alone knows each agent CLI.
 Overlord lists Claude Code with its session id about two seconds after it starts.
-Overlord requires a Codex receiver to be started as `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'`, because it learns the thread only at its first turn and is certain of it only while the pane title names it.
+Main authority survives a closed client. If the shared server still holds the thread, use `codex --remote unix:// resume` with its UUID and read the board manually while identification is approximate.
+For exact identification with a free thread writer, Overlord requires a Codex receiver to be started as `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'`, because it learns the thread only at its first turn and is certain of it only while the pane title names it.
 Every two seconds, while input waits or a typed text is unseen, the controller reads overlord's sessions and types only when exactly one pane runs the session, certainly identified, idle, with no question open and an empty input box.
 Anything else leaves the input pending, and the page and `delivery.receivers` in `ac workspace show` say why; a person's draft in the input box is such a reason, and the controller asks again at the next reading.
 The conversation shows delivery beside each commander message, including a report reply.

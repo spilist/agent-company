@@ -79,9 +79,12 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         assert!(body.contains(section), "{body}");
     }
     // Nothing was recorded in the window, so nothing is invented, and the
-    // legacy approximation is disclosed instead of presented as a ledger.
+    // migration count stays unknown without a ledger.
     assert!(body.contains("해당 기록 없음"), "{body}");
-    assert!(body.contains("원장이 없어"), "{body}");
+    assert!(
+        body.contains("이관 원장이 없어 확인할 수 없습니다"),
+        "{body}"
+    );
     assert!(body.contains("열린 목표"), "{body}");
     for unwanted in ["주기", "다음 회고", "정해주세요", "제안합니다"] {
         assert!(!body.contains(unwanted), "{body}");

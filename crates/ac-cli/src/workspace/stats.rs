@@ -9,16 +9,11 @@
 //! report, `uncertain` for an uncertain report, and absent when there is no report.
 //! A waiting sortie's wait gap is the next sortie's claim time minus the waiting
 //! report's time, shown only for a waiting report followed by another sortie of the
-//! same task. A partial report is a delivered report whose summary text marks itself
-//! partial, incomplete or unmet (`부분`, `미완`, `미충족`); the marker is the rule,
-//! not a judgement and not a count of wasted sessions. There is no per-sortie token
-//! record in the journal, so tokens are always `null` and the page shows `기록 없음`.
+//! same task. Partial completion has no structured journal field. Leave that
+//! measurement and unknown token counts absent until reported explicitly.
 
 use crate::journal::types::{Journal, Outcome};
 use serde::Serialize;
-
-/// Words that mark a delivered summary as partial, in the text the worker wrote.
-pub const PARTIAL_MARKERS: [&str; 3] = ["부분", "미완", "미충족"];
 
 /// An RFC 3339 UTC stamp like `2026-12-10T13:58:34.510Z` as seconds since the epoch.
 pub(crate) fn seconds(at: &str) -> Option<i64> {
@@ -46,13 +41,6 @@ pub(crate) fn seconds(at: &str) -> Option<i64> {
     Some(days * 86400 + hour * 3600 + minute * 60 + second)
 }
 
-/// Whether a delivered summary marks itself partial, incomplete or unmet.
-fn partial(summary: &str) -> bool {
-    PARTIAL_MARKERS
-        .iter()
-        .any(|marker| summary.contains(marker))
-}
-
 #[derive(Serialize)]
 pub struct SortieStats {
     pub sortie: String,
@@ -78,8 +66,7 @@ pub struct TaskStats {
     pub uncertain: u64,
     pub without_report: u64,
     pub wasted: u64,
-    /// Delivered reports whose summary marks itself partial, by report id.
-    pub partial_reports: Vec<String>,
+    pub partial_reports: Option<Vec<String>>,
 }
 
 #[derive(Serialize)]
@@ -99,7 +86,7 @@ pub struct Totals {
     pub uncertain: u64,
     pub without_report: u64,
     pub wasted: u64,
-    pub partial_reports: u64,
+    pub partial_reports: Option<u64>,
     pub wait_gaps: u64,
 }
 
@@ -126,7 +113,6 @@ pub fn project(journal: &Journal, starts: &[(String, String)]) -> Stats {
             let mut waiting = 0;
             let mut uncertain = 0;
             let mut without_report = 0;
-            let mut partial_reports = Vec::new();
             for sortie in &sorties {
                 let mut reports: Vec<_> = task
                     .reports
@@ -154,11 +140,6 @@ pub fn project(journal: &Journal, starts: &[(String, String)]) -> Stats {
                     Some("wait") => waiting += 1,
                     Some("uncertain") => uncertain += 1,
                     _ => without_report += 1,
-                }
-                for report in &reports {
-                    if report.outcome == Outcome::Delivered && partial(&report.summary) {
-                        partial_reports.push(report.id.clone());
-                    }
                 }
                 let seconds = match (&reported_at, seconds(&sortie.recorded_at)) {
                     (Some(reported), Some(claim)) => {
@@ -200,7 +181,7 @@ pub fn project(journal: &Journal, starts: &[(String, String)]) -> Stats {
                             task_id == &task.id && !task.sorties.iter().any(|s| &s.owner == name)
                         })
                         .count() as u64,
-                partial_reports,
+                partial_reports: None,
             }
         })
         .collect();
@@ -242,7 +223,7 @@ pub fn project(journal: &Journal, starts: &[(String, String)]) -> Stats {
             uncertain: sum(|t| t.uncertain),
             without_report: sum(|t| t.without_report),
             wasted: sum(|t| t.wasted),
-            partial_reports: sum(|t| t.partial_reports.len() as u64),
+            partial_reports: None,
             wait_gaps: gaps.len() as u64,
         },
         tasks,
@@ -362,7 +343,7 @@ mod tests {
     }
 
     #[test]
-    fn only_marked_delivered_summaries_count_as_partial() {
+    fn free_text_cannot_establish_partial_completion() {
         let journal = Journal {
             schema: "ac.journal.v1",
             store: "test".into(),
@@ -375,7 +356,7 @@ mod tests {
                         "report-1",
                         "take-1",
                         Outcome::Delivered,
-                        "부분 구현을 커밋했습니다.",
+                        "미완 항목이 없고 모든 부분을 확인했습니다.",
                         5,
                     ),
                     ("report-2", "take-1", Outcome::Delivered, "All done.", 6),
@@ -384,8 +365,8 @@ mod tests {
             entries: vec![],
         };
         let stats = project(&journal, &[]);
-        assert_eq!(stats.tasks[0].partial_reports, ["report-1"]);
-        assert_eq!(stats.totals.partial_reports, 1);
+        assert!(stats.tasks[0].partial_reports.is_none());
+        assert!(stats.totals.partial_reports.is_none());
         // The latest linked report is the end kind.
         assert_eq!(
             stats.tasks[0].sorties[0].ended_by.as_deref(),

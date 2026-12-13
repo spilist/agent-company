@@ -27,11 +27,13 @@ Repeat the comparison for any different baseline before replacing it.
 
 Check usage on each machine even if `ac worker list` recognizes the CLI and the observer is enabled.
 Those checks can pass while the daemon cannot run the CLI.
-For example, [Codex](../../../vendor/overlord/src/quota_collect/codex.rs) can find an account in the local profile and return `usage unavailable` before sending any request.
+For example, [Codex](../../../vendor/overlord/src/quota_collect/codex.rs) can identify an account and return `codex CLI not found by the service` before sending any request.
+Check the affected host in [Machines](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) because a shared subscription can show a successful reading from another host.
 
 1. Identify the local profile and check the running daemon's PATH separately from the starter's.
    Inspect only PATH, keeping other environment values private.
    The [collector](../../../vendor/overlord/src/quota_collect/mod.rs) searches `$HOME/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` before the inherited PATH.
+   It also checks `$HOME/.npm-global/bin` and `$HOME/.n/bin` after the inherited directories, including on a binary-only upgrade.
    Check which executable wins and whether its interpreter resolves there too, particularly for a Node installation managed by a version manager.
 2. If a directory is missing, have the service owner save the current configuration and add the trusted absolute directory to the existing service PATH.
    On Linux use a separate user unit drop-in with `[Service]` and `Environment="PATH=…"` containing the full value.
@@ -58,7 +60,9 @@ For example, [Codex](../../../vendor/overlord/src/quota_collect/codex.rs) can fi
    A zero balance can confirm collection while preventing automatic rotation.
    If the executable resolves but limits are missing, check the CLI's own sign-in and usage status in the relevant user session before changing any login.
 
-With service managers stubbed, the [installer](../../../vendor/overlord/scripts/install.sh) included a custom CLI directory in the Linux unit only when the installing shell had it on PATH.
+### Lookup failure and detection gap
+
+Before the fix, with service managers stubbed, the [installer](../../../vendor/overlord/scripts/install.sh) included a custom CLI directory in the Linux unit only when the installing shell had it on PATH.
 The generated macOS property list omitted PATH in both runs.
 A disposable daemon with an isolated home and a fixture Codex profile returned no windows and `usage unavailable` when the generated Linux PATH omitted the fixture CLI.
 Adding only the CLI directory produced a five-hour window with 88% remaining through the local API.
@@ -68,6 +72,23 @@ A restart with the successful cache still current also returned 88% without an e
 The post-restart baseline excluded this inherited reading.
 With no cache and a delayed fixture CLI, the first response contained an empty list and the next collection published the matching window.
 This exercise covers the daemon boundary, leaving live account access and actual pickup to the installation owner.
+
+The previous installer wrote the Linux environment at `scripts/install.sh:80` but omitted PATH from the LaunchAgent at line 180.
+The lookup at `quota_collect/codex.rs:76` and the failed RPC at line 93 produced the same message.
+The quota selector correctly rejected errors but the survey discarded the explanation, and a missing executable in the starter hid the entire row when there was no history.
+The invariant is that a current local lookup failure must reach its own machine and CLI cell even when older quota windows survive.
+The [service test](../../../crates/ac-cli/src/workspace/command_test/service_path.rs) runs the installer with service manager doubles in a temporary home and decodes both environments.
+The CLI and runtime live in different custom directories.
+The test checks the daemon cache and the survey after restoring the minimal service PATH, including mismatched and duplicate accounts.
+The [browser test](../../../web/tests/seat-loop.spec.ts) checks a previously hidden row at both widths and lets the failure expire without a new survey.
+A disposable daemon also returned 88% from `/api/quotas` on both generated paths and named Codex on both missing paths.
+These checks leave live sign-in and service manager reloads to the installation owner.
+
+The same lookup failure applies to agy, Muse and the Claude CLI.
+Claude can still succeed through a fresh capture or its alternate live source.
+OpenCode Go reads usage over HTTP and does not require its CLI for that request.
+An executable that resolves but fails during startup or returns unusable data can still yield `usage unavailable`.
+The collector uses its existing refresh cycle and never runs a login shell for discovery.
 
 ### Existing Linux service
 

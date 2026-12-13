@@ -212,7 +212,6 @@ struct Retrospective {
     blocked: Vec<String>,
     decisions: Vec<String>,
     promises: Vec<String>,
-    migrated: Vec<String>,
     overdue: u64,
 }
 
@@ -233,7 +232,6 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
         crate::journal::store::query(db, "SELECT document FROM tasks ORDER BY id", [])?;
     let mut completed = vec![];
     let mut blocked = vec![];
-    let mut migrated = vec![];
     for task in &tasks {
         let title = title_of(task);
         for a in &task.assessments {
@@ -249,21 +247,6 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
             {
                 blocked.push(format!("{} ({}, {})", title, task.id, r.recorded_at));
             }
-        }
-        // No migration ledger exists yet, so legacy-migrated work is the
-        // legacy-named work that was active in the window, with its time.
-        let hay = title.to_lowercase() + &task.requirements().requirements.to_lowercase();
-        let active: Vec<&str> = task
-            .reports
-            .iter()
-            .map(|r| r.recorded_at.as_str())
-            .chain(task.assessments.iter().map(|a| a.recorded_at.as_str()))
-            .filter(|at| in_window(at, start, end))
-            .collect();
-        if let Some(last_axis) = active.iter().max()
-            && (hay.contains("레거시") || hay.contains("legacy"))
-        {
-            migrated.push(format!("{} ({}, {})", title, task.id, last_axis));
         }
     }
     let mut stmt = db.prepare(
@@ -326,7 +309,6 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
         blocked,
         decisions,
         promises,
-        migrated,
         overdue,
     })
 }
@@ -422,12 +404,11 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         r.overdue
     );
     let body = format!(
-        "회고 {start} ~ {end} (UTC)\n{summary}\n{}\n{}\n{}\n{}\n{}\n이관 원장이 없어 이름에 레거시/legacy가 있는 기간 내 활동만 표시합니다.",
+        "회고 {start} ~ {end} (UTC)\n{summary}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
         section("끝난 일", &r.completed),
         section("막힌 일", &r.blocked),
         section("사령관 결정", &r.decisions),
         section("열린 약속", &r.promises),
-        section("레거시에서 옮긴 것", &r.migrated),
     );
     tx.execute(
         "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session) VALUES (?1,'main',?2,1,1,NULL)",

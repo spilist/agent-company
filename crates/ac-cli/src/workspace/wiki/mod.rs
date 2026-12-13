@@ -26,6 +26,24 @@ use types::{Proposal, Publication};
 pub(super) use view::published;
 pub use view::{download, markdown, markdown_grounds, project, verbatim};
 
+pub(super) fn check_follow_up(
+    db: &Connection,
+    target: &Target,
+    follow_up: Option<&str>,
+) -> Result<()> {
+    if let Some(id) = follow_up {
+        let source: String = db.query_row(
+            "SELECT thread FROM workspace_proposals WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        if threads::target(db, &source)?.key() != target.key() {
+            return Err("Open a follow-up on the proposal's target".into());
+        }
+    }
+    Ok(())
+}
+
 pub fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
     Ok(db
         .query_row(

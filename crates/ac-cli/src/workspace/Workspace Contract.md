@@ -153,7 +153,8 @@ The subject participates in question reuse and keyed replay. It changes neither 
 `question` accepts Markdown `grounds`, a static HTML evidence page (`evidence_html`, at most 262144 bytes, stored and shown unchanged inside the decision in a sandbox with no scripts and no same-origin access), and up to eight preserved `images` as its evidence, refusing unknown images before the question lands; the reader sees Markdown with the same safe rendering as wiki conclusions, and a link in them opens apart from this page. The evidence page is deliberately static: it can paint text, pictures and canvas without scripts, but scripts never run. A question record carries only whether evidence is present; the page body is served for the one opened decision at `GET /api/evidence/{id}` as JSON, so accumulated evidence stays out of the state read. Within grounds text, authored HTML in prose stays literal (for example `Vec<T>`), while inline and fenced code keep their original text, and an answer refused because the question is being redone names that refusal from the answer command itself.
 The choice buttons send the chosen alternative first, then the opinion after a blank line.
 A written answer without an alternative is still accepted.
-**Opinion only** sends a `comment` with `opinion_only: true` to exclude it from answer recognition.
+**Comment** posts text for main to review. The question stays open until someone answers or main records its judgment.
+**Note only** sends a `comment` with `opinion_only: true` to exclude it from answer recognition.
 `request_mend` asks the asker, with a reason, to redo one open question.
 While it is redone the question holds its answers, stays on `decisions` with a redoing badge, and reads `mending`.
 A new question with `supersedes` for it ends the redo and is asked like any decision.
@@ -174,19 +175,14 @@ The current main sees `main_brief.possible_answers` in both `show` and `inbox`, 
 Each entry links a waiting commander question to a subsequent commander `comment` on that conversation by message order and includes its latest text even after acknowledgement.
 A comment leaves the choice open until the current main reviews the source and calls `recognize_answer` with `manage` authority, the complete current thread basis, question ID, comment ID, source digest and `choice`.
 The source must be an unedited commander text comment after the unedited question, with no attached images, explicit opinion marker or conflicting report anchor.
-Normally it must also be the latest commander message in that conversation.
-For a reported task offering just one installation and Hold, main may identify one later decision status inquiry by its ID in `status_comment` with a nonblank `rationale`.
-The [rule](../journal/spec/Workspace/Answers.lean) still requires the original explicit approval.
-The [reader](conversation/recognition.rs) separates a Korean subject from its predicate at 왜, ignoring spaces and an optional 이 or 이거 prefix, or splits an English question at “ still ” ignoring ASCII case.
-The entire text must match. The same author, boundary, amendment, image, opinion and report checks apply to the inquiry, and any further commander message prevents this exception.
-The recognition keeps that ID and locks the inquiry against amendment as part of the reviewed evidence.
-Both requests require the authenticated workspace boundary.
-Earlier clients did not mark opinions separately, so main checks context before acting.
-The commander question must still be waiting on the same context and task basis.
-Main can record the unique option matching the comment or explain a clear paraphrase of an ordinary option in a nonblank `rationale`.
-Only main judges the meaning. A rationale cannot override a literal option or supply an installation decision.
-A question with an `Install <head>` option requires an exact choice or the single supported [installation shorthand](../../../../docs/Landing.md).
-A question without options requires the full verbatim text as `choice` and cannot authorize installation.
+Main reads the full conversation and identifies the source of the decision.
+When more commander messages follow, `reviewed` must name all of them in order. The [reader](conversation/recognition.rs) verifies each against the same source constraints and rejects a conflicting literal option.
+A fresh basis binds this review to the observed conversation. The journal locks the cited comments against amendment. Earlier records with a single `status_comment` retain that lock and expose the citation in `reviewed`.
+The authenticated main must explain any interpretation or follow-up in a nonblank `rationale`.
+Only main judges meaning. Leave unclear, conditional or superseded instructions open.
+The [rule](../journal/spec/Workspace/Answers.lean) checks option identity, the report boundary and presence of an explanation.
+A literal option cannot be reversed. Interpreting installation requires a reported task with one installation and Hold, as described in [landing](../../../../docs/Landing.md).
+Open questions retain the full original comment as `choice`.
 The answer points to the comment itself and locks both messages against amendment.
 The question records the interpreting actor, request key, choice, optional rationale, source digest and time in `recognition`.
 The suggestion leaves the brief when the question leaves the active decisions.

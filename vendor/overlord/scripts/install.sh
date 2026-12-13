@@ -70,14 +70,14 @@ remove_service() {
 install_systemd_unit() {
   mkdir -p "$UNIT_DIR"
   # KillMode=process: tmux servers started from Overlord must survive a daemon restart.
-  # PATH is the installing shell's (with % escaped for systemd) so agent CLIs are found.
+  # Escape % specifiers as well as systemd string delimiters.
   cat > "$UNIT" <<EOF
 [Unit]
 Description=Overlord dashboard daemon
 
 [Service]
 ExecStart="$BIN" daemon --listen 127.0.0.1:$LOCAL_PORT$1
-Environment="PATH=$(printf %s "$PATH" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g')"$UNIT_ENV
+Environment="PATH=$(printf %s "$SERVICE_PATH" | sed 's/\\/\\\\/g; s/"/\\"/g; s/%/%%/g')"$UNIT_ENV
 Restart=always
 RestartSec=1
 KillMode=process
@@ -108,6 +108,14 @@ if [ "${1:-}" = "--uninstall" ]; then
 fi
 
 [ -n "$TS" ] || { echo "tailscale CLI not found" >&2; exit 1; }
+
+# Keep CLI and interpreter directories together, without a working-directory lookup.
+SERVICE_PATH=$(printf '%s\n' "$PATH" | awk -F: '
+  NR > 1 { exit 1 }
+  { for (i = 1; i <= NF; i++) if ($i ~ /^\//) {
+      printf "%s%s", sep, $i; sep = ":"
+  } }')
+[ -n "$SERVICE_PATH" ] || { echo "no absolute service PATH directories" >&2; exit 1; }
 
 BIN_SRC="target/release/overlord"
 if [ -x "./overlord" ] && [ ! -d "src" ]; then
@@ -141,7 +149,7 @@ SUFFIX=$(tailscale status --json 2>/dev/null | sed -n 's/.*"MagicDNSSuffix": *"\
 
 # Access limits reach the daemon through its environment.
 UNIT_ENV=""
-PLIST_ENV=""
+PLIST_ENV="<key>PATH</key><string>$(printf %s "$SERVICE_PATH" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')</string>"
 for setting in "OVERLORD_ALLOWED_LOGINS=${OVERLORD_ALLOWED_LOGINS:-}" "OVERLORD_PROXY_UID=${OVERLORD_PROXY_UID:-}" \
   "OVERLORD_FILE_ROOTS=${OVERLORD_FILE_ROOTS:-}"; do
   [ -n "${setting#*=}" ] || continue

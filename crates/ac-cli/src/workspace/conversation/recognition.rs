@@ -11,8 +11,8 @@ fn phase(db: &Connection, thread: &str) -> Result<Option<Phase>> {
     Ok(Some(task.state.phase))
 }
 
-// Assistant replies do not affect consent. The only later commander message
-// allowed is a named status question checked independently by the same query.
+// The agent cites every later commander message it reviewed, in order.
+// The current basis and source checks are evaluated in the same transaction.
 fn source(
     db: &Connection,
     thread: &str,
@@ -20,7 +20,7 @@ fn source(
     id: &str,
     digest: Option<&str>,
     report: Option<&String>,
-    exception: Option<&str>,
+    next: Option<&str>,
 ) -> Result<String> {
     db
         .query_row(
@@ -34,27 +34,13 @@ fn source(
          AND coalesce(json_array_length(r.request,'$.command.images'),0)=0
          AND (c.report IS NULL OR c.report=?5)
          AND NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment IN (asked.id,c.id))
-         AND NOT EXISTS(SELECT 1 FROM workspace_comments newer
-             WHERE newer.thread=c.thread AND newer.actor=c.actor AND newer.sequence>c.sequence AND newer.id IS NOT ?6)",
-            params![after, id, thread, digest, report, exception],
+         AND (SELECT newer.id FROM workspace_comments newer
+             WHERE newer.thread=c.thread AND newer.actor=c.actor AND newer.sequence>c.sequence ORDER BY newer.sequence LIMIT 1) IS ?6",
+            params![after, id, thread, digest, report, next],
             |r| r.get(0),
         )
         .optional()?
-        .ok_or_else(|| "Review the latest unedited commander text after this question".into())
-}
-
-fn status_question(text: &str) -> bool {
-    let text = text.trim();
-    if let Some((subject, predicate)) = text.replace(' ', "").split_once('왜') {
-        let subject = subject
-            .strip_prefix("이거")
-            .or_else(|| subject.strip_prefix('이'))
-            .unwrap_or(subject);
-        return generated::korean_status(subject, predicate);
-    }
-    text.to_ascii_lowercase()
-        .split_once(" still ")
-        .is_some_and(|(subject, predicate)| generated::english_status(subject, predicate))
+        .ok_or_else(|| "Review the unedited commander text after this question".into())
 }
 
 pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
@@ -66,7 +52,7 @@ pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
         digest,
         choice,
         rationale,
-        status_comment,
+        reviewed,
     } = &request.command
     else {
         return Ok(false);
@@ -87,6 +73,7 @@ pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
         return Ok(false);
     }
     let report = basis.task.as_ref().and_then(|task| task.report.as_ref());
+    let later = reviewed.as_deref().unwrap_or_default();
     let body = source(
         db,
         thread,
@@ -94,38 +81,46 @@ pub(super) fn proposal(db: &Connection, request: &Request) -> Result<bool> {
         comment,
         Some(digest),
         report,
-        status_comment.as_deref(),
+        later.first().map(String::as_str),
     )?;
     if let Some(text) = rationale {
         operations::nonblank(text, "Reason for recognizing the answer")?;
     }
     let unique = q.options.iter().filter(|o| *o == choice).count() == 1;
-    let install = choice.strip_prefix("Install ");
-    let reported = report.is_some()
-        && phase == Some(Phase::Reported)
-        && install.is_some_and(crate::workspace::landing::oid);
+    let install = choice
+        .strip_prefix("Install ")
+        .is_some_and(crate::workspace::landing::oid);
+    let reported = report.is_some() && phase == Some(Phase::Reported);
     let binary = q.options.len() == 2 && q.options.iter().any(|o| o == "Hold");
-    let literal = generated::recognizes(&body, choice, unique, install.is_some(), reported, binary);
-    if let Some(status) = status_comment {
-        let followup = source(db, thread, comment, status, None, report, None)?;
-        return Ok(generated::status_followup(
-            status_question(&followup),
-            literal && reported,
-            binary,
-            rationale.is_some(),
-        ));
+    let mut previous = comment;
+    for (i, id) in later.iter().enumerate() {
+        let text = source(
+            db,
+            thread,
+            previous,
+            id,
+            None,
+            report,
+            later.get(i + 1).map(String::as_str),
+        )?;
+        if !generated::compatible_review(q.options.contains(&text), text == *choice) {
+            return Ok(false);
+        }
+        previous = id;
     }
-    Ok(literal
-        || generated::interpreted_answer(
-            body == *choice,
-            q.options.is_empty(),
-            unique,
-            q.options.contains(&body),
-            q.options
-                .iter()
-                .any(|option| option.starts_with("Install ")),
-            rationale.is_some(),
-        ))
+    Ok(generated::installation_bound(
+        !q.options.is_empty() && install,
+        reported,
+        body == *choice,
+        binary,
+    ) && generated::recognizes(
+        body == *choice,
+        q.options.is_empty(),
+        unique,
+        q.options.contains(&body),
+        !later.is_empty(),
+        rationale.is_some(),
+    ))
 }
 
 pub(super) fn record(db: &Connection, request: &Request, at: &str) -> Result<Value> {
@@ -136,7 +131,7 @@ pub(super) fn record(db: &Connection, request: &Request, at: &str) -> Result<Val
         digest,
         choice,
         rationale,
-        status_comment,
+        reviewed,
         ..
     } = &request.command
     else {
@@ -147,7 +142,8 @@ pub(super) fn record(db: &Connection, request: &Request, at: &str) -> Result<Val
         actor: request.actor.clone(),
         choice: choice.clone(),
         rationale: rationale.clone(),
-        status_comment: status_comment.clone(),
+        reviewed: reviewed.clone(),
+        status_comment: None,
         digest: digest.clone(),
         recorded_at: at.into(),
     };

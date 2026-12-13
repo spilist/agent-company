@@ -61,7 +61,17 @@ function checkRules(page) {
     clone.querySelectorAll('.conds li, .conditions li, .goal-conditions li').forEach(li => {
       [...li.querySelectorAll(':scope > span')].filter(s => !s.querySelector('[data-square]')).forEach(s => s.remove());
     });
-    const chrome = clone.innerText;
+    // Localized dates can look like ratios. A detached clone also loses
+    // rendered line breaks, letting counts in unrelated rows supply evidence.
+    clone.querySelectorAll('code[data-schedule]').forEach(el => el.replaceWith(' '));
+    clone.querySelectorAll('time[datetime]').forEach(el => {
+      if (Number.isFinite(Date.parse(el.dateTime))) el.replaceWith(' ');
+    });
+    clone.querySelectorAll('li, p, tr, section, article, div, h1, h2, h3, summary').forEach(el => {
+      el.before('\n');
+      el.after('\n');
+    });
+    const chrome = clone.textContent;
     const lines = text.split('\n').map(s => s.trim()).filter(Boolean);
     const squares = [...document.querySelectorAll('[data-square]')].map(el => el.textContent.trim());
     const boards = [...document.querySelectorAll('[data-board]')];
@@ -119,7 +129,7 @@ function rulesFor(page, found, screen, size) {
   for (const line of found.chrome.split('\n')) {
     for (const match of line.matchAll(/(\d+)\s*\/\s*(\d+)/g)) {
       const denominator = Number(match[2]);
-      const standalone = (line.replace(match[0], '').match(/\d+/g) ?? []).map(Number);
+      const standalone = (line.replaceAll(/\d+\s*\/\s*\d+/g, ' ').match(/\d+/g) ?? []).map(Number);
       if (!standalone.includes(denominator)) unsourced.push(match[0]);
     }
   }

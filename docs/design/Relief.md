@@ -34,7 +34,13 @@ The existing registration and authenticated reads cover both gaps.
 
 ## Rule placement
 
-This design introduces or changes no decision, transition or selection.
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| Current main may cite a commander answer subject to question state, option identity, explanation, subsequent choices and release constraints | Lean | | |
+| Read authenticated sources, ordered follow-ups and version digests together and protect citations | Handwritten | The transaction reads durable receipts and earlier serialized evidence. | Try an edit after upgrading and race a new message against review. |
+| Recover a Codex terminal on a held writer | Handwritten | Only the host can inspect the writer lock and contact the server. | Check the resumed UUID and independently verify delivery. |
+
+The [comment review](<reviews/Comment Judgment.md>) separates interpretation from evidence and records the recovery trials.
 
 ## Authority and concurrency
 

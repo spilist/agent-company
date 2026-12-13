@@ -12,6 +12,11 @@ pub(in crate::workspace) fn question(
         "SELECT document FROM workspace_questions WHERE id=?1",
         id,
     )?;
+    if let Some(recognition) = &mut q.recognition
+        && let Some(id) = recognition.status_comment.take()
+    {
+        recognition.reviewed.get_or_insert_default().push(id);
+    }
     let answer = db
         .query_row(
             "SELECT id FROM workspace_answers WHERE question=?1",
