@@ -78,7 +78,7 @@ The [vendored collector](../../../../../vendor/overlord/src/quota_collect/go.rs)
 Updating ac alone leaves the running daemon unchanged.
 The collector queries each distinct nonblank key once per refresh, with concurrent requests for distinct profiles.
 Each response belongs to its own account, including failures.
-An older daemon can report only Pi, leaving OpenCode ineligible.
+An older daemon that reports only a different Pi login leaves the OpenCode Go fallback closed.
 The existing Overlord cache limit is 32 accounts including extensions.
 On overflow the daemon removes ambiguous IDs before taking the first 32 accounts, with built-ins first.
 
@@ -96,7 +96,7 @@ Each choice checks local executables and login files and reads the local Overlor
 The worker uses the starter's executable, PATH, HOME and relevant provider directory.
 It rechecks the login before spawning and records a refusal in `status` if it changed.
 Only a unique, matching observation with positive remaining usage in every window qualifies, except for the OpenCode free route below.
-Missing, failed, malformed or expired observations, timestamps over twenty minutes old or more than two minutes ahead, and a missing quota feed exclude affected accounts.
+Missing, failed, malformed or expired observations, timestamps over twenty minutes old or more than two minutes ahead, and a missing quota feed exclude routes that require positive credit.
 An expired reset time needs a new observation.
 When none qualifies, no slot is claimed and the seat loop retries with its existing backoff.
 
@@ -132,6 +132,10 @@ A named start such as `opencode:MODEL`, or `opencode` alone, which reads `AC_WOR
 
 Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`.
 The Go provider is enabled as the fallback only when the Go reading is fresh and positive in every window, as `goFallback` in [Rotation.lean](../../journal/spec/Rotation.lean) states.
+The saved `go_fallback` flag means the paid model passed selection and listing.
+Before entry on either host, ac reads the quota cache again from the selecting daemon recorded in `quota_base`, then verifies the bound login.
+A changed login refuses the start. A failed request, missing address, different quota account or expired reading at spawn leaves the free model alone.
+A later positive reading cannot enable a model that skipped the listing check.
 An exhausted, stale or missing Go reading leaves only the `opencode` provider, so no Go model, Kimi included, can run without a verified Go balance.
 OpenCode 2.5.1 ignores `provider.<id>.whitelist`: with only `opencode` enabled, main observed 11 models listed, and 42 with both providers. The other models of an enabled provider stay reachable, so the pinned models, the listing check below and the plugin's exact switch are the defence.
 A configured pair makes OpenCode eligible whatever the Go reading (`quotaAdmits`); the login and account match, the skip list, the cursor and slot reservation still apply.
@@ -235,7 +239,7 @@ OpenCode needs a recognized process holding its SQLite database and exactly one 
 For a standalone TUI with no database handle, a single direct child with the same executable running `serve --stdio` may hold that handle.
 A named start without a model and an automatic database-bound start both use standalone mode.
 OpenCode 2.5.1 rejects `--model` on the primary interactive command.
-For a database-bound start, entry supplies the saved model and limits enabled providers to OpenCode Go through process-local `OPENCODE_CONFIG_CONTENT`.
+For a database-bound start, entry pins the free model and restricts providers to the free route and any verified Go fallback through process-local `OPENCODE_CONFIG_CONTENT`.
 Named starts with an explicit model and legacy automatic starts still require a CLI accepting `--model`.
 The observer matches a unique unarchived top-level `session_v2` row created since process start at second precision.
 It reads integer busy and idle times and leaves missing or ambiguous identity unconfirmed.

@@ -280,7 +280,7 @@ fn enter(name: &str) -> Result<()> {
     if std::env::var("TMUX_PANE").ok().map(Value::from) != Some(record["pane"].clone()) {
         return Err(format!("Refused: this is not the pane recorded for worker {name}").into());
     }
-    let (start, opencode_config) = match begin(&record, &tree, &files) {
+    let (start, pair) = match begin(&record, &tree, &files) {
         Ok(begun) => begun,
         Err(error) => {
             fs::write(files.join("status"), format!("not started: {error}"))?;
@@ -288,6 +288,7 @@ fn enter(name: &str) -> Result<()> {
         }
     };
     std::env::set_current_dir(&start.cwd)?;
+    let snapshot = launch::entry_quotas(&record);
     let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
         None
     } else {
@@ -313,9 +314,11 @@ fn enter(name: &str) -> Result<()> {
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
     if let Some(binding) = binding {
         binding.apply(&mut command);
-    }
-    if let Some(config) = opencode_config {
-        command.env("OPENCODE_CONFIG_CONTENT", config);
+        if let Some(pair) = pair {
+            let config =
+                pair.entry_config(&binding, record["go_fallback"] == true, snapshot.as_ref());
+            command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
+        }
     }
     let status = match command.spawn() {
         Ok(mut child) => {

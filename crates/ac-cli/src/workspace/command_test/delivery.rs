@@ -30,7 +30,7 @@ struct Stand {
     draft: String,
     screen: String,
     quota_exhausted: bool,
-    quota: Option<Value>,
+    quota: Option<Box<dyn Fn() -> Option<Value> + Send>>,
     extensions: Vec<Value>,
     posts: Vec<(bool, u16, Value)>,
 }
@@ -114,8 +114,8 @@ impl Overlord {
         } else if head.starts_with("get /api/capabilities ") {
             (200, json!({"extensions":stand.extensions}))
         } else if head.starts_with("get /api/quotas ") {
-            let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
-            (200, stand.quota.clone().unwrap_or_else(|| json!({"accounts":[{"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":if stand.quota_exhausted { 0 } else { 75 }}]}]})))
+            let Some(snapshot) = stand.quota_reply() else { return; };
+            (200, snapshot)
         } else if head.starts_with("get /api/peers ") {
             (200, json!({"self":"fixture","peers":stand.peers}))
         } else if head.starts_with("post /api/terminal-create ") {
@@ -171,12 +171,6 @@ impl Overlord {
     }
     pub(super) fn set(&self, panes: Vec<Value>) {
         self.0.lock().unwrap().panes = panes;
-    }
-    pub(super) fn quota_exhausted(&self, exhausted: bool) {
-        self.0.lock().unwrap().quota_exhausted = exhausted;
-    }
-    pub(super) fn quotas(&self, snapshot: Value) {
-        self.0.lock().unwrap().quota = Some(snapshot);
     }
     pub(super) fn extensions(&self, extensions: Vec<Value>) {
         self.0.lock().unwrap().extensions = extensions;

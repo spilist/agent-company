@@ -35,3 +35,31 @@ fn an_old_peer_is_never_left_to_choose_opencode() {
     assert!(!skips(&current), "a peer reporting the free route may choose OpenCode: {current}");
 }
 
+
+use crate::seat_tick_test::discovery::{enter, entry::Case};
+
+fn peer_entry(case: Case) {
+    let w = controller(&["fixture"], &[]);
+    let peer = Peer::new(&w);
+    peer.stand.set(vec![pane("%5", "shell", "", "running", json!({"pid":78,"started":7,"cwd":peer.slot().join("tree")}))]);
+    case.select(&peer.stand);
+    switch(&w, "on", true, &[], 0);
+    let started = peer.step(&w);
+    assert_eq!(started["agent"], "opencode", "{started}");
+    let record: Value = serde_json::from_slice(&fs::read(peer.slot().join("tree/.worker/.ac/worker.json")).unwrap()).unwrap();
+    case.before_entry(&peer.root, &peer.stand, &record);
+    enter(&peer.root, &peer.root.join("home"), "opencode", started["name"].as_str().unwrap());
+}
+
+#[test]
+fn quota_boundary_peer_down() { peer_entry(Case::Down); }
+#[test]
+fn quota_boundary_peer_lost() { peer_entry(Case::Lost); }
+#[test]
+fn quota_boundary_peer_reset() { peer_entry(Case::Reset); }
+#[test]
+fn quota_boundary_peer_other_account() { peer_entry(Case::OtherAccount); }
+#[test]
+fn quota_boundary_peer_positive() { peer_entry(Case::Positive); }
+#[test]
+fn quota_boundary_peer_age() { peer_entry(Case::Expire); }

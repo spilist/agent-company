@@ -1,4 +1,4 @@
-use super::Result;
+use super::{Result, overlord, rotation, rotation_generated};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -80,6 +80,24 @@ impl Pair {
         })
     }
 
+    pub(super) fn entry_config(
+        &self,
+        binding: &ac_agents::account::Binding,
+        listed: bool,
+        snapshot: Option<&Value>,
+    ) -> Value {
+        let positive = snapshot
+            .and_then(|feed| {
+                rotation::matching_account(rotation::accounts(feed), binding.account(), "go")
+            })
+            .and_then(|account| {
+                let now = std::time::UNIX_EPOCH.elapsed().ok()?.as_millis() as u64;
+                rotation::observed(account, now)
+            })
+            .is_some_and(|quota| quota.positive);
+        self.config(rotation_generated::go_fallback(listed, positive))
+    }
+
     /// Pins the free model for the session and its small tasks, and enables the Go provider only
     /// when `fallback` holds. A provider's other models stay listed: OpenCode 2.5.1 ignores
     /// `whitelist`, so the pinned model and the pre-start check are the defence.
@@ -91,6 +109,15 @@ impl Pair {
         };
         json!({"model": self.free, "small_model": self.free, "enabled_providers": providers})
     }
+}
+
+/// Only a Go model checked in the listing can be a fallback. Read before verifying the login
+/// so the network wait cannot hide a change of login.
+pub(super) fn entry_quotas(record: &Value) -> Option<Value> {
+    if record["agent"] != "opencode" || record["go_fallback"] != true {
+        return None;
+    }
+    overlord::quotas(record["quota_base"].as_str()?).ok()
 }
 
 /// What an automatic start of WORKER uses. OpenCode needs the installation's pair and has no
@@ -112,7 +139,7 @@ pub(super) fn begin(
     record: &Value,
     tree: &Path,
     files: &Path,
-) -> Result<(ac_agents::Start, Option<String>)> {
+) -> Result<(ac_agents::Start, Option<Pair>)> {
     let worker = ac_agents::worker::worker(record["agent"].as_str().unwrap_or_default())
         .ok_or("AGENT is not a known agent")?;
     let model = record["model"].as_str();
@@ -124,11 +151,10 @@ pub(super) fn begin(
             record["go_model"].as_str().unwrap_or_default(),
         )
         .map_err(|e| format!("This automatic OpenCode start has no valid model pair: {e}"))?;
-        let config = pair.config(record["go_fallback"] == true).to_string();
         // The v2 interactive command has no --model; the configuration names it.
         let argument =
             (record["account_binding"]["opencode_db"] != true).then_some(pair.free.as_str());
-        return Ok((worker.start(tree, &prompt, argument), Some(config)));
+        return Ok((worker.start(tree, &prompt, argument), Some(pair)));
     }
     Ok((worker.start(tree, &prompt, model), None))
 }
@@ -181,12 +207,12 @@ fn only_the_same_model_pair_opens_and_go_only_with_a_known_balance() {
     assert!(begin(&old, Path::new("/tree"), Path::new("/files")).is_err());
     let mut record = json!({"agent":"opencode","model":free,"go_model":go,"go_fallback":false,
                             "account_binding":{"opencode_db":true}});
-    let (start, config) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
+    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
     assert!(!start.argv.contains(&"--model".into()));
-    assert_eq!(config.unwrap(), pair.config(false).to_string());
+    assert_eq!(parsed.unwrap(), pair);
     record["account_binding"]["opencode_db"] = json!(false);
     record["go_fallback"] = json!(true);
-    let (start, config) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
+    let (start, parsed) = begin(&record, Path::new("/tree"), Path::new("/files")).unwrap();
     assert_eq!(&start.argv[1..3], ["--model", free]);
-    assert_eq!(config.unwrap(), pair.config(true).to_string());
+    assert_eq!(parsed.unwrap(), pair);
 }

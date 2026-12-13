@@ -129,7 +129,7 @@ pub(super) fn select_with(
     let config = configured(&path)?;
     let caps = overlord::capabilities(base)?;
     let mut bindings = HashMap::new();
-    let snapshot = overlord::quotas(base)?;
+    let snapshot = overlord::quotas(base).unwrap_or_default();
     for spec in WORKERS {
         if !observable(&caps, spec) || skip.iter().any(|s| s == spec.name) {
             continue;
@@ -241,6 +241,11 @@ impl Quota {
     }
 }
 
+/// An unavailable feed provides no evidence of credit, even for a single CLI.
+pub(super) fn accounts(snapshot: &Value) -> &[Value] {
+    snapshot["accounts"].as_array().map_or(&[], Vec::as_slice)
+}
+
 pub(super) fn matching_account<'a>(
     accounts: &'a [Value],
     id: &str,
@@ -328,9 +333,7 @@ fn choose_with(
             rotation_generated::enabled_for_rotation(entry.enabled, skip.contains(&entry.agent));
     }
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as u64;
-    let accounts = quotas["accounts"]
-        .as_array()
-        .ok_or("Overlord returned no account quota list")?;
+    let accounts = accounts(quotas);
     let (mut unknown, mut exhausted) = (0, 0);
     tx.execute_batch("CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK(id = 1), agent TEXT NOT NULL, account TEXT NOT NULL);")?;
     let last: Option<String> = tx

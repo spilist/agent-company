@@ -1,5 +1,13 @@
 use super::*;
 use std::fs;
+#[path = "open_code_entry.rs"]
+pub(crate) mod entry;
+pub(super) fn pickup(cli: &str, discover: bool) {
+    pickup_with(cli, discover, |_, _| {});
+}
+pub(super) fn pickup_with(cli: &str, discover: bool, before: impl FnOnce(&Workspace, &Overlord)) {
+    pickup_through(cli, discover, before, |_, _, _| {});
+}
 
 /// The free form of `opencode-go/custom`, which the fixture service sets as its pair.
 const FREE: &str = "opencode/custom-free";
@@ -22,7 +30,7 @@ fn open_code_starts_free_only_while_go_is_exhausted() {
         let mut windows = go_windows();
         windows[0]["remaining"] = json!(0);
         stand.quotas(json!({"accounts":[{"id":"go:1a40d318853e04e906f7","provider":"go","updated_at":now,"windows":windows}]}));
-        fs::write(root.join("go-exhausted"), "").unwrap();
+        fs::write(root.join("free-only"), "").unwrap();
     });
 }
 
@@ -129,7 +137,7 @@ fn go_windows() -> Value {
     json!([{"label":"5h","remaining":70},{"label":"7d","remaining":30},{"label":"month","remaining":50}])
 }
 
-pub(super) fn enter(root: &Path, cli: &str, name: &str) {
+pub(crate) fn enter(root: &Path, home: &Path, cli: &str, name: &str) {
     let tree = root.join("slots/1/tree");
     let files = tree.join(".worker");
     let enter = || {
@@ -144,7 +152,7 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
             .output()
             .unwrap()
     };
-    let store = root.join(".local/share/opencode/opencode.db");
+    let store = home.join(".local/share/opencode/opencode.db");
     if cli == "opencode" && store.exists() {
         let db = rusqlite::Connection::open(&store).unwrap();
         let change = |key: &str| {
@@ -170,12 +178,12 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
         // The free model is pinned, and the Go provider opens only with a known positive balance.
         let mut expected =
             json!({"model":FREE,"small_model":FREE,"enabled_providers":["opencode"]});
-        if !root.join("go-exhausted").exists() {
+        if !root.join("free-only").exists() {
             expected["enabled_providers"] = json!(["opencode", "opencode-go"]);
         }
         // The pinned models were listed before the slot was claimed, standalone as the start
         // runs only for a database login.
-        let checks = fs::read_to_string(root.join("model-checks")).unwrap();
+        let checks = fs::read_to_string(home.join("model-checks")).unwrap();
         let wanted = if store.exists() {
             "models --standalone"
         } else {
@@ -203,7 +211,7 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
         seen,
         format!(
             "{}\n{}\n{flags}\nRead the file {}/.ac/prompt.txt and do what it says.\n",
-            root.display(),
+            home.display(),
             tree.display(),
             files.display()
         )

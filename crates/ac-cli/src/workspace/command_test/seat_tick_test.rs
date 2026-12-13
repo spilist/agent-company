@@ -27,11 +27,8 @@ pub(crate) mod discovery;
 #[path = "go_profiles.rs"]
 mod go_profiles;
 
-fn pickup(cli: &str, discover: bool) {
-    pickup_with(cli, discover, |_, _| {});
-}
-
-fn pickup_with(cli: &str, discover: bool, before_enable: impl FnOnce(&Workspace, &Overlord)) {
+use discovery::{pickup, pickup_with};
+fn pickup_through(cli: &str, discover: bool, before_enable: impl FnOnce(&Workspace, &Overlord), before_enter: impl FnOnce(&Path, &Overlord, &Value)) {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     let project = root.join("project");
@@ -147,7 +144,8 @@ fn pickup_with(cli: &str, discover: bool, before_enable: impl FnOnce(&Workspace,
         .to_owned();
     let worker_files = root.join("slots/1/tree/.worker/.ac");
     if discover {
-        discovery::enter(&root, cli, &entry_name);
+        before_enter(&root, &stand, &record);
+        discovery::enter(&root, &root, cli, &entry_name);
         w.stop();
         return;
     }

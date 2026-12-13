@@ -81,7 +81,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     let (host, peers) = overlord::peers(base)?;
     let caps = overlord::capabilities(base).ok();
     let quotas = overlord::quotas(base).unwrap_or_default();
-    let accounts = quotas["accounts"].as_array().map_or(&[][..], Vec::as_slice);
+    let accounts = rotation::accounts(&quotas);
     let config = seat::agents_path()
         .and_then(|path| rotation::configured(&path))
         .ok();
