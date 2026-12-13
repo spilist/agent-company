@@ -159,7 +159,13 @@ impl Controller<'_> {
         )
     }
 
-    fn reserve(&self, survey: &Survey, repositories: &[String], free: usize) -> Result<Value> {
+    fn reserve(
+        &self,
+        journal: &Connection,
+        survey: &Survey,
+        repositories: &[String],
+        free: usize,
+    ) -> Result<Value> {
         if survey.host != self.host {
             return Err("Peer survey names another host".into());
         }
@@ -175,12 +181,12 @@ impl Controller<'_> {
         }
         let pulled = policy(self.root)?;
         let held = resume::held_all(self.root)?;
-        let mut candidates = seat::candidates(&self.view, &self.main);
+        let (mut candidates, landing) = seat::available(&self.view, &self.main, journal)?;
         candidates
             .retain(|t| !pulled.tasks.contains_key(t) && !resume::already_held(&held, t, true));
         let act = generated::seat_act(
             self.settings.enabled,
-            seat::landing_count(&self.view) > 2,
+            landing,
             free > 0,
             !candidates.is_empty(),
         );
@@ -411,7 +417,7 @@ pub(in crate::workspace::worker) fn serve(
             survey,
             repositories,
             free_slots,
-        } => controller.reserve(&survey, &repositories, free_slots),
+        } => controller.reserve(&db, &survey, &repositories, free_slots),
         Request::Register {
             name,
             agent,
