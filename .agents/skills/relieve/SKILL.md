@@ -122,7 +122,7 @@ When a commander comment settles the question, [record it as main](../../../web/
 For choices expressed in different words, give the exact option and a `rationale` explaining why the comment selects it.
 For questions with no options, use the full original comment as `choice`.
 Judge the complete exchange, including corrections and conditions. Do not classify wording by a phrase list.
-If later commander messages leave the decision intact, cite each in order and explain why.
+If later commander messages leave the decision intact, cite each in order except explicit **Note only** entries and explain why.
 For [installation](../../../docs/Landing.md), verify that the commander intended this exact version before recording the choice.
 Confirm the decision left the board and check installation separately.
 Keep unclear or qualified choices open.

@@ -213,7 +213,7 @@ Set `CHOICE` to the exact offered option. For a choice expressed in other words,
 For example, “Keep the current dates” can select “No schedule changes” because the commander explicitly asked to retain the dates.
 For a question without options, leave `CHOICE` unset to copy the complete answer from the comment.
 For [installation](../docs/Landing.md), confirm the exact reported version and the commander's intent in context.
-When the commander added further comments, list all their IDs in order as a JSON array in `REVIEWED` and explain in `RATIONALE` why the decision still stands.
+When the commander added further comments, list the later IDs for this question from `possible_answers` in order as a JSON array in `REVIEWED` (explicit notes are excluded) and explain in `RATIONALE` why the decision still stands.
 Never infer consent from a status inquiry, or proceed after a withdrawal.
 The [workspace contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) gives the evidence checks.
 

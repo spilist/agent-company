@@ -176,7 +176,7 @@ Each entry links a waiting commander question to a subsequent commander `comment
 A comment leaves the choice open until the current main reviews the source and calls `recognize_answer` with `manage` authority, the complete current thread basis, question ID, comment ID, source digest and `choice`.
 The source must be an unedited commander text comment after the unedited question, with no attached images, explicit opinion marker or conflicting report anchor.
 Main reads the full conversation and identifies the source of the decision.
-When more commander messages follow, `reviewed` must name all of them in order. The [reader](conversation/recognition.rs) verifies each against the same source constraints and rejects a conflicting literal option.
+When more commander messages follow, `reviewed` must name them in order except explicit notes. A note stays visible in the conversation and changes the request basis but cannot supply or override a decision. The [reader](conversation/recognition.rs) verifies each against the same source constraints and rejects a conflicting literal option.
 A fresh basis binds this review to the observed conversation. The journal locks the cited comments against amendment. Earlier records with a single `status_comment` retain that lock and expose the citation in `reviewed`.
 The authenticated main must explain any interpretation or follow-up in a nonblank `rationale`.
 Only main judges meaning. Leave unclear, conditional or superseded instructions open.

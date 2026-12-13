@@ -271,6 +271,18 @@ fn latest_unedited_commander_choice_only() {
     );
     w.reject("opinion-only", "worker-a", record("opinion"));
     post("third", "Installation");
+    w.apply(
+        "note-after-choice",
+        "commander",
+        json!({"operation":"comment","thread":main,"body":"Whole first use","opinion_only":true}),
+    );
+    assert!(
+        !inbox(&w, "worker-a")["main_brief"]["possible_answers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["comment"] == "note-after-choice")
+    );
     w.apply("literal", "worker-a", record("third"));
     assert_eq!(w.show()["questions"][0]["answer"], "third");
 }
@@ -363,6 +375,11 @@ fn main_reviews_all_later_comments_in_order_without_a_language_filter() {
         cmd
     };
     post("before", choice);
+    w.apply(
+        "note-before-veto",
+        "commander",
+        json!({"operation":"comment","thread":task,"body":"Timing note","opinion_only":true}),
+    );
     post("wait", "Hold");
     post("second", "Any news?");
     w.reject("skip", "worker-a", reviewed("before", &["second"]));

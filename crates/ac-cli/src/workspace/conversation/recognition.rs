@@ -11,7 +11,7 @@ fn phase(db: &Connection, thread: &str) -> Result<Option<Phase>> {
     Ok(Some(task.state.phase))
 }
 
-// The agent cites every later commander message it reviewed, in order.
+// The agent cites every later commander message except explicit notes, in order.
 // The current basis and source checks are evaluated in the same transaction.
 fn source(
     db: &Connection,
@@ -35,7 +35,10 @@ fn source(
          AND (c.report IS NULL OR c.report=?5)
          AND NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment IN (asked.id,c.id))
          AND (SELECT newer.id FROM workspace_comments newer
-             WHERE newer.thread=c.thread AND newer.actor=c.actor AND newer.sequence>c.sequence ORDER BY newer.sequence LIMIT 1) IS ?6",
+             LEFT JOIN workspace_requests nr ON nr.key=newer.id
+             WHERE newer.thread=c.thread AND newer.actor=c.actor AND newer.sequence>c.sequence
+             AND coalesce(json_extract(nr.request,'$.command.opinion_only'),0)=0
+             ORDER BY newer.sequence LIMIT 1) IS ?6",
             params![after, id, thread, digest, report, next],
             |r| r.get(0),
         )
