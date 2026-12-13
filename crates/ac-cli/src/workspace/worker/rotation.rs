@@ -91,9 +91,18 @@ pub(super) fn inventory() -> Value {
 }
 
 pub(super) fn select(store: &Path, base: &str) -> Result<(String, Binding, Option<String>)> {
-    let path = seat::agents_path()?;
     let db = crate::storage::read_database(&store.join("journal.sqlite3"))?;
-    let skip = seat_settings::settings(&db)?.skip;
+    select_with(store, base, &|| Ok(seat_settings::settings(&db)?.skip))
+}
+
+/// Selects with the skip list the caller reads: the local switch, or the controller's for a peer.
+pub(super) fn select_with(
+    store: &Path,
+    base: &str,
+    skips: &dyn Fn() -> Result<Vec<String>>,
+) -> Result<(String, Binding, Option<String>)> {
+    let path = seat::agents_path()?;
+    let skip = skips()?;
     let config = configured(&path)?;
     let caps = overlord::capabilities(base)?;
     let mut bindings = HashMap::new();
@@ -120,7 +129,7 @@ pub(super) fn select(store: &Path, base: &str) -> Result<(String, Binding, Optio
         store,
         &path,
         &snapshot,
-        || Ok(seat_settings::settings(&db)?.skip),
+        skips,
         |entry| {
             bindings
                 .get(entry.agent.as_str())
