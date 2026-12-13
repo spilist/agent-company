@@ -334,8 +334,19 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         if index == 1 {
             git(&["push", "origin", &format!("{head}:refs/pull/7/merge")]);
         }
+        let name = ["decision-a", "decision-b", "first", "second"][turn];
+        let judge = |w: &Workspace| {
+            super::decide(
+                w,
+                &format!("ws-{name}-task"),
+                &format!("ws-{name}-report"),
+                if index == 0 { "worker-b" } else { "worker-a" },
+                "pass",
+            )
+        };
         if turn < 2 {
             save(branch, pr);
+            judge(&w);
             let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
             wait(&root, "decision parked", || {
                 db.query_row(
@@ -355,9 +366,11 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         }
         save(branch, pr);
         if index == 0 {
+            judge(&w);
             handoff_while_waiting(&mut w, &root, task, &head);
         } else {
             web_trial(&root, &repo, &merged);
+            judge(&w);
         }
         wait(&root, "merge", || root.join("sent").exists());
         if index == 0 {
@@ -379,7 +392,7 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
             wait(&root, "late blocker held", || {
                 fs::read_to_string(root.join("server.stderr"))
                     .unwrap_or_default()
-                    .contains("late finding")
+                    .contains("Integrated review changed")
             });
             assert!(hold.exists());
             assert!(!w.store.join("landing-install.json").exists());
@@ -412,7 +425,24 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
             fs::write(root.join("count-polls"), "").unwrap();
             twice(&root, "polls");
             assert!(!w.store.join("landing-install.json").exists() && hold.exists());
+            let evidence =
+                serde_json::from_slice::<Value>(&fs::read(&hold).unwrap()).unwrap()["review"]
+                    .clone();
+            let decide = |key: &str, verdict: &str| {
+                w.apply(
+                    key,
+                    "worker-a",
+                    json!({"operation":"comment","thread":task,"report":"ws-first-report",
+                    "body":json!({"review":evidence,"verdict":verdict}).to_string()}),
+                );
+            };
+            decide("late-block", "blocker");
             w.apply("clear-install", "worker-a", json!({"operation":"withdraw_question","thread":task,"question":"pause-install","reason":"Settled"}));
+            wait(&root, "late main blocker", || {
+                log().contains("Installation review held")
+            });
+            assert!(!w.store.join("landing-install.json").exists() && hold.exists());
+            decide("resolve-block", "pass");
             assert_eq!(log().matches(reason).count(), 1);
             wait(&root, "installation reserved", || {
                 w.store.join("landing-install.json").exists()

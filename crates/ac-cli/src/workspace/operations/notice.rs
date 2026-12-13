@@ -108,8 +108,13 @@ pub fn insert(tx: &Connection, request: &Request, at: &str) {
                     .ok();
                 gate.unwrap_or_else(|| ("not_run".into(), "gate not recorded".into()))
             };
+            let action = if commit.is_some() {
+                " Main must read the external review and replies and record pass/blocker/unknown before GitHub merge (docs/Landing.md)."
+            } else {
+                ""
+            };
             let body = format!(
-                "Report task:{task} title:{} worker:{} report:{report} {} commit:{} gate:{gs} {} evidence:[{ev}]",
+                "Report task:{task} title:{} worker:{} report:{report}{action} {} commit:{} gate:{gs} {} evidence:[{ev}]",
                 excerpt(&title(tx, task), 500),
                 request.actor,
                 excerpt(summary, 4000),

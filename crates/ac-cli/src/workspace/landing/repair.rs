@@ -78,6 +78,14 @@ pub(super) fn review_comment(
     work: &Work,
     observed: &Value,
 ) -> Result<()> {
+    if let Some(text) = observed["review_request"].as_str() {
+        let key = format!("review-needed-{}", storage::digest(text.as_bytes()));
+        let notice = task_comment(key, "controller", work, text.into());
+        let at: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
+            r.get(0)
+        })?;
+        operations::append_notice(db, &notice, &work.task, text, "report_notice", &at)?;
+    }
     let detail = observed["review_detail"].as_str().unwrap_or("");
     if detail.is_empty() {
         return Ok(());

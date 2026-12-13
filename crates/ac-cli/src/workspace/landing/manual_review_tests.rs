@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn wording_edits_refresh_the_receipt_without_replacing_approval() {
+fn only_the_latest_main_decision_on_the_live_discussion_can_send_a_merge() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     fake(dir);
@@ -9,132 +9,76 @@ fn wording_edits_refresh_the_receipt_without_replacing_approval() {
         repository: REPO,
         executable: &dir.join("gh"),
     };
-    let mut view = workspace();
-    approve(&mut view);
     let hold = dir.join("hold");
-    let final_body = ready_review("Final revision.");
-    let first = std::cell::Cell::new(true);
-    let result = attempt(&gh, &hold, "task", 7, true, || {
-        let body = if first.replace(false) {
-            ready_review("First revision.")
-        } else {
-            final_body.clone()
-        };
-        store(
-            dir,
-            "comments",
-            json!([{"id":12,"user":{"login":"spilist"},"body":body}]),
-        );
-        Ok(view.clone())
-    })
-    .unwrap();
-    let saved: Value = serde_json::from_slice(&fs::read(&hold).unwrap()).unwrap();
-    assert_eq!(saved["report"], "report");
-    assert_eq!(saved["review"], result["review"]);
-    let digest = crate::storage::digest(final_body.as_bytes());
-    assert_eq!(
-        saved["review"]["observation"],
-        format!(
-            "Reviewed head: {HEAD}, Blocker 0, answers {{}}, Base: {BASE}, review SHA256 {digest}"
-        )
+    let run = |v: &Value| attempt(&gh, &hold, "task", 7, false, || Ok(v.clone()));
+    let mut view = workspace();
+    let review = json!({"id":12,"user":{"login":"spilist"},"body":ready_review("Two blockers in the implementation.")});
+    let reply = json!({"id":13,"user":{"login":"worker"},"body":"Evidence in the test."});
+    store(dir, "comments", json!([review, reply]));
+    let evidence = receipt(&gh, 7, HEAD, &pull(&gh, 7, HEAD).unwrap())
+        .unwrap()
+        .evidence;
+    view["journal"]["tasks"][0]["reports"][0]["evidence"] = json!([evidence]);
+    let decision = |v: &str| {
+        json!({"thread":"task","report":"report","main_at_write":true,
+        "body":json!({"verdict":v,"review":evidence}).to_string()})
+    };
+    let mut forged = decision("pass");
+    forged["main_at_write"] = json!(false);
+    view["comments"] = json!([forged]);
+    assert!(
+        run(&view)
+            .unwrap_err()
+            .to_string()
+            .contains("Main review required")
     );
-    assert_eq!(result["merged"], MERGED);
-    let sent: Value = serde_json::from_slice(&fs::read(dir.join("sent")).unwrap()).unwrap();
-    assert_eq!(sent, json!({"sha":HEAD,"merge_method":"merge"}));
-}
-
-#[test]
-fn changed_review_during_final_workspace_read_stops_before_reservation() {
-    let ready = ready_review("Clear.");
-    let mismatch = "review evidence matches=false";
-    for (id, body, answered, reason) in [
-        (12, ready.replace("Ready", "Draft"), false, "No complete"),
-        (12, ready.replace(HEAD, MERGED), false, "No complete"),
-        (12, ready.replace(BASE, MERGED), false, "No complete"),
-        (14, ready.clone(), false, mismatch),
-        (12, ready_review("**Blocker:** open"), false, "Blocker 1"),
-        (12, ready_review("**Blocker:** new"), true, mismatch),
+    let pass = decision("pass");
+    let mut amended = pass.clone();
+    amended["amended"] = json!({});
+    let mut malformed = pass.clone();
+    malformed["body"] = json!("pass");
+    for later in [
+        amended,
+        malformed,
+        decision("unknown"),
+        decision("blocker"),
+        workspace()["comments"][0].clone(),
     ] {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
-        fake(dir);
-        let gh = GitHub {
-            repository: REPO,
-            executable: &dir.join("gh"),
-        };
-        let mut view = workspace();
-        approve(&mut view);
-        let mut comments = vec![json!({"id":id,"user":{"login":"spilist"},"body":body,
-            "updated_at":"2026-12-12T06:29:47Z"})];
-        if answered {
-            comments.push(
-                json!({"id":13,"user":{"login":"worker"},"created_at":"2026-12-12T06:30:00Z",
-                "body":"External answered: #1 fresh evidence"}),
-            );
-            store(dir, "comments", json!(comments));
-            let second = receipt(&gh, 7, HEAD, &pull(&gh, 7, HEAD).unwrap())
-                .unwrap()
-                .evidence;
-            view["journal"]["tasks"][0]["reports"][0]["evidence"]
+        view["comments"] = json!([pass, later]);
+        assert!(run(&view).is_err());
+    }
+    view["comments"] = json!([pass,{"thread":"task","main_at_write":true,"body":"Notice"}]);
+    for changed in [
+        json!([review]),
+        json!([review,{"id":13,"user":{"login":"worker"},"body":"Withdrawn"}]),
+        json!([{"id":14,"user":{"login":"spilist"},"body":review["body"]},reply]),
+        json!([{"id":12,"user":{"login":"spilist"},"body":ready_review("Revised")},reply]),
+    ] {
+        store(dir, "next-comments", changed);
+        let err = run(&view).unwrap_err();
+        assert!(err.to_string().contains("Main review required"), "{err}");
+        assert!(!hold.exists() && !dir.join("sent").exists());
+        store(dir, "comments", json!([review, reply]));
+    }
+    fs::write(dir.join("review-reads"), "").unwrap();
+    let stopped = attempt(&gh, &hold, "task", 7, false, || {
+        let mut state = view.clone();
+        if fs::read_to_string(dir.join("review-reads"))
+            .unwrap()
+            .lines()
+            .count()
+            == 2
+        {
+            state["comments"]
                 .as_array_mut()
                 .unwrap()
-                .push(second);
-            fake(dir);
+                .push(decision("blocker"));
         }
-        let hold = dir.join("hold");
-        let read_once = std::cell::Cell::new(false);
-        let result = attempt(&gh, &hold, "task", 7, false, || {
-            if read_once.replace(true) {
-                store(dir, "comments", json!(comments));
-            }
-            Ok(view.clone())
-        });
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains(reason), "{err}");
-        assert!(!hold.exists() && !dir.join("sent").exists());
-    }
-}
-
-#[test]
-fn answered_findings_require_exact_evidence() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
-    let read = || receipt(&gh, 7, HEAD, &pull(&gh, 7, HEAD).unwrap());
-    let submit = |body: &str, posted: &str, answer: &str| {
-        store(
-            dir,
-            "comments",
-            json!([
-            {"id":12,"user":{"login":"spilist"},"body":ready_review(body),"updated_at":"2026-12-11T23:57:09Z"},
-            {"id":13,"user":{"login":"worker"},"created_at":posted,"body":format!("External answered: #1 {answer}")}]),
-        );
-    };
-    let later = "2026-12-11T23:58:00Z";
-    submit("**Blocker: first**", later, "evidence");
-    let mut view = workspace();
-    approve(&mut view);
-    view["journal"]["tasks"][0]["reports"][0]["evidence"] = json!([read().unwrap().evidence]);
-    let run = || attempt(&gh, &dir.join("hold"), "task", 7, true, || Ok(view.clone()));
-    let edited = "**Blocker: first**\nAdditional context.";
-    submit(edited, "2026-12-11T23:55:54Z", "evidence");
-    assert!(run().unwrap_err().to_string().contains("0 answered"));
-    submit("**Blocker: first**", later, "different answer");
-    let err = run().unwrap_err().to_string();
-    assert!(err.contains("review evidence matches=false"), "{err}");
-    assert!(!dir.join("sent").exists() && !dir.join("hold").exists());
-    submit(edited, later, "evidence");
-    assert!(run().is_err());
-    submit("**Blocker: different**", later, "evidence");
-    let err = run().unwrap_err().to_string();
-    assert!(err.contains("review evidence matches=false"), "{err}");
-    assert!(!dir.join("sent").exists() && !dir.join("hold").exists());
-    submit("**Blocker: first**", later, "evidence");
-    assert_eq!(run().unwrap()["merged"], MERGED);
+        Ok(state)
+    });
+    assert!(stopped.unwrap_err().is::<Blocker>());
+    assert!(!hold.exists() && !dir.join("sent").exists());
+    assert_eq!(run(&view).unwrap()["merged"], MERGED);
 }
 
 #[test]
@@ -192,24 +136,23 @@ fn receipt_for_another_base_stops_before_reservation() {
     assert!(run(&refused, "report", &fresh).is_err());
     assert!(!dir.join("sent").exists() && !hold.exists());
     let source = Source::Manual(Some(("report", &fresh)));
-    let mut first = true;
-    let changed = submit(&gh, &hold, "task", 7, true, source, || {
-        if !first {
-            store(
-                dir,
-                "comments",
-                json!([{"id":12,"user":{"login":"spilist"},
+    let mut invalid = view.clone();
+    invalid["journal"]["tasks"][0]["reports"][0]["evidence"][0]["observation"] = json!(format!(
+        "Reviewed head: {HEAD}, Base: {TRIAL}, review SHA256 x"
+    ));
+    assert!(run(&invalid, "report", &fresh).is_err());
+    store(
+        dir,
+        "next-comments",
+        json!([{"id":12,"user":{"login":"spilist"},
                 "body":ready_review("Revised after submission.")}]),
-            );
-        }
-        first = false;
-        Ok(view.clone())
-    });
+    );
+    let changed = submit(&gh, &hold, "task", 7, true, source, || Ok(view.clone()));
     assert!(
         changed
             .unwrap_err()
             .to_string()
-            .contains("review evidence matches=false")
+            .contains("Main review required")
     );
     assert!(!dir.join("sent").exists() && !hold.exists());
     fake(dir);
@@ -219,47 +162,85 @@ fn receipt_for_another_base_stops_before_reservation() {
 }
 
 #[test]
-fn legacy_reports_need_one_exact_receipt_for_both_reads() {
-    let legacy = |text: &str| {
-        let digest = crate::storage::digest(ready_review(text).as_bytes());
-        json!({"reference":format!("https://github.com/{REPO}/pull/7#issuecomment-12"),
-            "observation":format!("Reviewed head: {HEAD}, Blocker 0, answers {{}}, review SHA256 {digest}")})
+fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    let gh = GitHub {
+        repository: REPO,
+        executable: &dir.join("gh"),
     };
-    let original = legacy("No blockers.");
-    let revised = legacy("Revised.");
-    for (rows, edit) in [
-        (json!([original]), true),
-        (json!([original, revised]), true),
-        (json!([original]), false),
-    ] {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path();
-        fake(dir);
-        let gh = GitHub {
-            repository: REPO,
-            executable: &dir.join("gh"),
-        };
-        let mut view = workspace();
-        approve(&mut view);
-        view["journal"]["tasks"][0]["reports"][0]["evidence"] = rows;
-        let hold = dir.join("hold");
-        let first = std::cell::Cell::new(true);
-        let result = attempt(&gh, &hold, "task", 7, true, || {
-            if edit && !first.replace(false) {
-                store(
-                    dir,
-                    "comments",
-                    json!([{"id":12,"user":{"login":"spilist"},"body":ready_review("Revised.")}]),
-                );
+    let work = crate::workspace::landing::Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: TRIAL.into(),
+    };
+    let candidate = Integration {
+        final_check: true,
+        work: &work,
+        head: HEAD,
+        base: BASE,
+        tree: TREE,
+    };
+    let hold = dir.join("hold");
+    let mut view = workspace();
+    view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
+    view["journal"]["tasks"][0]["reports"][0]["evidence"] = json!([]);
+    let run = |view: &Value, candidate: &Integration| {
+        let source = Source::Queue(candidate);
+        submit(&gh, &hold, "task", 7, true, source, || Ok(view.clone()))
+    };
+    approve(&mut view);
+    view["questions"][0]["options"] = json!([format!("Install {TRIAL}")]);
+    view["comments"][0]["body"] = json!(format!("Install {TRIAL}"));
+    assert_eq!(run(&view, &candidate).unwrap()["ready"], false);
+    approve(&mut view);
+    let checked = run(
+        &view,
+        &Integration {
+            final_check: false,
+            ..candidate
+        },
+    )
+    .unwrap();
+    assert_eq!(checked["ready"], true);
+    assert!(!hold.exists() && !dir.join("sent").exists());
+    assert!(
+        run(
+            &view,
+            &Integration {
+                tree: BASE,
+                ..candidate
             }
-            Ok(view.clone())
-        });
-        if edit {
-            let err = result.unwrap_err().to_string();
-            assert!(err.contains("review evidence matches=false"), "{err}");
-            assert!(!dir.join("sent").exists() && !hold.exists());
-        } else {
-            assert_eq!(result.unwrap()["merged"], MERGED);
-        }
-    }
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("Verify tree differs")
+    );
+    store(
+        dir,
+        "comments",
+        json!([{"id":12,"user":{"login":"spilist"},"body":ready_review("**Blocker** fix this")}]),
+    );
+    assert!(run(&view, &candidate).unwrap()["review_request"].is_string());
+    let review = receipt(&gh, 7, HEAD, &pull(&gh, 7, HEAD).unwrap())
+        .unwrap()
+        .evidence;
+    view["comments"][1]["body"] = json!(json!({"verdict":"blocker","review":review}).to_string());
+    assert!(run(&view, &candidate).unwrap_err().is::<Blocker>());
+    approve(&mut view);
+    assert!(!hold.exists() && !dir.join("sent").exists());
+    fake(dir);
+    assert_eq!(run(&view, &candidate).unwrap()["merged"], MERGED);
+    store(
+        dir,
+        "commit",
+        json!({"sha":MERGED,"tree":{"sha":BASE},"parents":[{"sha":BASE},{"sha":HEAD}]}),
+    );
+    assert!(
+        check_merged(&gh, &hold)
+            .unwrap_err()
+            .to_string()
+            .contains("Merge tree differs")
+    );
 }

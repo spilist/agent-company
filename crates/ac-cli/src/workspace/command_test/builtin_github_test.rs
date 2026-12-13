@@ -65,6 +65,23 @@ fn workspace() -> Workspace {
     w
 }
 
+fn decide(w: &Workspace, task: &str, report: &str, actor: &str, verdict: &str) {
+    let review: serde_json::Value = until("main decision notice", || {
+        w.show()["comments"].as_array()?.iter().find_map(|c| {
+            if c["thread"] != task || !c["id"].as_str()?.starts_with("review-needed-") {
+                return None;
+            }
+            serde_json::from_str(c["body"].as_str()?.split_once("docs/Landing.md for ")?.1).ok()
+        })
+    });
+    w.apply(
+        &format!("judge-{report}"),
+        actor,
+        json!({"operation":"comment","thread":task,"report":report,
+        "body":json!({"review":review,"verdict":verdict}).to_string()}),
+    );
+}
+
 fn builtin_provider_flow(mode: u8) {
     let mut w = workspace();
     if mode == 0 {
@@ -193,7 +210,7 @@ elif args[:2]==['run','rerun']:
  s['reruns']+=1; s['rerun']=True; save(); result={{}}
 else:
  method=args[args.index('--method')+1]; path=args[args.index('--method')+2]
- if '/issues/' in path and '/comments' in path: result=[] if mode in (9,12) else ([{{'body':'Independent review · Ready\nReviewed head: '+s['head']+'\nBase: '+base+'\n\n- **Blocker: external must fix.** No answer yet.','user':{{'login':'spilist'}}}}] if mode==11 else [{{'body':'Independent review · Ready\nReviewed head: '+s['head']+'\nBase: '+base+'\n\nNo blocker remains from the prior review.','user':{{'login':'spilist'}}}}])
+ if '/issues/' in path and '/comments' in path: result=[] if mode in (9,12) else ([{{'id':12,'body':'Independent review · Ready\nReviewed head: '+s['head']+'\nBase: '+base+'\n\n- **Blocker: external must fix.** No answer yet.','user':{{'login':'spilist'}}}}] if mode==11 else [{{'id':12,'body':'Independent review · Ready\nReviewed head: '+s['head']+'\nBase: '+base+'\n\nNo blocker remains from the prior review.','user':{{'login':'spilist'}}}}])
  elif '/pulls?' in path: result=[pull()] if s['pr'] else []
  elif path=='repos/owner/repo/pulls' and method=='POST':
   body=json.load(sys.stdin); assert not s['pr']; s.update(pr=True,branch=body['head']); save(); result={{'number':1}}
@@ -303,6 +320,15 @@ print(json.dumps(result))
         json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
     );
     w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    if matches!(mode, 0 | 1 | 3 | 6 | 7 | 11) {
+        decide(
+            &w,
+            "ws-request-task",
+            "ws-builtin-report",
+            "worker-b",
+            if mode == 11 { "blocker" } else { "pass" },
+        );
+    }
     if matches!(mode, 2 | 4 | 7 | 9 | 10 | 12) {
         let deadline = Instant::now() + Duration::from_secs(30);
         if mode == 4 {
@@ -395,7 +421,7 @@ print(json.dumps(result))
             assert!(
                 repair.contains("독립 검토가 막았습니다")
                     && (repair.contains("fake reviewer blocker")
-                        || repair.contains("외부 검토 blocker")),
+                        || repair.contains("Main blocked")),
                 "review blocker must be reported with reviewer detail: {repair}"
             );
             let view = w.show();
@@ -463,58 +489,9 @@ print(json.dumps(result))
         );
     }
 }
-#[test]
-fn builtin_provider_merges_exact_sha_and_installs() {
-    builtin_provider_flow(0);
-}
-#[test]
-fn builtin_ci_failure_restarts_and_takes_the_same_reported_work() {
-    builtin_provider_flow(1);
-}
-#[test]
-fn changed_head_waits_without_merge() {
-    builtin_provider_flow(2);
-}
-#[test]
-fn builtin_cancelled_ci_reruns_once_and_installs() {
-    builtin_provider_flow(3);
-}
-#[test]
-fn builtin_red_main_freezes_merge_and_shows_on_board() {
-    builtin_provider_flow(4);
-}
-#[test]
-fn builtin_conflict_restarts_the_same_reported_work() {
-    builtin_provider_flow(5);
-}
-#[test]
-fn builtin_rejected_merge_restarts_the_same_reported_work() {
-    builtin_provider_flow(6);
-}
-#[test]
-fn changed_head_during_merge_waits_without_merge() {
-    builtin_provider_flow(7);
-}
-#[test]
-fn builtin_reviewer_blocker_restarts_the_reported_work() {
-    builtin_provider_flow(8);
-}
-#[test]
-fn builtin_reviewer_unavailable_waits_without_merge() {
-    builtin_provider_flow(9);
-}
-#[test]
-fn builtin_reviewer_invalid_output_waits_without_merge() {
-    builtin_provider_flow(10);
-}
-#[test]
-fn builtin_external_blocker_blocks_merge() {
-    builtin_provider_flow(11);
-}
-#[test]
-fn builtin_external_missing_waits_without_merge() {
-    builtin_provider_flow(12);
-}
+
+#[path = "builtin_cases.rs"]
+mod cases;
 
 #[test]
 fn two_builtin_prs_merge_concurrently_and_install_serially() {
@@ -625,7 +602,7 @@ elif args[:2]==['run','rerun']:
  result={{}}
 else:
  method=args[args.index('--method')+1]; path=args[args.index('--method')+2]
- if '/issues/' in path and '/comments' in path: n=path.split('/issues/')[-1].split('/')[0]; result=[{{'body':'Independent review · Ready\nReviewed head: '+s['prs'][n]['head']+'\nBase: '+base+'\n\nNo blocker remains.','user':{{'login':'spilist'}}}}] if n in s['prs'] else []
+ if '/issues/' in path and '/comments' in path: n=path.split('/issues/')[-1].split('/')[0]; result=[{{'id':12,'body':'Independent review · Ready\nReviewed head: '+s['prs'][n]['head']+'\nBase: '+base+'\n\nNo blocker remains.','user':{{'login':'spilist'}}}}] if n in s['prs'] else []
  elif '/pulls?' in path:
   # path contains head=owner%3A<branch>
   branch=path.split('head=owner%3A')[-1].split('&')[0]
@@ -695,6 +672,20 @@ print(json.dumps(result))
     w.apply("builtin2-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin2-pickup","summary":"Done","commit":head1,"evidence":[{"reference":"fixture","observation":"Done"}]}));
     super::landing::take_next(&w, "builtin2-pickup2");
     w.apply("builtin2-report2", "worker-a", json!({"operation":"report","task":"ws-next-task","expected":w.basis_for("ws-next-task"),"sortie":"ws-builtin2-pickup2","summary":"Done","commit":head2,"evidence":[{"reference":"fixture","observation":"Done"}]}));
+    decide(
+        &w,
+        "ws-request-task",
+        "ws-builtin2-report",
+        "worker-b",
+        "pass",
+    );
+    decide(
+        &w,
+        "ws-next-task",
+        "ws-builtin2-report2",
+        "worker-b",
+        "pass",
+    );
     // Wait for both merges (two merge calls in the trace) while installs are gated.
     let until = Instant::now() + Duration::from_secs(60);
     loop {

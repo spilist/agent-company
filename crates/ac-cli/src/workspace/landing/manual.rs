@@ -280,15 +280,24 @@ pub(super) fn submit(
     verify(gh, base, None, &red)?;
     let first_review = receipt(gh, number, head, &pr)?;
     let latest = pull(gh, number, head)?;
-    let view = state()?;
-    let current = report(&view, task)?;
-    let clear = decision_for(&view, task, current, &screens, requested, head)?;
     let mergeable = latest["mergeable"] == true;
     let same_base = latest["base"]["sha"] == base;
-    let recorded = rows(current, "evidence")?;
     let refreshed = same_base
         .then(|| receipt(gh, number, head, &latest))
         .transpose()?;
+    let view = state()?;
+    let current = report(&view, task)?;
+    let clear = decision_for(&view, task, current, &screens, requested, head)?;
+    let recorded = rows(current, "evidence")?;
+    if let Some(last) = &refreshed {
+        let (verdict, detail) = last.verdict(&view, task, field(current, "id")?);
+        match verdict.as_str() {
+            "pass" => (),
+            "blocker" => return Err(Blocker(detail).into()),
+            _ if integration.is_some() => return Ok(json!({"review_request":detail})),
+            _ => return Err(detail.into()),
+        }
+    }
     let reviewed = refreshed.as_ref().is_some_and(|last| {
         if integration.is_some() {
             return last.matches(&first_review.evidence);

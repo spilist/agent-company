@@ -193,6 +193,9 @@ fn publish(
                 "review":"blocker","review_detail":format!("{label}. {error}")})),
         Err(error) => Ok(json!({"review_detail":label,
             "hold_reason":format!("Queue {label} held. {error}")})),
+        Ok(progress) if progress["review_request"].is_string() => Ok(json!({
+            "review_request": progress["review_request"], "hold_reason":progress["review_request"]
+        })),
         Ok(progress) if progress["ready"].is_boolean() => Ok(json!({
             "review_detail":label, "check":progress,
             "hold_reason":progress["reason"].as_str().map(|reason| format!("Queue {label} held. {reason}"))
@@ -253,13 +256,15 @@ fn install(
     actor: &str,
     hold: &Value,
 ) -> Result<()> {
-    clean(repo)?;
-    line(repo, &["merge", "--ff-only", sha])?;
-    if line(repo, &["rev-parse", "HEAD"])? != sha {
-        return Err("Primary main differs from verified merge".into());
-    }
     let view = serde_json::to_value(store::show(root, None, Some(actor))?)?;
     let report = manual::report(&view, &work.task)?;
+    let receipt = super::external::Receipt {
+        evidence: hold["review"].clone(),
+    };
+    let (verdict, detail) = receipt.verdict(&view, &work.task, &work.report);
+    if verdict != "pass" {
+        return Err(format!("Installation review held. {detail}").into());
+    }
     let head = hold["head"].as_str().ok_or("Missing integration head")?;
     if !manual::decision_for(
         &view,
@@ -270,6 +275,11 @@ fn install(
         head,
     )? {
         return Err("Installation decision no longer clear".into());
+    }
+    clean(repo)?;
+    line(repo, &["merge", "--ff-only", sha])?;
+    if line(repo, &["rev-parse", "HEAD"])? != sha {
+        return Err("Primary main differs from verified merge".into());
     }
     let runner = env::var_os("AC_LANDING_SYSTEMD_RUN").unwrap_or_else(|| "systemd-run".into());
     installer::launch(

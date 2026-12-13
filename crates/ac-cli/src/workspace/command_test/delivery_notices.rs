@@ -72,7 +72,7 @@ fn a_worker_report_types_once_to_the_current_main() {
     w.apply(
         "report-b",
         "worker-b",
-        json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"summary":"Fixture done.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
+        json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"summary":"Fixture done.","commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Checked."}]}),
     );
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
     let typed = stand.post(200, 1);
@@ -88,8 +88,8 @@ fn a_worker_report_types_once_to_the_current_main() {
         "report notice carries the summary"
     );
     assert!(
-        typed["text"].as_str().unwrap().contains("commit:none"),
-        "report notice carries commit"
+        typed["text"].as_str().unwrap().contains("pass/blocker/unknown"),
+        "report notice requires main review before merge"
     );
     assert!(
         typed["text"].as_str().unwrap().contains("fixture:Checked."),
@@ -121,7 +121,7 @@ fn a_worker_report_types_once_to_the_current_main() {
         "no pending after delivery"
     );
     // Double-apply is idempotent: notice is one row.
-    w.apply("report-b", "worker-b", json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"summary":"Fixture done.","evidence":[{"reference":"fixture","observation":"Checked."}]}));
+    w.apply("report-b", "worker-b", json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"summary":"Fixture done.","commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Checked."}]}));
     let notices: i64 = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap().query_row("SELECT COUNT(*) FROM workspace_comments WHERE thread=?1 AND json_extract(source,'$.kind')='report_notice'", [&thread], |r| r.get(0)).unwrap();
     assert_eq!(notices, 1, "one report notice row after double-apply");
 }

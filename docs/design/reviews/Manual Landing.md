@@ -1,7 +1,37 @@
 Manual landing uses a single operator and the repository's existing worker and GitHub commands.
 The [guide](../../Landing.md) owns the procedure.
-The [Lean rules](../../../crates/ac-cli/src/journal/spec/Landing.lean) require distinct blocker coverage, choose the latest applicable decision in workspace order and require all six observed merge conditions.
+The [Lean rules](../../../crates/ac-cli/src/journal/spec/Landing.lean) require a current review decision, choose the latest applicable decision in workspace order and require all six observed merge conditions.
 The GitHub and workspace adapters own the wire formats, effect requests, durable hold and recovery observations.
+
+## Review meaning
+
+At `372bc343`, replaying the GitHub issue comments for PRs 368, 371 and 374 through `ac worker review` returned zero blockers despite unresolved findings.
+PR 373 stopped with one blocker.
+The isolated worker slot used a temporary HOME, PATH limited to the fixture directory and system binaries, and a simulated open PR matching each recorded head and base.
+This reproduced the wrong receipt without issuing a live merge.
+
+The reviewer supplied a completed document.
+At that revision `external.rs` lines 28–63 counted a bold marker and compared the count to numbered answers.
+The zero case passed without any evidence of a judgment.
+The tests varied negation and numbering within the assumed grammar.
+The manual and serial adapters shared that receipt and the other built-in GitHub path used the same count through a separate verdict adapter.
+No later gate required an agent to read the findings.
+The old digest exception described [below](#refreshing-an-edited-review) also allowed new findings to inherit an earlier decision.
+
+The [current procedure](../../Landing.md#review-decision) supersedes the counting and refresh rules in the historical investigations below.
+The CLI collects a receipt, including a digest over the review and all following issue comments.
+Only an explicit main decision on that evidence can authorize submission.
+A new main can rely on a recorded decision made as main.
+A worker comment cannot become a decision through promotion.
+The latest main comment bound to that report takes precedence even if malformed or amended.
+The separate installation decision still applies.
+
+The [manual fixture](../../../crates/ac-cli/src/workspace/landing/manual_review_tests.rs) replaces the review, removes a reply or changes only its text during the final read.
+Each change stops before reservation and the unchanged discussion with an explicit pass reaches the pinned merge.
+The serial queue and other built-in adapter use the same observation and decision.
+The internal reviewer command supplies its own structured verdict and cannot substitute for main.
+Custom providers remain responsible for their own protocol.
+A live edit after the last read remains outside the atomic GitHub precondition.
 
 ## Edited review reproduction
 
@@ -78,7 +108,9 @@ This reproduced the reported defect without a production merge.
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | Require the current tested pair, merge identity and all six merge conditions | Lean [currentTest and manualClear](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
-| Count distinct answers and apply pending questions, decision precedence and approval | Lean allAnswered, blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |
+| Select the newest report-bound main comment, require original and exact evidence, classify its verdict | Lean reviewSlot, reviewCurrent, reviewPassed and reviewBlocked | Modeled alongside manualClear | Translated rules and workspace handoff |
+| Collect review and subsequent issue comments, decode the decision and notify main | Handwritten adapter | GitHub pagination, workspace JSON and notice delivery | Changed replies before reservation, main notice and pinned merge fixtures |
+| Apply pending questions, decision precedence and approval | Lean blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |
 | Stop before staging a fifth comparison | Lean captureRoom | Modeled disk bound | Translated rule comparison |
 | Claim and release the build slot, then publish the complete comparison | Handwritten capture adapter using the existing slot rules | Local build products and atomic directory rename | Local two-revision replay with a single reusable slot |
 | Require the observed merged tree to equal the saved tree when a comparison exists | Lean capturedTree | Modeled alongside currentTest | Mismatched tree during recovery and translated rule comparison |
