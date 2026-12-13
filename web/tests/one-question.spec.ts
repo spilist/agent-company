@@ -60,6 +60,7 @@ for (const width of [390, 1280]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
       await page.screenshot({ path: info.outputPath(`withdrawn-${width}.png`) });
       await page.goto(`${f.origin}/agent-company/`);
+      await f.whole(page);
       await expect(page.getByText('No decision is waiting for you.')).toBeVisible();
       await expect(page.locator(`[data-thread="${thread}"]`).first()).toContainText(`Withdrawn · ${reason}`);
     } finally {
