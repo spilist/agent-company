@@ -210,6 +210,7 @@
     refreshing = true; refreshAfterCommit = false;
     const sent = token, firstOnly = !data && firstWanted(first), known = firstOnly ? first && firstTag : data && tag;
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller;
+    let answered = false;
     try {
       const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
@@ -219,7 +220,7 @@
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const answer: First | Workspace = unchanged || await response.json();
       if (controller.signal.aborted || token !== sent) return;
-      missed = false; // Any answer, drawn or not, ends a miss.
+      missed = false; answered = true; // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
       if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
@@ -241,7 +242,7 @@
       if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); }
     } catch (cause) {
       if (controller.signal.aborted) return;
-      if (cause instanceof TypeError && connected && !missed) { missed = true; return; }
+      if (cause instanceof TypeError && !answered && connected && !missed) { missed = true; return; }
       connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
     } finally { // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
       refreshing = false; if (refreshAfterCommit) void refresh(); else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(); }

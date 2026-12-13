@@ -447,7 +447,7 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
 const terminalPane = (agent: string) => ({ pane: '%1', target: 'work:0.0', agent, cwd: '/work/project', state: 'idle', pending_questions: 0 });
 type TerminalHost = { name: string; sessions: unknown[] | null };
 
-async function openTerminals(page: Page, width: number, answer: () => TerminalHost[] | 'abort', observe: () => boolean = () => true, first = false) {
+async function openTerminals(page: Page, width: number, answer: () => TerminalHost[] | 'abort', observe: () => boolean | 'null' = () => true, first = false) {
   const data = { schema: 'ac.workspace.v3', actor: 'commander', waiting: [], sessions: [], grants: [], commissions: [], questions: [], decisions: [], interpretations: [], frames: [], threads: [], goals: [], links: [], repositories: [], boards: { no_area: { goals: 0, threads: 0 }, list: [] }, comments: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] }, wip: { max_open_goals: 5, open_goals: 0, full: false }, retro: { time_kst: '09:00', period_hours: 24, latest: null }, journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: '2026-12-14T00:00:00.000Z', missions: [], tasks: [] }, overlord: 'https://overlord.test' } as unknown as Workspace;
   // Only the fields of a real first view (workspace.ts Listing), so Terminals cannot lean on the full board there.
   const { actor, overlord, sessions, questions, decisions, threads, goals, boards, repositories, frames, comments, journal: { tasks, missions }, wiki: { publications } } = data;
@@ -458,7 +458,7 @@ async function openTerminals(page: Page, width: number, answer: () => TerminalHo
   await page.route('https://workspace.test/agent-company/**', async route => {
     const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
     // A phone at the root may keep reading the first view, which answers on a path of its own.
-    if (path === 'api/state') await (observe() ? route.fulfill({ json: first && route.request().headers()['ac-view'] === 'first' ? firstView : data }) : route.abort('failed'));
+    if (path === 'api/state') { const seen = observe(); await (seen === 'null' ? route.fulfill({ contentType: 'application/json', body: 'null' }) : seen ? route.fulfill({ json: first && route.request().headers()['ac-view'] === 'first' ? firstView : data }) : route.abort('failed')); }
     else if (path === 'api/sidebar') { asked.push(path); const hosts = answer(); await (hosts === 'abort' ? route.abort('aborted') : route.fulfill({ json: { hosts } })); }
     else if (path === 'api/quotas') await route.fulfill({ json: { updated_at: Date.now(), accounts: [] } });
     else if (path.startsWith('api/')) await route.fulfill({ status: 404 });
@@ -575,4 +575,13 @@ for (const first of [false, true]) test(`a request cancelled by opening a termin
   await page.clock.runFor(3000);
   await expect(banner).toBeVisible();
   expect([...new Set(views)].sort()).toEqual(first ? ['first'] : ['board', 'first']);
+});
+
+test('an answer the page cannot read is no network miss and shows at once', async ({ page }) => {
+  let broken = false;
+  await openTerminals(page, 390, () => [{ name: 'here', sessions: [terminalPane('codex')] }], () => broken ? 'null' : true);
+  await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="here|%1"]')).toBeVisible();
+  broken = true;
+  await page.clock.runFor(3000);
+  await expect(page.getByText('Disconnected · showing last observation')).toBeVisible();
 });
