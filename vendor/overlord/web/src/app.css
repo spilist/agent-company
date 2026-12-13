@@ -94,6 +94,13 @@ button:focus-visible {
   display: flex;
   overflow: hidden;
 }
+/* A browser sheet may report a visual viewport extending behind its toolbar.
+   Keep the keyboard inside the viewport with browser controls expanded. */
+@media (display-mode: browser) {
+  #app:has(> .vkb-dock) {
+    max-height: 100svh;
+  }
+}
 @media (display-mode: standalone) {
   :root {
     --app-height: 100vh;
