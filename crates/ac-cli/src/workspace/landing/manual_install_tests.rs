@@ -145,4 +145,29 @@ fn commander_precedence_and_the_older_report_cases() {
         view["questions"][0]["withdrawal"]["actor"] = json!("commander");
         assert!(clear(&view), "withdrawn by the commander on {report}");
     }
+    // Staleness alone does not release an older report's unanswered commander question.
+    let mut view = workspace();
+    ask_commander(&mut view, "cq", "earlier", &install(), None);
+    view["questions"][0]["current"] = json!(false);
+    view["questions"][0]["state"] = json!("stale");
+    decide(&mut view, "mq", "report", &install());
+    assert!(!clear(&view));
+
+    // A replacement carries a commander install question only with the same report and option.
+    let older = format!("Install {OLDER}");
+    for (options, answer, carried) in [
+        (json!(["Monday", "Tuesday"]), "Monday".to_string(), false),
+        (json!([older.clone(), "Hold"]), older.clone(), false),
+        (json!([install(), "Hold"]), install(), true),
+    ] {
+        let mut view = workspace();
+        ask_commander(&mut view, "cq", "report", &install(), None);
+        ask_commander(&mut view, "next", "report", "Monday", Some(&answer));
+        view["questions"][1]["options"] = options;
+        view["questions"][0]["current"] = json!(false);
+        view["questions"][0]["state"] = json!("superseded");
+        view["questions"][0]["superseded_by"] = json!("next");
+        decide(&mut view, "mq", "report", &install());
+        assert_eq!(clear(&view), carried, "{answer}");
+    }
 }

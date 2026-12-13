@@ -72,15 +72,6 @@ def replacement (explicit matchesLast sameContent : Bool) (state : Asking) : Rep
   else if sameContent && (state == .waiting || state == .yours) then .reuse
   else .replace
 
-/-- Only a question for the commander may replace one asked of the commander, whether it is
-still open or already answered, so another actor cannot clear a pending or held decision. -/
-def displacesCommander (replaces lastCommander nextCommander : Bool) : Bool :=
-  replaces && lastCommander && !nextCommander
-
-theorem only_a_commander_question_replaces_a_commander_question (replaces next : Bool)
-    (h : displacesCommander replaces true next = false) : replaces = false ∨ next = true := by
-  cases replaces <;> cases next <;> simp_all [displacesCommander]
-
 def reviewAnswers (main commander : Bool) (state : Asking) (work : Option Phase) : Bool :=
   main && commander && state == .waiting && !(work == some .cancelled)
 

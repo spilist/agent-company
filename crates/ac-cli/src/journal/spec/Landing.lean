@@ -67,23 +67,42 @@ def mainEligible (selfAsked askedAsMain answeredAsMain grounded quiet : Bool) : 
   selfAsked && askedAsMain && answeredAsMain && grounded && quiet
 
 /-- An unanswered commander question leaves the decision to the commander unless the commander
-settled it, or it belongs to an older report and is no longer open. -/
-def commanderUnsettled (forCommander related answered settled thisReport «open» : Bool) : Bool :=
-  forCommander && related && !answered && !settled && (thisReport || «open»)
+settled it, or it belongs to an older report and was withdrawn. A stale question still counts. -/
+def commanderUnsettled (forCommander related answered settled thisReport outstanding : Bool) : Bool :=
+  forCommander && related && !answered && !settled && (thisReport || outstanding)
+
+/-- A replacement carries a commander question only when it is also for the commander and, for an
+installation question, asks the same report's exact install option again. Anything else, including
+another head, leaves the original in force. -/
+def carriedBy (commanderSuccessor installQuestion sameDecision : Bool) : Bool :=
+  commanderSuccessor && (!installQuestion || sameDecision)
+
+theorem only_the_same_decision_carries_an_install_question (commanderSuccessor : Bool) :
+    carriedBy commanderSuccessor true false = false := by
+  cases commanderSuccessor <;> rfl
 
 theorem closed_question_on_an_older_report_never_vetoes (f r a s : Bool) :
     commanderUnsettled f r a s false false = false := by
   cases f <;> cases r <;> cases a <;> cases s <;> rfl
 
-theorem withdrawing_this_reports_commander_question_keeps_the_veto («open» : Bool) :
-    commanderUnsettled true true false false true «open» = true := by
-  cases «open» <;> rfl
+theorem withdrawing_this_reports_commander_question_keeps_the_veto (outstanding : Bool) :
+    commanderUnsettled true true false false true outstanding = true := by
+  cases outstanding <;> rfl
 
 /-- The commander's decision on this report wins. Otherwise main decides unless vetoed. -/
 def installDecision (commander : Option Bool) (vetoed : Bool) (main : Option Bool) : Option Bool :=
   match commander with
   | some choice => some choice
   | none => if vetoed then none else main
+
+/-- Only a question for the commander may replace one asked of the commander, open or answered,
+so another actor cannot clear a pending or held decision by asking again. -/
+def displacesCommander (replaces lastCommander nextCommander : Bool) : Bool :=
+  replaces && lastCommander && !nextCommander
+
+theorem only_a_commander_question_replaces_a_commander_question (replaces next : Bool)
+    (h : displacesCommander replaces true next = false) : replaces = false ∨ next = true := by
+  cases replaces <;> cases next <;> simp_all [displacesCommander]
 
 /-- The whole installation decision as land and the queue evaluate it. A commander hold, an
 unsettled commander question or any recorded choice asks for a decision just as changed pixels and
@@ -344,9 +363,11 @@ rust_module rules where
   emit_fn illustrated
   emit_fn decisionClear
   emit_fn mainEligible
+  emit_fn carriedBy
   emit_fn commanderUnsettled
   emit_fn installDecision
   emit_fn installClear
+  emit_fn displacesCommander
   emit_fn manualClear
   emit_fn reviewReplay
   emit_fn serialEntry

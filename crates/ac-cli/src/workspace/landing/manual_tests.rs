@@ -53,7 +53,17 @@ fn commander_must_approve_this_report() {
     assert!(!clear(&view));
     approve(&mut view);
     assert!(clear(&view));
-    // Ordering between decisions is proved in Landing.lean (later_decision_replaces_earlier).
+    // Show lists questions in asked order; the later commander answer decides.
+    let mut refusal = view["questions"][0].clone();
+    refusal["answer"] = json!("no");
+    view["questions"].as_array_mut().unwrap().push(refusal);
+    view["comments"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"no","thread":"task","actor":"commander","body":"Hold"}));
+    assert!(!clear(&view));
+    view["questions"].as_array_mut().unwrap().reverse();
+    assert!(clear(&view));
     view["comments"][0]["body"] = json!("No");
     assert!(!clear(&view));
     approve(&mut view);

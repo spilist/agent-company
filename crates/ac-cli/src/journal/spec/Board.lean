@@ -501,7 +501,6 @@ rust_module rules where
   emit_fn canWithdraw
   emit_type Replacement
   emit_fn replacement
-  emit_fn displacesCommander
   emit_fn reviewAnswers
   emit_fn possibleAnswer
   emit_fn undecided
