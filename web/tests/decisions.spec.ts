@@ -446,7 +446,9 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await other.unroute('**/api/state');
     await expect(other.getByRole('status').filter({ hasText: 'Workspace unavailable (503).' })).toHaveCount(0);
     await expect(card).toBeVisible();
-    await other.route('**/api/state', route => route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"refused"}' }));
+    await other.route('**/api/state', route => route.request().headers()['ac-view'] === 'board'
+      ? route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"refused"}' }) : route.continue());
+    await other.getByRole('button', { name: 'History', exact: true }).tap();
     await expect(other.getByLabel('Access key', { exact: true })).toBeVisible();
     await expect(card).toBeHidden();
     await other.unroute('**/api/state');
@@ -455,6 +457,8 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await other.getByRole('button', { name: 'Connect', exact: true }).click();
     await expect(other.getByRole('region', { name: 'Decisions waiting for you', exact: true })).toContainText('No decision is waiting for you.');
     await expect(card).toHaveCount(0);
+    await f.whole(other);
+    await expect(other.getByRole('button', { name: 'History', exact: true })).toHaveAttribute('aria-expanded', 'false');
   } finally { await phone.close(); await f.close(); }
 });
 

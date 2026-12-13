@@ -225,7 +225,8 @@
         if (answer.actor !== first?.actor) queued = undefined;
         firstTag = response.headers.get('ETag') ?? ''; first = answer; connected = true; needsLogin = false; connectionError = ''; return;
       }
-      const snapshot = answer as Workspace; tag = response.headers.get('ETag') ?? '';
+      if (isFirst(answer)) throw new Error('Expected the full board.');
+      const snapshot = answer; tag = response.headers.get('ETag') ?? '';
       if (needsLogin || snapshot.actor !== data?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
       if (drafted !== draftEpoch) refreshAfterCommit = true; else if (!unchanged) written = snapshot.drafts ?? [];
@@ -312,8 +313,7 @@
   const upload = (file: File) => release.upload(file, endpoint, token);
   function open(id: string, decision?: string) {
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
-    dismissPanel();
-    reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
+    dismissPanel(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
   /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void) { if (data) return action?.(); if (!first) return; asked = true; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
