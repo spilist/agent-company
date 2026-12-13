@@ -144,7 +144,7 @@ Both inputs produced simulated merges when the isolated fixture required refusal
 Testing only a change of base during landing missed a base that moved before the first read.
 
 New receipts name the base explicitly.
-Both live readings must match the same worker evidence row.
+Both live readings must match the same worker receipt.
 Only a zero-blocker receipt with that explicit base can survive a digest change.
 The old format lacks a separate base, so the adapter reconstructs it with the current digest and requires equality.
 Reviews with findings also require an exact match because a finding can span multiple lines.
@@ -304,3 +304,12 @@ At `fe71675c`, the isolated Rust fixture `vendored_viewport_and_moves_require_a_
 The prefix check at `manual.rs:133` missed the other source tree, and the existing rename fixture used only a local component.
 The same observation now covers both names in the entire vendored web tree, including the theme and shared components.
 The fixture requires no reservation for a change or move without photographs and a routine merge for a guide.
+
+## When main is also the reporting worker
+
+A base advance can leave an approved head with a current independent review and an obsolete receipt in the report.
+Replacing the report also replaces the subject of the decision.
+The [manual procedure](../../Landing.md#decision-and-merge) lets that reporter supply fresh evidence explicitly.
+The [receipt adapter](../../../crates/ac-cli/src/workspace/landing/manual_receipt.rs) checks continuity of a clear review.
+The existing clearance rule still consumes one review result.
+The [boundary fixture](../../../crates/ac-cli/src/workspace/landing/manual_review_tests.rs) first refuses a stale receipt, a different actor, a different report, stale supplemental evidence and a refusal before checking the saved receipt on success.

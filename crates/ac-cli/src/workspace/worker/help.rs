@@ -5,7 +5,7 @@ pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TA
        ac worker enter NAME
        ac worker review PR HEAD
        ac worker screens MERGE
-       ac worker land ENDPOINT KEY TASK PR routine|decision
+       ac worker land ENDPOINT KEY TASK PR routine|decision [--review REPORT FILE]
        ac worker survey
        ac worker offer PROVIDER_SESSION [CAPABILITY...]
        ac worker pull STORE ENDPOINT KEY SESSION

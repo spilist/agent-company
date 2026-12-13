@@ -358,9 +358,14 @@ pub fn run(args: &[String]) -> Result<()> {
         ["enter", name] => return enter(name),
         ["review", pr, head] => super::landing::manual::review(pr.parse()?, head)?,
         ["screens", merge] => super::landing::screens::capture(merge)?,
-        ["land", endpoint, key, task, pr, mode] => {
-            super::landing::manual::land(endpoint, Path::new(key), task, pr.parse()?, mode)?
-        }
+        ["land", endpoint, key, task, pr, mode, options @ ..] => super::landing::manual::land(
+            endpoint,
+            Path::new(key),
+            task,
+            pr.parse()?,
+            mode,
+            options,
+        )?,
         ["offer", provider, capabilities @ ..] => machines::pull::offer(provider, capabilities)?,
         ["pull", store, endpoint, key, "--host", host] => {
             machines::host::serve(Path::new(store), endpoint, Path::new(key), host)?

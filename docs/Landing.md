@@ -287,7 +287,8 @@ An older report without this evidence needs a new worker report.
 
 This section applies to manual publication.
 
-For a failed check, conflict, changed base or stale review, the consumer uses `ac workspace describe assess` and `ac workspace apply` with verdict `reject`, the latest report ID, current expectation, summary and evidence identifying the fault, full checkpoint commit and PR.
+If only the base moved, first check whether the reporting main can [supply a fresh receipt](#decision-and-merge).
+For other cases of a failed check, conflict, changed base or stale review, the consumer uses `ac workspace describe assess` and `ac workspace apply` with verdict `reject`, the latest report ID, current expectation, summary and evidence identifying the fault, full checkpoint commit and PR.
 For a worker that used `wait`, first observe its resume condition, such as the missing review arriving.
 If still waiting after release, main uses `ac workspace describe revise` and `apply` with the existing title, requirements, consumer and a reason identifying the checkpoint.
 Check the task is ready.
@@ -407,9 +408,23 @@ Rerunning an old event cannot establish a new base.
 After refreshing the PR and workspace, land reads the review again as its last remote check.
 Both readings must be complete Ready reviews by the recognized account for the tested head and base.
 One worker receipt must match both reads.
+By default it must be in the report.
 For a review with zero blockers and an explicit matching base, only the review SHA256 may differ.
 Land automatically records the latest receipt in the pending file and the successful command's `review` field, preserving the worker report and its installation decision.
 To inspect the latest receipt without merging, run `"$AC" worker review "$PR" "$head"`.
+
+If main wrote the report and only the base advanced, main can supply a fresh receipt for that report.
+Inspect the new integration, the review and the current screen comparison first.
+Use this only when the original decision still covers all effects.
+Both reviews must have zero blockers and name the same PR comment and head with explicit, different bases.
+The fresh receipt must match both live reads exactly.
+The existing report, decision and required images still apply.
+Any other change requires the usual repair procedure.
+
+```sh
+"$AC" worker review "$PR" "$head" > .worker/current-review.json
+"$AC" worker land "$ENDPOINT" "$KEY" "$TASK" "$PR" "$MODE" --review "$REPORT" .worker/current-review.json
+```
 
 Older receipts without a separate base and reviews with any blockers still require an exact match, including the digest.
 A new finding can replace an old one without changing the count.
