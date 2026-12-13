@@ -1,7 +1,7 @@
 <script lang="ts">
   import { PageRelease } from '../release.svelte.ts';
   import { KeyboardDock } from '../keyboard.svelte.ts';
-  import { setContext, onMount, tick } from 'svelte';
+  import { setContext, onMount, tick, untrack } from 'svelte';
   import SettingsModal from '../../../vendor/overlord/web/src/SettingsModal.svelte';
   import ViewportReading from '../ViewportReading.svelte';
   import PushSettings from '../PushSettings.svelte';
@@ -31,6 +31,13 @@
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte';
   import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, narrow } from '../workspace.ts';
+  import { BrowserTimings } from '../browserTimings.svelte.ts';
+  const timings = setContext(BrowserTimings, new BrowserTimings());
+  $effect(() => {
+    const login = needsLogin || (!shown && !resolving);
+    const actor = login ? undefined : shown?.actor;
+    untrack(() => timings.observe(actor, login));
+  });
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -356,13 +363,14 @@
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
     if (!readingPage) { landing = here(); if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
+    const stopTiming = timings.start(rooted);
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
     const back = () => { if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
-    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    return () => { stopTiming(); observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) { try { localStorage.setItem('ac.side', collapsed ? 'collapsed' : 'open'); } catch { /* @recovery Disposable view state. */ } } });
   $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
