@@ -180,6 +180,36 @@ theorem unknown_exactly_without_observation_receipt_or_active_fetch (observed co
       observed = false ∧ committed = false ∧ active = false := by
   cases observed <;> cases committed <;> cases active <;> decide
 
+/-- A phone opened at the company's own address reads the small first view of decisions and
+boards. It reads the full board as before when the address names a place, when the identity keeps
+written drafts or a saved submission (known only once the first view names the identity), and once
+anything that needs the full board was asked for. -/
+def firstRead (narrow root written saved asked : Bool) : Bool :=
+  narrow && root && !written && !saved && !asked
+
+theorem the_first_view_is_read_exactly_on_a_phone_at_the_root_with_nothing_written_or_asked
+    (narrow root written saved asked : Bool) :
+    firstRead narrow root written saved asked = true ↔
+      narrow = true ∧ root = true ∧ written = false ∧ saved = false ∧ asked = false := by
+  cases narrow <;> cases root <;> cases written <;> cases saved <;> cases asked <;> decide
+
+/-- Whether an arrived state is drawn. A full board always is; a first view only while the first
+view is still the one to read and no full board was drawn, so a late first view never replaces it. -/
+def takes (gotFirst stillFirst shownFull : Bool) : Bool :=
+  !gotFirst || (stillFirst && !shownFull)
+
+theorem a_first_view_never_replaces_a_full_board (stillFirst : Bool) :
+    takes true stillFirst true = false ∧ takes false stillFirst true = true := by
+  cases stillFirst <;> decide
+
+/-- After a first view arrives or fails, the full board is read at once when it is now the one to
+read, so a request made while the first view was on its way is not lost. -/
+def again (gotFirst stillFirst : Bool) : Bool := gotFirst && !stillFirst
+
+theorem a_full_board_asked_during_a_first_read_is_read_next (gotFirst stillFirst : Bool) :
+    again gotFirst stillFirst = true ↔ gotFirst = true ∧ stillFirst = false := by
+  cases gotFirst <;> cases stillFirst <;> decide
+
 def tlaSource : String :=
   "---- MODULE ReceiptRules ----\n" ++
   "ReceiptTimeoutMs == " ++ toString receiptTimeoutMs ++ "\n" ++
@@ -210,6 +240,19 @@ def tsSource : String :=
     bools.map fun a => "'" ++ echo o c a ++ "'") ++ "] as const;\n" ++
   "export function echo(observed: boolean, committed: boolean, active: boolean) {\n" ++
   "  return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;\n}\n" ++
+  "/** Whether this page reads the first view: a phone at the root, nothing written or saved, nothing asked. */\n" ++
+  "export function firstRead(narrow: boolean, root: boolean, written: boolean, saved: boolean, asked: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.flatMap fun n => bools.flatMap fun r => bools.flatMap fun w =>
+    bools.flatMap fun s => bools.map fun a => toString (firstRead n r w s a)) ++
+  "][Number(narrow) * 16 + Number(root) * 8 + Number(written) * 4 + Number(saved) * 2 + Number(asked)]!;\n}\n" ++
+  "/** Whether an arrived state is drawn; a late first view never replaces a full board. */\n" ++
+  "export function takes(gotFirst: boolean, stillFirst: boolean, shownFull: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.flatMap fun g => bools.flatMap fun f => bools.map fun s =>
+    toString (takes g f s)) ++ "][Number(gotFirst) * 4 + Number(stillFirst) * 2 + Number(shownFull)]!;\n}\n" ++
+  "/** Whether the full board is read at once after a first read ends. */\n" ++
+  "export function again(gotFirst: boolean, stillFirst: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.flatMap fun g => bools.map fun f =>
+    toString (again g f)) ++ "][Number(gotFirst) * 2 + Number(stillFirst)]!;\n}\n" ++
   "export const receiptTimeoutMs = " ++ toString receiptTimeoutMs ++ ";\n" ++
   "export const draftLimit = " ++ toString draftLimit ++ ";\n"
 

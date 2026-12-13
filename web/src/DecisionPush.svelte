@@ -1,8 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { pushBlock, pushDevice, readPushSettings, savePushSettings, type PushStatus } from './push';
-  import type { Workspace } from './workspace';
-  let { data, pending, endpoint, token, root }: { data: Workspace; pending: boolean; endpoint: string; token: string; root: string } = $props();
+  import type { Listing } from './workspace';
+  let { data, pending, endpoint, token, root }: { data: Pick<Listing, 'push_decisions' | 'push_delivery'>; pending: boolean; endpoint: string; token: string; root: string } = $props();
   let device = '';
   let status = $state<PushStatus>();
   let block = $state('');

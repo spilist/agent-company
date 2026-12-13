@@ -246,6 +246,7 @@ test('a tall waiting list does not push Goals off the phone first screen', async
     }
     await submitReport(f, work);
     await page.goto(`${f.origin}/agent-company/`);
+    await f.whole(page);
     const decisions = page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });

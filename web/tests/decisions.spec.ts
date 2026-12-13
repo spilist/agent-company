@@ -251,6 +251,7 @@ test('a decision, a page name and a source question lead to the exact publicatio
       const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
       expect(await readFile(await file.path(), 'utf8')).toBe(published);
       await page.goBack();
+      await f.whole(page);
       await card.getByRole('link', { name: 'Read grounds' }).click();
       await expect(page.locator('.message .prose a')).toHaveAttribute('href', '/agent-company/?wiki=' + id);
       await page.locator('.question').getByRole('link', { name: 'Wiki · ' + title }).click();
