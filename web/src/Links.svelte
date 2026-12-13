@@ -115,7 +115,35 @@
   <details class="group">
     <summary>Company index</summary>
     <section aria-label="Company index">
-    <p class="muted">Worker statistics come live from the journal in this snapshot. CI, code growth and host timers come from the {SNAPSHOT.date} snapshot, regenerated with <code>node web/scripts/company-stats.mjs</code>; each pull request, run, refresh commit and task names its source record, and task and report ids are journal records openable from their task thread. An absent record is shown as no record and never estimated.</p>
+    <section aria-label="Install timings">
+    <h3>State build</h3>
+    <p class="totals" class:regression={perf?.level === 'attention'}>
+      {#if perf?.ratio != null && !perf.stale}
+        {perf.level === 'attention' ? 'Regression' : 'State build'} · {perf.ratio.toFixed(2)}× the previous install
+      {:else}
+        {perf?.summary ?? 'State build unknown · no record'}
+      {/if}
+    </p>
+    {#if perf?.history?.length}
+      <table aria-label="Recent installs">
+        <thead><tr><th>Install</th><th>State ms</th><th>Local</th><th>Queue</th><th>CI run</th></tr></thead>
+        <tbody>
+          {#each perf.history as sample}
+            {@const date = new Date(sample.at * 1000).toJSON()}
+            <tr>
+              <th scope="row"><code title={sample.rev}>{sample.rev.slice(0, 7)}</code>{#if date}<time datetime={date} title={date}>{date.slice(5, 16).replace('T', ' ')}</time>{/if}</th>
+              <td>{sample.ms.toFixed(1)}</td>
+              <td>{sample.local_ms == null ? '—' : sample.local_ms < 1000 ? sample.local_ms + 'ms' : fmt(Math.round(sample.local_ms / 1000))}</td>
+              <td>{sample.ci ? fmt(sample.ci.queue_seconds) : '—'}</td>
+              <td>{#if sample.ci}<a href={`https://github.com/spilist/agent-company/actions/runs/${sample.ci.run}`} aria-label={`PR #${sample.ci.pr} · run ${sample.ci.run} · ${fmt(sample.ci.run_seconds)}`}>{fmt(sample.ci.run_seconds)}</a>{:else}—{/if}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      <p class="muted">Newest installs first, in UTC. Local shows the last successful verification of the same Git tree. Queue and CI run show time waiting and running. A dash means no record.</p>
+    {/if}
+    </section>
+    <p class="muted">State build is flagged above 1.5× the previous install when the previous sample took at least 100 ms. Install timings come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>node web/scripts/company-stats.mjs</code>.</p>
     {#if stats}
       <h3>Workers per task</h3>
       <p class="totals">{stats.totals.tasks} tasks · {stats.totals.sorties} workers · {stats.totals.delivered} reported · {stats.totals.waiting} waiting · {stats.totals.uncertain} uncertain · {stats.totals.without_report} without report · {stats.totals.wasted} wasted · partial completion unknown · {stats.totals.wait_gaps} waits with a next worker</p>
@@ -141,13 +169,6 @@
       {/if}
       <h3>Tokens</h3>
       <p class="muted">The journal has no token record per worker session.</p>
-    {/if}
-    <h3>State build</h3>
-    <p class="muted">Installed state-build time, live from evidence/perf-series.jsonl. Above 1.5x the previous install is a regression.</p>
-    {#if perf}
-      <p class="item"><span>state-build {perf.level}</span><span>{perf.summary}</span></p>
-    {:else}
-      <p class="muted">no record</p>
     {/if}
     <h3>Code growth</h3>
     <p class="muted">Weekly handwritten additions from git, {SNAPSHOT.date} snapshot.</p>
@@ -223,7 +244,13 @@
   nav > details, .group { border-bottom: 1px solid var(--line); }
   nav summary, .group > summary { font-weight: 600; line-height: var(--tap); cursor: pointer; overflow-wrap: anywhere; }
   h3 { margin: var(--g6) 0 0; font-size: var(--fs-ui); letter-spacing: .03em; }
-  .totals { margin: var(--g1) 0; font-size: var(--fs-ui); }
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-ui); font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; overflow-wrap: anywhere; padding: var(--g1) 0; border-bottom: 1px solid var(--line); }
+  th:first-child { text-align: left; }
+  time { display: block; font-weight: normal; color: var(--fg-muted); }
+  td a { display: inline-flex; align-items: center; justify-content: end; width: 100%; min-height: var(--tap); }
+  .regression { color: var(--need); }
+  .totals { overflow-wrap: anywhere; margin: var(--g1) 0; font-size: var(--fs-ui); }
   .task summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--g0); padding: var(--g1) 0; cursor: pointer; overflow-wrap: anywhere; }
   .task summary span { color: var(--dim); font-size: var(--fs-ui); }
   .item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--g0) var(--g6); margin: 0; padding: var(--g1) 0; overflow-wrap: anywhere; }

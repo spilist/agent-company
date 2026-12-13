@@ -41,7 +41,21 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 	const page = await context.newPage();
 	const { f, waiting, partial } = await buildFixture(page);
 	try {
+		const at = Math.floor(Date.now() / 1000) - (width === 390 ? 60 : 3 * 86400);
+		mkdirSync(join(f.store, 'evidence'), { recursive: true });
+		await writeFile(join(f.store, 'evidence/perf-series.jsonl'), [
+			{ rev: '0123456789', at: at - 3600, ms: 150 },
+			{ rev: '89abcdef12', at, ms: 310, local_ms: 92000, ci: { pr: 79, run: 48340547906, queue_seconds: 0, run_seconds: 419 } },
+		].map(row => JSON.stringify(row)).join('\n'));
+		await page.goto(f.origin + '/agent-company/');
 		const index = await openIndex(page);
+		const table = index.getByRole('table', { name: 'Recent installs' });
+		await expect(index.getByRole('heading').first()).toHaveText('State build');
+		await expect(index).toContainText(width === 390 ? 'Regression · 2.07×' : 'stale 89abcdef12');
+		await expect(table.locator('tbody code')).toHaveText(['89abcde', '0123456']);
+		await expect(table.locator('td')).toHaveText(['310.0', '1m 32s', '0s', '6m 59s', '150.0', '—', '—', '—']);
+		await expect(table.getByRole('link')).toHaveAttribute('href', 'https://github.com/spilist/agent-company/actions/runs/48340547906');
+		await index.getByRole('region', { name: 'Install timings' }).screenshot({ path: join(shots, `installs-${name}.png`) });
 		await expect(index).toContainText('Workers per task');
 		await expect(index).toContainText('2 tasks · 3 workers · 1 reported · 1 waiting · 0 uncertain · 1 without report · 0 wasted · partial completion unknown · 1 waits with a next worker');
 		await expect(index).toContainText('Waiting for main');

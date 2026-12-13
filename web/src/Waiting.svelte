@@ -16,7 +16,9 @@
       const thread = data.threads.find(t => t.id === reply.thread);
       if (!thread) return [];
       if (repo && repositoryOf(data, placeOf(data, thread)) !== repo) return [];
-      return [{ key: `owed:${reply.comment}`, kind: 'owed' as const, who: actorName(data, reply.session), what: threadTitle(data, thread), body: reply.body, waiting: waited(reply.recorded_at), why: null, href: addressOf(data, root, placeOf(data, thread), thread.id), go: () => open(thread.id) }];
+      return [{ key: `owed:${reply.comment}`, kind: 'owed' as const, who: reply.actor && reply.actor !== 'commander'
+        ? `${actorName(data, reply.actor)} → ${actorName(data, reply.session)}`
+        : actorName(data, reply.session), what: threadTitle(data, thread), body: reply.body, waiting: waited(reply.recorded_at), why: null, href: addressOf(data, root, placeOf(data, thread), thread.id), go: () => open(thread.id) }];
     });
   });
   const rows = $derived.by((): Row[] => {
