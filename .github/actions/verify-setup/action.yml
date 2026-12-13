@@ -2,6 +2,10 @@ name: Verify setup
 description: Restore the shared tool caches, and set up Node when asked.
 
 inputs:
+  lookup-only:
+    description: Check for an exact Lean key without downloading caches.
+    required: false
+    default: 'false'
   node:
     description: Set up the Node version in .node-version with the npm cache.
     required: false
@@ -22,7 +26,8 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+    - if: inputs.lookup-only != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       id: tools
       with:
         path: |
@@ -37,6 +42,7 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       id: lean
       with:
+        lookup-only: ${{ inputs.lookup-only }}
         path: |
           crates/ac-cli/src/**/spec/.lake
           crates/ac-cli/spec/.lake
@@ -49,7 +55,7 @@ runs:
         cache: npm
         cache-dependency-path: web/package-lock.json
     - name: Save the tool cache (main only, on a miss)
-      if: github.event_name == 'push' && steps.tools.outputs.cache-hit != 'true'
+      if: github.event_name == 'push' && steps.tools.outcome == 'success' && steps.tools.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: |
