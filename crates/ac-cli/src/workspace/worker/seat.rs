@@ -350,24 +350,27 @@ fn tick(
         return Ok(Some(Duration::from_secs(2)));
     }
     super::usage::periodic();
-    let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
-    let view = match client::json_call(endpoint, &key, "state", None) {
-        Ok(view) => view,
-        Err(error) => return Err(fail(store, "read state", error)),
-    };
-    *checked = Some(seat_settings.version);
     let policy = super::machines::pull::policy(store)?;
+    let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
+    // Even the most favorable board cannot start a worker without a slot.
+    if generated::seat_act(true, false, free, true) != generated::SeatAct::Start {
+        let token = fs::read_to_string(&key).map_err(|e| fail(store, "authenticate main", e))?;
+        if crate::workspace::credentials::authenticate(store, token.trim()).as_ref() != Some(&main)
+        {
+            return Err(fail(store, "authenticate main", "invalid seat key"));
+        }
+        *checked = Some(seat_settings.version);
+        set_reason(store, "slots_full");
+        return Ok(Some(Duration::from_secs(2)));
+    }
+    let view = client::json_call(endpoint, &key, "state", None)
+        .map_err(|error| fail(store, "read state", error))?;
+    *checked = Some(seat_settings.version);
     let (mut list, landing) = available(&view, &main, &db)?;
     list.retain(|id| !policy.tasks.contains_key(id));
     let act = generated::seat_act(true, landing, free, !list.is_empty());
     if act != generated::SeatAct::Start {
-        let why = if !free {
-            "slots_full"
-        } else if landing {
-            "landing"
-        } else {
-            "no_work"
-        };
+        let why = if landing { "landing" } else { "no_work" };
         set_reason(store, why);
         return Ok(Some(Duration::from_secs(2)));
     }

@@ -56,7 +56,15 @@ impl Workspace {
                 let missing = std::fs::read_to_string(self.directory.path().join("seat-missing"))
                     .unwrap_or_default();
                 if missing != "key" {
-                    server.env("AC_SEAT_KEY", self.credential("z-main"));
+                    let key = self.directory.path().join("seat.key");
+                    server.env(
+                        "AC_SEAT_KEY",
+                        if key.exists() {
+                            key
+                        } else {
+                            self.credential("z-main")
+                        },
+                    );
                 }
                 if self.directory.path().join("seat-target-bad").exists() {
                     server.env("AC_SEAT_TARGET", "bad");
