@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn an_opencode_worker_is_started_followed_and_closed() {
-    let (w, stand, root) = fixture();
+    let (mut w, stand, root) = fixture();
     let (project, bin) = (root.join("project"), root.join("bin"));
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
@@ -103,6 +103,11 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
     stands(vec![agent("idle", json!({}))], "stalled");
+    super::super::worker_helpers::check_limits(&mut w, &stand, agent("idle", json!({})), |w| pass_command(w).output().unwrap());
+    let stands = |panes: Vec<Value>, standing: &str| {
+        stand.set(panes);
+        assert_eq!(pass(&w), standing);
+    };
     w.apply("report", "w5", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"fixture","observation":"Seen."}]}));
     stands(vec![agent("working", json!({}))], "finishing");
     stands(vec![agent("idle", json!({}))], "finished");
