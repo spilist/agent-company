@@ -84,9 +84,10 @@ Include exactly one additional evidence row in the report.
 {"reference":"ac:queue","observation":"routine"}
 ```
 
-Use `decision` instead of `routine` for motion, interactions, states or data outside the twelve stills, other visible effects or any reserved judgment.
+Use `decision` instead of `routine` for motion, interactions, states or data outside the twelve stills, other visible effects or a judgment the requirements do not settle.
 Explain how to exercise them and supply the relevant evidence on the task.
 When uncertain use `decision`.
+`decision` asks for a recorded choice. Main makes it or asks the commander, as under [Who decides](#who-decides). Report and stop; do not wait for the commander.
 Never include the row for private work or when publication is forbidden.
 A report without this handoff stays outside the queue, including PRs opened before activation.
 
@@ -161,9 +162,10 @@ For changed pixels, inspect the directory named in the hold and use the differen
 Start with `trial` set to the directory's merge ID and `head` set to the integrated PR head.
 Skip the manual fetch and capture.
 Identical stills cannot establish how a tap behaves or how a transition looks.
-A `decision` handoff still requires approval even with no pixel changes.
+A `decision` handoff still requires a recorded choice even with no pixel changes.
 Include the exercised states and observations in the grounds.
-Main asks the question and the queue rechecks the exact `Install <integrated head>` answer.
+Main records its own choice or asks the commander as under [Who decides](#who-decides), and the queue rechecks the exact `Install <integrated head>` answer.
+A choice that stops being clear after the merge leaves the change merged and uninstalled until it is resolved.
 Stop before the manual `worker land` command.
 
 Inspect `.git/ac-landing-pending` for both heads, base, tree, receipt and screen evidence.
@@ -398,17 +400,47 @@ When both widths differ, the phone is on the left.
 Only changed widths appear.
 Include further images as needed for other states, up to eight images in all.
 
-Use `MODE=decision` for any other visible effect or judgment reserved to the commander, including motion, interactions, data outside the sample and changes outside the web tree.
+Use `MODE=decision` for any other visible effect or judgment the change needs, including motion, interactions, data outside the sample and changes outside the web tree.
 For these effects add the relevant captures with `pictures+=(--image-file "$BEFORE" --image-file "$AFTER")`.
 When `MODE=decision`, supply the grounds and pictures on the report's task conversation.
+
+### Who decides
+
+Main decides a routine installation within the task's scope itself and records why.
+Ask the commander only for a judgment the commander reserved, a change of scope or a case main cannot settle, and never answer that question yourself.
+Never infer importance from the number of changed pixels or from wording; judge the change against the original request.
+The installation choice is separate from the [review decision](#review-decision).
+
+For main's own choice set `RESPONDENT="$ME"`; to ask the commander set `RESPONDENT=commander`.
+In `GROUNDS`, say what was checked and why the change is routine or why the commander must decide. The decision history shows these grounds.
 
 ```sh
 AC_WORKSPACE_ENDPOINT="$ENDPOINT" AC_SESSION_CREDENTIAL="$KEY" \
   "$AC" workspace ask "$TASK" "Install this change?" --grounds-file "$GROUNDS" \
-  "${pictures[@]}" --option "Install $head" --option "Hold"
+  "${pictures[@]}" --option "Install $head" --option "Hold" --respondent "$RESPONDENT"
 ```
 
-For a decision, wait for the commander's affirmative choice on that report.
+For main's own choice, set `QUESTION` to the receipt's question ID, `CHOICE` to `Install $head` or `Hold`, `REQUEST` to a fresh key and `FILE` to a new file outside the checkout, then answer from the same session.
+
+```sh
+"$AC" workspace show "$ENDPOINT" "$KEY" |
+  jq -e --arg key "$REQUEST" --arg t "$TASK" --arg q "$QUESTION" --arg choice "$CHOICE" '
+    .threads[] | select(.id==$t) |
+    {key:$key,command:{operation:"answer",thread:$t,question:$q,basis:.basis,body:$choice}}' > "$FILE"
+"$AC" workspace apply "$ENDPOINT" "$KEY" "$FILE"
+```
+
+Land counts main's choice only when all of these hold:
+
+- The same session asked and answered, and the server recorded both as written by main (`main_at_write`). A choice written as main survives relief. An answer written after relief does not count.
+- The question has grounds and offers exactly `Install <head>` for this report and head. The answer is exactly that option, and the question carries every difference image.
+- No commander message appeared on the task after main's question. Read any such message and decide again.
+- No commander hold applies. A commander's choice on this report always wins. A commander's `Hold` or other refusal on any report of the task stands until the commander approves. Main also cannot decide while a commander question on this report is unanswered and was not settled by the commander, for example one withdrawn by main, or while any related commander question is still open or being redone.
+- Withdrawn or stale commander questions from an older report do not block main. An earlier commander approval of another head neither carries over nor blocks main.
+
+Main's own question cannot replace a commander's question in the conversation, whether it is open or answered.
+
+For a question to the commander, wait for the commander's affirmative choice on that report.
 A direct answer must be exactly `Install <head>`.
 Main can also [record a commander comment](../web/Workspace.md#reply-from-a-delegated-cli) choosing that option.
 For a reported task offering just `Install <head>` and `Hold`, main judges the original comment in context and records why it directs installation of that version.
@@ -417,7 +449,7 @@ The recorded choice must still match the exact head under review, including when
 Send comments separately because the decision form appends any opinion to the selected option.
 Leave ambiguous, conditional or retracted instructions open.
 Include every later commander message in the [review](<../crates/ac-cli/src/workspace/Workspace Contract.md>) and explain why the decision still holds.
-The latest unsuperseded commander question offering the exact install option on this task and report determines approval, in the order asked.
+The latest unsuperseded commander question offering the exact install option on this task and report determines the commander's choice, in the order asked.
 An unanswered current question on or affecting the task still holds the merge.
 A refusal, an outstanding related question or a changed report stops the attempt.
 Resolve further commander instructions before proceeding.

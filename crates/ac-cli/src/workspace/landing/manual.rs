@@ -255,21 +255,17 @@ pub(super) fn decision_for(
             shown && answer.is_some_and(|c| c["body"] == expected.as_str()),
         );
     }
-    let held = held == Some(false);
-    let decision = generated::install_decision(commander, held || unsettled, main);
-    let changed = screens::changed(screens).unwrap_or(false);
-    Ok(generated::decision_clear(
+    Ok(generated::install_clear(
         pending,
-        changed,
-        generated::decision_needed(
-            changed,
-            requested,
-            held,
-            commander.is_some() || main.is_some(),
-        ),
-        decision.unwrap_or(false),
+        screens::changed(screens).unwrap_or(false),
+        requested,
+        held == Some(false),
+        unsettled,
+        commander,
+        main,
     ))
 }
+
 
 #[cfg(test)]
 fn attempt(

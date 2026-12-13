@@ -129,12 +129,13 @@ pub fn install_decision(commander: Option<bool>, vetoed: bool, main: Option<bool
     }
 }
 
-/// Changed pixels and a decision report need a recorded choice. So does a commander hold still in
-/// force on this task, or any recorded choice.
+/// The whole installation decision as land and the queue evaluate it. A commander hold, an
+/// unsettled commander question or any recorded choice asks for a decision just as changed pixels and
+/// a decision report do, and only the resulting choice can approve.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn decision_needed(screen: bool, requested: bool, held: bool, recorded: bool) -> bool {
-    ((screen || requested) || held) || recorded
+pub fn install_clear(pending: bool, screen: bool, requested: bool, held: bool, unsettled: bool, commander: Option<bool>, main: Option<bool>) -> bool {
+    decision_clear(pending, screen, (((requested || held) || unsettled) || commander.is_some()) || main.is_some(), install_decision(commander, held || unsettled, main) == Some(true))
 }
 
 #[rustfmt::skip]
@@ -484,7 +485,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "main_eligible" => main_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "commander_unsettled" => commander_unsettled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "install_decision" => install_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "decision_needed" => decision_needed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "install_clear" => install_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "manual_clear" => manual_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_replay" => review_replay(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "serial_entry" => serial_entry(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),

@@ -21,7 +21,7 @@ fn workspace() -> Value {
     )
     .unwrap()
     .evidence;
-    let decision = json!({"thread":"task","actor":"main","landing_review":true,"report":"report","body":json!({"review":evidence,"verdict":"pass"}).to_string()});
+    let decision = json!({"thread":"task","actor":"main","landing_review":true,"main_at_write":true,"report":"report","body":json!({"review":evidence,"verdict":"pass"}).to_string()});
     json!({
         "actor":"main", "main_brief":{"main_session":"main"},
         "threads":[{"id":"task","basis":{"task":{"report":"report"}}}],

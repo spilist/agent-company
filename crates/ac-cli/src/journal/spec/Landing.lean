@@ -85,21 +85,39 @@ def installDecision (commander : Option Bool) (vetoed : Bool) (main : Option Boo
   | some choice => some choice
   | none => if vetoed then none else main
 
-/-- Changed pixels and a decision report need a recorded choice. So does a commander hold still in
-force on this task, or any recorded choice. -/
-def decisionNeeded (screen requested held recorded : Bool) : Bool :=
-  screen || requested || held || recorded
+/-- The whole installation decision as land and the queue evaluate it. A commander hold, an
+unsettled commander question or any recorded choice asks for a decision just as changed pixels and
+a decision report do, and only the resulting choice can approve. -/
+def installClear (pending screen requested held unsettled : Bool) (commander main : Option Bool) : Bool :=
+  decisionClear pending screen (requested || held || unsettled || commander.isSome || main.isSome)
+    (installDecision commander (held || unsettled) main == some true)
+
+theorem a_commander_hold_or_unsettled_question_needs_the_commander
+    (pending screen requested held unsettled : Bool) (main : Option Bool) (h : held = true ∨ unsettled = true) :
+    installClear pending screen requested held unsettled none main = false := by
+  rcases h with h | h <;> simp [installClear, decisionClear, installDecision, h]
+
+theorem commander_approval_on_this_report_clears_without_pending
+    (screen requested held unsettled : Bool) (main : Option Bool) :
+    installClear false screen requested held unsettled (some true) main = true := by
+  simp [installClear, decisionClear, installDecision]
+
+theorem main_approval_clears_only_without_a_hold (screen requested : Bool) :
+    installClear false screen requested false false none (some true) = true := by
+  simp [installClear, decisionClear, installDecision]
+
+theorem changed_pixels_need_a_choice (pending requested held unsettled : Bool) :
+    installClear pending true requested held unsettled none none = false := by
+  simp [installClear, decisionClear, installDecision]
+
+theorem routine_without_records_is_clear :
+    installClear false false false false false none none = true := by rfl
 
 theorem commander_choice_on_this_report_wins (choice vetoed : Bool) (main : Option Bool) :
     installDecision (some choice) vetoed main = some choice := by rfl
 
 theorem main_cannot_lift_a_veto (main : Option Bool) :
     installDecision none true main = none := by rfl
-
-theorem a_commander_hold_needs_the_commander (pending screen requested : Bool) (main : Option Bool) :
-    decisionClear pending (decisionNeeded screen requested true (installDecision none true main).isSome) false
-      ((installDecision none true main).getD false) = false := by
-  simp [decisionClear, decisionNeeded, installDecision]
 
 theorem main_decides_without_veto (choice : Bool) :
     installDecision none false (some choice) = some choice := by rfl
@@ -341,7 +359,7 @@ rust_module rules where
   emit_fn mainEligible
   emit_fn commanderUnsettled
   emit_fn installDecision
-  emit_fn decisionNeeded
+  emit_fn installClear
   emit_fn manualClear
   emit_fn reviewReplay
   emit_fn serialEntry
