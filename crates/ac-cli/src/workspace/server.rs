@@ -27,6 +27,7 @@ mod fold;
 pub(super) mod identity;
 mod push;
 use clock::every;
+mod reading;
 mod repo_files;
 mod sidebar;
 mod state;
@@ -171,6 +172,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/source-observations/{id}", get(source_observation))
         .route("/evidence/{id}", get(super::evidence::read))
         .route("/wiki/{id}", get(super::wiki::read))
+        .route("/wiki/{id}/read", put(reading::record))
         .route(
             "/images",
             post(image_upload).layer(DefaultBodyLimit::max(super::images::LIMIT)),

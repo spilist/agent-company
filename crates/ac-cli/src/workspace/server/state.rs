@@ -1,6 +1,6 @@
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, fold, json, store, terminal,
+    blocking, fold, json, reading, store, terminal,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -74,6 +74,7 @@ pub(super) async fn snapshot(
             }
         }
         fold::annotate(&app.root, &actor.0, &mut view)?;
+        view["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
         let mut answer = json!({"tag": tag});
         answer["view"] = view;
