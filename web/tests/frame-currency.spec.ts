@@ -447,14 +447,15 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
 const terminalPane = (agent: string) => ({ pane: '%1', target: 'work:0.0', agent, cwd: '/work/project', state: 'idle', pending_questions: 0 });
 type TerminalHost = { name: string; sessions: unknown[] | null };
 
-async function openTerminals(page: Page, width: number, answer: () => TerminalHost[] | 'abort', observe: () => boolean = () => true) {
+async function openTerminals(page: Page, width: number, answer: () => TerminalHost[] | 'abort', observe: () => boolean = () => true, first = false) {
   const data = { schema: 'ac.workspace.v3', actor: 'commander', waiting: [], sessions: [], grants: [], commissions: [], questions: [], decisions: [], interpretations: [], frames: [], threads: [], goals: [], links: [], repositories: [], boards: { no_area: { goals: 0, threads: 0 }, list: [] }, comments: [], wiki: { proposals: [], publications: [], owed: [], decisions_made: [] }, delivery: { attempts: [], receivers: [], pending: [] }, wip: { max_open_goals: 5, open_goals: 0, full: false }, retro: { time_kst: '09:00', period_hours: 24, latest: null }, journal: { schema: 'ac.journal.v1', store: 'test-only', observed_at: '2026-12-14T00:00:00.000Z', missions: [], tasks: [] }, overlord: 'https://overlord.test' } as unknown as Workspace;
   const asked: string[] = [];
   await page.clock.install();
   await page.setViewportSize({ width, height: 844 });
   await page.route('https://workspace.test/agent-company/**', async route => {
     const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
-    if (path === 'api/state') await (observe() ? route.fulfill({ json: data }) : route.abort('failed'));
+    // A phone at the root may keep reading the first view, which answers on a path of its own.
+    if (path === 'api/state') await (observe() ? route.fulfill({ json: first && route.request().headers()['ac-view'] === 'first' ? { ...data, view: 'first', written: 0 } : data }) : route.abort('failed'));
     else if (path === 'api/sidebar') { asked.push(path); const hosts = answer(); await (hosts === 'abort' ? route.abort('aborted') : route.fulfill({ json: { hosts } })); }
     else if (path === 'api/quotas') await route.fulfill({ json: { updated_at: Date.now(), accounts: [] } });
     else if (path.startsWith('api/')) await route.fulfill({ status: 404 });
@@ -545,9 +546,11 @@ test('Terminals asks once per reading whatever the host count, and not at all on
   expect(asked.length).toBe(3);
 });
 
-test('a request cancelled by opening a terminal shows no disconnection, while a real outage still does', async ({ page }) => {
+for (const first of [false, true]) test(`a request cancelled by opening a terminal shows no disconnection, while a real outage still does${first ? ' on the first view' : ''}`, async ({ page }) => {
   let lost = 0;
-  await openTerminals(page, 390, () => [{ name: 'here', sessions: [terminalPane('codex')] }], () => lost-- <= 0);
+  const views: string[] = [];
+  page.on('request', request => { if (request.url().endsWith('/api/state')) views.push(request.headers()['ac-view'] ?? ''); });
+  await openTerminals(page, 390, () => [{ name: 'here', sessions: [terminalPane('codex')] }], () => lost-- <= 0, first);
   const banner = page.getByText('Disconnected · showing last observation');
   await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="here|%1"]')).toBeVisible();
   // Any moment the banner is drawn counts, however briefly.
@@ -563,7 +566,10 @@ test('a request cancelled by opening a terminal shows no disconnection, while a 
   lost = 2;
   await page.clock.runFor(3000);
   await expect.poll(() => lost).toBe(1);
+  // The miss before was answered, so this one is again only a miss: nothing red at any moment.
+  await expect(page.locator('body')).not.toHaveAttribute('data-flashed', 'yes');
   await expect(banner).toHaveCount(0);
   await page.clock.runFor(3000);
   await expect(banner).toBeVisible();
+  expect([...new Set(views)].sort()).toEqual(first ? ['first'] : ['board', 'first']);
 });
