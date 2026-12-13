@@ -20,3 +20,11 @@ Withdrawals, replacements and direct answers already use their own closing event
 The conversation keeps the original comment time for its place in the discussion.
 The filter still uses recorded roles and the link still opens the original question.
 The repair merits a second review of the mixed order because the earlier fixture passed with either timestamp.
+
+## Explicit corrections
+
+The [question rules](../../../crates/ac-cli/src/journal/spec/Board/Questions.lean) allow an answered question to have a successor while retaining its answered state.
+The first repair still used a successor time whenever the link existed.
+Adding explicit successors to both answers at `5f765f30` exposed a later summary timestamp than the recognition receipt at both widths.
+The list now selects the event by the recorded state, using the successor only for a superseded question.
+The same test checks the direct answer time against the original answer comment.

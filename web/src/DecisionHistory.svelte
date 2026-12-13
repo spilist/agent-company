@@ -17,7 +17,8 @@
       const answer = q.answer ? messages.get(q.answer) : undefined;
       const next = q.superseded_by ? questions.get(q.superseded_by) : undefined;
       const by = q.state === 'answered' ? q.respondent : '';
-      const at = q.withdrawal?.recorded_at ?? next?.recorded_at ?? q.recognition?.recorded_at ?? answer?.recorded_at;
+      const at = q.state === 'answered' ? q.recognition?.recorded_at ?? answer?.recorded_at
+        : q.state === 'withdrawn' ? q.withdrawal?.recorded_at : next?.recorded_at;
       const main = by && !q.recognition && answer?.actor === by && answer.main_at_write === true;
       const group = by === 'commander' ? 'Commander' : main ? 'Main' : '';
       return [{ q, by, group, at, answer, next, source: conversation(data, root, q.thread, q.id) }];
