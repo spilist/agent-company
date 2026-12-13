@@ -4,7 +4,7 @@
 \* reports keep progressing. Bound=FALSE models two in-flight publications; Yield=FALSE models a
 \* parked report that keeps the lane.
 EXTENDS Naturals, FiniteSets
-CONSTANT Bound, Yield
+CONSTANT Bound, Yield, Invalidate
 Reports == 1..3
 VARIABLES phase, lane, base, main
 vars == <<phase, lane, base, main>>
@@ -41,6 +41,13 @@ Check(i) ==
   /\ base' = [base EXCEPT ![i] = main]
   /\ UNCHANGED <<lane, main>>
 
+Fail(i) ==
+  /\ phase[i] \in {"checking", "ready"}
+  /\ lane = i
+  /\ phase' = [phase EXCEPT ![i] = IF Invalidate \/ @ = "checking" THEN "queued" ELSE @]
+  /\ lane' = 0
+  /\ UNCHANGED <<base, main>>
+
 Merge(i) ==
   /\ phase[i] = "ready"
   /\ lane = i
@@ -50,7 +57,7 @@ Merge(i) ==
   /\ lane' = 0
   /\ UNCHANGED <<base>>
 
-Next == \E i \in Reports : Begin(i) \/ Park(i) \/ Resume(i) \/ Check(i) \/ Merge(i)
+Next == \E i \in Reports : Begin(i) \/ Park(i) \/ Resume(i) \/ Check(i) \/ Fail(i) \/ Merge(i)
 Spec == Init /\ [][Next]_vars
 OnePublication == \A i \in Reports : phase[i] \in {"checking", "ready"} => lane = i
 ParkedNotHolding == \A i \in Reports : phase[i] = "decision" => lane # i

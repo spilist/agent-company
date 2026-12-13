@@ -89,8 +89,12 @@ fn attempts_rotate_a_report_that_cannot_progress() {
         select(&db, &mut items, false, no_hold).unwrap();
         let chosen = items.remove(0).1;
         order.push(chosen.report.clone());
-        // This attempt ended without progress. The claim already counted it.
-        yield_lane(&db, &chosen).unwrap();
+        // A ready report fails final validation before any merge request is sent.
+        let ready = json!({"ready":true});
+        record(&db, &chosen, &json!({"check":ready})).unwrap();
+        reserve(&db, &chosen, &ready).unwrap();
+        record(&db, &chosen, &json!({"hold_reason":"not mergeable"})).unwrap();
+        recover(&db, &queue(&["first", "second", "third"]), false, false).unwrap();
     }
     assert_eq!(
         order,

@@ -54,24 +54,18 @@ pub(super) fn claim(db: &Connection, work: &Work) -> Result<()> {
     Ok(())
 }
 
-/// A report that is not publishing must not keep the lane. Other check fields stay.
+/// A failed final check invalidates its readiness. Only a parked decision still
+/// needs the previous head. A pending merge has its own durable fence.
 pub(super) fn yield_lane(db: &Connection, work: &Work) -> Result<()> {
-    let mut current = snapshot(db, work)?;
-    if current.get("publishing").is_none() {
-        return Ok(());
-    }
-    current
-        .as_object_mut()
-        .ok_or("Invalid landing check")?
-        .remove("publishing");
-    if current.as_object().is_some_and(|fields| fields.is_empty()) {
-        db.execute("DELETE FROM landing_checks WHERE report=?1", [&work.report])?;
-    } else {
-        db.execute(
-            "INSERT OR REPLACE INTO landing_checks VALUES(?1,?2)",
-            params![work.report, current.to_string()],
-        )?;
-    }
+    db.execute(
+        "DELETE FROM landing_checks WHERE report=?1 AND json_type(snapshot,'$.ready') IS NOT 'false'",
+        [&work.report],
+    )?;
+    db.execute(
+        "UPDATE landing_checks SET snapshot=json_remove(snapshot,'$.publishing')
+         WHERE report=?1 AND json_type(snapshot,'$.publishing') IS NOT NULL",
+        [&work.report],
+    )?;
     Ok(())
 }
 
@@ -128,14 +122,10 @@ pub(super) fn record(db: &Connection, work: &Work, facts: &Value) -> Result<()> 
             params![work.report, check.to_string()],
         )?;
     } else if generated::serial_release(
-        false,
-        facts["action"] == "retry",
-        facts["action"] == "done",
-    ) || (facts["hold_reason"].is_string()
-        && facts["ci"] != "pending"
-        && facts["queue"] != true
-        && facts["flight"] != true)
-    {
+        facts["action"] == "retry" || facts["action"] == "done",
+        facts["hold_reason"].is_string(),
+        facts["ci"] == "pending" || facts["queue"] == true || facts["flight"] == true,
+    ) {
         // An in-flight run or a held merge keeps the lane; every other outcome yields it.
         yield_lane(db, work)?;
     }

@@ -163,6 +163,16 @@ pub(super) fn verify(
         && run["name"] == "Verify"
         && run["head_sha"] == sha
         && (pr.is_some() || run["head_branch"] == "main");
+    if let Some((number, base)) = pr
+        && !rows(run, "pull_requests")?.iter().any(|p| {
+            p["number"] == number
+                && p["head"]["sha"] == sha
+                && p["base"]["ref"] == "main"
+                && p["base"]["sha"] == base
+        })
+    {
+        return Err(format!("Verify run does not identify PR #{number} at PR base {base}").into());
+    }
     let current = matches && run["status"] == "completed";
     if current && pr.is_none() && generated::main_red(&conclusion) {
         reserve(red, sha)?;
@@ -183,6 +193,12 @@ pub(super) fn verify(
                 "Verify {event} for {sha} has status {status}, conclusion {outcome}"
             ))
             .into());
+        }
+        // A failed main run is never evidence that this worker needs repair.
+        if pr.is_none() {
+            return Err(
+                format!("Verify push for {sha} has status {status}, conclusion {outcome}").into(),
+            );
         }
         let run_id = run["id"].as_u64();
         let state = match conclusion.as_deref() {
@@ -212,19 +228,6 @@ pub(super) fn verify(
             failed_jobs,
             format!("Verify {event} for {sha} has status {status}, conclusion {outcome}"),
         )
-        .into());
-    }
-    if let Some((number, base)) = pr
-        && !rows(run, "pull_requests")?.iter().any(|p| {
-            p["number"] == number
-                && p["head"]["sha"] == sha
-                && p["base"]["ref"] == "main"
-                && p["base"]["sha"] == base
-        })
-    {
-        return Err(CiHold::pending(format!(
-            "Verify run does not identify PR #{number} at PR base {base}"
-        ))
         .into());
     }
     let id = run["id"].as_u64().ok_or("Missing Verify run ID")?;

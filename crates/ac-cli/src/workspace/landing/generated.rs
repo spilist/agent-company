@@ -196,11 +196,12 @@ pub fn serial_prefer(parked: bool, empty: bool, ready: bool, prior_ready: bool, 
     !parked && ((empty || (ready && !prior_ready)) || ((ready == prior_ready) && (attempts < prior)))
 }
 
-/// A parked, failed or finished report releases the lane it held.
+/// A finished attempt or a hold without outstanding work gives up priority.
+/// A saved decision replaces the snapshot separately.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn serial_release(parked: bool, retry: bool, done: bool) -> bool {
-    (parked || retry) || done
+pub fn serial_release(finished: bool, hold: bool, in_flight: bool) -> bool {
+    finished || (hold && !in_flight)
 }
 
 #[rustfmt::skip]

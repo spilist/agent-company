@@ -37,7 +37,9 @@ These counts describe a model. Wall-clock savings depend on how long each integr
 The [server fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) covers a different case.
 Two decisions remain open, a third report lands, and the fourth fails its screen comparison.
 The fifth can then land before the fourth gets a new head. That extra publication lets other work proceed.
-[SerialPublication.tla](<../../../crates/ac-cli/src/journal/spec/SerialPublication.tla>) models the one-in-flight publication and the parked yield; both variants violate their invariant, and the model is registered in the journal model list.
+[SerialPublication.tla](<../../../crates/ac-cli/src/journal/spec/SerialPublication.tla>) models the one-in-flight publication and the parked yield; the three variants violate their invariants, and the model is registered in the journal model list.
+A failed final validation drops the previous readiness before the next selection.
+A fresh candidate then outranks the failed attempt. An outstanding merge still owns its fence.
 The Rust tests and the server fixture exercise persistence, restart and supersession.
 The worker host could not run the full gate: `cargo xtask verify` stops at Isolation on macOS.
 The delivered candidate ran `cargo test --lib` (252 passed), `cargo xtask formal`, `cargo xtask freshness`, `cargo xtask model-journal`, the document checks and the raw server fixture; the fixture reached the web-driver wait that also fails on the unmodified baseline, so the Linux full gate and the completed fixture remain for the consumer.
@@ -100,7 +102,7 @@ In the clean case the block requested a restart and the second shell read both e
 |---|---|---|
 | Eligible handoff, owner or oldest ready report, load, held attempt and repair | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) | The supervisor reads report order and the gate table under the writer transaction |
 | Publication lane, parked yield, rotation by attempts and lane release | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serialPrefer`/`serialRelease`, [checks](../../../crates/ac-cli/src/workspace/landing/checks.rs) and [supervisor](../../../crates/ac-cli/src/workspace/landing/supervisor.rs) | The saved check, attempt count and one workspace view are the only inputs; no elapsed time or release text is read |
-| One in-flight publication and a parked report not holding the lane | [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) | The concurrent and parked-lane variants violate OnePublication and ParkedNotHolding |
+| One in-flight publication and a parked report not holding the lane | [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) | The concurrent, stale-ready and parked-lane variants violate OnePublication and ParkedNotHolding |
 | CI outcome pending, failure or infra | [verify](../../../crates/ac-cli/src/workspace/landing/verify.rs) and Landing.lean `serialAction` | The workflow run, conclusion, run identity and failed job names come from the API, never from message text |
 | Only one reservation through installation | [SerialLanding.tla](../../../crates/ac-cli/src/journal/spec/SerialLanding.tla) | The early-reservation variant violates OneTurn |
 | Integration identity and conflict | [Git adapter](../../../crates/ac-cli/src/workspace/landing/serial.rs) | Git supplies the merge result and exit status, object IDs and clean checkout |

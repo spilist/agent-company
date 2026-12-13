@@ -242,12 +242,19 @@ theorem equal_priority_preserves_order (ready : Bool) (a b : Nat) :
     serialPrefer false false ready ready a b = true ↔ a < b := by
   cases ready <;> simp [serialPrefer]
 
-/-- A parked, failed or finished report releases the lane it held. -/
-def serialRelease (parked retry done : Bool) : Bool :=
-  parked || retry || done
+theorem fresh_displaces_failed (tried : Nat) (h : 0 < tried) :
+    serialPrefer false false false false 0 tried = true :=
+  (equal_priority_preserves_order false 0 tried).mpr h
 
-theorem parked_report_releases_the_lane (retry done : Bool) :
-    serialRelease true retry done = true := by rfl
+/-- A finished attempt or a hold without outstanding work gives up priority.
+A saved decision replaces the snapshot separately. -/
+def serialRelease (finished hold inFlight : Bool) : Bool :=
+  finished || (hold && !inFlight)
+
+theorem idle_hold_loses_priority : serialRelease false true false = true := by rfl
+
+theorem in_flight_keeps_priority (hold : Bool) :
+    serialRelease false hold true = false := by simp [serialRelease]
 
 /-- The built-in GitHub adapter merges the exact head without an update round.
 CI on the pull request already covers the merged result, so a changed head
