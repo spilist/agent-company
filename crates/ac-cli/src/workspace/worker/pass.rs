@@ -13,7 +13,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let (base, admin) = (base()?, store.join("administration.key"));
     let starter = Path::new(starter);
     let mark = |file: &str| fs::read_to_string(files.join(file)).ok();
-    let (status, marked) = (mark("status"), mark("exit").is_some());
+    let (status, marked) = (super::exit_status(&files), mark("exit").is_some());
     let child = mark("agent").filter(|_| status.is_none());
     let ours = |p: &&overlord::Pane| {
         let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];

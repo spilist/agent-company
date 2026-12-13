@@ -344,7 +344,13 @@ pub(super) fn return_threads(endpoint: &str, key: &Path, name: &str) -> Result<(
 pub(super) fn control(tree: &Path) -> Result<PathBuf> {
     let work = tree.join(".worker");
     let private = work.join(".ac");
-    Ok(if private.try_exists()? { private } else { work })
+    Ok(
+        if private.is_dir() && private.join("worker.json").try_exists()? {
+            private
+        } else {
+            work
+        },
+    )
 }
 
 pub(super) fn held(name: &str) -> Result<(String, PathBuf, PathBuf, Value)> {

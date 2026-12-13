@@ -231,7 +231,7 @@ fn start(
     let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
     while std::time::Instant::now() < until {
         if let Ok(child) = fs::read_to_string(files.join("agent")) {
-            if files.join("status").exists() {
+            if exit_status(&files).is_some() {
                 break;
             }
             if let Ok(panes) = overlord::sessions(&base)
@@ -319,6 +319,14 @@ fn enter(name: &str) -> Result<()> {
         Err(error) => format!("not started: {error}"),
     };
     Ok(fs::write(files.join("status"), status)?)
+}
+
+// Older workers wrote exit records next to their own evidence. Only accept the
+// three forms written by enter, so an unrelated file cannot hide a live child.
+fn exit_status(files: &Path) -> Option<String> {
+    fs::read_to_string(files.join("status"))
+        .ok()
+        .filter(|s| s.parse::<i32>().is_ok() || s == "signal" || s.starts_with("not started: "))
 }
 
 pub fn run(args: &[String]) -> Result<()> {
