@@ -278,7 +278,7 @@ pub struct Condition {
     pub occurrence: Option<super::duty::Occurrence>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Thread {
     pub id: String,
     pub target: Target,

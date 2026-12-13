@@ -1,7 +1,7 @@
 use super::{
     Result,
     board::generated as board,
-    delivery, lifecycle, threads,
+    delivery, lifecycle,
     types::{QuestionView, Target, Thread},
 };
 use crate::journal::{self, generated::Phase};
@@ -201,13 +201,14 @@ pub fn project(
     possible_answers: Vec<PossibleAnswer>,
     session: Option<&str>,
     delivery: &delivery::Projection,
+    every: &[Thread],
 ) -> Result<Brief> {
     let main_session = lifecycle::main_session(db)?;
     let mut instructions = Vec::new();
     let mut superseded_texts = Vec::new();
     if let Some(main) = main_session.as_deref() {
-        for thread in threads::all(db, None)? {
-            if !is_main_thread(&thread, Some(main)) {
+        for thread in every {
+            if !is_main_thread(thread, Some(main)) {
                 continue;
             }
             let rows = commander_rows(db, &thread.id)?;
@@ -331,7 +332,7 @@ pub fn project(
         // Only another session's inbox lacks the main receiver's pending rows.
         let main_only = session
             .filter(|id| *id != main)
-            .map(|_| delivery::project(db, Some(main)))
+            .map(|_| delivery::project(db, Some(main), every))
             .transpose()?;
         main_only
             .as_ref()

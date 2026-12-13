@@ -114,7 +114,7 @@ pub fn basis(db: &Connection, thread: &str) -> Result<wiki::Basis> {
     }
     Ok(basis)
 }
-pub fn all(db: &Connection, session: Option<&str>) -> Result<Vec<Thread>> {
+pub fn all(db: &Connection) -> Result<Vec<Thread>> {
     let rows = db
         .prepare("SELECT id,target,revision,generation,session,route_role FROM workspace_threads ORDER BY rowid")?
         .query_map([], |row| {
@@ -129,7 +129,6 @@ pub fn all(db: &Connection, session: Option<&str>) -> Result<Vec<Thread>> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     rows.into_iter()
-        .filter(|r| session.is_none_or(|s| r.4.as_deref() == Some(s)))
         .map(|(id, target, revision, generation, session, route_role)| {
             let basis = basis(db, &id)?;
             let hold_seconds = held(db, &id)?;

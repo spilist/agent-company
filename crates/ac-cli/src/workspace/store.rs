@@ -200,7 +200,12 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         "SELECT document FROM workspace_sessions ORDER BY id",
         [],
     )?;
-    let threads = super::threads::all(&tx, session)?;
+    let every = super::threads::all(&tx)?;
+    let threads: Vec<_> = every
+        .iter()
+        .filter(|t| session.is_none_or(|s| t.session.as_deref() == Some(s)))
+        .cloned()
+        .collect();
     let mut comments = Vec::new();
     let mut statement = tx.prepare(
         "SELECT sequence,id,thread,actor,body,recorded_at,digest,source,report,report_commit,COALESCE(json_extract(source,'$.kind'),'message') FROM workspace_comments ORDER BY sequence",
@@ -259,20 +264,13 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         [],
     )?;
     let questions = super::conversation::questions(&tx, &threads, viewer)?;
-    let whole = match session {
-        Some(_) => {
-            let all = super::threads::all(&tx, None)?;
-            let asked = super::conversation::questions(&tx, &all, viewer)?;
-            Some((all, asked))
-        }
-        None => None,
-    };
-    let (every, asked) = whole
-        .as_ref()
-        .map_or((&threads, &questions), |(all, asked)| (all, asked));
-    let possible_answers = super::brief::possible_answers(&tx, viewer, &journal, every, asked)?;
-    let mut goals = super::board::goals(&journal, every, asked);
-    let decisions = super::board::decisions(&journal, every, asked);
+    let all_questions = session
+        .map(|_| super::conversation::questions(&tx, &every, viewer))
+        .transpose()?;
+    let asked = all_questions.as_ref().unwrap_or(&questions);
+    let possible_answers = super::brief::possible_answers(&tx, viewer, &journal, &every, asked)?;
+    let mut goals = super::board::goals(&journal, &every, asked);
+    let decisions = super::board::decisions(&journal, &every, asked);
     let mut conditions = standing(&tx, root)?;
     super::duty::attach(&tx, &mut conditions)?;
     super::board::order(&mut conditions);
@@ -290,7 +288,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         })
         .collect();
     let work_sources = super::work_sources::project(&tx, &interpretations)?;
-    let delivery = super::delivery::project(&tx, session)?;
+    let delivery = super::delivery::project(&tx, session, &every)?;
     super::board::mark(&mut comments, &frames, &wiki);
     let threads = super::board::threads(
         &tx,
@@ -358,7 +356,8 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     }
     let idle_offer = super::idle_offer::project(&journal, &threads, &questions, &hold_details);
     let links = super::links::all(&boards, &wiki, &repositories);
-    let main_brief = super::brief::project(&tx, &journal, possible_answers, session, &delivery)?;
+    let main_brief =
+        super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?;
     let counts = super::push::devices::counts_readonly(root);
     let perf = super::perf::status(root);
     Ok(View {
