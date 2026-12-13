@@ -8,7 +8,7 @@ fn install() -> String {
     format!("Install {HEAD}")
 }
 
-/// Append one main decision after any earlier commander answer.
+/// Append one main decision after `approve`'s commander answer (sequence 1).
 fn main_approves(view: &mut Value, report: &str) {
     view["questions"].as_array_mut().unwrap().push(json!({
         "id":"mq","thread":"task","actor":"main","respondent":"main","state":"answered",
@@ -134,11 +134,14 @@ fn unanswered_commander_question_needs_a_withdrawal() {
 
 #[test]
 fn only_the_same_install_decision_carries_a_replaced_question() {
-    // Both questions belong to an earlier report, so no commander choice decides this head and
-    // main's approval clears only while the replacement carries the open original.
+    // Both questions offer an older head on an earlier report, so no commander choice decides
+    // this head and main's approval clears only while the replacement carries the open original.
     let mut view = workspace();
     approve(&mut view);
+    let older = format!("Install {OLDER}");
     view["questions"][0]["basis"]["task"]["report"] = json!("earlier");
+    view["questions"][0]["options"][0] = json!(older);
+    view["comments"][0]["body"] = json!(older);
     let mut original = view["questions"][0].clone();
     original["id"] = json!("original");
     original["answer"] = Value::Null;
@@ -157,9 +160,8 @@ fn only_the_same_install_decision_carries_a_replaced_question() {
             v["comments"][0]["body"] = json!("Monday");
         }),
         ("another head", |v| {
-            let older = format!("Install {OLDER}");
-            v["questions"][1]["options"][0] = json!(older);
-            v["comments"][0]["body"] = json!(older);
+            v["questions"][1]["options"][0] = json!(install());
+            v["comments"][0]["body"] = json!(install());
         }),
         ("another report", |v| {
             v["questions"][1]["basis"]["task"]["report"] = json!("other")
