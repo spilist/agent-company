@@ -3,7 +3,7 @@
   import { repositoryRequest } from './repositoryRequest.ts';
   import ReaderRecord from './ReaderRecord.svelte';
   import WikiContents from './WikiContents.svelte';
-  import { publicationLabel } from './publicationReading.ts';
+  import { publicationLabel, rememberReading } from './publicationReading.ts';
   import ReviewEvidence from './ReviewEvidence.svelte';
   import { conversation, publication, wikiAddress } from './wikiLinks.ts';
   import type { Workspace } from './workspace.ts';
@@ -28,6 +28,10 @@
   const content = $derived(html && reader
     ? (isFile ? reader.links.render(html, { repo, path }) : reader.links.article(html)).html : html);
   const token = $derived(reader?.token);
+  const unreadDigest = $derived(token && !query?.has('read') && content && !data.read_publications?.includes(id) && page?.digest);
+  $effect(() => {
+    if (token && unreadDigest) return rememberReading(root, token, id, unreadDigest);
+  });
   let headings = $state.raw<HTMLElement[]>([]);
   $effect(() => {
     if (!isFile || !token) return;
