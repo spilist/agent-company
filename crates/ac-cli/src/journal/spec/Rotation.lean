@@ -133,7 +133,11 @@ def attributed (d : Delivery) : Bool :=
 
 def testMarked (existing additional : Bool) : Bool := existing || additional
 
-def automaticDelivery (localHost confirmed : Bool) : Bool := localHost && confirmed
+/-- A local start is automatic only when the controller confirmed that seat start.
+A peer start is automatic only when the controller registered the peer's reservation
+for the same session and task. Neither origin can borrow the other's evidence. -/
+def automaticDelivery (localHost confirmed peerRegistered : Bool) : Bool :=
+  if localHost then confirmed else peerRegistered
 
 def controllerRecent (ageSeconds : Nat) : Bool := ageSeconds < 30
 
@@ -150,6 +154,8 @@ inductive Pickup where
   | off | unobserved | testOnly | inUse
   deriving Repr, DecidableEq
 
+/-- `ready` says the start loop on this host was observed current. Only the local seat tick
+is such an observation; a peer's timer is not observed, so a peer never reaches `inUse`. -/
 def pickup (enabled ready fit automaticWork automaticTest : Bool) : Pickup :=
   if !enabled then .off
   else if !ready then .unobserved
@@ -166,6 +172,12 @@ theorem stalled_controller_cannot_claim_use (fit work test : Bool) :
 theorem use_requires_fit_and_automatic_work (enabled ready fit work test : Bool) :
     pickup enabled ready fit work test = .inUse → ready = true ∧ fit = true ∧ work = true := by
   cases ready <;> cases enabled <;> cases fit <;> cases work <;> cases test <;> decide
+
+theorem local_delivery_never_uses_peer_evidence (peerRegistered : Bool) :
+    automaticDelivery true false peerRegistered = false := by simp [automaticDelivery]
+
+theorem peer_delivery_needs_peer_registration (confirmed : Bool) :
+    automaticDelivery false confirmed false = false := by simp [automaticDelivery]
 
 /-- Peer offers are point-in-time observations, never a lease on assigned work. -/
 def offerCurrent (ageMs aheadMs : Nat) : Bool :=
