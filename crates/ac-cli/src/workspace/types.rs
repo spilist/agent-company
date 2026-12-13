@@ -421,3 +421,14 @@ pub struct View {
     /// Installed state-build timing (one metric, live board only).
     pub perf: super::perf::Perf,
 }
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerLimit {
+    pub kind: String,
+    pub after_seq: u64,
+    pub failed_at: u64,
+    pub finished_at: u64,
+    pub retry_after_ms: Option<u64>,
+    pub provider_session: String,
+}

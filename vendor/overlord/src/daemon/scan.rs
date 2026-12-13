@@ -57,6 +57,7 @@ pub(super) struct Session {
     pub(super) latest_request: Option<String>,
     pub(super) latest_response: Option<String>,
     pub(super) activity: Option<String>,
+    pub(super) terminal: Option<crate::file_state::Terminal>,
     pub(super) task: Option<crate::file_state::Task>,
     pub(super) pending_questions: usize,
     pub(super) recent_links: Vec<crate::file_state::RecentLink>,
@@ -89,6 +90,7 @@ fn build_session(pane: tmux::Pane) -> Session {
         latest_request: None,
         latest_response: None,
         activity: None,
+        terminal: None,
         task: None,
         pending_questions: 0,
         recent_links: Vec::new(),
@@ -163,6 +165,7 @@ pub(super) fn scan(states: &States) -> Vec<Session> {
         s.latest_request = observed.latest_request;
         s.latest_response = observed.latest_response;
         s.activity = observed.activity;
+        s.terminal = observed.terminal;
         s.task = observed.task;
         s.pending_questions = observed.pending_questions;
         s.recent_links = crate::file_state::sanitize_links(&s.cwd, &observed.recent_links);
@@ -247,7 +250,7 @@ fn insert_state_fields(
     let approx = st.is_some_and(|x| x.approx);
     let unseen =
         !settling.contains(&s.pane.id) && stop_fingerprint(s).is_some_and(|fp| seen.get(&s.pane.id) != Some(&fp));
-    let extras = json!({
+    let mut extras = json!({
         "state": st.map(|x| x.kind).unwrap_or("running"),
         "state_at": st.map(|x| x.since),
         "task": s.task,
@@ -265,6 +268,11 @@ fn insert_state_fields(
         "message": null,
         "session_id": st.and_then(|x| x.session_id.clone()),
     });
+    if let Some(terminal) = &s.terminal
+        && extras["task"].is_object()
+    {
+        extras["task"]["terminal"] = json!(terminal);
+    }
     if let Value::Object(map) = extras {
         obj.extend(map);
     }

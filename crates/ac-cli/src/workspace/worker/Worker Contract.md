@@ -250,6 +250,34 @@ A v1 database, resumed older sessions, nonstandard process names and multiple ne
 OpenCode does not supply a draft check for guarded delivery.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
 
+### OpenCode worker limits
+
+The [native observer](../../../../../vendor/overlord/src/file_state/opencode/terminal.rs) projects `task.terminal` for completed OpenCode turns.
+It reads the session and up to sixteen idle events by descending sequence in one SQLite snapshot.
+The latest event must match the session's outcome and idle time.
+A failed summary permits looking past consecutive no-route failures.
+A success, interruption, malformed event or different error ends the search.
+Only typed Go and free limit errors with integer status 429 qualify.
+Generic rate limits remain separate.
+Older daemons omit the field, missing schema is unsupported and inconsistent evidence is unknown.
+
+Local and peer supervisors use the [same check](outcome.rs) for a stalled worker.
+The registered provider session and active assigned sortie must match, and the failure must fall between take and turn completion.
+Keep peer and controller clocks synchronized.
+A second indexed lookup finds the latest preceding success or interruption in the session.
+Its successor sequence (zero without a resolution), the limit category and the sortie identify the episode across restarts.
+Repeats and a subsequent routing failure in the episode share one request key.
+A new resolution allows a later failure to generate another notice.
+
+The controller sends a dated observation through the existing [wait notice](<../delivery/Delivery Contract.md>) path to the current main.
+The task continues running and the pass takes its ordinary action.
+The message includes the provider retry delay at failure when available.
+It cannot establish which usage window ran out.
+Check current progress and quota reset before resuming, especially if main was unavailable at the time.
+A later recovery leaves the historical message intact.
+No provider error text, response or account is included.
+See the [qualification record](<../../../../../docs/design/reviews/Worker Limits.md>) before enabling the observer.
+
 ## Machine evidence
 
 Select **Machines** on the left rail below Tokens, or read `.seat.machines` in `ac workspace show`.
@@ -438,7 +466,8 @@ A tick does one thing:
   The answer covers only the key's own session: whether its `NAME-grant` exists, revoked or not, whether it took or reported TASK, whether TASK's conversation is assigned to it, and its provider session.
   An absent task gives false facts, and a finished worker's deleted key is refused as for `state`, so the tick fails until the peer's copy is gone.
   A controller without this route answers `404` and every follow tick fails, so upgrade the controller before its peers.
-  The answer stays about a hundred bytes however many tasks and comments the workspace holds; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
+  OpenCode also includes the current owned sortie and up to two recent limit notice IDs.
+  The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
 - Otherwise, with a free slot, it sends `reserve` with its survey, mapped repositories and free slot count.
   Under the controller's seat and launch locks, `reserve` applies the seat switch, the landing backlog and the seat candidate rule, requires a current survey with at least one fit CLI under the central skip list and a mapped repository (`peerStart` in [Rotation.lean](../../journal/spec/Rotation.lean)), takes a numbered name as a restart does and records the reservation in the `peer_starts` table of `worker-resume.sqlite`.
 - The peer chooses the CLI with its own rotation cursor and login check and the controller's skip list, so OpenCode and every other recognized CLI take their turn, then claims a slot and opens the window as a local start does.

@@ -1,10 +1,12 @@
 //! OpenCode v2 stores busy and idle timestamps in the database held by the TUI or its private server.
 //! A directory by itself cannot identify a live session.
+mod terminal;
 use super::{Observation, State, Task};
 use crate::procs::{self, Agent};
 use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 use std::time::Duration;
+pub(crate) use terminal::Terminal;
 
 fn database(path: &Path) -> bool {
     path.file_name()
@@ -69,7 +71,8 @@ fn timestamp(row: &rusqlite::Row, index: usize) -> Option<Option<u64>> {
 }
 
 fn current(db: &Connection, cwd: &str, started: u64) -> Option<Observation> {
-    let mut query = db
+    let snapshot = db.unchecked_transaction().ok()?;
+    let mut query = snapshot
         .prepare(
             "SELECT id, time_created, time_busy, time_idle FROM session_v2
          WHERE directory = ?1 AND parent_id IS NULL AND time_archived IS NULL
@@ -85,7 +88,13 @@ fn current(db: &Connection, cwd: &str, started: u64) -> Option<Observation> {
     if rows.next().ok()?.is_some() || id.is_empty() || id.len() > 128 || created > crate::now_ms() {
         return None;
     }
-    Some(observation(id, created, busy, idle))
+    let mut reading = observation(id.clone(), created, busy, idle);
+    if busy <= idle
+        && let Some(end) = idle
+    {
+        reading.terminal = Some(terminal::read(&snapshot, &id, created, millis(end)));
+    }
+    Some(reading)
 }
 
 fn observation(id: String, created: u64, busy: Option<u64>, idle: Option<u64>) -> Observation {
