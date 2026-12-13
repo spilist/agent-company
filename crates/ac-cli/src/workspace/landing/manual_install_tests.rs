@@ -148,6 +148,12 @@ fn only_an_install_replacement_resolves_the_original_question() {
     main_approves(&mut view, "report");
     assert!(clear(&view));
 
+    // An earlier approval cannot override an unresolved question on its own.
+    let mut earlier = view.clone();
+    earlier["questions"][0]["basis"]["task"]["report"] = json!("earlier");
+    earlier["questions"][1]["basis"]["task"]["report"] = json!("earlier");
+    assert!(clear(&earlier));
+
     view["questions"][1]["options"] = json!(["Monday", "Tuesday"]);
     view["comments"][0]["body"] = json!("Monday");
     assert!(!clear(&view));
