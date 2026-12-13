@@ -233,7 +233,15 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
             None => true,
             Some(session) => session == main || !registered.contains(session),
         };
-        if generated::seat_candidate(ready, taken, false, predecessor, routed) && goal_ok {
+        if generated::seat_candidate(
+            ready,
+            taken,
+            false,
+            predecessor,
+            routed,
+            crate::workspace::perf::automatic(id),
+        ) && goal_ok
+        {
             out.push(id.to_owned());
         }
     }
