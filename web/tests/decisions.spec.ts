@@ -35,7 +35,8 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await f.connect(touch);
     await f.enroll(); await f.frame(first);
     const source = f.show().comments[0].source;
-    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request' });
+    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'Original installation mission', intent: 'Own installation failures.', source, reason: 'Interpret the original request' });
+    await f.apply('commander', { operation: 'place_goal', mission: goal.result.object, area: 'board', previous: null, reason: 'Short navigation label.', mission_revision: 1, display_title: 'First use works' });
     const task = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal.result.object, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
     await page.goto(`${f.origin}/agent-company/`);
     await expect(region(page)).toContainText('No decision is waiting for you.');
@@ -44,6 +45,7 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('region', { name: 'Decisions waiting for you', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Needs me/ })).toHaveCount(0);
+    await expect(page.locator(`[data-goal="${goal.result.object}"] .goal-head a`).first()).toHaveText('First use works');
     await shots('none', 0);
 
     const one = await ask(first, 'Which scope is reserved for this observation?', ['Installation only', 'Whole first use']);
@@ -339,7 +341,8 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     const thread = await f.say(page, 'Make first use work without my help.');
     await f.enroll(); await f.frame(thread);
     const source = f.show().comments[0].source;
-    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request' });
+    const goal = await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'Original installation mission', intent: 'Own installation failures.', source, reason: 'Interpret the original request' });
+    await f.apply('commander', { operation: 'place_goal', mission: goal.result.object, area: 'board', previous: null, reason: 'Short navigation label.', mission_revision: 1, display_title: 'First use works' });
     await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal.result.object, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' });
     const id = (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: BODY, options: ['Installation only', 'Whole first use'], respondent: 'commander', grounds: GROUNDS, affects: [], supersedes: null })).key as string;
 
