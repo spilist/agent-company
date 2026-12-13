@@ -124,6 +124,11 @@ The server reports each conversation's standing, whether its interpretation is s
 A post-it shows its title and the first line of the last thing said, who said it and when; opening a conversation retains the surrounding board and its arrangement. A conversation with work shows one line of it above its messages, the work's state and its latest report, which opens to the report, its evidence and the last assessment; there is no separate work tab.
 Search states its omitted scope.
 The **Decisions** heading counts the cards in the current view.
+Open **History** beside **Decisions** to read past answers, withdrawals and replacements in this view, newest first.
+History uses the questions and answer comments already loaded with the board.
+Expand a question to see its outcome and grounds. **Open in conversation** goes to the original question, including attached evidence.
+**Commander** includes choices recognized from a commander comment. **Main** includes only answers whose linked comment records the respondent as main when written (`main_at_write: true`).
+Answers without that evidence remain under **All** with their respondent. History never adds to the waiting count or grants approval.
 **Decisions** lists questions waiting for the connected identity, longest wait first.
 Each card shows up to three lines of the question, a direct link to its subject when known, a link to the full decision, then the waiting time, repository at company level when known, and goal or board.
 Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID` or `--about thread:THREAD_ID` to name the subject.
