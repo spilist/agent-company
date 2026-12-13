@@ -167,6 +167,10 @@ Main asks the question and the queue rechecks the exact `Install <integrated hea
 Stop before the manual `worker land` command.
 
 Inspect `.git/ac-landing-pending` for both heads, base, tree, receipt and screen evidence.
+If the discussion changes before launch, the queue requests a fresh main decision after Verify passes on the merge.
+Read the new discussion and record the decision on the same report using the new notice.
+Keep the original merge hold in place.
+The installer reservation records the receipt used for launch, so later replies cannot change the installation evidence or trigger another launch.
 Watch Verify on the actual merge and then `$STORE/landing-install.json` for the unit name.
 Check `systemctl --user status "$unit"`, the live board, the installed revision and the task’s installation comment.
 Inspect installed captures and assess as under **Install the held merge**.

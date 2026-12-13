@@ -25,6 +25,13 @@ A new main can rely on a recorded decision made as main.
 A worker comment cannot become a decision through promotion.
 The latest main review record bound to that report takes precedence even if malformed or amended.
 The separate installation decision still applies.
+
+[PR 376 review](https://github.com/spilist/agent-company/pull/376#issuecomment-7677103500) identified a recovery gap at `5a96777b`.
+Leaving a reply in the [isolated serial fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) stopped the queue at `Integrated review changed after reservation` before it checked the push.
+Merge confirmation compared the discussion to the immutable hold on every poll, so even a new decision could never reach the installer.
+The earlier fixture removed the late finding.
+The queue now confirms the reserved merge independently, checks the current discussion before launch and saves the approved receipt with the installer reservation.
+The fixture keeps the reply, requires a fresh notice and pass, adds another reply after launch and checks the installed revision and recorded receipt.
 A final workspace read after collecting the GitHub comments catches a correction made while the last request was in flight.
 Before installation the queue checks main’s decision again.
 An ordinary main reply clears an outstanding question in the conversation.

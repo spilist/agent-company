@@ -206,7 +206,7 @@ fn publish(
     }
 }
 
-fn proof(root: &Path, repo: &Path, gh: &GitHub, work: &Work) -> Result<Value> {
+fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Result<Value> {
     let pending = repo.join(PENDING);
     let hold = read(&pending)?;
     if hold["task"] != work.task || hold["report"] != work.report || hold["reported"] != work.commit
@@ -228,7 +228,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, work: &Work) -> Result<Value> {
         return Err("Queue needs the reserved merge at the tip of main".into());
     }
     let reservation = root.join("landing-install.json");
-    let installed = if reservation.try_exists()? {
+    if reservation.try_exists()? {
         let record = read(&reservation)?;
         if record["report"] != work.report
             || record["commit"] != sha
@@ -241,31 +241,31 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, work: &Work) -> Result<Value> {
         if status["status"] != "installed" {
             return Err(format!("Waiting for installer {status}").into());
         }
-        true
-    } else {
-        false
-    };
-    Ok(json!({"merged_commit":sha, "fenced":true, "installed":installed, "hold":hold}))
-}
-
-fn install(
-    root: &Path,
-    repo: &Path,
-    work: &Work,
-    sha: &str,
-    actor: &str,
-    hold: &Value,
-) -> Result<()> {
+        // Older launch records used the original merge receipt exclusively.
+        let review = record.get("review").unwrap_or(&hold["review"]);
+        return Ok(
+            json!({"merged_commit":sha,"fenced":true,"installed":true,"hold":hold,"receipt":review}),
+        );
+    }
+    let head = hold["head"].as_str().ok_or("Missing integration head")?;
+    let receipt = super::external::collect(
+        gh,
+        hold["pr"].as_u64().ok_or("Missing reserved PR")?,
+        head,
+        hold["base"].as_str().ok_or("Missing reserved base")?,
+    )?;
     let view = serde_json::to_value(store::show(root, None, Some(actor))?)?;
     let report = manual::report(&view, &work.task)?;
-    let receipt = super::external::Receipt {
-        evidence: hold["review"].clone(),
-    };
+    if report["id"] != work.report {
+        return Err("Installation report changed".into());
+    }
     let (verdict, detail) = receipt.verdict(&view, &work.task, &work.report);
+    if verdict == "unknown" {
+        return Ok(json!({"review_request":detail,"hold_reason":detail}));
+    }
     if verdict != "pass" {
         return Err(format!("Installation review held. {detail}").into());
     }
-    let head = hold["head"].as_str().ok_or("Missing integration head")?;
     if !manual::decision_for(
         &view,
         &work.task,
@@ -276,19 +276,24 @@ fn install(
     )? {
         return Err("Installation decision no longer clear".into());
     }
+    Ok(json!({"merged_commit":sha,"fenced":true,"receipt":receipt.evidence}))
+}
+
+fn install(root: &Path, repo: &Path, work: &Work, sha: &str, receipt: &Value) -> Result<()> {
     clean(repo)?;
     line(repo, &["merge", "--ff-only", sha])?;
     if line(repo, &["rev-parse", "HEAD"])? != sha {
         return Err("Primary main differs from verified merge".into());
     }
     let runner = env::var_os("AC_LANDING_SYSTEMD_RUN").unwrap_or_else(|| "systemd-run".into());
-    installer::launch(
+    installer::launch_reviewed(
         root,
         &work.report,
         repo,
         sha,
         &env::current_exe()?,
         Path::new(&runner),
+        Some(receipt),
     )?;
     Ok(())
 }
@@ -315,7 +320,7 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
     };
     let mut held = pending.try_exists()?;
     let mut facts = if held {
-        observe(proof(root, &repo, &gh, work))
+        observe(proof(root, &repo, &gh, actor, work))
     } else {
         Value::Null
     };
@@ -348,17 +353,17 @@ pub(super) fn advance(root: &Path, actor: &str, work: &Work, check: &Value) -> R
                     &repo,
                     work,
                     merged.ok_or("Missing verified merge")?,
-                    actor,
-                    &facts["hold"],
+                    &facts["receipt"],
                 )?;
                 return Ok(json!({"action":action,"merged":true}));
             }
             Action::Done => {
                 let sha = merged.ok_or("Missing installed merge")?;
                 let hold = &facts["hold"];
+                let receipt = &facts["receipt"];
                 return Ok(
-                    json!({"action":action,"review":"pass","review_commit":hold["head"],"review_receipt":hold["review"].to_string(),
-                    "review_detail":format!("Installed {sha}. {} {}. Screens {}",hold["review"]["reference"],hold["review"]["observation"],hold["screens"]["outcome"])}),
+                    json!({"action":action,"review":"pass","review_commit":hold["head"],"review_receipt":receipt.to_string(),
+                    "review_detail":format!("Installed {sha}. {} {}. Screens {}",receipt["reference"],receipt["observation"],hold["screens"]["outcome"])}),
                 );
             }
             _ => return Err("Unexpected ac queue action".into()),

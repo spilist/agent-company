@@ -399,13 +399,6 @@ fn confirmed(gh: &GitHub, reservation: &Value) -> Result<String> {
         if !oid(tree) || actual.as_deref() != Some(tree) {
             return Err("Merge tree differs from the verified integration".into());
         }
-        let mut reviewed = pr.clone();
-        reviewed["base"]["sha"] = reservation["base"].clone();
-        if !receipt(gh, number, field(reservation, "head")?, &reviewed)?
-            .matches(&reservation["review"])
-        {
-            return Err("Integrated review changed after reservation".into());
-        }
     }
     if !generated::captured_tree(&expected, &actual) {
         return Err("Merge tree differs from the photographed tree. Keep landing held".into());

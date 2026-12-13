@@ -429,6 +429,12 @@ fn main() {
         ),
         "fake-systemd-run" => {
             use std::os::unix::process::CommandExt;
+            writeln!(
+                append(&path.with_file_name("launches")),
+                "{}",
+                args.last().unwrap()
+            )
+            .unwrap();
             std::process::Command::new(args[6])
                 .args(&args[7..])
                 .process_group(0)
