@@ -120,6 +120,10 @@ pub(super) fn window(
             .as_nanos()
     );
     record["request"] = json!(request);
+    if record["go_fallback"] == true {
+        // The pane need not inherit the selecting service's environment.
+        record["quota_base"] = json!(base);
+    }
     let (begun, _) = begin(&record, &tree, &files).map_err(StartFailure::held)?;
     let cwd = begun.cwd.to_string_lossy();
     let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());

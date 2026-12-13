@@ -1,5 +1,16 @@
 use super::*;
 use std::fs;
+#[path = "open_code_entry.rs"]
+pub(crate) mod entry;
+pub(super) fn pickup(cli: &str, discover: bool) {
+    pickup_with(cli, discover, |_, _| {});
+}
+pub(super) fn pickup_with(cli: &str, discover: bool, before: impl FnOnce(&Workspace, &Overlord)) {
+    pickup_through(cli, discover, before, |_, _, _| {});
+}
+
+/// The free form of `opencode-go/custom`, which the fixture service sets as its pair.
+const FREE: &str = "opencode/custom-free";
 
 #[test]
 fn agy_is_discovered_and_entered_from_the_seat_tick() {
@@ -9,6 +20,18 @@ fn agy_is_discovered_and_entered_from_the_seat_tick() {
 #[test]
 fn open_code_go_is_discovered_and_entered_from_the_seat_tick() {
     pickup("opencode", true);
+}
+
+#[test]
+fn open_code_starts_free_only_while_go_is_exhausted() {
+    pickup_with("opencode", true, |w, stand| {
+        let root = w.directory.path();
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+        let mut windows = go_windows();
+        windows[0]["remaining"] = json!(0);
+        stand.quotas(json!({"accounts":[{"id":"go:1a40d318853e04e906f7","provider":"go","updated_at":now,"windows":windows}]}));
+        fs::write(root.join("free-only"), "").unwrap();
+    });
 }
 
 #[test]
@@ -37,26 +60,8 @@ pub(super) fn install(root: &Path, stand: &Overlord, cli: &str) {
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(file, content.to_string()).unwrap();
     let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
-    let allowance = json!({"asOfMs":now,"window":{"usedPercent":2,"resetsAtMs":now+600000},"weekly":{"usedPercent":99,"resetsAtMs":now+700000}});
     let bin = root.join("bin").join(cli);
-    fs::write(
-        &bin,
-        format!(
-            r#"#!/bin/sh
-if [ "$1 $2" = "usage --json" ]; then
-  echo probe >> "$HOME/checks"
-  echo '{{"allowance":{allowance}}}'
-else
-  if [ -n "$OPENCODE_CONFIG_CONTENT" ]; then
-    printf '%s' "$OPENCODE_CONFIG_CONTENT" > .worker/config
-  fi
-  printf '%s\n' "$HOME" "$PWD" "$@" > .worker/seen
-fi
-"#
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(bin, PermissionsExt::from_mode(0o755)).unwrap();
+    fake(&bin);
     let mut extensions =
         vec![json!({"id":cli,"kind":"agent","builtin":true,"enabled":true,"missing_requires":[]})];
     let mut windows = json!([{"remaining":70}]);
@@ -68,6 +73,50 @@ fi
     if cli == "opencode" {
         windows = go_windows();
     }
+    finish(stand, cli, provider, now, extensions, windows);
+}
+
+/// A stand-in CLI: Muse usage, the OpenCode model list (`opencode/custom-free` and its Go form
+/// unless `$HOME/models` replaces it), and otherwise a record of how it was entered.
+pub(crate) fn fake(bin: &Path) {
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    let allowance = json!({"asOfMs":now,"window":{"usedPercent":2,"resetsAtMs":now+600000},"weekly":{"usedPercent":99,"resetsAtMs":now+700000}});
+    fs::write(
+        bin,
+        format!(
+            r#"#!/bin/sh
+if [ "$1 $2" = "usage --json" ]; then
+  echo probe >> "$HOME/checks"
+  echo '{{"allowance":{allowance}}}'
+elif [ "$1" = "models" ]; then
+  echo "$PWD $*" >> "$HOME/model-checks"
+  printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$HOME/model-config"
+  if [ -e "$HOME/models" ]; then
+    while IFS= read -r line; do echo "$line"; done < "$HOME/models"
+  else
+    printf '%s\n' opencode/custom-free opencode-go/custom opencode-go/kimi-k3
+  fi
+else
+  if [ -n "$OPENCODE_CONFIG_CONTENT" ]; then
+    printf '%s' "$OPENCODE_CONFIG_CONTENT" > .worker/config
+  fi
+  printf '%s\n' "$HOME" "$PWD" "$@" > .worker/seen
+fi
+"#
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(bin, PermissionsExt::from_mode(0o755)).unwrap();
+}
+
+fn finish(
+    stand: &Overlord,
+    cli: &str,
+    provider: &str,
+    now: u64,
+    extensions: Vec<Value>,
+    windows: Value,
+) {
     stand.extensions(extensions);
     let id = if cli == "muse" {
         "muse:ffbc2dfc402782325da7".to_owned()
@@ -88,7 +137,7 @@ fn go_windows() -> Value {
     json!([{"label":"5h","remaining":70},{"label":"7d","remaining":30},{"label":"month","remaining":50}])
 }
 
-pub(super) fn enter(root: &Path, cli: &str, name: &str) {
+pub(crate) fn enter(root: &Path, home: &Path, cli: &str, name: &str) {
     let tree = root.join("slots/1/tree");
     let files = tree.join(".worker");
     let enter = || {
@@ -99,10 +148,11 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
             .env("PATH", "/usr/bin:/bin")
             .env("TMUX_PANE", "%5")
             .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/changed")
+            .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/changed-free")
             .output()
             .unwrap()
     };
-    let store = root.join(".local/share/opencode/opencode.db");
+    let store = home.join(".local/share/opencode/opencode.db");
     if cli == "opencode" && store.exists() {
         let db = rusqlite::Connection::open(&store).unwrap();
         let change = |key: &str| {
@@ -124,18 +174,33 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
         String::from_utf8_lossy(&output.stderr)
     );
     let seen = fs::read_to_string(files.join("seen")).unwrap();
+    if cli == "opencode" {
+        // The free model is pinned, and the Go provider opens only with a known positive balance.
+        let mut expected =
+            json!({"model":FREE,"small_model":FREE,"enabled_providers":["opencode"]});
+        if !root.join("free-only").exists() {
+            expected["enabled_providers"] = json!(["opencode", "opencode-go"]);
+        }
+        // The pinned models were listed before the slot was claimed, standalone as the start
+        // runs only for a database login.
+        let checks = fs::read_to_string(home.join("model-checks")).unwrap();
+        let wanted = if store.exists() {
+            "models --standalone"
+        } else {
+            "models"
+        };
+        assert!(
+            checks.lines().all(|l| l.ends_with(&format!(" {wanted}"))),
+            "{checks}"
+        );
+        let config: Value =
+            serde_json::from_slice(&fs::read(files.join("config")).unwrap()).unwrap();
+        assert_eq!(config, expected);
+    }
     let flags = match cli {
         "agy" => "--dangerously-skip-permissions\n-i".to_owned(),
-        "opencode" if store.exists() => {
-            let config: Value =
-                serde_json::from_slice(&fs::read(files.join("config")).unwrap()).unwrap();
-            assert_eq!(
-                config,
-                json!({"model":"opencode-go/custom","enabled_providers":["opencode-go"]})
-            );
-            "--auto\n--standalone\n--prompt".to_owned()
-        }
-        "opencode" => "--model\nopencode-go/custom\n--auto\n--prompt".to_owned(),
+        "opencode" if store.exists() => "--auto\n--standalone\n--prompt".to_owned(),
+        "opencode" => format!("--model\n{FREE}\n--auto\n--prompt"),
         "muse" => {
             assert!(!root.join("checks").exists());
             format!("--yolo\n--workspace\n{}", tree.display())
@@ -146,7 +211,7 @@ pub(super) fn enter(root: &Path, cli: &str, name: &str) {
         seen,
         format!(
             "{}\n{}\n{flags}\nRead the file {}/.ac/prompt.txt and do what it says.\n",
-            root.display(),
+            home.display(),
             tree.display(),
             files.display()
         )
@@ -214,6 +279,7 @@ fn invalid_automatic_model_is_excluded_before_cursor_commit() {
                     fs::read_to_string(root.join("overlord")).unwrap(),
                 )
                 .env("AC_WORKER_MODEL_OPENCODE", "other-provider/chat")
+                .env("AC_WORKER_FREE_MODEL_OPENCODE", "other-provider/chat-free")
                 .env("AC_SLOTS", root.join("slots"))
                 .env("HOME", root)
                 .env("PATH", root.join("bin"))
@@ -235,6 +301,11 @@ fn invalid_automatic_model_is_excluded_before_cursor_commit() {
         let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
         let caps = |id: &str| json!({"id":id,"kind":"agent","builtin":true,"enabled":true,"missing_requires":[]});
         stand.extensions(vec![caps("opencode"), caps("codex")]);
+        // Codex has a valid login but cannot use the free route on a dropped connection.
+        stand.quota_feed(|| None);
+        let disconnected = attempt();
+        assert!(String::from_utf8_lossy(&disconnected.stderr).contains("No enabled worker CLI"));
+        assert_eq!(exists(), None);
         let quota = |provider: &str| json!({"id":format!("{provider}:1a40d318853e04e906f7"),"provider":provider,"updated_at":now,"windows":[{"remaining":10}]});
         let mut go = quota("go");
         go["windows"] = go_windows();
@@ -245,6 +316,88 @@ fn invalid_automatic_model_is_excluded_before_cursor_commit() {
         assert_eq!(exists().as_deref(), Some("codex"));
         assert!(stand.posts(201).is_empty());
         stand.extensions(vec![caps("opencode")]);
+    });
+}
+
+#[test]
+fn a_missing_pinned_model_excludes_open_code_and_never_opens_go() {
+    pickup_with("opencode", true, |w, stand| {
+        let root = w.directory.path();
+        let attempt = || {
+            Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["worker", "start"])
+                .arg(&w.store)
+                .arg(&w.endpoint)
+                .arg(w.credential(STARTER))
+                .args(["probe", TASK, "%1"])
+                .env_clear()
+                .env(
+                    "AC_OVERLORD",
+                    fs::read_to_string(root.join("overlord")).unwrap(),
+                )
+                .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/custom")
+                .env("AC_WORKER_FREE_MODEL_OPENCODE", FREE)
+                .env("AC_SLOTS", root.join("slots"))
+                .env("HOME", root)
+                .env("PATH", root.join("bin"))
+                .env("CODEX_HOME", root.join("codex-home"))
+                .output()
+                .unwrap()
+        };
+        let rotation = rusqlite::Connection::open(w.store.join("worker-rotation.sqlite")).unwrap();
+        rotation.execute_batch("CREATE TABLE IF NOT EXISTS cursor (id INTEGER PRIMARY KEY CHECK(id = 1), agent TEXT NOT NULL, account TEXT NOT NULL);").unwrap();
+        // Start the walk after muse, so OpenCode comes first and codex only after it.
+        let after_muse = || {
+            rotation.execute("INSERT INTO cursor (id, agent, account) VALUES (1, 'muse', '') ON CONFLICT(id) DO UPDATE SET agent = 'muse'", []).unwrap();
+        };
+        let cursor = || {
+            rotation
+                .query_row("SELECT agent FROM cursor", [], |row| {
+                    row.get::<_, String>(0)
+                })
+                .unwrap()
+        };
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+        let caps = |id: &str| json!({"id":id,"kind":"agent","builtin":true,"enabled":true,"missing_requires":[]});
+        stand.extensions(vec![caps("opencode"), caps("codex")]);
+        stand.quotas(json!({"accounts":[
+            {"id":"go:1a40d318853e04e906f7","provider":"go","updated_at":now,"windows":go_windows()},
+            {"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":10}]}]}));
+        // The listing lacks the pinned free model but offers others, Kimi among them: OpenCode is
+        // excluded rather than left to pick a substitute, and nothing paid opens.
+        fs::write(
+            root.join("models"),
+            "opencode/custom-free-2\nopencode-go/custom\nopencode-go/kimi-k3\n",
+        )
+        .unwrap();
+        after_muse();
+        let first = attempt();
+        assert!(
+            String::from_utf8_lossy(&first.stderr).contains("no checkout"),
+            "{}",
+            String::from_utf8_lossy(&first.stderr)
+        );
+        assert_eq!(cursor(), "codex");
+        // The listing used the start's own configuration, outside any slot.
+        let config: Value =
+            serde_json::from_slice(&fs::read(root.join("model-config")).unwrap()).unwrap();
+        assert_eq!(
+            config,
+            json!({"model":FREE,"small_model":FREE,"enabled_providers":["opencode","opencode-go"]})
+        );
+        let checks = fs::read_to_string(root.join("model-checks")).unwrap();
+        assert_eq!(checks.lines().count(), 1);
+        assert!(!checks.contains("/slots/"));
+        // With OpenCode alone, nothing starts and the refusal names the missing model.
+        stand.extensions(vec![caps("opencode")]);
+        let alone = String::from_utf8_lossy(&attempt().stderr).into_owned();
+        assert!(
+            alone.contains("No enabled worker CLI")
+                && alone.contains("opencode model check: model mismatch: opencode/custom-free"),
+            "{alone}"
+        );
+        assert!(stand.posts(201).is_empty());
+        fs::remove_file(root.join("models")).unwrap();
     });
 }
 

@@ -1,9 +1,7 @@
 use super::Workspace;
 use super::delivery::{Overlord, pane, until};
 use serde_json::{Value, json};
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
-use std::process::Command;
+use std::{os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 const TASK: &str = "ws-request-task";
 const STARTER: &str = "z-main";
@@ -18,20 +16,21 @@ fn git(project: &Path, args: &[&str]) {
 
 #[test]
 fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main() {
-    pickup("codex", false);
+    discovery::pickup("codex", false);
 }
 
 #[path = "seat_discovery.rs"]
-mod discovery;
+pub(crate) mod discovery;
 
 #[path = "go_profiles.rs"]
 mod go_profiles;
 
-fn pickup(cli: &str, discover: bool) {
-    pickup_with(cli, discover, |_, _| {});
-}
-
-fn pickup_with(cli: &str, discover: bool, before_enable: impl FnOnce(&Workspace, &Overlord)) {
+fn pickup_through(
+    cli: &str,
+    discover: bool,
+    before_enable: impl FnOnce(&Workspace, &Overlord),
+    before_enter: impl FnOnce(&Path, &Overlord, &Value),
+) {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     let project = root.join("project");
@@ -147,7 +146,8 @@ fn pickup_with(cli: &str, discover: bool, before_enable: impl FnOnce(&Workspace,
         .to_owned();
     let worker_files = root.join("slots/1/tree/.worker/.ac");
     if discover {
-        discovery::enter(&root, cli, &entry_name);
+        before_enter(&root, &stand, &record);
+        discovery::enter(&root, &root, cli, &entry_name);
         w.stop();
         return;
     }

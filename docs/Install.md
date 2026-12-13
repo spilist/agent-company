@@ -188,6 +188,7 @@ Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md
 
 Enroll `NEW` once for [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>): an SSH key on `NEW` restricted on `MAIN` to `ac worker pull … --host NEW`, and a timer on `NEW` that runs `ac worker peer` every thirty seconds.
 Main installs both; after that the commander's seat switch turns pickup on and off for every machine, and no key or login leaves `MAIN` except each started worker's own key.
+For OpenCode on `NEW`, put the [model pair](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-opencode-model-pair>) in that timer's environment; without it the controller never lets `NEW` pick OpenCode.
 The steps below remain the manual fallback and the way to try a machine before enrolling it.
 
 ## Start the session and register it
