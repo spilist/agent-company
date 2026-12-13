@@ -411,12 +411,16 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(fs::read_to_string(&kept).unwrap(), fs::read_to_string(w.credential(&name)).unwrap());
     let session = w.show()["sessions"].as_array().unwrap().iter().find(|s| s["id"] == name).unwrap().clone();
     assert_eq!((session["engine"].clone(), session["provider_session"].clone()), (json!("codex"), json!("native-peer")));
+    let registered = routes::machine(&w, "codex");
+    assert_eq!(registered["pickup"], "unobserved");
+    assert!(registered["last"].is_null());
     assert_eq!(peer.step(&w)["act"], "wait", "working");
     // The worker takes and reports with its own key.
     w.apply("peer-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["current_sortie"].clone();
     w.apply("peer-report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"A peer started me.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
     assert_eq!(observed(&w, &name, TASK)["reported"], true);
+    routes::check_delivery(&w, TASK);
     peer.stand.set(vec![running("idle", json!(1))]);
     assert_eq!(peer.step(&w)["act"], "exit");
     assert!(files.join("exit").exists());
@@ -430,6 +434,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(task["state"]["phase"], "reported");
     assert!(!kept.exists() && !w.credential(&name).exists());
     assert!(ledger(&w).iter().any(|(n, h, s)| *n == name && h == "fixture" && s == "finished"));
+    assert_eq!(routes::machine(&w, "codex")["last"]["seat_start"], json!(true), "a finished start keeps its delivery");
     let slots: Value = serde_json::from_slice(&Command::new(env!("CARGO_BIN_EXE_ac")).args(["slot", "list"]).env("AC_SLOTS", peer.root.join("slots")).output().unwrap().stdout).unwrap();
     assert!(slots["slots"].as_array().unwrap().iter().all(|s| s["owner"].is_null()), "{slots}");
     // The next reservation rotates to OpenCode, which runs through report and release too.
@@ -454,6 +459,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let original = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "second").unwrap();
     w.apply("go-read", &go, json!({"operation":"acknowledge","thread":SECOND,"comment":"second","digest":original["source"]["snapshot"]}));
     w.apply("go-report", &go, json!({"operation":"report","task":SECOND,"expected":w.basis_for(SECOND),"sortie":sortie,"summary":"OpenCode on a peer.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
+    assert_eq!(routes::machine(&w, "opencode")["last"]["seat_start"], json!(true), "OpenCode's peer start is recorded too");
     peer.stand.set(vec![opencode("idle", json!(1))]);
     assert_eq!(peer.step(&w)["act"], "exit");
     peer.stand.set(vec![go_shell]);
@@ -468,6 +474,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let third = peer.step(&w);
     assert_eq!((third["task"].clone(), third["agent"].clone()), (json!(THIRD), json!("codex")), "{third}");
     switch(&w, "off", false, &[], 1);
+    assert_eq!(routes::machine(&w, "codex")["pickup"], "off", "the switch overrides recorded evidence");
     fs::write(files.join("agent"), "125").unwrap();
     peer.stand.set(vec![pane("%5", "codex", "native-third", "running", json!({"pid":125,"started":9,"cwd":peer.slot(),"task":{"finished_at":null}}))]);
     let refusal = peer.step(&w);
