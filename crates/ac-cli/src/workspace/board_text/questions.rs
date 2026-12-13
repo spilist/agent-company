@@ -65,7 +65,7 @@ pub(super) fn append(lines: &mut Vec<String>, view: &Value) {
     let offers = &view["main_brief"]["possible_answers"];
     if len(offers) > 0 {
         lines.push(format!(
-            "possible answers {} {} — review before withdraw_question",
+            "possible answers {} {} — review for recognize_answer or withdraw_question",
             len(offers),
             drill(".main_brief.possible_answers")
         ));

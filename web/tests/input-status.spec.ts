@@ -75,6 +75,61 @@ test('the real controller changes the visible message state without navigation',
   } finally { await f.close(); }
 });
 
+test('main relief retains the actual receipt and shows who still owes a reply', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    const thread = await f.say(page, 'One delivery, one outstanding reply');
+    await f.enroll();
+    const message = f.show().comments.find(c => c.thread === thread)!;
+    await f.read('fixture-codex', message);
+    const status = page.getByRole('complementary', { name: 'Selected conversation' }).getByLabel('Latest input delivery');
+    await expect(status).toContainText('Seen by fixture-codex');
+    await f.apply('fixture-claude', { operation: 'bind', commission: f.show().commissions[0].id, generation: 1, session: 'fixture-claude', reason: 'Relief', evidence: [{ reference: 'fixture', observation: 'Enrolled successor' }] });
+    await expect(status).toContainText('Previous main receipt · reply due');
+    const original = page.getByRole('complementary', { name: 'Selected conversation' }).getByRole('article').first();
+    await original.getByLabel('Message options').click();
+    await expect(original.getByText('Recorded for fixture-codex')).toBeVisible();
+    await original.getByLabel('Message options').click();
+    await f.apply('fixture-claude', { operation: 'comment', thread, body: 'The successor has replied.' });
+    await expect(status).not.toContainText('reply due');
+    await expect(status).toContainText('Previous main receipt');
+    await f.apply('commander', { operation: 'amend', thread, comment: message.id, body: 'A changed instruction' });
+    await expect(status).toContainText('Not delivered: AC_OVERLORD is not set');
+  } finally { await f.close(); }
+});
+
+test('a prior unobserved send keeps its uncertainty and the reply obligation', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start(); await f.connect(page);
+    const thread = await f.say(page, 'A send whose outcome is uncertain');
+    await f.enroll();
+    const view = f.show();
+    const message = view.comments.find(c => c.thread === thread)!;
+    message.acknowledged_by = ['fixture-claude'];
+    const prior = { session: 'fixture-claude', attempt: 'earlier', evidence: 'sent' as 'sent' | 'seen' | 'hook' };
+    const attempt: DeliveryAttempt = { id: prior.attempt, session: prior.session, provider_session: 'test-fixture-claude', generation: 1, thread, messages: [{ id: message.id, digest: message.source.snapshot }], sent_at: new Date().toISOString(), seen_at: null };
+    view.delivery.pending = [];
+    view.delivery.prior_main = { [message.id]: prior };
+    view.delivery.attempts.push(attempt);
+    await page.route('**/api/state', route => route.fulfill({ json: view }));
+    const status = page.getByRole('complementary', { name: 'Selected conversation' }).getByLabel('Latest input delivery');
+    await expect(status).toContainText('Previous main · Sent, not yet seen · reply due');
+    const original = page.getByRole('complementary', { name: 'Selected conversation' }).getByRole('article').first();
+    await original.getByLabel('Message options').click();
+    await expect(original.getByText('Recorded for fixture-claude')).toBeVisible();
+    await original.getByLabel('Message options').click();
+    attempt.problem = 'overlord answered 500';
+    await expect(status).toContainText('Sent, not yet seen · overlord answered 500 · reply due');
+    attempt.seen_at = new Date().toISOString();
+    prior.evidence = 'seen';
+    await expect(status).toContainText('Previous main · Seen by fixture-claude · reply due');
+    attempt.seen_at = null; attempt.hook = true; prior.evidence = 'hook';
+    await expect(status).toContainText("Handed to the agent's hook at");
+  } finally { await f.close(); }
+});
+
 test('a pre-commit poll cannot replace the saved indication before a post-commit observation', async ({ page, browserName }) => {
   test.setTimeout(45000);
   const f = new Fixture();

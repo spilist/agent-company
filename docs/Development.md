@@ -122,6 +122,7 @@ ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
 ```
 
 The command copies the store read-only to a disposable copy outside the store, serves the installed build (`STORE/runtime/current`) on a free loopback port, and captures level 0, repository zoom, goal whiteboard, a post-it, the file explorer and the company links index at 390x844 touch and 1280x800 (12 photographs) plus the machine-checkable product rules into the capture folder (`rules.json` and `rules.md`). The production store and the production service are never written or restarted. Run it from the ac checkout after `cargo xtask web-bootstrap` (or set `AC_LOOK_WEB_DIR` to its `web` directory), since the capture script is `web/look.mjs`.
+The disposable server uses a private home and runtime directory to keep the caller's [reply routes and pending markers](<design/reviews/Capture Reply Routes.md>) intact.
 
 The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `cargo xtask journal-view /path/to/store` after recording work.
 

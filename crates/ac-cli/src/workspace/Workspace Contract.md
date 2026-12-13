@@ -45,6 +45,34 @@ Workspace APIs use no ambient authentication cookie.
 Requests are bounded, responses are not cached, and source text and evidence links are escaped or restricted to HTTP(S).
 The [operations guide](../../../../web/Workspace.md) owns startup, exposure and credential recovery.
 
+## Connected conversation over stdio
+
+Configure a trusted local [MCP client](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) to launch `ac workspace mcp ENDPOINT SESSION_CREDENTIAL THREAD` with a private session credential file and the ID of one existing thread.
+The bridge reads newline-delimited JSON-RPC up to 1 MiB per input line, speaks protocol version `2025-11-25` and exits on EOF.
+It opens no listening port.
+The operator chooses the endpoint, session and thread at launch.
+Every call uses the ordinary authenticated HTTP client and rejects commander and administration credentials before sending them.
+The bridge reads the workspace snapshot locally and returns only the selected thread's records.
+Connect a client only when it may read the full thread and post as that session.
+
+- `status` reads the thread, frames and interpretations.
+  `evidence` reads the messages in order with sources, amendments and acknowledgements.
+  `decisions` pairs each question with its recorded answer and actor if present.
+- `record_statement` posts a session comment labeled as an unverified quote with the supplied provider-qualified `conversation`, `event`, `revision` and verbatim `text`.
+  The relay cannot prove who typed the original or establish human authority.
+  Preserve the source identifiers on retry and advance the revision for a correction.
+- `propose_goal` posts a proposed `title` and `intent` for review.
+  `suggest_answer` posts `text` about a `question` in this thread.
+  Both take a stable `key`.
+  Only the existing workspace workflow opens work or records a respondent's answer.
+
+All arguments are nonblank strings.
+Writes use the ordinary comment rule, including its delivery effects.
+The bridge derives the request key from the thread, tool and source identifiers or supplied key.
+Retry identical arguments after an uncertain outcome, even across restarts.
+A changed body under that identity is refused.
+The [process test](command_test/mcp.rs) runs the bridge against a disposable controller and checks replay, attribution, thread scope and a separate commander answer.
+
 ## Delegation and consumer authority
 
 Only the commander registers provider sessions, issues grants and revokes them.
@@ -123,7 +151,10 @@ An optional `about` on `question` holds `{"kind":"wiki","id":"PUBLICATION_ID"}` 
 The subject must exist when the question lands. A wiki subject must be published, including when it is an earlier revision.
 The subject participates in question reuse and keyed replay. It changes neither authority nor the work named in `affects`.
 `question` accepts Markdown `grounds`, a static HTML evidence page (`evidence_html`, at most 262144 bytes, stored and shown unchanged inside the decision in a sandbox with no scripts and no same-origin access), and up to eight preserved `images` as its evidence, refusing unknown images before the question lands; the reader sees Markdown with the same safe rendering as wiki conclusions, and a link in them opens apart from this page. The evidence page is deliberately static: it can paint text, pictures and canvas without scripts, but scripts never run. A question record carries only whether evidence is present; the page body is served for the one opened decision at `GET /api/evidence/{id}` as JSON, so accumulated evidence stays out of the state read. Within grounds text, authored HTML in prose stays literal (for example `Vec<T>`), while inline and fenced code keep their original text, and an answer refused because the question is being redone names that refusal from the answer command itself.
-The choice buttons send the chosen alternative first, then the opinion after a blank line; a written answer without an alternative is still accepted, and an opinion sent alone is a `comment`, and only `answer` records a binding response.
+The choice buttons send the chosen alternative first, then the opinion after a blank line.
+A written answer without an alternative is still accepted.
+**Comment** posts text for main to review. The question stays open until someone answers or main records its judgment.
+**Note only** sends a `comment` with `opinion_only: true` to exclude it from answer recognition.
 `request_mend` asks the asker, with a reason, to redo one open question.
 While it is redone the question holds its answers, stays on `decisions` with a redoing badge, and reads `mending`.
 A new question with `supersedes` for it ends the redo and is asked like any decision.
@@ -142,9 +173,21 @@ A withdrawn question stays closed across later asks and retro periods.
 It records no answer and triggers no new decision push.
 The current main sees `main_brief.possible_answers` in both `show` and `inbox`, including conversations assigned to workers.
 Each entry links a waiting commander question to a subsequent commander `comment` on that conversation by message order and includes its latest text even after acknowledgement.
-A comment leaves the choice open for human judgment and the suggestion leaves the brief when the question leaves the active decisions.
+A comment leaves the choice open until the current main reviews the source and calls `recognize_answer` with `manage` authority, the complete current thread basis, question ID, comment ID, source digest and `choice`.
+The source must be an unedited commander text comment after the unedited question, with no attached images, explicit opinion marker or conflicting report anchor.
+Main reads the full conversation and identifies the source of the decision.
+When more commander messages follow, `reviewed` must name them in order except explicit notes. A note stays visible in the conversation and changes the request basis but cannot supply or override a decision. The [reader](conversation/recognition.rs) verifies each against the same source constraints and rejects a conflicting literal option.
+A fresh basis binds this review to the observed conversation. The journal locks the cited comments against amendment. Earlier records with a single `status_comment` retain that lock and expose the citation in `reviewed`.
+The authenticated main must explain any interpretation or follow-up in a nonblank `rationale`.
+Only main judges meaning. Leave unclear, conditional or superseded instructions open.
+The [rule](../journal/spec/Workspace/Answers.lean) checks option identity, the report boundary and presence of an explanation.
+A literal option cannot be reversed. Interpreting installation requires a reported task with one installation and Hold, as described in [landing](../../../../docs/Landing.md).
+Open questions retain the full original comment as `choice`.
+The answer points to the comment itself and locks both messages against amendment.
+The question records the interpreting actor, request key, choice, optional rationale, source digest and time in `recognition`.
+The suggestion leaves the brief when the question leaves the active decisions.
 A repeated request key with the same content replays the original receipt with its basis and supersedes choice left out of the comparison.
-A new key with the same text after an answer posts a new decision; each retro period posts its decision the same way and supersedes the prior open one.
+A new key with the same text after an answer posts a new decision. Scheduled retros leave all decisions unchanged.
 Answer origin derives from the authenticated actor, so a registered session's answer cannot become preserved human intent.
 An unrelated sibling thread does not invalidate the question, and neither does new input (including an amendment) in its own thread.
 A question is current while its subject matches the one it was asked on: the same thread, the adopted head (`previous`), the mission revision (the task's expected mission revision or the mission thread's revision), and the task's requirement content (requirements and consumer at the revision the basis names; the title is display only and never carries scope, since requirements are always nonblank).
@@ -158,7 +201,13 @@ For `answer`, the `basis`, `covered` and `previous` guards all mean subject equa
 The asker (main) replaces a stale question with `supersedes`; the commander opens the conversation from the `also` link.
 
 `wip` sets the open-goal limit, commander only, from 1 to 100 with a reason; at or above the limit `open` and a new-mission `interpret` are refused with the open count and the limit, while `work` under an existing goal still opens, and `show` carries `wip` with `max_open_goals`, `open_goals` and `full`.
-`retro` sets the daily retro schedule, commander only, a KST clock time (hour 0 to 23, minute 0 to 59) and a period of 1 to 168 hours with a reason, and `show` carries `retro` with `time_kst`, `period_hours` and the boldest retro. The controller writes one retro post-it per period as `controller` on the Everything else board (a main conversation), drawn first on its board and named by the snapshot `retro.latest`: the period's accepted work, waiting work and commander answers, every currently open promise, and legacy-named work active in the window, each with its id and time and nothing invented where nothing was recorded, then a goal-and-experiment answer thread with the WIP count and one next-time proposal line from last cycle results. The period check is translated from `retroDue` and compared with its Lean definition; the KST date arithmetic, the window collection and the proposal wording are handwritten and covered by a process test. The proposal never changes settings; only `retro` does.
+`retro` sets the KST clock time and the interval of 1 to 168 hours. Only the commander can change these settings, with a reason.
+The controller posts one summary to a new conversation routed to main for each due period.
+It records open goal capacity, accepted work, reports of waiting, commander answers, open promises and the approximation for legacy activity.
+The historical `retro.latest.next_proposal` field carries the summary for new windows. Older records keep their original text.
+Main chooses follow-up work within the existing goals. A concrete decision reserved to the commander requires a separate question.
+A scheduled report creates no question or decision push and preserves earlier questions and the schedule.
+The period check is translated from `retroDue`. Process tests exercise KST timing, collection and two periods around an explicit decision.
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
 A `take` that follows a `reject` delivers the latest reject in its result with current requirements and as a `controller` comment in the same transaction; a reject whose requirements differ is marked for the older revision, and `worker start` appends the same summary to its prompt.
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.
@@ -242,6 +291,43 @@ This observation does not enable the admission gate or change existing grants, c
 Reading it does not claim work, wake a model or establish that a provider is online.
 [Delivery](<delivery/Delivery Contract.md>) types unread input into the pane that runs the assigned session, through overlord, and records it before it is sent.
 The browser retains immutable unconfirmed submissions for retry and shows disconnection separately from its last observation.
+
+## Repository releases
+
+Open a repository’s **Release targets and settings** or use `ac workspace describe release_target release release_claim release_observation` with authenticated `apply`.
+The commander names a destination, host and registered executor session for that repository.
+The host label describes the execution environment.
+The session credential proves the executor identity, so provision a dedicated session on the intended host and keep its credential there.
+The workspace cannot attest which physical machine used that credential.
+Only environment variable names and readiness flags belong in `settings`.
+The commander can enter readiness flags in the browser or prepare them from the local [vault CLI](vault/mod.rs).
+On the vault host, `ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR` prints a new target request for `ac workspace apply`.
+To refresh a target, feed the latest authenticated `ac workspace show` JSON to `ac vault project SLUG DESTINATION REQUEST_KEY --from-show` on stdin.
+The refresh preserves the existing host and executor, marks previously required names absent from the vault as missing and refuses pending releases.
+Review and save the emitted JSON before sending it with the commander credential, and use the saved request for identical retries.
+A ready flag from the vault means a nonempty value at projection time.
+The executor must verify the required settings again on its host.
+Each repository holds up to 16 destinations with up to 128 settings each.
+
+1. On creation use `expected: null`.
+   For changes and release requests copy `expected` from the latest `repositories[].release_targets[DESTINATION].key` in `show`.
+   Request a full lowercase Git revision after checking the build.
+   Saving the target again with the pending request key withdraws an unclaimed request, including one that failed local verification.
+   A claim that committed first blocks withdrawal.
+2. The designated executor verifies the exact revision and target locally before supplying the request key as `release` and the verified commit as `verified_revision` in `release_claim`.
+   The [release guards](<../journal/spec/Repository.lean>) and the workspace writer transaction reserve that request before any provider call, using the [single reservation model](<../journal/spec/TerminalOpen.tla>).
+   Only a fresh claim response carrying top-level `dispatch: true` permits one attempt.
+   Keep the release key as the provider idempotency key where supported.
+3. The reservation remains `uncertain` through timeouts and restarts.
+   Replaying the claim recovers its receipt without permission to dispatch again.
+   Wait until any attempt has settled, then read the destination and supply the current claim key and observed revision or confirmed `absent` in `release_observation`.
+   Leave unknown observations unresolved.
+   The snapshot shows `confirmed` for a match and `different` otherwise.
+   A new release requires a fresh commander request.
+
+The workspace supplies the request and readback protocol.
+Provider execution and readback remain the executor’s responsibility.
+The [process tests](<command_test/releases.rs>) exercise readiness projection, concurrent claims, lost replies before and after a write, confirmed absence and stale readback against a disposable target.
 
 ## Migration
 

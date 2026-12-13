@@ -23,7 +23,7 @@ async function typeKeys(page: Page, kbd: Locator, names: string[], gapMs: number
     await kbd.getByRole('button', { name, exact: true }).tap();
     await page.waitForTimeout(Math.max(0, gapMs - (Date.now() - start)));
   }
-  await pane(page).getByRole('button', { name: 'Toggle virtual keyboard', exact: true }).tap();
+  await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
   const state = await page.evaluate(() => {
     const ta = document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement;
     return { value: ta.value, ghosts: document.querySelectorAll('.composer [aria-label="Composing"]').length };
@@ -100,7 +100,7 @@ test('insertion lands at the caret', async ({ browser }) => {
       ta.dispatchEvent(new Event('select', { bubbles: true }));
     });
     await kbd.getByRole('button', { name: 'z', exact: true }).tap();
-    await pane(page).getByRole('button', { name: 'Toggle virtual keyboard', exact: true }).tap();
+    await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
     await expect(message(page)).toHaveValue('AzB');
   } finally { await context.close(); await f.close(); }
 });
@@ -137,7 +137,7 @@ test('writing keeps the phone keyboard down and closing blurs the input', async 
     // the search box never takes focus while typing on the virtual keyboard
     await kbd.getByRole('button', { name: 'ㅎ', exact: true }).tap();
     expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '')).not.toBe('Find a conversation');
-    await pane(page).getByRole('button', { name: 'Toggle virtual keyboard', exact: true }).tap();
+    await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
     await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toHaveCount(0);
     expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '')).not.toBe('Message');
   } finally { await context.close(); await f.close(); }
@@ -223,7 +223,7 @@ test.describe('phone workspace', () => {
         const r = el.getBoundingClientRect();
         return el.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 3));
       })).toBe(true);
-      await board.locator('.keyboard-toggle').tap();
+      await board.getByRole('button', { name: 'Hide keyboard' }).tap();
       await open(page, 'Alpha plan');
       await message(page).tap();
       await message(page).fill('A draft for the team');
@@ -333,7 +333,7 @@ test.describe('standalone keyboard', () => {
       const request = page.getByRole('textbox', { name: 'New request', exact: true });
       await capture('request', request);
       await tokens.tap();
-      await close(page.locator('.keyboard-toggle[aria-pressed=true]'));
+      await close(page.getByRole('button', { name: 'Hide keyboard' }));
 
       await page.locator('.decision .grounds').first().tap();
       const opinion = pane(page).getByLabel('Your answer', { exact: true });
@@ -341,7 +341,7 @@ test.describe('standalone keyboard', () => {
       await page.getByRole('button', { name: 'ㅎ', exact: true }).tap();
       await expect(opinion).toHaveValue('ㅎ');
       const actions = pane(page).locator('.question .actions button');
-      await expect(actions).toHaveCount(3);
+      await expect(actions).toHaveCount(4);
       for (const action of await actions.all()) await reachable(action);
       expect(await actions.evaluateAll(items => new Set(items.map(el => el.getBoundingClientRect().top)).size)).toBe(1);
       await reachable(pane(page).getByRole('button', { name: 'Redo this decision instead' }));
@@ -365,7 +365,7 @@ test.describe('standalone keyboard', () => {
       await capture('board', field);
       await page.locator('.vkb-letters button').first().tap();
       await expect(field).not.toHaveValue('');
-      await close(board.locator('.keyboard-toggle'));
+      await close(board.getByRole('button', { name: 'Hide keyboard' }));
       await expect.poll(heights).toEqual(before);
       await expect(field).not.toHaveValue('');
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
@@ -394,7 +394,7 @@ test.describe('standalone keyboard', () => {
       }
       expect(await end(keys)).toBe(802);
       await shot(page, info, surface + '-typing');
-      await page.locator('.keyboard-toggle[aria-pressed=true]').tap();
+      await page.getByRole('button', { name: 'Hide keyboard' }).tap();
       await expect.poll(idle).toEqual([844, 810, 810]);
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
@@ -425,7 +425,7 @@ test.describe('standalone keyboard', () => {
       const space = page.locator('.vkb-space');
       await reachable(space);
       expect(await space.evaluate(el => el.getBoundingClientRect().bottom)).toBe(836 - bottom);
-      await page.locator('.keyboard-toggle[aria-pressed=true]').tap();
+      await page.getByRole('button', { name: 'Hide keyboard' }).tap();
       await settings.tap();
       const reading = page.locator('.company-settings code').filter({ hasText: 'Screen' });
       await expect(reading).toContainText(`vh 844px, dvh 844px, safe top ${top}px, bottom ${bottom}px, shell 844`);

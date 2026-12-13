@@ -123,3 +123,36 @@ fn look_copies_the_store_without_the_runtime_backups_or_captures() {
         assert!(!to.join(skipped).exists(), "{skipped}");
     }
 }
+
+#[test]
+fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
+    use std::fs;
+    let mut w = Workspace::new();
+    let thread = super::conversation::start(&w);
+    let root = w.directory.path();
+    let run = root.join("run");
+    let route = run.join("agent-company/replies").join(&thread);
+    assert_eq!(fs::read_dir(&route).unwrap().count(), 1);
+    let before = digest(&run);
+    w.stop();
+    let root = w.directory.path();
+    let current = w.store.join("runtime/current");
+    fs::create_dir_all(current.join("workspace")).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), current.join("ac")).unwrap();
+    fs::write(current.join("workspace/index.html"), "page").unwrap();
+    fs::write(root.join("look.mjs"), "").unwrap();
+    let done = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look"])
+        .arg(&w.store)
+        .arg(root.join("photos"))
+        .env("AC_LOOK_WEB_DIR", root)
+        .env("XDG_RUNTIME_DIR", &run)
+        .output()
+        .unwrap();
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    assert_eq!(digest(&run), before);
+}

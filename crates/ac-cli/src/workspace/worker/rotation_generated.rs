@@ -1,4 +1,17 @@
 // Generated from journal/spec/Rotation.lean.
+/// Peer offers are point-in-time observations, never a lease on assigned work.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn offer_current(age_ms: u64, ahead_ms: u64) -> bool {
+    (age_ms < 30000) && (ahead_ms < 30000)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_candidate(current: bool, fit: bool, mapped: bool, equipped: bool, authorized: bool, unoccupied: bool) -> bool {
+    ((((current && fit) && mapped) && equipped) && authorized) && unoccupied
+}
+
 /// A start or a later assignment alone is never evidence of completed work.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Delivery {
@@ -206,6 +219,8 @@ impl crate::test_lean::Case for Walk {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "offer_current" => offer_current(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "peer_candidate" => peer_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "attributed" => attributed(&<Delivery>::read(&args[0])).show(),
         "test_marked" => test_marked(Case::read(&args[0]), Case::read(&args[1])).show(),
         "automatic_delivery" => automatic_delivery(Case::read(&args[0]), Case::read(&args[1])).show(),

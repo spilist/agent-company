@@ -16,8 +16,10 @@ fn raised_for(db: &Connection, proposal: &Proposal, threads: &[Thread]) -> Resul
         }
         let body: Option<i64> = db
             .query_row(
-                "SELECT 1 FROM workspace_comments WHERE thread=?1 AND body LIKE ?2 LIMIT 1",
-                rusqlite::params![candidate.id, format!("%{}%", proposal.id)],
+                "SELECT 1 FROM workspace_comments c JOIN workspace_requests r ON r.key=c.id
+                 WHERE c.thread=?1 AND json_extract(r.request,'$.command.operation')='discuss'
+                 AND json_extract(r.request,'$.command.follow_up')=?2 LIMIT 1",
+                rusqlite::params![candidate.id, proposal.id],
                 |row| row.get(0),
             )
             .optional()?;

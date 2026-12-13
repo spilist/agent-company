@@ -269,6 +269,9 @@ test.describe('phone workspace', () => {
       await open(page, 'First use, without the friction');
       const answer = pane(page).getByLabel('Your answer', { exact: true });
       await expect(answer).toHaveAttribute('placeholder', 'Your opinion (optional)');
+      const controls = page.getByRole('button', { name: /keyboard/i });
+      await expect(controls).toHaveCount(0);
+      await shot(page, info, browserName + '-reading-decision');
       await answer.tap();
       await docked(page);
       expect(await answer.evaluate(el => getComputedStyle(el, '::placeholder').color)).toBe('rgba(0, 0, 0, 0)');
@@ -295,6 +298,7 @@ test.describe('phone workspace', () => {
       await expect(answer).toHaveValue('q');
       await pane(page).getByRole('button', { name: 'Hide keyboard', exact: true }).tap();
       await expect(keys).toHaveCount(0);
+      await expect(controls).toHaveCount(0);
       await expect(message(page)).toBeVisible();
       await expect(answer).toHaveValue('q');
       await answer.tap();

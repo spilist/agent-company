@@ -18,4 +18,5 @@ const echoes = ['Receipt unknown', 'Sending…', 'Saved', 'Saved', '', '', '', '
 export function echo(observed: boolean, committed: boolean, active: boolean) {
   return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;
 }
+export const receiptTimeoutMs = 15000;
 export const draftLimit = 200;

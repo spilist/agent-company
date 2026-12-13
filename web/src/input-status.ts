@@ -20,8 +20,20 @@ export function messageDelivery(data: Workspace, thread: Thread, message: Commen
     return identify ? `${actorName(data, session)} · ${label}` : label;
   }
   const main = data.main_brief?.main_session;
+  const pendingMain = data.delivery.pending.some(p => p.session === main && p.commander?.includes(message.id));
+  const prior = data.delivery.prior_main?.[message.id];
+  if (prior && main && main === thread.session && thread.route_role === 'main' && !pendingMain
+    && message.acknowledged_by.length && !message.acknowledged_by.includes(main)) {
+    const owed = data.owed_replies?.some(reply => reply.session === main && reply.comment === message.id);
+    const attempt = attempts.find(a => a.id === prior.attempt && a.session === prior.session);
+    const label = prior.evidence === 'acknowledged' ? 'Previous main receipt'
+      : prior.evidence === 'seen' ? `Previous main · Seen by ${actorName(data, prior.session)}`
+      : prior.evidence === 'hook' && !attempt ? 'Handed to the previous main’s hook'
+      : `Previous main · ${sent(attempt, 'Sent, not yet seen')}`;
+    return owed ? `${label} · reply due` : label;
+  }
   if (!main || main === thread.session) return status(thread.session);
-  const alsoMain = data.delivery.pending.some(p => p.session === main && p.commander?.includes(message.id))
+  const alsoMain = pendingMain
     || attempts.some(a => a.session === main) || message.acknowledged_by.includes(main);
   return alsoMain ? `Main · ${status(main)}${thread.session ? ' / ' + status(thread.session, true) : ''}` : status(thread.session);
 }

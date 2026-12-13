@@ -132,7 +132,7 @@ fn an_answer_before_a_main_handoff_is_selected_for_the_next_main_with_several_pe
     );
 }
 
-/// Real-size smoke: with installed-size data (thousands of requests, a thousand
+/// Real-size smoke: with installed-size data (thousands of requests, two thousand
 /// comments across many threads) one `ac workspace admin-show` stays fast and
 /// succeeds. Wall time alone cannot tell the 3b8e549 regression apart on every
 /// host, so the deterministic regression catcher is the structural test in
@@ -173,13 +173,12 @@ fn a_real_size_show_stays_fast() {
         })
         .unwrap();
     let digest = "a".repeat(64);
-    // Installed scale: ~4200 requests, ~1100 comments (probe-store counts),
+    // A request log with 4200 earlier entries and 2000 comments,
     // with request bodies at installed size and comments by an actor with no
     // bind, so the scan below cannot stop early. Every filler comment carries
     // its own request row like a real comment, so with the per-comment
     // request-log scan restored each row re-walks the whole request log here
-    // (twice, once per recipient). The main brief stays out: the thread is
-    // not a main thread, so its commander rows are not hashed per row.
+    // (twice, once per recipient on threads assigned elsewhere).
     let filler = format!(
         "{{\"operation\":\"comment\",\"thread\":\"{thread}\",\"body\":\"filler\",\"pad\":\"{}\"}}",
         "x".repeat(1800)
@@ -197,19 +196,21 @@ fn a_real_size_show_stays_fast() {
     // runs one UNREAD scan per thread and recipient, so the per-comment
     // request-log walk multiplies by threads x recipients here.
     db.execute("BEGIN", []).unwrap();
-    for i in 0..150 {
+    // A long main thread also exercises the cost of computing coverage
+    // for the brief. All its instructions share the same thread snapshot.
+    for i in 0..=150 {
         let id = format!("filler-thread-{i}");
+        let (session, count) = if i == 150 {
+            ("worker-a", 949)
+        } else {
+            ("worker-b", 7)
+        };
         db.execute(
-            "INSERT INTO workspace_threads(id, target_key, target, revision, generation, session) VALUES (?1, ?2, '{\"kind\":\"main\"}', 1, 1, 'worker-b')",
-            rusqlite::params![id, id],
+            "INSERT INTO workspace_threads(id, target_key, target, revision, generation, session) VALUES (?1, ?2, '{\"kind\":\"main\"}', 1, 1, ?3)",
+            rusqlite::params![id, id, session],
         )
         .unwrap();
-    }
-    db.execute("COMMIT", []).unwrap();
-    db.execute("BEGIN", []).unwrap();
-    for i in 0..150 {
-        let id = format!("filler-thread-{i}");
-        for j in 0..7 {
+        for j in 0..count {
             let cid = format!("filler-comment-{i}-{j}");
             db.execute(
                 "INSERT INTO workspace_requests(key, request, receipt) VALUES (?1, ?2, '{}')",
@@ -223,7 +224,17 @@ fn a_real_size_show_stays_fast() {
             .unwrap();
         }
     }
-    db.execute("COMMIT", []).unwrap();
+    // Insert readers in reverse order. Only one of them saw the edit.
+    db.execute_batch(
+        "INSERT INTO workspace_amendments (id,comment,body,recorded_at,source,digest)
+         SELECT 'edit',id,'revised',recorded_at,source,'changed' FROM workspace_comments WHERE id='filler-comment-150-0';
+         INSERT INTO workspace_acknowledgements (session,comment,recorded_at,amendment)
+         SELECT 'worker-b',id,recorded_at,0 FROM workspace_comments WHERE thread='filler-thread-150';
+         INSERT INTO workspace_acknowledgements (session,comment,recorded_at,amendment)
+         SELECT 'worker-a',id,recorded_at,COALESCE((SELECT sequence FROM workspace_amendments WHERE comment=c.id),0)
+         FROM workspace_comments c WHERE thread='filler-thread-150';
+         COMMIT;",
+    ).unwrap();
     drop(db);
     let started = std::time::Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -250,6 +261,20 @@ fn a_real_size_show_stays_fast() {
         "one real-size show took {elapsed:?}"
     );
     let view: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let instructions = view["main_brief"]["instructions"].as_array().unwrap();
+    assert_eq!(instructions.len(), 949);
+    assert_eq!(instructions[0]["body"], "revised");
+    assert_eq!(instructions[0]["standing"], "uncertain");
+    assert_eq!(instructions.last().unwrap()["standing"], "valid");
+    let comments = view["comments"].as_array().unwrap();
+    assert_eq!(comments.len(), 2000);
+    let readers = |id: &str| &comments.iter().find(|c| c["id"] == id).unwrap()["acknowledged_by"];
+    assert_eq!(readers("request"), &json!([]));
+    assert_eq!(readers("filler-comment-150-0"), &json!(["worker-a"]));
+    assert_eq!(
+        readers("filler-comment-150-1"),
+        &json!(["worker-a", "worker-b"])
+    );
     assert!(
         view["delivery"]["pending"].is_array(),
         "the show still carries pending"

@@ -6,12 +6,14 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 mod questions;
+mod recognition;
 pub(super) use questions::{question, questions};
 
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {
         Command::Frame { thread, basis, .. }
         | Command::Question { thread, basis, .. }
+        | Command::RecognizeAnswer { thread, basis, .. }
         | Command::Answer { thread, basis, .. }
         | Command::Interpret { thread, basis, .. }
         | Command::Work { thread, basis, .. } => {
@@ -53,6 +55,9 @@ pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Resul
             && q.current
             && threads::premise_eq(&q.question.response_basis, basis)
             && threads::subject_same(db, thread, basis)?;
+    }
+    if matches!(request.command, Command::RecognizeAnswer { .. }) {
+        facts.proposal = recognition::proposal(db, request)?;
     }
     if let Command::WithdrawQuestion {
         thread,
@@ -228,7 +233,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 images: image_ids,
                 evidence_html: evidence_text,
                 mending: false,
+                mend_reason: None,
                 withdrawal: None,
+                recognition: None,
             };
             let doc = serde_json::to_value(q)?;
             db.execute("INSERT INTO workspace_questions(id,thread,supersedes,document) VALUES(?1,?2,?3,?4)",params![request.key,thread,replaces,doc.to_string()])?;
@@ -272,6 +279,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             )?;
             Ok(json!({"thread":thread,"question":question,"answer":request.key}))
         }
+        Command::RecognizeAnswer { .. } => recognition::record(db, request, at),
         Command::WithdrawQuestion {
             thread,
             question: id,
@@ -321,6 +329,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 question_id,
             )?;
             document["mending"] = json!(true);
+            document["mend_reason"] = json!(reason);
             db.execute(
                 "UPDATE workspace_questions SET document=?1 WHERE id=?2",
                 params![document.to_string(), question_id],

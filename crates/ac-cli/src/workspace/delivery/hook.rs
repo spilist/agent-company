@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     env, fs,
-    io::Write,
+    io::{Read, Seek, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Mutex,
@@ -105,7 +105,7 @@ pub(in crate::workspace) fn mark(
         let session = store::load_session(db, &waiting.session)?;
         let limited =
             ac_agents::agent(&session.engine).is_some_and(|agent| agent.limit().is_some());
-        if attempts::spoken(db, &waiting.thread, &session.id, limited)? {
+        if generated::hooked(!waiting.commander.is_empty(), limited) {
             let named = validate_key(&session.provider_session).is_ok();
             if let (true, Ok(credential)) = (named, credentials::file(root, &session.id)) {
                 let marker = format!("{own}{}\n", credential.display());
@@ -210,7 +210,6 @@ fn escape_available() -> bool {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                use std::io::Read;
                 let mut text = String::new();
                 return status.success()
                     && child.stdout.take().is_some_and(|mut output| {
@@ -228,27 +227,37 @@ fn escape_available() -> bool {
     }
 }
 
-fn stop_limit(session: &str, identity: &str) -> bool {
-    let Some(dir) = folder().and_then(|p| p.parent().map(|p| p.join("reply-stop"))) else {
-        return false;
-    };
-    if storage::create_directory(&dir).is_err() {
-        return false;
-    }
-    let path = dir.join(session);
-    let Ok(mut file) = fs::OpenOptions::new()
+fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
+    let dir = folder()?.parent()?.join(directory);
+    storage::create_directory(&dir).ok()?;
+    fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(path)
-    else {
+        .open(dir.join(session))
+        .ok()
+}
+
+fn remember(mut file: fs::File, identity: &str) -> std::io::Result<bool> {
+    let mut previous = String::new();
+    file.read_to_string(&mut previous)?;
+    if previous == identity {
+        return Ok(false);
+    }
+    file.rewind()?;
+    file.write_all(identity.as_bytes())?;
+    file.set_len(identity.len() as u64)?;
+    Ok(true)
+}
+
+fn stop_limit(session: &str, identity: &str) -> bool {
+    let Some(mut file) = reply_file("reply-stop", session) else {
         return false;
     };
     if file.lock().is_err() {
         return false;
     }
-    use std::io::{Read, Seek};
     let mut old = String::new();
     if file.read_to_string(&mut old).is_err() {
         return false;
@@ -296,6 +305,15 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 String::new()
             }
         };
+        // Lock before reading the list so a slower hook cannot restore an older snapshot.
+        // Contention skips only the hint. Every hook must still check overdue replies.
+        let hint = if hook.moment == ac_agents::Moment::PreTool
+            && generated::track_replies(is_main, agent.pre_tool_context())
+        {
+            reply_file("reply-hint", &hook.session).filter(|file| file.try_lock().is_ok())
+        } else {
+            None
+        };
         let query = || -> Option<Value> {
             let (http, url, key) =
                 client::connection(endpoint, credential.as_ref(), "hook-replies", 2).ok()?;
@@ -332,7 +350,8 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 "Workspace reply gate disabled: a reply route is missing, ambiguous, or points elsewhere.",
             ));
         }
-        let lines = owed
+        let lines = || {
+            owed
             .iter()
             .map(|item| {
                 format!(
@@ -347,13 +366,17 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 )
             })
             .collect::<Vec<_>>()
-            .join("\n");
-        if hook.moment == ac_agents::Moment::Stop {
+            .join("\n")
+        };
+        let identity = || {
             let identities: Vec<_> = owed
                 .iter()
                 .map(|item| (&item["thread"], &item["comment"], &item["digest"]))
                 .collect();
-            let identity = storage::digest(serde_json::to_string(&identities).ok()?.as_bytes());
+            Some(storage::digest(&serde_json::to_vec(&identities).ok()?))
+        };
+        if hook.moment == ac_agents::Moment::Stop {
+            let identity = identity()?;
             if owed.is_empty() {
                 let _ = stop_limit(&hook.session, &identity);
             } else if !stop_limit(&hook.session, &identity) {
@@ -363,16 +386,29 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             } else {
                 return Some(format!(
                     "{}\n",
-                    json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{lines}")})
+                    json!({"decision":"block", "reason":format!("Reply on the workspace page before ending the turn:\n{}", lines())})
                 ));
             }
         }
         if hook.moment == ac_agents::Moment::PreTool {
-            if owed.iter().any(|item| item["old"] == true) && !safe_command(event) {
+            if owed.iter().any(|item| item["old"] == true) {
+                if safe_command(event) {
+                    return Some(String::new());
+                }
                 return Some(format!(
                     "{}\n",
-                    json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{lines}")}})
+                    json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":format!("Reply to overdue workspace messages first:\n{}", lines())}})
                 ));
+            }
+            if let Some(file) = hint
+                && generated::reply_hint(
+                    !owed.is_empty(),
+                    remember(file, &identity()?).unwrap_or(false),
+                )
+            {
+                return Some(agent.render(hook.moment, None, Some(
+                    "Read owed_replies in ac workspace show ENDPOINT KEY as main and answer with ac workspace reply THREAD TEXT.",
+                )));
             }
             return Some(String::new());
         }

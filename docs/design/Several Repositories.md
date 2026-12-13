@@ -2,7 +2,9 @@
 profile: design
 ---
 
-ac serves one repository through one store at one fixed slug, and the commander now wants one more zoom level above it that gathers several repositories, with title, favicon and notifications shared with overlord.
+One store gathers several repositories under a single company view.
+The [workspace contract](<../../crates/ac-cli/src/workspace/Workspace Contract.md>) describes the current repository records and host mappings.
+The comparison below starts from the earlier single-repository implementation.
 His words, in workspace comment `c43a623a-e044-4998-be4b-49af36fd479e` of conversation `ws-open-kept-page-style-20261209-task`: "ac 와 오버로드를 합친다면 당연히 타이틀, 파비콘, 알림 같은 것도 전부 통합. 원래 ac를 리포별로 구분시키려고 했는데 사실 오버로드는 모든 머신이니까 이것도 잘 설계해야 함. 지금 생각은 ac가 멀티 리포를 그냥 통합하는 한 레벨 줌이 더 있어야 할 것 같음."
 He later specified: "푸시알림도 ac에 맞게 올라와야 함. 푸시알림을 오버로드에서 켤지, ac에서 켤지(완료 안된 포스트잇 댓글과 내가 할 결정 등)도 선택 가능해야겠고." (2026-12-10 terminal).
 Main's reply proposed a top level, the company, above repository, whiteboard and post-it, with decisions and what needs him gathered there, and named the key choice: one store for all repositories, or one store per repository gathered from above.
@@ -63,7 +65,8 @@ Dropped because ac's repository would then be the company, and every cross-repos
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| A goal or task names at most one repository; a conversation's repository is its target's; none means the company | Lean | | |
+| A task uses its own repository, then the mission's, then the home repository | Lean | | |
+| Label cross-repository work and size the related board controls | Handwritten | The browser renders repository names resolved by the model and determines touch geometry. | At both widths check the work label, omit the home label and follow a related board button at least 44 pixels high. |
 | Which address segment is a repository, a board or a conversation, and that a missing or stale repository segment resolves by the board to its current repository | Lean | | |
 | The company level lists first the questions waiting for the connected identity, over all repositories, by the existing level 0 predicate | Lean | | |
 | A worker's slot is claimed in its task's repository | Lean | | |
@@ -110,11 +113,28 @@ The overlord route uses a local send API and service worker restricted to an aut
 
 ac's title shows `(N) Agent Company` when N items need the commander's attention, following overlord's `(N) Overlord`; its favicon retains the shared visual family. The count must use the server's commander-facing attention semantics rather than inferring unread comments from browser state.
 
-### Questions for the commander
+### One goal across repositories
 
-1. One store for the company, or one per repository? Recommended: one, for the reasons above.
-2. Which repository second? Recommended: overlord, where our branch's work already runs, so the company level is judged on real decisions.
-3. Should overlord's title and icon also count ac's attention items, so both pages show one number? The commander asked for title, favicon and notifications to be integrated; the exact cross-page count remains to be established.
+A goal describes a result for the commander and has one home for navigation.
+Each piece of work can name a different repository under [the repository rule](../../crates/ac-cli/src/journal/spec/Repository.lean).
+An omitted repository on a new mission still resolves to `ac`.
+The company can prioritize a goal once even though a repository-neutral mission identity remains an open design choice.
+The [browser check](../../web/tests/repositories.spec.ts) exercises a board change and terminal work together.
+Neither the work label nor its address changes the worker's permissions.
+
+Registering a repository establishes identity and the host maps a checkout.
+Discover local instructions, tools, checks and deployment conventions there before asking for additional configuration.
+Keep a new manifest optional until a fact cannot be expressed by the existing sources.
+The `$sync-quality` skill in `.agents/skills/sync-quality/SKILL.md` is a separate action with a reviewable plan and explicit scope before edits.
+
+The desired release flow accepts a request on one machine and runs it where the target environment is available and authorized.
+Record the repository, verified revision, destination and observed result.
+On a lost response reconcile the deployed revision before considering another attempt.
+Let the commander register development and deployment settings per repository through either the CLI or the web workspace.
+Show required setting names and readiness in both places.
+The local `ac vault` CLI stores encrypted values by repository and destination.
+The [release protocol](<../../crates/ac-cli/src/workspace/Workspace Contract.md#repository-releases>) accepts readiness flags entered manually or projected from the vault for the commander to apply.
+The combined attention count across products also remains open.
 
 ## Acceptance
 

@@ -172,6 +172,23 @@ def recent (own alreadyShown : Bool) : Bool := own && !alreadyShown
 theorem recent_is_mine_once (own alreadyShown : Bool) :
     recent own alreadyShown = true ↔ own = true ∧ alreadyShown = false := by simp [recent]
 
+/-- Existing active-time budget for one commands fetch, including its response body. -/
+def receiptTimeoutMs : Nat := 15000
+
+theorem unknown_exactly_without_observation_receipt_or_active_fetch (observed committed active : Bool) :
+    echo observed committed active = "Receipt unknown" ↔
+      observed = false ∧ committed = false ∧ active = false := by
+  cases observed <;> cases committed <;> cases active <;> decide
+
+def tlaSource : String :=
+  "---- MODULE ReceiptRules ----\n" ++
+  "ReceiptTimeoutMs == " ++ toString receiptTimeoutMs ++ "\n" ++
+  "Unknown(observed, committed, active) == CASE\n" ++
+  String.intercalate "\n  [] " (bools.flatMap fun o => bools.flatMap fun c => bools.map fun a =>
+    "    observed = " ++ (toString o).toUpper ++ " /\\ committed = " ++ (toString c).toUpper ++
+    " /\\ active = " ++ (toString a).toUpper ++ " -> " ++
+    (toString (echo o c a == "Receipt unknown")).toUpper) ++ "\n====\n"
+
 def tsSource : String :=
   "// Generated from journal/spec/Compose.lean.\n" ++
   "export function recent(own: boolean, alreadyShown: boolean): boolean {\n" ++
@@ -193,6 +210,7 @@ def tsSource : String :=
     bools.map fun a => "'" ++ echo o c a ++ "'") ++ "] as const;\n" ++
   "export function echo(observed: boolean, committed: boolean, active: boolean) {\n" ++
   "  return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;\n}\n" ++
+  "export const receiptTimeoutMs = " ++ toString receiptTimeoutMs ++ ";\n" ++
   "export const draftLimit = " ++ toString draftLimit ++ ";\n"
 
 end AcCompose

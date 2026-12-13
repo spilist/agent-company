@@ -29,10 +29,10 @@ async function buildFixture(page: Page) {
 	await f.apply('fixture-codex', { operation: 'wait', task: waiting, expected: f.thread(waiting).basis.task!.expected, sortie: first.result.key, reason: 'Need a main answer.', resume_when: 'Main replies.', uncertain: false, commit: null });
 	await f.apply('commander', { operation: 'revise', task: waiting, expected: f.thread(waiting).basis.task!.expected, title: 'Company stats wait demo', requirements: 'Show the wait gap.', consumer: 'commander', reason: 'Resume after the answer.' });
 	await f.apply('fixture-codex', { operation: 'take', task: waiting, expected: f.thread(waiting).basis.task!.expected });
-	// A task whose report marks itself partial: one delivered sortie, one partial.
+	// Free text alone never establishes partial completion.
 	const partial = (await f.apply('fixture-codex', { operation: 'open', title: 'Company stats partial demo', body: 'Partial report.', requirements: 'Show the partial marker.', session: 'fixture-codex', consumer: 'commander' })).result.object as string;
 	const taken = await f.apply('fixture-codex', { operation: 'take', task: partial, expected: f.thread(partial).basis.task!.expected });
-	await f.apply('fixture-codex', { operation: 'report', task: partial, expected: f.thread(partial).basis.task!.expected, sortie: taken.result.key, summary: '부분 구현을 커밋했습니다.', evidence: [{ reference: 'browser fixture', observation: 'Partial result.' }], commit: null });
+	await f.apply('fixture-codex', { operation: 'report', task: partial, expected: f.thread(partial).basis.task!.expected, sortie: taken.result.key, summary: '모든 부분을 마쳤습니다.', evidence: [{ reference: 'browser fixture', observation: 'Partial result.' }], commit: null });
 	return { f, waiting, partial };
 }
 
@@ -43,7 +43,7 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 	try {
 		const index = await openIndex(page);
 		await expect(index).toContainText('Workers per task');
-		await expect(index).toContainText('2 tasks · 3 workers · 1 reported · 1 waiting · 0 uncertain · 1 without report · 0 wasted · 1/1 partial · 1 waits with a next worker');
+		await expect(index).toContainText('2 tasks · 3 workers · 1 reported · 1 waiting · 0 uncertain · 1 without report · 0 wasted · partial completion unknown · 1 waits with a next worker');
 		await expect(index).toContainText('Waiting for main');
 		await expect(index).toContainText(waiting);
 		await expect(index).toContainText('no token record');
@@ -55,9 +55,9 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 		await expect(index).toContainText('member');
 		await expect(index).toContainText('Automatic devices');
 		await expect(index).toContainText('ac workspace watch');
-		// The partial task names its partial report once its details open.
+		// Opening a report cannot turn an unrecorded outcome into a count.
 		await index.getByText('Company stats partial demo').click();
-		await expect(index).toContainText('partial');
+		await expect(index).not.toContainText('partial 1/1');
 		// No 390px/1280px overflow on the index itself.
 		const overflow = await index.evaluate(node => node.scrollWidth - node.clientWidth);
 		expect(overflow).toBeLessThanOrEqual(0);

@@ -13,6 +13,12 @@ test('phone shows a message partition and returns to unknown after an edit', asy
     await expect(pane(page)).toContainText('첫째 둘째” · unknown');
     await f.apply('commander', { operation: 'amend', thread: message.thread, comment: message.id, body: '수정된 글' });
     await page.reload();
-    await expect(pane(page)).toContainText('Coverage of this message is unknown.');
+    const edited = pane(page).locator('article.message').filter({ hasText: '수정된 글' });
+    await expect(edited).toBeVisible();
+    await expect(edited).not.toContainText('Proposed interpretation');
+    const missing = edited.getByText('No record shows how each part of this message was handled.');
+    await expect(missing).toBeHidden();
+    await edited.getByLabel('Message options').click();
+    await expect(missing).toBeVisible();
   } finally { await f.close(); }
 });

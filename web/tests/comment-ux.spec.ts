@@ -88,10 +88,17 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect.poll(() => f.show().comments.slice(-2).map(c => c.body)).toEqual(['Alpha held', 'Alpha last']);
       await expect(kept(page)).toHaveCount(0);
       await message(page).fill('Alpha page key');
-      await message(page).press('Control+Enter');
-      await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-      await page.locator('body').press('Control+Shift+Enter');
-      await expect.poll(() => f.show().comments.at(-1)!.body).toBe('Alpha page key');
+      // The server can show Alpha last before this browser has its receipt.
+      await expect(send(page)).toBeEnabled();
+      const draft = Promise.withResolvers<void>();
+      await page.route('**/api/drafts/**', async route => { await draft.promise; await route.continue(); }, { times: 1 });
+      try {
+        await message(page).press('Control+Enter');
+        await expect(pane(page).getByRole('group', { name: 'Message being written' })).toContainText('Alpha page key');
+        await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+        await page.locator('body').press('Control+Shift+Enter');
+      } finally { draft.resolve(); }
+      await expect.poll(() => f.show().comments.slice(-3).map(c => c.body)).toEqual(['Alpha held', 'Alpha last', 'Alpha page key']);
     } finally { await other.close(); await f.close(); }
   });
 

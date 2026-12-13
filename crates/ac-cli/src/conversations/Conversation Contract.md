@@ -210,6 +210,36 @@ CLI and future MCP adapters share the domain operations rather than implementing
 Selection currently supports uncompressed paginated sources for edits within one thread, with recognizable original rollout filenames.
 Foreign-thread ancestry, legacy rollback interpretation, compressed logs, Claude Code branch selection and subagent transcripts, live capture, source discovery, processing assignments, and MCP remain outside these adapters.
 
+## Finding corrections across sessions
+
+The [context hook](#context-hook-recovery) captures prompt submissions independently of the availability of the session responsible for the work.
+On a prompt log that predates goal labels, `recent` reads the original rows without changing the log.
+It returns null for repeat counts and recent gaps because that version did not record them.
+From anywhere in the checkout, run `ac conversations recent [BEFORE_ID]` to see the latest local submissions in that checkout, including side sessions with no assigned goal.
+Capture and lookup share the nearest enclosing directory with a `.git` file or directory, keeping linked worktrees separate even when one sits inside another.
+Outside Git the direct hook and reader keep the working directory as the scope.
+The [worktree test record](<../../../../docs/design/reviews/Prompt Checkout.md>) describes the regression and the limits for older captures.
+To connect several checkouts to the same goal, launch each client with the same `AC_CONTEXT_GOAL` value and run `ac conversations goal GOAL [BEFORE_ID]` from any checkout sharing that local state.
+This label is an exact match supplied by the caller and confers no authority.
+At startup or clear, a labeled session receives the count and lookup command for that label in place of the default checkout predecessor's excerpts.
+Use a distinct label for unrelated goals.
+A rebuilt hook upgrades the input log on first use and leaves older rows unlabeled.
+
+The [local reader](context_hook/recent.rs) returns ten excerpts in reverse capture order, the provider, session, turn, source path when available, and the next older page's exclusive `next_before` cursor.
+Use `ac conversations input SESSION ID` for the original text and `ac conversations inputs SESSION` for the order of all receipts.
+New submissions with the same nonempty turn, provider, session, checkout, goal, source and exact text increment the first copy's visible repeat count through a reference recorded in the same SQLite insert.
+This keeps a late replay from displacing a correction in these views.
+A deliberate identical submission can look like a replay, so the raw log retains every receipt.
+Without a turn ID each submission remains visible separately.
+Read the originals and check selected lineage before interpreting intent.
+
+A missing prompt on a recognized submission with a session ID leaves the latest failure time per provider, session, checkout and goal in the local database.
+Each page reports up to ten recent such gaps in scope.
+Missing hook calls, unavailable storage, disconnected clients and history before activation remain unknown.
+The index reads only the local prompt log, which can include automated input.
+It neither retrieves assistant replies nor attests to authorship, approval, delivery, reading or execution.
+The [process tests](command_test/recent.rs) exercise the hook and reader with separate sessions, scoped and unscoped inputs, a late replay, an incomplete submission and a new correction during pagination.
+
 ## Context hook recovery
 
 The optional `context-hook AGENT` records submitted prompt text from any CLI with a compiled-in [adapter](#agent-adapters) in one separate local SQLite input log, including multiple submissions with the same turn ID.
@@ -224,7 +254,7 @@ The hook locates the source before and after the read and refuses it when the pa
 The Codex adapter resolves the active rollout from the thread state and excludes harness and mixed-provenance text, the harness context blocks and analysis-channel messages.
 The Claude Code adapter takes the event's transcript and follows parent links back from the last main-thread record, so rewound branches, sidechains, meta rows, compaction summaries, API error rows and every row without a submitted-prompt mark are excluded, and a prompt queued while a turn ran is included; ancestry that leaves the inspected tail is not followed.
 Only a Claude row whose recorded origin is human is labeled as native user provenance; a prompt submitted through the SDK or print mode is labeled unknown.
-When a session starts or is cleared, the hook instead reports one other session captured in the same checkout, from either provider, using the same bounded source read, and lists up to three more by identity, kind when examined, input count and age.
+When an unlabeled session starts or is cleared, the hook instead reports one other session captured in the same checkout, from either provider, using the same bounded source read, and lists up to three more by identity, kind when examined, input count and age.
 It examines at most the 12 most recently captured sessions from the newest, stopping at the first whose provider records interactive use: a Codex thread whose source is the terminal client, or a Claude transcript whose inspected tail holds a human-origin row or a terminal entry point.
 Codex exec and subagent threads, and Claude transcripts with only other prompts, are headless; any other or unreadable source is unknown.
 Without an interactive session it offers the latest unknown one, then the latest of any kind, and the emitted text states which rule applied.

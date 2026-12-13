@@ -2,6 +2,8 @@ For ac, follow the [landing guide](../../../../../docs/Landing.md).
 With the built-in GitHub provider and `spilist/agent-company`, the [supervisor](supervisor.rs) selects the [serial queue](serial.rs) in process.
 Only explicit queue reports enter it.
 It uses the external Ready review on the integration, the manual Verify and screen gates and the primary checkout with a detached installer.
+On a main handoff the supervisor recovers an existing review only when its author was main at write time and the exact request and authenticated receipt agree.
+The [handoff test](<../../../../../docs/design/reviews/Landing Review Replay.md>) checks duplicate comments and fence release during an open decision.
 The [queue review](<../../../../../docs/design/reviews/Serial Landing.md>) covers ordering and recovery.
 
 ## Other repositories and external providers

@@ -260,7 +260,7 @@ fn report_awaiting(task: &Value) -> bool {
     })
 }
 
-fn landing_count(view: &Value) -> u64 {
+pub(super) fn landing_count(view: &Value) -> u64 {
     view["journal"]["tasks"]
         .as_array()
         .map(|tasks| tasks.iter().filter(|t| report_awaiting(t)).count() as u64)
@@ -290,6 +290,17 @@ pub(super) fn checked_version(store: &Path) -> Option<u64> {
     let (root, version, at) = check.as_ref()?;
     (root == store && super::rotation_generated::controller_recent(at.elapsed().as_secs()))
         .then_some(*version)
+}
+
+pub(super) fn free_slots() -> Result<usize> {
+    let capacity = slots::capacity()?;
+    Ok(slots::list()?["slots"]
+        .as_array()
+        .ok_or("Missing slot inventory")?
+        .iter()
+        .take(capacity)
+        .filter(|s| s["owner"].is_null())
+        .count())
 }
 
 fn tick(
@@ -341,21 +352,15 @@ fn tick(
         return Ok(Some(Duration::from_secs(2)));
     }
     super::usage::periodic();
-    let slots_list = slots::list().map_err(|error| fail(store, "list slots", error))?;
-    let capacity = slots::capacity().map_err(|error| fail(store, "list slots", error))?;
-    let claimable: Vec<&Value> = slots_list["slots"]
-        .as_array()
-        .map(|a| a.iter().take(capacity).collect())
-        .unwrap_or_default();
-    let total = claimable.len() as u64;
-    let held_count = claimable.iter().filter(|s| s["owner"].is_string()).count() as u64;
-    let free = held_count < total;
+    let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
     let view = match client::json_call(endpoint, &key, "state", None) {
         Ok(view) => view,
         Err(error) => return Err(fail(store, "read state", error)),
     };
     *checked = Some(seat_settings.version);
-    let list = candidates(&view, &main);
+    let policy = super::machines::pull::policy(store)?;
+    let mut list = candidates(&view, &main);
+    list.retain(|id| !policy.tasks.contains_key(id));
     let landing = landing_count(&view) > 2;
     let act = generated::seat_act(true, landing, free, !list.is_empty());
     if act != generated::SeatAct::Start {
@@ -370,15 +375,10 @@ fn tick(
         return Ok(Some(Duration::from_secs(2)));
     }
     let held_now = resume::held().map_err(|error| fail(store, "read held slots", error))?;
-    let held_task = |task_id: &str| {
-        held_now.iter().any(|(owner, held)| {
-            held.as_deref() == Some(task_id) || owner.starts_with(&resume::prefix(task_id))
-        })
-    };
     let mut problems = Vec::new();
     let mut reasoned = false;
     for task_id in &list {
-        if held_task(task_id) {
+        if resume::already_held(&held_now, task_id, true) {
             continue;
         }
         let task = view["journal"]["tasks"]

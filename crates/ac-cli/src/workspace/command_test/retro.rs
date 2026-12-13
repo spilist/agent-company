@@ -79,25 +79,28 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         assert!(body.contains(section), "{body}");
     }
     // Nothing was recorded in the window, so nothing is invented, and the
-    // legacy approximation is disclosed instead of presented as a ledger.
-    assert!(body.contains("창 안 없음"), "{body}");
-    assert!(body.contains("원장이 없어"), "{body}");
-    let goals = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["thread"] == thread.as_str() && c["id"].as_str().unwrap().ends_with("-goals"))
-        .unwrap()["body"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    assert!(goals.contains("목표·실험 정하기"), "{goals}");
-    assert!(goals.contains("WIP"), "{goals}");
-    assert!(goals.contains("제안"), "{goals}");
-    assert_eq!(
-        latest["next_proposal"],
-        goals.lines().nth(1).unwrap().to_owned()
+    // migration count stays unknown without a ledger.
+    assert!(body.contains("해당 기록 없음"), "{body}");
+    assert!(
+        body.contains("이관 원장이 없어 확인할 수 없습니다"),
+        "{body}"
     );
+    assert!(body.contains("열린 목표"), "{body}");
+    for unwanted in ["주기", "다음 회고", "정해주세요", "제안합니다"] {
+        assert!(!body.contains(unwanted), "{body}");
+    }
+    assert_eq!(view["questions"], json!([]));
+    assert_eq!(view["decisions"], json!([]));
+    assert_eq!(
+        view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["thread"] == thread)
+            .count(),
+        1
+    );
+    assert!(body.contains(latest["next_proposal"].as_str().unwrap()));
 
     // Only one retro posts for the period, drawn first on its board.
     std::thread::sleep(Duration::from_secs(6));
@@ -120,7 +123,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     let view = w.show();
     assert_eq!(view["retro"]["time_kst"], json!("00:00"));
     assert_eq!(view["retro"]["latest"]["id"], latest["id"]);
-    let original = &view["questions"][0];
+
     let basis = &view["threads"]
         .as_array()
         .unwrap()
@@ -128,13 +131,13 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         .find(|t| t["id"] == thread)
         .unwrap()["basis"];
     let revised = w.apply("follow-up", "commander", json!({"operation":"question","thread":thread,"basis":basis,"body":"Keep this schedule?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
-    assert_eq!(revised["result"]["supersedes"], original["id"]);
+    assert_eq!(revised["result"]["supersedes"], json!(null));
     w.apply("confirmed","commander",json!({"operation":"answer","thread":thread,"question":"follow-up","basis":revised["result"]["response_basis"],"body":"Keep it"}));
     assert_eq!(w.show()["decisions"], json!([]));
 }
 
 #[test]
-fn two_periods_of_retro_leave_only_the_latest_decision_open_and_push_it() {
+fn two_retros_preserve_a_real_question_without_adding_decisions_or_pushes() {
     let mut w = Workspace::new();
     w.apply(
         "retro-early",
@@ -160,11 +163,27 @@ fn two_periods_of_retro_leave_only_the_latest_decision_open_and_push_it() {
         .as_str()
         .unwrap()
         .to_owned();
-    let first_q = w.show()["questions"].as_array().unwrap()[0]["id"]
-        .as_str()
+    let view = w.show();
+    let thread = &view["retro"]["latest"]["thread"];
+    let basis = &view["threads"]
+        .as_array()
         .unwrap()
-        .to_owned();
-
+        .iter()
+        .find(|t| t["id"] == *thread)
+        .unwrap()["basis"];
+    w.apply("real-choice","commander",json!({"operation":"question","thread":thread,"basis":basis,"body":"Which release?","options":["A","B"],"respondent":"commander","affects":[],"supersedes":null}));
+    let path = w.store.join("journal.sqlite3");
+    let counts = || {
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.query_row(
+            "SELECT count(*) FROM workspace_push_outbox WHERE kind='decision'",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    let before = counts();
+    assert_eq!(before, 1);
     // Two days later: backdate the last window end past the period and restart.
     w.stop();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
@@ -180,84 +199,9 @@ fn two_periods_of_retro_leave_only_the_latest_decision_open_and_push_it() {
     });
 
     let view = w.show();
-    let questions = view["questions"].as_array().unwrap().clone();
-    assert_eq!(questions.len(), 2, "one decision per period: {view}");
-    let (old, next) = (
-        questions
-            .iter()
-            .find(|q| q["id"].as_str().unwrap() == first_q)
-            .unwrap(),
-        questions
-            .iter()
-            .find(|q| q["id"].as_str().unwrap() != first_q)
-            .unwrap(),
-    );
-    assert_eq!(
-        old["superseded_by"].as_str().unwrap(),
-        next["id"].as_str().unwrap(),
-        "the prior unanswered retro is replaced, not piled: {view}"
-    );
-    assert_eq!(
-        next["supersedes"].as_str().unwrap(),
-        first_q,
-        "the new retro names the prior one: {view}"
-    );
-    assert_eq!(
-        next["current"], true,
-        "the new retro is the open decision: {view}"
-    );
-    assert_eq!(
-        view["decisions"].as_array().unwrap().len(),
-        1,
-        "level 0 shows the latest retro only: {view}"
-    );
-    assert_eq!(
-        view["decisions"][0]["question"], next["id"],
-        "the visible decision is the new one: {view}"
-    );
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    let pushes: Vec<String> = db
-        .prepare("SELECT id FROM workspace_push_outbox WHERE kind='decision' ORDER BY sequence")
-        .unwrap()
-        .query_map([], |r| r.get(0))
-        .unwrap()
-        .map(|r| r.unwrap())
-        .collect();
-    assert_eq!(
-        pushes.len(),
-        2,
-        "each retro decision reaches the outbox: {pushes:?}"
-    );
-    assert!(
-        pushes
-            .last()
-            .map(|id| id.contains(next["id"].as_str().unwrap()))
-            .unwrap_or(false),
-        "the latest outbox row names the new decision: {pushes:?}"
-    );
-    w.apply("redo", "commander", json!({"operation":"request_mend","thread":next["thread"],"question":next["id"],"reason":"Clarify"}));
-    w.apply("withdraw", "commander", json!({"operation":"withdraw_question","thread":next["thread"],"question":next["id"],"reason":"Settled in person"}));
-    assert_eq!(w.show()["decisions"], json!([]));
-    assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM workspace_push_outbox WHERE kind='decision'",
-            [],
-            |row| row.get::<_, i64>(0)
-        )
-        .unwrap(),
-        2
-    );
-    w.stop();
-    db.execute(
-        "UPDATE workspace_retros SET window_end = datetime(window_end, '-52 hours')",
-        [],
-    )
-    .unwrap();
-    drop(db);
-    w.start();
-    until(90, || w.show()["questions"].as_array().unwrap().len() == 3);
-    let view = w.show();
-    assert_eq!(view["questions"][1]["state"], "withdrawn");
-    assert_eq!(view["questions"][2]["supersedes"], serde_json::Value::Null);
-    assert_eq!(view["decisions"].as_array().unwrap().len(), 1);
+    assert_eq!(view["questions"].as_array().unwrap().len(), 1);
+    assert_eq!(view["questions"][0]["id"], "real-choice");
+    assert_eq!(view["questions"][0]["current"], true);
+    assert_eq!(view["decisions"][0]["question"], "real-choice");
+    assert_eq!(counts(), before);
 }

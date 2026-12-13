@@ -50,6 +50,34 @@ fn acting_call_timed(
     seconds: u64,
 ) -> Result<Value> {
     let (agent, url, authorization) = connection(endpoint, credential, route, seconds)?;
+    send(agent, url, authorization, acting, request)
+}
+
+// Check the same bytes that go on the wire, even if the file changes between calls.
+pub(super) fn session_call(
+    endpoint: &str,
+    credential: &Path,
+    route: &str,
+    request: Option<&Value>,
+) -> Result<Value> {
+    let (agent, url, authorization) = connection(endpoint, credential, route, 30)?;
+    let session = authorization
+        .strip_prefix("Bearer ")
+        .and_then(|token| token.split_once(':'))
+        .map(|(id, _)| id)
+        .filter(|id| !super::generated::reserved(id))
+        .ok_or("MCP requires a session credential")?;
+    crate::journal::store::validate_key(session)?;
+    send(agent, url, authorization, None, request)
+}
+
+fn send(
+    agent: ureq::Agent,
+    url: String,
+    authorization: String,
+    acting: Option<&Path>,
+    request: Option<&Value>,
+) -> Result<Value> {
     let acting = acting.map(fs::read_to_string).transpose()?;
     let acting = acting.as_deref().map_or("", str::trim);
     let response = match request {

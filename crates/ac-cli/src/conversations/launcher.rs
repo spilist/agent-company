@@ -131,6 +131,15 @@ fn pending_event() -> Result<Option<String>> {
     Ok(None)
 }
 
+fn worktree(cwd: &Path) -> Option<&Path> {
+    cwd.ancestors().find(|d| d.join(".git").exists())
+}
+
+pub(super) fn current_checkout() -> Result<PathBuf> {
+    let cwd = env::current_dir()?;
+    Ok(worktree(&cwd).unwrap_or(&cwd).to_path_buf())
+}
+
 fn run(provider: &str, pending: bool) -> Result<()> {
     let event = if pending { pending_event()? } else { None };
     if pending && event.is_none() {
@@ -140,7 +149,7 @@ fn run(provider: &str, pending: bool) -> Result<()> {
     let project = ac_agents::agent(provider).and_then(|a| a.hook_project());
     let root = project
         .as_deref()
-        .or_else(|| cwd.ancestors().find(|d| d.join(".git").exists()))
+        .or_else(|| worktree(&cwd))
         .ok_or("missing checkout")?;
     env::set_current_dir(root)?;
     let dir = selected()?;

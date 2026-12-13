@@ -3,6 +3,8 @@ mod ci;
 mod formal;
 mod generated;
 mod hook;
+#[path = "../../.agents/skills/relieve/receiver.rs"]
+mod main_receiver;
 mod overlord;
 mod pins;
 #[path = "../prepare.rs"]
@@ -299,6 +301,7 @@ fn phase(name: &str, f: impl FnOnce() -> Result) -> Result {
 }
 
 fn verify_rust(hosted: bool) -> Result {
+    main_receiver::cases()?;
     phase("Hook tests", || hook::test(hosted))?;
     phase("Context hook", context)?;
     phase("Rust format and Clippy", check_rust)?;
@@ -342,6 +345,8 @@ fn main() -> Result {
         ["isolated"] => helper("isolated"),
         ["hook-test"] => hook::test(false),
         ["self-test"] => hook::cases(),
+        ["main-receiver-test"] => main_receiver::cases(),
+        ["main-receiver", args @ ..] => main_receiver::operator(args),
         ["hooks"] => hook::install(),
         ["pre-commit", _] => hook::guard(),
         ["context-hook-build"] => context(),

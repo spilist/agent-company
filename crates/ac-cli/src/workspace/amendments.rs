@@ -24,8 +24,9 @@ pub struct Amended {
 }
 
 pub fn latest(db: &Connection, comment: &str) -> Result<Option<Amended>> {
-    let row = db.query_row(
+    let row = db.prepare_cached(
         "SELECT a.id,a.recorded_at,a.digest,c.body,a.sequence,a.body FROM workspace_amendments a JOIN workspace_comments c ON c.id=a.comment WHERE a.comment=?1 ORDER BY a.sequence DESC LIMIT 1",
+    )?.query_row(
         [comment],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, i64>(4)?, r.get(5)?)),
     );
@@ -90,7 +91,10 @@ pub fn execute(db: &Connection, request: &Request, at: &str) -> Result<Value> {
         )?,
     };
     let answer = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_answers WHERE id=?1)",
+        "SELECT EXISTS(SELECT 1 FROM workspace_answers WHERE id=?1)
+         OR EXISTS(SELECT 1 FROM workspace_questions WHERE id=?1 AND json_type(document,'$.recognition')='object')
+         OR EXISTS(SELECT 1 FROM workspace_questions WHERE json_extract(document,'$.recognition.status_comment')=?1)
+         OR EXISTS(SELECT 1 FROM workspace_questions q, json_each(q.document,'$.recognition.reviewed') r WHERE r.value=?1)",
         [comment],
         |r| r.get(0),
     )?;

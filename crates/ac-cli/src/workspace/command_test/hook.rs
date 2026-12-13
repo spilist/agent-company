@@ -23,11 +23,21 @@ fn hook(w: &Workspace, name: &str, more: Value) -> Child {
 }
 
 fn hook_in(w: &Workspace, name: &str, more: Value, runtime: &std::path::Path) -> Child {
+    hook_for(w, name, more, runtime, "claude")
+}
+
+fn hook_for(
+    w: &Workspace,
+    name: &str,
+    more: Value,
+    runtime: &std::path::Path,
+    engine: &str,
+) -> Child {
     let mut event = json!({"hook_event_name":name,"session_id":OWN});
     let more = more.as_object().unwrap().clone();
     event.as_object_mut().unwrap().extend(more);
     let mut ac = Command::new(env!("CARGO_BIN_EXE_ac"));
-    ac.args(["conversations", "context-hook", "claude"]);
+    ac.args(["conversations", "context-hook", engine]);
     let bin = w.directory.path().join("hook-bin");
     std::fs::create_dir_all(&bin).unwrap();
     let installed = bin.join("ac");
@@ -212,18 +222,13 @@ fn the_hook_entry_starts_nothing_without_a_marker_naming_its_session() {
     assert!(run().contains("unavailable"));
 }
 
-#[test]
-fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
-    let (w, _stand, thread) = begun(
-        "claude",
-        vec![pane("%1", "claude", OWN, "working", json!({}))],
-    );
+fn bind_main(w: &Workspace) {
     let records = [
         json!({"type":"session_meta","payload":{"id":"source-session"}}),
         json!({"type":"response_item","timestamp":"2026-12-05T00:00:00Z","payload":{"type":"message","role":"user","id":"source-event","content":[{"type":"input_text","text":"Be main"}]}}),
     ];
     let snapshot =
-        super::super::import_records(&w, &w.directory.path().join("source.jsonl"), &records);
+        super::super::import_records(w, &w.directory.path().join("source.jsonl"), &records);
     let source = json!({"session":"source-session","event":"source-event","snapshot":snapshot});
     w.apply("commission", "commander", json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":source,"reason":"Fixture main responsibility"}));
     assert!(
@@ -237,6 +242,80 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
             .success()
     );
     w.apply("bind", "worker-a", json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}));
+}
+
+#[test]
+fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
+    let (w, _stand, thread) = begun("codex", vec![]);
+    let runtime = w.directory.path().join("run");
+    let codex = |name, fields| hook_for(&w, name, fields, &runtime, "codex");
+    let pre = || codex("PreToolUse", json!({"tool_name":"Read"}));
+    assert_eq!(said(pre()), "", "before binding");
+    bind_main(&w);
+    assert_eq!(said(codex("PreToolUse", json!({"agent_id":"sub"}))), "");
+    let both = [pre(), pre()].map(said);
+    assert_eq!(both.iter().filter(|s| !s.is_empty()).count(), 1, "{both:?}");
+    let notice: Value = serde_json::from_str(&both.concat()).unwrap();
+    assert_eq!(
+        notice,
+        json!({"hookSpecificOutput":{
+            "hookEventName":"PreToolUse",
+            "additionalContext":"Read owed_replies in ac workspace show ENDPOINT KEY as main and answer with ac workspace reply THREAD TEXT."
+        }})
+    );
+    assert_eq!(said(pre()), "");
+    for _ in 0..3 {
+        let stop: Value = serde_json::from_str(&said(codex("Stop", json!({})))).unwrap();
+        assert_eq!(stop["decision"], "block");
+        assert_eq!(said(pre()), "");
+    }
+    check_warning(codex("Stop", json!({})), "Stop limit reached");
+    w.apply(
+        "edit",
+        "commander",
+        json!({"operation":"amend","thread":thread,
+        "comment":"request","body":"Private edit"}),
+    );
+    assert_eq!(serde_json::from_str::<Value>(&said(pre())).unwrap(), notice);
+    assert_eq!(said(pre()), "");
+    let view = w.show();
+    assert_eq!(view["delivery"]["attempts"], json!([]));
+    assert_eq!(view["comments"][0]["acknowledged_by"], json!([]));
+    assert_eq!(view["owed_replies"][0]["body"], "Private edit");
+    say(&w, "worker-a", &thread, "answered");
+    assert_eq!(said(pre()), "");
+    say(&w, "commander", &thread, "another");
+    let file = std::fs::File::open(runtime.join("agent-company/reply-hint").join(OWN)).unwrap();
+    file.lock().unwrap();
+    assert_eq!(said(pre()), "", "a concurrent reminder is in progress");
+    drop(file);
+    assert_eq!(serde_json::from_str::<Value>(&said(pre())).unwrap(), notice);
+    sql(
+        &w,
+        "UPDATE workspace_comments SET recorded_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-181 seconds') WHERE id='another'",
+    );
+    std::fs::File::open(w.store.join("reply-hook-installed"))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(181))
+        .unwrap();
+    let denied: Value = serde_json::from_str(&said(pre())).unwrap();
+    assert_eq!(denied["hookSpecificOutput"]["permissionDecision"], "deny");
+    assert_eq!(
+        said(codex(
+            "PreToolUse",
+            json!({"tool_name":"Bash","tool_input":{"command":"ac workspace show e k"}})
+        )),
+        ""
+    );
+}
+
+#[test]
+fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
+    let (w, _stand, thread) = begun(
+        "claude",
+        vec![pane("%1", "claude", OWN, "working", json!({}))],
+    );
+    bind_main(&w);
     let marker = w
         .directory
         .path()

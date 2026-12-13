@@ -79,10 +79,10 @@
     <p class="muted">Worker statistics come live from the journal in this snapshot. CI, code growth and host timers come from the {SNAPSHOT.date} snapshot, regenerated with <code>node web/scripts/company-stats.mjs</code>; each pull request, run, refresh commit and task names its source record, and task and report ids are journal records openable from their task thread. An absent record is shown as no record and never estimated.</p>
     {#if stats}
       <h3>Workers per task</h3>
-      <p class="totals">{stats.totals.tasks} tasks · {stats.totals.sorties} workers · {stats.totals.delivered} reported · {stats.totals.waiting} waiting · {stats.totals.uncertain} uncertain · {stats.totals.without_report} without report · {stats.totals.wasted} wasted · {stats.totals.partial_reports}/{stats.totals.delivered} partial · {stats.totals.wait_gaps} waits with a next worker</p>
+      <p class="totals">{stats.totals.tasks} tasks · {stats.totals.sorties} workers · {stats.totals.delivered} reported · {stats.totals.waiting} waiting · {stats.totals.uncertain} uncertain · {stats.totals.without_report} without report · {stats.totals.wasted} wasted · partial completion unknown · {stats.totals.wait_gaps} waits with a next worker</p>
       {#each stats.tasks as task (task.task)}
         <details class="task">
-          <summary>{#if taskHref(task.task)}<a href={taskHref(task.task)} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); }}>{task.title}</a>{:else}{task.title}{/if}<span class="muted">{task.sorties.length} workers · {task.delivered} reported · {task.waiting} waiting · {task.without_report} without report · {task.wasted} wasted{task.delivered ? ` · partial ${task.partial_reports.length}/${task.delivered}` : ''}{task.partial_reports.length ? ` · ${task.partial_reports.join(', ')}` : ''}</span></summary>
+          <summary>{#if taskHref(task.task)}<a href={taskHref(task.task)} onclick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); }}>{task.title}</a>{:else}{task.title}{/if}<span class="muted">{task.sorties.length} workers · {task.delivered} reported · {task.waiting} waiting · {task.without_report} without report · {task.wasted} wasted</span></summary>
           {#each task.sorties as sortie (sortie.sortie)}
             <p class="item"><span><strong>{sortie.owner}</strong> · {sortie.sortie}</span><span>{sortie.claimed_at} → {sortie.reported_at ?? 'no record'} · {sortie.ended_by ? `ended by ${sortie.ended_by}` : 'no end record'} · {fmt(sortie.seconds)}</span></p>
           {/each}
@@ -136,7 +136,7 @@
       <p class="item"><span>{device.name}</span><span>{device.note}</span></p>
     {/each}
     {#each SNAPSHOT.timers as timer (timer.name)}
-      <p class="item"><span>{timer.name}</span><span>{timer.description ?? ''}{timer.schedule ? ` · ${timer.schedule}` : ''}</span></p>
+      <p class="item"><span>{timer.name}</span><span>{timer.description ?? ''}{#if timer.schedule} · <code data-schedule>{timer.schedule}</code>{/if}</span></p>
     {/each}
     <p class="muted">Periodic schedules, live from the store: next due and last result, or uncertain when a run started but never finished.</p>
     {#if (data.schedules?.length ?? 0) > 0}

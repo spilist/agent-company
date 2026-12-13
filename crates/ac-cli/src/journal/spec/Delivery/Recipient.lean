@@ -1,0 +1,75 @@
+import Lean
+
+namespace AcDelivery
+
+/-- An author is automated when its session's engine is one of ac's own reporter kinds; every
+other engine is an agent, so a new agent needs no change here. -/
+def automated (engine : String) : Bool := engine == "watch" || engine == "systemd"
+
+theorem only_the_reporter_kinds_are_automated (engine : String) :
+    automated engine = true ↔ engine = "watch" ∨ engine = "systemd" := by simp [automated]
+
+/-- A receiver gets its assigned conversation, and main also gets answers to questions it asked
+in any conversation. Acknowledgements still belong to the receiver. -/
+def recipientEligible (assigned mainAnswer returnedUnread : Bool) : Bool := assigned || mainAnswer || returnedUnread
+
+theorem selected_exactly_for_assignment_main_answer_or_return (assigned mainAnswer returnedUnread : Bool) :
+    recipientEligible assigned mainAnswer returnedUnread = true ↔ assigned = true ∨ mainAnswer = true ∨ returnedUnread = true := by simp [recipientEligible, or_assoc]
+
+/-- A receiver never receives its own message, even when a return would otherwise redeliver it. -/
+def notOwn (actor recipient : String) : Bool := !(actor == recipient)
+
+theorem an_own_message_is_never_delivered (actor recipient : String) (h : actor = recipient) :
+    notOwn actor recipient = false := by simp [notOwn, h]
+
+/-- Binds and revocations advance a main route by one generation per move.
+An assignment followed by return starts a new route at the next generation. -/
+def sameRoute (attempt current moves throughGeneration : Nat) : Bool :=
+  attempt == current - moves && throughGeneration < attempt
+
+theorem same_route_exactly (attempt current moves throughGeneration : Nat) :
+    sameRoute attempt current moves throughGeneration = true ↔
+    attempt + moves = current ∧ throughGeneration < attempt := by simp [sameRoute]; omega
+
+/-- The current text must still be held. A hand read needs its original main tenure.
+A retained claim suppresses automatic retry even when its outcome is unknown.
+Observation changes the label only. Undo removes the attempt and restores the old text. -/
+def priorEvidence (held hand retained identity continuous observed hook : Bool) : String :=
+  if !held then ""
+  else if hand then "acknowledged"
+  else if !(retained && identity && continuous) then ""
+  else if hook then "hook"
+  else if observed then "seen" else "sent"
+
+theorem prior_evidence_exactly (held hand retained identity continuous observed hook : Bool) :
+    priorEvidence held hand retained identity continuous observed hook ≠ "" ↔
+    held = true ∧ (hand = true ∨ (retained = true ∧ identity = true ∧ continuous = true)) := by
+  cases held <;> cases hand <;> cases retained <;> cases identity <;> cases continuous <;>
+    cases observed <;> cases hook <;> decide
+
+theorem an_unobserved_claim_remains_sent :
+    priorEvidence true false true true true false false = "sent" := by decide
+
+/-- Main's own posts and exact receipts stay in history across relief. -/
+def incoming (followsMain ownPost receipt : Bool) : Bool := !(followsMain && (ownPost || receipt))
+theorem incoming_exactly (followsMain ownPost receipt : Bool) :
+    incoming followsMain ownPost receipt = true ↔ followsMain = false ∨ (ownPost = false ∧ receipt = false) := by
+  cases followsMain <;> cases ownPost <;> cases receipt <;> decide
+
+/-- Replies and resolutions belong to the holder at the time of the response. -/
+def responder (followsMain bound assigned : Bool) : Bool := if followsMain then bound else assigned
+theorem responder_exactly (followsMain bound assigned : Bool) :
+    responder followsMain bound assigned = true ↔ (followsMain = true ∧ bound = true) ∨ (followsMain = false ∧ assigned = true) := by
+  cases followsMain <;> cases bound <;> cases assigned <;> decide
+
+/-- Worker is a registered non-main non-automated comment; main is write-time. -/
+def workerAuthored (session main : Bool) (engine : String) : Bool := session && !main && !automated engine
+theorem worker_authored_exactly (session main : Bool) (engine : String) : workerAuthored session main engine = true ↔ session = true ∧ main = false ∧ automated engine = false := by simp [workerAuthored]; cases session <;> cases main <;> cases automated engine <;> simp_all
+def noticeKind (kind : String) : Bool := kind == "report_notice" || kind == "wait_notice"
+def noticePending (kind : String) (isMain anyAck : Bool) : Bool := noticeKind kind && isMain && !anyAck
+theorem notice_pending_exactly (kind : String) (isMain anyAck : Bool) : noticePending kind isMain anyAck = true ↔ noticeKind kind = true ∧ isMain = true ∧ anyAck = false := by simp [noticePending]; cases noticeKind kind <;> cases isMain <;> cases anyAck <;> simp
+/-- Selected when notice, mainAnswer, or non-worker eligible. -/
+def selectedFor (assigned mainAnswer returnedUnread worker notice : Bool) : Bool := (notice || mainAnswer || !worker) && (recipientEligible assigned mainAnswer returnedUnread || notice)
+theorem selected_exactly (assigned mainAnswer returnedUnread worker notice : Bool) : selectedFor assigned mainAnswer returnedUnread worker notice = true ↔ notice = true ∨ mainAnswer = true ∨ (worker = false ∧ (assigned = true ∨ returnedUnread = true)) := by cases assigned <;> cases mainAnswer <;> cases returnedUnread <;> cases worker <;> cases notice <;> simp [selectedFor, recipientEligible]
+
+end AcDelivery

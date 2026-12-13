@@ -26,6 +26,24 @@ use types::{Proposal, Publication};
 pub(super) use view::published;
 pub use view::{download, markdown, markdown_grounds, project, verbatim};
 
+pub(super) fn check_follow_up(
+    db: &Connection,
+    target: &Target,
+    follow_up: Option<&str>,
+) -> Result<()> {
+    if let Some(id) = follow_up {
+        let source: String = db.query_row(
+            "SELECT thread FROM workspace_proposals WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        if threads::target(db, &source)?.key() != target.key() {
+            return Err("Open a follow-up on the proposal's target".into());
+        }
+    }
+    Ok(())
+}
+
 pub fn head(db: &Connection, thread: &str) -> Result<Option<String>> {
     Ok(db
         .query_row(
@@ -54,7 +72,7 @@ fn decisions_before(
          FROM workspace_questions q JOIN workspace_answers a ON a.question=q.id
          JOIN workspace_comments asked ON asked.id=q.id
          JOIN workspace_comments answered ON answered.id=a.id
-         WHERE q.thread=?1 AND (?2 IS NULL OR (SELECT sequence FROM workspace_requests WHERE key=a.id) < (SELECT sequence FROM cutoff))
+         WHERE q.thread=?1 AND (?2 IS NULL OR (SELECT sequence FROM workspace_requests WHERE key=coalesce(json_extract(q.document,'$.recognition.key'),a.id)) < (SELECT sequence FROM cutoff))
          ORDER BY q.sequence",
     )?;
     Ok(stmt

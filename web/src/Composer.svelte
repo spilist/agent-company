@@ -2,6 +2,7 @@
   import { type Snippet, onMount, onDestroy, tick } from 'svelte';
   import AnswerInput from './AnswerInput.svelte';
   import { keyboardDock, keyboardSurface } from './keyboard.svelte.ts';
+  import HideKeyboard from './HideKeyboard.svelte';
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import { written } from './input-status.ts';
   import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
@@ -320,7 +321,7 @@
   <div class="row">
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images" onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />
     <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{uploading ? '…' : '+'}</span></button>
-    <button type="button" class="keyboard-toggle" aria-label="Toggle virtual keyboard" aria-pressed={keyboardOpen} onclick={toggleKeyboard}><svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M5 9h2m2 0h2m2 0h2m2 0h2M5 12h2m2 0h2m2 0h2m2 0h2M7 15h10"/></svg></button>
+    {#if keyboardOpen}<HideKeyboard onclick={toggleKeyboard} />{/if}
     <button class="write action" type="button" aria-label="Write" aria-describedby={hint + "-write"} disabled={!ready}
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e, () => void write())}>
       <span aria-hidden="true">✎</span><span id={hint + "-write"} class="tip" role="tooltip">{writeHint}</span>
@@ -338,7 +339,6 @@
     <div {@attach keyboardSurface}><VirtualKeyboard bind:this={keyboard} disabled={false} {control} oncontrol={() => control = !control} oncopy={() => { void navigator.clipboard.writeText(body.slice(cursorStart, cursorEnd)); }} onpaste={() => { void navigator.clipboard.readText().then(text => { if (text) insert(text); else if (images.length) problem = 'The clipboard was empty, so nothing was pasted.'; }).catch(() => { problem = 'Clipboard access was not available.'; }); }} onhide={toggleKeyboard} ontext={insert} onkey={keyboardKey} oncompose={compose} onpreview={thread ? preview : undefined} /></div>
 {/snippet}
 <style>
-  @media (pointer: fine) { button.keyboard-toggle[aria-pressed="false"] { display: none; } }
   .composer { position: relative; z-index: 3; padding: var(--g3) var(--g5); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
   :global(.board-stack) > .composer { padding: 0; border: 0; }
   /* What is written scrolls above the input, so a long written message never pushes the input out of view. */

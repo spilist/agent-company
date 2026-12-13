@@ -46,14 +46,47 @@ test('a decision reads its grounds large, takes a choice with an opinion or an o
     await page.goto(`${f.origin}${address}?decision=${secondId}`);
     const opinion = pane.locator(`[data-decision-target="${secondId}"]`);
     await expect(pane.getByRole('article', { name: 'Message from fixture-codex' }).getByText('Keep the old backup?', { exact: true })).toBeVisible();
-    await opinion.getByLabel('Your answer', { exact: true }).fill('Yes, keep it for a week.');
-    await opinion.getByRole('button', { name: 'Opinion only', exact: true }).tap();
+    const field = opinion.getByLabel('Your answer', { exact: true });
+    const post = opinion.getByRole('button', { name: 'Note only', exact: true });
+    const hide = pane.getByRole('button', { name: 'Hide keyboard', exact: true });
+    await field.tap();
+    await field.fill('Yes, keep it for a week.');
+    const actions = opinion.locator('.actions button');
+    await expect(actions).toHaveCount(4);
+    expect(await actions.evaluateAll(nodes => new Set(nodes.map(el => Math.round(el.getBoundingClientRect().top))).size)).toBe(1);
+    await expect(hide).toHaveCount(1);
+    await post.tap();
+    await expect(hide).toHaveCount(0);
+    await expect(field).toHaveValue('');
     const kept = f.show();
     const keptQuestion = kept.questions.find(q => q.id === secondId)!;
     expect(keptQuestion.answer).toBeNull();
     expect(keptQuestion.state).toBe('yours');
     expect((kept.decisions ?? []).some(d => d.question === secondId)).toBe(true);
     expect(kept.comments.some(c => c.thread === thread && c.body === 'Yes, keep it for a week.')).toBe(true);
+
+    // A delayed receipt must not clear the next opinion or detach its keyboard.
+    const gate = Promise.withResolvers<void>();
+    const arrived = Promise.withResolvers<void>();
+    await page.route('**/api/commands', async route => {
+      const response = await route.fetch();
+      arrived.resolve();
+      await gate.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    try {
+      await field.tap();
+      await field.fill('A second note.');
+      await post.tap();
+      await arrived.promise;
+      await field.fill('Keep this new draft.');
+    } finally { gate.resolve(); }
+    await expect(post).toBeEnabled();
+    await expect(field).toHaveValue('Keep this new draft.');
+    await expect(hide).toHaveCount(1);
+    await hide.tap();
+    await page.reload();
+    await expect(field).toHaveValue('Keep this new draft.');
 
     // A redo request shows as mending until the asker reposts.
     const third = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Send the new suffix now?', options: ['Send now'], respondent: 'commander', affects: [], supersedes: null });

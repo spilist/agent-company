@@ -1,6 +1,51 @@
 import { test, expect } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
+for (const width of [390, 1280]) test(`one goal shows the repository of its other work at ${width}px`, async ({ browser }, info) => {
+  const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390, isMobile: width === 390 });
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'The terminal belongs to another repository.' });
+    const title = 'Reach a running worker';
+    await f.apply('commander', { operation: 'open', title, body: 'Follow the board link to the terminal.', requirements: 'Show the link.', session: null, consumer: 'fixture-claude' });
+    await f.enroll();
+    const initial = f.show();
+    const thread = initial.comments[0].thread;
+    const mission = initial.goals[0].mission;
+    const task = (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission, mission_revision: 1, repository: 'overlord', title: 'Open the terminal', requirements: 'Select the right pane.', consumer: 'fixture-claude', session: null })).result.object;
+    const view = f.show();
+    expect(view.goals.map(g => g.repository)).toEqual(['ac']);
+    expect(view.goals[0].work.map(w => w.repository)).toEqual(['ac', 'overlord']);
+    const workThread = view.threads.find(t => t.target.kind === 'task' && t.target.id === task)!.id;
+    await f.apply('fixture-codex', {
+      operation: 'frame', thread: workThread, basis: f.thread(workThread).basis, title: 'Terminal handoff',
+      summary: 'The terminal opens from the board.', next: 'Check the return trip.', attention: 'none',
+      links: [{ kind: 'task', id: initial.goals[0].work[0].task }], evidence: [],
+    });
+    await f.connect(page);
+    const goal = page.locator(`[data-goal="${mission}"]`);
+    await expect(goal.locator(`[data-task="${task}"]`)).toContainText('overlord');
+    await expect(goal.locator(`[data-task="${initial.goals[0].work[0].task}"]`)).not.toContainText(/\b(?:ac|overlord)\b/);
+    await page.screenshot({ path: info.outputPath(`goal-${width}.png`) });
+    await goal.getByRole('link', { name: title }).click();
+    const row = page.locator('.work').filter({ hasText: 'Open the terminal' });
+    await expect(row).toContainText('overlord');
+    await expect(row).toBeInViewport();
+    await page.screenshot({ path: info.outputPath(`work-${width}.png`) });
+    await row.getByRole('button').click();
+    await expect(page).toHaveURL(`${f.origin}/agent-company/ac/mission:${mission}/${workThread}`);
+    const pane = page.getByRole('complementary', { name: 'Selected conversation' });
+    await pane.getByText('Related context · 1').click();
+    const related = pane.getByRole('button', { name: /^Open .* board/ });
+    await expect(related).toBeVisible();
+    expect((await related.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    if (width === 390) await related.tap();
+    else await related.click();
+    await expect(page).toHaveURL(`${f.origin}/agent-company/ac/mission:${mission}`);
+  } finally { await page.close(); await f.close(); }
+});
+
 test('the company gathers every repository, a repository zooms in at its own address and an old board address lands on the same place under its repository', async ({ page, browser }) => {
   test.setTimeout(120000);
   const f = new Fixture(); f.commanderLogin = undefined;
@@ -69,5 +114,40 @@ test('the company gathers every repository, a repository zooms in at its own add
     await expect(phone).toHaveURL(root + '?read=file&repo=overlord&path=docs%2FPanes.md');
     await phone.getByRole('link', { name: '← Links' }).click();
     await expect(tree).toBeVisible();
+  } finally { await f.close(); }
+});
+
+test('repository release request waits for settings and carries the verified revision on a phone', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await f.connect(page);
+    await page.getByRole('region', { name: 'ac repository' }).getByRole('link', { name: 'ac', exact: true }).click();
+    await page.getByText('Release targets and settings').click();
+    await page.getByRole('button', { name: 'Add target' }).click();
+    await page.getByLabel('Destination', { exact: true }).fill('preview');
+    await page.getByLabel('Execution host').fill('fixture-host');
+    await page.getByLabel('Executor session').selectOption('fixture-codex');
+    await page.getByRole('button', { name: 'Add setting' }).click();
+    await page.getByLabel('Setting name').fill('SITE');
+    const save = page.getByRole('button', { name: 'Save target' });
+    await save.click();
+    const request = page.getByRole('button', { name: 'Request release to preview' });
+    await expect(request).toBeDisabled();
+    await page.getByRole('button', { name: 'Edit target' }).click();
+    await page.getByRole('checkbox', { name: 'Ready', exact: true }).check();
+    await save.click();
+    await expect(request).toBeEnabled();
+    const revision = 'a'.repeat(40);
+    await page.getByLabel('Verified commit').fill(revision);
+    await request.click();
+    await expect(page.getByText(revision)).toBeVisible();
+    expect(f.show().repositories[0].release_targets?.preview).toMatchObject({
+      revision, host: 'fixture-host', executor: 'fixture-codex', status: 'requested', settings: { SITE: true }
+    });
+    await page.getByRole('button', { name: 'Withdraw request to preview' }).click();
+    await expect(request).toBeEnabled();
+    expect(f.show().repositories[0].release_targets?.preview.status).toBe('idle');
   } finally { await f.close(); }
 });

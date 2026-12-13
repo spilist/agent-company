@@ -22,6 +22,10 @@ const INTERACTIVE: &str =
 const TITLE: &str = r#"tui.terminal_title=["spinner","run-state","thread-id"]"#;
 
 impl Agent for Codex {
+    fn pre_tool_context(&self) -> bool {
+        true
+    }
+
     fn hook_settings(&self) -> &'static str {
         ".codex/hooks.json"
     }
@@ -116,15 +120,8 @@ impl Agent for Codex {
                 "input_text"
             };
             let text = super::text(&content, part);
-            let harness = [
-                "<environment_context>",
-                "<permissions instructions>",
-                "<collaboration>",
-            ];
-            let shown = kind == "message"
-                && !text.is_empty()
-                && !matches!(origin, "harness" | "mixed")
-                && (role == "assistant" || !harness.iter().any(|prefix| text.starts_with(prefix)));
+            let shown =
+                kind == "message" && !text.is_empty() && !matches!(origin, "harness" | "mixed");
             shown.then_some(Turn { origin, text })
         };
         (records.iter().filter_map(turn).collect(), None)

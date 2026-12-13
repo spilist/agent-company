@@ -10,17 +10,6 @@
     const [days, hours] = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24];
     return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
   }
-  function resumeWho(text: string | null | undefined): string | null {
-    if (!text) return null;
-    const known = data.sessions.filter(s => text.includes(s.id) || text.includes(s.label)).sort((a, b) => text.indexOf(a.id) - text.indexOf(b.id));
-    if (known[0]) return actorName(data, known[0].id);
-    if (/\bmain\b|main이/.test(text)) {
-      // The active bound session, not the first enrolled one; without a bound session we do not guess.
-      const active = data.commissions.find(c => c.role === 'main' && !c.revoked_at)?.session;
-      if (active) return actorName(data, active);
-    }
-    return null;
-  }
   type Row = { key: string; kind: 'owed' | 'needs' | 'work'; who: string; what: string; body: string | null; waiting: string | null; why: string | null; href: string | null; go: () => void | null };
   const owedRows = $derived.by((): Row[] => {
     return (data.owed_replies ?? []).flatMap(reply => {
@@ -56,10 +45,10 @@
     }
     for (const { goal, work, thread } of workWaits.values()) {
       const report = latestReport(data, work.task);
-      const who = work.phase === 'reported' ? actorName(data, work.judge) : (resumeWho(report?.resume_when) ?? 'Unassigned');
+      const who = work.phase === 'reported' ? actorName(data, work.judge) : (thread?.session ? actorName(data, thread.session) : 'Unassigned');
       out.push({
         key: `work:${work.task}`, kind: 'work',
-        who, what: work.title, body: null, waiting: report ? waited(report.recorded_at) : null, why: work.standing,
+        who, what: work.title, body: null, waiting: report ? waited(report.recorded_at) : null, why: work.phase === 'waiting' ? report?.resume_when || work.standing : work.standing,
         href: addressOf(data, root, `mission:${goal}`, thread?.id ?? ''),
         go: thread ? () => open(thread.id) : () => zoom(`mission:${goal}`),
       });

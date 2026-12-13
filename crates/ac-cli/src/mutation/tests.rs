@@ -1,4 +1,4 @@
-use super::{Value, fs, json, report, verdict};
+use super::{Value, fs, items, json, report, verdict};
 use sha2_10::{Digest, Sha256};
 
 #[test]
@@ -24,7 +24,7 @@ fn published_report_and_fresh_request_preserve_failure_and_registry_state() {
     let request = dir.path().join("request.json");
     let path = dir.path().join("report.json");
     let publish = |names: &[String], rows: Value| {
-        let summary = json!({"attempted":1,"expected_count":1,"survivors":names,"errors":[]});
+        let summary = json!({"attempted":2,"expected_count":2,"survivors":names,"errors":[]});
         let ok = report::publish(
             Some(&path),
             Some(&request),
@@ -49,14 +49,37 @@ fn published_report_and_fresh_request_preserve_failure_and_registry_state() {
         );
         (ok, body)
     };
-    let row = json!([{"mutant":"company::visible:eq","reason":"fixture"}]);
-    let survivors = ["company::visible:eq".to_owned()];
-    let (ok, first) = publish(&survivors, json!([]));
+    let rules = [
+        ("workspace", "workspace"),
+        ("delivery", "workspace/delivery"),
+    ]
+    .map(|(module, path)| items::Rule {
+        spec: "journal",
+        module: module.into(),
+        rule: "granted".into(),
+        file: format!("{}/src/{path}/generated.rs", env!("CARGO_MANIFEST_DIR")),
+        test: String::new(),
+    });
+    let both: Vec<_> = items::build(&rules, None)
+        .unwrap()
+        .into_iter()
+        .filter(|item| item.kind == "dispatch")
+        .map(|item| item.name)
+        .collect();
+    let survivors = &both[..1];
+    let row = json!([{"mutant":survivors[0],"reason":"fixture"}]);
+    let (ok, first) = publish(survivors, json!([]));
     assert!(!ok);
     assert_eq!(first["command"]["readings"][3]["summary"], "Unlisted.");
-    let (ok, second) = publish(&survivors, row.clone());
+    let (ok, mixed) = publish(&both, row.clone());
+    assert!(!ok);
+    let readings = &mixed["command"]["readings"];
+    assert_eq!(readings[3]["summary"], "Registered.");
+    assert_eq!(readings[4]["summary"], "Unlisted.");
+    assert_ne!(readings[3]["subject"], readings[4]["subject"]);
+    let (ok, second) = publish(survivors, row.clone());
     assert!(ok);
     assert_ne!(first["key"], second["key"]);
     assert!(!publish(&[], row).0);
-    assert!(!publish(&survivors, json!([{"mutant":survivors[0],"reason":" "}])).0);
+    assert!(!publish(survivors, json!([{"mutant":survivors[0],"reason":" "}])).0);
 }

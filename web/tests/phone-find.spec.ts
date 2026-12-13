@@ -219,7 +219,7 @@ test.describe('first screen', () => {
       await resize(644, 47);
       await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
       expect(await panel.evaluate(el => el.getBoundingClientRect().bottom)).toBe(844);
-      await form.locator('.keyboard-toggle').tap();
+      await form.getByRole('button', { name: 'Hide keyboard' }).tap();
 
       // Reopen with the draft attached and check focus recovery.
       await openBoardsFromLinks();

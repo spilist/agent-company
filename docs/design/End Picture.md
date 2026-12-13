@@ -2,10 +2,48 @@
 profile: design
 ---
 
+One person directs work across repositories, machines and agents through a single organization.
+The commander can think aloud, decide and correct course from any connected conversation without checking which session is free or carrying a summary between them.
+ac preserves the evidence and coordinates the work.
+The web workspace gives the whole picture and room for detailed decisions.
+
+## One memory across conversations
+
+The destination is continuity across interchangeable clients.
+The first intended daily conversation is with Grok Bot, with ac operating behind it.
+Start with Codex and the web workspace, which already have real consumers.
+An adapter can expose status, evidence, recorded statements, goal proposals and decisions through the existing authority rules.
+Which operations to offer through MCP and how to reach the service privately remain open.
+
+This updates the operating assumptions behind S9–S16 below.
+
+- **S11 and S14.** Preserve the original speaker, source, order, revisions and gaps as input arrives, even while main is busy.
+  Distinguish a user's words from a client's summary, an interpretation from a decision, and permission from execution.
+  Show what was recorded, delivered, read and acted on separately.
+  A correction should reach the affected work with its evidence, without sending every transcript to every worker.
+  The commander can inspect and correct the current understanding.
+  Ordinary conversation requires no handoff command.
+- **S12, S15 and S16.** Keep one point of accountability across the company.
+  [Relief](Relief.md) changes the holder of a role.
+  It does not transfer ownership of the organization's memory.
+  Move routine observation and retries to the controller, implementation and review to workers, and exceptional judgment to the responsible person or officer.
+  Measure delays and idle cost before changing whether main is continuously staffed.
+- **S10 and S13.** A worker asks for the capability needed, such as an authenticated browser, a particular device or a permitted release environment.
+  Recheck the host, tools, quota and free capacity at assignment and reserve the work once.
+  Show readiness, actual start, delivered report and acceptance separately.
+  The current [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-readings>) limits automatic starts to the controller's host.
+- **S9 and S17.** Set daily priorities once for the person.
+  Keep [work in different repositories](<Several Repositories.md#one-goal-across-repositories>) under the goal it serves.
+  Leave quiet projects alone until a request or an observation warrants work.
+  Count lost and duplicate instructions, time the person spent waiting, idle checks, tokens, CI time and redundant code removed.
+
+## Original board proposal
+
 On 2026-12-09 the commander wrote the end picture of ac as one web product with a status board and overlord's terminal, in workspace comment `3c5c0b99-0015-452e-a456-65c325e8db3c` (Korean, kept verbatim in the store); every "S" number below is a statement of that comment.
 He asked for an embed twice more: in comment `15bb4063-8a3f-448f-93eb-1e4132db912c`, written when the file link already existed, "왜 오버로드의 좋은 UI (모바일 키보드 포함) 은 전혀 안보이는 거지? 그게 핵심 중 하나인데", and in the terminal that day, "나는 오버로드 ui를 ac가 내장해서 하나로 다 통합하고 싶은데", which main relayed and no workspace record holds.
 Main read that as drawing overlord inside the board, and on 2026-12-09 he corrected it in comment `fb12748a-e941-4059-9ee3-2649983791fd`: no overlord screen under a post-it, a link is enough, and ac should still feel like one product with overlord fully integrated; the decisions he has made since the first revision are listed under the recommendation.
-Today the board and overlord are two pages joined by one file link, the board has no addresses, and parts of the picture exist under other names while others are missing.
+The inventory, estimates and numbered steps below describe that earlier baseline.
+See the [workspace guide](../../web/Workspace.md) for the current product.
 This note restates the picture, maps each element to what exists and to its owner under [principle 6](<Extension Structure.md>), chooses how the board joins overlord's page, and orders the smallest steps he can judge on a phone; it implements nothing, and its [review record](<reviews/End Picture.md>) holds what reshaped it.
 Overlord was read at `fe53c9c` and the legacy runtime and ceal's atlas by delegated readers; the reviewer confirmed at `c0ddd1c` the overlord facts its record lists, the other overlord line numbers and the legacy counts are unchecked, and each size is an estimate.
 
@@ -31,7 +69,7 @@ The picture, in the commander's order; a statement he marked as unsure keeps his
 - S16: all sessions interactive "may not be best"; leave that choice to each agent through a very simple skill.
 - S17: statistics shown: wasted sessions, token efficiency, CI wait and run time, code growth; and "sad" that the send shortcut and more from the legacy page do not work.
 
-What each element has today; "O" is overlord, and the owner follows principle 6.
+The original inventory uses "O" for overlord and assigns each owner under principle 6.
 
 | Element | Exists | Missing | Owner |
 |---|---|---|---|
@@ -179,6 +217,13 @@ He said in `4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512` that he does not know yet; sho
 The assumption most likely to change this is that a same look and a way back are enough to feel like one product; if he still meets a seam on the phone, name it and repair that joint before considering the frame again.
 
 ## Acceptance
+
+- Leave main occupied while a side conversation proposes an action, revises it and settles on a different direction.
+  A successor finds the latest intent and original evidence from the relevant goal, explains the change and identifies the next work without asking for a recap.
+  Replay the same input and verify no second task starts.
+  A question about retiring a role leaves it in place, and permission to propose changes leaves the target untouched.
+  A manually imported example qualifies only recovery.
+  Automatic intake needs a separate observation without a person forwarding the conversation.
 
 - On the phone the commander opens a sent address of a post-it, answers a decision from level 0, follows the post-it's link to its terminal in the same tab, types a command with overlord's keyboard, and returns to that post-it by overlord's board entry and by one back press, without landing on overlord's list.
 - After step 5 the board and overlord read as one product to him, with no new tab and nothing drawn twice, and the atlas page shows each board specimen from the fixture.

@@ -76,6 +76,10 @@ A receiver that was already given the earlier text is given the correction once.
 Pasted or selected images can be attached to a message before it is written.
 The page is a left sidebar and a stage, the shape of overlord's, with a conversation docked to the right of the stage instead of covering it. The company is the stage at `/agent-company/`, where every repository is drawn as a rectangle with its open goals, beside the one whiteboard for everything else, which holds main, sessions and documents, and the decisions waiting for the commander from every repository come first, each naming its repository. A repository is the next level at `/agent-company/REPOSITORY`: its whiteboards are drawn as rectangles, one for each goal and one for each area of the `docs/Areas.yaml` of its checkout on this machine, and a checkout without that file has no areas. The conversations of a whiteboard sit inside it as small post-its with their last words, so which conversation belongs to which board reads at once; the server places each conversation on exactly one whiteboard, its goal's or the one for everything else, and the page only draws. A goal's whiteboard shows one square for each completion condition (■ met, □ not met, ◇ undecided, × dropped) and no count in words; an area names its goals, and no goal names its area yet, so the board of everything else says how many conversations and goals have no area, and nothing guesses one. The standing checks sit on the whiteboard of the area that owns them, the company's work, which they are evidence of in [Areas.yaml](<../docs/Areas.yaml>), and only a check that needs attention marks its rectangle. A whiteboard opens, zoomed in, at `/agent-company/REPOSITORY/mission:ID` or `/agent-company/REPOSITORY/area:REPOSITORY:ID`, or at `/agent-company/other` for the board of everything else, and a conversation under it at `.../BOARD/THREAD`; an address of the earlier shape, `/agent-company/mission:ID` or `/agent-company/mission:ID/THREAD`, is replaced by the address that names its repository: a goal's shows its conditions by the work that carries them, who works on each and the newest reports and wiki pages, then its post-its. The sidebar lists the whiteboards, a **Recent** view of conversations by their last words, and the **Links** page, which the server lists from the boards, each repository's documents and the wiki; it collapses to a rail, and on a phone it is a rail that opens over the page.
 
+When [a goal spans repositories](<../docs/design/Several Repositories.md#one-goal-across-repositories>), each visible work item names its repository if it differs from the goal's home.
+The summary omits completed work and the detail page retains it.
+Open that work from the goal to keep its conversation on the same board.
+
 The [navigation rail](<../docs/design/reviews/Workspace Navigation.md>) stays on the left when the sidebar opens, closes or switches between boards and terminals.
 Home returns to the top of the company even when the desktop stage has scrolled independently.
 On a phone, Boards opens the list over the stage.
@@ -123,8 +127,8 @@ An explicit subject takes precedence. Otherwise a distinct page title in the que
 An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.
 **Read grounds** opens the conversation at the full question with its Markdown grounds, static evidence page and up to eight images expanded when present.
 A question without grounds uses **Open decision**.
-In the conversation, a choice sends the optional opinion with the answer, while **Opinion only** posts a comment and keeps the question open.
-A choice or written answer closes the question and removes it from the list.
+A choice sends the optional opinion with the answer. **Comment** sends text for main to review. **Note only** leaves the question open and excludes the note from answer recognition.
+A choice or **Answer ↗** closes the question and removes it from the list.
 If the question changes before submission, the conversation shows its current state.
 The respondent can ask for a redo in the full view.
 A card being redone stays on the list, and the full view of the new question includes the redo reason.
@@ -203,13 +207,30 @@ The [phone review](<../docs/design/reviews/Phone Scroll Ownership.md>) records t
 ## Reply from a delegated CLI
 
 Main can review possible answers from commander comments with `ac workspace look ENDPOINT KEY` and read their text in `.main_brief.possible_answers` in `show` or `inbox`.
-If the comment settles the choice, copy its `thread` and `question` into a request with a new key and give the reason.
-Send the saved file with `ac workspace apply ENDPOINT KEY REQUEST.json`.
-The [workspace contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) covers replacement, replay and authority.
+Save `ac workspace show "$ENDPOINT" "$KEY" > show.json` in a private scratch directory and review the question, grounds, alternatives and full conversation there.
+When a commander comment clearly settles the question, record it with main's credential.
+Set `CHOICE` to the exact offered option. For a choice expressed in other words, set `RATIONALE` to the reason those words select that option.
+For example, “Keep the current dates” can select “No schedule changes” because the commander explicitly asked to retain the dates.
+For a question without options, leave `CHOICE` unset to copy the complete answer from the comment.
+For [installation](../docs/Landing.md), confirm the exact reported version and the commander's intent in context.
+When the commander added further comments, list the later IDs for this question from `possible_answers` in order as a JSON array in `REVIEWED` (explicit notes are excluded) and explain in `RATIONALE` why the decision still stands.
+Never infer consent from a status inquiry, or proceed after a withdrawal.
+The [workspace contract](<../crates/ac-cli/src/workspace/Workspace Contract.md>) gives the evidence checks.
 
-```json
-{"key":"withdraw-schedule","command":{"operation":"withdraw_question","thread":"planning","question":"schedule","reason":"The commander confirmed the current schedule in the conversation."}}
+```sh
+jq --arg q "$QUESTION" --arg c "$COMMENT" --arg choice "${CHOICE:-}" --arg rationale "${RATIONALE:-}" --argjson reviewed "${REVIEWED:-[]}" --arg key "$REQUEST_KEY" '
+  . as $view | .main_brief.possible_answers[] | select(.question==$q and .comment==$c) |
+  .thread as $thread |
+  {key:$key,command:{operation:"recognize_answer",thread:$thread,question:$q,comment:$c,
+    choice:(if $choice=="" then .body else $choice end),
+    rationale:(if $rationale=="" then null else $rationale end),reviewed:$reviewed,
+    basis:($view.threads[] | select(.id==$thread) | .basis),
+    digest:($view.comments[] | select(.id==$c) | .source.snapshot)}}' show.json > REQUEST.json
+ac workspace apply "$ENDPOINT" "$KEY" REQUEST.json
 ```
+
+If the comment is conditional or ambiguous, keep the question open.
+To end an obsolete question without recording an answer, use `withdraw_question` with the thread, question ID and reason.
 
 For a conversation assigned to main, the controller supplies a current route to the CLI through the runtime directory. Alternatively set both `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL`; ambiguous routes are refused. `ac workspace reply THREAD "TEXT"` posts a comment. `ac workspace ask THREAD "TEXT"` posts a level-0 decision (`--option TEXT` for choices, `--grounds TEXT` or `--grounds-file FILE` for Markdown grounds, `--evidence-file FILE` for an HTML evidence page shown inside the decision, `--image` or `--image-file` for pictures); to ask the commander to decide use `ask` (ask needs manage), otherwise use `reply`. `ac workspace resolve THREAD COMMENT DIGEST "REASON"` records why the observed text in `owed_replies` needs no reply. If the text changes before the request commits, resolution is refused. If an outcome is uncertain, repeat the same command with the `AC_REPLY_KEY` printed in the error to recover the receipt. If the conversation was reassigned or main changed, set the original endpoint and session credential explicitly for that retry. Keep the credential file private.
 
@@ -240,8 +261,9 @@ The commander changes the limit in the company panel (gear button) or with `{\"k
 
 ## Daily retro
 
-Every 09:00(KST) by default the controller writes a retro post-it at the top of the board: the last 24 hours of accepted work, waiting work and commander answers, every currently open promise and legacy-named work active in the window, each with its id and time, and nothing where nothing was recorded. Its thread is drawn first on the Everything else board; answer there what to build next, within the WIP limit, and read its one next-time proposal line there. No migration ledger exists yet, so legacy-named work active in the window stands for what was migrated.
-The commander changes the schedule in the company panel (gear button) or with `{\"key\": \"set-retro\", \"command\": {\"operation\": \"retro\", \"hour\": 9, \"minute\": 0, \"period_hours\": 24, \"reason\": \"…\"}}`; the hour is 0 to 23(KST), the minute 0 to 59 and the period 1 to 168 hours, and a reason is required. The proposal line never changes settings; only this operation does.
+The daily retro appears first on the Everything else board. It summarizes the window's accepted work, waiting reports and commander answers, all open promises and available goal capacity. Legacy activity is estimated from task names until a migration ledger exists.
+Main uses this record to choose the next work. A scheduled retro leaves earlier decisions alone and requires no reply.
+The commander changes the schedule in the company panel (gear button) or with `{\"key\": \"set-retro\", \"command\": {\"operation\": \"retro\", \"hour\": 9, \"minute\": 0, \"period_hours\": 24, \"reason\": \"…\"}}`; the hour is 0 to 23(KST), the minute 0 to 59 and the period 1 to 168 hours, and a reason is required. This is the only operation that changes the schedule.
 `ac workspace show` carries the schedule and the boldest retro under `retro`.
 
 ## Promises and outcomes
@@ -266,7 +288,8 @@ The controller types a conversation's unread input into the receiver's CLI throu
 Set `AC_OVERLORD=http://127.0.0.1:7378` in `~/.config/agent-company/workspace.env` and restart the controller; without it nothing is delivered and pending input reads "Not delivered: AC_OVERLORD is not set".
 A receiver is a registered session whose `provider_session` is the id overlord reports for its pane on the default tmux server; no pane, host, unit or credential is configured for it, and overlord alone knows each agent CLI.
 Overlord lists Claude Code with its session id about two seconds after it starts.
-Overlord requires a Codex receiver to be started as `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'`, because it learns the thread only at its first turn and is certain of it only while the pane title names it.
+Main authority survives a closed client. If the shared server still holds the thread, use `codex --remote unix:// resume` with its UUID and read the board manually while identification is approximate.
+For exact identification with a free thread writer, Overlord requires a Codex receiver to be started as `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'`, because it learns the thread only at its first turn and is certain of it only while the pane title names it.
 Every two seconds, while input waits or a typed text is unseen, the controller reads overlord's sessions and types only when exactly one pane runs the session, certainly identified, idle, with no question open and an empty input box.
 Anything else leaves the input pending, and the page and `delivery.receivers` in `ac workspace show` say why; a person's draft in the input box is such a reason, and the controller asks again at the next reading.
 The conversation shows delivery beside each commander message, including a report reply.
@@ -425,7 +448,8 @@ A pane overlord is not certain of gets no link, as it gets no typed input.
 `AC_OVERLORD_PAGE` must be an exact origin as the browser origin is, or the server does not start.
 The page asks overlord nothing itself. When both settings are present, the sidebar also draws the imported Overlord pane tree for the local host. The browser polls the authenticated ac endpoint `/api/sidebar`; only the commander credential may read it, and the controller reads the local daemon. Selecting a pane opens Overlord in the same tab; terminal input and other machines are not integrated into this first shell.
 
-Tap the composer on a phone to open Overlord's HTML keyboard, or use the keyboard button.
+Tap the text field on a phone to open Overlord's HTML keyboard.
+Only the active editor shows the Hide keyboard button. Messages, decisions, redo requests and edits share that control.
 In a conversation, pressing a letter shows it at the selection immediately, including the next Korean syllable.
 The keyboard resolves swipes, cancellations and overlapping presses before the letter becomes part of the draft.
 A cancelled press restores the prior text and selection.

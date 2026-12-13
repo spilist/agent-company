@@ -56,6 +56,16 @@ theorem manual_requires_clearance (report decision green mergeable reviewed veri
   simp [manualClear, and_assoc] at h
   exact h
 
+/-- After exact request replay, only a matching authenticated receipt for the
+original main's comment can stand across a handoff. -/
+def reviewReplay (wasMain authenticated sameActor sameKey sameComment sameThread : Bool) : Bool :=
+  wasMain && authenticated && sameActor && sameKey && sameComment && sameThread
+
+theorem review_replay_requires_original_receipt (main auth actor key comment thread : Bool)
+    (h : reviewReplay main auth actor key comment thread = true) :
+    main = true ∧ auth = true ∧ actor = true ∧ key = true ∧ comment = true ∧ thread = true := by
+  simpa [reviewReplay, and_assoc] using h
+
 def serialEntry (gatePassed unique : Bool) (mode : Option String) : Bool :=
   gatePassed && unique && (mode == some "routine" || mode == some "decision")
 
@@ -249,6 +259,7 @@ rust_module rules where
   emit_fn illustrated
   emit_fn decisionClear
   emit_fn manualClear
+  emit_fn reviewReplay
   emit_fn serialEntry
   emit_fn serialTurn
   emit_fn mainRed

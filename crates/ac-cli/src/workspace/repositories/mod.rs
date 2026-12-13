@@ -12,11 +12,14 @@ use std::path::{Path, PathBuf};
 // The generated file-component rule is used only by the Linux file browser.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod generated;
+pub(super) mod releases;
 
 /// A repository as the store records it.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Repository {
     pub slug: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub release_targets: BTreeMap<String, releases::Target>,
     pub remote: Option<String>,
     pub actor: String,
     pub reason: String,

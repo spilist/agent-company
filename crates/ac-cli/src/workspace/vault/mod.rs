@@ -1,0 +1,221 @@
+//! Local operator CLI only. No workspace route ever receives a value or a key.
+mod sealed;
+use super::Result;
+use serde_json::json;
+use std::{
+    collections::BTreeMap,
+    io::{self, IsTerminal, Read, Write},
+    process::{Command, Stdio},
+};
+
+const LIMIT: usize = 1024 * 1024;
+const HELP: &str = "usage: ac vault import|verify|list|rotate|delete SLUG DESTINATION
+       ac vault project SLUG DESTINATION REQUEST_KEY HOST EXECUTOR
+       ac vault project SLUG DESTINATION REQUEST_KEY --from-show < SHOW.json
+       ac vault deliver SLUG DESTINATION -- PROGRAM [ARG ...]
+
+import reads a complete UTF-8 .env from redirected stdin (1 MiB, 128 unique
+NAME=value assignments, optional export and quoted values). No expansion.
+Each of up to 256 scopes gets a fresh key on replacement. Use a completed
+source file or a transport that detects truncation before forwarding input.
+verify reads stdin and returns 0 for identical bytes or 1 for a mismatch.
+list, import and rotate report only names and whether values are nonempty.
+project prints a release_target request for workspace apply. Save it for
+identical retries. Use HOST EXECUTOR for a new target. For updates supply
+workspace show on stdin. Previously declared names absent from the vault
+remain required and missing. Nothing is sent or deployed by project.
+rotate changes the encryption key. Replace upstream values via import.
+delete removes this destination and its local keys. Backups are unaffected.
+deliver sends exact bytes to a trusted deployment receiver on stdin. Its
+output is discarded. The caller authorizes that program to read all values
+in this scope. Run only under a dedicated trusted account. Never supply
+values as arguments. Errors exit 2.
+
+Key files live under ~/.config/agent-company/vault and ciphertext under
+~/.local/share/ac-vault. Keep both private and back them up
+separately. Processes running as this user have access to both.";
+
+pub fn run(args: &[String]) -> Result<bool> {
+    if args == ["--help"] || args == ["-h"] {
+        println!("{HELP}");
+        return Ok(true);
+    }
+    let [op, slug, destination, rest @ ..] = args else {
+        return Err(HELP.into());
+    };
+    if !super::repositories::generated::slug(super::provider::generated::provider_kind(slug), slug)
+        || slug.len() > 32
+        || !destination.starts_with(|c: char| c.is_ascii_alphanumeric())
+        || destination.len() > 63
+        || !destination
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return Err("Invalid repository slug or deployment destination".into());
+    }
+    let bytes = match (op.as_str(), rest) {
+        ("import", []) => {
+            let input = input()?;
+            names(&input)?;
+            sealed::Vault::open(slug, destination, true)?.replace(Some(&input))?
+        }
+        ("verify", []) => {
+            let candidate = input()?;
+            let bytes = sealed::Vault::open(slug, destination, false)?.read()?;
+            return Ok(crate::storage::digest(&candidate) == crate::storage::digest(&bytes));
+        }
+        ("project", [key, args @ ..]) => {
+            let command = project(slug, destination, key, args)?;
+            writeln!(
+                io::stdout().lock(),
+                "{}",
+                json!({"key":key,"command":command})
+            )?;
+            return Ok(true);
+        }
+        ("list", []) => sealed::Vault::open(slug, destination, false)?.read()?,
+        ("rotate", []) => sealed::Vault::open(slug, destination, false)?.replace(None)?,
+        ("delete", []) => {
+            sealed::Vault::open(slug, destination, false)?.delete()?;
+            return Ok(true);
+        }
+        ("deliver", [sep, program, args @ ..]) if sep == "--" => {
+            let bytes = sealed::Vault::open(slug, destination, false)?.read()?;
+            let mut child = Command::new(program)
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()?;
+            let sent = child.stdin.take().unwrap().write_all(&bytes);
+            if !child.wait()?.success() || sent.is_err() {
+                return Err("Deployment receiver failed".into());
+            }
+            return Ok(true);
+        }
+        _ => return Err(HELP.into()),
+    };
+    writeln!(
+        io::stdout().lock(),
+        "{}",
+        json!({"slug":slug,"destination":destination,"settings":names(&bytes)?})
+    )?;
+    Ok(true)
+}
+
+fn project(slug: &str, destination: &str, key: &str, args: &[String]) -> Result<super::Command> {
+    crate::journal::store::validate_key(key)?;
+    if key.len() > 96 {
+        return Err("Workspace request keys must be at most 96 bytes".into());
+    }
+    let bytes = sealed::Vault::open(slug, destination, false)?.read()?;
+    let mut settings = names(&bytes)?
+        .into_iter()
+        .map(|(n, v)| (n.to_owned(), v))
+        .collect();
+    let (host, executor, expected) = match args {
+        [flag] if flag == "--from-show" && !io::stdin().is_terminal() => {
+            #[derive(serde::Deserialize)]
+            struct Snapshot {
+                repositories: Vec<super::repositories::Repository>,
+            }
+            let mut snapshot = Vec::new();
+            io::stdin()
+                .take(16 * LIMIT as u64 + 1)
+                .read_to_end(&mut snapshot)?;
+            if snapshot.len() > 16 * LIMIT {
+                return Err("Workspace snapshot exceeds 16 MiB".into());
+            }
+            let view: Snapshot =
+                serde_json::from_slice(&snapshot).map_err(|_| "Invalid workspace snapshot")?;
+            view.repositories
+                .into_iter()
+                .find(|r| r.slug == slug)
+                .and_then(|mut r| r.release_targets.remove(destination))
+                .ok_or("Release target missing from snapshot")?
+                .refresh(&mut settings)?
+        }
+        [host, executor] => (host.clone(), executor.clone(), None),
+        _ => return Err(HELP.into()),
+    };
+    Ok(super::Command::ReleaseTarget {
+        slug: slug.to_owned(),
+        destination: destination.to_owned(),
+        host,
+        executor,
+        expected,
+        settings,
+    })
+}
+
+fn input() -> Result<Vec<u8>> {
+    if io::stdin().is_terminal() {
+        return Err("Redirect a complete .env on stdin".into());
+    }
+    let mut bytes = Vec::new();
+    io::stdin().take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > LIMIT {
+        return Err("Input exceeds 1 MiB".into());
+    }
+    Ok(bytes)
+}
+
+// Preserve the document verbatim. Skip quoted continuations so a line inside
+// a multiline secret can never appear in the public setting names.
+fn names(input: &[u8]) -> Result<BTreeMap<&str, bool>> {
+    let text = std::str::from_utf8(input).map_err(|_| "Expected UTF-8 .env")?;
+    if text.contains('\0') {
+        return Err("Unexpected NUL in .env".into());
+    }
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
+    let mut settings = BTreeMap::new();
+    while let Some(line) = lines.next() {
+        let line = line.trim_start();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let line = line
+            .strip_prefix("export")
+            .and_then(|s| s.strip_prefix(char::is_whitespace))
+            .unwrap_or(line);
+        let (name, raw) = line.split_once('=').ok_or("Expected NAME=value")?;
+        let name = name.trim();
+        if name.is_empty()
+            || name.len() > 128
+            || name.starts_with(|c: char| c.is_ascii_digit())
+            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            return Err("Invalid .env name".into());
+        }
+        let value = raw.trim_start();
+        let ready = if let Some(quote @ ('\'' | '"' | '`')) = value.chars().next() {
+            let mut first = true;
+            let mut part = &value[1..];
+            loop {
+                let mut escaped = false;
+                if let Some(end) = part.find(|c| {
+                    let closes = c == quote && !escaped;
+                    escaped = c == '\\' && !escaped;
+                    closes
+                }) {
+                    let tail = part[end + 1..].trim_start();
+                    if !tail.is_empty() && !tail.starts_with('#') {
+                        return Err("Unexpected text after quoted value".into());
+                    }
+                    break !first || end > 0;
+                }
+                first = false;
+                part = lines.next().ok_or("Unterminated quoted value")?;
+            }
+        } else {
+            !value.starts_with('#') && !value.is_empty()
+        };
+        if settings.insert(name, ready).is_some() || settings.len() > 128 {
+            return Err("Expected at most 128 unique .env names".into());
+        }
+    }
+    if settings.is_empty() {
+        return Err("No settings found".into());
+    }
+    Ok(settings)
+}

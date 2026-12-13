@@ -16,8 +16,7 @@
   function ask() {
     if (!follow.trim()) return;
     // A follow-up opens in a new thread so the adopted conclusion stays current; main files the question there.
-    const body = `Wiki follow-up from proposal ${head?.proposal ?? proposals[0]?.id ?? thread.id}\n\n${follow}`;
-    void send({ operation: 'discuss', target: thread.target, body });
+    void send({ operation: 'discuss', target: thread.target, body: follow, follow_up: head?.proposal ?? proposals[0]?.id });
   }
 </script>
 <section class="wiki" aria-label="Wiki conclusions">

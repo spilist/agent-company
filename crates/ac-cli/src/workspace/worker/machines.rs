@@ -10,6 +10,7 @@ use std::{
 };
 
 mod history;
+pub(super) mod pull;
 pub(super) use history::registered;
 
 const LOCAL: &str = "worker-local.json";
@@ -169,6 +170,19 @@ fn fresh(at: u64, now: u64) -> bool {
 }
 
 impl Reading {
+    fn fit(&self, skipped: bool, current: bool, time: u64) -> bool {
+        rules::eligible(
+            rules::enabled_for_rotation(self.configured == Some(true), skipped),
+            self.quota
+                .as_ref()
+                .is_some_and(|q| q.positive && q.fresh(time)),
+            current
+                && !self.service_missing(current, time)
+                && self.observer == Some(true)
+                && self.profile == Profile::Recognized,
+        )
+    }
+
     fn service_missing(&self, current: bool, at: u64) -> bool {
         rules::service_missing(current, self.missing_cli_at.is_some_and(|t| fresh(t, at)))
     }
@@ -299,18 +313,7 @@ pub(crate) fn project(
                         status.enabled && local && read.is_none_or(|r| r.configured != Some(false)),
                         skipped,
                     );
-                    let fit = read.is_some_and(|r| {
-                        rules::eligible(
-                            rules::enabled_for_rotation(r.configured == Some(true), skipped),
-                            r.quota
-                                .as_ref()
-                                .is_some_and(|q| q.positive && q.fresh(time)),
-                            fresh
-                                && !r.service_missing(fresh, time)
-                                && r.observer == Some(true)
-                                && r.profile == Profile::Recognized,
-                        )
-                    });
+                    let fit = read.is_some_and(|r| r.fit(skipped, fresh, time));
                     let pickup = rules::pickup(
                         enabled,
                         ready,

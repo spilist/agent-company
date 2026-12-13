@@ -109,16 +109,22 @@ fn latest_text(
 }
 
 fn outcome_id(db: &Connection, thread: &str, source: &str) -> Result<Option<String>> {
-    // Only an explicit invalidation counts as supersession. An answered or
-    // work outcome (including a promise) responds to the instruction without
-    // invalidating it, so it leaves the instruction valid.
-    Ok(db
-        .query_row(
-            "SELECT id FROM workspace_message_outcomes WHERE thread=?1 AND source=?2 AND kind IN ('declined','resolved') ORDER BY id LIMIT 1",
-            params![thread, source],
-            |r| r.get::<_, String>(0),
-        )
-        .optional()?)
+    // Compare request order, since declines have no digest and may share a
+    // clock tick with an amendment. Replies and their resolutions are distinct.
+    let mut stmt = db.prepare(
+        "SELECT o.id,o.kind,r.sequence>COALESCE((SELECT MAX(edit.sequence)
+            FROM workspace_amendments a JOIN workspace_requests edit ON edit.key=a.id
+            WHERE a.comment=?2),0)
+         FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
+         WHERE o.thread=?1 AND o.source=?2 ORDER BY o.id",
+    )?;
+    let mut rows = stmt.query(params![thread, source])?;
+    while let Some(row) = rows.next()? {
+        if delivery::generated::invalidates(&row.get::<_, String>(1)?, row.get(2)?) {
+            return Ok(Some(row.get(0)?));
+        }
+    }
+    Ok(None)
 }
 
 fn amendments(db: &Connection, id: &str) -> Result<Vec<(String, String, String)>> {
@@ -164,7 +170,8 @@ pub fn possible_answers(
         let mut stmt = db.prepare(
             "SELECT c.id, c.actor, json_extract(r.request,'$.command.operation'), c.thread, c.sequence, asked.sequence, c.body, c.digest
              FROM workspace_comments asked JOIN workspace_comments c ON c.thread=asked.thread AND c.sequence>asked.sequence
-             JOIN workspace_requests r ON r.key=c.id WHERE asked.id=?1 ORDER BY c.sequence"
+             JOIN workspace_requests r ON r.key=c.id WHERE asked.id=?1
+             AND coalesce(json_extract(r.request,'$.command.opinion_only'),0)=0 ORDER BY c.sequence"
         )?;
         let mut rows = stmt.query([&q.question.id])?;
         while let Some(row) = rows.next()? {
@@ -192,6 +199,8 @@ pub fn project(
     db: &Connection,
     journal: &journal::Journal,
     possible_answers: Vec<PossibleAnswer>,
+    session: Option<&str>,
+    delivery: &delivery::Projection,
 ) -> Result<Brief> {
     let main_session = lifecycle::main_session(db)?;
     let mut instructions = Vec::new();
@@ -203,6 +212,12 @@ pub fn project(
             }
             let rows = commander_rows(db, &thread.id)?;
             let last_sequence = rows.last().map(|row| row.sequence);
+            // Every instruction sees the same ordered rows and the coverage
+            // already computed by threads::all in this read transaction.
+            let ordered = rows
+                .windows(2)
+                .all(|pair| pair[0].sequence < pair[1].sequence);
+            let covered = !thread.coverage.digest.is_empty();
             for row in &rows {
                 let (id, original_body, original_digest, recorded_at, sequence) = (
                     &row.id,
@@ -215,14 +230,6 @@ pub fn project(
                 let later = last_sequence.is_some_and(|last| sequence < last);
                 let outcome = outcome_id(db, &thread.id, id)?;
                 let superseded = outcome.is_some();
-                // Sequences from the store are strictly increasing; a duplicate
-                // would make ordering unknown instead of guessed.
-                let ordered = rows
-                    .windows(2)
-                    .all(|pair| pair[0].sequence < pair[1].sequence);
-                let covered = threads::coverage(db, &thread.id)
-                    .map(|c| !c.digest.is_empty())
-                    .unwrap_or(false);
                 let standing =
                     super::delivery::generated::standing(ordered, covered, superseded, later);
                 debug_assert_eq!(
@@ -321,10 +328,17 @@ pub fn project(
         });
     }
     let waiting_delivery = if let Some(main) = main_session.as_deref() {
-        let projection = delivery::project(db, Some(main))?;
-        projection
+        // Only another session's inbox lacks the main receiver's pending rows.
+        let main_only = session
+            .filter(|id| *id != main)
+            .map(|_| delivery::project(db, Some(main)))
+            .transpose()?;
+        main_only
+            .as_ref()
+            .unwrap_or(delivery)
             .pending
-            .into_iter()
+            .iter()
+            .filter(|p| p.session == main)
             .map(
                 |p| serde_json::json!({"thread": p.thread, "session": p.session, "count": p.count}),
             )

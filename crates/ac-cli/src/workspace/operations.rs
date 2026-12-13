@@ -134,6 +134,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Frame { .. }
         | Command::Question { .. }
         | Command::Answer { .. }
+        | Command::RecognizeAnswer { .. }
         | Command::RequestMend { .. }
         | Command::WithdrawQuestion { .. }
         | Command::Interpret { .. }
@@ -205,15 +206,14 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         }
         Command::Discuss {
             target,
+            follow_up,
             body,
             session,
             images,
             ..
         } => {
             threads::validate_target(db, target)?;
-            if let Some(session) = session {
-                store::load_session(db, session)?;
-            }
+            wiki::check_follow_up(db, target, follow_up.as_deref())?;
             let thread = format!("{key}-thread");
             db.execute("INSERT INTO workspace_threads(id,target_key,target,revision,generation,session) VALUES (?1,?2,?3,1,1,?4)",params![thread,target.key(),serde_json::to_string(target)?,session])?;
             threads::initial_route(db, &thread, session.as_deref())?;
@@ -234,6 +234,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             reason,
         } => threads::context(db, request, thread, *revision, target, reason, at),
         Command::Hold { .. } => threads::hold(db, request, at),
+        Command::ReleaseTarget { .. }
+        | Command::Release { .. }
+        | Command::ReleaseClaim { .. }
+        | Command::ReleaseObservation { .. } => {
+            super::repositories::releases::execute(db, request, at)
+        }
         Command::Repository {
             slug,
             remote,

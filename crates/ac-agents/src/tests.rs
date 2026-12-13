@@ -167,3 +167,22 @@ fn folder_trust_dialogs_are_distinguished_from_other_questions() {
     assert!(claude.trust_prompt("Yes, I trust this folder and its repository\nNo, exit"));
     assert!(!claude.trust_prompt("If you trust this folder, reload the window"));
 }
+
+#[test]
+fn codex_message_origin_is_independent_of_words() {
+    let message = |origin: &str, text: &str| {
+        json!({
+            "type":"response_item","payload":{"type":"message","role":"user",
+            "content":[{"type":"input_text","text":text}],
+            "internal_chat_message_metadata_passthrough":{"content_item_metadata":[{"provenance":{"type":origin}}]}}
+        })
+    };
+    let records = [
+        message("user", "<environment_context> is the tag I want to discuss"),
+        message("harness", "I agree."),
+    ];
+    let (shown, _) = agent("codex").unwrap().turns(&records);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].origin, "user");
+    assert!(shown[0].text.starts_with("<environment_context>"));
+}

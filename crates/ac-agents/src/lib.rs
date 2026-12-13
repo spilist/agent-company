@@ -142,12 +142,17 @@ pub trait Agent: Sync {
     fn limit(&self) -> Option<u64> {
         None
     }
+    /// Can a PreToolUse hook supply context without deciding whether the tool runs?
+    fn pre_tool_context(&self) -> bool {
+        false
+    }
     /// The hook output for this agent's CLI: a message shown to the person and context for the
     /// model, never a decision.
     fn render(&self, moment: Moment, message: Option<&str>, context: Option<&str>) -> String {
         let name = match moment {
             Moment::Prompt => "UserPromptSubmit",
             Moment::Boundary => "PostToolBatch",
+            Moment::PreTool => "PreToolUse",
             Moment::Stop => "Stop",
             _ => "SessionStart",
         };

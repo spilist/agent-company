@@ -15,39 +15,20 @@ const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM 
 const HELD: &str =
     "(SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
 const LATEST: &str = "(SELECT json_array(m.sequence,m.body,m.digest,m.recorded_at) FROM workspace_amendments m WHERE m.comment=c.id ORDER BY m.sequence DESC LIMIT 1)";
-const UNREAD: &str = "FROM workspace_comments c WHERE thread=?1 AND not_own(c.actor, ?2) AND selected(COALESCE((SELECT session=?2 FROM workspace_threads WHERE id=c.thread),0), EXISTS(SELECT 1 FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question JOIN workspace_commissions m ON m.role='main' AND m.revoked_at IS NULL AND m.session=?2 WHERE a.id=c.id AND EXISTS(SELECT 1 FROM main_binds b JOIN workspace_commissions former ON former.id=b.commission WHERE former.role='main' AND b.session=json_extract(q.document,'$.actor') AND b.sequence=(SELECT MAX(b2.sequence) FROM main_binds b2 WHERE b2.commission=former.id AND b2.sequence<(SELECT sequence FROM workspace_requests WHERE key=q.id)) AND NOT EXISTS(SELECT 1 FROM main_revokes revoked WHERE revoked.commission=former.id AND revoked.sequence<(SELECT sequence FROM workspace_requests WHERE key=q.id)))), EXISTS(SELECT 1 FROM workspace_returns x JOIN workspace_commissions main ON main.role='main' AND main.revoked_at IS NULL AND main.session=?2 WHERE x.thread=c.thread AND c.sequence<=x.through_sequence AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=x.session),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id))), worker_authored(session_actor(c.actor, EXISTS(SELECT 1 FROM workspace_sessions WHERE id=c.actor)), COALESCE(json_extract(c.source,'$.record.main'), CASE WHEN EXISTS(SELECT 1 FROM main_binds b JOIN workspace_commissions former ON former.id=b.commission WHERE b.session=c.actor AND former.role='main' AND b.sequence<(SELECT sequence FROM workspace_requests WHERE key=c.id) AND NOT EXISTS(SELECT 1 FROM main_revokes r WHERE r.commission=former.id AND r.sequence<(SELECT sequence FROM workspace_requests WHERE key=c.id))) THEN 1 ELSE 0 END), COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')), notice_pending(COALESCE(json_extract(c.source,'$.kind'),'message'), EXISTS(SELECT 1 FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL AND session=?2), EXISTS(SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m ON m.session=a.session AND m.role='main' WHERE a.comment=c.id))) AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),(SELECT COALESCE(MAX(sequence),0) FROM workspace_amendments m WHERE m.comment=c.id))";
+mod prior;
+mod selection;
+use selection::{UNREAD, rules};
 const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 mod hosts;
 use hosts::{HostRead, matching_pane, observe, read_hosts, runs};
-mod main_history;
+pub(in crate::workspace) mod main_history;
 mod observation;
 mod undo;
 struct Waiting {
     hold: u64,
     oldest: String,
     direct: bool,
-}
-
-/// Gives the unread selection its rule: SQLite asks the translated rules for each message.
-fn rules(db: &Connection) -> Result<()> {
-    use rusqlite::functions::FunctionFlags;
-    let held = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
-    #[rustfmt::skip] db.create_scalar_function("session_actor",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(ws_generated::session_actor(&c.get::<String>(0)?,c.get::<bool>(1)?)))?;
-    #[rustfmt::skip] db.create_scalar_function("worker_authored",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::worker_authored(c.get::<bool>(0)?,c.get::<bool>(1)?,&c.get::<String>(2)?)))?;
-    #[rustfmt::skip] db.create_scalar_function("notice_pending",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::notice_pending(&c.get::<String>(0)?,c.get::<bool>(1)?,c.get::<bool>(2)?)))?;
-    #[rustfmt::skip] db.create_scalar_function("selected",5,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::selected_for(c.get::<bool>(0)?,c.get::<bool>(1)?,c.get::<bool>(2)?,c.get::<bool>(3)?,c.get::<bool>(4)?)))?;
-    #[rustfmt::skip] db.create_scalar_function("not_own",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::not_own(&c.get::<String>(0)?,&c.get::<String>(1)?)))?;
-    db.create_scalar_function(
-        "outstanding",
-        2,
-        FunctionFlags::SQLITE_DETERMINISTIC,
-        move |c| {
-            let latest = u64::try_from(c.get::<i64>(1)?).unwrap_or(0);
-            Ok(generated::outstanding(held(c.get(0)?), latest))
-        },
-    )?;
-    main_history::ensure(db)
 }
 
 impl Waiting {
@@ -92,16 +73,9 @@ impl Waiting {
     }
 }
 
-pub(super) fn spoken(db: &Connection, thread: &str, session: &str, limited: bool) -> Result<bool> {
-    rules(db)?;
-    let mut actors = db.prepare(&format!("SELECT DISTINCT actor {UNREAD}"))?;
-    let mut actors = actors.query_map(params![thread, session], |r| r.get::<_, String>(0))?;
-    Ok(actors
-        .any(|actor| actor.is_ok_and(|actor| generated::hooked(actor == "commander", limited))))
-}
-
 pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
     rules(db)?;
+    prior::refresh(db)?;
     let mut pending = vec![];
     let main = super::super::lifecycle::main_session(db)?;
     for thread in threads::all(db, None)? {
@@ -167,10 +141,29 @@ pub fn project(db: &Connection, session: Option<&str>) -> Result<Projection> {
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
+    let pending = pending(db, session)?;
+    let prior_main = db
+        .prepare(
+            "SELECT p.comment,p.session,p.evidence,p.attempt FROM prior_main p
+         JOIN delivery_posts c ON c.id=p.comment WHERE c.actor='commander'
+         AND (?1 IS NULL OR c.receiver=?1)",
+        )?
+        .query_map([session], |r| {
+            Ok((
+                r.get(0)?,
+                PriorMain {
+                    session: r.get(1)?,
+                    evidence: r.get(2)?,
+                    attempt: r.get(3)?,
+                },
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
     Ok(Projection {
         attempts,
         receivers,
-        pending: pending(db, session)?,
+        pending,
+        prior_main,
     })
 }
 
@@ -197,7 +190,7 @@ pub(super) fn claim(
     for pending in pending(&tx, Some(&session.id))? {
         let waiting = Waiting::read(&tx, &pending.thread, &session.id)?;
         let owed = match limit {
-            Some(_) => spoken(&tx, &pending.thread, &session.id, true)?,
+            Some(_) => generated::hooked(!pending.commander.is_empty(), true),
             None => generated::sendable(known, waiting.due(&tx, &at)?),
         };
         if owed {
