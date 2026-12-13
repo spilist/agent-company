@@ -2,7 +2,7 @@
   import Squares from './Squares.svelte';
   import ConditionList from './ConditionList.svelte';
   import { tallyOf, type Tally } from './board.generated.ts';
-  import { addressOf, latestReport, placeOf, stamp, repositoryAddress, type Goal, type Workspace } from './workspace.ts';
+  import { addressOf, latestReport, placeOf, stamp, repositoryAddress, type Goal, type Square, type Workspace } from './workspace.ts';
   let { data, root, zoom, enter, open, repo = '' }: { data: Workspace; root: string; zoom: (key: string) => void; enter: (slug: string) => void; open: (thread: string) => void; repo?: string } = $props();
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const live = $derived(data.goals.filter(g => !g.closed && (!repo || g.repository === repo)));
@@ -21,13 +21,16 @@
   const inWaiting = (task: string) => (data.waiting ?? []).some(w => w.kind === 'work' && w.task === task);
   function unfolded(goal: Goal, tally: Tally) {
     const rows = rowsOf(goal, tally);
-    if (rows.some(w => w.undecided)) return true;
     if (data.waiting && rows.every(w => inWaiting(w.task))) return false;
     return goal.work.length - goal.met <= LARGE;
   }
   let chosen = $state<Record<string, boolean>>({});
-  // A new question in a list starts a fresh choice, so a list folded earlier reopens to show it.
-  const fold = (goal: Goal, tally: Tally) => `${goal.mission}:${tally}:${rowsOf(goal, tally).some(w => w.undecided)}`;
+  const fold = (goal: Goal, tally: Tally) => `${goal.mission}:${tally}`;
+  // A folded list still shows its undecided tasks, so a question stays one tap from its conversation
+  // without unfolding the rest of a large goal.
+  const listed = (goal: Goal, tally: Tally) => shown(fold(goal, tally), unfolded(goal, tally)) ? rowsOf(goal, tally) : rowsOf(goal, tally).filter(w => w.undecided);
+  // Folded squares keep three rows; red ones come first there so a question is never cut off.
+  const drawn = (squares: Square[], whole: boolean) => whole ? squares : [...squares.filter(q => q === 'undecided'), ...squares.filter(q => q !== 'undecided')];
   const shown = (key: string, fallback: boolean) => chosen[key] ?? fallback;
   const flip = (key: string, fallback: boolean) => { chosen[key] = !shown(key, fallback); };
 </script>
@@ -47,18 +50,18 @@
             <a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>
             {#if goal.repository}<span class="repo"><a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository!))}>{goal.repository}</a></span>{/if}
           </p>
-          <div class="squares-row" class:whole={squares.includes('undecided') || shown(detail, false)}><Squares {squares} /><button class="fold" data-conditions aria-label={`Conditions of ${goal.title}`} aria-expanded={shown(detail, false)} onclick={() => flip(detail, false)}>Conditions<span class="mark" aria-hidden="true">{shown(detail, false) ? '▾' : '▸'}</span></button></div>
+          <div class="squares-row" class:whole={shown(detail, false)}><Squares squares={drawn(squares, shown(detail, false))} /><button class="fold" data-conditions aria-label={`Conditions of ${goal.title}`} aria-expanded={shown(detail, false)} onclick={() => flip(detail, false)}>Conditions<span class="mark" aria-hidden="true">{shown(detail, false) ? '▾' : '▸'}</span></button></div>
           <p class="tally"><span data-tally="accepted">{goal.met} {goal.met === 1 ? 'task' : 'tasks'} accepted</span>
             {#each lists as [tally, word] (tally)}
               {@const count = rowsOf(goal, tally).length}
               {#if count}<button class="fold" data-tally={tally} aria-expanded={shown(fold(goal, tally), unfolded(goal, tally))} onclick={() => flip(fold(goal, tally), unfolded(goal, tally))}>{count} {word}<span class="mark" aria-hidden="true">{shown(fold(goal, tally), unfolded(goal, tally)) ? '▾' : '▸'}</span></button>{/if}
             {/each}
           </p>
-          {#if shown(detail, false)}<ConditionList conditions={goal.work.flatMap(w => w.conditions)} />{/if}
+          {#if shown(detail, false)}<ConditionList wrap conditions={goal.work.flatMap(w => w.conditions)} />{/if}
           {#each lists as [tally] (tally)}
-            {#if rowsOf(goal, tally).length && shown(fold(goal, tally), unfolded(goal, tally))}
+            {#if listed(goal, tally).length}
               <div class="rows" data-tally={tally}>
-                {#each rowsOf(goal, tally) as work (work.task)}
+                {#each listed(goal, tally) as work (work.task)}
                   {@const since = work.phase === 'waiting' || work.phase === 'reported' ? latestReport(data, work.task)?.recorded_at : null}
                   {@const words = tally === 'remaining' || work.undecided || (!since && work.title === goal.title) ? work.standing : ''}
                   {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === work.task)}
@@ -88,7 +91,7 @@
   .squares-row { display: flex; align-items: center; gap: var(--g4); }
   .squares-row :global(.squares) { flex: 1; min-width: 0; }
   .squares-row .fold { flex: none; }
-  /* Three rows of squares stay visible with no tap; a goal with a red square, or with its conditions open, shows all. */
+  /* Three rows of squares stay visible with no tap, red ones first; opening Conditions shows all of them in order. */
   .squares-row:not(.whole) :global(.squares) { max-height: calc(3em + 2 * var(--g0)); overflow: hidden; }
   /* The 44px tap height reaches into the card's bottom padding rather than adding a blank band. */
   .tally { margin: 0 0 calc(-1 * var(--g4)); display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--g5); font-size: var(--fs-ui); }

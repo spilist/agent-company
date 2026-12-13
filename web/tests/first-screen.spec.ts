@@ -248,7 +248,8 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     const large = f.show().goals[0].mission;
     const thread = f.show().threads[0].id;
     const conditions = Array.from({ length: 12 }, (_, i) => `${i + 1}. Condition ${i + 1} holds.`).join('\n');
-    const make = async (title: string) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: large, mission_revision: 1, title, requirements: conditions, consumer: 'commander', session: null })).result.object as string;
+    const long = 'A long condition that names the exact screen, the width, the tap that opens it and the evidence that settles it, so that it cannot fit on one line of a phone.';
+    const make = async (title: string, requirements = conditions) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: large, mission_revision: 1, title, requirements, consumer: 'commander', session: null })).result.object as string;
     const take = async (task: string) => (await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected })).result.key as string;
     const report = async (task: string) => { const sortie = await take(task); return (await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] })).result.key as string; };
     for (const n of [1, 2, 3, 4]) {
@@ -259,7 +260,7 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     for (const n of [1, 2, 3]) await report(await make(`Reported part ${n}`));
     const dropped = await make('Dropped part');
     await f.apply('commander', { operation: 'cancel', task: dropped, expected: f.thread(dropped).basis.task!.expected, reason: 'No longer needed.' });
-    const late = [await make('Ready part 1'), await make('Ready part 2'), await make('Ready part 3')];
+    const late = [await make('Ready part 1'), await make('Ready part 2'), await make('Ready part 3', `${conditions}\n13. ${long}`)];
     // A small goal in a later area; its only task is reported, so Waiting lists it.
     const own = (await f.apply('commander', { operation: 'open', title: 'Readable board on a phone', body: 'Readable board on a phone', requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object as string;
     const small = f.show().goals.find(g => g.work.some(w => w.task === own))!.mission;
@@ -312,7 +313,11 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
       await big.locator('button[data-tally="remaining"]').click();
       await expect(big.locator('.rows[data-tally="remaining"] [data-task]')).toHaveCount(4);
       await big.locator('button[data-conditions]').click();
-      await expect(big.locator('.conditions li')).toHaveCount(2 + 11 * 12);
+      await expect(big.locator('.conditions li')).toHaveCount(2 + 11 * 12 + 1);
+      // An opened condition reads in full: the long one wraps instead of being cut.
+      const read = await big.locator('.conditions li', { hasText: 'A long condition' }).locator('span').last().evaluate(el => [el.scrollWidth <= el.clientWidth, el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)]);
+      expect(read[0]).toBe(true);
+      if (p.viewportSize()!.width < 900) expect(read[1]).toBeGreaterThan(1.5);
       const open = await big.locator('.squares-row .squares').evaluate(el => [el.clientHeight, el.scrollHeight]);
       expect(open[0]).toBe(open[1]);
       await expect(big.getByRole('link', { name: 'First use works' })).toHaveAttribute('href', /mission/);
@@ -331,12 +336,19 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const big = goals.locator(`[data-goal="${large}"]`);
     await big.scrollIntoViewIfNeeded();
+    // The large goal stays folded: its red squares come first within the three rows, and only the
+    // undecided task is listed, linked to its conversation.
+    await expect(big.locator('.squares-row [data-square]').first()).toHaveAttribute('data-square', 'undecided');
     await expect(big.locator('.squares-row [data-square="undecided"]').last()).toBeInViewport();
-    const whole = await big.locator('.squares-row .squares').evaluate(el => [el.clientHeight, el.scrollHeight]);
-    expect(whole[0]).toBe(whole[1]);
-    await expect(big.locator('button[data-tally="remaining"]')).toHaveAttribute('aria-expanded', 'true');
-    // The undecided task's row stays in sight and goes straight to its conversation.
+    const kept = await big.locator('.squares-row .squares').evaluate(el => [el.clientHeight, el.scrollHeight]);
+    expect(kept[1]).toBeGreaterThan(kept[0]!);
+    await expect(big.locator('button[data-tally="remaining"]')).toHaveAttribute('aria-expanded', 'false');
+    await expect(big.locator('.rows[data-tally="remaining"] [data-task]')).toHaveCount(1);
     await expect(big.locator(`.rows[data-tally="remaining"] [data-task="${late[2]}"] a`)).toHaveAttribute('href', new RegExp(late[2]!));
+    // The small goal after it is still on the first screen of Goals.
+    await goals.evaluate(el => el.scrollIntoView());
+    const after = (await goals.locator(`[data-goal="${small}"]`).boundingBox())!;
+    expect(after.y + after.height, 'the small goal stays on the first screen beside a large goal with a question').toBeLessThanOrEqual(844);
     await expect(goals.locator(`[data-goal="${small}"] button[data-tally="awaiting"]`)).toHaveAttribute('aria-expanded', 'true');
   } finally { await phone.close(); await desk.close(); await f.close(); }
 });
