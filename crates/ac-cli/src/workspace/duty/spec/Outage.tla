@@ -109,12 +109,15 @@ Read == /\ seen' = version
         /\ UNCHANGED <<quiet, calm, quiets, longs, unseen, active, number, ends, last, posts, ticks, version, rows, endedAt>>
 
 \* The ending applies only to the version main read; "unversioned" removes whatever is there. The
-\* settling inside it sees the reporter absent, and a silence it removes is never told.
+\* settling inside it sees the reporter absent, and a silence it removes is never told;
+\* "end_unsettled" removes the readings without that settling.
 End == /\ rows /\ seen > 0
        /\ Fault = "unversioned" \/ seen = version
        /\ rows' = FALSE
        /\ endedAt' = seen
-       /\ SettleTo(FALSE, FALSE, TRUE, FALSE)
+       /\ IF Fault = "end_unsettled"
+          THEN UNCHANGED <<active, number, ends, last, posts>> /\ unseen' = FALSE
+          ELSE SettleTo(FALSE, FALSE, TRUE, FALSE)
        /\ UNCHANGED <<quiet, calm, quiets, longs, ticks, version, seen>>
 
 \* A restarted controller keeps the record and the comments and nothing else.

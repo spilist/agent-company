@@ -689,22 +689,22 @@ mod migration;
 
 #[path = "command_test/builtin_github_test.rs"]
 mod builtin_github_test;
+#[path = "command_test/conversation.rs"]
+mod conversation;
 #[path = "command_test/delivery.rs"]
 mod delivery;
 #[path = "command_test/delivery_history.rs"]
 mod delivery_history;
+#[path = "command_test/duty.rs"]
+mod duty;
+#[path = "command_test/identity.rs"]
+mod identity;
 #[path = "command_test/landing.rs"]
 mod landing;
 #[path = "command_test/landing_parallel.rs"]
 mod landing_parallel;
-#[path = "command_test/conversation.rs"]
-mod conversation;
-#[path = "command_test/duty.rs"]
-mod duty;
 #[path = "command_test/reporter_end.rs"]
 mod reporter_end;
-#[path = "command_test/identity.rs"]
-mod identity;
 #[path = "command_test/schedule.rs"]
 mod schedule;
 #[path = "command_test/serve.rs"]

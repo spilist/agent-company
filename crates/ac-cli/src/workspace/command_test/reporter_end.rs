@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const TITLES: [&str; 2] = ["mutation report", "mutation survivors"];
+const TITLES: [&str; 2] = ["first check", "second check"];
 
 fn register(w: &Workspace, id: &str) {
     w.apply(id,"commander",json!({"operation":"register","session":id,"engine":"watch","provider_session":format!("fixture-{id}"),"label":id}));
@@ -74,7 +74,7 @@ fn end(reporter: &str, observed_at: &Value, reason: &str) -> Value {
 #[test]
 fn an_ended_reporter_leaves_only_its_named_report_and_a_later_one_stands() {
     let mut w = Workspace::new();
-    for id in ["gone", "daily", "quiet"] {
+    for id in ["gone", "daily", "quiet", "told"] {
         register(&w, id);
     }
     w.open();
@@ -84,11 +84,13 @@ fn an_ended_reporter_leaves_only_its_named_report_and_a_later_one_stands() {
     observe(&w, "gone-1", "gone", &TITLES, 1);
     observe(&w, "daily-1", "daily", &TITLES, 600);
     observe(&w, "quiet-1", "quiet", &["probe"], 1);
-    let open = "SELECT COUNT(*) FROM workspace_occurrences WHERE kind='outage' AND ended_at IS NULL";
-    until("both silent reporters have an outage", || {
-        stored(&w, open) == 2
+    observe(&w, "told-1", "told", &["probe"], 1);
+    let open =
+        "SELECT COUNT(*) FROM workspace_occurrences WHERE kind='outage' AND ended_at IS NULL";
+    until("the three silent reporters have an outage", || {
+        stored(&w, open) == 3
     });
-    // Main has no conversation yet, so neither outage has been told.
+    // Main has no conversation yet, so no outage has been told.
     assert!(controller_posts(&w).is_empty());
     let daily = rows(&w, "daily");
     let quiet = rows(&w, "quiet");
@@ -99,7 +101,11 @@ fn an_ended_reporter_leaves_only_its_named_report_and_a_later_one_stands() {
     // its last report, only one that still has readings, and only with a one-line reason.
     w.reject("no-manage", "daily", end("gone", &last, reason));
     w.reject("task-manage-end", "worker-b", end("gone", &last, reason));
-    w.reject("wrong-time", "worker-a", end("gone", &json!("2020-01-01T00:00:00.000Z"), reason));
+    w.reject(
+        "wrong-time",
+        "worker-a",
+        end("gone", &json!("2020-01-01T00:00:00.000Z"), reason),
+    );
     w.reject("nobody", "worker-a", end("nobody", &last, reason));
     w.reject("two-lines", "worker-a", end("gone", &last, "one\ntwo"));
     assert_eq!(rows(&w, "gone").len(), 2);
@@ -116,21 +122,43 @@ fn an_ended_reporter_leaves_only_its_named_report_and_a_later_one_stands() {
     assert_eq!(rows(&w, "quiet"), quiet);
     assert_eq!(quiet[0]["occurrence"], "outage");
     // The outage stays recorded and counted, ended, and the reporter's reports stay stored.
-    assert_eq!(stored(&w, "SELECT COUNT(*) FROM workspace_occurrences WHERE kind='outage' AND source='gone' AND ended_at IS NOT NULL"), 1);
-    assert_eq!(w.show()["occurrences"]["outages"], 2);
-    assert_eq!(stored(&w, "SELECT COUNT(*) FROM workspace_requests WHERE json_extract(request,'$.actor')='gone'"), 1);
+    assert_eq!(
+        stored(
+            &w,
+            "SELECT COUNT(*) FROM workspace_occurrences WHERE kind='outage' AND source='gone' AND ended_at IS NOT NULL"
+        ),
+        1
+    );
+    assert_eq!(w.show()["occurrences"]["outages"], 3);
+    assert_eq!(
+        stored(
+            &w,
+            "SELECT COUNT(*) FROM workspace_requests WHERE json_extract(request,'$.actor')='gone'"
+        ),
+        1
+    );
 
-    // Once main has a conversation the silent reporter nobody named is told, the ended one never.
+    // Once main has a conversation the silent reporters still shown are told, the ended one never.
     w.apply("main-intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Main owns what nobody else does.","session":null}));
     w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture main"}));
     w.apply("bind-main","worker-a",json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"Fixture main binding","evidence":[{"reference":"fixture","observation":"The session is registered."}]}));
-    until("the unnamed outage is told", || {
-        controller_posts(&w).len() == 1
+    until("the two shown outages are told", || {
+        controller_posts(&w).len() == 2
     });
     std::thread::sleep(Duration::from_secs(2));
     let posts = controller_posts(&w);
-    assert_eq!(posts.len(), 1);
-    assert!(posts[0].contains("Reporter quiet"), "{}", posts[0]);
+    assert_eq!(posts.len(), 2);
+    assert!(
+        posts.iter().all(|post| !post.contains("Reporter gone")),
+        "{posts:?}"
+    );
+    // Ending an outage that main was already told ends it and posts nothing more.
+    let told = rows(&w, "told")[0]["observed_at"].clone();
+    let ended = w.apply("end-told", "worker-a", end("told", &told, reason));
+    assert_eq!(ended["result"]["ended"][0]["kind"], "outage");
+    assert!(rows(&w, "told").is_empty());
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(controller_posts(&w), posts);
 
     // A later report stands. Replaying the ending replays its receipt and removes nothing, a new
     // ending of the old time is refused, and a restarted controller keeps all of it.
@@ -156,8 +184,8 @@ fn an_ended_reporter_leaves_only_its_named_report_and_a_later_one_stands() {
             "the unnamed outage never ended"
         );
         round += 1;
-        observe(&w, &format!("quiet-back-{round}"), "quiet", &["probe"], 1);
+        observe(&w, &format!("quiet-back-{round}"), "quiet", &["probe"], 5);
         std::thread::sleep(Duration::from_millis(300));
     }
-    assert_eq!(controller_posts(&w).len(), 1);
+    assert_eq!(controller_posts(&w), posts);
 }

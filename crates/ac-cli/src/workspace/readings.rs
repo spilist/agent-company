@@ -81,17 +81,18 @@ pub fn end_reporter(db: &Connection, request: &Request, at: &str) -> Result<Valu
     };
     line(reason, "Reason", 300)?;
     let subjects: Vec<(String, String)> = db
-        .prepare("SELECT subject,observed_at FROM workspace_readings WHERE source=?1 ORDER BY subject")?
+        .prepare(
+            "SELECT subject,observed_at FROM workspace_readings WHERE source=?1 ORDER BY subject",
+        )?
         .query_map([reporter], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     if subjects.is_empty() {
         return Err(format!("{reporter} reports no readings to end").into());
     }
     if subjects.iter().any(|(_, time)| time != observed_at) {
-        return Err(format!(
-            "{reporter} has reported since {observed_at}; nothing was ended"
-        )
-        .into());
+        return Err(
+            format!("{reporter} has reported since {observed_at}; nothing was ended").into(),
+        );
     }
     db.execute("DELETE FROM workspace_readings WHERE source=?1", [reporter])?;
     super::duty::settle(db, at, Some(reporter))?;
