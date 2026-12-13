@@ -15,6 +15,11 @@ fn typed(peer: &Peer, session: &str) -> usize {
 
 fn take_and_report(w: &Workspace, name: &str, task: &str) {
     w.apply(&format!("{name}-take"), name, json!({"operation":"take","task":task,"expected":w.basis_for(task)}));
+    // An OpenCode worker reports only after acknowledging the task's opening words.
+    let view = w.show();
+    let comments = view["comments"].as_array().unwrap();
+    let original = comments.iter().find(|c| c["thread"] == task).unwrap();
+    w.apply(&format!("{name}-read"), name, json!({"operation":"acknowledge","thread":task,"comment":original["id"],"digest":original["source"]["snapshot"]}));
     let tasks = w.show()["journal"]["tasks"].clone();
     let sortie = tasks.as_array().unwrap().iter().find(|t| t["id"] == task).unwrap()["current_sortie"].clone();
     w.apply(&format!("{name}-report"), name, json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":"Reported and committed.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));

@@ -467,6 +467,9 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     w.apply("go-take", &go, json!({"operation":"take","task":SECOND,"expected":w.basis_for(SECOND)}));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == SECOND).unwrap()["current_sortie"].clone();
     switch(&w, "pause-again", false, &[], 3);
+    let view = w.show();
+    let original = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "second").unwrap();
+    w.apply("go-read", &go, json!({"operation":"acknowledge","thread":SECOND,"comment":"second","digest":original["source"]["snapshot"]}));
     w.apply("go-report", &go, json!({"operation":"report","task":SECOND,"expected":w.basis_for(SECOND),"sortie":sortie,"summary":"OpenCode on a peer.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
     peer.stand.set(vec![opencode("idle", json!(1))]);
     assert_eq!(peer.follow(&w)["act"], "exit");
