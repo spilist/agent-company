@@ -231,7 +231,8 @@ All prior requirements, reports and assessments remain readable.
 One read transaction builds the complete thread list once. A session inbox shows its assigned threads and filters `owed_replies` by receiver. Main retains its peer requests even when another session owns the thread. Delivery selection, main instructions, main waiting deliveries and board decisions use the complete list. Open work and waiting tasks follow the visible journal.
 No thread list or prepared unread query survives the read. A later request observes changes in assignment, acknowledgements and amendments.
 `GET /api/state` carries an `ETag` and answers `304` without the snapshot when `If-None-Match` names it; the tag changes with any stored change, a reading turning stale, an occurrence leaving the seven-day count, a published file's or an area catalogue's size or modification time, the reader, the selected session and a controller restart.
-The snapshot is sent gzip-compressed to a reader that accepts it, with the same tag as the uncompressed one, and `304` is answered the same way.
+The existing compression layer negotiates zstd or gzip for the snapshot.
+The uncompressed and compressed responses share a tag and answer a matching conditional request with `304`.
 A `304` carries no `Vary`, and a reader whose only `Accept-Encoding` is `identity;q=0` is answered `406`.
 A store in write-ahead mode keeps no change counter, so the controller then answers every poll in full and skips no pass.
 A journal file replaced under a running controller with an equal change counter is not noticed until the next write, so replacing the store requires a restart, as the upgrade does.
