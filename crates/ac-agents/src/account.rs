@@ -167,6 +167,11 @@ impl Binding {
         &self.account
     }
 
+    /// Whether the OpenCode login lives in its v2 database, whose commands run `--standalone`.
+    pub fn opencode_db(&self) -> bool {
+        self.opencode_db
+    }
+
     pub fn command(&self, agent: &str) -> Result<Command> {
         if self.agent != agent {
             return Err("Worker CLI changed after selection".into());
