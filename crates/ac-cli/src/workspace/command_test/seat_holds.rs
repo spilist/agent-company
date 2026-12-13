@@ -243,7 +243,11 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
         json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
     );
     let token = std::fs::read_to_string(w.credential(STARTER)).unwrap();
-    std::fs::write(root.join("seat.key"), format!("{token}\n")).unwrap();
+    std::fs::write(
+        root.join("seat.key"),
+        format!("{STARTER}:{}\n", "0".repeat(64)),
+    )
+    .unwrap();
     w.stop();
     w.start();
     w.apply(
@@ -251,6 +255,13 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
         "commander",
         json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
     );
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    let reason = w.show()["seat"]["reason"].as_str().unwrap().to_owned();
+    assert!(
+        reason.starts_with("authenticate main"),
+        "a full tick still rejects a wrong main key: {reason}"
+    );
+    std::fs::write(root.join("seat.key"), format!("{token}\n")).unwrap();
     std::thread::sleep(std::time::Duration::from_secs(5));
     assert!(
         stand.posts(201).is_empty(),

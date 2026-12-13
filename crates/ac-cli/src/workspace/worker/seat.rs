@@ -354,9 +354,8 @@ fn tick(
     let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
     // Even the most favorable board cannot start a worker without a slot.
     if generated::seat_act(true, false, free, true) != generated::SeatAct::Start {
-        if crate::workspace::credentials::authenticate(store, fs::read_to_string(&key)?.trim())
-            .as_ref()
-            != Some(&main)
+        let token = fs::read_to_string(&key).map_err(|e| fail(store, "authenticate main", e))?;
+        if crate::workspace::credentials::authenticate(store, token.trim()).as_ref() != Some(&main)
         {
             return Err(fail(store, "authenticate main", "invalid seat key"));
         }
