@@ -28,6 +28,7 @@ mod fold;
 pub(super) mod identity;
 mod push;
 use clock::every;
+mod reading;
 mod repo_files;
 mod sidebar;
 mod terminal;
@@ -170,7 +171,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/drafts/{id}", put(drafts::keep).delete(drafts::remove))
         .route("/source-observations/{id}", get(source_observation))
         .route("/evidence/{id}", get(super::evidence::read))
-        .route("/wiki/{id}", get(document))
+        .route("/wiki/{id}", get(reading::document))
+        .route("/wiki/{id}/read", put(reading::record))
         .route(
             "/images",
             post(image_upload).layer(DefaultBodyLimit::max(super::images::LIMIT)),
@@ -351,6 +353,7 @@ async fn snapshot(
                 }
             }
         }
+        view["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
         fold::annotate(&app.root, &actor.0, &mut view)?;
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
         let mut answer = json!({"tag": tag});
@@ -460,13 +463,6 @@ pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'st
             Json(json!({"error":e.to_string()})),
         )
     })?
-}
-
-async fn document(
-    State(app): State<Arc<App>>,
-    axum::extract::Path(id): axum::extract::Path<String>,
-) -> ApiResult {
-    blocking(move || Ok(json!({"content":super::wiki::download(&app.root,&id)?}))).await
 }
 
 async fn image_upload(
