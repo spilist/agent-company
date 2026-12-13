@@ -3,7 +3,19 @@ import Lean
 namespace AcDuty
 
 /-- Compare against the previous install until an incident pins that baseline.
-Only a measured install can supply recovery evidence. -/
+The pinned baseline survives pruning of the previous sample. -/
+inductive SampleBasis where
+  | missing | previous | pinned
+  deriving DecidableEq, Repr
+
+def sampleBasis (active previous : Bool) : SampleBasis :=
+  if active then .pinned else if previous then .previous else .missing
+
+theorem active_keeps_original_baseline (previous : Bool) :
+    sampleBasis true previous = .pinned := by
+  cases previous <;> decide
+
+/-- Only a measured install can supply recovery evidence. -/
 inductive SampleAction where
   | skip | openWork | evidence | recover
   deriving DecidableEq, Repr
@@ -20,7 +32,6 @@ theorem repeated_delay (active : Bool) :
 theorem no_sample_no_recovery (active slow : Bool) :
     sampleAction active false slow = .skip := by
   cases active <;> cases slow <;> decide
-
 
 /-- What the controller sees of a standing condition: its reported level, `silent` when its
 reporter has gone quiet, or `absent` once its reporter no longer names it. -/

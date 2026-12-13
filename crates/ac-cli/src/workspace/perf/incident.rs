@@ -5,7 +5,7 @@ use crate::{
     journal, storage,
     workspace::{
         authority, client, credentials,
-        duty::generated::{SampleAction, sample_action},
+        duty::generated::{SampleAction, SampleBasis, sample_action, sample_basis},
         lifecycle, threads,
         types::Capability,
     },
@@ -47,14 +47,16 @@ pub(super) struct State {
 
 impl State {
     pub(super) fn record(&mut self, previous: Option<&Row>, current: &Row, installed: bool) {
-        let baseline = self.active.clone().or_else(|| {
-            previous.map(|p| Baseline {
+        let baseline = match sample_basis(self.active.is_some(), previous.is_some()) {
+            SampleBasis::Missing => None,
+            SampleBasis::Pinned => self.active.clone(),
+            SampleBasis::Previous => previous.map(|p| Baseline {
                 id: current.id.clone(),
                 rev: p.rev.clone(),
                 ms: p.ms,
                 at: p.at,
-            })
-        });
+            }),
+        };
         let Some(base) = baseline else { return };
         let ratio = ratio(current.ms, base.ms);
         let action = sample_action(

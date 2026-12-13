@@ -100,7 +100,9 @@ fn installed_regression_survives_lost_reply_and_main_rotation() {
         });
     };
     drained();
-    w.apply("change","worker-a",json!({"operation":"comment","thread":origin,"body":"Change the covered conversation after the lost reply."}));
+    // Change the task basis and leave only the incident eligible by phase.
+    w.apply("change","commander",json!({"operation":"cancel","task":origin,
+        "expected":w.basis_for(origin.as_str().unwrap()),"reason":"The original measurement work is obsolete."}));
     w.apply("rotate", "worker-b", binding(1, "worker-b"));
     w.stop();
     // Recreate the crash boundary: the first request committed but its file ack did not.
@@ -114,8 +116,18 @@ fn installed_regression_survives_lost_reply_and_main_rotation() {
             .len(),
         3
     );
+    let root = w.directory.path();
+    fs::write(root.join("agents.json"), "[]").unwrap();
+    fs::write(root.join("seat-enabled"), "").unwrap();
+    fs::write(root.join("resume-enabled"), "").unwrap();
     w.start();
+    w.apply("automatic","commander",json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Check automatic pickup","expected":0}));
     drained();
+    let checked = w.show()["seat"]["reason"].clone();
+    assert!(
+        checked.as_str().is_some_and(|s| s.starts_with("no_work")),
+        "{checked}"
+    );
     let view = success(
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "show", &w.endpoint])
