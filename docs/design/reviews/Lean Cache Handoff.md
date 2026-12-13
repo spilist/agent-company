@@ -26,3 +26,18 @@ The intervening PR run 49161193185 still targeted the previous base.
 [PR 409](https://github.com/spilist/agent-company/actions/runs/49161681587) restored the exact key at 20:47:07 and ran proofs in one second.
 Replaying the 99 seconds from seed start to save after aggregate completion projects a save at 20:43:39 before scheduling and transport costs.
 Only the next hosted run can establish the new elapsed time and cache hit.
+
+## Recover the original push after a rerun
+
+The [push reader](../../../crates/ac-cli/src/workspace/landing/verify.rs) originally required attempt one on the mutable latest run and jobs.
+The old test rejected every rerun without supplying a separate original response.
+With two successful attempts on the same merge, the isolated `merged_recovers_original_proof_after_a_green_rerun` test reproduced “Missing original Verify push proof” in `check_merged`.
+Both land and merged share this reader.
+PR timing and the cache request have separate purposes and grant no installation authority.
+
+On run 49161118731 the attempt-one metadata and jobs endpoints returned the same run ID, commit and successful first attempt.
+The [landing fixtures](../../../crates/ac-cli/src/workspace/landing/manual_tests.rs) serve those responses separately from the latest result.
+They exercise the [recovery rules](../../Landing.md#installation-and-recovery) with mismatched evidence, missing history and human clearance.
+The additional metadata read costs one API call on ordinary pushes.
+A rerun also requires the latest jobs.
+These local checks do not measure hosted landing time.

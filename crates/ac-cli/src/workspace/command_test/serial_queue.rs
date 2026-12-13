@@ -313,14 +313,13 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         );
         let green = |sha: &str| {
             save(
-                "push",
+                "original-jobs",
                 json!({"total_count":1,"jobs":[{"name":"verify","run_id":8,"run_attempt":1,"head_sha":sha,"conclusion":"success"}]}),
             );
-            save(
-                "main",
-                json!({"workflow_runs":[{"id":8,"run_attempt":1,"event":"push","name":"Verify","head_sha":sha,
-                "head_branch":"main","status":"completed","conclusion":"success"}]}),
-            );
+            let original = json!({"id":8,"run_attempt":1,"event":"push","name":"Verify","head_sha":sha,
+                "head_branch":"main","status":"completed","conclusion":"success"});
+            save("main", json!({"workflow_runs":[original]}));
+            save("original", original);
         };
         green(&base);
         let mut closed = pr.clone();

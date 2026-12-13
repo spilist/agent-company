@@ -85,6 +85,21 @@ fn store(dir: &Path, key: &str, value: Value) {
     fs::write(dir.join(key), value.to_string()).unwrap();
 }
 
+fn push_run(sha: &str, attempt: u64, result: &str) -> Value {
+    json!({"id":8,"run_attempt":attempt,"event":"push","name":"Verify","head_sha":sha,
+        "head_branch":"main","status":"completed","conclusion":result})
+}
+
+fn push_jobs(sha: &str, attempt: u64) -> Value {
+    json!({"total_count":1,"jobs":[{"name":"verify","run_id":8,"run_attempt":attempt,
+        "head_sha":sha,"conclusion":"success"}]})
+}
+
+fn original_push(dir: &Path, sha: &str) {
+    store(dir, "original", push_run(sha, 1, "success"));
+    store(dir, "original-jobs", push_jobs(sha, 1));
+}
+
 fn fake(dir: &Path) {
     let executable = dir.join("gh");
     if !executable.is_symlink() {
@@ -127,9 +142,9 @@ fn fake(dir: &Path) {
     store(
         dir,
         "main",
-        json!({"workflow_runs":[{"id":8,"run_attempt":1,"event":"push","name":"Verify","head_sha":BASE,
-        "head_branch":"main","status":"completed","conclusion":"success"}]}),
+        json!({"workflow_runs":[push_run(BASE, 1, "success")]}),
     );
+    original_push(dir, BASE);
     store(
         dir,
         "jobs",
@@ -138,11 +153,6 @@ fn fake(dir: &Path) {
         "steps":[{"name":format!("Record tree for PR #7 base {BASE} merge {TRIAL}"),"conclusion":"success"},{"name":format!("Verified tree {TREE}"),"conclusion":"success"}]},
         {"name":"docs","head_sha":HEAD,"conclusion":"success",
         "run_id":9,"run_attempt":1,"started_at":"2026-12-11T00:00:03Z","completed_at":"2026-12-11T00:00:30Z"}]}),
-    );
-    store(
-        dir,
-        "push",
-        json!({"total_count":1,"jobs":[{"name":"verify","run_id":8,"run_attempt":1,"head_sha":BASE,"conclusion":"success"}]}),
     );
 }
 
@@ -330,18 +340,69 @@ fn main_requires_original_push_and_matching_aggregate() {
         ("main", "/workflow_runs/0/conclusion", json!("cancelled")),
         ("main", "/workflow_runs/0/conclusion", Value::Null),
         ("main", "/workflow_runs/0/run_attempt", Value::Null),
-        ("main", "/workflow_runs/0/run_attempt", json!(2)),
-        ("push", "/jobs/0/run_id", json!(7)),
-        ("push", "/jobs/0/run_attempt", Value::Null),
-        ("push", "/jobs/0/run_attempt", json!(2)),
-        ("push", "/jobs/0/head_sha", json!(HEAD)),
-        ("push", "/jobs/0/conclusion", json!("failure")),
+        ("main", "/workflow_runs/0/run_attempt", json!(0)),
+        ("original-jobs", "/jobs/0/run_id", json!(7)),
+        ("original-jobs", "/jobs/0/run_attempt", Value::Null),
+        ("original-jobs", "/jobs/0/run_attempt", json!(2)),
+        ("original-jobs", "/jobs/0/head_sha", json!(HEAD)),
+        ("original-jobs", "/jobs/0/conclusion", json!("failure")),
     ] {
         let mut data: Value = serde_json::from_slice(&fs::read(dir.join(file)).unwrap()).unwrap();
         *data.pointer_mut(pointer).unwrap() = value;
         store(dir, file, data);
         assert!(check().is_err(), "{pointer}");
         fake(dir);
+    }
+}
+
+#[test]
+fn merged_recovers_original_proof_after_a_green_rerun() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    let gh = GitHub {
+        repository: REPO,
+        executable: &dir.join("gh"),
+    };
+    let hold = dir.join("hold");
+    store(dir, "hold", json!({"pr":7,"head":HEAD,"base":BASE}));
+    store(dir, "sent", json!({}));
+    let reset = || {
+        store(
+            dir,
+            "main",
+            json!({"workflow_runs":[push_run(MERGED, 2, "success")]}),
+        );
+        store(dir, "push", push_jobs(MERGED, 2));
+        original_push(dir, MERGED);
+    };
+    reset();
+    assert_eq!(check_merged(&gh, &hold).unwrap()["merged"], MERGED);
+    for (file, pointer, value) in [
+        ("original", "/id", json!(7)),
+        ("original", "/run_attempt", json!(2)),
+        ("original", "/run_attempt", Value::Null),
+        ("original", "/head_sha", json!(BASE)),
+        ("original", "/head_branch", json!("other")),
+        ("original", "/event", json!("pull_request")),
+        ("original", "/name", json!("Lean seed")),
+        ("original", "/status", json!("in_progress")),
+        ("original", "/conclusion", json!("failure")),
+        ("original", "/conclusion", json!("cancelled")),
+        ("original", "/conclusion", Value::Null),
+        ("original-jobs", "/jobs/0/conclusion", json!("failure")),
+        ("original-jobs", "/jobs/0/run_attempt", json!(2)),
+        ("original-jobs", "/total_count", json!(2)),
+        ("push", "/jobs/0/run_id", json!(7)),
+        ("push", "/jobs/0/run_attempt", json!(1)),
+        ("push", "/jobs/0/conclusion", json!("failure")),
+    ] {
+        let mut data: Value = serde_json::from_slice(&fs::read(dir.join(file)).unwrap()).unwrap();
+        *data.pointer_mut(pointer).unwrap() = value;
+        store(dir, file, data);
+        assert!(check_merged(&gh, &hold).is_err(), "{file} {pointer}");
+        assert!(hold.exists() && !hold.with_extension("red").exists());
+        reset();
     }
 }
 
@@ -361,8 +422,7 @@ fn red_main_survives_a_green_rerun_until_human_clearance() {
         store(
             dir,
             "main",
-            json!({"workflow_runs":[{"id":8,"run_attempt":attempt,"event":"push","name":"Verify","head_sha":MERGED,
-        "head_branch":"main","status":"completed","conclusion":result}]}),
+            json!({"workflow_runs":[push_run(MERGED, attempt, result)]}),
         )
     };
     let stale = check_merged(&gh, &hold).unwrap_err().to_string();
@@ -385,9 +445,7 @@ fn red_main_survives_a_green_rerun_until_human_clearance() {
     assert!(waiting.contains(MERGED) && waiting.contains("in_progress"));
     assert!(hold.exists() && !hold.with_extension("red").exists());
     push("success", 1);
-    let mut jobs: Value = serde_json::from_slice(&fs::read(dir.join("push")).unwrap()).unwrap();
-    jobs["jobs"][0]["head_sha"] = json!(MERGED);
-    store(dir, "push", jobs);
+    original_push(dir, MERGED);
     assert_eq!(check_merged(&gh, &hold).unwrap()["merged"], MERGED);
     store(
         dir,
@@ -401,14 +459,12 @@ fn red_main_survives_a_green_rerun_until_human_clearance() {
             .contains("Merge parents")
     );
     fake(dir);
+    fs::remove_file(dir.join("original")).unwrap();
     push("failure", 2);
     assert!(check_merged(&gh, &hold).is_err());
+    assert!(hold.exists() && hold.with_extension("red").exists());
     push("success", 3);
-    store(
-        dir,
-        "push",
-        json!({"total_count":1,"jobs":[{"name":"verify","run_id":8,"run_attempt":1,"head_sha":MERGED,"conclusion":"success"}]}),
-    );
+    store(dir, "push", push_jobs(MERGED, 3));
     assert!(
         check_merged(&gh, &hold)
             .unwrap_err()
@@ -417,7 +473,9 @@ fn red_main_survives_a_green_rerun_until_human_clearance() {
     );
     fs::remove_file(hold.with_extension("red")).unwrap();
     assert!(check_merged(&gh, &hold).is_err());
-    assert!(hold.exists());
+    assert!(hold.exists() && !hold.with_extension("red").exists());
+    original_push(dir, MERGED);
+    assert_eq!(check_merged(&gh, &hold).unwrap()["merged"], MERGED);
 }
 
 #[test]
