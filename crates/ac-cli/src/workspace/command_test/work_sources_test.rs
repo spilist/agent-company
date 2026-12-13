@@ -448,20 +448,98 @@ fn verified_words_and_their_source_survive_a_terminal_that_cannot_be_resolved() 
     }
 }
 
-/// The member skill's Orient line that pages the opener's terminal input, with its placeholders.
-fn skill_terminal_line() -> String {
+/// A command line from the member skill: the first line, or inline code span, holding `marker`.
+fn skill_command(marker: &str) -> String {
     let skill = include_str!("../../../../../.agents/skills/member/SKILL.md");
-    let line = skill
-        .lines()
-        .find(|l| l.contains(".origin.later.terminal.read"))
-        .expect("the member skill pages the terminal with the read argument list");
-    line.replacen("AC ", "\"$AC\" ", 1)
-        .replace(" ENDPOINT KEY TASK ", " \"$ENDPOINT\" \"$KEY\" \"$TASK\" ")
-        .replace("xargs -0 -r AC", "xargs -0 -r \"$AC\"")
+    let at = skill
+        .find(marker)
+        .expect("the member skill names the command");
+    let line_start = skill[..at].rfind('\n').map_or(0, |i| i + 1);
+    let line = &skill[line_start..];
+    let line = &line[..line.find('\n').unwrap_or(line.len())];
+    match line.find('`') {
+        Some(_) if !line.starts_with("AC ") => {
+            let local = at - line_start;
+            let open = line[..local].rfind('`').unwrap() + 1;
+            let close = local + line[local..].find('`').unwrap();
+            line[open..close].to_owned()
+        }
+        _ => line.to_owned(),
+    }
+}
+
+/// Run a skill command line the way a POSIX shell would split it, without a shell: quoted words
+/// stay whole, unquoted `|` joins stages, `#` starts a comment, and the skill's placeholder words
+/// take the given values.
+fn run_skill_command(line: &str, values: &[(&str, &str)], state: &std::path::Path) -> Value {
+    let mut stages: Vec<Vec<String>> = vec![vec![]];
+    let (mut word, mut quoted, mut chars) = (String::new(), false, line.chars().peekable());
+    let finish = |word: &mut String, quoted: &mut bool, stages: &mut Vec<Vec<String>>| {
+        if !word.is_empty() || *quoted {
+            let value = values
+                .iter()
+                .find(|(name, _)| !*quoted && name == word)
+                .map_or_else(|| word.clone(), |(_, v)| (*v).to_owned());
+            stages.last_mut().unwrap().push(value);
+        }
+        word.clear();
+        *quoted = false;
+    };
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' | '"' => {
+                quoted = true;
+                for inner in chars.by_ref() {
+                    if inner == c {
+                        break;
+                    }
+                    word.push(inner);
+                }
+            }
+            '#' if word.is_empty() && !quoted => break,
+            '|' => {
+                finish(&mut word, &mut quoted, &mut stages);
+                stages.push(vec![]);
+            }
+            c if c.is_whitespace() => finish(&mut word, &mut quoted, &mut stages),
+            c => word.push(c),
+        }
+    }
+    finish(&mut word, &mut quoted, &mut stages);
+    let mut input: Option<std::process::ChildStdout> = None;
+    let mut children = vec![];
+    for stage in &stages {
+        let mut command = std::process::Command::new(&stage[0]);
+        command
+            .args(&stage[1..])
+            .env("XDG_STATE_HOME", state)
+            .stdout(std::process::Stdio::piped());
+        if let Some(previous) = input.take() {
+            command.stdin(previous);
+        }
+        let mut child = command.spawn().unwrap();
+        input = child.stdout.take();
+        children.push(child);
+    }
+    let mut out = Vec::new();
+    std::io::Read::read_to_end(&mut input.unwrap(), &mut out).unwrap();
+    for mut child in children {
+        assert!(child.wait().unwrap().success(), "{line}");
+    }
+    serde_json::from_slice(&out).unwrap_or_else(|e| panic!("{line}: {e}"))
+}
+
+fn excerpts(page: &Value) -> Vec<&str> {
+    page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["excerpt"].as_str().unwrap())
+        .collect()
 }
 
 #[test]
-fn the_member_skill_line_pages_terminal_input_of_any_provider_id_whole() {
+fn the_member_skill_lines_page_terminal_input_of_any_provider_id_whole() {
     let mut w = Workspace::empty();
     w.start();
     // Registration asks only for a nonblank provider ID; main's must also name a hook marker, so
@@ -491,33 +569,52 @@ fn the_member_skill_line_pages_terminal_input_of_any_provider_id_whole() {
             (provider, "before the task", 1),
             (provider, "after the task", 4_102_444_800),
             ("-x", "a split argument", 4_102_444_800),
+            (provider, "later still", 4_102_444_801),
         ],
     );
     let v = task_sources(&w, state.path(), &task);
     let terminal = &v["origin"]["later"]["terminal"];
-    assert_eq!(terminal["captured_after_open"], 1);
+    assert_eq!(terminal["captured_after_open"], 2);
     assert_eq!(
         terminal["read"],
         json!(["conversations", "inputs", provider, "1"])
     );
-    let line = skill_terminal_line();
-    let out = std::process::Command::new("sh")
-        .arg("-c")
-        .arg(&line)
-        .env("XDG_STATE_HOME", state.path())
-        .env("AC", env!("CARGO_BIN_EXE_ac"))
-        .env("ENDPOINT", &w.endpoint)
-        .env("KEY", w.credential("worker-b"))
-        .env("TASK", &task)
-        .output()
-        .unwrap();
-    let page = super::super::success(out);
-    assert_eq!(page["session"], provider, "{line}");
-    let excerpts: Vec<&str> = page["entries"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["excerpt"].as_str().unwrap())
-        .collect();
-    assert_eq!(excerpts, ["after the task"]);
+    let key = w.credential("worker-b");
+    let ac = env!("CARGO_BIN_EXE_ac");
+    let values = [
+        ("AC", ac),
+        ("ENDPOINT", w.endpoint.as_str()),
+        ("KEY", key.to_str().unwrap()),
+        ("TASK", task.as_str()),
+        ("NEXT", "2"),
+    ];
+    let first = skill_command(".origin.later.terminal.read[]?");
+    let page = run_skill_command(&first, &values, state.path());
+    assert_eq!(page["session"], provider, "{first}");
+    assert_eq!(excerpts(&page), ["after the task", "later still"]);
+    let next = skill_command("--arg n NEXT");
+    let page = run_skill_command(&next, &values, state.path());
+    assert_eq!(page["session"], provider, "{next}");
+    assert_eq!(excerpts(&page), ["later still"]);
+}
+
+#[test]
+fn an_unreadable_last_input_before_the_opening_leaves_the_terminal_unknown_not_paged_from_zero() {
+    let w = Workspace::new();
+    w.open();
+    let state = tempfile::tempdir().unwrap();
+    let dir = state.path().join("agent-company");
+    std::fs::create_dir_all(&dir).unwrap();
+    // An older hook's store: the count query can read it, the nearest-input query cannot.
+    let db = rusqlite::Connection::open(dir.join("codex-inputs.sqlite3")).unwrap();
+    db.execute_batch("CREATE TABLE input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, at INTEGER); INSERT INTO input_event(session,at) VALUES ('fixture-worker-a',1),('fixture-worker-a',4102444800);").unwrap();
+    drop(db);
+    let v = task_sources(&w, state.path(), "ws-request-task");
+    assert_eq!(v["provider_session"], "fixture-worker-a");
+    assert_eq!(v["nearest_captured_input"]["cause"], "read_error");
+    let terminal = &v["origin"]["later"]["terminal"];
+    assert_eq!(terminal["state"], "unknown");
+    assert_eq!(terminal["cause"], "read_error");
+    assert!(terminal.get("read").is_none());
+    assert_eq!(v["origin"]["words"], "verified");
 }
