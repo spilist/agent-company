@@ -6,8 +6,8 @@ use crate::{
     workspace::{
         authority, client, credentials,
         duty::generated::{
-            SampleAction, SampleBasis, SampleDelivery, defer_invalid, sample_action, sample_basis,
-            sample_delivery,
+            SampleAction, SampleBasis, SampleDelivery, defer_invalid, retain_retired_baseline,
+            sample_action, sample_basis, sample_delivery,
         },
         lifecycle, threads,
         types::{Capability, Target},
@@ -54,6 +54,13 @@ pub(super) struct State {
 }
 
 impl State {
+    fn retire(&mut self, id: &str) {
+        self.pending.retain(|e| e.baseline.id != id);
+        if retain_retired_baseline(self.active.as_ref().is_some_and(|b| b.id == id)) {
+            self.deferred = self.active.take();
+        }
+    }
+
     pub(super) fn retire_invalid_openings(&mut self, root: &Path) -> Result<()> {
         let db = storage::read_database(&root.join("journal.sqlite3"))?;
         while let Some(event) = self.pending.first() {
@@ -79,11 +86,7 @@ impl State {
                 "Invalid AC_PERF_ORIGIN: retiring undelivered incident {}",
                 baseline.id
             );
-            self.pending.retain(|e| e.baseline.id != baseline.id);
-            if self.active.as_ref().is_some_and(|b| b.id == baseline.id) {
-                self.active = None;
-                self.deferred = Some(baseline);
-            }
+            self.retire(&baseline.id);
         }
         Ok(())
     }
@@ -324,8 +327,7 @@ pub(crate) fn tick(
             if matches!(action, SampleDelivery::Retire) {
                 let id = &event.baseline.id;
                 eprintln!("Retiring undelivered performance incident {id} with no valid origin");
-                state.pending.retain(|e| e.baseline.id != *id);
-                state.active = state.active.take().filter(|base| base.id != *id);
+                state.retire(id);
             } else {
                 state.pending.remove(0);
             }

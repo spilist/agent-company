@@ -212,6 +212,11 @@ fn prepare(w: &mut Workspace) -> std::path::PathBuf {
 
 #[test]
 fn installed_regression_bad_origin_then_corrected() {
+    check_bad_origin(false);
+    check_bad_origin(true);
+}
+
+fn check_bad_origin(legacy_first: bool) {
     let mut w = Workspace::new();
     let main = start(&w);
     let mission = create_mission(&w, &main);
@@ -225,15 +230,22 @@ fn installed_regression_bad_origin_then_corrected() {
     let invalid = latest(&series);
     assert!(invalid["ms"].as_f64().unwrap() > 450.0);
     assert_eq!(invalid["state"]["pending"], json!([]));
-    // Upgrade from the earlier version with a poisoned opening still queued.
-    let mut legacy = invalid.clone();
-    let id = invalid["id"].clone();
-    let baseline =
-        json!({"origin":"missing-task", "id":id, "rev":"previous", "ms":300, "at":invalid["at"]});
-    legacy["state"]["active"] = baseline.clone();
-    legacy["state"]["deferred"] = Value::Null;
-    legacy["state"]["pending"] = json!([{ "id":id, "rev":invalid["rev"], "at":invalid["at"], "ms":invalid["ms"], "baseline":baseline, "recovered":false }]);
-    fs::write(&series, format!("{legacy}\n")).unwrap();
+    if legacy_first {
+        // The controller retires an old invalid opening before correction.
+        let mut legacy = invalid.clone();
+        let id = invalid["id"].clone();
+        let baseline = json!({"origin":"missing-task", "id":id, "rev":"previous", "ms":300, "at":invalid["at"]});
+        legacy["state"]["active"] = baseline.clone();
+        legacy["state"]["deferred"] = Value::Null;
+        legacy["state"]["paused"] = json!(false);
+        legacy["state"]["pending"] = json!([{ "id":id, "rev":invalid["rev"], "at":invalid["at"], "ms":invalid["ms"], "baseline":baseline, "recovered":false }]);
+        fs::write(&series, format!("{legacy}\n")).unwrap();
+        w.start();
+        until("invalid legacy opening retired", || {
+            (latest(&series)["state"]["pending"] == json!([])).then_some(())
+        });
+        w.stop();
+    }
     install(&w, 850, &origin);
     w.start();
     until("corrected origin creates work", || {

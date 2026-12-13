@@ -32,6 +32,10 @@ theorem legacy_opening (committed : Bool) :
 
 def deferInvalid (installed slow : Bool) : Bool := installed && slow
 
+def retainRetiredBaseline (activeMatches : Bool) : Bool := activeMatches
+
+theorem retired_active_is_retained : retainRetiredBaseline true = true := by decide
+
 theorem no_uninstalled_deferral (slow : Bool) : deferInvalid false slow = false := by
   cases slow <;> decide
 
