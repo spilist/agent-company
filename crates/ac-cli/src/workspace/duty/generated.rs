@@ -99,6 +99,16 @@ pub fn retain_retired_baseline(active_matches: bool) -> bool {
     active_matches
 }
 
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn sample_paused(paused: bool, configured: bool, transient: bool) -> bool {
+    if transient {
+        paused
+    } else {
+        !configured
+    }
+}
+
 /// Only a measured install can supply recovery evidence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SampleAction {
@@ -538,6 +548,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "sample_delivery" => sample_delivery(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "defer_invalid" => defer_invalid(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retain_retired_baseline" => retain_retired_baseline(Case::read(&args[0])).show(),
+        "sample_paused" => sample_paused(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "default_unknown_seconds" => default_unknown_seconds().show(),
         "maximum_unknown_seconds" => maximum_unknown_seconds().show(),

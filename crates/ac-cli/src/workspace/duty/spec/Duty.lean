@@ -34,6 +34,12 @@ def deferInvalid (installed slow : Bool) : Bool := installed && slow
 
 def retainRetiredBaseline (activeMatches : Bool) : Bool := activeMatches
 
+def samplePaused (paused configured transient : Bool) : Bool :=
+  if transient then paused else !configured
+
+theorem transient_keeps_pause (paused configured : Bool) : samplePaused paused configured true = paused := by
+  cases paused <;> cases configured <;> decide
+
 theorem retired_active_is_retained : retainRetiredBaseline true = true := by decide
 
 theorem no_uninstalled_deferral (slow : Bool) : deferInvalid false slow = false := by

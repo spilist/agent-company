@@ -7,7 +7,7 @@ use crate::{
         authority, client, credentials,
         duty::generated::{
             SampleAction, SampleBasis, SampleDelivery, defer_invalid, retain_retired_baseline,
-            sample_action, sample_basis, sample_delivery,
+            sample_action, sample_basis, sample_delivery, sample_paused,
         },
         lifecycle, threads,
         types::{Capability, Target},
@@ -43,6 +43,15 @@ struct Event {
     recovered: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Retry {
+    origin: Option<String>,
+    invalid: bool,
+    previous: Option<Box<Row>>,
+    current: Box<Row>,
+    installed: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct State {
     #[serde(default)]
@@ -50,10 +59,41 @@ pub(super) struct State {
     active: Option<Baseline>,
     #[serde(default)]
     deferred: Option<Baseline>,
+    #[serde(default)]
+    retries: Vec<Retry>,
     pending: Vec<Event>,
 }
 
 impl State {
+    pub(super) fn retry_validation(&mut self, root: &Path) -> Result<()> {
+        if self.retries.is_empty() {
+            return Ok(());
+        }
+        let db = storage::read_database(&root.join("journal.sqlite3"))?;
+        while let Some(retry) = self.retries.first().cloned() {
+            let valid = match retry.origin.as_deref() {
+                Some(origin) => valid_origin(&db, origin)?,
+                None => false,
+            };
+            if retry.origin.is_some() && !valid {
+                eprintln!(
+                    "Invalid AC_PERF_ORIGIN: {}",
+                    retry.origin.as_deref().unwrap()
+                );
+            }
+            self.record_inner(
+                if valid { retry.origin.as_deref() } else { None },
+                retry.previous.as_deref(),
+                &retry.current,
+                retry.installed,
+                retry.invalid || (retry.origin.is_some() && !valid),
+                false,
+                true,
+            );
+            self.retries.remove(0);
+        }
+        Ok(())
+    }
     fn retire(&mut self, id: &str) {
         self.pending.retain(|e| e.baseline.id != id);
         if retain_retired_baseline(self.active.as_ref().is_some_and(|b| b.id == id)) {
@@ -98,8 +138,40 @@ impl State {
         current: &Row,
         installed: bool,
         invalid: bool,
+        transient: bool,
     ) {
-        self.paused = origin.is_none();
+        self.record_inner(
+            origin, previous, current, installed, invalid, transient, false,
+        );
+    }
+
+    fn record_inner(
+        &mut self,
+        origin: Option<&str>,
+        previous: Option<&Row>,
+        current: &Row,
+        installed: bool,
+        invalid: bool,
+        transient: bool,
+        replay: bool,
+    ) {
+        if !replay && (transient || !self.retries.is_empty()) {
+            let mut current = current.clone();
+            current.state = None;
+            let previous = previous.cloned().map(|mut row| {
+                row.state = None;
+                Box::new(row)
+            });
+            self.retries.push(Retry {
+                origin: origin.map(str::to_owned),
+                invalid: invalid && !transient,
+                previous,
+                current: Box::new(current),
+                installed,
+            });
+            return;
+        }
+        self.paused = sample_paused(self.paused, origin.is_some(), transient);
         let baseline = match sample_basis(
             self.active.is_some() || self.deferred.is_some(),
             previous.is_some(),
@@ -315,6 +387,19 @@ pub(crate) fn tick(
         return Ok(());
     }
     let rows = read_rows(&file)?;
+    if rows
+        .last()
+        .and_then(|r| r.state.as_ref())
+        .is_some_and(|s| !s.retries.is_empty())
+    {
+        let _guard = acquire_lock(&lock_file(root))?;
+        let mut latest = read_rows(&file)?;
+        if let Some(state) = latest.last_mut().and_then(|r| r.state.as_mut()) {
+            state.retry_validation(root)?;
+        }
+        write_rows_atomic(&file, &latest)?;
+        return Ok(());
+    }
     let Some(event) = head(&rows) else {
         *idle = Some(version);
         return Ok(());
@@ -340,6 +425,43 @@ pub(crate) fn tick(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transient_validation_failure_does_not_pause_pending_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("runtime/current")).unwrap();
+        fs::write(root.join("runtime/current/revision"), "same").unwrap();
+        append(root, "same", 300., Some("valid")).unwrap();
+        append(root, "same", 850., Some("valid")).unwrap();
+        let before = read_rows(&series_file(root)).unwrap();
+        let event = head(&before).unwrap().id.clone();
+        append_with_validation(root, "same", 850., Some("valid"), true, true).unwrap();
+        let after = read_rows(&series_file(root)).unwrap();
+        assert_eq!(head(&after).unwrap().id, event);
+        assert!(!after.last().unwrap().state.as_ref().unwrap().paused);
+    }
+
+    #[test]
+    fn retries_preserve_sample_order_after_database_recovery() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("runtime/current")).unwrap();
+        fs::write(root.join("runtime/current/revision"), "same").unwrap();
+        append(root, "same", 300., None).unwrap();
+        append_with_validation(root, "same", 850., Some("valid"), true, true).unwrap();
+        append(root, "same", 300., None).unwrap();
+        let db = rusqlite::Connection::open(root.join("journal.sqlite3")).unwrap();
+        db.execute_batch("CREATE TABLE tasks(id TEXT); CREATE TABLE workspace_threads(id TEXT, target TEXT); INSERT INTO tasks VALUES ('valid'); INSERT INTO workspace_threads VALUES ('valid', '{\"kind\":\"task\",\"id\":\"valid\"}');").unwrap();
+        tick(root, "unused", &mut None).unwrap();
+        let rows = read_rows(&series_file(root)).unwrap();
+        let state = rows.last().unwrap().state.as_ref().unwrap();
+        assert!(state.retries.is_empty());
+        assert!(state.paused);
+        assert!(state.active.is_none());
+        assert_eq!(state.pending.len(), 2);
+        assert!(state.pending[1].recovered);
+    }
 
     #[test]
     fn origin_requires_its_own_task_conversation() {
@@ -369,7 +491,7 @@ mod tests {
         fs::create_dir_all(root.join("runtime/current")).unwrap();
         fs::write(root.join("runtime/current/revision"), "same").unwrap();
         append(root, "same", 300., None).unwrap();
-        append_with_validation(root, "same", 850., None, true).unwrap();
+        append_with_validation(root, "same", 850., None, true, false).unwrap();
         append(root, "same", 850., Some("valid")).unwrap();
         let rows = read_rows(&series_file(root)).unwrap();
         assert_eq!(
