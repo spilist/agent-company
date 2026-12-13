@@ -104,6 +104,23 @@ structure Facts where
   assigned : Bool
   alive : Bool
 
+/-- A restart key follows the same attempt, its live route and the revision created by assignment. -/
+def restartKey (attempt routed : Bool) (before current : Nat) (sameGeneration : Bool) : Bool :=
+  attempt && routed && before < current && current == before + 1 && sameGeneration
+
+/-- A wait is overtaken by any later revision while no claim has started another generation.
+    Ready after a wait already implies a later revision; the comparison only guards bad data. -/
+def overtaken (waited current : Nat) (sameGeneration : Bool) : Bool :=
+  sameGeneration && waited < current
+
+def restartEvidence (exact ready keyless unowned samePane : Bool) : Bool :=
+  exact && ready && keyless && unowned && samePane
+
+/-- Only a proven, displaced restart can stand as marked without an exit file. -/
+def displaced (f : Facts) (proven : Bool) : Bool :=
+  proven && !f.marked && !f.dirty && !f.taken && !f.assigned &&
+    (f.gone || (f.matching && (f.certain || f.exited)))
+
 /-- A detected trust prompt is actionable only in the still-running recorded startup pane. -/
 def trustAlert (f : Facts) (child detected : Bool) : Bool :=
   !f.registered && !f.exited && f.matching && !f.certain && child && detected
@@ -201,6 +218,10 @@ rust_module rules where
   emit_fn landingFull
   emit_fn seatAct
   emit_type Facts
+  emit_fn restartKey
+  emit_fn overtaken
+  emit_fn restartEvidence
+  emit_fn displaced
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand

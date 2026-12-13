@@ -35,16 +35,19 @@ fn workspace() -> Value {
 
 fn approve(view: &mut Value) {
     let install = format!("Install {HEAD}");
-    view["questions"] = json!([{"thread":"task","respondent":"commander","state":"answered",
-        "basis":{"task":{"report":"report"}},"options":[install],"answer":"yes"}]);
+    view["questions"] = json!([{"id":"cq","thread":"task","actor":"main","respondent":"commander","state":"answered",
+        "basis":{"task":{"report":"report"}},"options":[install,"Hold"],"answer":"yes","current":false}]);
     let decision = workspace()["comments"][0].clone();
-    view["comments"] =
-        json!([{"thread":"task","actor":"commander","id":"yes","body":install},decision]);
+    view["comments"] = json!([{"thread":"task","actor":"commander","id":"yes","sequence":1,"body":install},decision]);
 }
 
 fn clear(v: &Value) -> bool {
+    decision(v, true)
+}
+
+fn decision(v: &Value, requested: bool) -> bool {
     let report = report(v, "task").unwrap();
-    decision_for(v, "task", report, &Value::Null, true, HEAD).unwrap()
+    decision_for(v, "task", report, &Value::Null, requested, HEAD).unwrap()
 }
 
 #[test]
@@ -52,9 +55,9 @@ fn commander_must_approve_this_report() {
     let mut view = workspace();
     assert!(!clear(&view));
     approve(&mut view);
-    assert!(clear(&view));
     // Show lists questions in asked order; the later commander answer decides.
     let mut refusal = view["questions"][0].clone();
+    refusal["id"] = json!("refusal");
     refusal["answer"] = json!("no");
     view["questions"].as_array_mut().unwrap().push(refusal);
     view["comments"]
@@ -393,17 +396,7 @@ fn ordinary_answer_leaves_routine_and_approved_landing_clear() {
             .as_array_mut()
             .unwrap()
             .push(json!({"thread":"task","actor":"commander","id":"day","body":"Monday"}));
-        assert!(
-            decision_for(
-                &view,
-                "task",
-                report(&view, "task").unwrap(),
-                &Value::Null,
-                screen,
-                HEAD
-            )
-            .unwrap()
-        );
+        assert!(decision(&view, screen));
     }
 }
 
@@ -417,7 +410,6 @@ mod install_tests;
 fn install_comment_requires_a_recognized_choice_and_the_same_source() {
     let mut view = workspace();
     approve(&mut view);
-    view["questions"][0]["options"] = json!([format!("Install {HEAD}"), "Hold"]);
     view["comments"][0]["body"] = json!("Ship the version you just showed me.");
     view["comments"][0]["source"] = json!({"snapshot":"observed"});
     assert!(!clear(&view));

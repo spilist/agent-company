@@ -63,6 +63,7 @@ mod free_check;
 mod fresh;
 pub mod generated;
 mod launch;
+mod lost_restart;
 mod lost_seat;
 pub(crate) mod machines;
 mod reclaim;
