@@ -297,7 +297,7 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
       await expect(big.locator('.rows')).toHaveCount(0);
       const clip = await big.locator('.squares-row .squares').evaluate(el => [el.clientHeight, el.scrollHeight]);
       expect(clip[0]).toBeLessThanOrEqual(34);
-      // 134 squares fill more than three rows only on the phone.
+      // 135 squares fill more than three rows only on the phone.
       if (p.viewportSize()!.width < 900) expect(clip[1]).toBeGreaterThan(clip[0]!);
       // The small goal is not pushed off the first screen of the full board.
       await goals.evaluate(el => el.scrollIntoView());

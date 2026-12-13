@@ -209,10 +209,6 @@ theorem a_condition_is_met_only_when_its_task_is_accepted_and_nothing_is_undecid
     conditionSquare phase undecided = .met ↔ phase = .accepted ∧ undecided = false := by
   cases phase <;> cases undecided <;> simp [conditionSquare]
 
-/-- How much of a goal's work its consumer accepted, and how much was cancelled. -/
-def met (work : List Phase) : Nat := (work.filter (· == .accepted)).length
-def dropped (work : List Phase) : Nat := (work.filter (· == .cancelled)).length
-
 theorem a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work (work : List Phase) :
     goalClosed work = true ↔ work ≠ [] ∧ met work + dropped work = work.length := by
   have bound : ∀ rest : List Phase, met rest + dropped rest ≤ rest.length := by
@@ -228,22 +224,6 @@ theorem a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work (wor
       rw [List.all_cons, Bool.and_eq_true, step]
       cases head <;> simp +decide [met, dropped] at limit ⊢ <;> omega
   cases work <;> simp_all [goalClosed]
-
-/-- How many of a goal's tasks stand in one place of the overview. -/
-def tallied (which : Tally) (work : List Phase) : Nat := (work.filter (tally · == which)).length
-
-theorem the_overview_counts_accepted_and_cancelled_as_met_and_dropped (work : List Phase) :
-    tallied .accepted work = met work ∧ tallied .cancelled work = dropped work := by
-  induction work with
-  | nil => simp [tallied, met, dropped]
-  | cons head tail step => cases head <;> simp_all +decide [tallied, met, dropped, tally]
-
-theorem the_four_overview_counts_cover_each_task_once (work : List Phase) :
-    tallied .accepted work + tallied .awaiting work + tallied .remaining work
-      + tallied .cancelled work = work.length := by
-  induction work with
-  | nil => simp [tallied]
-  | cons head tail step => cases head <;> simp +decide [tallied, tally] at step ⊢ <;> omega
 
 /-- A goal nobody has begun or questioned, which the board keeps to one line. -/
 def untouched (asked : Bool) (work : List Phase) : Bool := !asked && work.all (· == .ready)
@@ -544,15 +524,6 @@ rust_module rules where
   emit_fn reportBound
   emit_fn offerable
   emit_fn idleSeconds
-
-/-- The page reads each task's place in the goal overview from this table, keyed by the phase the
-state already carries, so nothing new is sent and the page holds no copy of the rule. -/
-def tsSource : String :=
-  "// Generated from journal/spec/Board.lean.\n" ++
-  "/** Where a task stands in the goal overview, by its phase; reported and cancelled work is never accepted. */\n" ++
-  "export const tallies = { " ++ String.intercalate ", " (phases.map fun p => (Phase.name p).toLower ++ ": '" ++ (tally p).name ++ "'") ++ " } as const;\n" ++
-  "export type Tally = typeof tallies[keyof typeof tallies];\n" ++
-  "export function tallyOf(phase: string): Tally | undefined {\n  return (tallies as Record<string, Tally>)[phase];\n}\n"
 
 def rustSource : String :=
   "// Generated from journal/spec/Board.lean.\n" ++
