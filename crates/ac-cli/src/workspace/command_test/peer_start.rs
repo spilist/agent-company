@@ -179,6 +179,7 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let view = w.show();
     assert_eq!(thread(&view, TASK)["session"], name);
     assert!(w.credential(&name).exists());
+    w.apply("old-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     // Main takes the conversation back to itself; a late replay does not take it again.
     let mine = thread(&view, TASK);
     w.apply("back", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":mine["generation"],"session":name}));
@@ -192,12 +193,20 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     w.apply("move", MAIN, json!({"operation":"assign","thread":TASK,"generation":moved["generation"],"expected":moved["basis"]["task"]["expected"],"session":"other","reason":"Main moved it"}));
     assert_eq!(answer(&w, winner, register("codex"))["act"], "refused");
     assert_eq!(thread(&w.show(), TASK)["session"], "other");
+    assert!(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace", "key"]).arg(&w.store).arg("other").output().unwrap().status.success());
+    w.apply("grant-other", "commander", json!({"operation":"grant","session":"other","scope":{"kind":"target","key":format!("task:{TASK}")},"capabilities":["work"],"source":view["comments"][0]["source"],"reason":"Replacement worker"}));
+    w.apply("successor", "other", json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
+    let task = |v: &Value| v["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap().clone();
+    let successor = task(&w.show())["current_sortie"].clone();
+    assert!(successor.is_string());
     // The owner finishes once its pane is gone: grant and key go back, the moved route stays.
     let finish = json!({"op":"finish","name":name,"gone":true});
     assert_eq!(answer(&w, winner, finish.clone())["act"], "finished");
     assert_eq!(answer(&w, winner, finish)["act"], "finished", "a lost finish reply replays");
     let view = w.show();
     assert_eq!(thread(&view, TASK)["session"], "other");
+    assert_eq!(task(&view)["current_sortie"], successor);
+    assert_eq!(task(&view)["state"]["phase"], "running");
     let grant = view["grants"].as_array().unwrap().iter().find(|g| g["id"] == format!("{name}-grant")).unwrap().clone();
     assert!(!grant["revoked_at"].is_null());
     assert!(!w.credential(&name).exists());

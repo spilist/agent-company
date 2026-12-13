@@ -360,20 +360,7 @@ impl Controller<'_> {
                 json!({"operation":"revoke","grant":format!("{name}-grant"),"reason":"The peer worker session ended"}),
             )?;
         }
-        let task = named(&self.view["journal"]["tasks"], "id", &json!(row.task));
-        let did = |list: &str, key: &str| {
-            task.is_some_and(|t| named(&t[list], key, &json!(name)).is_some())
-        };
-        let phase = task.and_then(|t| t["state"]["phase"].as_str());
-        if did("sorties", "owner")
-            && !did("reports", "actor")
-            && matches!(phase, Some("running" | "waiting"))
-            && let Some(task) = task
-            && let Some(thread) = named(&self.view["threads"], "id", &json!(row.task))
-            && let Some(revision) = task["revisions"].as_array().and_then(|r| r.last())
-        {
-            reclaim::return_to_ready(self.endpoint, &self.key, name, task, thread, revision)?;
-        }
+        reclaim::return_to_ready(self.endpoint, &self.key, name, &json!(row.task))?;
         let path = credentials::path(self.root, Some(name))?;
         if path.exists() {
             fs::remove_file(path)?;

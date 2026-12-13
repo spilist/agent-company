@@ -234,21 +234,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 let _ = super::reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
                 let _ = super::reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
                 let _ = super::reclaim::clear_live_agent(endpoint, starter, name, acting, &view);
-                // Return a dead, taken, unreported task to ready, keeping its reports.
-                let phase = task.map(|task| task["state"]["phase"].as_str());
-                if facts.taken
-                    && !facts.reported
-                    && (phase == Some(Some("running")) || phase == Some(Some("waiting")))
-                    && let Some(task) = task
-                    && let Some(thread) = named(&view["threads"], "id", &record["task"])
-                    && let Some(revision) = task["revisions"]
-                        .as_array()
-                        .and_then(|revisions| revisions.last())
-                {
-                    super::reclaim::return_to_ready(
-                        endpoint, starter, name, task, thread, revision,
-                    )?;
-                }
+                super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
                 if let Some(pane_id) = record["pane"].as_str()
                     && overlord::sessions(&base)?.iter().any(|p| here(&p))
                 {

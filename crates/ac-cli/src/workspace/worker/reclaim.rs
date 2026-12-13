@@ -297,16 +297,32 @@ pub fn clear_live_agent(
     )
 }
 
-pub fn return_to_ready(
+/// After revocation, read again to include any last report. A handover
+/// after that read makes the revision stale, so the worker cannot reset its successor.
+pub(super) fn return_to_ready(
     endpoint: &str,
     starter: &Path,
     name: &str,
-    task: &Value,
-    thread: &Value,
-    revision: &Value,
+    id: &Value,
 ) -> Result<()> {
+    let view = client::json_call(endpoint, starter, "state", None)?;
+    let Some(task) = named(&view["journal"]["tasks"], "id", id) else {
+        return Ok(());
+    };
+    let current = &task["current_sortie"];
+    if !matches!(task["state"]["phase"].as_str(), Some("running" | "waiting"))
+        || !current.is_string()
+        || !named(&task["sorties"], "id", current).is_some_and(|s| s["owner"] == name)
+        || named(&task["reports"], "sortie", current).is_some()
+    {
+        return Ok(());
+    }
+    let thread = named(&view["threads"], "id", id).ok_or("Missing task thread")?;
+    let revision = task["revisions"]
+        .as_array()
+        .and_then(|r| r.last())
+        .ok_or("Missing task revision")?;
     let command = json!({"operation":"revise","task":task["id"],"expected":thread["basis"]["task"]["expected"],"title":revision["title"],"requirements":revision["requirements"],"consumer":revision["consumer"],"reason":"The worker session ended; returning the task to ready"});
-    let _ = name;
     client::json_call(
         endpoint,
         starter,
