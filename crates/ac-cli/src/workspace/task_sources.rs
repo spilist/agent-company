@@ -22,16 +22,15 @@ fn is_registered(view: &Value, session: &str) -> bool {
 }
 
 fn opener(view: &Value, task: &str, thread: &Value) -> String {
-    let thread_session = thread["session"].as_str().unwrap_or("").to_owned();
-    if let Some(interp) = view["interpretations"].as_array()
-        && let Some(found) = interp
-            .iter()
+    // A `work` interpretation names who created the task. When that actor has no terminal (the
+    // commander), the opener's terminal is unknown; the conversation's current route is whoever
+    // holds the task now, often the worker reading this, and never stands in for the opener.
+    if let Some(work) = view["interpretations"].as_array().and_then(|i| {
+        i.iter()
+            .rev()
             .find(|i| i["kind"].as_str() == Some("work") && i["object"].as_str() == Some(task))
-        && let Some(actor) = found["actor"].as_str()
-        && !actor.is_empty()
-        && is_registered(view, actor)
-    {
-        return actor.to_owned();
+    }) {
+        return work["actor"].as_str().unwrap_or("").to_owned();
     }
     if let Some(comments) = view["comments"].as_array()
         && let Some(first) = comments.iter().find(|c| {
@@ -43,7 +42,7 @@ fn opener(view: &Value, task: &str, thread: &Value) -> String {
             return actor.to_owned();
         }
     }
-    thread_session
+    thread["session"].as_str().unwrap_or("").to_owned()
 }
 
 /// Resolve `task` to (thread id, opener workspace session, provider session).
@@ -79,17 +78,11 @@ pub(crate) fn resolve(view: &Value, task: &str) -> Value {
             "cause": "opener_not_found",
         });
     };
-    let work_source = view["work_sources"].as_array().and_then(|list| {
-        list.iter()
-            .find(|e| e["task"].as_str() == Some(task))
-            .cloned()
-    });
     json!({
         "task": task,
         "thread": thread["id"],
         "session": session,
         "provider_session": provider,
-        "work_source": work_source,
     })
 }
 
@@ -203,51 +196,56 @@ pub(crate) fn terminal_after(
             "undated": undated,
             "authorship": "unknown",
             "relevance": "unknown",
-            "read": format!("ac conversations inputs {provider_session} {after_input}"),
+            "read": ["conversations", "inputs", provider_session, after_input.to_string()],
             "pages": "By input ID after the last input placed before the task opened, so it can also show inputs of the opening second and undated ones.",
         }),
         Err(e) => json!({
             "provider_session": provider_session,
             "state": "unknown",
             "reason": format!("Prompt-hook store could not be read ({e})"),
+            "cause": "read_error",
         }),
     }
 }
 
 /// `ac workspace task-sources ENDPOINT CREDENTIAL TASK`: show + local input_db read.
+/// Every outcome has one shape: what the terminal cannot tell leaves only the terminal fields
+/// unknown, and the work source printed is the one the origin verdict was judged on.
 pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
     let view = client::call(endpoint, credential, "state", None)?;
-    let mut origin = super::task_origin::derive(&view, task);
+    let (mut origin, work_source) = super::task_origin::derive(&view, task);
     let resolved = resolve(&view, task);
-    if resolved["state"].as_str() == Some("unknown") {
-        origin["later"]["terminal"] = json!({"state": "unknown", "reason": resolved["reason"]});
-        let mut out = resolved;
-        out["origin"] = origin;
-        return Ok(out);
-    }
-    let provider = resolved["provider_session"].as_str().unwrap_or("");
-    let Some(opened) = task_time::task_unix(&view, task) else {
-        origin["later"]["terminal"] = json!({"provider_session": provider, "state": "unknown", "reason": "The task-open time is not recorded"});
-        return Ok(json!({
-            "task": task,
-            "thread": resolved["thread"],
-            "session": resolved["session"],
-            "provider_session": provider,
-            "origin": origin,
-            "work_source": resolved["work_source"],
-            "nearest_captured_input": {
+    let provider = resolved["provider_session"].as_str();
+    let opened = task_time::task_unix(&view, task);
+    let (nearest, terminal) = match (provider, opened) {
+        (None, _) => {
+            let unknown = json!({"state": "unknown", "reason": resolved["reason"], "cause": resolved["cause"]});
+            (unknown.clone(), unknown)
+        }
+        (Some(provider), None) => (
+            json!({
                 "provider_session": provider,
                 "state": "unknown",
                 "reason": "The task-open time is not recorded, so no captured prompt can be placed before it",
                 "cause": "task_time_missing",
-            },
-            "scope": SCOPE,
-        }));
+            }),
+            json!({"provider_session": provider, "state": "unknown", "reason": "The task-open time is not recorded", "cause": "task_time_missing"}),
+        ),
+        (Some(provider), Some(opened)) => {
+            let store = input_store();
+            let captured = last_captured(&store, provider, opened);
+            // Without the last input before the opening, a reader would page from the start and
+            // call earlier input later.
+            let terminal = if captured["cause"] == "read_error" {
+                json!({"provider_session": provider, "state": "unknown", "reason": captured["reason"], "cause": "read_error"})
+            } else {
+                let after = captured["input_id"].as_i64().unwrap_or(0);
+                terminal_after(&store, provider, opened, after)
+            };
+            (captured, terminal)
+        }
     };
-    let store = input_store();
-    let captured = last_captured(&store, provider, opened);
-    let after = captured["input_id"].as_i64().unwrap_or(0);
-    origin["later"]["terminal"] = terminal_after(&store, provider, opened, after);
+    origin["later"]["terminal"] = terminal;
     Ok(json!({
         "task": task,
         "thread": resolved["thread"],
@@ -255,13 +253,13 @@ pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Valu
         "provider_session": provider,
         "task_at": opened,
         "origin": origin,
-        "work_source": resolved["work_source"],
-        "nearest_captured_input": captured,
+        "work_source": work_source,
+        "nearest_captured_input": nearest,
         "scope": SCOPE,
     }))
 }
 
-const SCOPE: &str = "origin says what is known about the commander's words at creation and where later input is; work_source holds the verified creation-time commander messages; nearest_captured_input is only the nearest captured prompt before the task opened, of unknown authorship and relevance.";
+const SCOPE: &str = "origin says what is known about the commander's words at creation and where later input is; work_source holds the verified creation-time commander messages of a work whatever is known about the terminal; nearest_captured_input is only the nearest captured prompt before the task opened, of unknown authorship and relevance.";
 
 #[cfg(test)]
 mod tests {
@@ -405,7 +403,7 @@ mod tests {
         assert_eq!(r["captured_after_open"], 2);
         assert_eq!(r["undated"], 1);
         assert_eq!(r["authorship"], "unknown");
-        assert_eq!(r["read"], "ac conversations inputs prov-1 1");
+        assert_eq!(r["read"], json!(["conversations", "inputs", "prov-1", "1"]));
         assert!(r.get("text").is_none());
         let gone = terminal_after(&dir.path().join("absent.sqlite3"), "prov-1", 20, 0);
         assert_eq!(gone["state"], "unknown");

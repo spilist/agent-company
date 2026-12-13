@@ -367,3 +367,157 @@ fn worker_origin_keeps_a_delegated_open_unknown_and_a_commander_open_verified() 
     );
     assert_eq!(o["scope"]["state"], "unlinked");
 }
+
+fn inputs_db(state: &std::path::Path, rows: &[(&str, &str, i64)]) {
+    let dir = state.join("agent-company");
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = rusqlite::Connection::open(dir.join("codex-inputs.sqlite3")).unwrap();
+    db.execute_batch("CREATE TABLE input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL, checkout TEXT, at INTEGER);").unwrap();
+    for (session, text, at) in rows {
+        db.execute(
+            "INSERT INTO input_event(session,turn,text,checkout,at) VALUES (?1,'t',?2,'/repo',?3)",
+            rusqlite::params![session, text, at],
+        )
+        .unwrap();
+    }
+}
+
+fn task_sources(w: &Workspace, state: &std::path::Path, task: &str) -> Value {
+    super::super::success(
+        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .env("XDG_STATE_HOME", state)
+            .args(["workspace", "task-sources"])
+            .arg(&w.endpoint)
+            .arg(w.credential("worker-b"))
+            .arg(task)
+            .output()
+            .unwrap(),
+    )
+}
+
+#[test]
+fn verified_words_and_their_source_survive_a_terminal_that_cannot_be_resolved() {
+    let w = Workspace::new();
+    let request = "Conversation-first request with no main bound.";
+    let thread = w.apply(
+        "intent",
+        "commander",
+        json!({"operation":"discuss","target":{"kind":"main"},"body":request,"session":null}),
+    )["result"]["thread"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mission = w.apply("goal", "commander", interpret(&w, &thread))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let unrouted =
+        w.apply("unrouted", "commander", work(&w, &thread, &mission))["result"]["object"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+    let mut routed = work(&w, &thread, &mission);
+    routed["session"] = json!("worker-b");
+    let routed = w.apply("routed", "commander", routed)["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // The worker now holding the task has its own captured prompt; it is not the opener's.
+    let state = tempfile::tempdir().unwrap();
+    inputs_db(
+        state.path(),
+        &[("fixture-worker-b", "the worker's own prompt", 1)],
+    );
+    for task in [&unrouted, &routed] {
+        let v = task_sources(&w, state.path(), task);
+        assert_eq!(v["origin"]["words"], "verified", "{task}");
+        assert_eq!(v["work_source"]["state"], "verified");
+        assert_eq!(v["work_source"]["task"], *task);
+        assert_eq!(v["work_source"]["thread"], thread);
+        assert_eq!(
+            v["work_source"]["messages"][0]["content"][0]["text"],
+            request
+        );
+        assert_eq!(v["session"], "commander");
+        assert!(v["provider_session"].is_null());
+        assert_eq!(v["nearest_captured_input"]["state"], "unknown");
+        assert_eq!(v["nearest_captured_input"]["cause"], "opener_not_found");
+        assert!(v["nearest_captured_input"].get("text").is_none());
+        assert_eq!(v["origin"]["later"]["terminal"]["state"], "unknown");
+        assert!(v.get("state").is_none() && v.get("cause").is_none());
+    }
+}
+
+/// The member skill's Orient line that pages the opener's terminal input, with its placeholders.
+fn skill_terminal_line() -> String {
+    let skill = include_str!("../../../../../.agents/skills/member/SKILL.md");
+    let line = skill
+        .lines()
+        .find(|l| l.contains(".origin.later.terminal.read"))
+        .expect("the member skill pages the terminal with the read argument list");
+    line.replacen("AC ", "\"$AC\" ", 1)
+        .replace(" ENDPOINT KEY TASK ", " \"$ENDPOINT\" \"$KEY\" \"$TASK\" ")
+        .replace("xargs -0 -r AC", "xargs -0 -r \"$AC\"")
+}
+
+#[test]
+fn the_member_skill_line_pages_terminal_input_of_any_provider_id_whole() {
+    let mut w = Workspace::empty();
+    w.start();
+    // Registration asks only for a nonblank provider ID; main's must also name a hook marker, so
+    // the opener here is the other enrolled session.
+    let provider = "-x 'a b $HOME;\"\nz";
+    for (id, native) in [("worker-a", "fixture-worker-a"), ("worker-b", provider)] {
+        w.apply(id,"commander",json!({"operation":"register","session":id,"engine":"codex","provider_session":native,"label":id}));
+        assert!(
+            std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["workspace", "key"])
+                .arg(&w.store)
+                .arg(id)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    let main = start(&w);
+    w.apply("grant-b","commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["create","work"],"source":w.show()["comments"][0]["source"],"reason":"Fixture opener"}));
+    let task = w.apply("opened","worker-b",json!({"operation":"open","title":"Odd provider","body":"Opened from a session whose provider ID needs quoting.","requirements":"Page its terminal.","session":null,"consumer":"worker-a"}))["result"]["object"].as_str().unwrap().to_owned();
+    assert!(!main.is_empty());
+    let state = tempfile::tempdir().unwrap();
+    inputs_db(
+        state.path(),
+        &[
+            (provider, "before the task", 1),
+            (provider, "after the task", 4_102_444_800),
+            ("-x", "a split argument", 4_102_444_800),
+        ],
+    );
+    let v = task_sources(&w, state.path(), &task);
+    let terminal = &v["origin"]["later"]["terminal"];
+    assert_eq!(terminal["captured_after_open"], 1);
+    assert_eq!(
+        terminal["read"],
+        json!(["conversations", "inputs", provider, "1"])
+    );
+    let line = skill_terminal_line();
+    let out = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(&line)
+        .env("XDG_STATE_HOME", state.path())
+        .env("AC", env!("CARGO_BIN_EXE_ac"))
+        .env("ENDPOINT", &w.endpoint)
+        .env("KEY", w.credential("worker-b"))
+        .env("TASK", &task)
+        .output()
+        .unwrap();
+    let page = super::super::success(out);
+    assert_eq!(page["session"], provider, "{line}");
+    let excerpts: Vec<&str> = page["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["excerpt"].as_str().unwrap())
+        .collect();
+    assert_eq!(excerpts, ["after the task"]);
+}
