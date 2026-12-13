@@ -71,6 +71,14 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
         )
         SELECT * FROM inputs WHERE actor!='commander' OR sequence=(SELECT MAX(sequence) FROM inputs WHERE actor='commander')
         ORDER BY sequence")?;
+    let mut replies = db.prepare(&format!(
+        "SELECT COALESCE(MAX(r.sequence),0) FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
+         WHERE c.thread=?1 AND responder(?3,c.main_author,c.actor=?2)
+         AND json_extract(r.request,'$.command.reply_digest') IS NULL
+         AND json_extract(r.request,'$.command.request_reply') IS NOT 1
+         AND {}",
+        threads::MESSAGE
+    ))?;
     for thread in threads {
         let mut rows = messages.query([&thread.id])?;
         while let Some(row) = rows.next()? {
@@ -84,13 +92,7 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
             let comment: String = row.get(2)?;
             let digest: String = row.get(3)?;
             let reply_order: i64 = if !peer {
-                db.query_row(
-                    "SELECT COALESCE(MAX(r.sequence),0) FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
-                     WHERE c.thread=?1 AND responder(?3,c.main_author,c.actor=?2)
-                     AND json_extract(r.request,'$.command.reply_digest') IS NULL
-                     AND json_extract(r.request,'$.command.request_reply') IS NOT 1
-                     AND COALESCE(json_extract(c.source,'$.kind'),'message') NOT IN ('report_notice','wait_notice')",
-                    params![thread.id, session, follows_main], |r| r.get(0))?
+                replies.query_row(params![thread.id, session, follows_main], |r| r.get(0))?
             } else {
                 db.query_row(
                     "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
