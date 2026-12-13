@@ -9,7 +9,7 @@
   import type { Workspace } from './workspace.ts';
   let { root, data, id, download, disabled, reader }: {
     root: string; data: Workspace; id: string; download: (id: string, title: string) => Promise<void>; disabled: boolean; reader?: {
-      url: URL; links: ReturnType<typeof readerLinks>; token: string; ready: (el: HTMLElement) => void | (() => void);
+      url: URL; links: ReturnType<typeof readerLinks>; token: string; loadImage: (id: string) => Promise<string>; ready: (el: HTMLElement) => void | (() => void);
       back: boolean; forward: boolean;
     };
   } = $props();
@@ -104,7 +104,7 @@
       {:else}<pre>{file.text}</pre>{/if}
     </article>
   {:else if reader && query?.has('read')}
-    <article tabindex="-1" {@attach reader.ready}><ReaderRecord {data} {root} url={reader.url} links={reader.links} /></article>
+    <article tabindex="-1" {@attach reader.ready}><ReaderRecord {data} {root} url={reader.url} links={reader.links} loadImage={reader.loadImage} /></article>
   {:else if page}
     <article class="publication" aria-label="Published conclusion" tabindex="-1" {@attach reader?.ready}>
       {#if full && page.head}

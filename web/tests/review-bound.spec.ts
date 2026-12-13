@@ -176,6 +176,8 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     await expect(page.locator('section[data-entry]')).toHaveCount(2);
     await expect(page.locator('details.landing-record')).toHaveCount(3);
     await expect(page.locator('details.landing-record pre').first()).toBeHidden();
+    await page.locator('details.landing-record').first().locator('summary').click();
+    await expect(page.locator('details.landing-record').first().getByRole('img', { name: 'Attached to this message' })).toBeVisible();
     await shot(page, info, `${name}-landing-reader`);
   });
 }

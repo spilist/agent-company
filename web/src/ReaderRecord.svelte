@@ -3,7 +3,7 @@
   import { actorName, isLandingRecord, type Workspace } from './workspace.ts';
   import LandingRecord from './LandingRecord.svelte';
   import { readDecision, type readerLinks } from './readerLinks.ts';
-  let { data, root, url, links }: { links: ReturnType<typeof readerLinks>; data: Workspace; root: string; url: URL } = $props();
+  let { data, root, url, links, loadImage }: { loadImage: (id: string) => Promise<string>; links: ReturnType<typeof readerLinks>; data: Workspace; root: string; url: URL } = $props();
   const id = $derived(url.searchParams.get('id'));
   const question = $derived(data.questions.find(q => q.id === id));
   const decision = $derived(url.searchParams.get('read') === 'decision');
@@ -26,7 +26,7 @@
   {:else}
     <h1>{source.title === messages.find(m => !isLandingRecord(m))?.body.trim().replace(/\s+/g, ' ').slice(0, 95) ? 'Conversation' : source.title}</h1>
     {#each messages as message (message.id)}
-      {#if isLandingRecord(message)}<LandingRecord {data} record={message} />{:else}
+      {#if isLandingRecord(message)}<LandingRecord {data} record={message} load={loadImage} />{:else}
       <section data-entry={message.id}>
         <strong>{actorName(data, message.actor)}</strong>
         <time class="muted" datetime={message.recorded_at}>{new Date(message.recorded_at).toLocaleString('en')}</time>
