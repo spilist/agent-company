@@ -148,7 +148,7 @@ pub struct DecisionMade {
     pub answer_body: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Raised {
     pub thread: String,
     pub kind: String,
