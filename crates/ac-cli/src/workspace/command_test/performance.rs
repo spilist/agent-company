@@ -4,10 +4,13 @@ use std::{
     fs,
     path::Path,
     process::{Command, Stdio},
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
+    static NEXT_BUILD: AtomicU64 = AtomicU64::new(1);
+    let build = NEXT_BUILD.fetch_add(1, Ordering::Relaxed);
     let root = w.directory.path();
     let settings = root.join("workspace.env");
     fs::write(
@@ -28,17 +31,20 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
         .arg(settings)
         .arg(root.join("assets"))
         // Consecutive upgrades can share a backup timestamp. Give each build a distinct prefix.
-        .arg(format!("{delay_ms:012x}"))
+        .arg(format!("{build:012x}"))
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let mut early_exit = false;
     if delay_ms > 0 {
         // Service readiness can consume the whole delay after perf-pending appears.
         // Wait for the measured show to open the locked journal in the upgrade process.
         let fds = format!("/proc/{}/fd", process.id());
         let journal = w.store.join("journal.sqlite3");
-        until("installed state read", || {
-            assert!(process.try_wait().unwrap().is_none());
+        early_exit = until("installed state read", || {
+            if process.try_wait().unwrap().is_some() {
+                return Some(true);
+            }
             if !w.store.join("evidence/perf-pending.json").exists() {
                 return None;
             }
@@ -46,15 +52,18 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
                 .unwrap()
                 .flatten()
                 .any(|fd| fs::read_link(fd.path()).is_ok_and(|path| path == journal))
-                .then_some(())
+                .then_some(false)
         });
-        std::thread::sleep(Duration::from_millis(delay_ms));
+        if !early_exit {
+            std::thread::sleep(Duration::from_millis(delay_ms));
+        }
         db.execute_batch("ROLLBACK").unwrap();
     }
     let out = process.wait_with_output().unwrap();
     assert!(
-        out.status.success() && !w.store.join("evidence/perf-pending.json").exists(),
-        "{}",
+        !early_exit && out.status.success() && !w.store.join("evidence/perf-pending.json").exists(),
+        "upgrade {} (early_exit={early_exit}): {}",
+        out.status,
         String::from_utf8_lossy(&out.stderr)
     );
     String::from_utf8_lossy(&out.stderr).into_owned()
@@ -355,6 +364,7 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
     };
     install(&w, 850, &quoted);
     let corrected = latest(&series);
+    assert_ne!(invalid["rev"], corrected["rev"]);
     let expected = format!("ws-state-build-{}", corrected["id"].as_str().unwrap());
     w.start();
     until("corrected origin creates work", || {
