@@ -87,7 +87,7 @@
   const redoReason = $derived(data.questions.find(q => q.id === question.supersedes)?.mend_reason);
   async function attach(files: File[]) {
     uploading = true; problem = '';
-    try { for (const file of files) { if (images.length >= 8) throw new Error('An answer can include up to eight images.'); images = [...images, await upload(file)]; } }
+    try { for (const file of files) { if (images.length >= 8) throw new Error('An answer can include up to eight images.'); const image = await upload(file); images = [...images, image]; } }
     catch (e) { problem = e instanceof Error ? e.message : String(e); }
     finally { uploading = false; }
   }

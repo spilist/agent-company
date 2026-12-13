@@ -211,7 +211,7 @@
   $effect(() => { if (editing) return outbox.hold(async () => { const saved = await revise(); if (!saved) unkept = `Nothing was sent: this edit could not be saved. ${outbox.reason || 'Save or cancel it, then send again.'}`; return saved; }); });
   async function attach(files: File[]) {
     uploading = true; problem = '';
-    try { for (const file of files) { if (images.length >= 8) throw new Error('A message can include up to eight images.'); images = [...images, await upload(file)]; } }
+    try { for (const file of files) { if (images.length >= 8) throw new Error('A message can include up to eight images.'); const image = await upload(file); images = [...images, image]; } }
     catch (e) { problem = e instanceof Error ? e.message : String(e); }
     finally { uploading = false; }
   }

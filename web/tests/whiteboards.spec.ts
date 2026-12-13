@@ -124,13 +124,20 @@ test('a decision is answered with a pasted image from its conversation in one go
     const thread = await f.say(page, 'Which of these looks right?'); await f.enroll();
     const image = await page.request.post(`${f.origin}/agent-company/api/images`, { data: png, headers: { Authorization: `Bearer ${f.token}` } });
     const { id } = await image.json();
-    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Same screen twice', images: [id, id] });
+    const screenshot = await page.screenshot({ clip: { x: 0, y: 0, width: 8, height: 8 } });
+    const old = await page.request.post(`${f.origin}/agent-company/api/images`, { data: screenshot, headers: { Authorization: `Bearer ${f.token}` } });
+    const { id: prior } = await old.json();
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Same screen twice', images: [prior, prior] });
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Additional context.\n'.repeat(120) });
     const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Does this screen look right?', images: [id, id], options: [], respondent: 'commander', affects: [], supersedes: null });
     await page.goto(`${f.origin}/agent-company/`);
     const card = page.locator(`[data-decision="${asked.key}"]`);
     await expect(card).toBeVisible();
+    let downloads = 0;
+    page.on('request', request => { if (request.url().endsWith('/images/' + prior)) downloads++; });
     await card.getByRole('link', { name: 'Read grounds', exact: true }).click();
     await expect(page.getByAltText('Decision grounds. Tap to enlarge.')).toHaveCount(2);
+    expect(downloads).toBe(0);
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
     const file = { name: 'screen.png', mimeType: 'image/png', buffer: png };
     await pane.getByLabel('Attach images to the answer').setInputFiles([file, file]);
@@ -143,7 +150,12 @@ test('a decision is answered with a pasted image from its conversation in one go
     await expect(card).toHaveCount(0);
     const answer = f.show().comments.at(-1)!;
     expect([answer.actor, answer.body, answer.images.length]).toEqual(['commander', 'This one.', 1]);
-    await expect(pane.getByAltText('Attached to this message')).toHaveCount(3);
+    const attached = pane.getByAltText('Attached to this message');
+    await pane.getByText('This one.', { exact: true }).last().scrollIntoViewIfNeeded();
+    await expect(attached.last()).toBeVisible();
+    await pane.getByText('Same screen twice').evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await expect(attached).toHaveCount(3);
+    expect(downloads).toBe(1);
   } finally { await f.close(); }
 });
 
