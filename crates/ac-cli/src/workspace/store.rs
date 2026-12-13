@@ -145,6 +145,15 @@ fn same_question(old: &str, encoded: &str) -> bool {
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
+    snapshot(root, session, viewer, false)
+}
+
+pub(super) fn snapshot(
+    root: &Path,
+    session: Option<&str>,
+    viewer: Option<&str>,
+    first: bool,
+) -> Result<View> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -250,12 +259,6 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
             main_at_write: source.record["main"] == true,
         });
     }
-    acknowledgements(&tx, &mut comments)?;
-    let mut owed_replies = super::owed::project(&tx, &every)?;
-    owed_replies.retain(|reply| session.is_none_or(|s| s == reply.session));
-    let promises = super::promises::project(&tx, &threads)?;
-    let message_outcomes = super::promises::outcomes(&tx, &threads)?;
-    let message_partitions = super::partition::project(&tx, &threads)?;
     let wiki = wiki::project(&tx, root, &threads)?;
     let frames: Vec<Frame> = journal::store::query(
         &tx,
@@ -296,7 +299,24 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
                     .any(|t| i["thread"] == t.id || i["object"] == t.id)
         })
         .collect();
-    let work_sources = super::work_sources::project(&tx, &interpretations)?;
+    // Neither thread status nor the phone menu uses reply or source history.
+    let history = if first {
+        None
+    } else {
+        acknowledgements(&tx, &mut comments)?;
+        let mut owed_replies = super::owed::project(&tx, &every)?;
+        owed_replies.retain(|reply| session.is_none_or(|s| s == reply.session));
+        let promises = super::promises::project(&tx, &threads)?;
+        let message_outcomes = super::promises::outcomes(&tx, &threads)?;
+        let message_partitions = super::partition::project(&tx, &threads)?;
+        Some(History {
+            work_sources: super::work_sources::project(&tx, &interpretations)?,
+            owed_replies,
+            promises,
+            message_outcomes,
+            message_partitions,
+        })
+    };
     let delivery = super::delivery::project(&tx, session, &every)?;
     super::board::mark(&mut comments, &frames, &wiki);
     let threads = super::board::threads(
@@ -370,6 +390,7 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     let counts = super::push::devices::counts_readonly(root);
     let perf = super::perf::status(root);
     Ok(View {
+        history,
         schema: "ac.workspace.v3",
         actor: viewer.map(Into::into),
         grants: super::authority::grants(&tx)?,
@@ -379,7 +400,6 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         waiting: super::board::waiting(&goals, &threads, &decisions, viewer, session.is_some()),
         decisions,
         interpretations,
-        work_sources,
         goals,
         boards,
         links,
@@ -390,10 +410,6 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
         sessions,
         threads,
         comments,
-        owed_replies,
-        promises,
-        message_outcomes,
-        message_partitions,
         wiki,
         delivery,
         drafts: super::drafts::all(&tx, viewer)?,
