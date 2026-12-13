@@ -149,7 +149,7 @@ fn landing_waiting_reports_block_starts_at_the_tick() {
 }
 
 #[test]
-fn full_slots_hold_the_start_at_the_tick() {
+fn ten_recorded_slots_count_only_the_claimable_five() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     let project = root.join("project");
@@ -188,7 +188,7 @@ fn full_slots_hold_the_start_at_the_tick() {
             .arg(&project)
             .arg(&owner)
             .env("AC_SLOTS", root.join("slots"))
-            .env("AC_SLOT_COUNT", "5")
+            .env("AC_SLOT_COUNT", "10")
             .env("HOME", &root)
             .output()
             .unwrap();
@@ -236,6 +236,10 @@ fn full_slots_hold_the_start_at_the_tick() {
         STARTER,
         json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
     );
+    let token = std::fs::read_to_string(w.credential(STARTER)).unwrap();
+    std::fs::write(root.join("seat.key"), format!("{token}\n")).unwrap();
+    w.stop();
+    w.start();
     w.apply(
         "seat-on",
         "commander",
@@ -245,111 +249,6 @@ fn full_slots_hold_the_start_at_the_tick() {
     assert!(
         stand.posts(201).is_empty(),
         "full slots must hold the start"
-    );
-    let reason = w.show()["seat"]["reason"].as_str().unwrap().to_owned();
-    assert!(
-        reason.starts_with("slots_full"),
-        "the tick names the full slots: {reason}"
-    );
-    w.stop();
-}
-
-#[test]
-fn ten_recorded_slots_count_only_the_claimable_five() {
-    let mut w = Workspace::empty();
-    let root = w.directory.path().to_path_buf();
-    let project = root.join("project");
-    std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
-    );
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(
-        root.join("repositories.json"),
-        json!({"ac": project}).to_string(),
-    )
-    .unwrap();
-    std::fs::create_dir(root.join("codex-home")).unwrap();
-    std::fs::write(
-        root.join("codex-home/auth.json"),
-        json!({"tokens":{"account_id":"account-private"}}).to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("agents.json"),
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
-    let slots_dir = root.join("slots");
-    std::fs::create_dir_all(&slots_dir).unwrap();
-    let wide: Vec<serde_json::Value> = (0..10)
-        .map(|i| {
-            if i < 5 {
-                json!({"generation": 1, "holder": {"owner": format!("wide-{i}")}})
-            } else {
-                json!({"generation": 0, "holder": null})
-            }
-        })
-        .collect();
-    std::fs::write(
-        slots_dir.join("state.json"),
-        json!({"slots": wide}).to_string(),
-    )
-    .unwrap();
-    let stand = Overlord::start(&w, vec![]);
-    w.start();
-    w.apply(
-        "starter",
-        "commander",
-        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
-    );
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(STARTER)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    w.apply(
-        "request",
-        "commander",
-        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
-    );
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "manage",
-        "commander",
-        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
-    );
-    w.apply(
-        "commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
-    );
-    w.apply(
-        "bind",
-        STARTER,
-        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
-    w.apply(
-        "seat-on",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
-    );
-    std::thread::sleep(std::time::Duration::from_secs(5));
-    assert!(
-        stand.posts(201).is_empty(),
-        "only the claimable slots count"
     );
     let reason = w.show()["seat"]["reason"].as_str().unwrap().to_owned();
     assert!(

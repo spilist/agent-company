@@ -386,6 +386,7 @@ A missing or unreadable seat ledger leaves a local delivery's origin unknown (`n
 
 Only a confirmed local seat start for the same session and task can establish automatic use.
 Off takes precedence when the loop is disabled or a CLI is excluded.
+When all claimable slots are held, the tick authenticates main against the same store and records the full capacity without fetching the board. [Worker.lean](../../journal/spec/Worker.lean) proves this decision independent of pending reports and available work.
 An enabled loop needs a successful authenticated tick in this serving process for the current settings version within the last thirty seconds.
 After a restart, failed preflight or stalled tick, pickup stays unobserved until the next successful check.
 In use means currently fit with a real automatic delivery in the retained history.
