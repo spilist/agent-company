@@ -3,7 +3,7 @@ EXTENDS Naturals
 \* Three ordered effects from the same baseline: work, evidence, recovery.
 \* A restart loses the HTTP result. The series and committed receipts survive.
 CONSTANT Fault
-\* An optional legacy prefix has no origin or committed opening receipt.
+\* An optional prefix has no valid origin and no committed opening receipt.
 \* Retire its entire group atomically, preserving the following incident.
 VARIABLES orphan, written, acknowledged, receipts, reply
 vars == <<orphan, written, acknowledged, receipts, reply>>

@@ -6,12 +6,14 @@ use crate::{
     workspace::{
         authority, client, credentials,
         duty::generated::{
-            SampleAction, SampleBasis, SampleDelivery, sample_action, sample_basis, sample_delivery,
+            SampleAction, SampleBasis, SampleDelivery, defer_invalid, sample_action, sample_basis,
+            sample_delivery,
         },
         lifecycle, threads,
-        types::Capability,
+        types::{Capability, Target},
     },
 };
+use rusqlite::OptionalExtension;
 use serde_json::json;
 
 const PREFIX: &str = "state-build-";
@@ -46,21 +48,67 @@ pub(super) struct State {
     #[serde(default)]
     paused: bool,
     active: Option<Baseline>,
+    #[serde(default)]
+    deferred: Option<Baseline>,
     pending: Vec<Event>,
 }
 
 impl State {
+    pub(super) fn retire_invalid_openings(&mut self, root: &Path) -> Result<()> {
+        let db = storage::read_database(&root.join("journal.sqlite3"))?;
+        while let Some(event) = self.pending.first() {
+            if event.id != event.baseline.id {
+                break;
+            }
+            let key = format!("{PREFIX}{}", event.id);
+            let done: bool = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM workspace_requests WHERE key=?1)",
+                [&key],
+                |r| r.get(0),
+            )?;
+            if done {
+                break;
+            }
+            if let Some(origin) = event.baseline.origin.as_deref() {
+                if valid_origin(&db, origin)? {
+                    break;
+                }
+            }
+            let baseline = event.baseline.clone();
+            eprintln!(
+                "Invalid AC_PERF_ORIGIN: retiring undelivered incident {}",
+                baseline.id
+            );
+            self.pending.retain(|e| e.baseline.id != baseline.id);
+            if self.active.as_ref().is_some_and(|b| b.id == baseline.id) {
+                self.active = None;
+                self.deferred = Some(baseline);
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn record(
         &mut self,
         origin: Option<&str>,
         previous: Option<&Row>,
         current: &Row,
         installed: bool,
+        invalid: bool,
     ) {
         self.paused = origin.is_none();
-        let baseline = match sample_basis(self.active.is_some(), previous.is_some()) {
+        let baseline = match sample_basis(
+            self.active.is_some() || self.deferred.is_some(),
+            previous.is_some(),
+        ) {
             SampleBasis::Missing => None,
-            SampleBasis::Pinned => self.active.clone(),
+            SampleBasis::Pinned => self.active.clone().or_else(|| {
+                self.deferred.clone().map(|mut b| {
+                    b.id = current.id.clone();
+                    b.origin = origin.map(str::to_owned);
+                    b
+                })
+            }),
             SampleBasis::Previous => previous.map(|p| Baseline {
                 origin: origin.map(str::to_owned),
                 id: current.id.clone(),
@@ -71,6 +119,22 @@ impl State {
         };
         let Some(base) = baseline else { return };
         let ratio = ratio(current.ms, base.ms);
+        if invalid && self.active.is_none() {
+            if defer_invalid(installed, slow(ratio)) {
+                self.deferred = Some(base);
+            } else if installed && ratio.is_some() {
+                self.deferred = None;
+            }
+            return;
+        }
+        if self.active.is_none()
+            && self.deferred.is_some()
+            && installed
+            && ratio.is_some()
+            && !slow(ratio)
+        {
+            self.deferred = None;
+        }
         let action = sample_action(
             !self.paused,
             self.active.is_some(),
@@ -79,7 +143,10 @@ impl State {
         );
         match action {
             SampleAction::Skip => return,
-            SampleAction::OpenWork => self.active = Some(base.clone()),
+            SampleAction::OpenWork => {
+                self.deferred = None;
+                self.active = Some(base.clone());
+            }
             SampleAction::Recover => self.active = None,
             SampleAction::Evidence => (),
         }
@@ -92,6 +159,37 @@ impl State {
             recovered: matches!(action, SampleAction::Recover),
         });
     }
+}
+
+// Missing records and mismatched targets are configuration errors. A failed
+// database read is different: leave outstanding work intact and retry later.
+fn valid_origin(db: &rusqlite::Connection, origin: &str) -> Result<bool> {
+    let task: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1)",
+        [origin],
+        |r| r.get(0),
+    )?;
+    let target: Option<String> = db
+        .query_row(
+            "SELECT target FROM workspace_threads WHERE id=?1",
+            [origin],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(target) = target else {
+        return Ok(false);
+    };
+    let target: Target = serde_json::from_str(&target)?;
+    Ok(task
+        && target
+            == Target::Task {
+                id: origin.to_owned(),
+            })
+}
+
+pub(super) fn validate_origin(root: &Path, origin: &str) -> Result<bool> {
+    let db = storage::read_database(&root.join("journal.sqlite3"))?;
+    valid_origin(&db, origin)
 }
 
 impl Event {
@@ -111,8 +209,21 @@ impl Event {
             [&key],
             |r| r.get(0),
         )?;
-        let action = sample_delivery(done, first, self.baseline.origin.is_some());
+        let valid = if first && !done {
+            match self.baseline.origin.as_deref() {
+                Some(origin) => valid_origin(&db, origin)?,
+                None => false,
+            }
+        } else {
+            true
+        };
+        let action = sample_delivery(done, first, valid);
         if !matches!(action, SampleDelivery::Send) {
+            if matches!(action, SampleDelivery::Retire) {
+                eprintln!(
+                    "Invalid AC_PERF_ORIGIN: configured task or its source conversation is missing or mismatched"
+                );
+            }
             return Ok(action);
         }
         let main =
@@ -212,9 +323,7 @@ pub(crate) fn tick(
         if let Some(state) = latest.last_mut().and_then(|r| r.state.as_mut()) {
             if matches!(action, SampleDelivery::Retire) {
                 let id = &event.baseline.id;
-                eprintln!(
-                    "Retiring undelivered performance incident {id} without a recorded origin"
-                );
+                eprintln!("Retiring undelivered performance incident {id} with no valid origin");
                 state.pending.retain(|e| e.baseline.id != *id);
                 state.active = state.active.take().filter(|base| base.id != *id);
             } else {
@@ -229,6 +338,43 @@ pub(crate) fn tick(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn origin_requires_its_own_task_conversation() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE tasks(id TEXT); CREATE TABLE workspace_threads(id TEXT, target TEXT); INSERT INTO tasks VALUES ('task-a');").unwrap();
+        assert!(!valid_origin(&db, "task-a").unwrap());
+        db.execute(
+            "INSERT INTO workspace_threads VALUES (?1, ?2)",
+            ["task-a", r#"{"kind":"task","id":"task-b"}"#],
+        )
+        .unwrap();
+        assert!(!valid_origin(&db, "task-a").unwrap());
+        db.execute(
+            "UPDATE workspace_threads SET target=?1",
+            [r#"{"kind":"task","id":"task-a"}"#],
+        )
+        .unwrap();
+        assert!(valid_origin(&db, "task-a").unwrap());
+        db.execute_batch("DROP TABLE workspace_threads").unwrap();
+        assert!(valid_origin(&db, "task-a").is_err());
+    }
+
+    #[test]
+    fn corrected_origin_retains_slowdown_after_invalid_measurement() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("runtime/current")).unwrap();
+        fs::write(root.join("runtime/current/revision"), "same").unwrap();
+        append(root, "same", 300., None).unwrap();
+        append_with_validation(root, "same", 850., None, true).unwrap();
+        append(root, "same", 850., Some("valid")).unwrap();
+        let rows = read_rows(&series_file(root)).unwrap();
+        assert_eq!(
+            rows.last().unwrap().state.as_ref().unwrap().pending.len(),
+            1
+        );
+    }
 
     #[test]
     fn unset_origin_keeps_measurements_and_pauses_the_queue() {

@@ -1,0 +1,11 @@
+# Performance origin recovery
+
+The rejected integration could retain a nonblank, invalid origin on an opening. The controller repeatedly tried to load the absent task, so the first undelivered event prevented later events from reaching their consumer. The measurement itself had been saved. The existing installation tests exercised unset and valid origins, but not a nonblank invalid origin.
+
+The intended behavior is that an installed regression creates one traceable work item after a valid task and its source conversation are configured. Measurements survive configuration errors; no invalid opening may block later work. A temporary database error cannot prove that an origin is invalid, and an already committed opening remains attached to its original task.
+
+A second failure was reproduced by `cargo xtask rust-test --lib corrected_origin_retains_slowdown_after_invalid_measurement`: with a 300 ms baseline followed by 850 ms while unconfigured and 850 ms after correction, the old code produced zero pending incidents. It compared the last two measurements rather than retaining the baseline that exposed the regression. The resulting invariant is that an unassigned regression retains its comparison baseline until an eligible measurement can open work or a recovery removes the regression.
+
+The producer proof is the saved sample and retained baseline; the final-consumer proof must be the isolated installation test observing a work item after correction. A successful sample alone is not proof of delivery. The read-only board remains a separate observation and does not write work. The receipt check precedes origin revalidation to preserve a committed opening after a lost reply.
+
+The detection gap was an installation test that only exercised unset and valid settings. The smallest discriminating addition is invalid origin, equal slow measurements before and after correction, and inspection of the resulting task. Sibling decisions: the same queue boundary handles legacy missing origin and invalid origin; transient database failures retain retry behavior; existing active incidents intentionally retain their original attribution; other settings and task creation paths are outside this performance slice. Independent design and shipment critiques are appropriate because this affects failure ordering and durable attribution.

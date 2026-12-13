@@ -7,6 +7,7 @@ rust_module rules where
   emit_fn sampleBasis
   emit_type SampleDelivery
   emit_fn sampleDelivery
+  emit_fn deferInvalid
   emit_type SampleAction
   emit_fn sampleAction
   emit_fn defaultUnknownSeconds

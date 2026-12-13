@@ -7,7 +7,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-fn install(w: &Workspace, delay_ms: u64, origin: &str) {
+fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
     let root = w.directory.path();
     let settings = root.join("workspace.env");
     fs::write(
@@ -50,6 +50,7 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
 fn latest(series: &Path) -> Value {
@@ -80,9 +81,10 @@ fn check_installation(key: &str, legacy: bool) {
         let mut orphan = pending[0].clone();
         orphan["id"] = json!("11111111111111111111111111111111");
         orphan["baseline"]["id"] = orphan["id"].clone();
-        orphan["baseline"].as_object_mut().unwrap().remove("origin");
+        orphan["baseline"]["origin"] = json!("missing-task");
         pending.insert(0, orphan.clone());
         orphan["id"] = json!("22222222222222222222222222222222");
+        orphan["baseline"].as_object_mut().unwrap().remove("origin");
         pending.insert(1, orphan);
         // A committed legacy opening still owns the recovery after a lost reply.
         replay["state"]["pending"][0]["baseline"]
@@ -119,8 +121,8 @@ fn check_installation(key: &str, legacy: bool) {
     w.stop();
     // Recreate the crash boundary: the first request committed but its file ack did not.
     fs::write(&series, replay.to_string()).unwrap();
-    install(&w, 850, "ws-replacement");
-    install(&w, 0, "ws-replacement");
+    install(&w, 850, origin.as_str().unwrap());
+    install(&w, 0, origin.as_str().unwrap());
     assert_eq!(
         latest(&series)["state"]["pending"]
             .as_array()
@@ -206,6 +208,46 @@ fn prepare(w: &mut Workspace) -> std::path::PathBuf {
     )
     .unwrap();
     series
+}
+
+#[test]
+fn installed_regression_bad_origin_then_corrected() {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    let mission = create_mission(&w, &main);
+    let origin = w.apply("origin", "worker-a", work(&w, &main, &mission))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let series = prepare(&mut w);
+    let error = install(&w, 850, "missing-task");
+    assert!(error.contains("Invalid AC_PERF_ORIGIN"), "{error}");
+    let invalid = latest(&series);
+    assert!(invalid["ms"].as_f64().unwrap() > 450.0);
+    assert_eq!(invalid["state"]["pending"], json!([]));
+    // Upgrade from the earlier version with a poisoned opening still queued.
+    let mut legacy = invalid.clone();
+    let id = invalid["id"].clone();
+    let baseline =
+        json!({"origin":"missing-task", "id":id, "rev":"previous", "ms":300, "at":invalid["at"]});
+    legacy["state"]["active"] = baseline.clone();
+    legacy["state"]["deferred"] = Value::Null;
+    legacy["state"]["pending"] = json!([{ "id":id, "rev":invalid["rev"], "at":invalid["at"], "ms":invalid["ms"], "baseline":baseline, "recovered":false }]);
+    fs::write(&series, format!("{legacy}\n")).unwrap();
+    install(&w, 850, &origin);
+    w.start();
+    until("corrected origin creates work", || {
+        (latest(&series)["state"]["pending"] == json!([])).then_some(())
+    });
+    let view = w.show();
+    assert!(
+        view["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["reference"] == format!("ac:thread:{origin}")
+                && t["id"].as_str().unwrap().starts_with("ws-state-build-"))
+    );
 }
 
 #[test]

@@ -21,14 +21,19 @@ inductive SampleDelivery where
   | acknowledge | retire | send
   deriving DecidableEq, Repr
 
-def sampleDelivery (committed opening hasOrigin : Bool) : SampleDelivery :=
+def sampleDelivery (committed opening validOrigin : Bool) : SampleDelivery :=
   if committed then .acknowledge
-  else if opening && !hasOrigin then .retire
+  else if opening && !validOrigin then .retire
   else .send
 
 theorem legacy_opening (committed : Bool) :
     sampleDelivery committed true false = (if committed then .acknowledge else .retire) := by
   cases committed <;> decide
+
+def deferInvalid (installed slow : Bool) : Bool := installed && slow
+
+theorem no_uninstalled_deferral (slow : Bool) : deferInvalid false slow = false := by
+  cases slow <;> decide
 
 /-- Only a measured install can supply recovery evidence. -/
 inductive SampleAction where

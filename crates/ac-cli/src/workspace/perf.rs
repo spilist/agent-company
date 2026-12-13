@@ -210,7 +210,18 @@ pub(crate) fn mark_pending(store: &Path, revision: &str) -> Result<()> {
 
 /// Append one measured line, pruning to the bound while holding the lock.
 /// Never fails the install: callers print the error and keep going.
+#[cfg(test)]
 fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result<()> {
+    append_with_validation(store, revision, ms, origin, false)
+}
+
+fn append_with_validation(
+    store: &Path,
+    revision: &str,
+    ms: f64,
+    origin: Option<&str>,
+    invalid: bool,
+) -> Result<()> {
     if !ms.is_finite() || ms <= 0.0 {
         return Err("perf ms must be positive and finite".into());
     }
@@ -233,6 +244,9 @@ fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result
         .last_mut()
         .and_then(|row| row.state.take())
         .unwrap_or_default();
+    if let Err(error) = state.retire_invalid_openings(store) {
+        eprintln!("Could not check pending performance origins: {error}");
+    }
     rows.retain(|r| (-3600..=MAX_AGE_SECS).contains(&now.saturating_sub(r.at)));
     let mut current = Row {
         id,
@@ -248,6 +262,7 @@ fn append(store: &Path, revision: &str, ms: f64, origin: Option<&str>) -> Result
         rows.last(),
         &current,
         installed_rev(store).as_deref() == Some(revision),
+        invalid,
     );
     current.state = Some(state);
     rows.push(current);
@@ -267,7 +282,23 @@ pub(crate) fn measure_and_append(store: &Path, revision: &str, origin: Option<&s
             return;
         }
     };
-    if let Err(error) = append(store, revision, ms, origin) {
+    let (origin, invalid) = match origin {
+        Some(id) => match incident::validate_origin(store, id) {
+            Ok(true) => (Some(id), false),
+            Ok(false) => {
+                eprintln!(
+                    "Invalid AC_PERF_ORIGIN: task or source conversation is missing or mismatched ({id})"
+                );
+                (None, true)
+            }
+            Err(e) => {
+                eprintln!("Could not validate AC_PERF_ORIGIN ({id}): {e}");
+                (None, true)
+            }
+        },
+        None => (None, false),
+    };
+    if let Err(error) = append_with_validation(store, revision, ms, origin, invalid) {
         eprintln!("perf append skipped: {error}");
     }
 }

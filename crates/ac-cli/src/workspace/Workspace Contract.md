@@ -33,10 +33,11 @@ Both controller startup and administrative mutation refuse while another writer 
 Each new install has a random attempt ID. The latest row also carries the active regression baseline and undelivered work or comment evidence across pruning.
 A controller clock sends the first regression as authenticated work under the performance origin task’s mission, using the bound main as consumer and routing to the main role.
 Set `AC_PERF_ORIGIN` to an existing task ID in the settings file passed to `ac workspace upgrade`.
+The task must have a source conversation targeting that same task. Invalid settings are reported and measurements are retained without opening work. A persistent slowdown retains its comparison baseline so a corrected setting can create work on the next measured install. An unreadable database is reported separately from an invalid setting.
 Each successful sample with an absent or blank setting pauses delivery, new work and repeated delay comments while keeping the normal performance display.
 A measured recovery still closes the active series and queues one comment so a later slowdown can open separate work.
 A configured sample resumes the queue. Changing the setting affects only new incidents. Each incident keeps the origin captured with its first slow sample.
-If a legacy opening lacks an origin and a receipt, the controller logs and retires that incident and its dependent comments while retaining measurements. A committed opening keeps its task and receives follow-up comments.
+If an undelivered opening has no valid origin and no receipt, the controller logs and retires that incident and its dependent comments while retaining measurements. Before a later measurement, the same check preserves an active baseline for correction. A committed opening keeps its task and receives follow-up comments; lookup failures never establish invalidity.
 After main rotation the role follows the new main. Changing the named consumer requires an explicit task revision.
 An unavailable configured task, main, credentials or authority leaves the effect pending and logs a controller error.
 After a lost reply the clock checks the committed request key before rebuilding any request against a new conversation basis.
