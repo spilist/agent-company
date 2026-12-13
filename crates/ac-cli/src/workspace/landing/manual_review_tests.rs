@@ -47,7 +47,8 @@ fn only_the_latest_main_decision_on_the_live_discussion_can_send_a_merge() {
         view["comments"] = json!([pass, later]);
         assert!(run(&view).is_err());
     }
-    view["comments"] = json!([pass,{"thread":"task","landing_review":true,"main_at_write":true,"body":"Notice"}]);
+    view["comments"] =
+        json!([pass,{"thread":"task","landing_review":true,"main_at_write":true,"body":"Notice"}]);
     for changed in [
         json!([review]),
         json!([review,{"id":13,"user":{"login":"worker"},"body":"Withdrawn"}]),
