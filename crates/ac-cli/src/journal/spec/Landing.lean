@@ -69,8 +69,22 @@ theorem review_replay_requires_original_receipt (main auth actor key comment thr
 def serialEntry (gatePassed unique : Bool) (mode : Option String) : Bool :=
   gatePassed && unique && (mode == some "routine" || mode == some "decision")
 
-def serialTurn (active first : Bool) (reservations : Nat) : Bool :=
-  if reservations == 0 then first else reservations == 1 && active
+/-- A saved check grants priority only. Only one owner may resume or enter final validation. -/
+def serialTurn (owner firstReady hasReady : Bool) (reservations : Nat) : Bool :=
+  if reservations == 0 then !hasReady || firstReady else reservations == 1 && owner
+
+theorem only_owner_resumes (owner firstReady hasReady : Bool) (n : Nat) (h : n ≠ 0)
+    (turn : serialTurn owner firstReady hasReady n = true) : owner = true ∧ n = 1 := by
+  simp [serialTurn, h] at turn
+  exact turn.symm
+
+theorem check_all_without_owner_or_ready (first : Bool) :
+    serialTurn false first false 0 = true := by rfl
+
+def serialLoad (active ready fenced : Bool) : Bool := active && (ready || fenced)
+
+theorem waiting_is_free (active : Bool) : serialLoad active false false = false := by
+  simp [serialLoad]
 
 def mainRed (mainCi : Option String) : Bool := mainCi == some "failure"
 def infraFailure (ci : Option String) : Bool :=
@@ -262,6 +276,7 @@ rust_module rules where
   emit_fn reviewReplay
   emit_fn serialEntry
   emit_fn serialTurn
+  emit_fn serialLoad
   emit_fn mainRed
   emit_fn infraFailure
   emit_fn testFailure

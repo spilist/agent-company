@@ -1,5 +1,20 @@
-The [ac queue](../../Landing.md#automatic-queue-handoff) serializes integration before publication through confirmed installation.
-An installation lock alone permits the next PR to finish review against an obsolete main.
+The [ac queue](../../Landing.md#automatic-queue-handoff) serializes final validation through confirmed installation.
+Reports can finish review against an obsolete main. A saved check grants priority only.
+
+## Waiting for decisions
+
+The old seat test counted three delivered commits as installation load even without a handoff.
+Both local and peer pickup counted every unassessed result. The supervisor treated a review in progress as the only active owner, so a question on the oldest report kept later PRs from starting.
+The original fixture asserted that second publication must wait. That missed the distinction between checking an integration and sending a merge.
+The [saved checks](../../../crates/ac-cli/src/workspace/landing/checks.rs) keep the head and screen evidence for a decision until it clears.
+The shared store lock covers selection through cleanup. Only final validation takes a durable fence.
+A restart resumes the fence owner. A pending Git hold always goes through readback.
+Both versions sync the hold before sending a merge. With both filesystem reservations absent, a fence still naming the current report commit can return to checking. A different commit or an orphaned file requires reconciliation.
+Parked decisions share one workspace view per pass. Each final validation still reads fresh evidence.
+A damaged decision record holds its own report while later candidates proceed.
+Changed main invalidates ready snapshots on installation. Final validation also recomputes the integration and checks the exact pair.
+An old answer cannot approve a new integration.
+The [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) describes which work defers while the queue drains.
 
 ## Evidence
 
@@ -19,7 +34,7 @@ That contract remains available to other repositories.
 | Review | A new integration could inherit approval for the report | Ask for the integrated head even on interaction-only changes |
 | Installer | A green push could describe the previous merge | Hold through the exact push, primary checkout, successful unit and installed revision |
 
-The [server fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) uses Git, a local bare repository and two reports forked from the same base.
+The [server fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) uses Git, a local bare repository and six reports forked from the same base. Two decisions stay open as independent routine reports proceed.
 The GitHub double loses creation and merge replies.
 After restarting the controller, a late blocker and then the old green push leave the hold intact without requesting repair.
 The fixture supplies the matching push and checks both installations, the second integration's parents and the absence of a worker repair.
@@ -46,8 +61,8 @@ In the clean case the block requested a restart and the second shell read both e
 
 | Rule | Owner | Boundary observation |
 |---|---|---|
-| Eligible handoff, first or active report, held attempt and repair | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) | The supervisor reads report order and the gate table under the writer transaction |
-| Second publication waits for the first install | [SerialLanding.tla](../../../crates/ac-cli/src/journal/spec/SerialLanding.tla) | The early-publication variant violates OneTurn |
+| Eligible handoff, owner or oldest ready report, load, held attempt and repair | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) | The supervisor reads report order and the gate table under the writer transaction |
+| Only one reservation through installation | [SerialLanding.tla](../../../crates/ac-cli/src/journal/spec/SerialLanding.tla) | The early-reservation variant violates OneTurn |
 | Integration identity and conflict | [Git adapter](../../../crates/ac-cli/src/workspace/landing/serial.rs) | Git supplies the merge result and exit status, object IDs and clean checkout |
 | Publication and lost responses | [Publisher](../../../crates/ac-cli/src/workspace/landing/github_publish.rs) | The branch and creation marker use a digest of report and base, with a reproducible integration commit |
 | Verify, review, approval, pictures and readback | [Manual landing](<Manual Landing.md>) and Landing.lean | The API and filesystem supply exact event, receipt, pixels, parents and tree |

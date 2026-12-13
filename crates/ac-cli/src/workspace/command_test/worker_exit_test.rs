@@ -91,7 +91,7 @@ fn three_refused_exits_show_once_on_the_board_then_success_clears_it() {
     let (w, stand, root) = fixture();
     let slot = format!("{}/slots/1", root.display());
     let home = slot.clone();
-    let files = format!("{home}/tree/.worker");
+    let files = format!("{home}/tree/.worker/.ac");
     let mut entered = taken_and_reported(&w, &stand, &root, &home, &files);
     stand.answers(Some((409, "agent input is not clear")));
     let first = pass_raw(&w);
@@ -173,7 +173,7 @@ fn a_never_taken_rested_worker_closes_without_a_report() {
     let (w, stand, root) = fixture();
     let slot = format!("{}/slots/1", root.display());
     let home = slot.clone();
-    let files = format!("{home}/tree/.worker");
+    let files = format!("{home}/tree/.worker/.ac");
     let (project, bin) = (root.join("project"), root.join("bin"));
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(&bin).unwrap();
@@ -245,7 +245,7 @@ fn a_live_agent_in_the_slot_directory_blocks_release() {
     let (w, stand, root) = fixture();
     let slot = format!("{}/slots/1", root.display());
     let home = slot.clone();
-    let files = format!("{home}/tree/.worker");
+    let files = format!("{home}/tree/.worker/.ac");
     let mut entered = taken_and_reported(&w, &stand, &root, &home, &files);
     // Finish the close steps: exit, then ended/close.
     stand.answers(None);
@@ -306,7 +306,7 @@ fn same_block_after_clear_shows_again_and_throttles() {
     let (w, stand, root) = fixture();
     let slot = format!("{}/slots/1", root.display());
     let home = slot.clone();
-    let files = format!("{home}/tree/.worker");
+    let files = format!("{home}/tree/.worker/.ac");
     let mut entered = taken_and_reported(&w, &stand, &root, &home, &files);
     let subject = "Worker w5 exit blocked";
     stand.answers(Some((409, "agent input is not clear")));
@@ -427,7 +427,7 @@ fn a_worker_that_leaves_the_waiting_path_clears_its_blocked_row() {
     let (w, stand, root) = fixture();
     let slot = format!("{}/slots/1", root.display());
     let home = slot.clone();
-    let files = format!("{home}/tree/.worker");
+    let files = format!("{home}/tree/.worker/.ac");
     let mut entered = taken_and_reported(&w, &stand, &root, &home, &files);
     let subject = "Worker w5 exit blocked";
     stand.answers(Some((409, "agent input is not clear")));
@@ -461,7 +461,7 @@ fn live_blocked_pass_writes_no_extra_rows() {
     let (w, stand, root) = fixture();
     let slot = format!("{}/slots/1", root.display());
     let home = slot.clone();
-    let files = format!("{home}/tree/.worker");
+    let files = format!("{home}/tree/.worker/.ac");
     let mut entered = taken_and_reported(&w, &stand, &root, &home, &files);
     stand.answers(None);
     let _ = pass_raw(&w);

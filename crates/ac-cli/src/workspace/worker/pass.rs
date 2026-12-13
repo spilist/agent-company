@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 use super::generated::{Act, Facts};
+use super::lost_seat::{lost_to_other, route_left};
 use super::reclaim::{base, conversation, held, named, source};
 
 pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> Result<Value> {
@@ -12,7 +13,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     let (base, admin) = (base()?, store.join("administration.key"));
     let starter = Path::new(starter);
     let mark = |file: &str| fs::read_to_string(files.join(file)).ok();
-    let (status, marked) = (mark("status"), mark("exit").is_some());
+    let (status, marked) = (super::exit_status(&files), mark("exit").is_some());
     let child = mark("agent").filter(|_| status.is_none());
     let ours = |p: &&overlord::Pane| {
         let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
@@ -83,9 +84,10 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 None,
                 command,
             );
-            // A later assignment already moved the route; the dead worker's slot still releases.
+            // A moved route releases the slot; a route still ours, or one that cannot be read, keeps it.
             if let Err(error) = sent {
-                if error.to_string().contains("Conversation route changed") {
+                let current = client::json_call(endpoint, starter, "state", None);
+                if current.is_ok_and(|now| route_left(&now, thread_id, name)) {
                     continue;
                 }
                 return Err(error);
@@ -110,6 +112,27 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
     if standing == super::generated::Standing::LeftWork {
         let _ =
             super::reclaim::show_ownerless(endpoint, starter, name, acting, &view, &tree, &token);
+    }
+    // A seat start that lost the race to a session already working the task, before any
+    // registration or grant, holds nothing: close its pane so the standing flow releases the slot.
+    let task_id = &record["task"];
+    if act == Act::Register
+        && !facts.registered
+        && !facts.taken
+        && !facts.assigned
+        && !dirty
+        && super::seat_backoff::started_by_seat(store, name, task_id.as_str().unwrap_or_default())
+        && lost_to_other(&view, task_id, name)
+    {
+        // Decide again on fresh state: one that registered, took or changed hands in between stays.
+        let now = client::json_call(endpoint, starter, "state", None)?;
+        if lost_to_other(&now, task_id, name) && slots::uncommitted(&tree)?.is_empty() {
+            fs::write(files.join("exit"), "")?;
+            act = Act::Close;
+            says = format!(
+                "Closing: session started for {task_id} lost the task to a session already working it; nothing was registered"
+            );
+        }
     }
     let (id, mut typed) = (record["request"].as_str().unwrap_or_default(), Value::Null);
     match (act, record["pane"].as_str(), certain) {
@@ -211,21 +234,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                 let _ = super::reclaim::clear_ownerless(endpoint, starter, name, acting, &view);
                 let _ = super::reclaim::clear_exit_blocked(endpoint, starter, name, acting, &view);
                 let _ = super::reclaim::clear_live_agent(endpoint, starter, name, acting, &view);
-                // Return a dead, taken, unreported task to ready, keeping its reports.
-                let phase = task.map(|task| task["state"]["phase"].as_str());
-                if facts.taken
-                    && !facts.reported
-                    && (phase == Some(Some("running")) || phase == Some(Some("waiting")))
-                    && let Some(task) = task
-                    && let Some(thread) = named(&view["threads"], "id", &record["task"])
-                    && let Some(revision) = task["revisions"]
-                        .as_array()
-                        .and_then(|revisions| revisions.last())
-                {
-                    super::reclaim::return_to_ready(
-                        endpoint, starter, name, task, thread, revision,
-                    )?;
-                }
+                super::reclaim::return_to_ready(endpoint, starter, name, &record["task"])?;
                 if let Some(pane_id) = record["pane"].as_str()
                     && overlord::sessions(&base)?.iter().any(|p| here(&p))
                 {

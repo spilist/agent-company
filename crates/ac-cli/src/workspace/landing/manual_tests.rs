@@ -32,11 +32,14 @@ fn approve(view: &mut Value) {
     view["comments"] = json!([{"thread":"task","actor":"commander","id":"yes","body":install}]);
 }
 
+fn clear(v: &Value) -> bool {
+    let report = report(v, "task").unwrap();
+    decision_for(v, "task", report, &Value::Null, true, HEAD).unwrap()
+}
+
 #[test]
 fn commander_must_approve_this_report() {
     let mut view = workspace();
-    let clear =
-        |v: &Value| decision(v, "task", report(v, "task").unwrap(), &Value::Null, true).unwrap();
     assert!(!clear(&view));
     approve(&mut view);
     assert!(clear(&view));
@@ -380,12 +383,13 @@ fn ordinary_answer_leaves_routine_and_approved_landing_clear() {
             .unwrap()
             .push(json!({"thread":"task","actor":"commander","id":"day","body":"Monday"}));
         assert!(
-            decision(
+            decision_for(
                 &view,
                 "task",
                 report(&view, "task").unwrap(),
                 &Value::Null,
-                screen
+                screen,
+                HEAD
             )
             .unwrap()
         );
@@ -410,6 +414,7 @@ fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
         commit: TRIAL.into(),
     };
     let candidate = Integration {
+        final_check: true,
         work: &work,
         head: HEAD,
         base: BASE,
@@ -427,13 +432,18 @@ fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
     approve(&mut view);
     view["questions"][0]["options"] = json!([format!("Install {TRIAL}")]);
     view["comments"][0]["body"] = json!(format!("Install {TRIAL}"));
-    assert!(
-        run(&view, &candidate)
-            .unwrap_err()
-            .to_string()
-            .contains("decision clear=false")
-    );
+    assert_eq!(run(&view, &candidate).unwrap()["ready"], false);
     approve(&mut view);
+    let checked = run(
+        &view,
+        &Integration {
+            final_check: false,
+            ..candidate
+        },
+    )
+    .unwrap();
+    assert_eq!(checked["ready"], true);
+    assert!(!hold.exists() && !dir.join("sent").exists());
     assert!(
         run(
             &view,
@@ -472,8 +482,6 @@ fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
 fn install_comment_requires_a_recognized_choice_and_the_same_source() {
     let mut view = workspace();
     approve(&mut view);
-    let clear =
-        |v: &Value| decision(v, "task", report(v, "task").unwrap(), &Value::Null, true).unwrap();
     view["questions"][0]["options"] = json!([format!("Install {HEAD}"), "Hold"]);
     view["comments"][0]["body"] = json!("Ship the version you just showed me.");
     view["comments"][0]["source"] = json!({"snapshot":"observed"});

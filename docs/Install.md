@@ -184,9 +184,15 @@ Keep the executable and its runtime visible to both services and repeat the [loc
 
 Use [machine evidence](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>) to refresh the peer reading and identify each manually registered trial on the board.
 
+## Let NEW start workers itself
+
+Enroll `NEW` once for [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>): an SSH key on `NEW` restricted on `MAIN` to `ac worker pull … --host NEW`, and a timer on `NEW` that runs `ac worker peer` every thirty seconds.
+Main installs both; after that the commander's seat switch turns pickup on and off for every machine, and no key or login leaves `MAIN` except each started worker's own key.
+The steps below remain the manual fallback and the way to try a machine before enrolling it.
+
 ## Start the session and register it
 
-`ac worker start` and `ac worker pass` start a window through the overlord of the machine they run on and write the credential into that machine's workspace store, so they cannot start a session on `NEW` from `MAIN` yet; the steps below do by hand what they do.
+`ac worker start` and `ac worker pass` start a window through the overlord of the machine they run on and write the credential into that machine's workspace store, so they cannot start a session on `NEW` from `MAIN`; [peer starts](#let-new-start-workers-itself) do it from `NEW`, and the steps below do by hand what they do.
 The session starts idle, is registered by its overlord id, and is typed its prompt only after its credential exists.
 
 On `NEW`, claim a slot of the repository and start Codex in a tmux window there, with a first turn that does nothing, because overlord learns a Codex session's id only from its first turn:
@@ -276,7 +282,7 @@ ac slot release TOKEN
 A Mac can be a worker while the workspace controller stays on `MAIN`.
 The Mac runs Overlord as a LaunchAgent.
 The controller reads the [peer survey](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-readings>) and owns the journal.
-A fresh survey shows availability. It cannot start a remote seat.
+A fresh survey shows availability. An enrolled Mac starts its own workers through [peer starts](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>).
 
 ### Check the Mac
 
@@ -333,8 +339,8 @@ These gaps required the manual steps named below for the remote handoff.
 
 | Missing | Bridge used | Where |
 |---|---|---|
-| `ac worker start` and `pass` for another machine's window: they use the local `AC_OVERLORD`, local tmux, local slots and the local store's `administration.key` | Start the CLI by hand, register it as the commander with `register`, `grant` and `assign`, and let the commander mint its key | [Start the session and register it](#start-the-session-and-register-it) |
-| Delivering a credential to another machine | The commander pipes a key minted for that one session over `ssh` | [Start the session and register it](#start-the-session-and-register-it) |
+| `ac worker start` and `pass` for another machine's window: they use the local `AC_OVERLORD`, local tmux, local slots and the local store's `administration.key` | Enroll the machine for peer starts, or start the CLI by hand and register it as the commander with `register`, `grant` and `assign` | [Let NEW start workers itself](#let-new-start-workers-itself) |
+| Delivering a credential to another machine | Peer starts return each started worker's key over the enrolled SSH command; by hand, the commander pipes a key minted for that one session over `ssh` | [Start the session and register it](#start-the-session-and-register-it) |
 | One command that checks a machine against this page | `ac workspace init --check` reports each drifted or missing setting with where it is written and the exact fix | [Check the machine](#check-the-machine) |
 
 The delivery itself needs no bridge: the controller reads overlord's peer list and types into another machine's window through that peer's overlord, so the task prompt above still goes by hand once for a hand-started session, and later input to it is delivered.
