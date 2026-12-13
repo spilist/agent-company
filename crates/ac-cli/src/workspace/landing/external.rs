@@ -102,10 +102,16 @@ impl Receipt {
                 format!("Main passed report {report} on {evidence}"),
             )
         } else {
+            // The notice key hashes this detail. A restored discussion needs a new
+            // notice after an intervening decision, but repeated polls replay it.
+            let since = latest
+                .and_then(|c| c["sequence"].as_u64())
+                .map(|n| format!(" after review record {n}"))
+                .unwrap_or_default();
             (
                 "unknown".into(),
                 format!(
-                    "Main review required for {task} report {report}. Read the review and replies, then record pass/blocker/unknown per docs/Landing.md for {evidence}"
+                    "Main review required for {task} report {report}{since}. Read the review and replies, then record pass/blocker/unknown per docs/Landing.md for {evidence}"
                 ),
             )
         }

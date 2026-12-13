@@ -136,19 +136,35 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
         (count("former"), count("peer"))
     };
     let before = counts();
-    let text = "Review the discussion";
-    repair::review_comment(&db, root, "former", &other, &json!({"review_request":text})).unwrap();
+    let request = |discussion: &str, records: Value| {
+        let receipt = external::Receipt {
+            evidence: json!({"reference":"review","observation":discussion}),
+        };
+        let (verdict, detail) =
+            receipt.verdict(&json!({"comments":records}), &other.task, &other.report);
+        assert_eq!(verdict, "unknown");
+        let observed = json!({"review_request":detail});
+        repair::review_comment(&db, root, "former", &other, &observed).unwrap();
+        detail
+    };
+    let text = request("A", json!([]));
     let after = counts();
     let (id, digest): (String, String) = db
         .query_row(
             "SELECT id,digest FROM workspace_comments WHERE body=?1",
-            [text],
+            [&text],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
     let ack=serde_json::from_value(json!({"key":"notice-ack","actor":"former","command":{"operation":"acknowledge","thread":other.task,"comment":id,"digest":digest}})).unwrap();
     store::apply(root, &ack, "authenticated_workspace").unwrap();
     assert_eq!((after, counts()), ((before.0 + 1, before.1), before));
+    let unknown = json!([{"thread":other.task,"report":other.report,"landing_review":true,"sequence":42,
+        "body":json!({"verdict":"unknown","review":{"reference":"review","observation":"B"}}).to_string()}]);
+    request("B", json!([]));
+    request("A", unknown.clone());
+    request("A", unknown);
+    assert_eq!(counts(), (before.0 + 2, before.1));
     post("former", "main text", "pass").unwrap();
     assert!(
         crate::workspace::owed::all(&db)
