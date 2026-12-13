@@ -2,7 +2,6 @@
   import { onMount, tick, untrack } from 'svelte';
   import WikiArticle from './WikiArticle.svelte';
   import { position, restore } from './release.svelte.ts';
-  import { rememberReading } from './publicationReading.ts';
   import { readerLinks } from './readerLinks.ts';
   import type { Workspace } from './workspace.ts';
   let { root, data, token, download, disabled }: {
@@ -16,7 +15,6 @@
   let last = $state(initial);
   const positions = new Map<number, ReturnType<typeof position>>();
   const id = $derived(url.searchParams.get('wiki') ?? '');
-  $effect(() => { if (id) return rememberReading(data, root, id); });
 
   onMount(() => {
     history.replaceState({ ...history.state, readingIndex: index }, '');
