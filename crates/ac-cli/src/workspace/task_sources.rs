@@ -391,7 +391,12 @@ mod tests {
         {
             let db = Connection::open(&path).unwrap();
             db.execute_batch("CREATE TABLE input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, turn TEXT NOT NULL, text TEXT NOT NULL, checkout TEXT, at INTEGER);").unwrap();
-            for (text, at) in [("before", Some(10)), ("at open", Some(20)), ("after", Some(30)), ("legacy", None)] {
+            for (text, at) in [
+                ("before", Some(10)),
+                ("at open", Some(20)),
+                ("after", Some(30)),
+                ("legacy", None),
+            ] {
                 db.execute("INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('prov-1','t',?1,'/repo',?2)", params![text, at]).unwrap();
             }
         }

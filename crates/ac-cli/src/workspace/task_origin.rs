@@ -80,9 +80,14 @@ pub(crate) fn derive(view: &Value, task: &str) -> Value {
         missing.push(format!("The requirements were written by {requirements_by}; any quotation in them is that author's transcription, not a verified original."));
     }
     if mission_source.is_some() {
-        missing.push("The mission source names the authority the mission cites, not this task's request.".into());
+        missing.push(
+            "The mission source names the authority the mission cites, not this task's request."
+                .into(),
+        );
     }
-    let task_comments = task_thread.map(|t| thread_comments(view, t)).unwrap_or_default();
+    let task_comments = task_thread
+        .map(|t| thread_comments(view, t))
+        .unwrap_or_default();
     let (kind, words, scope, opening) = if let Some(work) = work {
         let thread = work["thread"].as_str().unwrap_or("");
         let covered = work["basis"]["coverage"]["count"].as_u64();
@@ -252,6 +257,10 @@ mod tests {
         let o = derive(&view, "t");
         assert_eq!(o["words"], "verified");
         assert_eq!(o["later"]["source_conversation"]["state"], "unknown");
-        assert!(o["later"]["source_conversation"].get("commander_after_scope").is_none());
+        assert!(
+            o["later"]["source_conversation"]
+                .get("commander_after_scope")
+                .is_none()
+        );
     }
 }

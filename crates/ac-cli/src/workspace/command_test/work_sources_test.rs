@@ -219,12 +219,16 @@ fn origin(w: &Workspace, task: &str) -> Value {
 }
 
 fn keyed_work(w: &Workspace, thread: &str, key: &str) -> String {
-    let mission = w.apply(&format!("{key}-goal"), "worker-a", interpret(w, thread))["result"]
-        ["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    w.apply(&format!("{key}-work"), "worker-a", work(w, thread, &mission))["result"]["object"]
+    let mission =
+        w.apply(&format!("{key}-goal"), "worker-a", interpret(w, thread))["result"]["object"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+    w.apply(
+        &format!("{key}-work"),
+        "worker-a",
+        work(w, thread, &mission),
+    )["result"]["object"]
         .as_str()
         .unwrap()
         .to_owned()
@@ -344,6 +348,10 @@ fn worker_origin_keeps_a_delegated_open_unknown_and_a_commander_open_verified() 
     assert_eq!(o["requirements_by"], "worker-a");
     assert!(o["later"].get("source_conversation").is_none());
     let missing = o["missing"].as_array().unwrap();
-    assert!(missing.iter().any(|m| m.as_str().unwrap().contains("unknown, not zero")));
+    assert!(
+        missing
+            .iter()
+            .any(|m| m.as_str().unwrap().contains("unknown, not zero"))
+    );
     assert!(!main.is_empty());
 }
