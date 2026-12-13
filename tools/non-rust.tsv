@@ -20,12 +20,12 @@ crates/ac-cli/src/workspace/command_test/settings.rs	1	replace process stubs wit
 crates/ac-cli/src/workspace/command_test/worker.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/worker_resume_test.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/conversation.sql	1	generate storage operations from formal schema
-crates/ac-cli/src/workspace/conversation_fold.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/delegation.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/delivery/main_history.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/delivery/nudge.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/delivery/overlord.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/delivery/schema.sql	1	generate storage operations from formal schema
+crates/ac-cli/src/workspace/display_preferences.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/drafts/schema.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/duty/schema.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/hold.sql	1	generate storage operations from formal schema

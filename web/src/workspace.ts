@@ -61,6 +61,7 @@ export type BoardWait =
   | { kind: 'needs'; thread: string; session: string | null }
   | { kind: 'work'; thread: string | null; session: string | null; mission: string; task: string; title: string; phase: 'reported' | 'waiting'; standing: string };
 export interface Workspace {
+  read_publications?: string[];
   waiting?: BoardWait[];
   push_decisions?: number | null;
   push_delivery?: import('./push').PushStatus['delivery'] | null;

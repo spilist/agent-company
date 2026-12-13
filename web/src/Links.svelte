@@ -229,5 +229,8 @@
   .item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--g0) var(--g6); margin: 0; padding: var(--g1) 0; overflow-wrap: anywhere; }
   .item span { color: var(--dim); font-size: var(--fs-ui); }
   .plain { font-weight: 700; color: var(--fg) !important; font-size: inherit !important; }
-  @media (max-width: 650px) { .item, .document { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 650px) {
+    .item, .document { grid-template-columns: minmax(0, 1fr); }
+    .document span { display: none; }
+  }
 </style>
