@@ -108,6 +108,7 @@ A live limit outside the fixed columns appears below its account when it has the
 A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
 Escape dismisses either table before closing the conversation.
 Goals show the outstanding work and the date or time of a current wait or report.
+Two or more goals share a wide screen in at most two columns at least `--width-goal` wide, read top to bottom and then across; a card never splits across columns, and a narrower stage keeps one column.
 The Waiting shortcut beside Goals scrolls to the first waiting list when present.
 The first screen and `ac workspace look` use the same viewer's `.waiting` list from `ac workspace show`.
 A report names its judge and a conditional wait names the session assigned to its conversation.
@@ -125,7 +126,8 @@ A post-it shows its title and the first line of the last thing said, who said it
 Search states its omitted scope.
 The **Decisions** heading counts the cards in the current view.
 **Decisions** lists questions waiting for the connected identity, longest wait first.
-Each card shows up to three lines of the question, a direct link to its subject when known, a link to the full decision, then the waiting time, repository at company level when known, and goal or board.
+Each card shows up to three lines of the question, a direct link to its subject when known, a link to the full decision, then the waiting time, goal or board, and repository at company level when known.
+On a phone or touch screen the waiting time, goal or board and repository share one row; long goal, board and repository names shorten with an ellipsis. Each link keeps its full name in the text and title. Redo and replacement notes take their own row. On a phone the words Goal, Board and Repository are left to screen readers.
 Use `ac workspace ask THREAD "TEXT" --about wiki:PUBLICATION_ID` or `--about thread:THREAD_ID` to name the subject.
 Use the `id` of a published entry in `wiki.publications` or a conversation in `threads` from `ac workspace show`.
 An explicit subject takes precedence. Otherwise a distinct page title in the question or grounds supplies the link.
