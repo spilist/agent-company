@@ -92,9 +92,12 @@ pub fn content(db: &Connection, ids: &[String]) -> Result<Vec<Value>> {
 
 pub fn from_source(source: &str) -> Result<Vec<Value>> {
     let event: crate::conversations::Event = serde_json::from_str(source)?;
-    Ok(event
-        .content
+    Ok(from_content(event.content))
+}
+
+pub(super) fn from_content(content: Vec<Value>) -> Vec<Value> {
+    content
         .into_iter()
         .filter(|c| c["type"] == "image")
-        .collect())
+        .collect()
 }
