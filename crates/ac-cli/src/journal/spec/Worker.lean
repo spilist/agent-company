@@ -34,6 +34,14 @@ theorem a_seat_candidate_needs_all_five (ready taken held predecessor routed : B
       ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧ routed = true := by
   cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;> decide
 
+/-- A task that is no candidate without an open predecessor and with a routable conversation is no
+candidate under any predecessor or route, so a tick can rule it out from the journal alone. -/
+theorem favorable_facts_bound_every_candidate (ready taken held predecessor routed : Bool)
+    (h : seatCandidate ready taken held false true = false) :
+    seatCandidate ready taken held predecessor routed = false := by
+  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;>
+    simp_all [seatCandidate]
+
 /-- What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
 nothing. Landing priority applies within the repository. -/
 inductive SeatAct where
@@ -56,6 +64,9 @@ theorem landing_outranks_a_new_start (enabled freeSlot hasWork : Bool) :
 
 theorem a_full_loop_needs_no_board (enabled landingPending hasWork : Bool) :
     seatAct enabled landingPending false hasWork = .idle := by simp [seatAct]
+
+theorem a_loop_without_work_needs_no_board (enabled landingPending freeSlot : Bool) :
+    seatAct enabled landingPending freeSlot false = .idle := by simp [seatAct]
 
 theorem an_enabled_loop_with_slot_and_work_starts (enabled freeSlot hasWork : Bool)
     (h : enabled = true) (f : freeSlot = true) (w : hasWork = true) :
