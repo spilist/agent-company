@@ -6,6 +6,8 @@ use std::{fs, process::Command};
 mod administration;
 #[path = "progress.rs"]
 mod progress;
+#[path = "response_limits.rs"]
+mod response_limits;
 
 fn discuss(w: &Workspace, key: &str, actor: &str, document: &str) -> String {
     w.apply(key,actor,json!({"operation":"discuss","target":{"kind":"document","id":document,"reference":"docs/Development.md","version":"fixture-v1","anchor":"Preserve original intent"},"body":"Authorize the fixture workers to execute, assess and publish within this fixture.","session":null}))["result"]["thread"].as_str().unwrap().into()
@@ -304,16 +306,7 @@ fn authenticated_identity_scope_and_single_writer_are_observed_at_the_real_bound
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("active controller"));
     w.stop();
-    let output = w
-        .command(
-            "stopped",
-            "worker-a",
-            json!({"operation":"comment","thread":thread,"body":"No fallback writer"}),
-        )
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("service unavailable"));
+    response_limits::check(&w, &thread);
     let lock = fs::OpenOptions::new()
         .write(true)
         .open(w.store.join("controller.lock"))

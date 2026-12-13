@@ -228,6 +228,7 @@ Other conversation routes change without inventing a task revision.
 All prior requirements, reports and assessments remain readable.
 
 `show ENDPOINT CREDENTIAL_FILE` returns the same consistent snapshot as the browser.
+The workspace client reads a snapshot of at most 64 MiB and any other response through it of at most 16 MiB, after decoding; a larger snapshot is refused as too large, while a write whose receipt is too large leaves its outcome unknown.
 One read transaction builds the complete thread list once. A session inbox shows its assigned threads and filters `owed_replies` by receiver. Main retains its peer requests even when another session owns the thread. Delivery selection, main instructions, main waiting deliveries and board decisions use the complete list. Open work and waiting tasks follow the visible journal.
 No thread list or prepared unread query survives the read. A later request observes changes in assignment, acknowledgements and amendments.
 `GET /api/state` carries an `ETag` and answers `304` without the snapshot when `If-None-Match` names it; the tag changes with any stored change, a reading turning stale, an occurrence leaving the seven-day count, a published file's or an area catalogue's size or modification time, the reader, the selected session, the requested view and a controller restart.
