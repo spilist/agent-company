@@ -4,6 +4,8 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::{collections::HashMap, fs, path::Path};
 
+mod history;
+
 #[derive(Debug)]
 pub struct ReceiptUncertain(pub(crate) String);
 impl std::fmt::Display for ReceiptUncertain {
@@ -303,19 +305,14 @@ pub(super) fn snapshot(
     let history = if first {
         None
     } else {
-        acknowledgements(&tx, &mut comments)?;
-        let mut owed_replies = super::owed::project(&tx, &every)?;
-        owed_replies.retain(|reply| session.is_none_or(|s| s == reply.session));
-        let promises = super::promises::project(&tx, &threads)?;
-        let message_outcomes = super::promises::outcomes(&tx, &threads)?;
-        let message_partitions = super::partition::project(&tx, &threads)?;
-        Some(History {
-            work_sources: super::work_sources::project(&tx, &interpretations)?,
-            owed_replies,
-            promises,
-            message_outcomes,
-            message_partitions,
-        })
+        Some(history::read(
+            &tx,
+            session,
+            &every,
+            &threads,
+            &interpretations,
+            &mut comments,
+        )?)
     };
     let delivery = super::delivery::project(&tx, session, &every)?;
     super::board::mark(&mut comments, &frames, &wiki);
@@ -426,34 +423,6 @@ pub(super) fn snapshot(
         push_delivery: super::push::delivery_status(&tx, None).ok(),
         perf,
     })
-}
-
-// The primary key is (session, comment). Walk it once in session order
-// instead of scanning every acknowledgement for each visible comment.
-fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
-    if comments.is_empty() {
-        return Ok(());
-    }
-    let mut visible: HashMap<_, _> = comments
-        .iter_mut()
-        .map(|comment| {
-            let latest = comment.amended.as_ref().map_or(0, |a| a.sequence);
-            (comment.id.as_str(), (latest, &mut comment.acknowledged_by))
-        })
-        .collect();
-    let mut statement = db.prepare(
-        "SELECT comment,session,amendment FROM workspace_acknowledgements ORDER BY session",
-    )?;
-    let mut rows = statement.query([])?;
-    while let Some(row) = rows.next()? {
-        if let Some((latest, readers)) = visible.get_mut(row.get_ref(0)?.as_str()?) {
-            let held = u64::try_from(row.get::<_, i64>(2)?).ok();
-            if !super::delivery::generated::outstanding(held, *latest) {
-                readers.push(row.get(1)?);
-            }
-        }
-    }
-    Ok(())
 }
 
 fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
