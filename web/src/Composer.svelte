@@ -298,10 +298,10 @@
           <p class="prose">{item.command.body}</p>
           <div class="acts"><button type="button" disabled={locked} onclick={() => { editInput?.flush(); editing = item.id; revision = item.command.body; }}>Edit</button><button type="button" disabled={locked} onclick={() => void remove(item)}>Delete</button></div>
         {/if}
-        {#if item.command.images?.length}<div class="thumbs">{#each item.command.images as id (id)}{@render thumb(id)}{/each}</div>{/if}
+        {#if item.command.images?.length}<div class="thumbs">{#each item.command.images as id}{@render thumb(id)}{/each}</div>{/if}
       </div>
     {/each}
-    {#if arriving}<div class="written arriving" role="group" aria-label="Message being written"><p class="state">Writing…</p><p class="prose">{arriving.body}</p>{#if arriving.images.length}<div class="thumbs">{#each arriving.images as image (image.id)}{@render thumb(image.id)}{/each}</div>{/if}</div>{/if}
+    {#if arriving}<div class="written arriving" role="group" aria-label="Message being written"><p class="state">Writing…</p><p class="prose">{arriving.body}</p>{#if arriving.images.length}<div class="thumbs">{#each arriving.images as image}{@render thumb(image.id)}{/each}</div>{/if}</div>{/if}
     {#if removed}<p class="undo" role="status">Written message deleted. <button type="button" onclick={() => void restore()}>Undo delete</button></p>{/if}
   </div>{/if}
   {@render recovery?.()}
@@ -317,7 +317,7 @@
       if (touch && !keyboardOpen) toggleKeyboard();
     }} onkeyup={rememberCursor} rows="1" {placeholder} maxlength="65536" onpaste={paste}
     onkeydown={e => { finishInput(); keyed(e, write); }}></textarea>
-  {#if images.length}<div class="thumbs">{#each images as image (image.id)}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter(i => i.id !== image.id)}><span>×</span></button></span>{/each}</div>{/if}
+  {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}><span>×</span></button></span>{/each}</div>{/if}
   <div class="row">
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images" onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />
     <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{uploading ? '…' : '+'}</span></button>

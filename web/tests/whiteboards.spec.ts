@@ -123,21 +123,27 @@ test('a decision is answered with a pasted image from its conversation in one go
     await f.start(); await f.connect(page);
     const thread = await f.say(page, 'Which of these looks right?'); await f.enroll();
     const image = await page.request.post(`${f.origin}/agent-company/api/images`, { data: png, headers: { Authorization: `Bearer ${f.token}` } });
-    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Does this screen look right?', images: [(await image.json()).id], options: [], respondent: 'commander', affects: [], supersedes: null });
+    const { id } = await image.json();
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Same screen twice', images: [id, id] });
+    const asked = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Does this screen look right?', images: [id, id], options: [], respondent: 'commander', affects: [], supersedes: null });
     await page.goto(`${f.origin}/agent-company/`);
     const card = page.locator(`[data-decision="${asked.key}"]`);
     await expect(card).toBeVisible();
     await card.getByRole('link', { name: 'Read grounds', exact: true }).click();
-    await expect(page.getByAltText('Decision grounds. Tap to enlarge.')).toBeVisible();
+    await expect(page.getByAltText('Decision grounds. Tap to enlarge.')).toHaveCount(2);
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
-    await pane.getByLabel('Attach images to the answer').setInputFiles({ name: 'screen.png', mimeType: 'image/png', buffer: png });
-    await expect(pane.getByRole('button', { name: 'Remove attached image' })).toBeVisible();
+    const file = { name: 'screen.png', mimeType: 'image/png', buffer: png };
+    await pane.getByLabel('Attach images to the answer').setInputFiles([file, file]);
+    const remove = pane.getByRole('button', { name: 'Remove attached image' });
+    await expect(remove).toHaveCount(2);
+    await remove.first().click();
+    await expect(remove).toHaveCount(1);
     await pane.getByRole('textbox', { name: 'Your answer', exact: true }).fill('This one.');
     await pane.getByRole('button', { name: 'Send answer ↗', exact: true }).click();
     await expect(card).toHaveCount(0);
     const answer = f.show().comments.at(-1)!;
     expect([answer.actor, answer.body, answer.images.length]).toEqual(['commander', 'This one.', 1]);
-    await expect(pane.getByAltText('Attached to this message')).toBeVisible();
+    await expect(pane.getByAltText('Attached to this message')).toHaveCount(3);
   } finally { await f.close(); }
 });
 
