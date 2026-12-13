@@ -41,4 +41,8 @@
   .repo { font-size: var(--fs-ui); color: var(--dim); font-weight: 400; }
   .standing { margin: var(--g0) 0 0; font-size: var(--fs-ui); overflow-wrap: anywhere; }
   .words { color: var(--dim); }
+  .goals:has(> .goal ~ .goal) { column-width: var(--width-goal); column-gap: var(--g5); }
+  .goals:has(> .goal ~ .goal) > .head { column-span: all; margin-bottom: var(--g3); }
+  .goals:has(> .goal ~ .goal) > .goal { break-inside: avoid; margin: 0 0 var(--g3); }
+  .goals:has(> .goal ~ .goal) > .goal:last-child { margin-bottom: 0; }
 </style>

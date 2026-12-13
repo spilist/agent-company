@@ -61,6 +61,7 @@ The [screen walk and regression checks](<reviews/Workspace Edges.md>) cover the 
   The `--space-*` values cover geometry such as touch targets, thumbnail overlap and device insets.
   A width for a rail, pane, draggable note, media preview or tool belongs in a named `--width-*` token.
   Normal rows fill their container without a width limit.
+  Goal cards are the exception: two or more share a wide container in columns of `--width-goal` and together reach both edges.
 
 The [style check](../../web/scripts/visual-rules.mjs) reads Svelte declarations and CSS under `web/src` during web lint.
 It checks backgrounds, width and inline size (including limits), padding, margins and gaps, rejects local overrides of shared tokens and keeps those properties out of inline styles.
@@ -69,6 +70,7 @@ Grid tracks, positioning, heights, styles written by scripts and the meaning of 
 
 Use `/agent-company/design/?only=stack&capture=1&theme=dark` and its light counterpart for the live composition.
 The [browser check](../../web/tests/first-screen.spec.ts) compares actual fields and records with the inner edges of their container, checks surface roles and opens the touch keyboard.
+The same check keeps each decision fact row on one line at 390 and 844 and puts goals in columns at 1280.
 Keep the desktop example wide enough to expose an accidental reading-column limit.
 
 ## Reference and result
