@@ -162,7 +162,7 @@ The legacy `state/check.log` records PR gate and feedback-triage invocations on 
 | `principles.py` | Supplies operating principles references to prompts. | `bin/job.sh`, `bin/fresh_eye_consumer.py`, `bin/pr-review.py` | Group context (partial): make verify, source-length gates, critique and browser checks; per-feature parity unknown | Unknown |
 | `product_only.py` | Completes jobs that require no orchestration landing. | `bin/completion.py`, `bin/tool_policy.py`, `bin/land_wait.py` | Group context (partial): workspace worker contract, journal and slots; legacy product landing unqualified | Unknown |
 | `promise.py` | Checks, judges and reports promises. | `bin/promise_landing.py`, `bin/issue_ko.py`, `bin/seat_help.py` | Group context (partial): workspace promise and outcome; legacy room-based sweep unqualified | Unknown |
-| `promise.sh` | Invokes the promise command. | `bin/job.sh`, `bin/hand-commit.sh`, `bin/promise_landing.py` | Group context (partial): workspace promise and outcome; legacy room-based sweep unqualified | Unknown |
+| `promise.sh` | Invokes the promise command. | `bin/job.sh:50`, `bin/hand-commit.sh:16`, `bin/main-watch.sh:55` | Group context (partial): workspace promise and outcome; legacy room-based sweep unqualified | Unknown |
 | `promise_admit.py` | Validates promise admission and changes. | `bin/promise_landing.py`, `bin/promise.py` | Group context (partial): workspace promise and outcome; legacy room-based sweep unqualified | Unknown |
 | `promise_landing.py` | Tracks promise successors and landing evidence. | `bin/completion.py`, `bin/mock_hold_admit.py`, `bin/promise.py` | Group context (partial): workspace promise and outcome; legacy room-based sweep unqualified | Unknown |
 | `promise_mock.py` | Renders mock promise rows and pages. | Unknown in scanned source | Group context (partial): workspace promise and outcome; legacy room-based sweep unqualified | Unknown |
@@ -253,6 +253,53 @@ The legacy `state/check.log` records PR gate and feedback-triage invocations on 
 | `win-trash.py` | Moves a Windows worker path to the Recycle Bin and checks the result. | Unknown in scanned source | Group context (partial): bounded slots and workspace backups; corresponding legacy cleanup or sync unqualified | Unknown |
 | `worktree_inspection.py` | Inspects worktrees for operational policy. | `bin/tool_policy.py` | Group context (partial): bounded slots and workspace backups; corresponding legacy cleanup or sync unqualified | Unknown |
 | `worktree_reap.py` | Finds and cleans up eligible worktrees. | `bin/ceal-worktree-reap.sh`, `bin/tool_policy.py`, `bin/deploy-now.sh` | Group context (partial): bounded slots and workspace backups; corresponding legacy cleanup or sync unqualified | Unknown |
+
+## Bin scope and caller corrections
+
+A December 13, 2026 read-only comparison found 567 file or symlink names under legacy `bin/` outside `__pycache__` and `.pytest_cache`. The 247 names matching the inventory’s extension and test exclusions equal the set of names in the main inventory and the union of the three supplements. One of the 247, `job-tools/gh_poll_queries.py`, aliases `gh_poll_queries.py`. Counts refer to paths. No legacy code was run, sourced or imported.
+
+The other 320 paths comprise 267 Python test files, one browser test helper, one test launcher, 40 files under `fixtures/`, two command aliases, one additional executable, one retention configuration, four Markdown inputs or notes and three other files (`.gitignore`, `base`, `--dry-run`). The latter two have no executable bit or shebang. The browser helper `test_page_proofs_browser.mjs` is invoked from `test_page_proofs.py:152`. The test launcher is also part of the operational check path.
+
+The table uses paths relative to legacy `bin/` unless a sibling directory is named. Ranks refer to responsibilities in `docs/Legacy Priorities.md`. Every additional item below has unknown individual execution and commander benefit in this static check. No new historical or utility claims follow from the caller links.
+
+| Additional path | Caller and purpose | ac comparison and investigation rank |
+|---|---|---|
+| `prep-tools/pnpm` | Lines 4–12 require the original executable, route particular install, package build and type-check arguments to `seat_mechanics.py`, and pass other arguments through. The named Python target is missing in this checkout. No caller setting up this wrapper was established in the scanned sources. | Absent for this adapter. `docs/Development.md` and `tools/xtask/pins.rs` describe the pinned npm runner. Rank 19 pending evidence of a current consumer. |
+| `job-tools/gh`, `job-tools/pnpm` | Symlinks to the respective Python shims already covered in G–P. `job_paths.py:45–48` places their directory on PATH. The tick and fastgate service files also name it at lines 11 and 12 respectively. | Inherit each target's G–P comparison. PATH enables selection without proving which executable ran. |
+| `test-all.sh` | `check-script.sh:13` runs it outside fast mode. Line 4 delegates to `check_script.py --unit-tests`, selected at line 532. | Partial. `docs/Development.md` describes the current verification runner. The old Python suites differ. Rank 6. |
+| `retention-keep.json` | `retention.py:13` reads the preservation map. Entries describe resource owners. | Absent for this specific map. See the `retention.py` comparison in Q–Z. Rank 11. |
+| `retro/metrics.md`, `retro/write-prompt.md`, `retro/verify-prompt.md` | `retro/run.sh:7,13–18` copies metric definitions and supplies separate writing and verification inputs, including a second verification after correction. | Partial at the daily retrospective boundary in `docs/Operating Coverage.md`. Equivalence of these three inputs remains unverified. Rank 2. |
+| `jury-footer.md` | Footer instructions for report-only lanes. No reader established in this source scan. | No specific counterpart established in the review flow described by `docs/Landing.md`. Rank 19. |
+
+### Operational caller corrections
+
+Use the following references in place of weaker or misattributed references in the supplement rows. These identify caller code or registration. They do not establish activation, a historic run or user value.
+
+| Target | Static caller evidence |
+|---|---|
+| `promise.sh` | `main-watch.sh:55` calls `cycle`. `job.sh:50` and `hand-commit.sh:16` call `source-ok`. The wrapper executes `promise.py` at line 2. `promise_landing.py:247` constructs the Python store directly and supplies no wrapper evidence. Keep any sweep replay evidence scoped to the tested path. |
+| `hand-commit.sh` | `orchestration-pre-commit.sh:19` suggests manual use on refusal. `test_screen_agreement.py:80–81` invokes the wrapper in a test. An automatic production caller remains unknown. |
+| `side_tmux.py` | `seat-policy-publish.py:81` and `seats/runner-sync.mjs:25` describe distribution. `seats/skills/side/SKILL.md:23` instructs a side agent to run the helper. |
+| `main-watch.sh`, `main_codex_watch_worker.py`, `main_codex_decisions.py` | `main_watch_runner.py:21,25` launches the shell script. Lines 65–66 select the worker and decision script, passed to the supervisor at lines 96 and 119. |
+| `main_codex_stdio_worker.py` | `main_comment_runner.py:24–25` selects and supervises the stdio worker. `main_codex_worker.py` is a separate older target exercised by `test_report_comments.py:446`. |
+| `main_codex_background.py`, `main_session.py`, `main_codex_compact.py` | `main_codex_turn.py:81–83,87–91` launches the background runner and resume command. `main_codex_setup.py:29–32` constructs the compact hook registrations. |
+| `perf_ci.py`, `orch-web-check.sh`, `pageshot.sh` | `fresh_eye_facts.py:998,1009` starts the perf script. `lint_gate.py:143–146` runs the web checker when present. `page_land_shot.py:80–81` runs the tree’s capture script with a local fallback. |
+| `retention.py`, `refresh-probe.sh`, `room-transport.py` | Use `completion.py:19,500,571`, `deploy-now.sh:137` and `systemd/ceal-room.service:7` respectively. The entries at `retention-keep.json:24,32,25` are metadata only. |
+
+### Test paths where operational callers remain uncertain
+
+These source references show test intent only. Preserve the existing historical evidence and rank for each row. Test code can establish a possible call path without establishing that a test ran.
+
+| Target | Test or fixture reference |
+|---|---|
+| `admin-browser.sh`, `blocked_settle_proposals.py` | `test_admin_browser.py:7,16` invokes the wrapper. `test_blocked_mock.py:57,69` imports and calls the proposal helper. |
+| `board_pr_support.py`, `contract_test_support.py` | Test imports at `test_ci_board.py:8` and `test_ci_runner_loss.py:9`. |
+| `dated-job.sh`, `exp_d663_measure.py`, `focus_check.py` | `test_dated_job.py:21`, `test_d663.py:92` and `test_main_watch.py:162` invoke these targets. `analyze/orch_wake.py:90` recognizes a command name only. |
+| `install-hooks.sh`, `install-units.sh` | `test_hooks.py:23` and `test_units.py:39` invoke installers against test destinations. |
+| `main_speech_archive.py`, `partial_retry.py` | `test_main_speech_archive.py:34` calls the archive installer. `test_gate_pass_carry.py:85–86` invokes the retry script. `review_unknown_retry.py:64` prints a suggested command. |
+| `orchestration-post-commit.sh` | `test_orchestration_snapshot.py:26,48` copies a test hook and commits in that fixture. No installation in the production checkout follows from this test. |
+
+The scanned source areas were `bin`, `systemd`, `seats`, `analyze`, `mods` and `claude-hooks`, with selected documentation checks. No installed schedule for `retro/run.sh` or operating caller of `tree-shellcheck.sh` was established here. External schedules, dynamic command construction and human invocations remain open. Existing historical evidence and direct user requests should continue to determine priority.
 
 ## Examined execution paths and comparisons
 

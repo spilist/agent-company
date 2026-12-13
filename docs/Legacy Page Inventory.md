@@ -49,3 +49,28 @@ All paths in this table are relative to `analyze/orch-web/src/lib/`. Each compon
 |---|---|---|
 | `.githooks/pre-push` | Git's pre-push hook when manually linked as described in the file; only allows HEAD, runs `bin/check-script.sh --suite-once`, and refuses a push if HEAD moves during the gate. `design/tool-drift.md:154` names `bin/remote_sync.py` as the sync owner. | Partial: `.githooks/pre-commit` and `make verify` gate ac development, but do not establish identical push-time protection. `design/tool-drift.md:154` records operator decision d643 A for the private remote without CI, and a scratch remote test; the currently installed hook and its actual invocations remain unknown. Rank 6. |
 | Cron definitions | No `crontab`, `/etc/cron`, `cron.d` or `cron job` reference was found by text search in legacy `systemd/`, `design/`, and `bin/` excluding test files. The declared periodic timers are inventoried in [Legacy Automation Inventory](<Legacy Automation Inventory.md>). | Partial: ac delivery and standing conditions exist; scheduled duties are not established. On 2026-12-10 a read-only `crontab -l` returned `no crontab for hwidong`; other users, system cron and past installations were not inspected. A source search does not establish that no external cron task ran. Rank 8. |
+
+## Page and comment evidence
+
+The adjacent analysis cache's `comments.sqlite` was opened with `mode=ro&immutable=1`. Count only `comment` rows with `author='operator'` and `deleted IS NULL`, grouped by stored path. An immutable view can omit uncheckpointed writes. These are historical page associations, not page loads, unique users, delivery receipts or evidence that a specific Svelte component ran. Counts are grouped by page family.
+
+| Legacy page under the orchestration prefix | Rows | Rank |
+|---|---:|---:|
+| `index.html` | 228 | 17 |
+| `sessions.html` | 214 | 17 |
+| `dN.html`, 21 paths | 61 | 13 |
+| `prompt.html` | 14 | 4 |
+| `wake.html` | 7 | 8 |
+| `decisions.html` | 6 | 13 |
+| `structure.html` | 6 | 17 |
+| Historical `first.html`, outside the current route table | 9 | 17 |
+
+The 545 rows include 536 on paths in the inspected router. No qualifying rows were found for the promise, numbered goal or demo routes. P49 and P51 in `design/page-proofs.md` independently record direct requests for promise completion and demo navigation, dates, results and scenario tables. Retain the current partial promise and absent demo comparisons.
+
+The report prefix has 130 rows on 25 paths. Fourteen rows span five retro pages. Daily pages have three on 2026-11-25, three on 11-28 and six on 12-02. The November monthly and fourth weekly reports have one each, IDs 974 and 1230. The December organization report has 18, IDs 961–1267. Team statistics have 11 on the November path and one on December 1, IDs 933–1021 and 920 respectively. `analyze/orch-web/src/lib/Structure.svelte:31–36` links organization, statistics and monthly, weekly and daily reports. The comments establish historical use of those destinations without attributing the navigation path.
+
+### Report delivery callers and UI support
+
+- Rank 7, **partial**. `analyze/server.py:102,106,110` delegates GET, HEAD and POST to the handler imported in `analyze/report_comments.py:28`. The latter uses `report_comment_delivery.py` for outbox and attachment handling at lines 93–94 and the event holder at 275, `report_comment_owed.py` for unanswered operator checks at 411 and 462 and `report_comment_display.py` for thread display at 599. `report_comments_http.py:157` serves `report_comments_web/client.js`, `paste.js` and the shared reference renderer. [Workspace](../web/Workspace.md) covers conversations, attachments and reply obligations. Historical report import and per-helper execution are unknown.
+- Rank 17 unless noted. The router imports eleven views. All nineteen nested Svelte component caller lists match the [page inventory](<Legacy Page Inventory.md>). `routes/+layout.ts` disables server rendering and prerendering. `routes/+layout.svelte` wraps routed content. Under `src/lib/`, `read.svelte.ts` supplies live data to the eleven views and board, and the base path and timestamp type to the shell. `Board.svelte` imports `board.ts` and `timeline.ts` for layout and intervals. `Team.svelte` uses `team.ts` for member and wait facts. `Sessions.svelte`, `SessionLog.svelte` and `First.svelte` use `sessions.ts` for session rows and operator waiting time. `DecisionCard.svelte` and `Words.svelte` use `time.ts`. `board.ts` imports `reference.ts`. `Promises.svelte` uses `group.ts` to group by condition (rank 1). `Diagram.svelte` uses `diagram.ts` for route diagrams (rank 8). `board.css` styles Board and Structure, `sessions.css` styles Sessions. Preserve the corresponding parent comparisons and unknown individual use. `fixture.ts` and `board-feed.golden.json` have test callers only in this source search.
+- Rank 6. For the current push boundary cite `.githooks/pre-push`, `docs/Development.md` and `cargo xtask verify`. The outgoing history check and full verification are separate. Legacy hook installation remains unknown.
