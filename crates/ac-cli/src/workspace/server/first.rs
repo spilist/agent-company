@@ -2,7 +2,10 @@
 // with only the rows they refer to. Every row is cut from the board view, so nothing is decided
 // again here; a row the screen draws is the same row the full board carries.
 use super::{Value, json};
-use crate::workspace::Result;
+use crate::{
+    journal::types::Task,
+    workspace::{Result, types::Comment},
+};
 use std::collections::BTreeSet;
 
 fn ids<'a>(rows: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> + 'a {
@@ -35,7 +38,7 @@ fn only(row: &Value, fields: &[&str]) -> Value {
     )
 }
 
-pub(super) fn project(view: &Value) -> Result<Value> {
+pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Result<Value> {
     let decisions = view["decisions"].clone();
     let by_id = |id: &str| {
         view["questions"]
@@ -109,19 +112,19 @@ pub(super) fn project(view: &Value) -> Result<Value> {
             _ => false,
         };
     }
-    let tasks: Vec<Value> = kept(&view["journal"]["tasks"], "id", &tasks)
-        .into_iter()
+    let tasks: Vec<Value> = work
+        .iter()
+        .filter(|task| tasks.contains(&task.id))
         .map(|task| {
-            let titles: Vec<Value> = task["revisions"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|r| json!({"title": r["title"]}))
+            missions.insert(task.mission.clone());
+            let titles: Vec<Value> = task
+                .revisions
+                .iter()
+                .map(|r| json!({"title": r.title}))
                 .collect();
-            json!({"id": task["id"], "mission": task["mission"], "revisions": titles})
+            json!({"id": task.id, "mission": task.mission, "revisions": titles})
         })
         .collect();
-    missions.extend(ids(&Value::Array(tasks.clone()), "mission").filter_map(text));
     let missions = kept(&view["journal"]["missions"], "id", &missions);
 
     for q in &questions {
@@ -161,12 +164,9 @@ pub(super) fn project(view: &Value) -> Result<Value> {
         .filter_map(|t| text(&t["id"]))
         .collect();
     let mut comments = Vec::new();
-    for comment in view["comments"].as_array().into_iter().flatten() {
-        if comment["thread"]
-            .as_str()
-            .is_some_and(|t| unnamed.remove(t))
-        {
-            comments.push(only(comment, &["thread", "body"]));
+    for comment in messages {
+        if unnamed.remove(&comment.thread) {
+            comments.push(json!({"thread": comment.thread, "body": comment.body}));
         }
     }
     // Pages whose title the decisions' words may name; the client keeps its own matching.
