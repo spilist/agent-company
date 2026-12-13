@@ -139,7 +139,9 @@ The worker designs the method.
 
 Before starting overlapping work, check the task, current destination and any session the commander identified.
 [Coordinate with the existing session](<../../../docs/design/Relief.md#coordinate-an-existing-session>) when it already owns part of the result.
-Keep one publisher per destination. Record the handoff and the verified result in the owning ac conversation so a successor can continue without asking for a recap.
+Steer changes to current work through a supported active-turn channel. Queue independent follow-ups only.
+A queued message is still waiting. Track it until the receiver acknowledges the ID. Never rely on the commander to submit it.
+Keep one publisher per destination and hold conflicting actions until acknowledgement. Record the method and verified result in ac.
 
 When telling the commander you will do something, send those words with the `promise` operation, naming the commander comment ID and deadline in the same request.
 Use `in_reply_to` on a reply or work request to record how that message was handled, and `outcome: "declined"` with a nonblank `reason` on a reply when it will not be done.

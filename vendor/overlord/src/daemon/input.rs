@@ -54,8 +54,7 @@ pub(super) fn runs_session(sessions: &[Session], pane: &str, expected: &str) -> 
 }
 
 /// Why the agent in `pane` would not take input as a new message, if it would not:
-/// what is typed while it works is queued into the running turn, and at a question
-/// or an approval prompt it is the answer.
+/// A busy CLI may steer its current turn, queue a later turn or answer a prompt.
 pub(super) fn idle_refusal(sessions: &[Session], pane: &str) -> Option<&'static str> {
     let Some(s) = sessions.iter().find(|s| s.pane.id == pane && s.has_agent()) else {
         return Some("pane does not run an agent");

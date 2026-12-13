@@ -82,11 +82,30 @@ Keep the same request ID across recovery.
 For an outside session that the commander has specifically authorized main to contact, main can coordinate directly as an operator.
 This grants no commission, project credential or standing permission to type into other terminals.
 
-1. Confirm the machine, tmux server, pane, foreground agent and active conversation together. Check the repository the agent is actually editing. Its working directory can be a sibling checkout.
-2. Inspect the relevant state. Preserve drafts, questions and active turns. If identity or readiness is uncertain, leave input untouched. Never relax the automatic receiver checks.
-3. In the verified empty prompt, send one literal message with a unique handoff ID, the desired result, who owns deployment, the observed revision and the limits of the request. Use literal paste with a separate submit. Check the pane again before submitting. On an uncertain send, inspect before retrying.
-4. Distinguish submission, acknowledgement and a result citing that ID. Check the actual revision and the running service independently. Preserve both contributors' work and stop a conflicting publish when the destination changes.
-5. In the [owning conversation](../../web/Workspace.md#use-a-delegated-cli), record the ID, method, observation and remaining uncertainty with an authenticated comment. Keep private terminal details out of public changes. Manual communication cannot establish automatic delivery or technical acceptance.
+Choose the timing from the work that depends on the message.
+
+| Intent | Action | Evidence |
+|---|---|---|
+| Change work already in progress, especially who may publish | Steer the active turn through a supported channel for that exact conversation. Hold the dependent action until acknowledged. | The receiving agent cites the request ID and changed plan before acting. |
+| Independent follow-up | Queue for the next turn and check back. | A queue entry proves only that the request is waiting. |
+| Start a new turn | Submit to a verified idle session with an empty input and no open question. | Verify receipt and then check the result independently. |
+
+Confirm the machine, pane, foreground agent, conversation and actual repository together.
+Use one request ID. Include the desired result, deployment owner, revision and limits.
+Preserve existing drafts, pending questions and other queued inputs.
+If the intended channel is unavailable, record the outstanding handoff and keep checking it.
+Never depend on a person to promote a queued request.
+Before any retry check the transcript and the workspace for the original ID.
+
+In a live Codex trial, Tab left the request queued while the agent worked.
+The agent independently discovered its local guide before the request arrived.
+The operator pressed Enter and the agent then acknowledged the ID in the same turn.
+Attribute that promotion to the operator. A queued item and a related reply without the ID are insufficient evidence of steering.
+Key meanings depend on the CLI and its current mode. Never automate Enter against a busy screen or use the trial as a keyboard recipe.
+See [busy receivers](<Reaching A Busy Receiver.md>) and [live delivery evidence](<Live CLI Delivery Qualification.md>).
+
+Record timing, sender, acknowledgement and result in the [owning conversation](../../web/Workspace.md#use-a-delegated-cli).
+Keep private terminal details out of public changes. Verify the actual revision and running service independently.
 
 A live trial joined two checkouts after independent releases had replaced one another. Both commits survived the merge. The second session confirmed the integrated revision and browser behavior on its machine. Main checked the public and private views separately and recorded the observations in the original goal. A follow-up used a new ID and verified the new release on both machines.
 
