@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Publication, Workspace } from './workspace.ts';
   import { wikiAddress } from './wikiLinks.ts';
-  import { excerpt, publicationLabel, unread } from './publicationReading.ts';
+  import { excerpt, publicationLabel } from './publicationReading.ts';
 
   let { data, root, links }: { data: Workspace; root: string; links: Workspace['links'] } = $props();
   const pages = $derived.by(() => {
@@ -9,22 +9,19 @@
     return data.wiki.publications.filter(page => addresses.has(wikiAddress(root, page.id)))
       .sort((a, b) => (b.resolved_at ?? '').localeCompare(a.resolved_at ?? ''));
   });
-  let revision = $state(0);
-  const refresh = () => revision++;
   const current = $derived(pages.filter(page => page.current));
   const archive = $derived(pages.filter(page => !page.current));
   const published = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' });
 </script>
 
-<svelte:window onpageshow={refresh} onstorage={refresh} />
 {#snippet row(page: Publication, latest = false)}
   <a data-sveltekit-reload href={wikiAddress(root, page.id)} aria-label={page.title} aria-describedby={`info-${page.id} when-${page.id}`}>
     <strong>{page.title}</strong>
     <span class="description" id={`info-${page.id}`}>{excerpt(page)}</span>
     <span class="meta" id={`when-${page.id}`}>
       {#if page.resolved_at}<time datetime={page.resolved_at}>{published.format(new Date(page.resolved_at))}</time>{:else}Date unavailable{/if}
-      {#if latest && page.observation === 'matching' && page.html != null}
-        {#key revision}{#if unread(root, data.actor, page)}<b>Unread in this browser</b>{/if}{/key}
+      {#if latest && page.observation === 'matching' && page.html != null && !data.read_publications?.includes(page.id)}
+        <b>Unread</b>
       {/if}
       {#if !page.current || page.progress}<span>{publicationLabel(page)}</span>{/if}
     </span>
