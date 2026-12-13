@@ -15,31 +15,7 @@
 use crate::journal::types::{Journal, Outcome};
 use serde::Serialize;
 
-/// An RFC 3339 UTC stamp like `2026-12-10T13:58:34.510Z` as seconds since the epoch.
-pub(crate) fn seconds(at: &str) -> Option<i64> {
-    let (date, time) = at.split_once('T')?;
-    let mut days = date.split('-');
-    let year: i64 = days.next()?.parse().ok()?;
-    let month: i64 = days.next()?.parse().ok()?;
-    let day: i64 = days.next()?.parse().ok()?;
-    let clock = time.trim_end_matches('Z');
-    let mut parts = clock.split(':');
-    let hour: i64 = parts.next()?.parse().ok()?;
-    let minute: i64 = parts.next()?.parse().ok()?;
-    let second: i64 = parts.next()?.split('.').next()?.parse().ok()?;
-    let adjusted = if month <= 2 { year - 1 } else { year };
-    let era = if adjusted >= 0 {
-        adjusted
-    } else {
-        adjusted - 399
-    } / 400;
-    let year_of_era = adjusted - era * 400;
-    let shifted = (month + 9) % 12;
-    let day_of_year = (153 * shifted + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    let days = era * 146097 + day_of_era - 719468;
-    Some(days * 86400 + hour * 3600 + minute * 60 + second)
-}
+use super::task_time::seconds;
 
 #[derive(Serialize)]
 pub struct SortieStats {

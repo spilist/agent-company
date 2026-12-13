@@ -12,7 +12,7 @@
 //! `ac workspace look` reads it locally and shows no number without a source.
 
 use super::board::{ThreadView, generated};
-use super::stats;
+use super::task_time;
 use super::types::{QuestionView, Target};
 use crate::journal::generated::Phase;
 use crate::journal::types::{Journal, Outcome, Task};
@@ -111,8 +111,8 @@ fn idle_since(journal: &Journal, mission: &str) -> Option<(String, Option<u64>)>
     }
     let report = best?;
     let seconds = match (
-        stats::seconds(&report.recorded_at),
-        stats::seconds(&journal.observed_at),
+        task_time::seconds(&report.recorded_at),
+        task_time::seconds(&journal.observed_at),
     ) {
         (Some(at), Some(now)) if at >= 0 && now >= 0 => Some(generated::idle_seconds(
             u64::try_from(at).unwrap_or(0),

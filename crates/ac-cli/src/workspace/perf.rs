@@ -1,7 +1,7 @@
 //! Installed state-build timing: one line per upgrade, read back as a board line.
 //!
 //! `ac workspace upgrade` times one `show()` after the units come back and appends
-//! `{rev, at, ms}` to `STORE/evidence/perf-series.jsonl` (30 days, 500 lines, flock;
+//! `{rev, at, ms, ci?}` to `STORE/evidence/perf-series.jsonl` (30 days, 500 lines, flock;
 //! the lock file is never unlinked, an OS lock releases on exit).
 //! `show()` and the level-0 text board read the last two valid lines and report
 //! current, previous and ratio; above the legacy 1.5x line (bin/perf_metrics.py:18)
@@ -24,6 +24,7 @@ pub const MAX_AGE_SECS: i64 = 30 * 24 * 3600;
 pub const STALE_SECS: i64 = 48 * 3600;
 #[derive(Debug, Serialize, Clone)]
 pub struct Perf {
+    history: Vec<Row>,
     pub level: Level,
     pub summary: String,
     pub rev: Option<String>,
@@ -34,10 +35,30 @@ pub struct Perf {
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
+pub(crate) struct Ci {
+    pub pr: u64,
+    pub run: u64,
+    pub queue_seconds: u64,
+    pub run_seconds: u64,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone)]
 struct Row {
+    #[serde(
+        default,
+        deserialize_with = "optional_ci",
+        skip_serializing_if = "Option::is_none"
+    )]
+    ci: Option<Ci>,
     rev: String,
     at: i64,
     ms: f64,
+}
+
+fn optional_ci<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Option<Ci>, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
 }
 
 fn series_file(store: &Path) -> PathBuf {
@@ -105,6 +126,9 @@ fn write_rows_atomic(file: &Path, rows: &[Row]) -> Result<()> {
 }
 
 fn read_rows(file: &Path) -> Vec<Row> {
+    if !file.is_file() {
+        return Vec::new();
+    }
     let Ok(text) = fs::read_to_string(file) else {
         return Vec::new();
     };
@@ -150,14 +174,16 @@ pub(crate) fn append(store: &Path, revision: &str, ms: f64) -> Result<()> {
     if !ms.is_finite() || ms <= 0.0 {
         return Err("perf ms must be positive and finite".into());
     }
+    let ci = super::landing::manual::installed_ci(revision);
     let evidence = store.join("evidence");
     fs::create_dir_all(&evidence)?;
     let file = series_file(store);
     let _guard = acquire_lock(&lock_file(store))?;
     let now = now_secs();
     let mut rows = read_rows(&file);
-    rows.retain(|r| now - r.at <= MAX_AGE_SECS && now - r.at >= -3600);
+    rows.retain(|r| (-3600..=MAX_AGE_SECS).contains(&now.saturating_sub(r.at)));
     rows.push(Row {
+        ci,
         rev: revision.to_string(),
         at: now,
         ms,
@@ -200,75 +226,61 @@ pub(crate) fn summary(view: &serde_json::Value) -> String {
 /// corrupt or read-failed states are unknown and never fail the board.
 /// A sample recorded for another revision never reads as current.
 pub(crate) fn status(store: &Path) -> Perf {
-    let unknown = |summary: &str| Perf {
+    let mut history = read_rows(&series_file(store));
+    history.reverse();
+    history.truncate(12);
+    let mut result = Perf {
+        history,
         level: Level::Unknown,
-        summary: summary.to_string(),
+        summary: "state-build: no record".into(),
         rev: None,
         ms: None,
         prev_ms: None,
         ratio: None,
         stale: true,
     };
-    let file = series_file(store);
-    if !file.is_file() {
-        return unknown("state-build: no record");
-    }
-    let installed = installed_rev(store);
-    let rows = read_rows(&file);
-    if rows.is_empty() {
-        return unknown("state-build: no record");
-    }
-    if let Some(installed) = &installed
-        && rows.last().is_some_and(|r| &r.rev != installed)
-    {
-        return unknown(&format!(
-            "state-build: no sample for installed build {installed} (latest {})",
-            rows.last().unwrap().rev
-        ));
-    }
-    if let Some(installed) = &installed
-        && let Some((pending_rev, pending_at)) = pending_at(store)
-        && &pending_rev == installed
-        && rows.last().is_some_and(|r| r.at <= pending_at)
-    {
-        return unknown(&format!(
-            "state-build: unmeasured for installed build {installed} (attempt pending)"
-        ));
-    }
-    if rows.len() == 1 {
-        let r = &rows[0];
-        let at = now_secs();
-        if at - r.at > STALE_SECS {
-            return unknown(&format!("state-build: stale {}", r.rev));
+    let Some(cur) = result.history.first() else {
+        return result;
+    };
+    if let Some(installed) = installed_rev(store) {
+        if cur.rev != installed {
+            result.summary = format!(
+                "state-build: no sample for installed build {installed} (latest {})",
+                cur.rev
+            );
+            return result;
         }
-        return Perf {
-            level: Level::Unknown,
-            summary: format!(
-                "state-build: one sample {} ({:.0}ms) — no ratio yet",
-                r.rev, r.ms
-            ),
-            rev: Some(r.rev.clone()),
-            ms: Some(r.ms),
-            prev_ms: None,
-            ratio: None,
-            stale: false,
-        };
+        if let Some((pending_rev, pending_at)) = pending_at(store)
+            && pending_rev == installed
+            && cur.at <= pending_at
+        {
+            result.summary = format!(
+                "state-build: unmeasured for installed build {installed} (attempt pending)"
+            );
+            return result;
+        }
     }
-    let cur = rows.last().unwrap();
-    let prev = &rows[rows.len() - 2];
-    let at = now_secs();
-    let stale = at - cur.at > STALE_SECS;
-    if stale {
-        return Perf {
-            level: Level::Unknown,
-            summary: format!("state-build: stale {} ({:.0}ms)", cur.rev, cur.ms),
-            rev: Some(cur.rev.clone()),
-            ms: Some(cur.ms),
-            prev_ms: Some(prev.ms),
-            ratio: None,
-            stale: true,
-        };
+    let prev = result.history.get(1);
+    result.stale = !(0..=STALE_SECS).contains(&now_secs().saturating_sub(cur.at));
+    if result.stale {
+        result.summary = format!("state-build: stale {} ({:.0}ms)", cur.rev, cur.ms);
+        if prev.is_none() {
+            return result;
+        }
     }
+    result.rev = Some(cur.rev.clone());
+    result.ms = Some(cur.ms);
+    result.prev_ms = prev.map(|r| r.ms);
+    if result.stale {
+        return result;
+    }
+    let Some(prev) = prev else {
+        result.summary = format!(
+            "state-build: one sample {} ({:.0}ms) — no ratio yet",
+            cur.rev, cur.ms
+        );
+        return result;
+    };
     let ratio = if prev.ms >= FLOOR_MS {
         Some(cur.ms / prev.ms)
     } else {
@@ -300,11 +312,8 @@ pub(crate) fn status(store: &Path) -> Perf {
     Perf {
         level,
         summary,
-        rev: Some(cur.rev.clone()),
-        ms: Some(cur.ms),
-        prev_ms: Some(prev.ms),
         ratio,
-        stale: false,
+        ..result
     }
 }
 
@@ -396,6 +405,9 @@ mod tests {
         for i in 0..(MAX_LINES as u64 + 10) {
             append(&store, &format!("r{i:04}"), 100.0).unwrap();
         }
+        let history = status(&store).history;
+        assert_eq!(history.len(), 12);
+        assert_eq!(history[0].rev, "r0509");
         let text = fs::read_to_string(series_file(&store)).unwrap();
         let lines: Vec<&str> = text.lines().collect();
         assert!(lines.len() <= MAX_LINES, "{}", lines.len());

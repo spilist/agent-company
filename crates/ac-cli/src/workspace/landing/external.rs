@@ -220,10 +220,10 @@ pub fn comments_from_api(comments: &[Value]) -> Vec<Comment> {
             author: c["user"]["login"].as_str().unwrap_or("").to_owned(),
             created: c["created_at"]
                 .as_str()
-                .and_then(crate::workspace::stats::seconds),
+                .and_then(crate::workspace::task_time::seconds),
             updated: c["updated_at"]
                 .as_str()
-                .and_then(crate::workspace::stats::seconds),
+                .and_then(crate::workspace::task_time::seconds),
         })
         .collect()
 }
