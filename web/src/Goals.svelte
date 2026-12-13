@@ -46,7 +46,7 @@
         <div class="goal board-card" data-goal={goal.mission}>
           <p class="goal-head">
             <a href={addressOf(data, root, `mission:${goal.mission}`)} onclick={e => inside(e, () => zoom(`mission:${goal.mission}`))}>{goal.title}</a>
-            {#if goal.closed}<span class="repo" data-closed>Closed · awaiting a decision</span>{/if}
+            {#if goal.closed}<span class="repo closed" data-closed>Closed · awaiting a decision</span>{/if}
             {#if goal.repository}<span class="repo"><a href={repositoryAddress(root, goal.repository)} onclick={e => inside(e, () => enter(goal.repository!))}>{goal.repository}</a></span>{/if}
           </p>
           <div class="squares-row" class:whole={shown(detail, false)}><Squares squares={drawn(squares, shown(detail, false))} /><button class="fold" data-conditions aria-label={`Conditions of ${goal.title}`} aria-expanded={shown(detail, false)} onclick={() => flip(detail, false)}>Conditions<span class="mark" aria-hidden="true">{shown(detail, false) ? '▾' : '▸'}</span></button></div>
@@ -86,6 +86,7 @@
   .goal-head { margin: 0; font-weight: 700; }
   .goal-head a { color: inherit; text-decoration: underline; text-underline-offset: .15em; overflow-wrap: anywhere; }
   .repo { margin-left: var(--g2); font-size: var(--fs-ui); color: var(--dim); font-weight: 400; }
+  .closed { white-space: nowrap; }
   .fold { min-height: var(--tap); padding: 0; background: none; font-size: var(--fs-ui); color: var(--fg); text-align: left; }
   .mark { margin-left: var(--g1); color: var(--dim); }
   .squares-row { display: flex; align-items: center; gap: var(--g4); }

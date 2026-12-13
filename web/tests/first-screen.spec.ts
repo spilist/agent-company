@@ -358,7 +358,7 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     await goals.locator(`[data-goal="${small}"] button[data-tally="awaiting"]`).click();
     await expect(goals.locator(`[data-goal="${small}"] .rows[data-tally="awaiting"] time`)).toHaveCount(1);
     // Opening every list still shows each undecided task once.
-    for (const tally of ['awaiting', 'cancelled']) await big.locator(`button[data-tally="${tally}"]`).click();
+    for (const tally of ['awaiting', 'remaining', 'cancelled']) await big.locator(`button[data-tally="${tally}"]`).click();
     for (const task of [late[2]!, accepted[0]!]) await expect(big.locator(`[data-task="${task}"]`)).toHaveCount(1);
     // Accepting the small goal's last task closes it; a question asked before that keeps its card,
     // standing and link, while the count of open goals drops.
