@@ -87,8 +87,9 @@ fn confirmed(root: &Path) -> Option<HashSet<(String, String)>> {
 
 pub(super) fn inputs(root: &Path) -> impl Serialize {
     // Registrations, confirmed starts and registered peer starts only accumulate.
-    // Only a requested start can be deleted. Count them without decoding every
-    // row or invalidating the page on unrelated seat heartbeat writes.
+    // Only a requested start can be deleted, and a peer reservation either
+    // registers or stays pending. Count them without decoding every row or
+    // invalidating the page on unrelated seat heartbeat writes.
     let registrations = storage::read_database(&root.join(DB)).ok().and_then(|db| {
         db.query_row("SELECT count(*) FROM worker_runs", [], |r| {
             r.get::<_, i64>(0)
@@ -104,9 +105,9 @@ pub(super) fn inputs(root: &Path) -> impl Serialize {
             )
             .ok(),
             db.query_row(
-                "SELECT count(*) FROM peer_starts WHERE state!='reserved'",
+                "SELECT count(*), coalesce(sum(state='reserved'), 0) FROM peer_starts",
                 [],
-                |r| r.get::<_, i64>(0),
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
             )
             .ok(),
         )
@@ -160,7 +161,11 @@ pub(super) fn collect(
             })
             .or_insert(run);
     };
-    for run in local_runs(root).unwrap_or_default().into_iter().chain(notes) {
+    for run in local_runs(root)
+        .unwrap_or_default()
+        .into_iter()
+        .chain(notes)
+    {
         record(run);
     }
     // The controller writes this ledger under the same lock that registers the peer's

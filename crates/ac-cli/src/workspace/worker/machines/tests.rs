@@ -104,7 +104,8 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
     let note = || {
         fs::write(
             root.join("worker-runs.json"),
-            json!([{"host":"remote","agent":"codex","session":"s","task":"1","test":false}]).to_string(),
+            json!([{"host":"remote","agent":"codex","session":"s","task":"1","test":false}])
+                .to_string(),
         )
         .unwrap();
     };
@@ -114,7 +115,11 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
         let row = &rows[&("remote".into(), "codex".into())];
         (row.automatic_work, json!(row.last)["seat_start"].clone())
     };
-    assert_eq!(seat_start(), (false, json!(null)), "a missing ledger is unknown");
+    assert_eq!(
+        seat_start(),
+        (false, json!(false)),
+        "every peer start writes the ledger, so without one there was none"
+    );
     let db = rusqlite::Connection::open(root.join("worker-resume.sqlite")).unwrap();
     db.execute_batch("CREATE TABLE peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;").unwrap();
     let insert = |task: &str| {
@@ -140,7 +145,8 @@ fn a_remote_start_counts_only_after_its_peer_registration() {
         (true, json!(true)),
         "the controller registered this peer start"
     );
-    db.execute("UPDATE peer_starts SET task='2' WHERE name='s'", []).unwrap();
+    db.execute("UPDATE peer_starts SET task='2' WHERE name='s'", [])
+        .unwrap();
     assert_eq!(
         seat_start(),
         (false, json!(false)),

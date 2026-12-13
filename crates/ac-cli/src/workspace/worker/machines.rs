@@ -354,10 +354,10 @@ pub(crate) fn project(
                         .unwrap_or_default();
                     // The local loop reads this CLI's configuration directly, so a
                     // disabled CLI is off there. A remote configuration is a survey
-                    // reading that expires and no peer start uses; it stays in
-                    // readiness instead of turning automatic pickup off.
-                    let configured = local
-                        && read.is_some_and(|r| r.configured == Some(false));
+                    // reading that expires; a stored one never authorizes or refuses a
+                    // peer start, which checks the survey sent with its request. It
+                    // stays in readiness instead of turning automatic pickup off.
+                    let configured = local && read.is_some_and(|r| r.configured == Some(false));
                     let enabled =
                         rules::enabled_for_rotation(status.enabled && !configured, skipped);
                     let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));

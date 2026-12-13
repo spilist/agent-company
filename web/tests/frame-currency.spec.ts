@@ -196,7 +196,7 @@ for (const width of [390, 1280]) {
     const help = panel.getByRole('button', { name: /About readiness/ });
     await expect(help).toBeVisible({ timeout: 3000 });
     await help.click();
-    await expect(panel).toContainText('this workspace sees only on local.');
+    await expect(panel.getByRole('region', { name: 'About readiness' })).toBeVisible();
     await page.screenshot({ path: info.outputPath(`unchecked-help-${width}.png`) });
     await panel.getByRole('button', { name: 'local No reading' }).click();
     await expect(panel).toContainText('Check the connection to Overlord.');

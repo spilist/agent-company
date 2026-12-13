@@ -185,7 +185,7 @@ for (const width of [390, 1280]) {
       const about = page.getByRole('region', { name: 'About readiness' });
       await expect(about).toContainText('Dates show the last report');
       await expect(about).toContainText('↻ marks a report from an automatic start.');
-      await expect(about).toContainText("A peer's timer is not observed, so a peer shows Auto unconfirmed: no current evidence, not a failure.");
+      await expect(about).toContainText("A peer's timer is not observed, so a peer never shows Auto in use; there Auto unconfirmed means no current evidence, not a failure.");
       await shot(page, info, `help-${width}`);
       await help.press('Enter');
       await expect(page.getByRole('region', { name: 'About readiness' })).toHaveCount(0);
@@ -216,7 +216,7 @@ for (const width of [390, 1280]) {
       await expect(code.locator('time')).toBeInViewport();
       await expect(code.locator('time')).toHaveText(/\d+\/\d+/);
       await expect(code).not.toHaveAccessibleName(/Test only/);
-      await expect(code).toHaveAccessibleName(/ · Start unknown, Auto off$/);
+      await expect(code).toHaveAccessibleName(/Last report [^·]+, Auto off$/);
       await expect(code.locator('.auto')).toHaveCount(0);
       // The controller registered this peer start, so the report is marked as automatic.
       const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'));

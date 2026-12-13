@@ -116,14 +116,15 @@ pub(super) struct PeerStart {
     pub registered: bool,
 }
 
-/// Every peer reservation, including finished ones. `None` means the ledger is missing or
-/// unreadable, so a remote origin is unknown rather than manual. Only a registered or
+/// Every peer reservation, including finished ones. Every peer start writes this ledger, so
+/// a missing file or table means none was recorded. `None` means the ledger cannot be read,
+/// so a remote origin is unknown rather than manual. Only a registered or
 /// finished row with its CLI is evidence of a start; a reserved row may hide a registration
 /// whose ledger update was lost, so it leaves its session's origin unknown.
 pub(super) fn evidence(store: &Path) -> Option<Vec<PeerStart>> {
     let path = store.join("worker-resume.sqlite");
     if !path.exists() {
-        return None;
+        return Some(Vec::new());
     }
     let db = storage::read_database(&path).ok()?;
     let table: Option<i64> = db
@@ -134,7 +135,9 @@ pub(super) fn evidence(store: &Path) -> Option<Vec<PeerStart>> {
         )
         .optional()
         .ok()?;
-    table?;
+    if table.is_none() {
+        return Some(Vec::new());
+    }
     let mut statement = db
         .prepare("SELECT name,task,host,agent,state FROM peer_starts")
         .ok()?;

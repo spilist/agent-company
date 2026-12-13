@@ -131,7 +131,7 @@
     {#if selected === 'help'}
       <section aria-label="About readiness">
         <p><strong>Ready</strong> means the CLI passed its checks. Dates show the last report, excluding tests. <strong>↻</strong> marks a report from an automatic start.</p>
-        <p><strong>Auto in use</strong> needs a seat loop observed running now, which this workspace sees only on <strong>{local?.host ?? 'the local machine'}</strong>. A peer's timer is not observed, so a peer shows <strong>Auto unconfirmed</strong>: no current evidence, not a failure. Turn Auto on or off in Settings → Seat loop.</p>
+        <p><strong>Auto in use</strong> needs a seat loop observed running now, which this workspace sees only on <strong>{local?.host ?? 'the local machine'}</strong>. A peer's timer is not observed, so a peer never shows Auto in use; there <strong>Auto unconfirmed</strong> means no current evidence, not a failure. Turn Auto on or off in Settings → Seat loop.</p>
         <p>Select a machine or status for details.</p>
       </section>
     {:else if host}

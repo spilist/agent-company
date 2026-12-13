@@ -487,7 +487,8 @@ A report does not establish acceptance or slot release.
 The report field `seat_start` is true for a confirmed local seat-loop start or, on a peer, a registered or finished peer start for the same session and task.
 It is false when the readable ledger has no matching record.
 Automatic resumes, manual launches and peer pickup can lack that record.
-A missing or unreadable ledger leaves the delivery's origin unknown (`null`), as does a peer reservation whose registration was not recorded as complete.
+Every peer start writes the controller's peer ledger, so its absence means none was recorded.
+A missing local seat ledger, an unreadable ledger or a peer reservation whose registration was not recorded as complete leaves the delivery's origin unknown (`null`).
 [Rotation.lean](../../journal/spec/Rotation.lean) keeps each host's evidence to its own ledger.
 
 Only a recorded automatic start for the same session and task can establish automatic use.
