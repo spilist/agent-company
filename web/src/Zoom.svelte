@@ -3,7 +3,7 @@
   import Squares from './Squares.svelte';
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
-  import { actorName, boardOf, addressOf, repositoryAddress, type Draft, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
+  import { actorName, areaGoals, boardOf, addressOf, repositoryAddress, type Draft, type Goal, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, board, up, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
   const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
   const drawn = $derived(boardOf(data, board.key));
@@ -40,7 +40,13 @@
     {/if}
   {/if}
   {#if board.kind === 'area'}
-    <ul class="products">{#each board.goals as id (id)}<li><a href={addressOf(data, root, `mission:${id}`)}>{data.goals.find(g => g.mission === id)?.title}</a></li>{:else}<li class="muted">No goal names this area yet.</li>{/each}</ul>
+    {@const members = areaGoals(data, board)}
+    {#snippet links(goals: Goal[])}
+      <ul class="products">{#each goals as item (item.mission)}<li><a class="goal-link" href={addressOf(data, root, `mission:${item.mission}`)}>{item.title}</a></li>{/each}</ul>
+    {/snippet}
+    {#if !board.goals.length}<p class="muted">No goal names this area yet.</p>{/if}
+    {#if members.open.length}<h2 class="secondary">Open goals</h2>{@render links(members.open)}{/if}
+    {#if members.closed.length}<details><summary>Closed goals ({members.closed.length})</summary>{@render links(members.closed)}</details>{/if}
     {#if board.readings.length}<h2 class="secondary">Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}
   {/if}
   <h2 class="conversations-heading">Conversations</h2>
@@ -68,5 +74,7 @@
   .products { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--g1); }
   .products li { overflow-wrap: anywhere; min-width: 0; }
   .products span { display: block; color: var(--dim); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .goal-link { display: flex; align-items: center; min-height: var(--tap); }
+  summary { cursor: pointer; line-height: var(--tap); }
   .canvas { padding: var(--g2) 0; }
 </style>

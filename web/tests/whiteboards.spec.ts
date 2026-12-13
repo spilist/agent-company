@@ -191,3 +191,44 @@ test('opening the page through a recognised tailnet identity never draws the acc
     await expect(other.getByLabel('Access key', { exact: true })).toBeVisible();
   } finally { await f.close(); }
 });
+
+test('area cards count placed goals and zoom keeps closed goals behind their own disclosure', async ({ page }, info) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const home = f.origin + '/agent-company/ac';
+    const place = async (title: string, closed: boolean) => {
+      const task = (await f.apply('commander', { operation: 'open', title, body: title, requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object;
+      const mission = f.show().goals.find(g => g.work.some(w => w.task === task))!.mission;
+      await f.apply('commander', { operation: 'place_goal', mission, area: 'board', previous: null, reason: 'This goal concerns the board.' });
+      if (closed) await f.apply('commander', { operation: 'cancel', task, expected: f.thread(task).basis.task!.expected, reason: 'Retired design.' });
+      return mission;
+    };
+    const closed = await place('Earlier layout', true);
+    const open = await place('Readable board on a phone', false);
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(home);
+      const card = page.locator('[data-board="area:ac:board"]');
+      await expect(card).toContainText('1 open · 1 closed');
+      await expect(page.locator('[data-board="area:ac:conversation"]')).toContainText('0 goals');
+      await card.screenshot({ path: info.outputPath(`area-card-${width}.png`) });
+      await card.getByRole('link', { name: 'The board' }).click();
+      const area = page.locator('[data-zoom="area:ac:board"]');
+      const active = area.getByRole('link', { name: 'Readable board on a phone' });
+      const archived = area.getByRole('link', { name: 'Earlier layout' });
+      await expect(active).toBeVisible();
+      await expect(archived).toBeHidden();
+      await area.screenshot({ path: info.outputPath(`area-${width}.png`) });
+      await area.getByText('Closed goals (1)').click();
+      await expect(area.locator('li a')).toHaveText(['Readable board on a phone', 'Earlier layout']);
+      await area.screenshot({ path: info.outputPath(`area-expanded-${width}.png`) });
+      await archived.click();
+      await expect(page.locator(`[data-zoom="mission:${closed}"]`)).toBeVisible();
+      await page.goBack();
+      await active.click();
+      await expect(page.locator(`[data-zoom="mission:${open}"]`)).toBeVisible();
+    }
+  } finally { await f.close(); }
+});

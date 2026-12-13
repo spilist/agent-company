@@ -211,6 +211,10 @@ export function keyOfTarget(data: Workspace, target: Target): string {
   const mission = target.kind === 'mission' ? target.id : target.kind === 'task' ? data.journal.tasks.find(t => t.id === target.id)?.mission : undefined;
   return mission && data.boards.list.some(b => b.key === `mission:${mission}`) ? `mission:${mission}` : 'other';
 }
+export function areaGoals(data: Workspace, board: Whiteboard) {
+  const members = data.goals.filter(goal => board.goals.includes(goal.mission));
+  return { open: members.filter(goal => !goal.closed), closed: members.filter(goal => goal.closed) };
+}
 /** What a post-it written on a whiteboard is about: its goal, or main; an area has no target. */
 export const targetOf = (board: Whiteboard): Target | null => board.kind === 'goal' ? { kind: 'mission', id: board.key.slice('mission:'.length) } : board.kind === 'other' ? { kind: 'main' } : null;
 export function boardOf(data: Workspace, key: string): Board | undefined {
