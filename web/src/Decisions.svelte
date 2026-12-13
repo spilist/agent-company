@@ -49,7 +49,7 @@
         {#if question.supersedes}<span class="replaces">This question replaces an earlier decision.</span>{/if}
         <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {waited(since)}</time>
         <span class="board"><span class="label">{goal ? 'Goal' : 'Board'}</span> <a href={addressOf(data, root, keyOfTarget(data, board))} title={goal?.title ?? parentTitle(data, thread.target)} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span>
-        {#if home && !repository}<span class="home"><span class="label">Repository</span> <a href={repositoryAddress(root, home)} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}
+        {#if home && !repository}<span class="home"><span class="label">Repository</span> <a href={repositoryAddress(root, home)} title={home} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}
       </p>
     </article>
   {/each}
@@ -72,12 +72,15 @@
   .also { display: flex; flex-wrap: wrap; gap: 0 var(--g4); margin-top: var(--g2); padding: var(--g1) 0 var(--g1) var(--g5); border-left: 3px solid var(--need); text-decoration: none; overflow-wrap: anywhere; }
   .also b { color: var(--need); font-weight: 600; }
   @media (max-width: 650px), (pointer: coarse) {
-    .facts a { display: inline-flex; align-items: center; min-height: var(--tap); }
+    .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+    .facts:has(.home) { grid-template-columns: auto minmax(var(--width-goal-name), 1fr) auto; }
     .also { padding-top: var(--g6); padding-bottom: var(--g6); }
-    .facts b, .facts .replaces { flex-basis: 100%; }
-    .facts .board, .facts .home { position: relative; display: flex; align-items: center; gap: var(--g2); }
-    .facts .board { flex: 1 1 0; min-width: var(--width-goal-name); }
-    .facts .board a { display: block; min-width: 0; line-height: var(--tap); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .facts b, .facts .replaces { grid-column: 1 / -1; }
+    .facts .board, .facts .home { position: relative; min-width: 0; display: flex; align-items: center; gap: var(--g2); }
+    .facts a { display: block; min-width: 0; line-height: var(--tap); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   }
-  @media (max-width: 650px) { .facts .label { position: absolute; inset: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
+  @media (max-width: 650px) {
+    .facts:has(.home) { grid-template-columns: auto minmax(0, 1fr) fit-content(22%); }
+    .facts .label { position: absolute; inset: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
 </style>

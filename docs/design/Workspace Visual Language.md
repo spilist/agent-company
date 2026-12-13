@@ -70,7 +70,7 @@ Grid tracks, positioning, heights, styles written by scripts and the meaning of 
 
 Use `/agent-company/design/?only=stack&capture=1&theme=dark` and its light counterpart for the live composition.
 The [browser check](../../web/tests/first-screen.spec.ts) compares actual fields and records with the inner edges of their container, checks surface roles and opens the touch keyboard.
-The same check keeps each decision fact row on one line at 390 and 844 and puts goals in columns at 1280.
+The same check keeps each decision fact row on one line at 390 and 844 even with a 32-character repository name and puts goals in columns at 1280.
 Keep the desktop example wide enough to expose an accidental reading-column limit.
 
 ## Reference and result

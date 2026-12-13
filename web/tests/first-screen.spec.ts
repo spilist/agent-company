@@ -376,18 +376,19 @@ test('desktop collapsed sidebar still shows decisions in the stage', async ({ pa
 // Level 0 with five goals and three decisions, photographed at the three widths the commander uses.
 // The waits are days long and one goal lives in another repository, so the facts row carries real lengths.
 const DENSITY_SIZES = [{ name: '390x844-touch', width: 390, height: 844, touch: true }, { name: '844x390-touch', width: 844, height: 390, touch: true }, { name: '1280x800', width: 1280, height: 800, touch: false }, { name: '1920x1080', width: 1920, height: 1080, touch: false }] as const;
+const LONG_REPOSITORY = 'installation-observations-review';
 const DENSITY_GOALS = [
-  ['First use works without my help', 'overlord', ['Observe the installation journey', 'Name the failing caller']],
+  ['First use works without my help', LONG_REPOSITORY, ['Observe the installation journey', 'Name the failing caller']],
   ['Proofs replace tests', 'ac', ['No comments except annotations', 'Fresh-eye as more meaningful input']],
   ['Page follows the legacy style', 'ac', ['페이지 스타일']],
   ['작업자가 main을 기다리는 일 줄이기 (레거시 hook·cron에서)', 'ac', ['빈 슬롯이 있으면 각 머신이 스스로 일을 집는다', 'Reading follows links in place, like Obsidian, and comes back', 'Noninteractive duty officer']],
   ['진행 중인 목표를 제품의 영역별로 찾는다', 'ac', ['영역에서 목표를 찾고 요청 상대와 설치별 성능을 확인한다']],
 ] as const;
-// The goals region measured at 1280x800 on eb021f3b with this seed, before goals shared the width.
+// The goals region measured at 1280x800 on eb021f3b with the shorter repository name, before goals shared the width.
 const GOALS_HEIGHT_BEFORE = 475;
 
 async function seedDensity(f: Fixture, page: Page) {
-  await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'A goal of another repository.' });
+  await f.apply('commander', { operation: 'repository', slug: LONG_REPOSITORY, remote: null, reason: 'A goal of another repository.' });
   await f.connect(page);
   const first = await f.say(page, 'Make first use work without my help.');
   await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
@@ -431,6 +432,12 @@ test('level 0 keeps each decision fact row on one line on a phone and lays goals
       await expect(decisions.locator('time').first()).toContainText('2d 14h');
       await expect(decisions.locator('.facts b')).toHaveCount(1);
       await expect(decisions.locator('.facts .replaces')).toHaveCount(1);
+      const repository = decisions.getByRole('link', { name: LONG_REPOSITORY, exact: true });
+      await expect(repository).toHaveAttribute('title', LONG_REPOSITORY);
+      await expect(repository).toHaveAttribute('href', '/agent-company/' + LONG_REPOSITORY);
+      const link = await repository.boundingBox();
+      expect(link!.width).toBeGreaterThanOrEqual(44);
+      if (size.touch) expect(link!.height).toBe(44);
       const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
       await expect(goals.locator('[data-goal]')).toHaveCount(DENSITY_GOALS.length);
       await page.evaluate(() => scrollTo(0, 0));
@@ -447,7 +454,7 @@ test('level 0 keeps each decision fact row on one line on a phone and lays goals
       const columns = await goals.locator('[data-goal]').evaluateAll(cards => new Set(cards.map(card => Math.round(card.getBoundingClientRect().left))).size);
       const height = await goals.evaluate(el => Math.round(el.getBoundingClientRect().height));
       const overflow = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('.stage')].map(el => el.scrollWidth - el.clientWidth)]);
-      console.log(JSON.stringify({ size: size.name, facts, columns, goalsHeight: height, overflow }));
+      console.log(JSON.stringify({ size: size.name, link, facts, columns, goalsHeight: height, overflow }));
       expect(overflow.every(x => x <= 0), 'no sideways scroll').toBe(true);
       for (const row of facts) {
         expect(row.lines, `${size.name} fact row on one line`).toBe(1);
