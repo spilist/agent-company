@@ -35,12 +35,16 @@ theorem a_seat_candidate_needs_all_five (ready taken held predecessor routed : B
   cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;> decide
 
 /-- What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
-nothing. Landing work awaiting assessment outranks a new start. -/
+nothing. Landing priority applies within the repository. -/
 inductive SeatAct where
   | idle | start
   deriving Repr, DecidableEq
 
 /-- A start needs an enabled loop, no landing pending, a free slot and takeable work. -/
+def landingFull (count : Nat) : Bool := 2 < count
+
+theorem threshold : landingFull 2 = false ∧ landingFull 3 = true := by decide
+
 def seatAct (enabled landingPending freeSlot hasWork : Bool) : SeatAct :=
   if enabled && !landingPending && freeSlot && hasWork then .start else .idle
 
@@ -194,6 +198,7 @@ rust_module rules where
   emit_fn retryDue
   emit_fn seatCandidate
   emit_type SeatAct "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn landingFull
   emit_fn seatAct
   emit_type Facts
   emit_fn trustAlert

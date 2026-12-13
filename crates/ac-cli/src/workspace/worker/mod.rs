@@ -169,6 +169,15 @@ fn start(
     };
     let agent = selected.as_deref().unwrap_or(requested);
     let slug = repository(&view, &json!(task))?;
+    if resume.is_none()
+        && slug == "ac"
+        && seat::landing_full(
+            &crate::storage::read_database(&store.join("journal.sqlite3"))
+                .map_err(|e| e.to_string())?,
+        )?
+    {
+        return Err("Landing backlog has priority for this repository".into());
+    }
     let checkout = super::repositories::checkout(&slug).ok_or_else(|| {
         format!(
             "This machine has no checkout for repository {slug}; map it in {}",

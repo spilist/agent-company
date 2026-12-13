@@ -247,24 +247,22 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
     out
 }
 
-fn report_awaiting(task: &Value) -> bool {
-    if task["state"]["phase"] != "reported" || !task["latest_report"].is_string() {
-        return false;
-    }
-    task["reports"].as_array().is_some_and(|reports| {
-        reports.iter().any(|r| {
-            r["id"] == task["latest_report"]
-                && r["outcome"] == "delivered"
-                && r["commit"].as_str().is_some_and(|c| !c.is_empty())
-        })
-    })
+pub(super) fn landing_full(db: &Connection) -> Result<bool> {
+    Ok(generated::landing_full(
+        crate::workspace::landing::checks::load(db)?,
+    ))
 }
 
-pub(super) fn landing_count(view: &Value) -> u64 {
-    view["journal"]["tasks"]
-        .as_array()
-        .map(|tasks| tasks.iter().filter(|t| report_awaiting(t)).count() as u64)
-        .unwrap_or(0)
+pub(super) fn available(view: &Value, main: &str, db: &Connection) -> Result<(Vec<String>, bool)> {
+    let mut list = candidates(view, main);
+    let before = list.len();
+    if before > 0 && landing_full(db)? {
+        list.retain(|id| {
+            super::repository(view, &serde_json::json!(id)).is_ok_and(|slug| slug != "ac")
+        });
+    }
+    let blocked = before > 0 && list.is_empty();
+    Ok((list, blocked))
 }
 
 pub(super) fn seat_credential(store: &Path, key: &Path, main: &str) -> Option<PathBuf> {
@@ -359,9 +357,8 @@ fn tick(
     };
     *checked = Some(seat_settings.version);
     let policy = super::machines::pull::policy(store)?;
-    let mut list = candidates(&view, &main);
+    let (mut list, landing) = available(&view, &main, &db)?;
     list.retain(|id| !policy.tasks.contains_key(id));
-    let landing = landing_count(&view) > 2;
     let act = generated::seat_act(true, landing, free, !list.is_empty());
     if act != generated::SeatAct::Start {
         let why = if !free {

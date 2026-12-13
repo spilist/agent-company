@@ -4,7 +4,7 @@ use serde_json::json;
 
 #[test]
 fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free() {
-    let view = json!({
+    let mut view = json!({
         "journal": {"tasks": [
             {"id": "wb-ready", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
             {"id": "wb-taken", "state": {"phase": "ready", "generation": 1}, "current_sortie": "s1", "mission": "m1", "latest_report": null},
@@ -46,32 +46,41 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
         candidates(&view, "main-1"),
         vec!["wb-ended", "wb-main", "wb-ready"]
     );
-}
-
-fn landing_view(count: usize) -> Value {
-    let tasks: Vec<Value> = (0..count)
-        .map(|i| {
-            json!({
-                "id": format!("reported-{i}"),
-                "state": {"phase": "reported"},
-                "latest_report": format!("report-{i}"),
-                "reports": [{"id": format!("report-{i}"), "outcome": "delivered", "commit": "abc"}],
-            })
-        })
-        .collect();
-    json!({"journal": {"tasks": tasks}})
-}
-
-#[test]
-fn only_more_than_two_awaiting_reports_block_starts() {
-    assert_eq!(landing_count(&landing_view(0)), 0);
-    assert_eq!(landing_count(&landing_view(2)), 2);
-    assert_eq!(landing_count(&landing_view(3)), 3);
-    let stale = json!({"journal": {"tasks": [
-        {"id": "x", "state": {"phase": "reported"}, "latest_report": "old",
-         "reports": [{"id": "new", "outcome": "delivered", "commit": "abc"}]},
-    ]}});
-    assert_eq!(landing_count(&stale), 0);
+    let db = Connection::open_in_memory().unwrap();
+    assert!(!landing_full(&db).unwrap());
+    db.execute_batch(r#"CREATE TABLE landing_progress(task TEXT, report TEXT,status TEXT);
+        CREATE TABLE landing_install_fence(task TEXT,report TEXT);
+        CREATE TABLE tasks(id TEXT,document TEXT);
+        INSERT INTO landing_progress VALUES('a','a','active'),('b','b','active'),('c','c','active'),('d','d','active'),('e','e','active');
+        INSERT INTO tasks SELECT task,json_object('state',json_object('phase','reported'),'latest_report',report) FROM landing_progress;"#).unwrap();
+    crate::workspace::landing::checks::prepare(&db).unwrap();
+    db.execute_batch(r#"INSERT INTO landing_checks VALUES('a','{"ready":false}'),('b','{"ready":false}'),('c','{"ready":true}'),('d','{"ready":true}');"#).unwrap();
+    assert!(!landing_full(&db).unwrap());
+    db.execute("INSERT INTO landing_install_fence VALUES('e','e')", [])
+        .unwrap();
+    assert!(available(&view, "main-1", &db).unwrap().1);
+    view["journal"]["tasks"][0]["repository"] = json!("other");
+    assert_eq!(
+        available(&view, "main-1", &db).unwrap(),
+        (vec!["wb-ready".into()], false)
+    );
+    db.execute(
+        "UPDATE landing_progress SET status='done' WHERE task='e'",
+        [],
+    )
+    .unwrap();
+    assert!(!landing_full(&db).unwrap());
+    db.execute(
+        "UPDATE landing_progress SET status='active' WHERE task='e'",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE tasks SET document=json_set(document,'$.latest_report','replacement') WHERE id='e'",
+        [],
+    )
+    .unwrap();
+    assert!(!landing_full(&db).unwrap());
 }
 
 #[test]

@@ -113,12 +113,13 @@ fn pause(w: &Workspace, task: &str, key: &str, main: &str) {
     w.apply(key, main, json!({"operation":"question","thread":task,"basis":basis,"body":"Install now?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
 }
 
-fn handoff_while_waiting(w: &mut Workspace, root: &Path, task: &str) {
+fn handoff_while_waiting(w: &mut Workspace, root: &Path, task: &str, head: &str) {
     let log = root.join("server.stderr");
     let held = || {
         fs::read_to_string(&log)
             .unwrap_or_default()
-            .contains("decision clear=false")
+            .lines()
+            .any(|line| line.contains(head) && line.contains("decision clear=false"))
     };
     wait(root, "unanswered question", held);
     w.apply("handoff", "worker-a", json!({"operation":"bind","commission":"builtin-commission","generation":1,"session":"worker-a","reason":"Rotate main","evidence":[{"reference":"fixture","observation":"Registered"}]}));
@@ -141,11 +142,13 @@ fn handoff_while_waiting(w: &mut Workspace, root: &Path, task: &str) {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|c| c["id"].as_str().unwrap().starts_with("landing-review-"))
+        .filter(|c| c["thread"] == task && c["id"].as_str().unwrap().starts_with("landing-review-"))
         .collect();
     assert_eq!(comments.len(), 1);
     assert_eq!(comments[0]["actor"], "worker-b");
     assert!(!root.join("sent").exists());
+    // A bad parked record must hold only its own report.
+    assert_eq!(db.execute("UPDATE landing_checks SET snapshot=json_remove(snapshot,'$.head') WHERE report='ws-decision-a-report'", []).unwrap(),1);
     w.apply("clear-merge", "worker-a", json!({"operation":"withdraw_question","thread":task,"question":"pause-merge","reason":"Settled"}));
 }
 
@@ -184,7 +187,19 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
     git(&["push", "origin", "main"]);
     let mut base = git(&["rev-parse", "main"]);
     let mut reports = Vec::new();
-    for name in ["manual", "first", "second"] {
+    w.apply(
+        "six-goals",
+        "commander",
+        json!({"operation":"wip","limit":6,"reason":"Exercise six independent reports"}),
+    );
+    for name in [
+        "manual",
+        "decision-a",
+        "decision-b",
+        "first",
+        "second",
+        "third",
+    ] {
         git(&["switch", "-qc", name, "main"]);
         let file = if name == "second" { "web/second" } else { name };
         fs::write(repo.join(file), name).unwrap();
@@ -208,13 +223,18 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         } else {
             "ac:queue"
         };
+        let mode = if name.starts_with("decision") {
+            "decision"
+        } else {
+            "routine"
+        };
         w.apply(
             &format!("{name}-report"),
             "worker-a",
             json!({"operation":"report","task":task,"expected":w.basis_for(&task),
             "sortie":format!("ws-{name}-take"),"summary":"Done","commit":commit,
             "gate":{"status":"pass","observation":"Verified locally"},
-            "evidence":[{"reference":marker,"observation":"routine"}]}),
+            "evidence":[{"reference":marker,"observation":mode}]}),
         );
     }
     git(&["switch", "-q", "main"]);
@@ -232,17 +252,33 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
     let revision = w.store.join("runtime/current/revision");
     let hold = repo.join(".git/ac-landing-pending");
     let branches = || git(&["ls-remote", "--heads", "origin", "ac-report-*"]);
-    for (index, report) in reports.iter().enumerate() {
+    let mut expected = 5;
+    for (turn, report) in reports.iter().take(4).enumerate() {
+        let index = turn.saturating_sub(2);
+        wait(&root, "all independent PRs", || {
+            branches().lines().count() == expected
+        });
         wait(&root, "PR creation", || root.join("created").exists());
-        let created: Value =
-            serde_json::from_slice(&fs::read(root.join("created")).unwrap()).unwrap();
-        let branch = created["head"].as_str().unwrap();
-        let head = git(&["rev-parse", &format!("origin/{branch}")]);
+        let find = || {
+            let bytes = fs::read(root.join("created")).ok()?;
+            serde_json::Deserializer::from_slice(&bytes)
+                .into_iter::<Value>()
+                .flatten()
+                .find_map(|pr| {
+                    let branch = pr["head"].as_str()?.to_owned();
+                    let head = git(&["rev-parse", &format!("origin/{branch}")]);
+                    (git(&["show", "-s", "--format=%P", &head]) == format!("{base} {report}"))
+                        .then_some((branch, head))
+                })
+        };
+        wait(&root, "matching integration", || find().is_some());
+        let (branch, head) = find().unwrap();
+        let branch = branch.as_str();
         assert_eq!(
             git(&["show", "-s", "--format=%P", &head]),
             format!("{base} {report}")
         );
-        assert_eq!(branches().lines().count(), index + 1);
+        assert_eq!(branches().lines().count(), expected);
         let tree = git(&["rev-parse", &format!("{head}^{{tree}}")]);
         let merged = git(&[
             "commit-tree",
@@ -298,17 +334,39 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         if index == 1 {
             git(&["push", "origin", &format!("{head}:refs/pull/7/merge")]);
         }
+        if turn < 2 {
+            save(branch, pr);
+            let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+            wait(&root, "decision parked", || {
+                db.query_row(
+                    "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.ready')=0",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap()
+                    == turn as i64 + 1
+            });
+            assert!(!hold.exists() && !root.join("sent").exists());
+            continue;
+        }
         let task = "ws-first-task";
         if index == 0 {
             pause(&w, task, "pause-merge", "worker-b");
         }
         save(branch, pr);
         if index == 0 {
-            handoff_while_waiting(&mut w, &root, task);
+            handoff_while_waiting(&mut w, &root, task, &head);
         } else {
             web_trial(&root, &repo, &merged);
         }
         wait(&root, "merge", || root.join("sent").exists());
+        if index == 0 {
+            assert!(
+                fs::read_to_string(root.join("server.stderr"))
+                    .unwrap()
+                    .contains("Missing decision head")
+            );
+        }
         git(&["push", "origin", &format!("{merged}:refs/heads/main")]);
         if index == 0 {
             w.stop();
@@ -340,7 +398,7 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         });
         assert!(hold.exists());
         assert_ne!(fs::read_to_string(&revision).ok(), Some(merged.clone()));
-        assert_eq!(branches().lines().count(), index + 1);
+        assert_eq!(branches().lines().count(), expected);
         let sent: Value = serde_json::from_slice(&fs::read(root.join("sent")).unwrap()).unwrap();
         assert_eq!(sent["sha"], head);
         if index == 0 {
@@ -364,6 +422,7 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
         for file in ["created", "sent"] {
             fs::remove_file(root.join(file)).unwrap();
         }
+        expected += 2;
         base = merged;
     }
     assert!(repo.join("first").exists() && repo.join("web/second").exists());

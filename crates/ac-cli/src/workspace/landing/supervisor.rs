@@ -1,6 +1,6 @@
-//! The ac queue starts one report at a time. Other providers share only the install lane.
+//! The ac queue checks reports independently and finalizes one at a time. Other providers share only the install lane.
 use super::repair::{bump, comment, freeze, retry_body, review_comment, rounds};
-use super::{Result, Work, serial};
+use super::{Result, Work, checks, serial};
 use crate::{
     journal, storage,
     workspace::{credentials, lifecycle},
@@ -192,11 +192,31 @@ fn tick(
         )?;
     }
     if serial {
-        serial::select(&tx, &mut candidates)?;
+        checks::prepare(&tx)?;
+        checks::recover(
+            &tx,
+            &candidates,
+            serial::checkout()?
+                .join(super::manual::PENDING)
+                .try_exists()?,
+            root.join("landing-install.json").try_exists()?,
+        )?;
+        checks::select(&tx, &mut candidates)?;
     }
     tx.commit()?;
+    let mut pass = checks::Pass::default();
     for (_, work) in candidates {
-        step(root, provider, key, &actor, work, serial, hold)?;
+        let result = step(root, provider, key, &actor, &work, serial, &mut pass);
+        if let Err(error) = result {
+            if !serial {
+                return Err(error);
+            }
+            pass.reasons
+                .push(format!("Queue report {} held. {error}", work.report));
+        }
+    }
+    if !pass.reasons.is_empty() {
+        *hold = Some(pass.reasons.join("\n"));
     }
     if serial {
         return Ok(Some(Duration::from_secs(5)));
@@ -223,9 +243,9 @@ fn step(
     provider: &Path,
     key: &Path,
     actor: &str,
-    work: Work,
+    work: &Work,
     serial: bool,
-    hold: &mut Option<String>,
+    pass: &mut checks::Pass,
 ) -> Result<()> {
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     {
@@ -236,7 +256,7 @@ fn step(
     let mut observed = if serial {
         Value::Null
     } else {
-        super::observe(root, provider, &work)?
+        super::observe(root, provider, work)?
     };
     let tx = journal::store::begin(&mut db)?;
     let current: Option<String> = tx
@@ -292,22 +312,33 @@ fn step(
         return Ok(());
     }
     let tx = if serial {
-        tx.execute("INSERT OR IGNORE INTO landing_install_fence(task,report,merged_commit) VALUES(?1,?2,?3)", params![work.task, work.report, work.commit])?;
+        let check = checks::snapshot(&tx, work)?;
+        let owner = checks::reserve(&tx, work, &check)?;
         tx.commit()?;
-        observed = match serial::advance(root, actor, &work) {
-            Ok(facts) => facts,
-            Err(error) => {
-                *hold = Some(format!("Queue report {} held. {error}", work.report));
-                return Ok(());
-            }
-        };
-        *hold = observed["hold_reason"].as_str().map(str::to_owned);
-        journal::store::begin(&mut db)?
+        if !owner && pass.waiting(root, actor, work, &check)? {
+            pass.reasons.push(format!(
+                "Queue integration {} held. {}",
+                check["head"], check["reason"]
+            ));
+            return Ok(());
+        }
+        observed = serial::advance(root, actor, work, &check)?;
+        if let Some(reason) = observed["hold_reason"].as_str() {
+            pass.reasons.push(reason.to_owned());
+        }
+        let tx = journal::store::begin(&mut db)?;
+        // Preflight has no fence. Discard observations if the report or main changed.
+        let live: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND json_extract(document,'$.latest_report')=?2 AND json_extract(document,'$.state.phase')='reported')", params![work.task,work.report], |r| r.get(0))?;
+        if !live || lifecycle::main_session(&tx)?.as_deref() != Some(actor) {
+            return Ok(());
+        }
+        checks::record(&tx, work, &observed)?;
+        tx
     } else {
         freeze(&tx, root, actor, &observed)?;
         tx
     };
-    review_comment(&tx, root, actor, &work, &observed)?;
+    review_comment(&tx, root, actor, work, &observed)?;
     let fenced: Option<String> = tx
         .query_row(
             "SELECT merged_commit FROM landing_install_fence WHERE task=?1 AND report=?2",
@@ -332,7 +363,7 @@ fn step(
         super::pass_observed(
             root,
             provider,
-            &work,
+            work,
             fenced.as_deref(),
             attempted,
             rerun_attempted,
@@ -360,13 +391,13 @@ fn step(
                 .ok_or("Missing merged revision")?
                 .to_owned();
             tx.commit()?;
-            super::send_prepare(root, provider, &work, &merged)?;
+            super::send_prepare(root, provider, work, &merged)?;
             return Ok(());
         }
         Some("reserve_enqueue") => {
             tx.execute("INSERT INTO landing_queue_attempt(task,report) VALUES(?1,?2) ON CONFLICT(task) DO UPDATE SET report=excluded.report", params![work.task, work.report])?;
             tx.commit()?;
-            super::send_enqueue(root, provider, &work)?;
+            super::send_enqueue(root, provider, work)?;
             return Ok(());
         }
         Some("done") => {
@@ -406,18 +437,18 @@ fn step(
             if observed["conflict"] == true {
                 if super::generated::conflict_resume_allowed(before_conflict) {
                     let n = bump(&tx, "landing_conflict_rounds", &work.task)?;
-                    body = Some(retry_body(&work, &observed, n, before_review));
+                    body = Some(retry_body(work, &observed, n, before_review));
                 }
             } else if observed["review"] == "blocker" {
                 if super::generated::review_allowed(before_review) {
                     let n = bump(&tx, "landing_review_rounds", &work.task)?;
-                    body = Some(retry_body(&work, &observed, before_conflict, n));
+                    body = Some(retry_body(work, &observed, before_conflict, n));
                 }
             } else {
-                body = Some(retry_body(&work, &observed, before_conflict, before_review));
+                body = Some(retry_body(work, &observed, before_conflict, before_review));
             }
             if let Some(text) = body {
-                comment(&tx, root, actor, &work, text)?;
+                comment(&tx, root, actor, work, text)?;
             }
             tx.execute(
                 "UPDATE landing_progress SET status='retry' WHERE task=?1 AND report=?2",
@@ -440,7 +471,7 @@ fn step(
     }
     tx.commit()?;
     if serial && result["action"] == "done" {
-        serial::cleanup(root, &work)?;
+        serial::cleanup(root, work)?;
     }
     Ok(())
 }
@@ -452,6 +483,10 @@ pub fn configured(root: &Path, last_hold: &mut Option<String>) -> Result<Option<
     let key = std::env::var_os("AC_LANDING_KEY")
         .map(PathBuf::from)
         .ok_or("Set AC_LANDING_KEY to the current main credential")?;
+    // Cover selection through cleanup, including the gap between SQLite and the Git hold.
+    let _lock = (provider == Path::new("builtin:github") && serial::ac_repo())
+        .then(|| super::lock(root))
+        .transpose()?;
     let mut hold = None;
     let result = tick(root, &provider, &key, &mut hold);
     if hold != *last_hold {

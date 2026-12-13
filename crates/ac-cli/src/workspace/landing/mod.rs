@@ -1,5 +1,6 @@
 //! Landing uses an explicitly configured provider. The ac queue requires a single main writer.
 mod bounded;
+pub(super) mod checks;
 pub mod external;
 pub mod generated;
 mod github;
@@ -169,6 +170,18 @@ pub fn observe(store: &Path, provider: &Path, work: &Work) -> Result<Value> {
 pub fn observe_main(store: &Path, provider: &Path) -> Result<Value> {
     invoke(store, provider, &json!({"operation":"main_state"}))
 }
+fn lock(store: &Path) -> Result<std::fs::File> {
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(store.join("landing.lock"))?;
+    lock.try_lock()
+        .map_err(|_| "another landing pass holds the store lock")?;
+    Ok(lock)
+}
+
 pub fn pass_observed(
     store: &Path,
     provider: &Path,
@@ -186,14 +199,7 @@ pub fn pass_observed(
             "landing requires task, report, and an exact lowercase commit object ID".into(),
         );
     }
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(store.join("landing.lock"))?;
-    lock.try_lock()
-        .map_err(|_| "another landing pass holds the store lock")?;
+    let _lock = lock(store)?;
     let o: Observation = serde_json::from_value(response)?;
     if !o.exists
         && (o.head.is_some()

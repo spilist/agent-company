@@ -137,10 +137,10 @@ pub(in crate::workspace::worker) fn pull(
                     .is_some_and(|owner| policy.sessions.get(owner) == Some(host))
         });
     let settings = seat_settings::settings(&db)?;
-    let candidates = seat::candidates(&view, &main);
+    let (candidates, landing) = seat::available(&view, &main, &db)?;
     let act = generated::seat_act(
         settings.enabled,
-        seat::landing_count(&view) > 2,
+        landing,
         offer.free_slots > 0,
         !candidates.is_empty(),
     );

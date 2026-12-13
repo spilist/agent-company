@@ -55,7 +55,7 @@ pub fn seat_candidate(ready: bool, taken: bool, held: bool, predecessor: bool, r
 }
 
 /// What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
-/// nothing. Landing work awaiting assessment outranks a new start.
+/// nothing. Landing priority applies within the repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SeatAct {
@@ -64,6 +64,12 @@ pub enum SeatAct {
 }
 
 /// A start needs an enabled loop, no landing pending, a free slot and takeable work.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn landing_full(count: u64) -> bool {
+    2 < count
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn seat_act(enabled: bool, landing_pending: bool, free_slot: bool, has_work: bool) -> SeatAct {
@@ -337,6 +343,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "retry_delay" => retry_delay(Case::read(&args[0])).show(),
         "retry_due" => retry_due(Case::read(&args[0]), Case::read(&args[1])).show(),
         "seat_candidate" => seat_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "landing_full" => landing_full(Case::read(&args[0])).show(),
         "seat_act" => seat_act(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
