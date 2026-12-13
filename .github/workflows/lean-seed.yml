@@ -1,0 +1,59 @@
+name: Lean seed
+
+on:
+  workflow_run:
+    workflows: [Verify]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  lean-seed:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.run_attempt == '1' &&
+      github.ref == 'refs/heads/main'
+    concurrency: lean-seed-${{ github.event.workflow_run.head_sha }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      # Pattern lookup succeeds with zero matches on ordinary pushes.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          pattern: lean-seed-${{ github.event.workflow_run.head_sha }}
+          path: request
+          merge-multiple: true
+      - id: checkout
+        if: hashFiles('request/lean-toolchain') != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - id: setup
+        if: steps.checkout.outcome == 'success'
+        uses: ./.github/actions/verify-setup
+        with:
+          lean: 'true'
+      - name: Install the pinned Lean toolchain
+        if: steps.setup.outputs.lean_cache_hit != 'true' && steps.setup.outcome == 'success'
+        run: cargo xtask ci-lean
+      - name: Lean proofs (cache seed)
+        if: steps.setup.outputs.lean_cache_hit != 'true' && steps.setup.outcome == 'success'
+        run: cargo xtask formal
+      - name: Save the Lean build cache (main seed, on a miss)
+        if: ${{ success() && steps.setup.outcome == 'success' && steps.setup.outputs.lean_cache_hit != 'true' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            crates/ac-cli/src/**/spec/.lake
+            crates/ac-cli/spec/.lake
+          key: ${{ steps.setup.outputs.lean_cache_primary_key }}

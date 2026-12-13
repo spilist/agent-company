@@ -157,5 +157,13 @@ pub(super) fn verify(
             base,
         )?));
     }
+    if aggregate["run_id"] != id
+        || !generated::original_push(
+            run["run_attempt"].as_u64().unwrap_or_default(),
+            aggregate["run_attempt"].as_u64().unwrap_or_default(),
+        )
+    {
+        return Err(format!("Missing original Verify push proof for {sha} on run {id}").into());
+    }
     Ok(None)
 }

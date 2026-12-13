@@ -276,6 +276,8 @@ impl GitHub<'_> {
             self.repo()?,
             "--branch",
             "main",
+            "--event",
+            "push",
             "--limit",
             "20",
             "--json",

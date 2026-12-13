@@ -508,6 +508,10 @@ If the merge was conclusively rejected, reconcile with GitHub and remove the hol
 A failed main push observed by land or merged creates `.git/ac-landing-pending.red`.
 Open a broken-main task using **Open work**, notify the commander and retain the hold until human clearance even if a rerun goes green.
 Only after recording that clearance remove the red marker and repeat verification.
+The push and its successful verify job must both be on attempt one of the same run.
+A green main rerun cannot authorize installation even after clearance.
+Keep the reservation for operator recovery if the original push proof is unavailable.
+The separate [Lean cache build](<design/reviews/Lean Cache Handoff.md>) has no release authority.
 For a runner failure on PR CI, inspect `gh run view "$RUN" --log-failed` and rerun failed jobs once with `gh run rerun "$RUN" --failed`.
 Return test failures to the worker.
 
