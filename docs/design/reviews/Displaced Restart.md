@@ -25,6 +25,7 @@ A claim after the wait starts another work generation, so a later return to read
 A successful assignment followed by a returned route, another provider, another conversation, a credential and a dirty tree each prevent the stale cleanup.
 Disabling automatic revoke failed the live grant assertion.
 Bypassing credential validation failed the retry after a revision that kept the same route.
+Treating every generation as the same made the stale pass close the pane after a claim and reopen.
 The fixture models lost replies at operation boundaries and makes no claim about a real terminal or atomicity across Git, Overlord and the journal.
 
 The existing seat-loss path requires an unregistered worker.
