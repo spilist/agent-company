@@ -239,6 +239,7 @@ test('a tall waiting list does not push Goals off the phone first screen', async
   try {
     await f.start();
     const work = await company(f, page);
+    await f.apply('fixture-claude', { operation: 'comment', thread: f.show().comments[0].thread, body: 'Confirm the matching release.', request_reply: true });
     // Add five more messages to the original request.
     for (let i = 0; i < 5; i++) {
       await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Tall waiting message ${i + 1}.`, session: 'fixture-codex' });
@@ -249,6 +250,7 @@ test('a tall waiting list does not push Goals off the phone first screen', async
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
     const owed = page.locator('main').getByRole('region', { name: 'Messages waiting for a reply', exact: true });
+    await expect(owed.locator('[data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('fixture-claude → fixture-codex');
     await expect(owed.locator('[data-owed]').filter({ hasText: 'Tall waiting message' })).toHaveCount(5);
     await expect(goals).toContainText('First use works');
     // Goal rows themselves fit on the first screen at phone portrait, not just the header.

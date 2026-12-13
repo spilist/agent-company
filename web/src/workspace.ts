@@ -29,7 +29,7 @@ export function hasGrounds(question: Question) {
 /** A question waiting for the connected identity, as the server lists it: longest waiting first, with the goal it belongs to. */
 export interface Decision { question: string; thread: string; goal: string | null; repository: string | null }
 /** A commander's message waiting for the session responsible for its conversation. */
-export interface OwedReply { thread: string; comment: string; session: string; body: string; recorded_at: string }
+export interface OwedReply { actor?: string; thread: string; comment: string; session: string; body: string; recorded_at: string }
 /** A repository of the company: its record, and what the server reads of the checkout it keeps for it. */
 export interface ReleaseTarget {
   key: string; host: string; executor: string; settings: Record<string, boolean>;
@@ -60,13 +60,17 @@ export interface Machine {
 export type BoardWait =
   | { kind: 'needs'; thread: string; session: string | null }
   | { kind: 'work'; thread: string | null; session: string | null; mission: string; task: string; title: string; phase: 'reported' | 'waiting'; standing: string };
+interface InstallSample {
+  rev: string; at: number; ms: number; local_ms?: number;
+  ci?: { pr: number; run: number; queue_seconds: number; run_seconds: number };
+}
 export interface Workspace {
   waiting?: BoardWait[];
   push_decisions?: number | null;
   push_delivery?: import('./push').PushStatus['delivery'] | null;
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: Journal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   stats?: Stats;
-  perf?: { level: 'ok' | 'attention' | 'unknown'; summary: string; rev: string | null; ms: number | null; prev_ms: number | null; ratio: number | null; stale: boolean };
+  perf?: { history?: InstallSample[]; level: 'ok' | 'attention' | 'unknown'; summary: string; rev: string | null; ms: number | null; prev_ms: number | null; ratio: number | null; stale: boolean };
   schedules?: Schedule[];
   threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[]; owed: OwedWiki[]; decisions_made: DecisionMade[] };
   terminal_openings?: TerminalOpening[];
@@ -206,6 +210,10 @@ export const placeOf = (data: Workspace, thread: Thread) => data.boards.list.fin
 export function keyOfTarget(data: Workspace, target: Target): string {
   const mission = target.kind === 'mission' ? target.id : target.kind === 'task' ? data.journal.tasks.find(t => t.id === target.id)?.mission : undefined;
   return mission && data.boards.list.some(b => b.key === `mission:${mission}`) ? `mission:${mission}` : 'other';
+}
+export function areaGoals(data: Workspace, board: Whiteboard) {
+  const members = data.goals.filter(goal => board.goals.includes(goal.mission));
+  return { open: members.filter(goal => !goal.closed), closed: members.filter(goal => goal.closed) };
 }
 /** What a post-it written on a whiteboard is about: its goal, or main; an area has no target. */
 export const targetOf = (board: Whiteboard): Target | null => board.kind === 'goal' ? { kind: 'mission', id: board.key.slice('mission:'.length) } : board.kind === 'other' ? { kind: 'main' } : null;

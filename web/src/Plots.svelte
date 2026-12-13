@@ -1,6 +1,6 @@
 <script lang="ts">
   import Squares from './Squares.svelte';
-  import { addressOf, repositoryAddress, placeOf, threadTitle, lastWords, type ImageRef, type Outbox, type Whiteboard, type Workspace } from './workspace.ts';
+  import { addressOf, areaGoals, repositoryAddress, placeOf, threadTitle, lastWords, type ImageRef, type Outbox, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, open, zoom, enter, company, repo }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void; company: () => void; repo: string; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string> } = $props();
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const goal = (board: Whiteboard) => data.goals.find(g => `mission:${g.mission}` === board.key);
@@ -30,7 +30,10 @@
       {#if board.kind === 'goal'}
         <ul class="conditions">{#each goal(board)?.work.flatMap(w => w.conditions) ?? [] as condition}<li><Squares squares={[condition.square]} /><span title={condition.text}>{condition.text}</span></li>{/each}</ul>
       {/if}
-      {#if board.kind === 'area'}<p class="line">{board.goals.length} goals · {board.readings.length} checks</p>{/if}
+      {#if board.kind === 'area'}
+        {@const members = areaGoals(data, board)}
+        <p class="line">{board.goals.length ? `Goals · ${members.open.length} open · ${members.closed.length} closed` : '0 goals'} · {board.readings.length} checks</p>
+      {/if}
       <div class="notes">{#each notes(board) as thread (thread.id)}{@const said = lastWords(data, thread)}<a class="note" class:attention={thread.status.needs_me} data-thread={thread.id} href={addressOf(data, root, placeOf(data, thread), thread.id)} onclick={e => inside(e, () => open(thread.id))}><b>{threadTitle(data, thread)}</b>{#if said}<span>{said.line}</span>{/if}</a>{/each}</div>
     </section>
   {/each}

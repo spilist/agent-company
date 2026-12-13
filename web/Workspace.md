@@ -239,6 +239,12 @@ To end an obsolete question without recording an answer, use `withdraw_question`
 
 For a conversation assigned to main, the controller supplies a current route to the CLI through the runtime directory. Alternatively set both `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL`; ambiguous routes are refused. `ac workspace reply THREAD "TEXT"` posts a comment. `ac workspace ask THREAD "TEXT"` posts a level-0 decision (`--option TEXT` for choices, `--grounds TEXT` or `--grounds-file FILE` for Markdown grounds, `--evidence-file FILE` for an HTML evidence page shown inside the decision, `--image` or `--image-file` for pictures); to ask the commander to decide use `ask` (ask needs manage), otherwise use `reply`. `ac workspace resolve THREAD COMMENT DIGEST "REASON"` records why the observed text in `owed_replies` needs no reply. If the text changes before the request commits, resolution is refused. If an outcome is uncertain, repeat the same command with the `AC_REPLY_KEY` printed in the error to recover the receipt. If the conversation was reassigned or main changed, set the original endpoint and session credential explicitly for that retry. Keep the credential file private.
 
+To request a reply from main, set `AC_WORKSPACE_ENDPOINT` and `AC_SESSION_CREDENTIAL` for your own registered session.
+Run `ac workspace reply --request THREAD "TEXT"` in a conversation routed to main.
+The waiting list shows the requester and recipient. A normal worker comment records progress without requesting a reply.
+Main uses the comment ID and current digest from `owed_replies` with `ac workspace reply --to THREAD COMMENT DIGEST "TEXT"` or `ac workspace resolve THREAD COMMENT DIGEST "REASON"`.
+Each action handles one request and leaves any commander message open.
+
 ## Use a delegated CLI
 
 Ordinary commands use the same authenticated server as the browser:
