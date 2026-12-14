@@ -21,6 +21,137 @@ theorem first_screen_names_exactly_the_pending_actor (closed decided : Bool) (ph
     (waitRole closed decided phase = .session ↔ closed = false ∧ decided = false ∧ phase = .waiting) := by
   cases closed <;> cases decided <;> cases phase <;> decide
 
+/-- Whose turn an unfinished task of a goal is on the home's goal pulse. It extends `waitRole`: the
+judge once the task is reported, its worker while it waits on a condition or runs, and nobody's
+yet while it waits for pickup. A question about the task is drawn only by its own decision card and
+the red square, never as a turn, so the pulse does not draw it twice. A closed goal has no turns. -/
+inductive Turn where
+  | judge | worker | pickup | none
+  deriving Repr, DecidableEq
+
+def pulseTurn (closed decided : Bool) (phase : Phase) : Turn :=
+  match waitRole closed decided phase with
+  | .judge => .judge
+  | .session => .worker
+  | .omitRow =>
+    if closed || decided then .none
+    else match phase with
+      | .running => .worker
+      | .ready => .pickup
+      | _ => .none
+
+theorem every_waiting_row_has_the_same_actor_on_the_pulse (closed decided : Bool) (phase : Phase) :
+    (waitRole closed decided phase = .judge → pulseTurn closed decided phase = .judge) ∧
+    (waitRole closed decided phase = .session → pulseTurn closed decided phase = .worker) := by
+  cases closed <;> cases decided <;> cases phase <;> decide
+
+theorem the_pulse_adds_only_running_and_pickup_turns_to_the_waiting_list (closed decided : Bool) (phase : Phase) :
+    waitRole closed decided phase = .omitRow → pulseTurn closed decided phase ≠ .none →
+      phase = .running ∨ phase = .ready := by
+  cases closed <;> cases decided <;> cases phase <;> decide
+
+theorem no_turn_iff (closed decided : Bool) (phase : Phase) :
+    pulseTurn closed decided phase = .none ↔
+      closed = true ∨ decided = true ∨ phase = .accepted ∨ phase = .cancelled := by
+  cases closed <;> cases decided <;> cases phase <;> decide
+
+/-- What happens next on a turn: the judge assesses the report, a waiting worker resumes on the
+condition its report names, a running worker works, and someone takes work no one has taken; no
+one is pending. -/
+inductive Next where
+  | assess | resume | work | take | none
+  deriving Repr, DecidableEq
+
+def turnNext : Turn → Phase → Next
+  | .judge, _ => .assess
+  | .worker, .waiting => .resume
+  | .worker, _ => .work
+  | .pickup, _ => .take
+  | .none, _ => .none
+
+def Next.name : Next → String
+  | .assess => "assess" | .resume => "resume" | .work => "work" | .take => "take"
+  | .none => "none"
+
+/-- The record that dates when a turn began: the latest report for a judge or a wait, the take of
+the current sortie for running work, and for work waiting for pickup the later of its latest
+revision and its latest rejection (`reopenedAt`), since a rejection returns work to pickup
+without a revision. Nothing else dates a turn. -/
+inductive Since where
+  | report | sortie | reopened | none
+  deriving Repr, DecidableEq
+
+def turnSince : Turn → Phase → Since
+  | .judge, _ => .report
+  | .worker, .waiting => .report
+  | .worker, _ => .sortie
+  | .pickup, _ => .reopened
+  | .none, _ => .none
+
+def Since.name : Since → String
+  | .report => "report" | .sortie => "sortie" | .reopened => "reopened" | .none => "none"
+
+theorem every_turn_is_dated_by_a_record (closed decided : Bool) (phase : Phase) :
+    turnSince (pulseTurn closed decided phase) phase = .none ↔ pulseTurn closed decided phase = .none := by
+  cases closed <;> cases decided <;> cases phase <;> decide
+
+/-- When work went back to pickup, in milliseconds: the later of its latest revision and its latest
+rejection; unknown only when neither is recorded. -/
+def reopenedAt : Option Nat → Option Nat → Option Nat
+  | some revised, some rejected => some (max revised rejected)
+  | some revised, none => some revised
+  | none, rejected => rejected
+
+theorem a_rejection_after_the_revision_dates_the_return (revised rejected : Nat) (later : revised < rejected) :
+    reopenedAt (some revised) (some rejected) = some rejected := by
+  simp [reopenedAt]; omega
+
+/-- The order of a goal's turns: dated before undated, older first. -/
+def pulseBefore : Option Nat → Option Nat → Bool
+  | some a, some b => a < b
+  | some _, none => true
+  | none, _ => false
+
+theorem an_undated_turn_never_comes_before_another (b : Option Nat) : pulseBefore none b = false := by
+  cases b <;> rfl
+
+/-- Who holds a turn: the judge, the session of the task's own conversation for its worker (as on
+the waiting list), and nobody named for pickup. -/
+def turnWho (turn : Turn) (judge : String) (session : Option String) : Option String :=
+  match turn with
+  | .judge => some judge
+  | .worker => session
+  | _ => none
+
+/-- A session that held the main commission and is no longer among the live main sessions: work
+whose turn it holds waits on a former lead. -/
+def formerMain (held live : Bool) : Bool := held && !live
+
+theorem a_live_main_is_never_former (held : Bool) : formerMain held true = false := by
+  cases held <;> decide
+
+/-- A product card repeats neither its waits nor its accepted rows while one of its own open goals
+is drawn below it with its pulse; its accepted list then opens on request. -/
+def productDetail (ownOpenGoal : Bool) : Bool := !ownOpenGoal
+
+/-- The order of a goal's acceptances, in milliseconds: dated before undated (`acceptedRank`), newer
+first. Only complete dates establish recency. -/
+def acceptedBefore : Option Nat → Option Nat → Bool
+  | some a, some b => b < a
+  | some _, none => true
+  | none, _ => false
+
+theorem a_dated_acceptance_comes_before_an_undated_one (a : Nat) : acceptedBefore (some a) none = true := rfl
+
+/-- An undated acceptance could be newer than the first dated one. -/
+def latestKnown (dated accepted : Nat) : Bool := dated == accepted
+
+theorem missing_date_precludes_latest (dated accepted : Nat) (h : dated < accepted) :
+    latestKnown dated accepted = false := by
+  simp [latestKnown, Nat.ne_of_lt h]
+
+def pulseShown : Nat := 4
+
 def phaseLabel : Phase → String
   | .ready => "Ready for pickup" | .running => "In progress" | .waiting => "Waiting on a condition"
   | .reported => "Needs consumer assessment" | .accepted => "Complete" | .cancelled => "Cancelled"
@@ -178,6 +309,9 @@ def tsSource : String :=
   "const additional = [[" ++ toString (additionalWait false false) ++ ", " ++ toString (additionalWait false true) ++ "], [" ++
     toString (additionalWait true false) ++ ", " ++ toString (additionalWait true true) ++ "]] as const;\n" ++
   "export function additionalWait(viewer: boolean, countedThread: boolean): boolean {\n  return additional[viewer ? 1 : 0][countedThread ? 1 : 0];\n}\n" ++
+  "/** Whether a product card draws its waits and accepted rows: not while one of its own open goals is drawn below with its pulse. */\n" ++
+  "const detailed = [" ++ toString (productDetail false) ++ ", " ++ toString (productDetail true) ++ "] as const;\n" ++
+  "export function productDetail(ownOpenGoal: boolean): boolean {\n  return detailed[ownOpenGoal ? 1 : 0];\n}\n" ++
   "/** Whether a product is one line, by [own goal in the overview][work running][decision or wait]. */\n" ++
   "const lines = [" ++ String.intercalate ", " ([false, true].map fun g => "[" ++ String.intercalate ", " ([false, true].map fun w =>
     "[" ++ String.intercalate ", " ([false, true].map fun q => toString (productRow g w q == .line)) ++ "]") ++ "]") ++ "] as const;\n" ++

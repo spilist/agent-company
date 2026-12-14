@@ -52,6 +52,8 @@ pub struct Goal {
     pub dropped: u64,
     pub untouched: bool,
     pub work: Vec<GoalWork>,
+    /// What the home reads about the goal at a glance (`pulse`), for every viewer alike.
+    pub pulse: Pulse,
 }
 
 #[derive(Debug, Serialize)]
@@ -67,6 +69,15 @@ pub struct GoalWork {
     pub undecided: bool,
     /// The task's numbered completion conditions, each drawn as one square.
     pub conditions: Vec<GoalCondition>,
+    /// The consumer's dated acceptance of the report the task stands on (Lean `datesAcceptance`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accepted: Option<Acceptance>,
+    /// When the current turn began (Lean `turnSince`); none for finished or undated work.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    /// The condition a waiting task's latest report names for resuming.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -100,4 +111,58 @@ pub struct NoArea {
 pub struct Boards {
     pub list: Vec<Whiteboard>,
     pub no_area: NoArea,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Acceptance {
+    pub at: String,
+    pub by: String,
+}
+
+/// A goal on the home: how much is done of all its uncancelled work, a linked accepted result and,
+/// oldest turn first, whose turn each unfinished task is (Lean `pulseTurn`, `turnSince`,
+/// `pulseShown`). Counts are states, not a rate; installation is not recorded per task.
+#[derive(Debug, Default, Serialize)]
+pub struct Pulse {
+    /// Accepted tasks (Lean `met`) of all uncancelled ones (`total`); a state, never a rate.
+    pub met: u64,
+    pub total: u64,
+    /// The first acceptance in Lean `acceptedRank` order: dated before undated, newer first.
+    pub last: Option<PulseResult>,
+    /// Only complete acceptance dates establish recency.
+    pub latest_known: bool,
+    pub turns: Vec<PulseTurn>,
+    /// Unfinished tasks beyond the shown turns.
+    pub more: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PulseResult {
+    pub task: String,
+    pub title: String,
+    pub thread: Option<String>,
+    /// None when the task is accepted but no acceptance of its current report dates it.
+    pub at: Option<String>,
+    pub by: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PulseTurn {
+    pub task: String,
+    pub title: String,
+    /// The repository the task runs in, which may differ from its goal's.
+    pub repository: String,
+    pub thread: Option<String>,
+    pub turn: generated::Turn,
+    pub who: Option<String>,
+    /// The session is a live main.
+    pub main: bool,
+    /// The session held the main commission and is no longer a live main (Lean `formerMain`).
+    pub former: bool,
+    pub next: generated::Next,
+    /// The resume condition of a waiting task, as its latest report names it.
+    pub why: Option<String>,
+    pub since: Option<String>,
+    /// Which record dates `since` (Lean `turnSince`).
+    pub dated_by: generated::Since,
 }

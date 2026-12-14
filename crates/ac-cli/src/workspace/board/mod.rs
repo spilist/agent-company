@@ -1,6 +1,6 @@
 pub(super) mod generated;
 mod waiting;
-pub use waiting::{Wait, waiting};
+pub use waiting::{Wait, pulse, waiting};
 mod view;
 pub use view::*;
 
@@ -208,6 +208,7 @@ fn interpretation(
 }
 
 pub struct Sources<'a> {
+    pub goals: &'a [Goal],
     pub actor: Option<&'a str>,
     pub journal: &'a Journal,
     pub frames: &'a [Frame],
@@ -231,6 +232,13 @@ pub fn threads(
         .interpretations
         .iter()
         .filter_map(|i| Some((i["thread"].as_str()?.into(), i["object"].as_str()?.into())))
+        .collect();
+    let undecided: std::collections::HashSet<_> = sources
+        .goals
+        .iter()
+        .flat_map(|g| &g.work)
+        .filter(|w| w.undecided)
+        .map(|w| &w.task)
         .collect();
     let journal = works(sources.journal);
     let decided: Vec<String> = deciding(sources.journal, &threads, sources.questions)
@@ -266,6 +274,7 @@ pub fn threads(
                 .find(|p| p.publication.thread == thread.id && p.head);
             let facts = generated::Thread {
                 asked: decided.contains(&thread.id),
+                undecided: task.is_some_and(|t| undecided.contains(&t.id)),
                 consumer: task
                     .is_some_and(|t| sources.actor == Some(t.requirements().consumer.as_str())),
                 outdated: sources.questions.iter().any(|q| {
@@ -426,6 +435,9 @@ pub fn goals(
                         label: generated::phase_label(task.state.phase),
                         standing: generated::work_label(asked(true), undecided, task.state.phase),
                         undecided,
+                        accepted: None,
+                        since: None,
+                        why: None,
                     }
                 })
                 .collect();
@@ -441,6 +453,7 @@ pub fn goals(
                 dropped: generated::dropped(&phases),
                 untouched: generated::untouched(work.iter().any(|w| w.undecided), &phases),
                 work,
+                pulse: Pulse::default(),
             }
         })
         .collect()
