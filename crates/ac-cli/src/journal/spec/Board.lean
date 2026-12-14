@@ -400,39 +400,6 @@ theorem a_named_report_binds_exactly_with_an_existing_same_work_report
     (found sameWork : Bool) :
     reportBound true found sameWork = (found && sameWork) := by simp [reportBound]
 
-/-- How a report card's preview reads: nothing recorded for that commit, the preview service
-cannot answer, or the preview address of that report's own commit. The first two carry no
-address, so they cannot show another commit's screen or an earlier success. The web client
-draws this; Rust has no enforcement point for it, so it is not emitted. -/
-inductive Preview where
-  | none | failed | ready
-  deriving Repr, DecidableEq
-
-/-- The preview of a report follows from that report alone: no commit means no preview, a
-commit that cannot be reached through the file screen fails visibly, and a reachable commit
-opens its own preview. It never borrows another commit's preview. -/
-def previewOf (hasCommit filesBase : Bool) : Preview :=
-  if !hasCommit then .none
-  else if !filesBase then .failed
-  else .ready
-
-/-- The preview address for a report: the file screen with exactly that report's commit. -/
-def previewUrl (base commit : String) : String := base ++ "?commit=" ++ commit
-
-theorem a_report_without_a_commit_has_no_preview (filesBase : Bool) :
-    previewOf false filesBase = .none := by simp [previewOf]
-
-theorem a_commit_without_a_file_screen_fails_rather_than_shows_another_screen (filesBase : Bool)
-    (h : filesBase = false) : previewOf true filesBase = .failed := by simp [previewOf, h]
-
-theorem a_reachable_commit_previews_its_own_address (base commit : String) :
-    previewOf true true = .ready ∧ previewUrl base commit = base ++ "?commit=" ++ commit := by
-  simp [previewOf, previewUrl]
-
-theorem a_failed_or_missing_preview_never_opens_an_address (hasCommit filesBase : Bool)
-    (h : previewOf hasCommit filesBase ≠ .ready) :
-    previewOf hasCommit filesBase = .none ∨ previewOf hasCommit filesBase = .failed := by
-  cases hasCommit <;> cases filesBase <;> simp [previewOf] at h ⊢ <;> simp [h]
 /-- Offered to an idle worker with a free slot exactly when ready, untaken, unheld, no predecessor. -/
 def offerable (idle free ready taken held predecessor : Bool) : Bool :=
   idle && free && ready && !taken && !held && !predecessor
@@ -479,8 +446,22 @@ rust_module rules where
   emit_fn met
   emit_fn dropped
   emit_fn untouched
+  emit_fn settled
   emit_type WaitRole
   emit_fn waitRole
+  emit_type Turn "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn pulseTurn
+  emit_type Next "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn turnNext
+  emit_type Since "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn turnSince
+  emit_fn reopenedAt
+  emit_fn pulseBefore
+  emit_fn turnWho
+  emit_fn formerMain
+  emit_fn acceptedBefore
+  emit_fn pulseShown
+  emit_fn datesAcceptance
   emit_type Status
   emit_type Thread
   emit_fn wikiOutstanding

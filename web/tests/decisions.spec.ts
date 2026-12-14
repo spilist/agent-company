@@ -352,9 +352,9 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     const decisions = touch.getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const card = decisions.locator(`[data-decision="${id}"]`);
     await expect(card).toBeVisible();
-    await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toBeVisible();
+    await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toBeVisible();
     // Nothing is drawn as if it were the whole board: no goals, no new request, no conversations.
-    for (const name of ['Everything else whiteboard', 'Goals']) await expect(touch.getByRole('region', { name, exact: true })).toHaveCount(0);
+    await expect(touch.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toHaveCount(0);
     await expect(touch.getByRole('form', { name: 'New request composer', exact: true })).toHaveCount(0);
     await expect(touch).toHaveTitle('(1) Agent Company');
     await touch.screenshot({ path: info.outputPath('first-390x844.png') });
@@ -386,8 +386,11 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     const pane = touch.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await expect(pane.getByRole('button', { name: 'Whole first use', exact: true })).toBeVisible();
     await expect(pane.getByRole('textbox').first()).toBeVisible();
-    expect(reads.filter(read => read.view === 'board')).toHaveLength(1);
-    expect(reads.at(-1)!.view).toBe('board');
+    // One full read; a later poll of the same board answers 304 with headers only.
+    expect(reads.filter(read => read.view === 'board' && read.status === 200)).toHaveLength(1);
+    expect(reads.filter(read => read.view === 'board').every(read => read.status === 200 || read.status === 304)).toBe(true);
+    // The first read is never asked for again once the full board is read.
+    expect(reads.slice(reads.findIndex(read => read.view === 'board')).every(read => read.view === 'board')).toBe(true);
 
     // A link that names a place reads the full board as before.
     reads.length = 0;
@@ -400,7 +403,7 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     reads.length = 0;
     await touch.goto(`${f.origin}/agent-company/`);
     await expect(touch.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-    await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toHaveCount(0);
+    await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toHaveCount(0);
     expect(reads.map(read => read.view)).toEqual(['first', 'board']);
   } finally { await phone.close(); await f.close(); }
 });
@@ -433,7 +436,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await touch.setViewportSize({ width: 1280, height: 800 });
     hold();
     await expect(touch.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-    await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toHaveCount(0);
+    await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toHaveCount(0);
     await expect.poll(() => reads.map(read => read.view).slice(0, 2)).toEqual(['first', 'board']);
     await touch.close();
 
@@ -480,7 +483,7 @@ test('searching conversations or text kept by a composer on this phone reads the
 
     reads.length = 0;
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toBeVisible();
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('first use');
     const matches = page.getByRole('region', { name: 'Matching conversations', exact: true });
@@ -492,7 +495,7 @@ test('searching conversations or text kept by a composer on this phone reads the
     reads.length = 0;
     await page.goto(`${f.origin}/agent-company/`);
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-    await expect(page.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toHaveCount(0);
     await expect.poll(() => reads.map(read => read.view)).toEqual(['first', 'board']);
   } finally { await phone.close(); await f.close(); }
 });
@@ -532,7 +535,7 @@ test('a decision card reads its wait, a long repository and its goal on one row 
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();
       await login(page, f);
-      if (width <= 390) await expect(page.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toBeVisible();
+      if (width <= 390) await expect(page.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toBeVisible();
       await expect(cards(page)).toHaveCount(3);
       const card = (id: string) => region(page).locator(`[data-decision="${id}"]`);
       await expect(card(mending).locator('.facts b')).toContainText('Redoing with');
