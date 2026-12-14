@@ -40,7 +40,8 @@ function productActor(data: Workspace, session: string | null) {
   if (session === 'commander') return 'Commander';
   if (session === null) return 'Unassigned';
   const label = actorName(data, session);
-  return data.sessions.some(other => other.id !== session && other.label === label) ? `${label} (${session})` : label;
+  const ambiguous = ['You', 'Commander', 'Unassigned'].includes(label) || data.sessions.some(other => other.id !== session && other.label === label);
+  return ambiguous ? `${label} (${session})` : label;
 }
 
 export function products(data: Workspace): Product[] {

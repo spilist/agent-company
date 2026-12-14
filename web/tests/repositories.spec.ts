@@ -339,6 +339,10 @@ test('the company shows each product with its decisions, owners, linked work and
     expect(judged.owners).toEqual([
       { who: 'You', count: 3 }, { who: 'Commander', count: 1 },
     ]);
+    for (const label of ['You', 'Commander', 'Unassigned']) {
+      const named = products({ ...view, sessions: view.sessions.map(s => s.id === 'fixture-claude' ? { ...s, label } : s) });
+      expect(named.find(p => p.slug === 'overlord')!.owners).toContainEqual({ who: `${label} (fixture-claude)`, count: 1 });
+    }
     // If both reports go to distinct sessions with the same label, keep both counts.
     const peers = products({ ...view,
       sessions: view.sessions.map(session => ({ ...session, label: 'Reviewer' })),
