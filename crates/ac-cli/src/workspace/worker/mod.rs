@@ -83,7 +83,7 @@ mod seat_idle;
 pub(super) mod seat_settings;
 mod seat_skip;
 mod trust_alert;
-mod usage;
+pub(super) mod usage;
 mod window;
 use window::{prompt_tail, window};
 

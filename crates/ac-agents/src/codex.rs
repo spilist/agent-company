@@ -128,7 +128,7 @@ impl Agent for Codex {
     }
 }
 
-fn thread(vars: &Vars, session: &str) -> Result<[Option<String>; 3]> {
+pub fn codex_state(vars: &Vars) -> Result<Connection> {
     let var = |name: &str| vars.get(OsStr::new(name));
     let home = match var("CODEX_HOME") {
         Some(home) => PathBuf::from(home),
@@ -137,6 +137,11 @@ fn thread(vars: &Vars, session: &str) -> Result<[Option<String>; 3]> {
     let state = home.join("state_5.sqlite");
     let threads = Connection::open_with_flags(state, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     threads.busy_timeout(Duration::from_secs(3))?;
+    Ok(threads)
+}
+
+fn thread(vars: &Vars, session: &str) -> Result<[Option<String>; 3]> {
+    let threads = codex_state(vars)?;
     let read = |columns: &str| {
         let query = format!("SELECT {columns} FROM threads WHERE id = ?1");
         let texts = |row: &rusqlite::Row| Ok([0, 1, 2].map(|index| row.get(index).ok().flatten()));
