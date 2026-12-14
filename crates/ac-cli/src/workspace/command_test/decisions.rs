@@ -113,16 +113,6 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
     let w = Workspace::new();
     let main = start(&w);
     let (mission, task) = create_work(&w, &main);
-    // The controller records this receiver asynchronously. Wait for the
-    // actual write before comparing tags across representations.
-    crate::delivery::until("unconfigured delivery receiver", || {
-        w.show()["delivery"]["receivers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|r| r["session"] == "worker-a" && r["receiver"] == "unconfigured")
-            .then_some(())
-    });
     let key = fs::read_to_string(w.credential("commander")).unwrap();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -147,6 +137,7 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, encoding, body)
     };
+    let journal = w.hold_revision();
     let (status, tag, encoding, plain) = state("identity", "none", "full");
     assert_eq!((status, encoding), (200, None));
     assert_eq!(
@@ -193,6 +184,7 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
         let (status, same, _, body) = state(accept, &tag, "full");
         assert_eq!((status, &same, body.len()), (304, &tag, 0));
     }
+    journal.execute_batch("ROLLBACK").unwrap();
 }
 
 #[test]

@@ -171,9 +171,7 @@ fn an_occurrence_leaving_the_count_and_an_edited_published_file_change_the_tag_w
         "INSERT INTO workspace_occurrences(kind,source,subject,cause,began_at,ended_at) VALUES ('condition','worker-a','gone','attention',strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days','+3 seconds'),'2000-01-01T00:00:00.000Z')",
     );
     // Hold the revision fixed while the clock and the published file change.
-    let journal = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    journal.busy_timeout(Duration::from_secs(5)).unwrap();
-    journal.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let journal = w.hold_revision();
     let before = state(&w, "none").1;
     assert_eq!(w.show()["occurrences"]["began"], 1);
     until("the occurrence leaves the count", || {
