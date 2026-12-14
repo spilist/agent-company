@@ -288,7 +288,8 @@ The commander changes the limit in the company panel (gear button) or with `{\"k
 ## Daily retro
 
 The daily retro appears first on the Everything else board. It summarizes the window's accepted work, waiting reports and commander answers, all open promises and available goal capacity. Legacy activity is estimated from task names until a migration ledger exists.
-For each [PR friction cause](../docs/Landing.md#pr-friction) first recorded on a task in the window, the retro lists the cumulative distinct tasks and their first comment IDs.
+For each [PR friction cause](../docs/Landing.md#pr-friction) first recorded on a task since the previous retro body, the retro lists the cumulative distinct tasks and their first comment IDs.
+The first retro uses its stated time window. Later retros follow comment order so that delays and observations within the same second cannot skip or repeat a cause.
 A later observation supersedes an explicit smooth run. Silence leaves the outcome unknown.
 When a cause reaches two tasks, main checks the cited reproductions and records one change, its owner, baseline and next comparable task on that retro.
 When that task reports, main adds the owner’s result to the same conversation with the task and evidence IDs, cost before and after, and whether friction recurred. Keep an unobserved result open.

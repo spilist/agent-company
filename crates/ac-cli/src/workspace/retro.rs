@@ -313,11 +313,13 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
     })
 }
 
-/// Count work, not PRs or reports. A later repair cannot move the first
-/// observation into another window. Keep reproduction text on its task.
+/// Only the first comment per task and cause counts. After the first window,
+/// the body posted in the same transaction separates runs even within a second.
 fn friction(db: &Connection, start: &str, end: &str) -> Result<Vec<String>> {
     let mut query = db.prepare(
-        "SELECT substr(t.target_key,6), c.id, c.body, c.recorded_at
+        "SELECT substr(t.target_key,6), c.id, c.body, c.recorded_at, c.sequence >
+            (SELECT max(p.sequence) FROM workspace_retros r JOIN workspace_comments p
+             ON p.thread=r.thread AND p.id=r.id||'-body')
          FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread
          WHERE t.target_key GLOB 'task:*' AND c.body GLOB 'ac:friction:*'
          ORDER BY c.sequence",
@@ -342,9 +344,11 @@ fn friction(db: &Connection, start: &str, end: &str) -> Result<Vec<String>> {
         }
         let task: String = row.get(0)?;
         let at: String = row.get(3)?;
-        if at[..19.min(at.len())] > end[..19] {
+        let after_body: Option<bool> = row.get(4)?;
+        if after_body.is_none() && at[..19.min(at.len())] > end[..19] {
             continue;
         }
+        let fresh = after_body.unwrap_or_else(|| in_window(&at, start, end));
         if cause != "none" {
             observed.insert(task.clone());
         }
@@ -352,23 +356,21 @@ fn friction(db: &Connection, start: &str, end: &str) -> Result<Vec<String>> {
             .entry(cause.to_owned())
             .or_insert_with(std::collections::BTreeMap::new)
             .entry(task)
-            .or_insert((row.get::<_, String>(1)?, in_window(&at, start, end)));
+            .or_insert((row.get::<_, String>(1)?, fresh));
     }
     let mut lines = Vec::new();
     for (cause, mut tasks) in groups {
-        if cause == "none" {
+        let label = if cause == "none" {
             tasks.retain(|task, _| !observed.contains(task));
-        }
+            "마찰 없음"
+        } else {
+            &cause
+        };
         if tasks.values().any(|(_, new)| *new) {
             let sources = tasks
                 .iter()
                 .map(|(task, (id, _))| format!("{task}/{id}"))
                 .collect::<Vec<_>>();
-            let label = if cause == "none" {
-                "마찰 없음"
-            } else {
-                &cause
-            };
             lines.push(format!(
                 "{label} · 누적 {}건 · {}",
                 tasks.len(),

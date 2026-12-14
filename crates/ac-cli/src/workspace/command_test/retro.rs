@@ -13,6 +13,42 @@ fn until(seconds: u64, mut done: impl FnMut() -> bool) {
     }
 }
 
+fn retro_body(view: &serde_json::Value) -> &str {
+    let thread = &view["retro"]["latest"]["thread"];
+    view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["thread"] == *thread && c["id"].as_str().unwrap().ends_with("-body"))
+        .unwrap()["body"]
+        .as_str()
+        .unwrap()
+}
+
+fn next_retro(w: &mut Workspace) -> String {
+    let first = w.show()["retro"]["latest"]["id"].clone();
+    w.stop();
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    // Retro IDs have second precision. Advance past the previous ID before restarting.
+    until(5, || {
+        db.query_row(
+            "SELECT strftime('%s','now') > strftime('%s',max(window_end)) FROM workspace_retros",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+    });
+    db.execute(
+        "UPDATE workspace_retros SET window_end = datetime(window_end, '-26 hours')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    w.start();
+    until(90, || w.show()["retro"]["latest"]["id"] != first);
+    retro_body(&w.show()).to_owned()
+}
+
 #[test]
 fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     let mut w = Workspace::new();
@@ -80,15 +116,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     let view = w.show();
     let latest = view["retro"]["latest"].clone();
     let thread = latest["thread"].as_str().unwrap().to_owned();
-    let body = view["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["thread"] == thread.as_str() && c["id"].as_str().unwrap().ends_with("-body"))
-        .unwrap()["body"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let body = retro_body(&view);
     for section in [
         "끝난 일",
         "막힌 일",
@@ -185,6 +213,40 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     assert_eq!(revised["result"]["supersedes"], json!(null));
     w.apply("confirmed","commander",json!({"operation":"answer","thread":thread,"question":"follow-up","basis":revised["result"]["response_basis"],"body":"Keep it"}));
     assert_eq!(w.show()["decisions"], json!([]));
+
+    // Straddle the body within one second, then record a cause during a delayed tick's gap.
+    for (key, task, note) in [
+        ("same-second", "queued", "rebase new conflict"),
+        ("gap", "smooth", "delay measured"),
+        ("repair", "manual", "cache-wait repeated"),
+    ] {
+        w.apply(key, "worker-a", json!({"operation":"comment","thread":format!("ws-{task}-task"),"body":format!("ac:friction:{note}")}));
+    }
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_comments SET recorded_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-26 hours')
+         WHERE id IN ('next','same-second',?1)",
+        [format!("{}-body", latest["id"].as_str().unwrap())],
+    ).unwrap();
+    db.execute(
+        "UPDATE workspace_comments SET recorded_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-25 hours') WHERE id='gap'",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let second = next_retro(&mut w);
+    assert!(
+        second.contains("rebase · 누적 2건 · ws-manual-task/old, ws-queued-task/same-second"),
+        "{second}"
+    );
+    assert!(second.contains("ws-smooth-task/gap"), "{second}");
+    assert!(
+        !second.contains("cache-wait") && !second.contains("마찰 없음"),
+        "{second}"
+    );
+    w.apply("again-gap","worker-a",json!({"operation":"comment","thread":"ws-smooth-task","body":"ac:friction:delay on repair"}));
+    let third = next_retro(&mut w);
+    assert!(!third.contains("누적"), "{third}");
 }
 
 #[test]
@@ -210,10 +272,6 @@ fn two_retros_preserve_a_real_question_without_adding_decisions_or_pushes() {
     drop(devices);
     w.start();
     until(90, || !w.show()["retro"]["latest"].is_null());
-    let first = w.show()["retro"]["latest"]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
     let view = w.show();
     let thread = &view["retro"]["latest"]["thread"];
     let basis = &view["threads"]
@@ -235,20 +293,7 @@ fn two_retros_preserve_a_real_question_without_adding_decisions_or_pushes() {
     };
     let before = counts();
     assert_eq!(before, 1);
-    // Two days later: backdate the last window end past the period and restart.
-    w.stop();
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute(
-        "UPDATE workspace_retros SET window_end = datetime(window_end, '-26 hours')",
-        [],
-    )
-    .unwrap();
-    drop(db);
-    w.start();
-    until(90, || {
-        w.show()["retro"]["latest"]["id"].as_str().unwrap() != first
-    });
-
+    next_retro(&mut w);
     let view = w.show();
     assert_eq!(view["questions"].as_array().unwrap().len(), 1);
     assert_eq!(view["questions"][0]["id"], "real-choice");
