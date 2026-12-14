@@ -176,8 +176,16 @@ fn a_returned_thread_does_not_type_worker_progress_to_main() {
         "worker-c",
         json!({"operation":"return_thread","thread":thread,"generation":t["generation"],"session":"worker-b"}),
     );
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    stand.rounds();
+    // Return starts a new route. Only the commander request waits for main.
+    assert_eq!(
+        w.show()["delivery"]["pending"],
+        json!([{"session":"worker-c","thread":thread,"count":1,"commander":["request"]}])
+    );
+    stand.set(vec![pane("%2", "codex", "fixture-c", "idle", json!({}))]);
+    let returned = stand.post(200, 1);
+    assert_eq!(returned["pane"], "%2");
+    assert_eq!(returned["expect_session_id"], "fixture-c");
+    assert!(returned["text"].as_str().unwrap().contains("> First line"));
     assert!(
         stand.posts(200).iter().all(|p| {
             !p["text"]
