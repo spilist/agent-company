@@ -70,6 +70,7 @@ type BoardJournal = Omit<Journal, 'entries' | 'missions'> & {
 };
 
 export interface Workspace {
+  read_publications?: string[];
   waiting?: BoardWait[];
   push_decisions?: number | null;
   push_delivery?: import('./push').PushStatus['delivery'] | null;
