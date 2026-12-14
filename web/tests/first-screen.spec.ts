@@ -368,6 +368,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     await expect(done).toHaveCount(0);
     await expect(goals.locator('.head .count')).toHaveText('1');
 
+    await page.setViewportSize({ width: 390, height: 844 });
     // Lose the latest assessment in the fixture itself so both server projections
     // choose from mixed history. The earlier result keeps its date and link.
     const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
