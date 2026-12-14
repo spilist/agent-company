@@ -84,4 +84,14 @@ theorem selected_exactly (assigned mainAnswer returnedUnread worker notice : Boo
   cases assigned <;> cases mainAnswer <;> cases returnedUnread <;> cases worker <;>
     simp [selectedFor, h, recipientEligible]
 
+/-- Retirement affects automatic delivery alone. Corrections and requests still need attention. -/
+def retireNotice (amended requested endedDuty verdict finished : Bool) : Bool :=
+  !amended && !requested && (endedDuty || (verdict && finished))
+
+theorem retire_notice_exactly (amended requested endedDuty verdict finished : Bool) :
+    retireNotice amended requested endedDuty verdict finished = true ↔
+      amended = false ∧ requested = false ∧
+        (endedDuty = true ∨ (verdict = true ∧ finished = true)) := by
+  simp [retireNotice, and_assoc]
+
 end AcDelivery

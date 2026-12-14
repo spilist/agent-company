@@ -362,6 +362,7 @@ rust_module rules where
   emit_fn sameRoute
   emit_fn priorEvidence
   emit_fn incoming
+  emit_fn retireNotice
   emit_fn responder
   emit_fn workerAuthored
   emit_fn noticeKind
