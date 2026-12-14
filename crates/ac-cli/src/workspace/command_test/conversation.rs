@@ -477,8 +477,13 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
     }
 }
 
+#[path = "task_sources_test.rs"]
+mod task_sources_test;
 #[path = "work_sources_test.rs"]
 mod work_sources_test;
 
 #[path = "resume_fence_test.rs"]
 mod resume_fence_test;
+
+#[path = "performance.rs"]
+mod performance;

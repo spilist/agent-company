@@ -36,14 +36,11 @@ pub(super) fn read_hosts(base: Option<&str>) -> Vec<HostRead> {
     let Some(base) = base else {
         return vec![];
     };
-    let (name, peers) = overlord::peers(base).unwrap_or_else(|_| (String::new(), Vec::new()));
-    let mut hosts = vec![read_host(base.to_owned(), name.clone())];
-    for peer in peers {
-        if peer.name != name {
-            hosts.push(read_host(peer.url, peer.name));
-        }
-    }
-    hosts
+    overlord::hosts(base)
+        .unwrap_or_else(|_| vec![(String::new(), base.to_owned())])
+        .into_iter()
+        .map(|(name, url)| read_host(url, name))
+        .collect()
 }
 
 pub(super) fn observe(db: &Connection, hosts: &[HostRead], open: Vec<Delivery>) -> Result<()> {

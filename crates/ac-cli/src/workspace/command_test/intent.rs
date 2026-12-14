@@ -133,3 +133,72 @@ fn an_answer_is_not_amended_and_the_refusal_names_how_the_question_is_replaced()
         ),
     );
 }
+
+#[test]
+fn goal_title_preserves_accepted_and_running_work_until_real_revision() {
+    let w = Workspace::new();
+    w.accepted();
+    let main = start(&w);
+    let mission = "ws-request-mission";
+    let mut next = work(&w, &main, mission);
+    next["session"] = json!("worker-a");
+    let task = w.apply("next", "worker-a", next)["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let expected = || thread(&w, &task)["basis"]["task"]["expected"].clone();
+    w.apply(
+        "active",
+        "worker-a",
+        json!({"operation":"take","task":task,"expected":expected()}),
+    );
+    let running = expected();
+    let before = w.show();
+    let place = |previous: Option<&str>| json!({"operation":"place_goal","mission":mission,"area":"board","previous":previous,"reason":"Navigation."});
+    let mut edit = place(None);
+    edit["display_title"] = json!("Installation");
+    w.reject("unversioned", "commander", edit.clone());
+    edit["mission_revision"] = json!(1);
+    let mut blank = edit.clone();
+    blank["display_title"] = json!("   ");
+    w.reject("blank", "commander", blank);
+    let receipt = w.apply("name", "worker-a", edit.clone());
+    let mut moved = place(Some("name"));
+    moved["area"] = json!("conversation");
+    w.apply("move", "commander", moved);
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let encoded: String = db
+        .query_row(
+            "SELECT request FROM workspace_requests WHERE key='move'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        encoded,
+        r#"{"key":"move","actor":"commander","command":{"operation":"place_goal","mission":"ws-request-mission","area":"conversation","previous":"name","reason":"Navigation."}}"#
+    );
+    assert_eq!(w.apply("name", "worker-a", edit.clone()), receipt);
+    let after = w.show();
+    assert_eq!(after["goals"][0]["title"], "Installation");
+    assert_eq!(after["goals"][0]["met"], 1);
+    assert_eq!(after["goals"][0]["work"], before["goals"][0]["work"]);
+    for field in ["tasks", "missions", "entries"] {
+        assert_eq!(after["journal"][field], before["journal"][field]);
+    }
+    assert_eq!(expected(), running);
+    let mut clear = place(Some("move"));
+    clear["mission_revision"] = json!(1);
+    w.apply("clear", "commander", clear);
+    w.apply("again", "commander", place(Some("clear")));
+    assert_eq!(w.show()["goals"][0]["title"], "Recover browser intent");
+    edit["previous"] = json!("again");
+    w.apply("rename", "commander", edit.clone());
+    let mut change = interpret(&w, &main);
+    change["mission"] = json!(mission);
+    change["mission_revision"] = json!(1);
+    w.apply("change", "worker-a", change);
+    assert_eq!(w.show()["goals"][0]["title"], "First use works");
+    edit["previous"] = json!("rename");
+    w.reject("old-revision", "commander", edit);
+}

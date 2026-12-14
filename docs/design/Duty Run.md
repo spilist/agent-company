@@ -66,7 +66,8 @@ Build the decision and the record first, then the run only when its count and co
 
 Step one, no provider: the reporter's host decides and acts, because the checks and their owners live in its local file and a report carries neither an owner nor a command.
 A change to attention of a condition with an owner posts once per occurrence to the owner's conversation under an identity of its own, not the commander's.
-An ownerless occurrence is recorded and shown as waiting beside its condition without notifying main.
+By default an ownerless occurrence waits beside its condition without notifying main.
+For critical checks the reporter can [notify main once](<../../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) when no owner is available.
 A reporter that goes quiet makes its conditions unknown; silence that lasts longer than a stated time is one outage of that reporter, not an occurrence of each condition, and the controller tells main once per outage under its own name, because a stopped reporter cannot.
 An occurrence ends only after its condition has been reported fine for a stated settle time, so a condition that flaps does not post each time.
 The same subject from two hosts is two conditions, as it is on the board.

@@ -209,10 +209,6 @@ theorem a_condition_is_met_only_when_its_task_is_accepted_and_nothing_is_undecid
     conditionSquare phase undecided = .met ↔ phase = .accepted ∧ undecided = false := by
   cases phase <;> cases undecided <;> simp [conditionSquare]
 
-/-- How much of a goal's work its consumer accepted, and how much was cancelled. -/
-def met (work : List Phase) : Nat := (work.filter (· == .accepted)).length
-def dropped (work : List Phase) : Nat := (work.filter (· == .cancelled)).length
-
 theorem a_goal_closes_exactly_when_met_and_dropped_account_for_all_its_work (work : List Phase) :
     goalClosed work = true ↔ work ≠ [] ∧ met work + dropped work = work.length := by
   have bound : ∀ rest : List Phase, met rest + dropped rest ≤ rest.length := by

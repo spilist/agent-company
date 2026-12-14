@@ -1,4 +1,4 @@
-//! The reservation reply guards a peer's own CLI choice against a missing model route.
+//! Peer CLI readiness, model routes and evidence of automatic starts.
 use super::*;
 
 #[test]
@@ -44,7 +44,7 @@ fn peer_entry(case: Case) {
     peer.stand.set(vec![pane("%5", "shell", "", "running", json!({"pid":78,"started":7,"cwd":peer.slot().join("tree")}))]);
     case.select(&peer.stand);
     switch(&w, "on", true, &[], 0);
-    let started = peer.step(&w);
+    let started = peer.step(&w)["reserve"].clone();
     assert_eq!(started["agent"], "opencode", "{started}");
     let record: Value = serde_json::from_slice(&fs::read(peer.slot().join("tree/.worker/.ac/worker.json")).unwrap()).unwrap();
     case.before_entry(&peer.root, &peer.stand, &record);
@@ -63,3 +63,61 @@ fn quota_boundary_peer_other_account() { peer_entry(Case::OtherAccount); }
 fn quota_boundary_peer_positive() { peer_entry(Case::Positive); }
 #[test]
 fn quota_boundary_peer_age() { peer_entry(Case::Expire); }
+
+pub(super) fn machine(w: &Workspace, agent: &str) -> Value {
+    let view = w.show();
+    let hosts = view["seat"]["machines"].as_array().unwrap();
+    let peer = hosts.iter().find(|m| m["host"] == "fixture").unwrap();
+    let agents = peer["agents"].as_array().unwrap();
+    agents.iter().find(|a| a["name"] == agent).unwrap().clone()
+}
+
+pub(super) fn check_delivery(w: &Workspace, task: &str) {
+    let path = w.store.join("worker-peers.json");
+    let mut survey = reserve("fixture")["survey"].clone();
+    // Changing readiness neither erases a delivery nor proves the timer still runs.
+    for (positive, availability) in [(true, "Fit"), (false, "Quota exhausted")] {
+        survey["agents"]["codex"]["quota"]["positive"] = json!(positive);
+        fs::write(&path, json!({"fixture": survey}).to_string()).unwrap();
+        let row = machine(w, "codex");
+        assert_eq!(row["availability"], availability);
+        assert_eq!(row["pickup"], "unobserved");
+        assert_eq!(row["last"]["task"], task);
+        assert_eq!(row["last"]["seat_start"], true);
+    }
+    fs::remove_file(path).unwrap();
+}
+
+/// One authenticated GET as the peer sends it, without decoding; ENCODING asks for compression.
+pub(super) fn get(w: &Workspace, key: &str, route: &str, encoding: &str) -> (u16, Vec<u8>) {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let mut request = agent.get(format!("{}/api/{route}", w.endpoint)).header("authorization", format!("Bearer {}", key.trim()));
+    if !encoding.is_empty() {
+        request = request.header("accept-encoding", encoding);
+    }
+    let mut response = request.call().unwrap();
+    let status = response.status().as_u16();
+    (status, response.body_mut().with_config().limit(64 << 20).read_to_vec().unwrap())
+}
+
+/// What `follow` reads now for NAME's key, checked against what it derived from `/state` before.
+pub(super) fn observed(w: &Workspace, name: &str, task: &str) -> Value {
+    let key = fs::read_to_string(w.credential(name)).unwrap();
+    let (status, small) = get(w, &key, &format!("worker-facts?task={task}"), "");
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&small));
+    let (_, whole) = get(w, &key, "state", "");
+    let (facts, view): (Value, Value) = (serde_json::from_slice(&small).unwrap(), serde_json::from_slice(&whole).unwrap());
+    let find = |list: &Value, field: &str, id: &Value| list.as_array().unwrap().iter().find(|i| i[field] == *id).cloned();
+    let me = json!(name);
+    let entry = find(&view["journal"]["tasks"], "id", &json!(task));
+    let did = |list: &str, field: &str| entry.as_ref().is_some_and(|t| find(&t[list], field, &me).is_some());
+    let before = json!({
+        "grant": find(&view["grants"], "id", &json!(format!("{name}-grant"))).is_some(),
+        "taken": did("sorties", "owner"),
+        "reported": did("reports", "actor"),
+        "assigned": view["threads"].as_array().unwrap().iter().any(|t| t["session"] == me && t["target"] == json!({"kind":"task","id":task})),
+        "provider_session": find(&view["sessions"], "id", &me).map_or(Value::Null, |s| s["provider_session"].clone()),
+    });
+    assert_eq!(facts, before, "the small answer means what /state meant");
+    facts
+}

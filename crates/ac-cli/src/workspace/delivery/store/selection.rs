@@ -1,9 +1,13 @@
 use super::{Connection, Result, generated, main_history, ws_generated};
+use rusqlite::OptionalExtension;
 
-pub(super) const UNREAD: &str = r#"
+// A provisional send counts for delivery, never for a worker read.
+macro_rules! selected {
+    ($missing:literal) => {
+        concat!(r#"
 FROM delivery_posts c
 WHERE thread=?1 AND not_own(c.actor,?2)
-AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)
+AND "#, $missing, r#"
 AND selected(
     COALESCE(c.receiver=?2,0),
     EXISTS(SELECT 1 FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question
@@ -24,12 +28,90 @@ AND selected(
     COALESCE(json_extract(c.source,'$.kind'),'message'))
 AND incoming(c.route_role IS 'main' AND c.receiver IS ?2,c.main_author,
     EXISTS(SELECT 1 FROM prior_main p WHERE p.comment=c.id AND p.digest=c.latest_digest))
-"#;
+"#)
+    };
+}
+
+// Reverse the verdict key for an indexed lookup, then verify the complete key,
+// task and workspace timestamp. A later take can reuse an older post.
+pub(super) const UNREAD: &str = selected!(
+    r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)
+AND NOT retire_notice(c.latest<>0,
+    EXISTS(SELECT 1 FROM workspace_requests r WHERE r.key=c.id AND json_extract(r.request,'$.command.request_reply')=1),
+    EXISTS(SELECT 1 FROM ended_posts e WHERE e.id=c.id),
+    CASE WHEN c.actor='controller' THEN (
+        SELECT t.document -> '$.state.phase' FROM workspace_requests r JOIN tasks t ON t.id=c.thread
+        WHERE r.key=substr(c.id,1+length('ws-'),length(c.id)-length('ws-')-length('-verdict'))
+          AND c.id='ws-'||r.key||'-verdict'
+          AND json_extract(r.request,'$.command.operation')='take'
+          AND json_extract(r.request,'$.command.task')=c.thread
+          AND json_extract(r.receipt,'$.recorded_at')=c.recorded_at
+          AND json_extract(r.receipt,'$.result.verdict.verdict')='reject'
+    ) END)"#
+);
+
+const UNCONFIRMED: &str = selected!(
+    "NOT EXISTS(SELECT 1 FROM main_events e
+    WHERE e.operation='acknowledge' AND e.session=?2 AND e.thread=c.thread
+    AND e.comment=c.id AND e.digest=c.latest_digest)"
+);
+
+/// Check in the report transaction so an intervening post or edit forces another read.
+pub(in crate::workspace) fn check_report(db: &Connection, task: &str, session: &str) -> Result<()> {
+    let engine = super::store::load_session(db, session)?.engine;
+    if !generated::needs_read_receipt(&engine) {
+        return Ok(());
+    }
+    rules(db)?;
+    super::prior::refresh(db)?;
+    let mut missing = db.prepare(&format!(
+        "SELECT c.id {UNCONFIRMED} ORDER BY c.sequence LIMIT 1"
+    ))?;
+    let mut assigned = db.prepare(
+        "SELECT id FROM workspace_threads WHERE session=?1
+        AND json_extract(target,'$.kind')='task' AND json_extract(target,'$.id')=?2 ORDER BY rowid",
+    )?;
+    for thread in assigned.query_map([session, task], |r| r.get::<_, String>(0))? {
+        let thread = thread?;
+        if let Some(id) = missing
+            .query_row([thread.as_str(), session], |row| row.get::<_, String>(0))
+            .optional()?
+        {
+            return Err(format!("Before reporting, read message {id} on {thread} with ac workspace show and acknowledge the digest you read as {session}. Then retry the report.").into());
+        }
+    }
+    Ok(())
+}
 
 /// Gives the unread selection its rule: SQLite asks the translated rules for each message.
 pub(super) fn rules(db: &Connection) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
     #[rustfmt::skip] db.create_scalar_function("incoming",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::incoming(c.get(0)?,c.get(1)?,c.get(2)?)))?;
+    // Use the same occurrence key and author as duty accounting. This view stays live
+    // even when a clock tick ends an occurrence without appending a request.
+    db.execute_batch(&format!(
+        "CREATE TEMP VIEW IF NOT EXISTS ended_posts AS SELECT c.id {} WHERE o.ended_at IS NOT NULL",
+        crate::workspace::duty::TOLD
+    ))?;
+    db.create_scalar_function(
+        "retire_notice",
+        4,
+        FunctionFlags::SQLITE_DETERMINISTIC,
+        |c| {
+            let phase = c.get::<Option<String>>(3)?;
+            let finished = phase
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .is_some_and(crate::workspace::board::generated::finished);
+            Ok(generated::retire_notice(
+                c.get(0)?,
+                c.get(1)?,
+                c.get(2)?,
+                phase.is_some(),
+                finished,
+            ))
+        },
+    )?;
     let held = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
     #[rustfmt::skip] db.create_scalar_function("session_actor",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(ws_generated::session_actor(&c.get::<String>(0)?,c.get::<bool>(1)?)))?;
     #[rustfmt::skip] db.create_scalar_function("worker_authored",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::worker_authored(c.get::<bool>(0)?,c.get::<bool>(1)?,&c.get::<String>(2)?)))?;

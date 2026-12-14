@@ -5,7 +5,8 @@ Judge by consumer outcomes, repair causes, and achieve more useful outcomes with
 - Judge what the consumer received and verified; activity and green checks are proxies.
 - Keep unknown states unknown; make the cheapest observation that can resolve the uncertainty.
 - A failure challenges both the product and its checker; decide which is wrong before changing either.
-- Repair causes structurally; a successful retry does not explain a failure.
+- Repair causes structurally. A successful retry cannot explain a failure.
+- When one symptom recurs, check every producer and consumer of the same fact. Contain repeated side effects, name the owner and verify that the signal reaches them and clears after recovery.
 - For critical behavior, name forbidden states and verify the riskiest event ordering at the real code boundary.
 
 ## Workflow

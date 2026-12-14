@@ -30,9 +30,9 @@ After any interruption inspect the session inbox. Only a successful take permits
 pull --host serves one JSON request from the peer HOST on stdin, for an SSH key restricted to
 that command: reserve one ready task, register the CLI the peer started (returning its key),
 raise its trust dialog, or finish after its pane is gone. A reservation is released only by
-finish from the same HOST. peer is one tick on that peer: it follows the worker it started,
-or reserves a task through COMMAND and starts a rotated CLI beside TARGET; its STORE keeps only
-started workers' keys and its rotation cursor.
+finish from the same HOST. peer is one tick on that peer: it follows every worker it started,
+each on its own, then with a free slot reserves a task through COMMAND and starts a rotated CLI
+beside TARGET; its STORE keeps only started workers' keys and its rotation cursor.
 list reads local CLI logins and daemon capabilities without starting a worker or moving the cursor.
 MODEL overrides AC_WORKER_MODEL_<CLI> (uppercase), then the CLI default. Automatic OpenCode
 requires the pair AC_WORKER_FREE_MODEL_OPENCODE (opencode/NAME-free) and

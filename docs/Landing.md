@@ -146,9 +146,10 @@ Never run manual land or install alongside the queue.
 journalctl --user -u agent-company-workspace.service -f
 ```
 
-The supervisor can publish and check several integrations against one base.
+The supervisor publishes and checks one integration at a time against the current base.
+A report waiting on a decision or repair yields the publication lane to the next report; a run, merge or installation in flight keeps it.
 It keeps a pending decision on its original head and checks other reports while the question is open.
-The oldest ready report gets the next merge turn. The supervisor repeats verification, review and approval checks under the installation fence.
+A ready report gets the next merge turn; otherwise the least-attempted waiting report is published. The supervisor repeats verification, review and approval checks under the installation fence.
 Watch the task conversation and the journal for the integrated PR number and head.
 Check that the PR head has current main and the report commit as parents.
 The queue sends main a report notice for the integration.
@@ -505,9 +506,14 @@ A hold in `.git/ac-landing-pending` names the task, report, PR and attempted hea
 On an uncertain result, leave it in place, record the stop and evidence on the workspace task and run `"$AC" worker merged` to recheck the PR and the latest Verify push for that merge.
 This command never sends a merge.
 If the merge was conclusively rejected, reconcile with GitHub and remove the hold only after confirming no merge is outstanding.
-A failed main push observed by land or merged creates `.git/ac-landing-pending.red`.
+When land or merged observes failure on the latest completed Verify push to main, it creates `.git/ac-landing-pending.red`.
 Open a broken-main task using **Open work**, notify the commander and retain the hold until human clearance even if a rerun goes green.
 Only after recording that clearance remove the red marker and repeat verification.
+The latest Verify push and its verify job must succeed.
+After a rerun, land and merged also read attempt one and its jobs for that same run and commit.
+A successful rerun preserves an original success but cannot replace a failed or unknown first attempt, even after clearance.
+If the original push proof is unavailable, main keeps the reservation and opens a broken-main task for the commander to decide recovery.
+The separate [Lean cache build](<design/reviews/Lean Cache Handoff.md>) has no release authority.
 For a runner failure on PR CI, inspect `gh run view "$RUN" --log-failed` and rerun failed jobs once with `gh run rerun "$RUN" --failed`.
 Return test failures to the worker.
 

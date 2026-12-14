@@ -97,6 +97,7 @@ Choose a status for its reason and reports, a machine for its latest check, or t
 Machines without a current check or any reports appear below the table.
 When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
 Neither table opens when you expand the sidebar or select Terminals.
+Terminals joins the machine survey to Overlord by exact host name. A fresh survey can show ready CLIs. Only Overlord supplies pane links. A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
 Choose the other button to switch tables.
 Desktop and the open phone menu use a popover.
 With the phone menu closed, the selected table opens above the board.
@@ -108,7 +109,12 @@ Each account row shows remaining allowance as a pie beside the time until reset 
 A live limit outside the fixed columns appears below its account when it has the least allowance remaining, including ties.
 A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
 Escape dismisses either table before closing the conversation.
-Goals show the outstanding work and the date or time of a current wait or report.
+Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last.
+Each goal shows its squares and, in columns with the number above its label, how many tasks were accepted and how many are for review, remaining or cancelled, each counted on its own and never added into the accepted count or a completion rate.
+The for review, remaining and cancelled lists start folded, but a folded list still lists its undecided tasks; one tap opens any list with the date or time of a current wait or report, and each listed task opens its conversation.
+Accepted work has no list, yet an undecided accepted task is listed under its count, so each undecided task is listed once whatever its phase.
+A closed goal with undecided work keeps its card, marked closed and awaiting a decision, until its questions settle; the count beside Goals names such goals apart from the open ones.
+Squares beyond two rows stay folded, undecided ones first, until Conditions opens the condition lines, which wrap to their full text.
 The Waiting shortcut beside Goals scrolls to the first waiting list when present.
 The first screen and `ac workspace look` use the same viewer's `.waiting` list from `ac workspace show`.
 A report names its judge and a conditional wait names the session assigned to its conversation.
@@ -309,7 +315,7 @@ The controller types a conversation's unread input into the receiver's CLI throu
 Set `AC_OVERLORD=http://127.0.0.1:7378` in `~/.config/agent-company/workspace.env` and restart the controller; without it nothing is delivered and pending input reads "Not delivered: AC_OVERLORD is not set".
 A receiver is a registered session whose `provider_session` is the id overlord reports for its pane on the default tmux server; no pane, host, unit or credential is configured for it, and overlord alone knows each agent CLI.
 Overlord lists Claude Code with its session id about two seconds after it starts.
-Main authority survives a closed client. If the shared server still holds the thread, use `codex --remote unix:// resume` with its UUID and read the board manually while identification is approximate.
+Main authority survives a closed client. A client attached to the shared Codex server stays approximate even when its title names the thread, so it never receives typed input. To reopen main, use the resume helper of the `relieve` skill in `.agents/skills/relieve`: it waits up to 90 seconds for the shared server to release the thread writer, then opens the same UUID with `--no-daemon`. While the writer stays held, read the board manually.
 For exact identification with a free thread writer, Overlord requires a Codex receiver to be started as `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'`, because it learns the thread only at its first turn and is certain of it only while the pane title names it.
 Every two seconds, while input waits or a typed text is unseen, the controller reads overlord's sessions and types only when exactly one pane runs the session, certainly identified, idle, with no question open and an empty input box.
 Anything else leaves the input pending, and the page and `delivery.receivers` in `ac workspace show` say why; a person's draft in the input box is such a reason, and the controller asks again at the next reading.
@@ -362,7 +368,9 @@ ac workspace watch "$ENDPOINT" "$WATCH_CREDENTIAL_FILE" "$CHECKS_FILE"
 The company's-work whiteboard shows what needs attention and what is unknown among the checks and opens to every row; `ac workspace show` and `inbox` list the same rows under `conditions`.
 Keep a summary stable while nothing changes, because every changed summary is a new report and a stored request; the row's `since` already tells how long.
 A condition that turns to needs attention, or stays unknown longer than `unknown_seconds`, begins an [occurrence](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) that lasts until the condition has been reported fine for `settle_seconds`.
-The reporter posts once per occurrence under its own identity, with the check's summary line: to the conversation of the check's optional `owner`, a registered session that is not main and has a conversation whose target is that session, and tells nobody when there is no owner; that occurrence waits on the board.
+The reporter posts the summary once per occurrence under its own identity to the check's optional `owner`, a registered session other than main with a conversation targeting that session.
+Without an eligible owner the occurrence waits on the board by default.
+Set `"notify_main_if_unowned": true` on a critical check to send that one comment to main when no owner is available and the reading still needs attention or is unknown.
 Open the owner's conversation as the commander with `discuss`, target `{"kind": "session", "id": "SESSION"}` and that session as receiver.
 `ac workspace show` names main's conversation as `main_conversation`: the conversation on main that the commander wrote to most recently.
 The page says beside each open occurrence who was told and since when: `told` and the owner, `no owner · raised to main`, or `nobody notified · waiting` when nobody was notified.
@@ -467,7 +475,12 @@ The controller asks overlord for its panes every two seconds while a page has re
 A page opened after a pause, or a phone tab returning from the background, therefore shows the link a few seconds later, and a pane that closed keeps its link for up to about five seconds.
 A pane overlord is not certain of gets no link, as it gets no typed input.
 `AC_OVERLORD_PAGE` must be an exact origin as the browser origin is, or the server does not start.
-The page asks overlord nothing itself. When both settings are present, the sidebar also draws the imported Overlord pane tree for the local host. The browser polls the authenticated ac endpoint `/api/sidebar`; only the commander credential may read it, and the controller reads the local daemon. Selecting a pane opens Overlord in the same tab; terminal input and other machines are not integrated into this first shell.
+The page asks overlord nothing itself. When both settings are present, **Terminals** in the sidebar draws the imported Overlord pane tree for this host and every peer its overlord lists in `/api/peers`.
+While the list is open and the page is visible, the browser asks the authenticated ac endpoint `/api/sidebar` once, then again five seconds after each answer, whatever the number of hosts; only the commander credential may read it.
+The controller reads each host's sessions at the same moment with its own two-second limit and sends no ac credential to any of them, so a slow or absent host delays the answer by at most that limit and hides no other host.
+A host that answered with no panes shows **no panes**; a host with no answer shows **unavailable**, and one that answered before keeps its last panes dimmed under **unavailable** once it has missed three readings in a row, as in Overlord.
+Selecting a pane opens `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, so the same pane number on two hosts opens each host's own pane; terminal input is not integrated into this shell.
+Opening another page cancels a request in flight at once on Safari while the old page is still shown, so a single network failure of the workspace observation waits for the next observation, three seconds later, before the page reads as disconnected.
 
 Tap the text field on a phone to open Overlord's HTML keyboard.
 Only the active editor shows the Hide keyboard button. Messages, decisions, redo requests and edits share that control.
@@ -511,12 +524,12 @@ Open **Links** to browse **Wiki** and **Documents**.
 Wiki opens with the latest current publication and its opening line.
 **Earlier publications** holds the remaining current pages, newest first.
 **Archive** holds outdated, historical and unavailable pages.
-Expand **Documents** to browse each repository’s `docs` folder and its listed subfolders. A single repository opens automatically.
+Expand **Documents** to browse each repository’s `docs` folder and its listed subfolders. A single repository opens automatically. On phones the list shows filenames without preview lines.
 The commander can open a document in the reader and use the browser’s Back button to return to its row. Use **Files** to explore the rest of the checkout.
 **Other links** holds the remaining groups and the company index.
-Only the latest current page can show **Unread in this browser**.
+Only the latest current page can show **Unread**.
 The marker clears when the verified article opens for this account in a visible tab.
-Browsers do not share this history.
+The workspace remembers the publication for this account across devices. Previous browser-only marks are not imported.
 
 Select a published title in **Knowledge**, **Links** or the goal’s recent work to read it.
 For articles with multiple section headings, **Contents** follows the section in view and lets you jump to another.

@@ -1,5 +1,6 @@
 import { echo, keyAction } from './compose.generated.ts';
 import { segment } from './repository.generated.ts';
+import { settled } from './board.generated.ts';
 import type { Basis, Journal, Task, TaskRevision } from './journal.ts';
 
 export interface Session { id: string; engine: string; provider_session: string; label: string; registered_at: string }
@@ -69,6 +70,7 @@ type BoardJournal = Omit<Journal, 'entries' | 'missions'> & {
 };
 
 export interface Workspace {
+  read_publications?: string[];
   waiting?: BoardWait[];
   push_decisions?: number | null;
   push_delivery?: import('./push').PushStatus['delivery'] | null;
@@ -191,7 +193,7 @@ export function threadTitle(data: Listing, thread: Thread): string {
   if (first?.body) return first.body.trim().replace(/\s+/g, ' ').slice(0, 95);
   const target = thread.target;
   if (target.kind === 'task') return data.journal.tasks.find(t => t.id === target.id)?.revisions.at(-1)?.title ?? target.id;
-  if (target.kind === 'mission') return data.journal.missions.find(m => m.id === target.id)?.revisions.at(-1)?.title ?? target.id;
+  if (target.kind === 'mission') return parentTitle(data, target);
   if (target.kind === 'session') return data.sessions.find(s => s.id === target.id)?.label ?? target.id;
   return target.kind === 'main' ? 'Main role' : target.id;
 }
@@ -244,7 +246,7 @@ export function frameOf<D extends Listing>(data: D, thread: Thread): D['frames']
 export function actorName(data: Listing, actor: string | null): string { return actor === 'commander' ? 'You' : data.sessions.find(s => s.id === actor)?.label ?? actor ?? 'No owner'; }
 export function parentTitle(data: Listing, target: Target): string {
   if (target.kind === 'main') return 'Main';
-  if (target.kind === 'mission') return data.journal.missions.find(m => m.id === target.id)?.revisions.at(-1)?.title ?? target.id;
+  if (target.kind === 'mission') return data.goals.find(g => g.mission === target.id)?.title ?? target.id;
   if (target.kind === 'task') return data.journal.tasks.find(t => t.id === target.id)?.revisions.at(-1)?.title ?? target.id;
   if (target.kind === 'session') return actorName(data, target.id);
   return target.id;
@@ -256,6 +258,8 @@ export function keyOfTarget(data: Listing, target: Target): string {
   const mission = target.kind === 'mission' ? target.id : target.kind === 'task' ? data.journal.tasks.find(t => t.id === target.id)?.mission : undefined;
   return mission && data.boards.list.some(b => b.key === `mission:${mission}`) ? `mission:${mission}` : 'other';
 }
+/** Whether a goal has left the goal overview: closed with none of its work undecided (Lean `settled`). */
+export const isSettled = (goal: Goal) => settled(goal.closed, goal.work.some(w => w.undecided));
 export function areaGoals(data: Workspace, board: Whiteboard) {
   const members = data.goals.filter(goal => board.goals.includes(goal.mission));
   return { open: members.filter(goal => !goal.closed), closed: members.filter(goal => goal.closed) };
