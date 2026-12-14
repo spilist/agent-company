@@ -31,6 +31,7 @@
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte';
   import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, narrow } from '../workspace.ts';
+  import { trackBrowserTimings } from '../browserTimings.svelte.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -40,11 +41,9 @@
   const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && (!!loadPending(seen.actor) || composing(seen.actor)), asked);
   let token = $state('');
   let connected = $state(false), missed = false; // Safari cancels a request as soon as another page opens while it still shows this one: one network miss of the observation waits for the next.
-  let busy = $state(false);
-  let activeSubmission = $state('');
+  let busy = $state(false), activeSubmission = $state('');
   let loaded = $state(false);
-  let error = $state('');
-  let connectionError = $state('');
+  let error = $state(''), connectionError = $state('');
   let tag = '';
   let reading = $state<{ thread: string; id: string }>();
   let selected = $state('');
@@ -65,8 +64,7 @@
   const cycleTheme = () => { theme = nextTheme(theme); chooseTheme(theme); };
   let wide = $state(true);
   $effect(() => { const query = matchMedia('(min-width: 900px)'); const set = () => { if (wide !== query.matches) { dock.current?.flush(); dismissPanel(); } wide = query.matches; }; set(); query.addEventListener('change', set); return () => query.removeEventListener('change', set); });
-  let collapsed = $state(false);
-  let menu = $state(false);
+  let collapsed = $state(false), menu = $state(false);
   // Until the first answer about who is looking, an empty frame is drawn and not the access-key form.
   let resolving = $state(true);
   let pending = $state<SavedSubmission | null>(null);
@@ -353,16 +351,18 @@
     if (!lost) history.replaceState(history.state, '', decision ? `${address}?decision=${encodeURIComponent(decision)}` : thread && query.has('conversation') ? address + '?conversation' : address);
     if (decision && !thread) tick().then(() => document.querySelector(`[data-decision="${CSS.escape(decision)}"]`)?.scrollIntoView({ block: 'start' }));
   }
+  const timings = trackBrowserTimings(() => shown?.actor, () => needsLogin || (!shown && !resolving));
   onMount(() => {
     token = sessionStorage.getItem('ac.workspace.access') ?? '';
     if (!readingPage) { landing = here(); if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
+    const stopTiming = timings.start(rooted);
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
     const back = () => { if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
-    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    return () => { stopTiming(); observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) { try { localStorage.setItem('ac.side', collapsed ? 'collapsed' : 'open'); } catch { /* @recovery Disposable view state. */ } } });
   $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
