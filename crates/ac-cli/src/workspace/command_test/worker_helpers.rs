@@ -58,7 +58,11 @@ pub(crate) fn check_limits(
         assert_eq!(out.status.success(), tick["act"] != "look", "{tick}");
         (out, Some(worker))
     };
+    let session = pane["session_id"].clone();
     let step = |w: &super::Workspace, sample: Value| {
+        let idle = sample["session_id"] == session
+            && sample["state"] == "idle"
+            && sample["state_approx"] != true;
         stand.set(vec![sample]);
         let (out, worker) = observe(w);
         let result =
@@ -69,6 +73,10 @@ pub(crate) fn check_limits(
             String::from_utf8_lossy(&out.stderr)
         );
         assert_eq!(out.status.success(), result["act"] == "wait");
+        assert!(result["standing"].is_string(), "{result}");
+        if idle {
+            assert_eq!(result["standing"], "stalled", "{result}");
+        }
     };
     pane["task"] = json!({"finished_at":now,"terminal":{"kind":"go_limit","after_seq":1123,"failed_at":now,"retry_after_ms":16628000,"message":"private"}});
     for (key, value) in [
