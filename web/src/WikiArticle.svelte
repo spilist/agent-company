@@ -133,7 +133,7 @@
         {/if}
       {:else}<p>The file no longer matches the reviewed conclusion.</p>{/if}
       {#if page.problem}<p role="alert">{page.problem}</p>{/if}
-      <details><summary>Adoption evidence</summary>{#if full && page.head}<p>{page.status}</p>{/if}<p>Published by {page.publisher} · {page.basis ? `covers ${page.basis.coverage.count} messages` : 'Coverage unknown'}</p><p>Original authority: {page.authority?.kind ?? 'Legacy record'} {page.authority?.id ?? ''}</p><code>{page.path}</code><code>{page.digest}</code><ReviewEvidence proposal={data.wiki.proposals.find(p => p.id === page.proposal)} /></details>
+      <details><summary>Adoption evidence</summary>{#if full && page.head}<p>{page.status}</p>{/if}<p>Published by {page.publisher} · {page.basis ? `covers ${page.basis.coverage.count} messages` : 'Coverage unknown'}</p><p>Original authority: {page.authority?.kind ?? 'Legacy record'} {page.authority?.id ?? ''}</p><code>{page.path}</code><code>{page.digest}</code><ReviewEvidence {data} proposal={data.wiki.proposals.find(p => p.id === page.proposal)} /></details>
       <button disabled={disabled || page.observation !== 'matching'} onclick={() => void download(page.id, page.title)}>Download Markdown ↗</button>
     </article>
   {:else}

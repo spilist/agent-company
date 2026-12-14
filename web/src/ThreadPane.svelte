@@ -99,7 +99,7 @@
               {#if card.resume_when}<p>Resume when: {card.resume_when}</p>{/if}
               {#each card.evidence as evidence}<p class="evidence">{evidence.observation}<br />{#if fileLink(data, evidence.reference, here)}<a href={fileLink(data, evidence.reference, here)}>{evidence.reference}</a>{:else}<code>{evidence.reference}</code>{/if}</p>{/each}
               {#if card.commit}<p class="commit">Commit <code>{card.commit.slice(0, 7)}</code></p>{/if}
-              <p class="review-status">{reviewLine(data, one.id, card.commit)}</p>
+              <p class="review-status">{reviewLine(data, card)}</p>
               {#if state.kind === 'ready'}<p class="preview"><a href={state.url}>Open preview</a></p>
               {:else if state.kind === 'failed'}<p class="preview failed" role="alert">Preview failed</p>
               {:else}<p class="preview">No preview</p>{/if}

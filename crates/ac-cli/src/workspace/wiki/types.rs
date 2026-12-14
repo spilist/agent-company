@@ -200,4 +200,13 @@ pub struct Wiki {
     pub publications: Vec<PublicationView>,
     pub owed: Vec<Owed>,
     pub decisions_made: Vec<DecisionMade>,
+    pub report_reviews: Vec<ReportReview>,
+}
+/// The review status a report card shows for that report's own commit.
+#[derive(Serialize)]
+pub struct ReportReview {
+    pub task: String,
+    pub report: String,
+    pub status: crate::workspace::board::generated::ReviewStatus,
+    pub receipt: Option<String>,
 }

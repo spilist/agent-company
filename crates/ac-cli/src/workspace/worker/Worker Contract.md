@@ -22,7 +22,7 @@ The exit mark is written only when overlord accepted the typed exit or the agent
 ## Coordinating active work
 
 Use the receiver's [workspace delivery](<../delivery/Delivery Contract.md>) first.
-OpenCode cannot report a clear composer, so even idle guarded input is refused. Neither queue nor steer is available.
+OpenCode cannot report a clear composer, so even idle guarded input is refused (see [native observation](#native-observation)). Neither queue nor steer is available.
 During active work the worker follows the member skill and reads corrections at explicit checkpoints using `ac workspace show` and acknowledges each text with its session credential.
 This is delayed delivery. A worker pass cannot wake an idle model this way. For an idle worker, have the same worker resume the reading procedure. After a report, route later work through the task owner. A successor can only acknowledge for itself.
 
@@ -222,6 +222,7 @@ A worker's CLI is always started in its no-ask mode, and what cannot be undone i
 The launchers use `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, `opencode --auto --standalone --prompt` or [`agy --dangerously-skip-permissions -i`](https://antigravity.google/docs/learn/permissions-and-unattended-runs/).
 These workers have the access of the local user.
 To exit, ac sends `/exit` for Muse, Codex and Claude, `exit` for OpenCode and [Ctrl+D](https://antigravity.google/docs/cheatsheet/) for agy, with a matching idle session required.
+Overlord refuses that text for OpenCode, whose input it cannot vouch for, so a person quits an OpenCode worker.
 The automated launcher tests use stand-ins for agy and OpenCode.
 What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
 
@@ -261,8 +262,43 @@ Named starts with an explicit model and legacy automatic starts still require a 
 The observer matches a unique unarchived top-level `session_v2` row created since process start at second precision.
 It reads integer busy and idle times and leaves missing or ambiguous identity unconfirmed.
 A v1 database, resumed older sessions, nonstandard process names and multiple new rows can prevent registration.
-OpenCode does not supply a draft check for guarded delivery.
+OpenCode does not supply a draft check for guarded delivery, so Overlord refuses every guarded input to it: exit text, delivery and nudges alike answer `agent does not report whether its input is clear`, and nothing is typed.
+A screen reader cannot replace that check. OpenCode 2.5.1 keeps an unsent draft only in memory, and text typed after it joins it: `exit` after `DRAFT` sends `DRAFTexit` and does not exit.
+On a Mac, main saw a draft scrolled above blank visible rows reappear with Up, so blank rows on screen do not prove an empty prompt.
+Overlord's input lock also excludes only its own requests, not a person typing into the pane between its check and the Enter that follows a paste by 150 ms, and main saw a simulated keypress joined as `exitHUMAN567`.
+A reader of the visible box was therefore withdrawn (main's review of PR #567).
+What is guaranteed: no exit, delivery or nudge is typed into OpenCode, and its pane is closed only after its own exit or a refused registration.
+What is not automated: an OpenCode worker's exit. After its report it keeps its slot until a person copies out any unsent text and quits the agent in its pane. `enter` then writes the exit status and the pane ends, and the next `pass` or peer tick releases the slot (`stand` in [Worker.lean](../../journal/spec/Worker.lean)), unless the slot holds uncommitted work.
+After a report with no exit mark, a missing pane without that status releases nothing regardless of who holds the conversation, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
+
+### OpenCode worker limits
+
+The [native observer](../../../../../vendor/overlord/src/file_state/opencode/terminal.rs) projects `task.terminal` for completed OpenCode turns.
+It reads the session and up to sixteen idle events by descending sequence in one SQLite snapshot.
+The latest event must match the session's outcome and idle time.
+A failed summary permits looking past consecutive no-route failures.
+A success, interruption, malformed event or different error ends the search.
+Only typed Go and free limit errors with integer status 429 qualify.
+Generic rate limits remain separate.
+Older daemons omit the field, missing schema is unsupported and inconsistent evidence is unknown.
+
+Local and peer supervisors use the [same check](outcome.rs) for a stalled worker.
+The registered provider session and active assigned sortie must match, and the failure must fall between take and turn completion.
+Keep peer and controller clocks synchronized.
+A second indexed lookup finds the latest preceding success or interruption in the session.
+Its successor sequence (zero without a resolution), the limit category and the sortie identify the episode across restarts.
+Repeats and a subsequent routing failure in the episode share one request key.
+A new resolution allows a later failure to generate another notice.
+
+The controller sends a dated observation through the existing [wait notice](<../delivery/Delivery Contract.md>) path to the current main.
+The task continues running and the pass takes its ordinary action.
+The message includes the provider retry delay at failure when available.
+It cannot establish which usage window ran out.
+Check current progress and quota reset before resuming, especially if main was unavailable at the time.
+A later recovery leaves the historical message intact.
+No provider error text, response or account is included.
+See the [qualification record](<../../../../../docs/design/reviews/Worker Limits.md>) before enabling the observer.
 
 ## Machine evidence
 
@@ -453,10 +489,13 @@ A tick follows every worker the peer started, then reserves:
   An absent task gives false facts, and a finished worker's deleted key is refused as for `state`, so that worker's follow fails until the peer's copy is gone.
   A controller without this route answers `404` and every follow fails, so upgrade the controller before its peers.
   Each worker is followed on its own: a failure that belongs to one worker, such as its key, its facts, its exit text or its finish, becomes that worker's `look` entry and keeps neither the other workers nor the reservation below from progressing.
-  A reported worker whose CLI's input cannot be read waits in `finishing` without anything typed, keeps its slot and its entry on every tick, and exits once its input can be read again.
+  A reported worker whose CLI's state cannot be read waits in `finishing` without anything typed, keeps its slot and its entry on every tick, and exits once its state can be read again.
+  An exit that Overlord refuses types nothing. On every tick it becomes that worker's `look` entry, which names the pane and who acts, and the peer's service log keeps these tick outputs.
+  For a draft Overlord sees, the next tick tries again. For input it cannot vouch for, which is every OpenCode prompt, the entry asks the pane owner to copy out any unsent text and quit the agent, not its window. Its pane then ends with an exit status and the next tick releases a clean slot, also after main took the conversation back.
   A failure every worker shares, Overlord's session list, stops the tick before anything is reserved.
   The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
-  The answer stays about a hundred bytes however many tasks and comments the workspace holds; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
+  OpenCode also includes the current owned sortie and up to two recent limit notice IDs.
+  The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
 - Then, with a free slot, it sends `reserve` with its survey, mapped repositories and free slot count.
   The controller decides over all of the host's open reservations with `peerReserve` and `peerOccupies` in [Rotation.lean](../../journal/spec/Rotation.lean): a reservation not yet registered is replayed; a registered worker that has not reported its task makes the host busy; a worker that reported only retires, so it keeps its peer slot but no longer the host.
   Whether a worker reported is the fact `worker-facts` gives the peer, read from the same journal row.
@@ -483,7 +522,7 @@ echo '{"op":"finish","name":"NAME","gone":true}' | ac worker pull STORE ENDPOINT
 ```
 
 The survey and pane facts are the peer's trusted input, without independent attestation.
-The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release, and a reported OpenCode worker held on an unreadable input while the peer starts, registers and follows the next worker and later releases the held one.
+The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release, and a reported OpenCode worker held on an unreadable input while the peer starts, registers and follows the next worker and later releases the held one, and a reported OpenCode worker whose exit Overlord refuses, held with nothing typed until a person quits it and released on the next clean tick whether or not main took its conversation back.
 Operation on physical peers remains for main to qualify.
 
 ### Work attribution

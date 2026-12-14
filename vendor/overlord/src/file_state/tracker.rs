@@ -256,6 +256,7 @@ impl Tracker {
         let pending_questions = log.map_or(0, |l| l.questions.count());
         let activity = active_activity(log, state.as_ref(), pending_questions);
         Observation {
+            terminal: None,
             state,
             task,
             pending_questions,
@@ -289,6 +290,7 @@ impl Tracker {
         let pending_questions = log.map_or(0, |l| l.questions.count());
         let task = claude_task(log, state.as_ref());
         Observation {
+            terminal: None,
             activity: active_activity(log, state.as_ref(), pending_questions),
             state,
             task,
@@ -347,6 +349,7 @@ impl Tracker {
             .flatten();
         let pending_questions = log.questions.count();
         Observation {
+            terminal: None,
             activity: active_activity(Some(log), state.as_ref(), pending_questions),
             state,
             task: log.task.clone(),
