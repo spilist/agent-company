@@ -162,6 +162,16 @@ pub fn needs_main_install(pending: bool, screen: bool, requested: bool, held: bo
     ((((!pending && (screen || requested)) && !held) && !unsettled) && commander.is_none()) && main.is_none()
 }
 
+/// A parked decision waits only on the base it was integrated on. When main has moved past it,
+/// it may re-enter the lane if its only blocker is main's missing choice and no other report already
+/// waits for main's choice on the current base. A moved base is known only from local Git; an unknown
+/// base keeps the wait. Re-entry builds a new integration, so no earlier approval applies to it.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_parked(clear: bool, needs_main: bool, moved: bool, other_awaiting: bool) -> bool {
+    !clear && !((needs_main && moved) && !other_awaiting)
+}
+
 /// Only a question for the commander may replace one asked of the commander, open or answered,
 /// so another actor cannot clear a pending or held decision by asking again.
 #[rustfmt::skip]
@@ -534,6 +544,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "install_decision" => install_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "install_clear" => install_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "needs_main_install" => needs_main_install(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "serial_parked" => serial_parked(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "displaces_commander" => displaces_commander(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "manual_clear" => manual_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_replay" => review_replay(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

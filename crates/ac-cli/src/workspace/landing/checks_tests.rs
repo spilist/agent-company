@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+use std::collections::HashMap;
 
 fn queue(names: &[&str]) -> Vec<(String, Work)> {
     names
@@ -221,4 +222,155 @@ fn five_report_ordering_experiment_counts_publications_and_wait() {
     select(&db, &mut items, false, two_parked).unwrap();
     assert_eq!(items.len(), 1);
     assert!(matches!(items[0].1.report.as_str(), "third-report"));
+}
+
+fn status(clear: bool, needs_main: bool, reviewed: bool, base: Base) -> Status {
+    Status {
+        clear,
+        needs_main,
+        reviewed,
+        base,
+    }
+}
+
+/// The truth table is `serialParked` in Landing.lean. Only the adapter around it is local:
+/// the pre-upgrade preflight, the Base mapping and the bound over the other reports.
+#[test]
+fn the_adapter_keeps_preflight_unknown_bases_and_the_bound() {
+    // A pre-upgrade check without a receipt resumes preflight once, only on the current base.
+    assert!(!status(false, true, false, Base::Current).parked(true));
+    assert!(status(false, true, false, Base::Unknown).parked(false));
+    assert!(status(false, true, true, Base::Unknown).parked(false));
+    let awaiting = ["first-report".to_owned()];
+    // Without a survey, or with another report awaiting, nothing re-enters.
+    assert!(other_awaiting(None, "second-report"));
+    assert!(other_awaiting(Some(&awaiting), "second-report"));
+    // The awaiting report itself does not block its own re-entry.
+    assert!(!other_awaiting(Some(&awaiting), "first-report"));
+    assert!(!other_awaiting(Some(&[]), "second-report"));
+    // A check that cannot be read counts as awaiting; a cleared or held one does not.
+    let reports = ["broken", "held", "waiting"].map(|n| format!("{n}-report"));
+    let statuses: [std::result::Result<Option<Status>, ()>; 3] = [
+        Err(()),
+        Ok(Some(status(false, false, true, Base::Unknown))),
+        Ok(Some(status(false, true, true, Base::Current))),
+    ];
+    let found = awaiting_of(reports.iter().zip(statuses));
+    assert_eq!(found, ["broken-report", "waiting-report"]);
+}
+
+#[test]
+fn only_local_history_that_descends_from_the_base_counts_as_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path();
+    let git = |args: &[&str]| crate::slots::line(repo, args).unwrap();
+    git(&["init", "-qb", "main"]);
+    git(&["config", "user.name", "Worker"]);
+    git(&["config", "user.email", concat!("worker@", "example.test")]);
+    let commit = |name: &str| {
+        std::fs::write(repo.join(name), name).unwrap();
+        git(&["add", name]);
+        git(&["commit", "-qm", name]);
+        git(&["rev-parse", "HEAD"])
+    };
+    let parked = commit("parked");
+    let main = commit("merged");
+    git(&["switch", "-qc", "rewound", &parked]);
+    let elsewhere = commit("elsewhere");
+    assert_eq!(relation(repo, &parked, &parked), Base::Current);
+    assert_eq!(relation(repo, &parked, &main), Base::Moved);
+    // A rewound or replaced main, or an unknown object, is not evidence of a move.
+    assert_eq!(relation(repo, &main, &parked), Base::Unknown);
+    assert_eq!(relation(repo, &main, &elsewhere), Base::Unknown);
+    assert_eq!(relation(repo, &"0".repeat(40), &main), Base::Unknown);
+}
+
+/// The incident: four undecided reports parked on one base and main moved past it. The queue
+/// before this change published nothing more and merged nothing. Now each re-enters once, one
+/// awaiting main's choice at a time; re-entering all of them on each base costs more.
+#[test]
+fn moved_base_experiment_counts_republications_per_merge() {
+    let names = ["first", "second", "third", "fourth"];
+    let run = |bounded: bool, rule: &dyn Fn(&Status, bool) -> bool| {
+        let (_dir, db) = open();
+        let mut main = 1;
+        let mut bases: HashMap<String, (u64, bool)> = names
+            .iter()
+            .map(|n| (format!("{n}-report"), (0, false)))
+            .collect();
+        for (_, work) in queue(&names) {
+            record(&db, &work, &json!({"check":{"ready":false}})).unwrap();
+        }
+        let (mut published, mut merged) = (0, 0);
+        for _ in 0..40 {
+            let mut remaining = queue(&names);
+            remaining.retain(|(_, w)| bases.contains_key(&w.report));
+            if remaining.is_empty() {
+                break;
+            }
+            let of = |w: &Work| {
+                let (base, approved) = bases[&w.report];
+                let at = if base == main {
+                    Base::Current
+                } else {
+                    Base::Moved
+                };
+                status(approved && base == main, !approved, true, at)
+            };
+            let awaiting = awaiting_of(
+                remaining
+                    .iter()
+                    .map(|(_, w)| (&w.report, Ok::<_, ()>(Some(of(w))))),
+            );
+            let bound = if bounded { &awaiting[..] } else { &[] };
+            let mut items = remaining.clone();
+            select(&db, &mut items, false, |w, check| {
+                check["ready"] == false && rule(&of(w), other_awaiting(Some(bound), &w.report))
+            })
+            .unwrap();
+            if bounded && !awaiting.is_empty() {
+                // One report awaits main on this base: no stale report re-enters beside it.
+                assert!(items.iter().all(|(_, w)| bases[&w.report].0 == main));
+            }
+            let Some((_, chosen)) = items.pop() else {
+                // Main chooses for the integration awaiting on the current base.
+                let Some(report) = awaiting.first() else {
+                    break;
+                };
+                bases.get_mut(report).unwrap().1 = true;
+                record(
+                    &db,
+                    &queue(&[report.trim_end_matches("-report")])[0].1,
+                    &json!({"check":{"ready":true}}),
+                )
+                .unwrap();
+                continue;
+            };
+            let (base, approved) = bases[&chosen.report];
+            if approved && base == main {
+                record(&db, &chosen, &json!({"action":"done"})).unwrap();
+                bases.remove(&chosen.report);
+                main += 1;
+                merged += 1;
+            } else {
+                // A new integration on the current base; no earlier approval applies to it.
+                assert_eq!(snapshot(&db, &chosen).unwrap(), json!({"publishing":true}));
+                published += 1;
+                bases.insert(chosen.report.clone(), (main, false));
+                record(&db, &chosen, &json!({"check":{"ready":false}})).unwrap();
+            }
+        }
+        (published, merged)
+    };
+    let before = run(true, &|s: &Status, _| !s.clear);
+    let after = run(true, &|s: &Status, other| s.parked(other));
+    let unbounded = run(false, &|s: &Status, other| s.parked(other));
+    println!("republications, merges: before {before:?} after {after:?} unbounded {unbounded:?}");
+    assert_eq!(before, (0, 0), "stale waits never end");
+    assert_eq!(after, (4, 4), "one republication per merge");
+    assert!(
+        unbounded.0 > after.0,
+        "re-entering every stale report: {unbounded:?}"
+    );
+    assert_eq!(unbounded.1, 4);
 }
