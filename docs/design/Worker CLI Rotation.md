@@ -39,6 +39,8 @@ Round robin without quota or identity checks was considered; it would send work 
 | After a failed model listing, choose once more from the committed cursor without that CLI | Handwritten | The listing is an external process run outside the cursor lock; the second choice reuses Lean `choose`. | Process test where the listing lacks the free model and codex is chosen in the same tick. |
 | Parse the model pair and require each pinned model as an exact line of the CLI's model list | Handwritten | Environment strings and CLI output are external; any failure excludes alike. | Pair parsing and listing tests; fake OpenCode process tests for a mismatch and a success. |
 | Refuse a launch record without a valid pair | Handwritten | The record is a file from a possibly older release. | Launch unit test with an older record. |
+| Classify each usage event by the role held at its time | Lean | `heldAt` and `usageRole` in `Rotation.lean` decide the span and the role. | Generated comparison; real-request journal test with enrollment, a revoked grant, a handoff and a revoked commission. |
+| Read main tenures, work grant spans and children's starters | Handwritten | Tenures come from the delivery bind history and grant times from journal records, read by SQL on every report; children come from provider files. | The same journal test and a browser fixture with a bound main, a granted standby and its subagent. |
 | Publish the daemon and retire the old observer | Handwritten | File replacement, the service manager and a live session require operator evidence. | Staged install, fresh Muse turn, refusal of a stale turn and rollback with the old observer. |
 
 ## Recommendation
