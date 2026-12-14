@@ -3,7 +3,7 @@
   import Squares from './Squares.svelte';
   import Conditions from './Conditions.svelte';
   import WhiteboardView from './Whiteboard.svelte';
-  import { actorName, areaGoals, boardOf, addressOf, repositoryAddress, type Draft, type Goal, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
+  import { actorName, areaGoals, isSettled, boardOf, addressOf, repositoryAddress, type Draft, type Goal, type ImageRef, type Outbox, type SavedSubmission, type Whiteboard, type Workspace } from './workspace.ts';
   let { data, root, board, up, selected, open, outbox, upload, loadImage, connected, pending, busy }: { data: Workspace; root: string; board: Whiteboard; up: () => void; selected: string; open: (id: string) => void; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; connected: boolean; pending: SavedSubmission | null; busy: boolean } = $props();
   const goal = $derived(data.goals.find(g => `mission:${g.mission}` === board.key));
   const drawn = $derived(boardOf(data, board.key));
@@ -46,8 +46,8 @@
     {/snippet}
     {#if !board.goals.length}<p class="muted">No goal names this area yet.</p>{/if}
     {#if members.open.length}<h2 class="secondary">Open goals</h2>{@render links(members.open)}{/if}
-    {@const pendingReview = members.closed.filter(g => g.work.some(w => w.undecided))}
-    {@const archived = members.closed.filter(g => !pendingReview.includes(g))}
+    {@const pendingReview = members.closed.filter(g => !isSettled(g))}
+    {@const archived = members.closed.filter(isSettled)}
     {#if pendingReview.length}<h2 class="secondary">Closed goals awaiting a decision</h2>{@render links(pendingReview)}{/if}
     {#if archived.length}<details><summary>Closed goals ({archived.length})</summary>{@render links(archived)}</details>{/if}
     {#if board.readings.length}<h2 class="secondary">Standing checks</h2><Conditions {data} subjects={board.readings} />{/if}

@@ -36,6 +36,7 @@ Use credential paths only and never print their contents.
    If the enabled queue pins `AC_LANDING_KEY` to the outgoing credential, check that the active settings can be updated and the workspace service restarted.
    Preserve every other setting.
    Resolve outstanding merge or installation effects with the current holder in place.
+   Reconcile [open publications](../../../docs/design/reviews/Serial%20Landing.md#publication-drift) with live reports and check who received unresolved alerts before resuming the queue.
 
 ## Requests
 

@@ -1,7 +1,7 @@
 use crate::workspace::Result;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 #[derive(Deserialize)]
 pub struct Pane {
@@ -92,34 +92,51 @@ pub fn builtin(caps: &Value, id: &str, kind: &str) -> bool {
 }
 
 pub fn host(base: &str) -> Result<String> {
-    let mut response = agent(2).get(format!("{base}/api/peers")).call()?;
-    let body: Value = response.body_mut().read_json()?;
-    Ok(body["self"]
-        .as_str()
-        .ok_or("overlord named no host")?
-        .into())
+    Ok(roster(base)?.local)
 }
 
-#[derive(Clone, Deserialize)]
-pub struct Peer {
-    pub name: String,
-    pub url: String,
+pub struct Roster {
+    pub local: String,
+    pub peers: BTreeMap<String, String>,
 }
 
-/// The host's own name and the peers it lists, each with the address to ask instead.
-pub fn peers(base: &str) -> Result<(String, Vec<Peer>)> {
-    let mut response = agent(2)
-        .get(format!("{base}/api/peers"))
-        .header("x-overlord", "ac")
-        .call()?;
-    let body: Value = response.body_mut().read_json()?;
-    let name = body["self"]
-        .as_str()
-        .ok_or("overlord named no host")?
-        .to_owned();
-    let peers: Vec<Peer> = serde_json::from_value(body["peers"].clone())
-        .map_err(|_| "overlord listed no readable peers")?;
-    Ok((name, peers))
+pub fn roster(base: &str) -> Result<Roster> {
+    #[derive(Deserialize)]
+    struct Listing {
+        #[serde(rename = "self")]
+        local: String,
+        peers: Vec<Peer>,
+    }
+    #[derive(Deserialize)]
+    struct Peer {
+        name: String,
+        url: String,
+    }
+    let listing: Listing = read(base, "peers")?;
+    let local = listing.local;
+    if local.trim().is_empty() {
+        return Err("overlord named no host".into());
+    }
+    let mut peers = BTreeMap::new();
+    for Peer { name, url } in listing.peers {
+        if name == local || name.trim().is_empty() {
+            continue;
+        }
+        // Keep conflicts empty until the scan ends so a third entry cannot revive one.
+        let route = peers.entry(name).or_insert_with(|| url.clone());
+        if *route != url {
+            route.clear();
+        }
+    }
+    peers.retain(|_, url| !url.trim().is_empty());
+    Ok(Roster { local, peers })
+}
+
+pub fn hosts(base: &str) -> Result<Vec<(String, String)>> {
+    let Roster { local, peers } = roster(base)?;
+    Ok(std::iter::once((local, base.to_owned()))
+        .chain(peers)
+        .collect())
 }
 
 /// An answer from overlord, or its refusal.

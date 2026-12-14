@@ -4,7 +4,7 @@ Thanks for your interest in contributing to Overlord!
 
 ## Prerequisites
 
-- **Rust** (stable toolchain) + `cargo-deny` (optional locally, enforced in CI) + `tokei` (for file-size checks)
+- **Rust** (stable toolchain) + `cargo-deny` (optional locally, enforced in CI) + `tokei` and `jq` (for file-size checks)
 - **Node.js 22+** and `npm`
 - **tmux 3.2+** (for running the daemon against live sessions)
 - **shellcheck** (for `scripts/*.sh` and `.githooks/*`)

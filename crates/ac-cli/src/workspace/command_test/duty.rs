@@ -19,22 +19,12 @@ impl Probe {
     }
     fn settling(w: &Workspace, owner: Option<&str>, settle: u64) -> Self {
         w.apply("probe","commander",json!({"operation":"register","session":"probe","engine":"watch","provider_session":"fixture-probe","label":"probe"}));
-        assert!(
-            Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "key"])
-                .arg(&w.store)
-                .arg("probe")
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
+        let mut key = Command::new(env!("CARGO_BIN_EXE_ac"));
+        key.args(["workspace", "key"]).arg(&w.store).arg("probe");
+        assert!(key.output().unwrap().status.success());
         let level = w.directory.path().join("level");
         let checks = w.directory.path().join("duty-checks.json");
-        let mut check = json!({"subject":"probe unit","command":["sh","-c",format!("echo probing; exit $(cat {})", level.display())]});
-        if let Some(owner) = owner {
-            check["owner"] = json!(owner);
-        }
+        let check = json!({"subject":"probe unit","owner":owner,"command":["sh","-c",format!("echo probing; exit $(cat {})", level.display())]});
         std::fs::write(
             &checks,
             json!({"every_seconds":1,"valid_seconds":22,"unknown_seconds":1,"settle_seconds":settle,"checks":[check]})
@@ -52,17 +42,17 @@ impl Probe {
         std::fs::write(&next, status.to_string()).unwrap();
         std::fs::rename(next, &self.level).unwrap();
     }
+    fn watch(&self, w: &Workspace) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+        command
+            .args(["workspace", "watch"])
+            .arg(&w.endpoint)
+            .arg(w.credential("probe"))
+            .arg(&self.checks);
+        command
+    }
     fn start(&mut self, w: &Workspace) {
-        self.reporter = Some(
-            Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "watch"])
-                .arg(&w.endpoint)
-                .arg(w.credential("probe"))
-                .arg(&self.checks)
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
+        self.reporter = Some(self.watch(w).stderr(Stdio::null()).spawn().unwrap());
     }
     fn stop(&mut self) {
         if let Some(mut child) = self.reporter.take() {
@@ -243,6 +233,40 @@ fn an_ownerless_occurrence_waits_without_telling_main() {
     assert_eq!(view["occurrences"]["untold"], 1);
     assert_eq!(view["occurrences"]["told_main"], 0);
     assert_eq!(view["occurrences"]["told_owner"], 0);
+}
+
+#[test]
+fn an_opted_in_check_reaches_main_once_across_restarts_and_only_while_failing() {
+    use super::delivery::{Overlord, pane};
+    let mut w = Workspace::new();
+    let probe = Probe::settling(&w, None, 300);
+    let mut checks: Value = serde_json::from_slice(&std::fs::read(&probe.checks).unwrap()).unwrap();
+    checks["checks"][0]["notify_main_if_unowned"] = json!(true);
+    std::fs::write(&probe.checks, checks.to_string()).unwrap();
+    let report = |w: &Workspace, status| {
+        probe.set(status);
+        assert!(probe.watch(w).arg("--once").status().unwrap().success());
+    };
+    report(&w, 1);
+    assert!(posts(&w).is_empty());
+    let thread = main(&w);
+    report(&w, 0);
+    assert!(posts(&w).is_empty(), "fine while settling");
+    report(&w, 1);
+    assert_eq!(posts(&w)[0]["thread"], thread);
+    w.stop();
+    let receiver = pane("%1", "codex", "fixture-worker-a", "idle", json!({}));
+    let stand = Overlord::start(&w, vec![receiver]);
+    w.start();
+    report(&w, 1);
+    until("the alert reaches main's pane", 20, || {
+        stand.posts(200).iter().any(|post| {
+            let text = post["text"].as_str().unwrap();
+            post["expect_session_id"] == "fixture-worker-a" && text.contains("probe unit")
+        })
+    });
+    assert_eq!(posts(&w).len(), 1);
+    assert_eq!(w.show()["occurrences"]["told_main"], 1);
 }
 
 #[test]
