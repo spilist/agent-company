@@ -166,7 +166,7 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     // The ordinary reply keeps its place; both records fold apart from it, and the Wiki review line is unchanged.
     await expect(card.locator('.reply')).toHaveCount(1);
     await expect(card.locator('.reply')).toContainText('Looks right at this commit.');
-    await expect(card.locator('.review-status')).toHaveText('Review: unknown · no receipt for aaaaaaa');
+    await expect(card.locator('.review-status')).toHaveText(`Review: unknown · no credited review for ${head.slice(0, 7)}`);
     const records = card.locator('details.landing-record');
     await expect(records).toHaveCount(2);
     await expect(records.nth(0).locator('summary')).toHaveText(/^Landing review record · owner · written as main · .+ · Edited$/);
