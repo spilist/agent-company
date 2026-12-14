@@ -170,6 +170,10 @@ fn publish(
     let pr = match published {
         Ok(Some(pr)) => pr,
         Ok(None) => return Ok(json!({"flight":true})),
+        Err(error) if error.is::<github_publish::ClosedUnmerged>() => {
+            return Ok(json!({"terminal_hold":true,
+                "hold_reason":format!("Queue report {} held. {error}", work.report)}));
+        }
         Err(error) if error.is::<github_publish::PublicationUncertain>() => {
             return Ok(json!({"flight":true,
                 "hold_reason":format!("Queue report {} held. {error}", work.report)}));

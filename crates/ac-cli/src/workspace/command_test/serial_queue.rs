@@ -9,6 +9,15 @@ use helpers::{handoff_while_waiting, pause, twice, wait, web_trial};
 
 #[test]
 fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
+    exercise_queue(false);
+}
+
+#[test]
+fn closing_the_exact_integration_before_verify_lets_the_next_report_publish() {
+    exercise_queue(true);
+}
+
+fn exercise_queue(close_first: bool) {
     let mut w = workspace();
     let root = w.directory.path().canonicalize().unwrap();
     let repo = root.join("builtin-checkout");
@@ -153,6 +162,17 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
             format!("{base} {report}")
         );
         assert!(lane().len() <= 1, "one publication lane: {:?}", lane());
+        if close_first && turn == 1 {
+            assert_eq!(lane(), ["ws-decision-b-report"]);
+            assert!(!hold.exists() && !root.join("sent").exists());
+            assert_eq!(
+                serde_json::Deserializer::from_slice(&fs::read(root.join("created")).unwrap())
+                    .into_iter::<Value>()
+                    .count(),
+                2
+            );
+            return;
+        }
         let tree = git(&["rev-parse", &format!("{head}^{{tree}}")]);
         let merged = git(&[
             "commit-tree",
@@ -177,6 +197,20 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
             _ => "third",
         };
         save("files", json!([{"filename":filename,"status":"added"}]));
+        if close_first {
+            save("ci", json!({"workflow_runs":[]}));
+            wait(&root, "no Verify run yet", || {
+                fs::read_to_string(root.join("server.stderr"))
+                    .unwrap_or_default()
+                    .contains(&format!("No Verify pull_request run found for {head}"))
+            });
+            assert_eq!(lane(), ["ws-decision-a-report"]);
+            let mut closed = pr.clone();
+            closed["state"] = json!("closed");
+            closed["merged_at"] = Value::Null;
+            save(branch, closed);
+            continue;
+        }
         let green = |sha: &str| {
             save(
                 "original-jobs",

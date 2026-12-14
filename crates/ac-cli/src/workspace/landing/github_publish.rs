@@ -21,6 +21,16 @@ impl std::fmt::Display for PublicationUncertain {
 }
 impl std::error::Error for PublicationUncertain {}
 
+#[derive(Debug)]
+pub(super) struct ClosedUnmerged(u64);
+
+impl std::fmt::Display for ClosedUnmerged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Integration PR #{} closed without merging", self.0)
+    }
+}
+impl std::error::Error for ClosedUnmerged {}
+
 pub(super) fn repository(repo: &str) -> Result<(&str, &str)> {
     let mut parts = repo.split('/');
     let owner = parts.next().unwrap_or_default();
@@ -82,16 +92,20 @@ pub(super) fn verify_remote(git: &Path, checkout: &Path, repo: &str) -> Result<(
     Ok(())
 }
 
-fn pull_identity(pr: &Value, repo: &str, branch: &str) -> bool {
-    (pr["state"] == "open"
-        || (pr["state"] == "closed" && pr["merged_at"].as_str().is_some_and(|s| !s.is_empty())))
-        && pr["head"]["ref"] == branch
+fn pull_target(pr: &Value, repo: &str, branch: &str) -> bool {
+    pr["head"]["ref"] == branch
         && pr["head"]["sha"].as_str().is_some_and(oid)
         && pr["head"]["repo"]["full_name"] == repo
         && pr["base"]["ref"] == "main"
         && pr["base"]["repo"]["full_name"] == repo
         && pr["number"].as_u64().is_some_and(|n| n > 0)
         && pr["node_id"].as_str().is_some_and(|id| !id.is_empty())
+}
+
+fn pull_identity(pr: &Value, repo: &str, branch: &str) -> bool {
+    pull_target(pr, repo, branch)
+        && (pr["state"] == "open"
+            || (pr["state"] == "closed" && pr["merged_at"].as_str().is_some_and(|s| !s.is_empty())))
 }
 
 fn pull_valid(pr: &Value, repo: &str, branch: &str, commit: &str) -> bool {
@@ -177,6 +191,15 @@ fn lookup_impl(
         );
     }
     if let Some(pr) = pulls.first() {
+        // A missing merged_at is unknown. GitHub explicitly returns null for an unmerged PR.
+        if pr["state"] == "closed"
+            && pr.get("merged_at") == Some(&Value::Null)
+            && pr.get("merged").is_none_or(|merged| merged == false)
+            && pr["head"]["sha"] == commit
+            && pull_target(pr, repo, &branch)
+        {
+            return Err(ClosedUnmerged(pr["number"].as_u64().unwrap()).into());
+        }
         if !pull_identity(pr, repo, &branch) {
             return Err("Existing pull request does not match report branch, repository or base, or was closed without merging".into());
         }
@@ -418,6 +441,40 @@ mod tests {
         assert_eq!(fs::read_to_string(pushed).unwrap(), "push\n");
         assert_eq!(fs::read_to_string(created).unwrap(), "POST\n");
         assert!(!marker_path(&checkout, "report-1").unwrap().exists());
+    }
+
+    #[test]
+    fn only_explicit_closure_of_the_exact_pull_is_terminal() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let gh = root.join("gh");
+        fixture(&gh, "unit-gh");
+        fs::write(root.join("created"), "").unwrap();
+        fs::write(root.join("visible"), "").unwrap();
+        let closed = |pr: &Value| {
+            fs::write(root.join("pr"), pr.to_string()).unwrap();
+            lookup("owner/repo", "report-1", COMMIT, root, &gh)
+                .unwrap_err()
+                .is::<ClosedUnmerged>()
+        };
+        let mut pr = pull_request();
+        pr["state"] = json!("closed");
+        assert!(!closed(&pr));
+        pr["merged_at"] = Value::Null;
+        assert!(closed(&pr));
+        for field in [
+            "/head/sha",
+            "/head/ref",
+            "/head/repo/full_name",
+            "/base/ref",
+            "/base/repo/full_name",
+        ] {
+            let mut other = pr.clone();
+            *other.pointer_mut(field).unwrap() = json!("2".repeat(40));
+            assert!(!closed(&other));
+        }
+        pr["merged"] = json!(true);
+        assert!(!closed(&pr));
     }
 
     #[test]

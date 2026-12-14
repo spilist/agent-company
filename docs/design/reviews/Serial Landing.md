@@ -48,7 +48,10 @@ A CI run in flight, a capture, an unknown creation reply, a merge hold and a pen
 A failed read of the PR, Verify or review leaves the current publisher in place until it can observe the result.
 A report parked on a decision yields the lane, as do confirmed review blockers, conflicts, failed or infra Verify runs, screen failures and final checks that find a changed base or an unmergeable PR.
 A run that never appears for a fresh head is indistinguishable from one still starting without the time threshold the requirement forbids; that state keeps the lane and main reconciles it, as it already does for an uncertain merge.
-The lane marker has no dedicated reconcile command: after confirming the run cannot appear, an operator clears the `publishing` field or closes the stale integration, as it would for an orphaned publication.
+After confirming the run cannot appear and no merge or installation is in flight, main can close the exact unmerged integration PR.
+The next lookup checks the repository, branch, base target and head and requires an explicit null merge timestamp before yielding to another report.
+An incomplete response, a mismatched head or a lost reply keeps the current publisher. A merge or installation reservation still requires its usual readback.
+The queue never reopens the closed PR. Main can reopen it on the same base to resume. A later base creates a different integration if the report remains eligible, so reject the report to retire the work itself.
 Candidates rotate by publication claims, not elapsed passes, and a task's count restarts when it delivers a new report, so a report that cannot progress does not starve fresh work.
 
 The [five-report experiment](../../../crates/ac-cli/src/workspace/landing/checks_tests.rs) applies the selection code to five routine reports.
