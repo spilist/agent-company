@@ -310,6 +310,37 @@ fn an_external_agent_speaks_for_its_own_input() {
     assert!(!runs_session(&sessions, "%6", "s-1") && idle_refusal(&sessions, "%6").is_some());
 }
 
+/// The guard on an idle OpenCode session: an empty prompt box takes the exit, a draft or a cursor
+/// outside the box refuses it with a reason that names which.
+#[test]
+fn an_opencode_draft_refuses_input_and_an_empty_box_takes_it() {
+    let sessions = [test_session("%1", Some(procs::Agent::OpenCode), Some("idle"), 10)];
+    let screen = |draft: &str, x: u32, y: u32| tmux::Screen {
+        cursor: tmux::Cursor { x, y, visible: true },
+        text: [
+            "  ┃",
+            &format!("  ┃  {draft}"),
+            "  ┃",
+            "  ┃  Build · Big Pickle OpenCode",
+            "  ╹▀▀▀▀",
+        ]
+        .join("\n"),
+        width: 80,
+        height: 5,
+        mouse: false,
+        mode: String::new(),
+    };
+    let refusal = |screen: tmux::Screen| {
+        idle_refusal(&sessions, "%1").or_else(|| input_refusal(reported_input(&sessions, "%1", &screen)))
+    };
+    assert_eq!(refusal(screen("", 5, 1)), None);
+    assert_eq!(refusal(screen("HUMAN-DRAFT", 16, 1)), Some("agent input is not clear"));
+    assert_eq!(
+        refusal(screen("", 30, 4)),
+        Some("agent does not report whether its input is clear")
+    );
+}
+
 fn contract_session() -> Session {
     let mut s = test_session("%9", Some(procs::Agent::Claude), Some("working"), 1_700_000_000_000);
     s.pane.session = "work".into();

@@ -312,7 +312,7 @@ A bright placeholder can delay delivery.
 The [regression test](../../../vendor/overlord/src/file_state/input_box.rs) at line 51 replaces a positive bright-hint assertion with paired bright and dim cases.
 The earlier unrelated draft and cursor movement tests missed this collision.
 The daemon rechecks the screen on guarded input, so the consumer exercises the same rule as session observation.
-OpenCode, Pi and agy lack this composer signal and remain outside this check.
+Pi and agy lack this composer signal and remain outside this check. OpenCode draws a prompt box instead, which its own [reader](../../../vendor/overlord/src/file_state/input_box/opencode.rs) checks as the [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#native-observation>) describes.
 The review concerns the deployment fork. Upstream has no equivalent guarded input path.
 
 ## Worker lifecycle fixture
