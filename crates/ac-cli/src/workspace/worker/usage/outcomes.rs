@@ -134,12 +134,14 @@ fn only_first_verified_product_change_counts_across_periods() -> Result<()> {
         "recheck",
         "cancelled",
         "administrative",
+        "samecommit",
+        "samehead",
         "another",
     ]
     .iter()
     .enumerate()
     {
-        let name = if *kind == "another" { "next" } else { "first" };
+        let name = if n >= 6 { *kind } else { "first" };
         let at = format!("1970-01-01T00:00:0{n}Z");
         let phase = if *kind == "cancelled" {
             "cancelled"
@@ -151,7 +153,8 @@ fn only_first_verified_product_change_counts_across_periods() -> Result<()> {
         } else {
             json!([{"reference":format!("ac:product:{name}"),"observation":"confirmed"}])
         };
-        let commit = format!("{n:040x}");
+        let commit = format!("{:040x}", if *kind == "samecommit" { 1 } else { n });
+        let head = format!("{:040x}", if *kind == "samehead" { 101 } else { 100 + n });
         let task = json!({"id":kind,"state":{"phase":phase},"repository":"app","latest_report":"r",
             "revisions":[{"consumer":"buyer"}],"reports":[{"id":"r","commit":commit}],
             "assessments":[{"consumer":"buyer","report":"r","recorded_at":at,"verdict":"accept","evidence":evidence}]});
@@ -162,7 +165,7 @@ fn only_first_verified_product_change_counts_across_periods() -> Result<()> {
             [
                 *kind,
                 report,
-                &commit,
+                &head,
                 r#"{"reference":"review","observation":"ok"}"#,
             ],
         )?;
@@ -171,8 +174,8 @@ fn only_first_verified_product_change_counts_across_periods() -> Result<()> {
     assert_eq!(first.len(), 2);
     assert_eq!(first[0]["counted"], true);
     assert_eq!(first[1]["installed"], false);
-    let later = outcomes(&db, 2000, 7000)?;
-    assert_eq!(later.len(), 4);
+    let later = outcomes(&db, 2000, 9000)?;
+    assert_eq!(later.len(), 6);
     assert_eq!(later.iter().filter(|t| t["counted"] == true).count(), 1);
     assert_eq!(later[0]["task"], "another");
     Ok(())

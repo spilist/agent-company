@@ -22,3 +22,9 @@ The report now shares the landing gate lookup and the fixture uses the separate 
 After this correction the desktop showed the evidence link, while the phone's limited first read lacked the accepted task.
 Opening usage requests the full board through the existing sidebar callback.
 The browser checks the task link on both screens.
+
+The initial navigation assertion checked only the destination URL.
+Giving the assessment its own observation and following the link exposed a second gap at both widths.
+The conversation showed the report and the assessment summary but omitted the consumer evidence used to qualify the result.
+The revised test requires the consumer observation at the destination.
+A Codex fixture without a cache-write field also checks that the known input including writes remains visible when the split is unknown.

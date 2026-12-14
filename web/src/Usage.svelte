@@ -51,7 +51,7 @@
     <h3>{number(total)} observed tokens</h3>
     Local AC sessions only. Includes cache writes and output. Cache reads excluded. Remote usage unobserved.
     <details>
-      <summary>{report.outcomes.length} accepted · {report.outcomes.filter(o => o.installed).length} installed · {changes} verified product changes</summary>
+      <summary>{report.outcomes.length} accepted · {report.outcomes.filter(o => o.installed).length} installed · {changes} verified product change{changes === 1 ? '' : 's'}</summary>
       {#if changes && total !== null}
         <strong>{number(Math.round(total / changes))} observed tokens per verified change</strong>
       {:else}Tokens per change unavailable.{/if}
@@ -71,6 +71,7 @@
         {#each groups as g}
           <div>{g.cli} · {g.provider} / {g.model}</div>
           <small>Input {number(g.input)} · Output {number(g.output)}<br />
+            {#if g.partial && g.noncached !== null}Input including writes {number(g.noncached)}<br />{/if}
             Cache read {number(g.read)} · Write {number(g.write)}<br />
             {stamp(g.at)}{g.partial ? ' · Partial' : ''}</small>
         {/each}
@@ -96,7 +97,7 @@
   h3 { font-size: inherit; margin: var(--g3) 0 var(--g1); }
   small { display: block; color: var(--dim); margin-bottom: var(--g2); }
   .total, .controls { display: flex; align-items: center; justify-content: space-between; gap: var(--g1); border-top: 1px solid var(--line); padding-block: var(--g1); }
-  strong { text-transform: capitalize; }
+  .total strong { text-transform: capitalize; }
   button { min-height: var(--tap); padding-inline: var(--g2); }
   button[aria-pressed='true'] { background: var(--fg); color: var(--bg); }
 </style>
