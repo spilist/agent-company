@@ -36,7 +36,10 @@ It does not cryptographically attest a model's identity, actual reading or judgm
 Duplicate recordings from the same context are rejected; eligible reviews count only distinct contexts and normalized lenses.
 A `block` verdict must name at least one finding, so that every block can be settled.
 A review on a task's conversation names in `commit` the full head it read, which may be a candidate no report has named yet; it counts once the task's report names that head, and a head that a report named and that is no longer expected is refused.
-A `receipt` points to the saved delivered result, such as a message ID or a review URL, and no other review of that proposal may cite it; only that uniqueness is checked. A message posted after the proposal changes the coverage it froze, so a conclusion meant for publication keeps its receipts outside its conversation or posts them before proposing.
+A `receipt` points to the saved delivered result, such as a message ID or a review URL, and no other review of that proposal may cite it; only that uniqueness is checked. Comparison ignores surrounding whitespace and preserves case.
+For historical duplicates, only the first citation in storage order can earn credit, even across different commits of the same proposal.
+All findings remain visible and unresolved findings still block.
+A message posted after the proposal changes the coverage it froze, so a conclusion meant for publication keeps its receipts outside its conversation or posts them before proposing.
 Eligibility is computed when read, in one transaction, so a review recorded before its report adds no interleaving to the publication model.
 Incomplete, unavailable or deferred observation cannot satisfy required critique.
 
@@ -48,6 +51,7 @@ A passing vote cannot outvote an unresolved finding.
 Over-Worry and Valid but Defer require an explicit reason; the author remains responsible for a concrete deferral owner or next observation.
 
 The browser displays original verdicts, availability, reviewed head and receipt, delivered evidence, identified findings and their sources, unread scope, parent dispositions, disposition history and technical assessment separately; a review of a head other than the task's latest report commit is marked as not the reported head.
+Drafts and published articles both show “reported head unknown” when a review names a commit but the latest report commit is unavailable.
 Each report card shows the status the server computes for its own commit: blocked while any finding on any review of the task's proposals is unresolved, unknown below the critique selection or without a commit, overruled when a delivered block was settled without a new head, otherwise pass.
 An open adoption panel follows the current review projection for its immutable proposal ID, including after reload; later findings or resolutions update both the evidence and adoption readiness.
 Independent review is not consumer acceptance or authority to publish.

@@ -69,14 +69,25 @@ test('report card shows one-line review status for its own commit', async ({ pag
   // Knowledge names the commit each review read and its receipt, and marks a head the latest report no longer names.
   data.wiki.proposals[0]!.reviews[0]!.receipt = 'review-head-a';
   data.wiki.proposals[0]!.reviews.push({ ...data.wiki.proposals[0]!.reviews[0]!, id: 'older', context: 'older', commit: 'b'.repeat(40), receipt: 'review-head-b' });
-  await page.reload();
-  await page.locator('article[data-thread="work"] .note-content').click();
-  const pane2 = page.getByRole('complementary', { name: 'Selected conversation' });
-  await pane2.getByRole('button', { name: 'Knowledge', exact: true }).click();
-  await pane2.locator('details.proposal > summary').click();
-  const summaries = pane2.locator('details.proposal details > summary');
-  await expect(summaries.nth(0)).toHaveText(`intent · delivered pass · complete · available · for ${head.slice(0, 7)}`);
-  await expect(summaries.nth(1)).toHaveText('intent · delivered pass · complete · available · for bbbbbbb · not the reported head');
-  await summaries.nth(1).click();
-  await expect(pane2.getByText('receipt review-head-b')).toBeVisible();
+  data.wiki.proposals.push({ ...data.wiki.proposals[0]!, id: 'adopted' });
+  data.wiki.publications = [{ id: 'article', thread: 'work', proposal: 'adopted', title: 'Published', head: true, current: true, observation: 'matching', html: '<p>Published text</p>', state: 'published', decisions: [], raised: [],
+    status: 'Published', basis, authority: null, path: 'article.md', digest: 'digest', publisher: 'owner', prepared_at: '2026-12-09T00:00:00.000Z', progress: false, resolved_at: null, problem: null }];
+  for (const known of [true, false]) {
+    if (!known) data.journal.tasks[0]!.reports[0]!.commit = null;
+    await page.goto('https://workspace.test/agent-company/ac/mission:goal/work?conversation');
+    const knowledge = page.getByRole('complementary', { name: 'Selected conversation' });
+    await knowledge.getByRole('button', { name: 'Knowledge', exact: true }).click();
+    const draft = knowledge.locator('details.proposal');
+    const article = knowledge.locator('details').filter({ has: page.getByText('Adoption evidence', { exact: true }) });
+    for (const section of [draft, article]) {
+      await section.locator(':scope > summary').click();
+      const summaries = section.locator('details > summary');
+      const unknown = ' · reported head unknown';
+      const label = 'intent · delivered pass · complete · available · for ';
+      await expect(summaries.nth(0)).toHaveText(label + 'aaaaaaa' + (known ? '' : unknown));
+      await expect(summaries.nth(1)).toHaveText(label + 'bbbbbbb' + (known ? ' · not the reported head' : unknown));
+      await summaries.nth(1).click();
+      await expect(section.getByText('receipt review-head-b')).toBeVisible();
+    }
+  }
 });

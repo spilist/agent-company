@@ -89,6 +89,9 @@ fn blocking(entry: &RecordedReview) -> bool {
         unresolved(entry),
     )
 }
+fn receipt_key(review: &Review) -> Option<&str> {
+    review.receipt.as_deref().map(str::trim)
+}
 fn eligible(proposal: &Proposal, entry: &RecordedReview, want: &Option<String>) -> bool {
     let review = &entry.review;
     let credited = review.complete && review.available && evidence(&review.evidence);
@@ -98,10 +101,7 @@ fn eligible(proposal: &Proposal, entry: &RecordedReview, want: &Option<String>) 
         (None, None) => true,
         (None, Some(_)) => false,
     };
-    let receipt_present = review
-        .receipt
-        .as_ref()
-        .is_some_and(|r| !r.trim().is_empty());
+    let receipt_present = receipt_key(review).is_some_and(|r| !r.is_empty());
     // A receipt is required only where a head is expected; gitless work keeps its old rule.
     let receipt_ok = if want.is_some() {
         receipt_present
@@ -123,7 +123,7 @@ fn eligible(proposal: &Proposal, entry: &RecordedReview, want: &Option<String>) 
 pub fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> {
     let mut entries: Vec<RecordedReview> = journal::store::query(
         db,
-        "SELECT document FROM workspace_reviews WHERE proposal=?1 ORDER BY id",
+        "SELECT document FROM workspace_reviews WHERE proposal=?1 ORDER BY rowid",
         [proposal],
     )?;
     for entry in &mut entries {
@@ -148,12 +148,17 @@ fn credited<'a>(
     entries: impl IntoIterator<Item = &'a RecordedReview>,
     want: &Option<String>,
 ) -> Vec<&'a RecordedReview> {
+    let mut receipts = HashSet::new();
     let mut contexts = HashSet::new();
     let mut lenses = HashSet::new();
     entries
         .into_iter()
         .filter(|entry| {
-            eligible(proposal, entry, want)
+            // Legacy rows may reuse a receipt. Its first citation owns it across
+            // the whole proposal, even when that review names a different head.
+            receipt_key(&entry.review).is_none_or(|receipt| {
+                generated::receipt_accepted(!receipt.is_empty(), !receipts.insert(receipt))
+            }) && eligible(proposal, entry, want)
                 && contexts.insert(entry.review.context.clone())
                 && lenses.insert(entry.review.lens.trim().to_lowercase())
         })
@@ -195,14 +200,19 @@ pub fn report_status(
         // A stored block without findings cannot be settled, so it holds only its own head.
         blocked |= entries.iter().any(|e| blocking(e));
         delivered_block |= entries.iter().any(|e| e.review.verdict == Verdict::Block);
-        let credited = credited(proposal, entries, &want);
+        let credited = credited(proposal, *all, &want);
         let needed = proposal
             .critique
             .as_ref()
             .map_or(0, |c| u64::from(c.required));
         if board::review_covered(needed, credited.len() as u64) {
             covered = true;
-            receipt = receipt.or_else(|| credited.first().and_then(|e| e.review.receipt.clone()));
+            receipt = receipt.or_else(|| {
+                credited
+                    .first()
+                    .and_then(|e| receipt_key(&e.review))
+                    .map(str::to_owned)
+            });
         }
     }
     (
@@ -237,13 +247,14 @@ pub fn record(
     {
         return Err("Review commit must be a full lowercase Git object ID".into());
     }
-    if let Some(receipt) = review.receipt.as_ref() {
-        let cited: bool = db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM workspace_reviews WHERE proposal=?1 AND json_extract(document,'$.receipt')=?2)",
-            params![proposal.id, receipt],
-            |r| r.get(0),
+    if let Some(receipt) = receipt_key(review) {
+        let saved: Vec<String> = journal::store::query(
+            db,
+            "SELECT document -> 'receipt' FROM workspace_reviews WHERE proposal=?1 AND json_type(document,'$.receipt')='text'",
+            [&proposal.id],
         )?;
-        if !generated::receipt_accepted(!receipt.trim().is_empty(), cited) {
+        let cited = saved.iter().any(|other| other.trim() == receipt);
+        if !generated::receipt_accepted(!receipt.is_empty(), cited) {
             return Err("A review receipt must point to this review's own saved result, which no other review of the proposal cites".into());
         }
     }

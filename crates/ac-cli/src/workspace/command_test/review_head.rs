@@ -47,7 +47,7 @@ fn review_bound_to_head_refuses_inherited_approval() {
     );
     let sortie = pickup["result"]["key"].as_str().unwrap();
     let expected = basis(&w, task)["task"]["expected"].clone();
-    let head_a = "1".repeat(40);
+    let (head_a, head_b) = ("1".repeat(40), "2".repeat(40));
     w.apply("report-a","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"The fixture is at head A.","commit":head_a,"evidence":[{"reference":"fixture","observation":"Inspected head A."}]}));
     w.apply("task-proposal", "worker-a", proposal(&w, task, 2));
     let bound = review(&w, task, "task-proposal", "fresh-intent", "intent");
@@ -56,11 +56,50 @@ fn review_bound_to_head_refuses_inherited_approval() {
     bound["review"]["receipt"] = json!("review-A");
     let review_receipt = w.apply("intent-review", "worker-a", bound);
     assert_eq!(review_receipt["result"]["eligible"], true);
-    let bound2 = review(&w, task, "task-proposal", "fresh-state", "state ownership");
-    let mut bound2 = bound2;
+    let mut padded = review(&w, task, "task-proposal", "padded", "state ownership");
+    padded["review"]["commit"] = json!(head_a);
+    padded["review"]["receipt"] = json!("\t review-A\u{2003}");
+    w.reject("padded", "worker-a", padded);
+    let mut bound2 = review(&w, task, "task-proposal", "fresh-state", "state ownership");
     bound2["review"]["commit"] = json!(head_a);
-    bound2["review"]["receipt"] = json!("review-A2");
-    w.apply("state-review", "worker-a", bound2);
+    bound2["review"]["receipt"] = json!("\t review-A2");
+
+    w.apply("a-state-review", "worker-a", bound2);
+    // Model historical rows written before receipt uniqueness was enforced.
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let report = w.show()["journal"]["tasks"][0]["latest_report"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let uncovered = || {
+        assert_eq!(card(&w, &report)["status"], "unknown");
+        assert_eq!(w.show()["wiki"]["proposals"][0]["review_ready"], false);
+    };
+    let set_original = |original_head: &str| {
+        db.execute("UPDATE workspace_reviews SET document=json_set(document,'$.commit',?1,'$.receipt',?2) WHERE id='intent-review'", [original_head, "\t review-A2\u{2003}"]).unwrap();
+    };
+    set_original(&head_a);
+    uncovered();
+    // Even a duplicate whose original names another commit cannot supply a second lens.
+    set_original(&head_b);
+    let mut independent = review(&w, task, "task-proposal", "independent", "intent");
+    independent["review"]["commit"] = json!(head_a);
+    independent["review"]["receipt"] = json!("review-independent");
+    w.apply("independent", "worker-a", independent);
+    uncovered();
+    set_original(&head_a);
+    uncovered();
+    let mut replacement = review(&w, task, "task-proposal", "replacement", "state ownership");
+    replacement["review"]["commit"] = json!(head_a);
+    replacement["review"]["receipt"] = json!("review-A2");
+    w.reject("legacy-reuse", "worker-a", replacement.clone());
+    replacement["review"]["receipt"] = json!("review-A3");
+    assert_eq!(
+        w.apply("replacement", "worker-a", replacement)["result"]["ready"],
+        true
+    );
+    assert_eq!(card(&w, &report)["status"], "pass");
+    assert_eq!(card(&w, &report)["receipt"], "review-A2");
     w.apply(
         "task-adoption",
         "worker-a",
@@ -69,7 +108,6 @@ fn review_bound_to_head_refuses_inherited_approval() {
     assert_eq!(w.show()["journal"]["tasks"].as_array().unwrap().len(), 1);
     // A new head retires the old review even on a fresh proposal: old commit is refused.
     let expected = basis(&w, task)["task"]["expected"].clone();
-    let head_b = "2".repeat(40);
     w.apply("report-b","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Rebuilt at head B.","commit":head_b,"evidence":[{"reference":"fixture","observation":"Inspected head B."}]}));
     assert_eq!(
         w.show()["wiki"]["proposals"]

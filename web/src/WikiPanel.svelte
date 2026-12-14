@@ -3,7 +3,7 @@
   import ReviewEvidence from './ReviewEvidence.svelte';
   import WikiArticle from './WikiArticle.svelte';
   import { wikiAddress } from './wikiLinks.ts';
-  import { latestReport, type Submit, type Thread, type Workspace } from './workspace.ts';
+  import type { Submit, Thread, Workspace } from './workspace.ts';
   let { root, data, thread, download, disabled, send, open }: { root: string; data: Workspace; thread: Thread; download: (id: string, title: string) => Promise<void>; disabled: boolean; send: Submit; open: (id: string) => void } = $props();
   let oldDraft = $state('');
   let reason = $state('');
@@ -12,7 +12,6 @@
   const publications = $derived(data.wiki.publications.filter(p => p.thread === thread.id));
   const head = $derived(publications.find(p => p.head));
   const owed = $derived(data.wiki.owed.find(o => o.thread === thread.id));
-  const reported = $derived(thread.target.kind === 'task' ? latestReport(data, thread.target.id)?.commit ?? null : null);
   onMount(() => { try { oldDraft = JSON.parse(localStorage.getItem(`ac.workspace.wiki.${thread.id}`) ?? '{}').draft?.markdown ?? ''; } catch { /* @recovery Original local state is retained for recovery. */ } });
   function ask() {
     if (!follow.trim()) return;
@@ -32,7 +31,7 @@
     <WikiArticle {root} {data} id={head.id} {disabled} {download} />
   {:else}<div class="empty"><h3>Knowledge grows from the conversation.</h3><p>No conclusion has been adopted here yet. Ask main to find existing knowledge or explain what this conversation changes.</p></div>{/if}
   {#each proposals.filter(p => !publications.some(pub => pub.proposal === p.id)) as proposal (proposal.id)}
-    <details class="proposal"><summary>{proposal.title} · {proposal.status}</summary><div class="markdown">{@html proposal.html}</div><ReviewEvidence {proposal} head={reported} /><details><summary>Exact Markdown & provenance</summary><pre>{proposal.content}</pre><code>{proposal.digest}</code></details></details>
+    <details class="proposal"><summary>{proposal.title} · {proposal.status}</summary><div class="markdown">{@html proposal.html}</div><ReviewEvidence {proposal} {data} /><details><summary>Exact Markdown & provenance</summary><pre>{proposal.content}</pre><code>{proposal.digest}</code></details></details>
   {/each}
   {#each publications.filter(p => p.state === 'pending') as pending (pending.id)}<p class="warning">“{pending.title}” is awaiting reconciliation by its owner. The prepared attempt remains preserved.</p>{/each}
   {#if publications.some(p => !p.head && p.state !== 'pending')}<details><summary>Earlier publications</summary>{#each publications.filter(p => !p.head && p.state !== 'pending') as entry}<p>{#if entry.state === 'published'}<a data-sveltekit-reload href={wikiAddress(root, entry.id)}>{entry.title} ↗</a>{:else}<strong>{entry.title}</strong>{/if} · {entry.state} · file {entry.observation}</p>{#if entry.problem}<p>{entry.problem}</p>{/if}<code>{entry.path}</code>{/each}</details>{/if}
