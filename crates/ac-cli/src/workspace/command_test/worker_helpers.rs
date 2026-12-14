@@ -27,6 +27,158 @@ pub(crate) fn assert_worker_taken(task: &Value, name: &str) {
     );
 }
 
+pub(crate) fn check_limits(
+    w: &mut super::Workspace,
+    stand: &Overlord,
+    peer: Option<&str>,
+    restart: impl Fn(&mut super::Workspace),
+    mut pane: Value,
+    pass: impl Fn(&super::Workspace) -> std::process::Output,
+) {
+    use serde_json::json;
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let receipts = || {
+        db.query_row(
+            "SELECT COUNT(*) FROM workspace_requests WHERE key LIKE 'worker-limit-%'",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    let observe = |w: &super::Workspace| {
+        let out = pass(w);
+        let Some(name) = peer else {
+            return (out, None);
+        };
+        let tick: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(tick["reserve"]["act"], "busy", "{tick}");
+        let worker = peer_entry(&tick, name);
+        assert_eq!(tick["act"] == "look", worker["act"] == "look", "{tick}");
+        assert_eq!(out.status.success(), tick["act"] != "look", "{tick}");
+        (out, Some(worker))
+    };
+    let session = pane["session_id"].clone();
+    let step = |w: &super::Workspace, sample: Value| {
+        let idle = sample["session_id"] == session
+            && sample["state"] == "idle"
+            && sample["state_approx"] != true;
+        stand.set(vec![sample]);
+        let (out, worker) = observe(w);
+        let result =
+            worker.unwrap_or_else(|| serde_json::from_slice(&out.stdout).unwrap_or_default());
+        assert!(
+            matches!(result["act"].as_str(), Some("look" | "wait")),
+            "{result} {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(out.status.success(), result["act"] == "wait");
+        assert!(result["standing"].is_string(), "{result}");
+        if idle {
+            assert_eq!(result["standing"], "stalled", "{result}");
+        }
+    };
+    pane["task"] = json!({"finished_at":now,"terminal":{"kind":"go_limit","after_seq":1123,"failed_at":now,"retry_after_ms":16628000,"message":"private"}});
+    for (key, value) in [
+        ("session_id", json!("foreign")),
+        ("state", json!("working")),
+        ("state_approx", json!(true)),
+    ] {
+        let mut wrong = pane.clone();
+        wrong[key] = value;
+        step(w, wrong);
+    }
+    for terminal in [
+        json!({"kind":"go_limit","failed_at":1,"after_seq":0}),
+        json!({"kind":"rate_limit","failed_at":now,"after_seq":0}),
+        json!({"kind":"unknown"}),
+        Value::Null,
+    ] {
+        let mut wrong = pane.clone();
+        wrong["task"]["terminal"] = terminal;
+        step(w, wrong);
+    }
+    assert_eq!(receipts(), 0);
+    db.execute_batch("CREATE TRIGGER refuse_limit BEFORE INSERT ON workspace_comments WHEN NEW.id LIKE 'worker-limit-%' BEGIN SELECT RAISE(IGNORE); END;").unwrap();
+    stand.set(vec![pane.clone()]);
+    let (refused, worker) = observe(w);
+    assert!(!refused.status.success());
+    if let Some(worker) = worker {
+        assert_eq!(worker["act"], "look");
+        assert!(
+            worker["says"]
+                .as_str()
+                .unwrap()
+                .contains("notice was not recorded"),
+            "{worker}"
+        );
+    }
+    let error = String::from_utf8_lossy(&refused.stderr);
+    assert!(error.contains("notice was not recorded"), "{error}");
+    assert_eq!(receipts(), 0);
+    db.execute_batch("DROP TRIGGER refuse_limit").unwrap();
+    step(w, pane.clone());
+    assert_eq!(receipts(), 1);
+    restart(w);
+    step(w, pane.clone());
+    let mut repeated = pane.clone();
+    let later = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
+    repeated["task"]["terminal"]["failed_at"] = json!(later);
+    repeated["task"]["finished_at"] = json!(later);
+    repeated["task"]["terminal"]["retry_after_ms"] = json!(16000000);
+    step(w, repeated);
+    assert_eq!(receipts(), 1);
+    let mut recovered = pane.clone();
+    recovered["task"]["terminal"] = json!({"kind":"resolved"});
+    step(w, recovered);
+    assert_eq!(receipts(), 1);
+    let main = super::pane("%90", "claude", "main", "idle", json!({}));
+    stand.set(vec![main.clone()]);
+    let sent = || {
+        stand
+            .posts(200)
+            .into_iter()
+            .filter(|p| {
+                p["text"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains("OpenCode Go limit (429)")
+            })
+            .collect::<Vec<_>>()
+    };
+    let delivered = |index| {
+        until("a typed limit", || {
+            if let Some(previous) = stand.posts(200).iter().rev().find(|p| p["pane"] == "%90") {
+                let mut seen = main.clone();
+                seen["latest_request"] = previous["text"].clone();
+                stand.set(vec![seen]);
+            }
+            sent().get(index).cloned()
+        })
+    };
+    let post = delivered(0);
+    assert_eq!(post["pane"], "%90");
+    let text = post["text"].as_str().unwrap();
+    assert!(
+        text.contains("16628000") && text.contains("quota reset") && !text.contains("private"),
+        "{text}"
+    );
+    restart(w);
+    stand.rounds();
+    assert_eq!(sent().len(), 1);
+    pane["task"]["terminal"]["after_seq"] = json!(1145);
+    pane["task"]["terminal"]["retry_after_ms"] = json!(90000);
+    step(w, pane.clone());
+    step(w, pane);
+    assert_eq!(receipts(), 2);
+    stand.set(vec![main.clone()]);
+    let second = delivered(1);
+    assert_eq!(second["pane"], "%90");
+    assert!(second["text"].as_str().unwrap().contains("90000 ms"));
+    stand.rounds();
+    assert_eq!(sent().len(), 2);
+}
+
 impl super::Stand {
     pub(super) fn quota_reply(&self) -> Option<Value> {
         if let Some(feed) = &self.quota {
@@ -50,4 +202,13 @@ impl Overlord {
     pub(crate) fn quotas(&self, snapshot: Value) {
         self.quota_feed(move || Some(snapshot.clone()));
     }
+}
+/// The tick's entry for the worker NAME.
+pub(crate) fn peer_entry(tick: &Value, name: &str) -> Value {
+    let workers = tick["workers"].as_array().unwrap();
+    workers
+        .iter()
+        .find(|w| w["name"] == name)
+        .cloned()
+        .unwrap_or_else(|| panic!("{name} is missing from {tick}"))
 }

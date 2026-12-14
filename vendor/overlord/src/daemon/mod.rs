@@ -16,6 +16,8 @@ mod voice;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::observed_task;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};

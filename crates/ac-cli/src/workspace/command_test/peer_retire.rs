@@ -2,11 +2,7 @@
 //! every tick, while the peer follows its other worker and reserves new work.
 use super::*;
 
-/// The tick's entry for the worker NAME.
-fn entry(tick: &Value, name: &str) -> Value {
-    let workers = tick["workers"].as_array().unwrap();
-    workers.iter().find(|w| w["name"] == name).cloned().unwrap_or_else(|| panic!("{name} is missing from {tick}"))
-}
+use super::super::super::delivery::worker_helpers::peer_entry as entry;
 
 /// What Overlord was asked to type into the CLI whose session is SESSION.
 fn typed(peer: &Peer, session: &str) -> usize {
