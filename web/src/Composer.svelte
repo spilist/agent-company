@@ -170,11 +170,12 @@
   const hint = $props.id();
   const writeHint = 'Write · Ctrl / ⌘ + Enter';
   const sendHint = $derived(`Send ${total} · Ctrl / ⌘ + Shift + Enter${elsewhere ? ` · ${elsewhere} on other post-its` : ''}`);
-  let restored: { key: string; body: string; images: ImageRef[] } | undefined;
+  let restored: { key: string; body: string; images: ImageRef[]; keeping: Held | null; original: string | null } | undefined;
   onMount(() => {
-    let recover = false;
+    let original: string | null = null;
     try {
-      const draft = JSON.parse(localStorage.getItem(key) ?? '{}');
+      const raw = localStorage.getItem(key);
+      const draft = JSON.parse(raw ?? '{}');
       const held: Held | undefined = draft.keeping;
       // Decode before exposing any part of the draft or resuming an in-flight write.
       if (held && !Array.isArray(held.images)) throw new Error('Invalid held images');
@@ -184,14 +185,14 @@
       const files = [...left?.images ?? [], ...draft.images ?? []];
       body = text;
       images = files;
-      recover = !!held;
+      if (held) original = raw;
       if (held && writing) {
         keeping = held;
         turn = finish(held, writing);
       }
     } catch { problem = 'The saved draft is unreadable. Its original storage has been retained.'; }
     // Opening an editor must not write a stale read over another tab's newer draft.
-    if (!recover) restored = { key, body, images };
+    restored = { key, body, images, keeping, original };
     loaded = true;
   });
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -211,8 +212,14 @@
     const empty = !draft.body && !draft.images.length && !draft.keeping;
     const initial = restored;
     restored = undefined;
-    if (initial?.key === storage && initial.body === draft.body && initial.images === images && !keeping) { previousKeep = keeping; return; }
+    const unchanged = initial?.key === storage && initial.body === draft.body && initial.images === images && initial.keeping === keeping;
+    if (unchanged && initial.original === null) { previousKeep = keeping; return; }
     pendingSave = () => {
+      // Only normalize or remove a recovered write while its original record remains.
+      if (unchanged) {
+        try { if (localStorage.getItem(storage) !== initial.original) return; }
+        catch { return; }
+      }
       if (empty) localStorage.removeItem(storage);
       else localStorage.setItem(storage, JSON.stringify(draft));
     };
