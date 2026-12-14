@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use super::http_util::percent_decode;
-use super::input::{idle_refusal, input_refusal, reported_input, runs_session};
+use super::input::{check_idle, idle_refusal, input_refusal, reported_input, runs_session};
 use super::scan::{Session, session_json};
 use super::seen::{IdleSettle, stop_fingerprint, sync_seen};
 use super::subproc::output_within;
@@ -308,6 +308,36 @@ fn an_external_agent_speaks_for_its_own_input() {
     let sessions = [vouched, guessed];
     assert!(runs_session(&sessions, "%5", "s-1") && idle_refusal(&sessions, "%5").is_none());
     assert!(!runs_session(&sessions, "%6", "s-1") && idle_refusal(&sessions, "%6").is_some());
+}
+
+/// An idle OpenCode session refuses guarded input whatever its prompt box shows: a box that looks
+/// empty can hide a draft scrolled above its visible rows, and a person can type between this check
+/// and the Enter. So an exit, a delivery or a nudge never reaches it, and its owner quits it by hand.
+#[test]
+fn an_opencode_prompt_that_looks_empty_still_refuses_input() {
+    let sessions = [test_session("%1", Some(procs::Agent::OpenCode), Some("idle"), 10)];
+    let screen = |draft: &str, x: u32, y: u32| tmux::Screen {
+        cursor: tmux::Cursor { x, y, visible: true },
+        text: [
+            "  ┃",
+            &format!("  ┃  {draft}"),
+            "  ┃",
+            "  ┃  Build · Big Pickle OpenCode",
+            "  ╹▀▀▀▀",
+        ]
+        .join("\n"),
+        width: 80,
+        height: 5,
+        mouse: false,
+        mode: String::new(),
+    };
+    for (draft, x, y) in [("", 5, 1), ("HUMAN-DRAFT", 16, 1), ("", 30, 4)] {
+        assert_eq!(
+            check_idle(&sessions, "%1", &screen(draft, x, y)),
+            Err((409, "agent does not report whether its input is clear".to_owned())),
+            "{draft:?} at {x},{y}"
+        );
+    }
 }
 
 fn contract_session() -> Session {
