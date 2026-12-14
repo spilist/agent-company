@@ -27,6 +27,8 @@ The test compares validators and wire formats without assuming byte-identical sn
 - The verifier failed at the right comparison but lacked a stable input.
   The [fixture](../../../crates/ac-cli/src/workspace/command_test/serve.rs) now reserves the SQLite writer after setup so HTTP readers can compare views at one revision.
   Two design reviewers called for checking the original validator across the delivery pass.
+- An earlier fix, from a loaded run that showed the receiver appearing between requests, waited for that one receiver row before comparing.
+  The hold replaces that wait because it also keeps every other journal writer out of the comparison.
 
 | Surface | Detection gap | Prevention |
 |---|---|---|
