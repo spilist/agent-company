@@ -12,6 +12,7 @@ pub(super) mod notice;
 pub mod repair;
 pub(super) mod screens;
 pub(super) mod serial;
+mod stale;
 pub(super) mod step;
 pub mod supervisor;
 #[cfg(test)]
