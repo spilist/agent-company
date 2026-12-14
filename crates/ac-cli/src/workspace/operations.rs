@@ -15,7 +15,6 @@ pub(super) use notice::insert as insert_report_or_wait_notice;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
-use support::target_key;
 pub(super) use support::{
     append_anchored, append_comment, append_notice, append_with_images, authority_text, event,
     nonblank, validate_consumer,
@@ -27,7 +26,7 @@ pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<A
     authority::find(
         db,
         &request.actor,
-        target_key(db, request)?.as_deref(),
+        support::target_key(db, request)?.as_deref(),
         capability,
     )
 }
@@ -41,7 +40,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 .into(),
         );
     }
-    let target = target_key(db, request)?;
+    let target = support::target_key(db, request)?;
     let registered = |name: &str| store::load_session(db, name).is_ok();
     let session = generated::session_actor(&request.actor, registered(&request.actor));
     let commander = request.actor == "commander";

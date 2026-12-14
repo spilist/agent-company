@@ -52,15 +52,10 @@ pub(crate) fn check_limits(
         };
         let tick: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(tick["reserve"]["act"], "busy", "{tick}");
-        let worker = tick["workers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|entry| entry["name"] == name)
-            .unwrap();
+        let worker = peer_entry(&tick, name);
         assert_eq!(tick["act"] == "look", worker["act"] == "look", "{tick}");
         assert_eq!(out.status.success(), tick["act"] != "look", "{tick}");
-        (out, Some(worker.clone()))
+        (out, Some(worker))
     };
     let step = |w: &super::Workspace, sample: Value| {
         stand.set(vec![sample]);
@@ -200,4 +195,13 @@ impl Overlord {
     pub(crate) fn quotas(&self, snapshot: Value) {
         self.quota_feed(move || Some(snapshot.clone()));
     }
+}
+/// The tick's entry for the worker NAME.
+pub(crate) fn peer_entry(tick: &Value, name: &str) -> Value {
+    let workers = tick["workers"].as_array().unwrap();
+    workers
+        .iter()
+        .find(|w| w["name"] == name)
+        .cloned()
+        .unwrap_or_else(|| panic!("{name} is missing from {tick}"))
 }
