@@ -15,7 +15,6 @@ fn prompt(agent: Agent) -> Option<(char, char)> {
     }
 }
 
-mod opencode;
 mod row;
 use row::row_cells;
 
@@ -23,11 +22,7 @@ use row::row_cells;
 /// rests right after the prompt marker that begins its row, with nothing behind it but a
 /// dim placeholder. Anything else is not clear: text typed there joins an unsent draft
 /// or goes to a menu or a dialog. `None` when the agent's input row is not known.
-/// OpenCode draws a box of input rows instead, which [`opencode`] reads.
 pub(crate) fn input_clear(agent: Agent, screen: &Screen) -> Option<bool> {
-    if agent == Agent::OpenCode {
-        return opencode::input_clear(screen);
-    }
     let prompt = prompt(agent)?;
     let cells = row_cells(&screen.text, screen.cursor.y);
     let [(marker, _), (gap, _), rest @ ..] = cells.as_slice() else {
@@ -64,7 +59,6 @@ mod tests {
         assert_eq!(clear(hint, 4), Some(false));
         assert_eq!(clear("❯ My draft", 2), Some(false));
         assert_eq!(clear("❯ ", 2), Some(true));
-        // OpenCode's own reader finds no prompt box here.
         assert_eq!(input_clear(Agent::OpenCode, &screen(&["❯ "], 2, 0)), None);
     }
 

@@ -1,19 +1,25 @@
 /// Why the exit of worker NAME was not typed into PANE and who acts, for a local `ac worker pass`.
 pub fn exit_summary(name: &str, pane: &str, reason: &str) -> String {
-    summary(name, pane, reason, "then run ac worker pass")
+    let then = "then run ac worker pass";
+    summary(name, pane, reason, then, then)
 }
 
-/// The same for a worker a peer follows: its next tick tries the exit again by itself.
+/// The same for a worker a peer follows. Its next tick tries the exit again by itself, and once a
+/// person quit the agent it releases the slot (`stand` in Worker.lean).
 pub fn peer_exit_summary(name: &str, pane: &str, reason: &str) -> String {
+    let then = "and the next peer tick tries the exit again";
     summary(
         name,
         pane,
         reason,
-        "and the next peer tick tries the exit again",
+        then,
+        "and the next peer tick releases the slot",
     )
 }
 
-fn summary(name: &str, pane: &str, reason: &str, then: &str) -> String {
+/// THEN follows an action after which the exit can be typed; QUIT follows a person quitting an
+/// agent whose input Overlord cannot vouch for, as for every OpenCode session.
+fn summary(name: &str, pane: &str, reason: &str, then: &str, quit: &str) -> String {
     let mut bare = reason;
     while let Some(rest) = bare.strip_prefix("overlord: ") {
         bare = rest;
@@ -39,7 +45,7 @@ fn summary(name: &str, pane: &str, reason: &str, then: &str) -> String {
             "Input in pane {pane} is not confirmed empty. Ask the pane owner to check, {then}."
         ),
         "agent does not report whether its input is clear" => format!(
-            "Check the input in pane {pane} and ask the pane owner whether it holds a draft, {then}."
+            "Nothing is typed, since a draft cannot be ruled out. Ask the pane owner to keep any draft and quit the agent in pane {pane}, {quit}."
         ),
         "pane is in a tmux mode" => {
             format!("Exit tmux mode in pane {pane}, {then}.")
@@ -95,7 +101,7 @@ mod tests {
             ),
             (
                 "overlord: agent does not report whether its input is clear",
-                "ask the pane owner whether it holds a draft",
+                "Ask the pane owner to keep any draft and quit the agent in pane %5, then run ac worker pass",
             ),
             (
                 "overlord: pane is in a tmux mode",
@@ -123,25 +129,31 @@ mod tests {
     }
 
     #[test]
-    fn a_peer_hold_names_the_pane_its_owner_and_the_retry() {
-        let summary = super::peer_exit_summary(
-            "w5",
-            "%5",
+    fn a_peer_hold_names_the_pane_its_owner_and_what_ends_it() {
+        // Input nobody can vouch for is never typed into: only a person's quit ends the hold.
+        let unread = super::peer_exit_summary(
+            "ar-3dcd567aa0f728f4-2",
+            "%125",
             "overlord: agent does not report whether its input is clear",
         );
         assert!(
-            summary.starts_with("Worker w5 exit blocked in pane %5"),
-            "{summary}"
+            unread.starts_with("Worker ar-3dcd567aa0f728f4-2 exit blocked in pane %125"),
+            "{unread}"
         );
+        assert!(unread.ends_with("Ask the pane owner to keep any draft and quit the agent in pane %125, and the next peer tick releases the slot."), "{unread}");
         assert!(
-            summary.contains("ask the pane owner whether it holds a draft"),
-            "{summary}"
+            !unread.contains("tries the exit again") && !unread.contains("ac worker pass"),
+            "{unread}"
         );
+        // A draft Overlord can see clears when its owner sends or empties it.
+        let draft = super::peer_exit_summary("w5", "%5", "overlord: agent input is not clear");
         assert!(
-            summary.contains("the next peer tick tries the exit again"),
-            "{summary}"
+            draft.contains(
+                "Ask the pane owner to check, and the next peer tick tries the exit again"
+            ),
+            "{draft}"
         );
-        assert!(!summary.contains("ac worker pass"), "{summary}");
+        assert!(!draft.contains("ac worker pass"), "{draft}");
     }
 
     #[test]

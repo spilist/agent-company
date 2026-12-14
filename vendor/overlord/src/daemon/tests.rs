@@ -310,10 +310,11 @@ fn an_external_agent_speaks_for_its_own_input() {
     assert!(!runs_session(&sessions, "%6", "s-1") && idle_refusal(&sessions, "%6").is_some());
 }
 
-/// The guard on an idle OpenCode session: an empty prompt box takes the exit, a draft or a cursor
-/// outside the box refuses it with a reason that names which.
+/// An idle OpenCode session refuses guarded input whatever its prompt box shows: a box that looks
+/// empty can hide a draft scrolled above its visible rows, and a person can type between this check
+/// and the Enter. So an exit, a delivery or a nudge never reaches it, and its owner quits it by hand.
 #[test]
-fn an_opencode_draft_refuses_input_and_an_empty_box_takes_it() {
+fn an_opencode_prompt_that_looks_empty_still_refuses_input() {
     let sessions = [test_session("%1", Some(procs::Agent::OpenCode), Some("idle"), 10)];
     let screen = |draft: &str, x: u32, y: u32| tmux::Screen {
         cursor: tmux::Cursor { x, y, visible: true },
@@ -333,12 +334,13 @@ fn an_opencode_draft_refuses_input_and_an_empty_box_takes_it() {
     let refusal = |screen: tmux::Screen| {
         idle_refusal(&sessions, "%1").or_else(|| input_refusal(reported_input(&sessions, "%1", &screen)))
     };
-    assert_eq!(refusal(screen("", 5, 1)), None);
-    assert_eq!(refusal(screen("HUMAN-DRAFT", 16, 1)), Some("agent input is not clear"));
-    assert_eq!(
-        refusal(screen("", 30, 4)),
-        Some("agent does not report whether its input is clear")
-    );
+    for (draft, x, y) in [("", 5, 1), ("HUMAN-DRAFT", 16, 1), ("", 30, 4)] {
+        assert_eq!(
+            refusal(screen(draft, x, y)),
+            Some("agent does not report whether its input is clear"),
+            "{draft:?} at {x},{y}"
+        );
+    }
 }
 
 fn contract_session() -> Session {

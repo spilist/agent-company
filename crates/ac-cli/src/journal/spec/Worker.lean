@@ -145,10 +145,13 @@ inductive Standing where
   | finishing | quit | stalled | working
   deriving Repr, DecidableEq
 
+/-- A gone pane releases its slot after an exit mark, while its session holds the conversation, or
+once the session reported: a person may quit an agent whose input nobody can type into safely,
+such as OpenCode, and the pane ends without a typed exit. -/
 def stand (f : Facts) : Standing :=
   if f.gone then
-    (if f.dirty then (if f.marked || f.assigned then .leftWork else .vanished)
-     else if f.marked || f.assigned then .released else .vanished)
+    (if f.dirty then (if f.marked || f.assigned || f.reported then .leftWork else .vanished)
+     else if f.marked || f.assigned || f.reported then .released else .vanished)
   else if f.assigned && !f.alive && f.exited && f.matching then
     (if f.marked then .ended else if f.dirty then .leftWork else .released)
   else if !f.matching then .foreign
@@ -209,7 +212,7 @@ theorem a_pane_is_closed_exactly_when_marked_matching_and_owing_no_report :
       ((f.assigned = true ∧ f.alive = false ∧ f.exited = true) ∨ (f.taken = false ∨ f.reported = true)) := by facts
 
 theorem a_slot_is_released_exactly_after_its_dead_pane_is_gone_with_no_uncommitted_work :
-    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ f.assigned = true)) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
+    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ f.assigned = true ∨ f.reported = true)) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
   facts
 
 theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_or_asks_a_person :

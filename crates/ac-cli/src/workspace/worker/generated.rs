@@ -159,17 +159,20 @@ pub enum Standing {
     Working,
 }
 
+/// A gone pane releases its slot after an exit mark, while its session holds the conversation, or
+/// once the session reported: a person may quit an agent whose input nobody can type into safely,
+/// such as OpenCode, and the pane ends without a typed exit.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn stand(f: &Facts) -> Standing {
     if f.gone {
         if f.dirty {
-            if f.marked || f.assigned {
+            if (f.marked || f.assigned) || f.reported {
                 Standing::LeftWork
             } else {
                 Standing::Vanished
             }
-        } else if f.marked || f.assigned {
+        } else if (f.marked || f.assigned) || f.reported {
             Standing::Released
         } else {
             Standing::Vanished
