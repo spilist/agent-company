@@ -5,7 +5,7 @@ import Delivery.Hold
 
 namespace AcDelivery
 
-/-- OpenCode has no guarded composer observation. Its worker must explicitly read
+/-- OpenCode's composer is read from one version's screen and may stay unknown. Its worker must explicitly read
 selected task input before a report, even during a provisional send. -/
 def needsReadReceipt (engine : String) : Bool := engine == "opencode"
 

@@ -11,7 +11,7 @@ tree. Future updates should compare against this base and carry these changes
 forward deliberately; a generally useful fix can be offered upstream separately.
 
 The ANSI row reader in `src/file_state/input_box/row.rs` is shared with the ac delivery diagnostic.
-Overlord alone decides whether input is clear.
+Overlord alone decides whether input is clear; OpenCode's prompt box is read by the ac-added `src/file_state/input_box/opencode.rs`.
 This repository carries the deployed `install-vkb` changes through `93c6f7664e7409620413755fdba4f762fbb90362`, native Muse and OpenCode observers, Muse quota collection and separate Go accounts.
 From the repository root, `cargo xtask install-overlord "$PWD/target/staged"` builds and installs the daemon without fetching another repository or changing the user service.
 See the [deployment and qualification record](<../../docs/design/reviews/Native Worker Observations.md>).

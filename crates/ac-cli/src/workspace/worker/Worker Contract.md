@@ -22,7 +22,7 @@ The exit mark is written only when overlord accepted the typed exit or the agent
 ## Coordinating active work
 
 Use the receiver's [workspace delivery](<../delivery/Delivery Contract.md>) first.
-OpenCode cannot report a clear composer, so even idle guarded input is refused. Neither queue nor steer is available.
+Overlord reads OpenCode's prompt box (see [native observation](#native-observation) below), so idle guarded input reaches OpenCode only while that box is empty; a draft or a screen it does not recognise refuses the input. Neither queue nor steer is available.
 During active work the worker follows the member skill and reads corrections at explicit checkpoints using `ac workspace show` and acknowledges each text with its session credential.
 This is delayed delivery. A worker pass cannot wake an idle model this way. For an idle worker, have the same worker resume the reading procedure. After a report, route later work through the task owner. A successor can only acknowledge for itself.
 
@@ -261,7 +261,12 @@ Named starts with an explicit model and legacy automatic starts still require a 
 The observer matches a unique unarchived top-level `session_v2` row created since process start at second precision.
 It reads integer busy and idle times and leaves missing or ambiguous identity unconfirmed.
 A v1 database, resumed older sessions, nonstandard process names and multiple new rows can prevent registration.
-OpenCode does not supply a draft check for guarded delivery.
+OpenCode 2.5.1 keeps an unsent draft only in memory, and text typed after it is submitted with it: `exit` after `DRAFT` sends `DRAFTexit` and does not exit.
+The [prompt box reader](../../../../../vendor/overlord/src/file_state/input_box/opencode.rs) therefore reads the screen. The cursor must sit two cells after the box's `┃` edge, every `┃` row from the top of the box to the row above the agent and model row must be blank within the box's width (the `▀` run after `╹`), and `╹` must close the box. A pane wider than 120 cells docks the sidebar on the same rows, right of the box. Anything typed there refuses guarded input as `agent input is not clear`, a cursor outside such a box as `does not report whether its input is clear`.
+A whole box is checked because a draft of several lines can leave the cursor on a blank row. A box of blank lines reads clear, and `exit` typed after it is trimmed to `exit` and still exits.
+The home screen's placeholder is grey text that this reader treats as a draft. Workers start in a session, which shows no placeholder.
+With the real 2.5.1 Linux build in an isolated tmux socket, the reader gave the expected answer for empty and draft prompts at 120 and 220 columns, a multi-line draft, the command palette and the home screen. Overlord's paste with a 150 ms Enter exited an empty session prompt with status 0 in 3 of 3 runs and submitted a two-line comment whole in 3 of 3. The same exit after a draft submitted `HUMAN-DRAFTexit`.
+macOS paste timing was not measured.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
 
 ### OpenCode worker limits
@@ -482,6 +487,7 @@ A tick follows every worker the peer started, then reserves:
   A controller without this route answers `404` and every follow fails, so upgrade the controller before its peers.
   Each worker is followed on its own: a failure that belongs to one worker, such as its key, its facts, its exit text or its finish, becomes that worker's `look` entry and keeps neither the other workers nor the reservation below from progressing.
   A reported worker whose CLI's input cannot be read waits in `finishing` without anything typed, keeps its slot and its entry on every tick, and exits once its input can be read again.
+  An exit that Overlord refuses, for example for a draft in the prompt, types nothing. On every tick it becomes that worker's `look` entry, which names the pane and who acts, and the next tick tries again; the peer's service log keeps these tick outputs.
   A failure every worker shares, Overlord's session list, stops the tick before anything is reserved.
   The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
   OpenCode also includes the current owned sortie and up to two recent limit notice IDs.
