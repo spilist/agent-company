@@ -46,10 +46,27 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "commander",
         json!({"operation":"retro","hour":0,"minute":0,"period_hours":24,"reason":"Make the first retro due at any wall clock"}),
     );
+    for key in ["manual", "queued", "smooth"] {
+        w.apply(key, "commander", json!({"operation":"open","title":key,"body":"Review a change","requirements":"Check publication","session":"worker-a","consumer":"commander"}));
+    }
+    for (key, task, note) in [
+        ("early", "manual", "none checked"),
+        ("late", "manual", "cache-wait private-sentinel"),
+        ("retry", "manual", "cache-wait same repair"),
+        ("next", "queued", "cache-wait repeated delay"),
+        ("clear", "smooth", "none timed"),
+    ] {
+        w.apply(key, "worker-a", json!({"operation":"comment","thread":format!("ws-{task}-task"),"body":format!("ac:friction:{note}")}));
+    }
     w.stop();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute(
         "UPDATE workspace_settings SET value = CAST(strftime('%s','now','-2 days') AS INTEGER) WHERE key='retro_install_unix'",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE workspace_comments SET recorded_at='2020-01-01T00:00:00Z' WHERE id='late'",
         [],
     )
     .unwrap();
@@ -78,7 +95,16 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     ] {
         assert!(body.contains(section), "{body}");
     }
-    // Nothing was recorded in the window, so nothing is invented, and the
+    assert!(
+        body.contains("cache-wait · 누적 2건 · ws-manual-task/late, ws-queued-task/next"),
+        "{body}"
+    );
+    assert!(
+        body.contains("마찰 없음 · 누적 1건 · ws-smooth-task/clear"),
+        "{body}"
+    );
+    assert!(!body.contains("private-sentinel"), "{body}");
+    // Empty sections stay empty and the
     // migration count stays unknown without a ledger.
     assert!(body.contains("해당 기록 없음"), "{body}");
     assert!(

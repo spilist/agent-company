@@ -46,6 +46,12 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
             let req: Value = serde_json::from_reader(io::stdin().lock()).unwrap();
             assert_eq!(req["head"], branch);
             assert_eq!(req["base"], "main");
+            assert_eq!(
+                req["body"],
+                format!(
+                    "Automated integration of report report-1 at {commit}.\n\n## PR friction\nRecord friction and reproduction evidence privately on the task, once per cause. See `docs/Landing.md`."
+                )
+            );
             writeln!(super::append(&created), "POST").unwrap();
             exit(1);
         }
