@@ -30,7 +30,7 @@
   import Reader from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte';
-  import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, narrow } from '../workspace.ts';
+  import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Stats, type Target, type Workspace, cachedRead, composing, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -113,6 +113,24 @@
   let rejected = false;
   let observation: AbortController | undefined;
   let refreshing = false;
+  // The statistics follow the clock: the board brings them with every stored change, and while Links is shown the stats view brings them again once a minute; the later observation is drawn.
+  let clocked = $state<{ actor: string; stats: Stats } | null>(null), clockedTag = '', clocking: AbortController | undefined;
+  const observedAt = (stats: Stats | null | undefined) => stats?.week?.to ?? '';
+  const stats = $derived(clocked && clocked.actor === data?.actor && observedAt(clocked.stats) > observedAt(data.stats) ? clocked.stats : data?.stats);
+  async function refreshStats() {
+    if (!token || !data || clocking || document.hidden) return;
+    const sent = token, actor = data.actor, controller = new AbortController(); clocking = controller;
+    try {
+      const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': 'stats', Authorization: `Bearer ${sent}`, ...(clockedTag ? { 'If-None-Match': clockedTag } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+      if (response.status !== 200 || controller.signal.aborted || token !== sent || data?.actor !== actor) return;
+      const answer = await response.json();
+      if (controller.signal.aborted || token !== sent || data?.actor !== actor || !answer?.stats) return;
+      clocked = { actor, stats: answer.stats }; clockedTag = response.headers.get('ETag') ?? '';
+    } catch { /* @recovery The board's own read reports the connection; the board's statistics stay drawn. */ }
+    finally { if (clocking === controller) clocking = undefined; }
+  }
+  const viewer = $derived(data?.actor);
+  $effect(() => { if (view === 'links' && viewer) void refreshStats(); });
   let refreshAfterCommit = false;
   let commitEpoch = 0;
   const imageUrls = new Set<string>();
@@ -255,7 +273,7 @@
   }
   async function connect() { error = ''; sessionStorage.setItem('ac.workspace.access', token); await refresh(); }
   async function disconnect() {
-    ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false; first = null; firstTag = ''; queued = undefined; asked = false;
+    ++connection; observation?.abort(); clocking?.abort(); clocked = null; clockedTag = ''; connected = false; needsLogin = true; showCompany = false; first = null; firstTag = ''; queued = undefined; asked = false;
     token = ''; sessionStorage.removeItem('ac.workspace.access');
   }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), openFrom?: string) {
@@ -358,11 +376,11 @@
     if (!readingPage) { landing = here(); if (new URLSearchParams(location.search).has('links')) view = 'links'; } rooted = !readingPage && !here().length && !location.search && !release.resuming;
     try { collapsed = localStorage.getItem('ac.side') === 'collapsed'; } catch { /* @recovery Disposable view state never changes sources or authority. */ }
     loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
-    const wake = () => { if (!document.hidden) void refresh(); };
+    const wake = () => { if (!document.hidden) { void refresh(); if (view === 'links') void refreshStats(); } };
     const timer = setInterval(wake, 3000);
     const back = () => { if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
-    return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
+    return () => { observation?.abort(); clocking?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
   $effect(() => { if (loaded) { try { localStorage.setItem('ac.side', collapsed ? 'collapsed' : 'open'); } catch { /* @recovery Disposable view state. */ } } });
   $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
@@ -412,7 +430,7 @@
       {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : 'Only decisions and boards are loaded.'} <button type="button" disabled={asked} onclick={() => need()}>Open new request, goals and conversations</button></p>
         <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} />
       {:else if view === 'links'}
-        <Links {data} {root} zoom={zoomTo} />
+        <Links {data} {stats} {root} zoom={zoomTo} />
       {:else}
         {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
         {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}

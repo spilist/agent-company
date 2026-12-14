@@ -47,6 +47,8 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 			{ rev: '0123456789', at: at - 3600, ms: 150 },
 			{ rev: '89abcdef12', at, ms: 310, local_ms: 92000, ci: { pr: 79, run: 48340547906, queue_seconds: 0, run_seconds: 419 } },
 		].map(row => JSON.stringify(row)).join('\n'));
+		const views: string[] = [];
+		page.on('request', request => { if (request.url().endsWith('/api/state')) views.push(request.headers()['ac-view'] ?? ''); });
 		await page.goto(f.origin + '/agent-company/');
 		const index = await openIndex(page);
 		const table = index.getByRole('table', { name: 'Recent installs' });
@@ -68,6 +70,8 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 		await waits.locator('summary').click();
 		await expect(waits.locator('.item')).toContainText(waiting);
 		await expect(waits.locator('.item')).toContainText('next worker');
+		// Links reads the statistics again by themselves, so a quiet store still moves them with the clock.
+		expect(views).toContain('stats');
 		await expect(index).toContainText('no token record');
 		await expect(index).toContainText('CI per pull request');
 		await expect(index).toContainText('PR #129');
@@ -100,6 +104,26 @@ test('company index shows worker statistics from journal records at 1280px', asy
 
 test('company index shows worker statistics from journal records at 390px', async ({ browser }) => {
 	await checkIndex(browser, 390, 664, '390');
+});
+
+test('Links draws the later of the board and the stats view observations', async ({ page }) => {
+	const { f } = await buildFixture(page);
+	try {
+		const board = f.show().stats!;
+		const week = board.week!;
+		const at = (offset: number) => new Date(Date.parse(week.to) + offset).toISOString();
+		let answer = { ...board, week: { ...week, to: at(-60000), resumed: { count: 9, seconds: 9 } } };
+		let served = 0;
+		await page.route('**/api/state', route => route.request().headers()['ac-view'] === 'stats' ? (served++, route.fulfill({ json: { stats: answer } })) : route.continue());
+		await page.goto(f.origin + '/agent-company/');
+		const index = await openIndex(page);
+		// An older observation from the stats view never replaces the board's.
+		await expect.poll(() => served).toBeGreaterThan(0);
+		await expect(index).toContainText(/1 resumed · \d+s/);
+		answer = { ...board, week: { ...week, to: at(3600000), resumed: { count: 7, seconds: 7 } } };
+		await expect(index).toContainText('7 resumed · 7s');
+		await expect(index).toContainText(`to ${at(3600000).slice(0, 16).replace('T', ' ')} UTC`);
+	} finally { await f.close(); }
 });
 
 test.use({ locale: 'ko-KR' });

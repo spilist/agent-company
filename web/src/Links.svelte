@@ -1,10 +1,10 @@
 <script lang="ts">
   import { beforeNavigate, snapshot } from '$app/navigation';
-  import { addressOf, fileLink, placeOf, type WaitHeld, type Workspace } from './workspace.ts';
+  import { addressOf, fileLink, placeOf, type Stats, type WaitHeld, type Workspace } from './workspace.ts';
   import { documentAddress, documentPathOf } from './readerLinks.ts';
   import Publications from './Publications.svelte';
   import SNAPSHOT from './company-stats.json';
-  let { data, root, zoom }: { data: Workspace; root: string; zoom: (key: string) => void } = $props();
+  let { data, stats, root, zoom }: { data: Workspace; stats: Stats | null | undefined; root: string; zoom: (key: string) => void } = $props();
   type Folder = { children: Map<string, Folder>; files: { name: string; target?: string; text: string }[] };
   function folder(parent: Map<string, Folder>, name: string) {
     if (!parent.has(name)) parent.set(name, { children: new Map(), files: [] });
@@ -57,7 +57,6 @@
     file.scrollIntoView({ block: 'center' });
   }
   snapshot({ id: 'document', capture: () => opened, restore });
-  const stats = $derived(data.stats);
   const perf = $derived(data.perf);
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
   const taskHref = (task: string) => { const thread = threadOf(task); return thread ? addressOf(data, root, placeOf(data, thread), thread.id) : undefined; };
@@ -161,7 +160,7 @@
       {#if week}
         <p class="totals">{week.resumed.count} resumed · {fmt(week.resumed.seconds)} · {week.open.count} still open{week.open.count ? ` · at least ${fmt(week.open.seconds)}` : ''} · {week.ended.count} ended without a worker · {fmt(week.ended.seconds)}</p>
         <p class="totals">On the commander {fmt(week.held.commander)} · on main {fmt(week.held.main)} · released, awaiting the next start {fmt(week.held.released)} · no record says who {fmt(week.held.unattributed)}</p>
-        <p class="muted">From {week.from.slice(0, 16).replace('T', ' ')} to {week.to.slice(0, 16).replace('T', ' ')} UTC, counting only time inside the window. Waits on different tasks overlap, so the totals can exceed seven days. A wait runs from entering waiting until a worker starts, the same worker reports, or the task is accepted or cancelled; an open wait counts up to now. An open question names who holds the time when its respondent is the commander or the session holding main. After an answer, or once the task is made ready, the next start belongs to main or automatic resume. Nothing else is attributed, and report wording is never read.</p>
+        <p class="muted">From {week.from.slice(0, 16).replace('T', ' ')} to {week.to.slice(0, 16).replace('T', ' ')} UTC, counting only time inside the window. Waits on different tasks overlap, so the totals can exceed seven days. A wait runs from entering waiting until a worker starts, the same worker reports, or the task is accepted or cancelled; an open wait counts up to the end time above, which this page reads again each minute while it is open. An open question names who holds the time when its respondent is the commander or the session holding main. After an answer, or once the task is made ready, the next start belongs to main or automatic resume. Nothing else is attributed, and report wording is never read.</p>
         {#if week.waits.length}
           <details class="task">
             <summary>{week.waits.length} wait{week.waits.length === 1 ? '' : 's'}, longest first, times in UTC</summary>

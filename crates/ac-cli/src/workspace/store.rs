@@ -150,6 +150,21 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     snapshot(root, session, viewer, false)
 }
 
+/// The statistics the whole-company board carries, read from only what they are built from,
+/// so the stats view can follow the clock without building the board.
+pub(super) fn stats(root: &Path, viewer: Option<&str>) -> Result<super::stats::Stats> {
+    let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let tx = db.transaction()?;
+    let journal = journal::store::show_in(&tx, root, None)?;
+    let every = super::threads::all(&tx)?;
+    let asked = super::conversation::questions(&tx, &every, viewer)?;
+    Ok(super::stats::project(
+        &journal,
+        &super::worker::seat::never_took(root),
+        &super::stats::asked(&tx, &every, &asked)?,
+    ))
+}
+
 pub(super) fn snapshot(
     root: &Path,
     session: Option<&str>,
