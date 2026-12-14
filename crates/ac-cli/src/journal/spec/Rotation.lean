@@ -234,7 +234,62 @@ theorem a_live_pane_never_finishes (owned : Bool) : peerFinish owned false = fal
 theorem another_host_never_finishes (gone : Bool) : peerFinish false gone = false := by
   simp [peerFinish]
 
+inductive UsageRole where
+  | main | worker | subagent | unknown
+  deriving DecidableEq, Repr
+
+def usageRole (child main work : Bool) : UsageRole :=
+  if child then .subagent else if main then .main else if work then .worker else .unknown
+
+theorem registered_child_counted_once (main work : Bool) :
+    usageRole true main work = .subagent := by simp [usageRole]
+
+def advances (previous sample : Nat) : Bool := previous < sample
+
+theorem no_replay (previous sample : Nat) (h : sample ≤ previous) :
+    advances previous sample = false := by simp [advances]; omega
+
+def comparableWeek (start finish reset nextReset : Nat) : Bool :=
+  advances start finish && reset == nextReset && finish < reset
+
+theorem reset_breaks_delta (start finish reset nextReset : Nat) (h : reset ≠ nextReset) :
+    comparableWeek start finish reset nextReset = false := by simp [comparableWeek, h]
+
+def tokenDelta (previous sample : Nat) : Nat := sample - previous
+
+theorem replay_adds_nothing (previous sample : Nat) :
+    tokenDelta (max previous sample) sample = 0 := by unfold tokenDelta; omega
+
+def freshInput (inputs reads : Nat) : Nat := inputs - reads
+
+theorem cache_is_disjoint (inputs reads : Nat) (h : reads ≤ inputs) :
+    freshInput inputs reads + reads = inputs := by unfold freshInput; omega
+
+/-- A gap consumes its baseline. The first complete sample after it only
+re-establishes the baseline for that counter. -/
+def comparableCounter (previous sample : Nat) (known present : Bool) : Bool :=
+  known && present && previous ≤ sample
+
+theorem gap_cannot_charge_previous_period (previous sample : Nat) (present : Bool) :
+    comparableCounter previous sample false present = false := by simp [comparableCounter]
+
+def productChange (accepted linked installed passed evidence unique : Bool) : Bool :=
+  accepted && linked && installed && passed && evidence && unique
+
+theorem no_credit_for_repeat_or_uninstalled (accepted linked installed passed evidence unique : Bool)
+    (excluded : unique = false ∨ installed = false) :
+    productChange accepted linked installed passed evidence unique = false := by
+  rcases excluded with h | h <;> simp [productChange, h]
+
 rust_module rules where
+  emit_fn comparableCounter
+  emit_fn productChange
+  emit_type UsageRole "#[derive(serde::Serialize)]\n#[serde(rename_all = \"lowercase\")]"
+  emit_fn usageRole
+  emit_fn advances
+  emit_fn comparableWeek
+  emit_fn tokenDelta
+  emit_fn freshInput
   emit_fn offerCurrent
   emit_fn peerCandidate
   emit_fn peerStart

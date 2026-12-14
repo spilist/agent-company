@@ -1,4 +1,5 @@
-import { writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { shot } from './comment-fixture.ts';
 import { expect, test, type Page } from '@playwright/test';
@@ -151,7 +152,7 @@ for (const width of [390, 1280]) {
       const toggle = page.getByRole('button', { name: 'Machines', exact: true });
       const table = page.getByRole('table', { name: 'Machines and CLIs' });
       await expect(table).toBeHidden();
-      await expect(page.getByRole('button', { name: 'Tokens' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Tokens' })).toBeVisible();
       await expect(toggle).toBeInViewport();
       await toggle.click();
       const cell = (name: string) => table.getByRole('button', { name: new RegExp('^' + name + ',') });
@@ -332,3 +333,98 @@ for (const width of [390, 1280]) {
     } finally { await f.close(); await page.close(); }
   });
 }
+
+for (const width of [390, 1280]) test('local usage without a quota connection at ' + width, async ({ page }, info) => {
+  test.setTimeout(60000);
+  const f = new Fixture();
+  try {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+    await f.start();
+    const project = join(f.directory, 'claude/projects/demo');
+    const sessionId = 'test-fixture-claude';
+    const child = join(project, sessionId, 'subagents');
+    mkdirSync(child, { recursive: true });
+    const now = Date.now();
+    const record = (id: string, at: number) => JSON.stringify({
+      sessionId, timestamp: new Date(at).toISOString(), type: 'assistant', requestId: id,
+      message: { id, model: 'example', content: 'never render', usage: {
+        input_tokens: 20, cache_read_input_tokens: 300, cache_creation_input_tokens: 4, output_tokens: 8
+      } }
+    }) + '\n';
+    writeFileSync(join(project, sessionId + '.jsonl'), record('old', now - 7200000) + record('recent', now));
+    writeFileSync(join(child, 'agent-a.jsonl'), record('child', now));
+    const codex = join(f.directory, 'codex');
+    mkdirSync(codex, { recursive: true });
+    const threads = new DatabaseSync(join(codex, 'state_5.sqlite'));
+    threads.exec('CREATE TABLE threads(id, rollout_path); CREATE TABLE thread_spawn_edges(parent_thread_id, child_thread_id)');
+    const path = join(codex, 'rollout.jsonl');
+    threads.prepare('INSERT INTO threads VALUES (?,?)').run('test-fixture-codex', path);
+    threads.close();
+    const usage = { input_tokens: 100, cached_input_tokens: 60, output_tokens: 7 };
+    writeFileSync(path, [
+      { type: 'session_meta', payload: { id: 'test-fixture-codex', model_provider: 'openai' } },
+      { type: 'turn_context', payload: { model: 'demo' } },
+      { type: 'event_msg', timestamp: new Date(now).toISOString(), payload: { type: 'token_count', info: { total_token_usage: usage } } }
+    ].map(v => JSON.stringify(v) + '\n').join(''));
+    let requests = 0;
+    page.on('request', r => { if (r.url().includes('/api/usage?')) requests++; });
+    await f.connect(page);
+    await f.say(page);
+    await f.enroll();
+    const session = 'fixture-codex';
+    const task = (await f.apply(session, { operation: 'open', title: 'Search the guide', body: 'Read it.', requirements: 'Find a page.', session, consumer: 'commander' })).result.object;
+    const basis = () => f.thread(task).basis.task!.expected;
+    const take = await f.apply(session, { operation: 'take', task, expected: basis() });
+    const evidence = [{ reference: 'ac:product:guide-search', observation: 'Counterexample: No result.\nRuled out by opening the page.' }];
+    const commit = 'a'.repeat(40);
+    const reported = await f.apply(session, { operation: 'report', task, expected: basis(), sortie: take.result.key, summary: 'Checked.', commit, gate: { status: 'pass', observation: 'Tested' }, evidence: [{ reference: 'guide', observation: 'Found the page.' }] });
+    const report = reported.result.key;
+    await f.apply('commander', { operation: 'assess', task, expected: basis(), report, verdict: 'accept', summary: 'Result inspected.', evidence });
+    await page.goto(f.origin + '/agent-company/');
+    await page.getByRole('button', { name: 'Tokens', exact: true }).click();
+    const summary = page.getByText('AC usage & weekly change', { exact: true });
+    await expect(summary).toBeVisible();
+    expect(requests).toBe(0);
+    const response = page.waitForResponse(r => r.url().endsWith('usage?hours=24'));
+    await summary.click();
+    expect(await (await response).text()).not.toContain('never render');
+    const panel = page.getByRole('region', { name: 'Usage breakdown' });
+    await expect(panel).toContainText('143 observed tokens');
+    await expect(panel).toContainText('Cache read 600');
+    await expect(panel).toContainText('Input including writes 40');
+    await expect(panel).toContainText('Missing fields');
+    await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
+    await expect(panel).toContainText('No weekly readings');
+    await panel.getByText(/1 accepted/).click();
+    await expect(panel).toContainText('Tokens per change unavailable');
+    await expect(panel.locator('.total').first()).toContainText('main111');
+    await f.stop();
+    const journal = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    journal.exec('CREATE TABLE IF NOT EXISTS landing_progress(task,report,status,review_commit,review_receipt)');
+    journal.prepare('INSERT INTO landing_progress(task,report,status,review_commit,review_receipt) VALUES (?,?,?,?,?)').run(task, report, 'done', commit, JSON.stringify(evidence[0]));
+    journal.close();
+    const db = new DatabaseSync(join(f.store, 'usage.sqlite3'));
+    db.exec("INSERT INTO accounts VALUES (1,'codex','private')");
+    const insert = db.prepare('INSERT INTO samples VALUES (?,?,?,?,?)');
+    for (const [age, used] of [[90000, 48], [10000, 50]]) insert.run('codex', 'private', now - age, now + 3600000, used);
+    db.close();
+    await f.restart();
+    await panel.getByRole('button', { name: '1h', exact: true }).click();
+    await expect(panel).toContainText('111 observed tokens');
+    await expect(panel).toContainText('50% · +2 pp');
+    await panel.getByText(/1 accepted/).click();
+    await expect(panel).toContainText('111 observed tokens per verified change');
+    await expect(panel.getByRole('link', { name: 'Search the guide' })).toHaveAttribute('href', new RegExp(task + '$'));
+    await expect(panel).not.toContainText('private');
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await shot(page, info, 'usage-' + width);
+    await panel.getByText('Local coverage').scrollIntoViewIfNeeded();
+    await expect(panel.getByText(/50%/)).toBeInViewport();
+    await shot(page, info, 'weekly-' + width);
+    const key = readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim();
+    const denied = await page.request.get(f.origin + '/agent-company/api/usage?hours=24', { headers: { Authorization: 'Bearer ' + key } });
+    expect(denied.status()).toBe(403);
+    await panel.getByRole('link', { name: 'Search the guide' }).click();
+    await expect(page.getByText('Ruled out by opening the page.', { exact: false })).toBeVisible();
+  } finally { await f.close(); }
+});
