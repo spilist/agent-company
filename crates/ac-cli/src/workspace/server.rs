@@ -167,6 +167,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         )
         .route("/sidebar", get(sidebar::snapshot))
         .route("/quotas", get(sidebar::quotas))
+        .route("/usage", get(sidebar::usage))
         .route("/worker-facts", get(super::worker::machines::serve_facts))
         .route("/terminal-open", post(terminal::open))
         .route("/conversation-fold", put(fold::save))
