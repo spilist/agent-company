@@ -248,6 +248,15 @@ fn the_adapter_keeps_preflight_unknown_bases_and_the_bound() {
     // The awaiting report itself does not block its own re-entry.
     assert!(!other_awaiting(Some(&awaiting), "first-report"));
     assert!(!other_awaiting(Some(&[]), "second-report"));
+    // A check that cannot be read counts as awaiting; a cleared or held one does not.
+    let reports = ["broken", "held", "waiting"].map(|n| format!("{n}-report"));
+    let statuses: [std::result::Result<Option<Status>, ()>; 3] = [
+        Err(()),
+        Ok(Some(status(false, false, true, Base::Unknown))),
+        Ok(Some(status(false, true, true, Base::Current))),
+    ];
+    let found = awaiting_of(reports.iter().zip(statuses));
+    assert_eq!(found, ["broken-report", "waiting-report"]);
 }
 
 #[test]
@@ -308,11 +317,11 @@ fn moved_base_experiment_counts_republications_per_merge() {
                 };
                 status(approved && base == main, !approved, true, at)
             };
-            let awaiting: Vec<String> = remaining
-                .iter()
-                .filter(|(_, w)| of(w).awaiting())
-                .map(|(_, w)| w.report.clone())
-                .collect();
+            let awaiting = awaiting_of(
+                remaining
+                    .iter()
+                    .map(|(_, w)| (&w.report, Ok::<_, ()>(Some(of(w))))),
+            );
             let bound = if bounded { &awaiting[..] } else { &[] };
             let mut items = remaining.clone();
             select(&db, &mut items, false, |w, check| {

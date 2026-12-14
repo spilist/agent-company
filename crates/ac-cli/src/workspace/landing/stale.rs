@@ -62,3 +62,17 @@ pub(super) fn relation(repo: &Path, base: &str, main: &str) -> Base {
 pub(super) fn other_awaiting(awaiting: Option<&[String]>, report: &str) -> bool {
     awaiting.is_none_or(|reports| reports.iter().any(|r| r != report))
 }
+
+/// Reports awaiting main's choice on the current base. A check whose state cannot be read counts
+/// as awaiting, so an unknown never lets a second report re-enter.
+pub(super) fn awaiting_of<'a, E>(
+    statuses: impl Iterator<Item = (&'a String, Result<Option<Status>, E>)>,
+) -> Vec<String> {
+    statuses
+        .filter(|(_, status)| match status {
+            Ok(status) => status.is_some_and(|s| s.awaiting()),
+            Err(_) => true,
+        })
+        .map(|(report, _)| report.clone())
+        .collect()
+}

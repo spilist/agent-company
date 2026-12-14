@@ -150,7 +150,7 @@ The supervisor publishes and checks one integration at a time against the curren
 A report waiting on a decision or repair yields the publication lane to the next report; a run, merge or installation in flight keeps it.
 A pending decision waits on the base its integration was built on, and other reports are checked while it waits.
 Once main is known to have moved past that base, a report whose only blocker is main's missing choice is integrated again on the current base, and no earlier approval carries over to it.
-Only one report re-enters for main's missing choice while another awaits that choice on the current base, so these re-entries add at most one republication and superseded PR per base.
+A stale report re-enters only while no other report awaits main's choice on the current base, so at most one re-entered report awaits that choice per base; each re-entry leaves a superseded PR.
 A choice recorded after main moved past its integration costs its own new integration, as before.
 A commander hold or unanswered commander question, any recorded refusal, a pending question or an unknown base keeps the original wait.
 An unanswered commander question on the old head therefore needs the commander's answer or withdrawal before a new integration is asked about.

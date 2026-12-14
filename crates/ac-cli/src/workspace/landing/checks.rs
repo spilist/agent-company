@@ -1,5 +1,5 @@
 //! Review snapshots schedule work. They never authorize a merge.
-use super::stale::{Base, Status, other_awaiting, relation};
+use super::stale::{Base, Status, awaiting_of, other_awaiting, relation};
 use super::{Result, Work, generated, manual, serial};
 use crate::workspace::store;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -201,11 +201,17 @@ impl Pass {
             serial::mode(report).as_deref() == Some("decision"),
             check["head"].as_str().ok_or("Missing decision head")?,
         )?;
+        // Only a missing main choice can depend on the base; nothing else reads main.
+        let base = if !choice.clear && choice.needs_main {
+            self.base(check)?
+        } else {
+            Base::Unknown
+        };
         Ok(Some(Status {
             clear: choice.clear,
             needs_main: choice.needs_main,
             reviewed: check.get("review").is_some(),
-            base: self.base(check)?,
+            base,
         }))
     }
 
@@ -219,17 +225,12 @@ impl Pass {
     fn awaiting(&self, root: &Path, actor: &str) -> Option<&[String]> {
         let parked = self.parked.get()?;
         let awaiting = self.awaiting.get_or_init(|| {
-            parked
-                .iter()
-                .filter(|(_, check)| check["ready"] == false)
-                .filter(
-                    |(work, check)| match self.status(root, actor, work, check) {
-                        Ok(status) => status.is_some_and(|s| s.awaiting()),
-                        Err(_) => true,
-                    },
-                )
-                .map(|(work, _)| work.report.clone())
-                .collect()
+            awaiting_of(
+                parked
+                    .iter()
+                    .filter(|(_, check)| check["ready"] == false)
+                    .map(|(work, check)| (&work.report, self.status(root, actor, work, check))),
+            )
         });
         Some(awaiting)
     }
