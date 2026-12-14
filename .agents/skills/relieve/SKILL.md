@@ -160,6 +160,9 @@ Use `in_reply_to` on a reply or work request to record how that message was hand
 
 ## Codex receiver
 
+For a new main, start Codex in tmux with `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'` before invoking this skill.
+A title alone cannot prove which pane owns the conversation.
+
 From the trusted checkout, use the configured local controller and Overlord from the settings above.
 Run this [read-only check](receiver.rs) for an incoming or continuing Codex main.
 
@@ -171,8 +174,11 @@ Require one matching pane with `approximate` false before reporting certain iden
 Busy, unanswered questions or missing delivery evidence can still delay input.
 If degraded, keep handling messages manually as described above.
 Main stays commissioned while the shared server holds its writer lock.
-An active session needs no restart or separate executable.
-When reopening a closed client with a busy writer, use `codex --remote unix:// resume "$PROVIDER_SESSION"` from the same Codex home.
+An active `--no-daemon` session needs no restart or separate executable.
+A shared-server client cannot qualify for automatic delivery even with the thread ID in its title; close it and reopen main with the helper below.
+The foreground helper waits up to 90 seconds for a closed client’s writer to become available, then rechecks the binding and panes before opening the same thread with `--no-daemon`.
+If the writer stays busy, keep reading manually and check for another open client.
+A message that arrives during the wait makes the helper report a change; read it, then run the helper again.
 Never stop the shared server or remove its lock to obtain exact delivery.
 
 After reviewing pending input and finishing the old session, the operator can resume the **same** UUID in one shell pane of the local tmux server.
@@ -182,10 +188,7 @@ Run the built helper directly so process nesting stays within Overlord's search 
 target/xtask/debug/xtask main-receiver resume "$STORE" "$ENDPOINT" "$AC_OVERLORD" "$ME" "$PROVIDER_SESSION"
 ```
 
-The optional helper runs Codex resume with the configured title and no prompt.
-After the second survey it probes the thread writer lock.
-A busy writer uses `--remote unix://` to reconnect to the local Codex server explicitly. A missing server is a stop, never a reason to fork the conversation.
-Only a free or absent lock selects `--no-daemon`.
+The helper runs Codex resume with the configured title and no prompt.
 Codex still arbitrates concurrent opens. If it refuses, leave the other client intact.
 It checks the binding and panes twice and holds a store-local lock until Codex exits.
 It refuses a matching pane even if approximate, an unidentified Codex pane, outstanding replies and unconfirmed typed attempts.
