@@ -115,6 +115,14 @@ theorem work_run_in_the_goals_own_product_is_never_linked (product goal : String
     placeIn product goal goal ≠ .linked := by
   unfold placeIn place; cases h : product == goal <;> simp
 
+/-- A product already counts the viewer once for each conversation that needs them.
+A waiting row can still name another person on that conversation. -/
+def additionalWait (viewer countedThread : Bool) : Bool := !(viewer && countedThread)
+
+theorem only_a_wait_for_the_same_person_and_conversation_is_already_counted (viewer countedThread : Bool) :
+    additionalWait viewer countedThread = false ↔ viewer = true ∧ countedThread = true := by
+  cases viewer <;> cases countedThread <;> decide
+
 /-- How a product is drawn on the company board: a whole card while one of its own goals is still
 in the goal overview, work runs in it that is neither accepted nor cancelled, or a decision or a
 wait is placed on it; otherwise one line with its name and state. -/
@@ -167,6 +175,9 @@ def tsSource : String :=
     (place true false).name.quote ++ ", " ++ (place true true).name.quote ++ "]] as const;\n" ++
   "export type Place = typeof places[number][number];\n" ++
   "export function placeIn(product: string, ran: string, goal: string): Place {\n  return places[product === ran ? 1 : 0][product === goal ? 1 : 0];\n}\n" ++
+  "const additional = [[" ++ toString (additionalWait false false) ++ ", " ++ toString (additionalWait false true) ++ "], [" ++
+    toString (additionalWait true false) ++ ", " ++ toString (additionalWait true true) ++ "]] as const;\n" ++
+  "export function additionalWait(viewer: boolean, countedThread: boolean): boolean {\n  return additional[viewer ? 1 : 0][countedThread ? 1 : 0];\n}\n" ++
   "/** Whether a product is one line, by [own goal in the overview][work running][decision or wait]. */\n" ++
   "const lines = [" ++ String.intercalate ", " ([false, true].map fun g => "[" ++ String.intercalate ", " ([false, true].map fun w =>
     "[" ++ String.intercalate ", " ([false, true].map fun q => toString (productRow g w q == .line)) ++ "]") ++ "]") ++ "] as const;\n" ++

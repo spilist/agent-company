@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { products } from '../src/products.ts';
 import { Fixture } from './workspace-fixture.ts';
 
 for (const width of [390, 1280]) test(`one goal shows the repository of its other work at ${width}px`, async ({ browser }, info) => {
@@ -305,9 +306,13 @@ async function skewed(f: Fixture) {
   await ask(board, 'Keep the old board address?'); await accept(board);
   for (const title of ['Fold the retro', 'Name the areas', 'Keep links']) await accept(await work(phone, title, 'ac'));
   await report(lag);
+  // This conversation needs the viewer's attention while a different session judges it.
+  await f.apply('fixture-codex', { operation: 'frame', thread: lag, basis: f.thread(lag).basis, title: 'Input lag', summary: 'Review the measurement.', next: 'Check the timing.', attention: 'commander', links: [], evidence: [] });
+  const mine = await work(phone, 'Review terminal focus', 'overlord');
+  await report(mine);
   await ask(asked, 'Which keyboard does the terminal keep?');
   for (let i = 1; i <= 6; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Retro ${i}`, session: 'fixture-codex' });
-  return { board, phone, contrast, upstream, lag, asked, kit };
+  return { board, phone, contrast, upstream, lag, mine, asked, kit };
 }
 
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
@@ -324,6 +329,17 @@ test('the company shows each product with its decisions, owners, linked work and
     expect(view.goals.find(g => g.title === 'Find my turn on the phone')!.met).toBe(7);
     expect(view.goals.find(g => g.title === 'Keep the board readable')!.closed).toBe(true);
     expect(view.decisions!.map(d => d.repository)).toEqual(['ac', 'overlord']);
+    for (const task of [t.mine, t.lag]) expect(view.threads.find(row => row.id === task)!.status.needs_me).toBe(true);
+    expect(view.waiting).toContainEqual(expect.objectContaining({ kind: 'work', thread: t.mine, session: view.actor }));
+    expect(view.waiting).toContainEqual(expect.objectContaining({ kind: 'work', thread: t.lag, session: 'fixture-claude' }));
+    // If both reports go to distinct sessions with the same label, keep both counts.
+    const peers = products({ ...view,
+      sessions: view.sessions.map(session => ({ ...session, label: 'Reviewer' })),
+      waiting: view.waiting!.map(row => row.thread === t.mine ? { ...row, session: 'fixture-codex' } : row),
+    });
+    expect(peers.find(p => p.slug === 'overlord')!.owners).toEqual([
+      { who: 'You', count: 3 }, { who: 'Reviewer', count: 1 }, { who: 'Reviewer', count: 1 },
+    ]);
     for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) {
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();
@@ -334,9 +350,9 @@ test('the company shows each product with its decisions, owners, linked work and
       expect(await top('Decisions waiting for you')).toBeLessThan(await top('ac repository'));
       expect(await top('blog repository')).toBeLessThan(await top('Goals'));
       // overlord has no goal of its own, yet shows its decision, its judge and the work it ran for ac.
-      await expect(overlord).toContainText('0 open goals · 4 conversations');
-      await expect(overlord.locator('[data-next]')).toHaveText('Waiting on You 1 · fixture-claude 1');
-      await expect(overlord.locator('[data-linked] li')).toHaveCount(2);
+      await expect(overlord).toContainText('0 open goals · 5 conversations');
+      await expect(overlord.locator('[data-next]')).toHaveText('Waiting on You 3 · fixture-claude 1');
+      await expect(overlord.locator('[data-linked] li')).toHaveCount(3);
       await expect(overlord.locator(`[data-linked] [data-task="${t.lag}"]`)).toContainText('Awaiting judgement · for Find my turn on the phone in ac');
       await expect(overlord.locator('[data-accepted] li')).toHaveCount(2);
       await expect(overlord.locator(`[data-accepted] [data-task="${t.contrast}"]`)).toContainText(/accepted .* by You · for Find my turn on the phone in ac/);

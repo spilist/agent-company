@@ -16,6 +16,10 @@ export type Place = typeof places[number][number];
 export function placeIn(product: string, ran: string, goal: string): Place {
   return places[product === ran ? 1 : 0][product === goal ? 1 : 0];
 }
+const additional = [[true, true], [true, false]] as const;
+export function additionalWait(viewer: boolean, countedThread: boolean): boolean {
+  return additional[viewer ? 1 : 0][countedThread ? 1 : 0];
+}
 /** Whether a product is one line, by [own goal in the overview][work running][decision or wait]. */
 const lines = [[[true, false], [false, false]], [[false, false], [false, false]]] as const;
 export function productLine(goal: boolean, working: boolean, waiting: boolean): boolean {

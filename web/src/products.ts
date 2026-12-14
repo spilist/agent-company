@@ -1,4 +1,4 @@
-import { acceptedRanks, datesAcceptance, placeIn, productLine, settled, tallyOf, type Place } from './board.generated.ts';
+import { acceptedRanks, additionalWait, datesAcceptance, placeIn, productLine, settled, tallyOf, type Place } from './board.generated.ts';
 import { actorName, placeOf, repositoryOf, type Goal, type Listing, type Workspace } from './workspace.ts';
 
 type Work = Goal['work'][number];
@@ -47,12 +47,17 @@ export function products(data: Workspace): Product[] {
     const accepted = rows.filter(r => tallyOf(r.work.phase) === 'accepted').sort(order);
     // What waits on the viewer: each decision and each conversation that needs them, once.
     const yours = new Set([...(data.decisions ?? []).filter(d => d.repository === slug).map(d => d.thread), ...data.threads.filter(t => t.status.needs_me && homes.get(t.id) === slug).map(t => t.id)]);
-    const owners: Product['owners'] = yours.size ? [{ who: 'You', count: yours.size }] : [];
+    // The server emits one wait per task. Only the viewer's own row can overlap yours.
+    const counts = new Map<string | null, number>();
+    if (yours.size) counts.set(data.actor, yours.size);
     for (const wait of data.waiting ?? []) {
-      if (productOfWait(data, wait) !== slug || (wait.kind === 'needs' && yours.has(wait.thread))) continue;
-      const who = wait.session ? actorName(data, wait.session) : 'Unassigned', seen = owners.find(o => o.who === who);
-      if (seen) seen.count++; else owners.push({ who, count: 1 });
+      if (productOfWait(data, wait) !== slug) continue;
+      if (!additionalWait(wait.session === data.actor, wait.thread !== null && yours.has(wait.thread))) continue;
+      counts.set(wait.session, (counts.get(wait.session) ?? 0) + 1);
     }
+    const owners = Array.from(counts, ([session, count]) => ({
+      who: session === data.actor ? 'You' : session === null ? 'Unassigned' : actorName(data, session), count,
+    }));
     return {
       slug, line: productLine(own.length > 0, running.length > 0, owners.length > 0),
       open: own.filter(g => !g.closed), closing: own.filter(g => g.closed), running, accepted, owners,
