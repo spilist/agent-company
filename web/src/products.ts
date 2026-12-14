@@ -30,15 +30,17 @@ export const productOfWait = (data: Workspace, wait: NonNullable<Workspace['wait
 function acceptance(data: Workspace, work: Work) {
   const record = data.journal.tasks.find(t => t.id === work.task);
   const accept = record?.assessments.findLast(a => datesAcceptance(tallyOf(work.phase) === 'accepted', a.verdict === 'accept', a.report === record.latest_report));
-  return accept ? { at: accept.recorded_at, by: actorName(data, accept.consumer) } : null;
+  return accept ? { at: accept.recorded_at, by: productActor(data, accept.consumer) } : null;
 }
 // Dated before undated (Lean `acceptedRank`), then newer first; the times are the store's ISO strings.
 const order = (a: Placed, b: Placed) => acceptedRanks[a.accepted ? 1 : 0] - acceptedRanks[b.accepted ? 1 : 0] || (b.accepted?.at ?? '').localeCompare(a.accepted?.at ?? '');
 
-function ownerName(data: Workspace, session: string | null) {
+function productActor(data: Workspace, session: string | null) {
   if (session === data.actor) return 'You';
   if (session === 'commander') return 'Commander';
-  return session === null ? 'Unassigned' : actorName(data, session);
+  if (session === null) return 'Unassigned';
+  const label = actorName(data, session);
+  return data.sessions.some(other => other.id !== session && other.label === label) ? `${label} (${session})` : label;
 }
 
 export function products(data: Workspace): Product[] {
@@ -61,7 +63,7 @@ export function products(data: Workspace): Product[] {
       if (!additionalWait(wait.session === data.actor, wait.thread !== null && yours.has(wait.thread))) continue;
       counts.set(wait.session, (counts.get(wait.session) ?? 0) + 1);
     }
-    const owners = Array.from(counts, ([session, count]) => ({ who: ownerName(data, session), count }));
+    const owners = Array.from(counts, ([session, count]) => ({ who: productActor(data, session), count }));
     return {
       slug, line: productLine(own.length > 0, running.length > 0, owners.length > 0),
       open: own.filter(g => !g.closed), closing: own.filter(g => g.closed), running, accepted, owners,

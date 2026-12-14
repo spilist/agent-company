@@ -334,7 +334,9 @@ test('the company shows each product with its decisions, owners, linked work and
     expect(view.waiting).toContainEqual(expect.objectContaining({ kind: 'work', thread: t.lag, session: 'fixture-claude' }));
     // For a session viewer, a separate commander wait must not read as another “You”.
     const judge = products({ ...view, actor: 'fixture-claude' });
-    expect(judge.find(p => p.slug === 'overlord')!.owners).toEqual([
+    const judged = judge.find(p => p.slug === 'overlord')!;
+    expect(judged.accepted.find(item => item.work.task === t.contrast)!.accepted?.by).toBe('Commander');
+    expect(judged.owners).toEqual([
       { who: 'You', count: 3 }, { who: 'Commander', count: 1 },
     ]);
     // If both reports go to distinct sessions with the same label, keep both counts.
@@ -342,9 +344,11 @@ test('the company shows each product with its decisions, owners, linked work and
       sessions: view.sessions.map(session => ({ ...session, label: 'Reviewer' })),
       waiting: view.waiting!.map(row => row.thread === t.mine ? { ...row, session: 'fixture-codex' } : row),
     });
-    expect(peers.find(p => p.slug === 'overlord')!.owners).toEqual([
-      { who: 'You', count: 3 }, { who: 'Reviewer', count: 1 }, { who: 'Reviewer', count: 1 },
-    ]);
+    const owners = peers.find(p => p.slug === 'overlord')!.owners;
+    expect(owners).toHaveLength(3);
+    expect(owners).toEqual(expect.arrayContaining([
+      { who: 'You', count: 3 }, { who: 'Reviewer (fixture-codex)', count: 1 }, { who: 'Reviewer (fixture-claude)', count: 1 },
+    ]));
     for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) {
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();
