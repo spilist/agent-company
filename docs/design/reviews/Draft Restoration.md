@@ -1,4 +1,4 @@
-Opening a conversation after an interrupted write could replace a newer draft even when the reader never typed.
+Opening a [workspace conversation](../../../web/Workspace.md) after an interrupted write could replace a newer draft even when the reader never typed.
 
 At the earlier revision, [Composer](../../../web/src/Composer.svelte) treated every held record as requiring a save.
 This bypassed the ordinary first-effect guard, so the first flush wrote recovered text or removed an empty record without checking whether the record still belonged to that recovery.
