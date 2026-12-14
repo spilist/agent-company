@@ -4,7 +4,7 @@ A finished reservation alone cannot distinguish a failed read from a transfer of
 ## Reproduction
 
 The [launcher](../../../crates/ac-cli/src/workspace/worker/launch.rs) passes the prompt file to the CLI.
-The [member workflow](../../../.agents/skills/member/SKILL.md) reads the workspace before taking the task.
+The [worker](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md>) reads the workspace before taking the task.
 The controller already offered gzip, but the [client](../../../crates/ac-cli/src/workspace/client.rs) requested a plain response.
 A loopback HTTP fixture served a JSON object containing a string of 21 million repeated letters in chunks of 60,000 bytes every 100 ms.
 The original CLI failed with “Workspace response could not be read” after 30 seconds.
