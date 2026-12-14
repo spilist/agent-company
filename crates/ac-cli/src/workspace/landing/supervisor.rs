@@ -50,7 +50,7 @@ pub(super) fn builtin_scope(db: &Connection, provider: &Path) -> Result<Option<S
     Ok(Some(slug))
 }
 
-pub(super) fn task_repository(db: &Connection, task: &Value) -> Result<String> {
+pub(in crate::workspace) fn task_repository(db: &Connection, task: &Value) -> Result<String> {
     let mission = task["mission"].as_str().ok_or("Task mission missing")?;
     let document: String = db.query_row(
         "SELECT document FROM missions WHERE id=?1",
