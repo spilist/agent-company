@@ -16,10 +16,11 @@ fn edge(text: &str, y: usize, mark: char) -> Option<usize> {
     (cells[at].0 == mark).then_some(at)
 }
 
-/// What row `y` holds after the box edge at `column` and its gap.
-fn content(text: &str, y: usize, column: usize) -> Vec<char> {
+/// What row `y` holds inside the box: the `width` cells after the edge at `column`. A pane wider
+/// than 120 cells docks OpenCode's sidebar on the same rows, right of the box.
+fn content(text: &str, y: usize, column: usize, width: usize) -> Vec<char> {
     let cells = row_cells(text, y as u32);
-    cells.iter().skip(column + 1).map(|(c, _)| *c).collect()
+    cells.iter().skip(column + 1).take(width).map(|(c, _)| *c).collect()
 }
 
 /// Whether the prompt box under the cursor is empty. Every input row is checked, not only the
@@ -32,7 +33,7 @@ pub(super) fn input_clear(screen: &Screen) -> Option<bool> {
     }
     let (x, y) = (screen.cursor.x as usize, screen.cursor.y as usize);
     let column = edge(&screen.text, y, SIDE)?;
-    if x < column + 3 || content(&screen.text, y, column).first() != Some(&' ') {
+    if x < column + 3 || content(&screen.text, y, column, 1).first() != Some(&' ') {
         return None;
     }
     let side = |row: usize| edge(&screen.text, row, SIDE) == Some(column);
@@ -43,8 +44,15 @@ pub(super) fn input_clear(screen: &Screen) -> Option<bool> {
     if last == y || edge(&screen.text, last + 1, BOTTOM) != Some(column) {
         return None;
     }
+    // The box is as wide as the `▀` run that follows `╹`.
+    let bottom = row_cells(&screen.text, u32::try_from(last + 1).ok()?);
+    let width = bottom.iter().skip(column + 1).take_while(|(c, _)| *c == '▀').count();
     // A cursor past the start of its row rests after text.
-    let blank = |row: usize| content(&screen.text, row, column).iter().all(|c| c.is_whitespace());
+    let blank = |row: usize| {
+        content(&screen.text, row, column, width)
+            .iter()
+            .all(|c| c.is_whitespace())
+    };
     Some(x == column + 3 && (top..last).all(blank))
 }
 
@@ -57,15 +65,23 @@ mod tests {
     // interrupted turn; runs of trailing blanks are shortened.
     const SIDE_ROW: &str = "  \x1b[38;2;118;153;254m┃\x1b[38;2;255;255;255m\x1b[48;2;32;32;32m";
     const PAD: &str = "                    \x1b[48;2;8;8;8m";
+    /// Docked sidebar text, drawn right of the box on its rows when the pane is wide.
+    const SIDEBAR: &str = "    Connect provider";
     const META: &str = "  \x1b[38;2;118;153;254mBuild\x1b[38;2;255;255;255m \x1b[38;2;128;128;128mauto\x1b[38;2;255;255;255m \x1b[38;2;128;128;128m·\x1b[38;2;255;255;255m Big Pickle \x1b[38;2;128;128;128mOpenCode\x1b[38;2;255;255;255m";
-    const BOTTOM_ROW: &str = "  \x1b[38;2;118;153;254m╹\x1b[38;2;32;32;32m▀▀▀▀▀▀▀▀\x1b[38;2;255;255;255m";
+    const BOTTOM_ROW: &str =
+        "  \x1b[38;2;118;153;254m╹\x1b[38;2;32;32;32m▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\x1b[38;2;255;255;255m";
     const FOOTER: &str = "  /tmp/work:main                    shift+tab agents  ctrl+p commands";
 
     /// A session screen: a transcript row, the box with `lines` as its input rows between two
     /// blank ones, the agent row, the bottom and the footer. The first input row is row 3.
     fn session(lines: &[&str]) -> String {
+        boxed(lines, "")
+    }
+
+    /// The same screen with `right` drawn after each box row, past the box's 30 cells.
+    fn boxed(lines: &[&str], right: &str) -> String {
         let mut rows = vec!["  \x1b[38;2;118;153;254m┃\x1b[0m  say hi".to_owned(), String::new()];
-        let side = |text: &str| format!("{SIDE_ROW}{text}{PAD}");
+        let side = |text: &str| format!("{SIDE_ROW}{text:<30}{right}{PAD}");
         rows.push(side(""));
         rows.extend(lines.iter().map(|line| side(&format!("  {line}"))));
         rows.extend([side(""), side(META), BOTTOM_ROW.to_owned(), FOOTER.to_owned()]);
@@ -87,6 +103,9 @@ mod tests {
     #[test]
     fn an_empty_session_prompt_is_clear() {
         assert_eq!(read(&session(&[""]), 5, 3), Some(true));
+        // A wide pane's sidebar beside the box is not in it.
+        assert_eq!(read(&boxed(&[""], SIDEBAR), 5, 3), Some(true));
+        assert_eq!(read(&boxed(&["DRAFT"], SIDEBAR), 5, 3), Some(false));
         // Blank lines alone are no draft: `exit` typed after them still exits.
         assert_eq!(read(&session(&["", "", ""]), 5, 5), Some(true));
     }
