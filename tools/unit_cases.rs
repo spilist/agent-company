@@ -45,7 +45,7 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
         ("unit-gh", args) if args.contains(&"POST") => {
             let req: Value = serde_json::from_reader(io::stdin().lock()).unwrap();
             let prompt =
-                include_str!("../crates/ac-cli/src/workspace/landing/PR Friction.md").trim();
+                include_str!("../crates/ac-cli/src/workspace/landing/pr-friction.txt").trim();
             for guidance in [
                 "friction",
                 "reproduc",
