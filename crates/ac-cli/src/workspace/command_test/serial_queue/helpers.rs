@@ -182,3 +182,128 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
     );
     fs::rename(root.join("green"), root.join("ci")).unwrap();
 }
+
+pub(super) fn parked(w: &mut Workspace, root: &Path, turn: usize, task: &str, head: &str) {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    wait(root, "decision parked", || {
+        db.query_row(
+            "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.ready')=0",
+            [],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+            == turn as i64 + 1
+    });
+    wait(root, "installation notice", || {
+        w.show()["comments"].as_array().unwrap().iter().any(|c| {
+            c["thread"] == task && c["id"].as_str().unwrap().starts_with("install-needed-")
+        })
+    });
+    if turn == 1 {
+        receive(w, root, &db, task, head);
+    }
+}
+
+fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str, head: &str) {
+    use super::super::{Overlord, pane};
+    w.stop();
+    // Earlier report and review notices have already been read by main.
+    db.execute("INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment)
+        SELECT 'worker-b',id,recorded_at,0 FROM workspace_comments WHERE id NOT GLOB 'install-needed-*'", []).unwrap();
+    let main = || vec![pane("%1", "claude", "fixture-worker-b", "idle", json!({}))];
+    let stand = Overlord::start(w, main());
+    stand.draft("in progress");
+    w.start();
+    wait(root, "draft protected", || !stand.posts(409).is_empty());
+    stand.set(vec![]);
+    let first = &stand.posts(409)[0];
+    assert_eq!(first["expect_idle"], true);
+    assert!(
+        first["text"]
+            .as_str()
+            .unwrap()
+            .contains("Installation decision required for ws-decision-a-task"),
+        "{first}"
+    );
+    assert!(stand.posts(200).is_empty());
+    let pending = |w: &Workspace| {
+        w.show()["delivery"]["pending"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| {
+                p["session"] == "worker-b"
+                    && p["thread"].as_str().unwrap().starts_with("ws-decision-")
+            })
+            .count()
+    };
+    wait(root, "refusal undone", || pending(w) == 2);
+    let repo = root.join("builtin-checkout");
+    let origin = "refs/remotes/origin/main";
+    let base = run(&repo, &["rev-parse", origin]);
+    run(&repo, &["update-ref", origin, head]);
+    assert_eq!(pending(w), 0, "a changed base retires both delayed notices");
+    run(&repo, &["update-ref", origin, &base]);
+    assert_eq!(pending(w), 2);
+    let view = w.show();
+    let basis = &view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap()["basis"];
+    let asked = w.apply("hold-second","worker-b",json!({"operation":"question","thread":task,"basis":basis,
+        "body":"Install now?","options":[format!("Install {head}"),"Hold"],"respondent":"commander","affects":[],"supersedes":null}));
+    assert_eq!(pending(w), 1);
+    w.apply(
+        "decline-second",
+        "commander",
+        json!({"operation":"answer","question":"hold-second","thread":task,
+        "basis":asked["result"]["response_basis"],"body":"Hold"}),
+    );
+    w.stop();
+    stand.draft("");
+    stand.set(main());
+    w.start();
+    wait(root, "one main installation request", || {
+        !stand.posts(200).is_empty()
+    });
+    let sent = &stand.posts(200)[0];
+    assert_eq!(sent["expect_session_id"], "fixture-worker-b");
+    assert!(
+        sent["text"]
+            .as_str()
+            .unwrap()
+            .contains("Installation decision required for ws-decision-a-task"),
+        "{sent}"
+    );
+    stand.set(vec![pane(
+        "%1",
+        "claude",
+        "fixture-worker-b",
+        "idle",
+        json!({"latest_request":sent["text"]}),
+    )]);
+    wait(root, "installation request settled", || pending(w) == 0);
+    assert_eq!(
+        w.show()["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["id"].as_str().unwrap().starts_with("install-needed-"))
+            .count(),
+        2
+    );
+    assert_eq!(
+        stand
+            .posts(200)
+            .iter()
+            .filter(|p| p["text"]
+                .as_str()
+                .unwrap()
+                .contains("Installation decision required"))
+            .count(),
+        1
+    );
+    stand.set(vec![]);
+}

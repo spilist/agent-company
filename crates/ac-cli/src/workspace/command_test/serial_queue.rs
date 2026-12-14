@@ -353,16 +353,7 @@ fn exercise_queue(close_first: bool) {
         }
         super::decide(&w, task, current, "worker-b", "pass");
         if turn < 2 {
-            let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-            wait(&root, "decision parked", || {
-                db.query_row(
-                    "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.ready')=0",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap()
-                    == turn as i64 + 1
-            });
+            helpers::parked(&mut w, &root, turn, task, &head);
             assert!(!hold.exists() && !root.join("sent").exists());
             continue;
         }

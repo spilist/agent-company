@@ -135,6 +135,21 @@ theorem changed_pixels_need_a_choice (pending requested held unsettled : Bool) :
 theorem routine_without_records_is_clear :
     installClear false false false false false none none = true := by rfl
 
+/-- A hold is itself a choice. Only an outstanding installation choice without
+a pending question or a commander reservation belongs to main. -/
+def needsMainInstall (pending screen requested held unsettled : Bool)
+    (commander main : Option Bool) : Bool :=
+  !pending && (screen || requested) && !held && !unsettled &&
+    commander.isNone && main.isNone
+
+theorem notice_requires_missing_choice (p s r h u : Bool) (c m : Option Bool)
+    (wake : needsMainInstall p s r h u c m = true) :
+    installClear p s r h u c m = false ∧ p = false ∧ h = false ∧ u = false ∧
+      c = none ∧ m = none := by
+  simp [needsMainInstall, and_assoc] at wake
+  obtain ⟨rfl, need, rfl, rfl, rfl, rfl⟩ := wake
+  rcases need with a | a <;> simp [installClear, decisionClear, installDecision, a]
+
 def manualClear (currentReport decision mainGreen mergeable reviewed verified : Bool) : Bool :=
   currentReport && decision && mainGreen && mergeable && reviewed && verified
 
@@ -405,6 +420,7 @@ rust_module rules where
   emit_fn commanderUnsettled
   emit_fn installDecision
   emit_fn installClear
+  emit_fn needsMainInstall
   emit_fn displacesCommander
   emit_fn manualClear
   emit_fn reviewReplay
