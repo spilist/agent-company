@@ -48,7 +48,7 @@ pub(super) async fn snapshot(
             if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
                 return Ok(json!({"tag": tag}));
             }
-            let stats = store::stats(&app.root, Some(&actor.0))?;
+            let stats = crate::workspace::stats::read(&app.root, Some(&actor.0))?;
             return Ok(json!({"tag": tag, "view": {"stats": stats}}));
         }
         if let Some((base, _)) = &app.overlord

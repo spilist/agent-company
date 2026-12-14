@@ -82,6 +82,22 @@ pub struct Stats {
     pub tokens: Option<String>,
 }
 
+/// The statistics the whole-company board carries, read from only what they are built from,
+/// so the stats view can follow the clock without building the board.
+pub(super) fn read(root: &std::path::Path, viewer: Option<&str>) -> super::Result<Stats> {
+    let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
+    let tx = db.transaction()?;
+    super::store::current(&tx)?;
+    let journal = crate::journal::store::show_in(&tx, root, None)?;
+    let every = super::threads::all(&tx)?;
+    let questions = super::conversation::questions(&tx, &every, viewer)?;
+    Ok(project(
+        &journal,
+        &super::worker::seat::never_took(root),
+        &asked(&tx, &every, &questions)?,
+    ))
+}
+
 /// The statistics of the journal as shown, sorted by task id and sortie claim time.
 pub fn project(journal: &Journal, starts: &[(String, String)], asked: &[Asked]) -> Stats {
     let mut tasks: Vec<TaskStats> = journal
