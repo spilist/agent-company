@@ -233,9 +233,13 @@ def takesDrafts (current unchanged : Bool) : Bool := current && !unchanged
 
 def keepsTag (current : Bool) : Bool := current
 
+def readsAgain (current : Bool) : Bool := !current
+
+/-- Drafts are replaced only by an answer whose tag is kept, so a kept tag names the drafts shown;
+an answer whose drafts are skipped keeps no tag and is always read again. -/
 theorem a_kept_tag_names_the_drafts_shown (current unchanged : Bool) :
     (keepsTag current = true → takesDrafts current unchanged = true ∨ unchanged = true) ∧
-      (keepsTag current = false → takesDrafts current unchanged = false) := by
+      (keepsTag current = false → takesDrafts current unchanged = false ∧ readsAgain current = true) := by
   cases current <;> cases unchanged <;> decide
 
 def tlaSource : String :=
@@ -294,6 +298,9 @@ def tsSource : String :=
   "/** Whether its tag is kept for the next read; never when its drafts were skipped. */\n" ++
   "export function keepsTag(current: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.map fun c => toString (keepsTag c)) ++ "][Number(current)]!;\n}\n" ++
+  "/** Whether the full board is read again at once; exactly when its drafts were skipped. */\n" ++
+  "export function readsAgain(current: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.map fun c => toString (readsAgain c)) ++ "][Number(current)]!;\n}\n" ++
   "export const receiptTimeoutMs = " ++ toString receiptTimeoutMs ++ ";\n" ++
   "export const draftLimit = " ++ toString draftLimit ++ ";\n"
 

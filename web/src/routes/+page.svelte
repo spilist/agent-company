@@ -15,7 +15,7 @@
   import Zoom from '../Zoom.svelte';
   import { restoreMenuFocus } from '../menu-focus';
   import Sidebar, { type RailPanel } from '../Sidebar.svelte';
-  import { again, firstRead, keepsTag, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated';
+  import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated';
   import QuestionCard from '../QuestionCard.svelte';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
@@ -221,7 +221,7 @@
       if (needsLogin || snapshot.actor !== shown?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       else if (first && !pending) pending = loadPending(snapshot.actor);
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
-      if (!current) refreshAfterCommit = true; else if (takesDrafts(current, !!unchanged)) written = snapshot.drafts ?? [];
+      if (readsAgain(current)) refreshAfterCommit = true; if (takesDrafts(current, !!unchanged)) written = snapshot.drafts ?? [];
       if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch &&
           (pending.input.command.operation !== 'comment' || snapshot.comments.some(c => c.id === pending!.input.key))) {
         forget(pending);

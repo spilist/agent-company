@@ -44,5 +44,9 @@ export function takesDrafts(current: boolean, unchanged: boolean): boolean {
 export function keepsTag(current: boolean): boolean {
   return [false, true][Number(current)]!;
 }
+/** Whether the full board is read again at once; exactly when its drafts were skipped. */
+export function readsAgain(current: boolean): boolean {
+  return [true, false][Number(current)]!;
+}
 export const receiptTimeoutMs = 15000;
 export const draftLimit = 200;

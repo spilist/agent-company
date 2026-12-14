@@ -268,12 +268,12 @@ test('a draft kept elsewhere by the same identity appears without a reload, and 
 
 test('a draft kept elsewhere is counted and leaves even when a board read spans this page writing its own', async ({ page }) => {
   const f = await started(page);
+  const asked = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>(), again = Promise.withResolvers<void>(), later = Promise.withResolvers<void>();
   try {
     const beta = f.show().comments.find(c => c.body === 'Beta plan')!.thread;
-    await f.keep('commander', 'held-in-beta', 0, { operation: 'comment', thread: beta, body: 'Beta held for later' });
     await open(page, 'Alpha plan');
-    const asked = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>();
     await page.route('**/api/state', async route => { asked.resolve(); await answer.promise; await route.fulfill({ response: await route.fetch() }); }, { times: 1 });
+    await f.keep('commander', 'held-in-beta', 0, { operation: 'comment', thread: beta, body: 'Beta held for later' });
     await asked.promise;
     await message(page).fill('Alpha note');
     await message(page).press('Control+Enter');
@@ -284,19 +284,18 @@ test('a draft kept elsewhere is counted and leaves even when a board read spans 
     await expect.poll(() => f.show().comments.slice(-2).map(c => c.body)).toEqual(['Beta held for later', 'Alpha note']);
     expect(f.show().drafts).toEqual([]);
 
-    const again = Promise.withResolvers<void>(), later = Promise.withResolvers<void>();
     await page.route('**/api/state', async route => { again.resolve(); await later.promise; await route.fulfill({ response: await route.fetch() }); }, { times: 1 });
     await again.promise;
     await f.keep('commander', 'beta-unseen', 0, { operation: 'comment', thread: beta, body: 'Beta written while Alpha leaves' });
     await message(page).fill('Alpha last');
-    await expect(send(page), 'what this page has not read yet is not counted').toHaveAccessibleDescription(/^Send 1 ·/);
+    await expect(send(page), 'the count shown is what leaves').toHaveAccessibleDescription(/^Send 1 ·/);
     await send(page).click();
     await expect.poll(() => f.show().comments.at(-1)!.body).toBe('Alpha last');
-    expect(f.show().drafts!.map(d => d.command.body), 'and is kept by the workspace').toEqual(['Beta written while Alpha leaves']);
+    expect(f.show().drafts!.map(d => d.command.body), 'and the workspace keeps what was written elsewhere').toEqual(['Beta written while Alpha leaves']);
     later.resolve();
     await message(page).fill('Alpha after');
     await expect(send(page), 'the read across the send is followed by one that counts it').toHaveAccessibleDescription(/Send 2.*1 on other post-its/);
-  } finally { await f.closeRouted(page); }
+  } finally { answer.resolve(); later.resolve(); await f.closeRouted(page); }
 });
 
 test('a message that answers a question offers no edit', async ({ page }) => {
