@@ -69,6 +69,7 @@ fn an_open_board_sees_waits_grow_and_leave_the_week_without_a_write() {
     let journal = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     journal.busy_timeout(Duration::from_secs(5)).unwrap();
     journal.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let board = view(&w, "board", "none").1;
     let millis = |at: std::time::SystemTime| {
         at.duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -82,7 +83,6 @@ fn an_open_board_sees_waits_grow_and_leave_the_week_without_a_write() {
     let week = &before["stats"]["week"];
     assert_eq!(week["waits"].as_array().unwrap().len(), 2, "{week}");
     assert_eq!(week["open"]["count"], 1);
-    let board = view(&w, "board", "none").1;
     assert_eq!(view(&w, "stats", &tag).0, 304);
     assert_eq!(view(&w, "board", &board).0, 304);
     let after = until("the first wait to leave the week", || {

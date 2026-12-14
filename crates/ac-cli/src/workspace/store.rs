@@ -150,11 +150,20 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     snapshot(root, session, viewer, false)
 }
 
+fn current(db: &Connection) -> Result<()> {
+    let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version != journal::store::SCHEMA_VERSION {
+        return Err(format!("Workspace requires journal schema {}; start its server or apply a workspace request first", journal::store::SCHEMA_VERSION).into());
+    }
+    Ok(())
+}
+
 /// The statistics the whole-company board carries, read from only what they are built from,
 /// so the stats view can follow the clock without building the board.
 pub(super) fn stats(root: &Path, viewer: Option<&str>) -> Result<super::stats::Stats> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
+    current(&tx)?;
     let journal = journal::store::show_in(&tx, root, None)?;
     let every = super::threads::all(&tx)?;
     let asked = super::conversation::questions(&tx, &every, viewer)?;
@@ -173,10 +182,7 @@ pub(super) fn snapshot(
 ) -> Result<View> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
-    let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != journal::store::SCHEMA_VERSION {
-        return Err(format!("Workspace requires journal schema {}; start its server or apply a workspace request first", journal::store::SCHEMA_VERSION).into());
-    }
+    current(&tx)?;
     if let Some(id) = session {
         load_session(&tx, id)?;
     }

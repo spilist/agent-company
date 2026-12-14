@@ -16,7 +16,9 @@ export function clockedStats(source: () => { endpoint: string; token: string; ac
     if (!token || reading || document.hidden) return;
     const controller = new AbortController(); reading = controller;
     try {
-      const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': 'stats', Authorization: `Bearer ${token}`, ...(tag ? { 'If-None-Match': tag } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+      // A tag names the answer held for this key and reader; another key starts from a full answer.
+      const known = held?.token === token && held.actor === actor ? tag : '';
+      const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': 'stats', Authorization: `Bearer ${token}`, ...(known ? { 'If-None-Match': known } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       if (response.status !== 200) return;
       const answer = await response.json();
       if (controller.signal.aborted || !answer?.stats) return;

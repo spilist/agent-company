@@ -171,7 +171,7 @@
             <summary>{week.waits.length} wait{week.waits.length === 1 ? '' : 's'}, longest first, times in UTC</summary>
             {#each week.waits as wait (wait.task + wait.report)}
               {@const href = taskHref(wait.task)}
-              <p class="item"><span>{#if href}<a href={href}>{wait.task}</a>{:else}{wait.task}{/if} · {wait.report}</span><span>{wait.waited_at.slice(5, 16).replace('T', ' ')} → {wait.ended_at ? wait.ended_at.slice(5, 16).replace('T', ' ') : 'now'} · {ends[wait.end] ?? wait.end} · {fmt(wait.seconds)}{holders(wait.held) ? ` · ${holders(wait.held)}` : ''}</span></p>
+              <p class="item"><span>{#if href}<a href={href}>{wait.task}</a>{:else}{wait.task}{/if} · {wait.report}</span><span>{wait.waited_at.slice(5, 16).replace('T', ' ')} → {wait.ended_at ? wait.ended_at.slice(5, 16).replace('T', ' ') : week.to.slice(5, 16).replace('T', ' ')} · {ends[wait.end] ?? wait.end} · {fmt(wait.seconds)}{holders(wait.held) ? ` · ${holders(wait.held)}` : ''}</span></p>
             {/each}
           </details>
         {/if}
