@@ -499,6 +499,22 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
     expect(await focused(failing)).not.toBe('Goals');
     await failing.close();
 
+    // A network miss Safari passes over in silence drops the move as well.
+    const missing = await phone.newPage();
+    let dropped = 0;
+    await missing.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] === 'board' && dropped++ === 0) return route.abort('failed');
+      await route.continue();
+    });
+    await login(missing, f);
+    await region(missing).getByRole('button', { name: 'Go to goals', exact: true }).tap();
+    await expect(missing.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
+    expect(dropped, 'the first board read was dropped, and a later one brought the board').toBeGreaterThanOrEqual(2);
+    await missing.waitForTimeout(500);
+    expect(await stageTop(missing), 'no later scroll past the decisions after a silent miss').toBe(0);
+    expect(await focused(missing)).not.toBe('Goals');
+    await missing.close();
+
     // The desktop board skips the same list from its head, by keyboard as well.
     const wide = await desk.newPage();
     await login(wide, f);
