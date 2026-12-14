@@ -398,6 +398,7 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await panel.getByText(/1 accepted/).click();
     await expect(panel).toContainText('Tokens per change unavailable');
     await expect(panel.locator('.total').first()).toContainText('main111');
+    await f.stop();
     const journal = new DatabaseSync(join(f.store, 'journal.sqlite3'));
     journal.exec('CREATE TABLE IF NOT EXISTS landing_progress(task,report,status,review_commit,review_receipt)');
     journal.prepare('INSERT INTO landing_progress(task,report,status,review_commit,review_receipt) VALUES (?,?,?,?,?)').run(task, report, 'done', commit, JSON.stringify(evidence[0]));
@@ -407,6 +408,7 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     const insert = db.prepare('INSERT INTO samples VALUES (?,?,?,?,?)');
     for (const [age, used] of [[90000, 48], [10000, 50]]) insert.run('codex', 'private', now - age, now + 3600000, used);
     db.close();
+    await f.restart();
     await panel.getByRole('button', { name: '1h', exact: true }).click();
     await expect(panel).toContainText('111 observed tokens');
     await expect(panel).toContainText('50% · +2 pp');

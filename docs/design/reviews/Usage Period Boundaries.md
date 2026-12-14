@@ -35,3 +35,9 @@ Changing the background behind it left the difference in place.
 Setting the disclosure summary line height to 20 pixels kept both captures equal without cropping either screenshot.
 The toolbar test checks local usage without a quota connection.
 The terminal layout test waits for the Terminals control because Tokens alone no longer proves that the terminal rail has arrived.
+
+The phone fixture once failed at the landing table creation with “database is locked”.
+It wrote directly to the journal while the workspace server was using it.
+The test now stops the server before seeding installation and quota facts and restarts it before the next read.
+Six repeated browser runs across both widths completed with the same results after restart.
+This exercises persistence without assuming a quiet interval between server writes.
