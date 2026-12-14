@@ -1,10 +1,15 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { beforeNavigate, snapshot } from '$app/navigation';
-  import { addressOf, fileLink, placeOf, type Stats, type WaitHeld, type Workspace } from './workspace.ts';
+  import { addressOf, fileLink, placeOf, type WaitHeld, type Workspace } from './workspace.ts';
   import { documentAddress, documentPathOf } from './readerLinks.ts';
   import Publications from './Publications.svelte';
+  import { clockedStats } from './statsView.svelte.ts';
   import SNAPSHOT from './company-stats.json';
-  let { data, stats, root, zoom }: { data: Workspace; stats: Stats | null | undefined; root: string; zoom: (key: string) => void } = $props();
+  let { data, root, endpoint, token, zoom }: { data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
+  const clocked = clockedStats(() => ({ endpoint, token, actor: data.actor, board: data.stats }));
+  onMount(() => clocked.start());
+  const stats = $derived(clocked.stats);
   type Folder = { children: Map<string, Folder>; files: { name: string; target?: string; text: string }[] };
   function folder(parent: Map<string, Folder>, name: string) {
     if (!parent.has(name)) parent.set(name, { children: new Map(), files: [] });
