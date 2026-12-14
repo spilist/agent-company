@@ -69,7 +69,7 @@
       <div class="board-stack">
         <Composer context="atlas.request" thread={null} target={{ kind: 'main' }} outbox={none} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
         <Decisions data={ATLAS_STACK} root={resolve('/')} open={noop} visit={noop} at={ATLAS_NOW} />
-        <Goals data={ATLAS_STACK} root={resolve('/')} zoom={noop} enter={noop} />
+        <Goals data={ATLAS_STACK} root={resolve('/')} open={noop} zoom={noop} enter={noop} />
         <Waiting data={ATLAS_STACK} root={resolve('/')} open={noop} zoom={noop} enter={noop} />
       </div>
     </section>{/if}

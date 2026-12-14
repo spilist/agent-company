@@ -1,27 +1,22 @@
-import { publication } from './wikiLinks.ts';
-import type { Publication, Workspace } from './workspace.ts';
+import type { Publication } from './workspace.ts';
 
-function key(root: string, actor: string, page: Publication) {
-  return 'ac.read.' + JSON.stringify([root, actor, page.id, page.digest]);
-}
-
-export function rememberReading(data: Workspace, root: string, id: string) {
-  const page = publication(data, id);
-  if (page?.observation !== 'matching' || page.html == null) return;
-  const name = key(root, data.actor, page);
-  function record() {
-    if (document.hidden) return;
-    try { localStorage.setItem(name, '1'); }
-    catch { /* @recovery Reading still works without browser storage. */ }
+export function rememberReading(root: string, token: string, id: string, digest: string) {
+  let saving = false;
+  async function record() {
+    if (document.hidden || saving) return;
+    saving = true;
+    try {
+      const response = await fetch(root + 'api/wiki/' + encodeURIComponent(id) + '/read', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ digest }), keepalive: true, signal: AbortSignal.timeout(15000)
+      });
+      if (response.ok) document.removeEventListener('visibilitychange', record);
+    } catch { /* @recovery Reading stays available. Retry when the tab becomes visible again. */ }
+    finally { saving = false; }
   }
-  record();
   document.addEventListener('visibilitychange', record);
+  void record();
   return () => document.removeEventListener('visibilitychange', record);
-}
-
-export function unread(root: string, actor: string, page: Publication) {
-  try { return localStorage.getItem(key(root, actor, page)) === null; }
-  catch { return false; }
 }
 
 export function publicationLabel(page: Publication) {

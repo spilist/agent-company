@@ -64,6 +64,12 @@ A message always leaves with its latest text.
 A receiver holds the latest text it was given of each message, so a message its author amended before the receiver was given it leaves once, like any other.
 A message amended after the receiver was given an earlier text is unread again and leaves once more, as a correction: its line adds that its author corrected it, when, and that it replaces the text the receiver was given.
 Several amendments made before that text leaves are one correction, and an author is never sent a correction of its own message.
+An [OpenCode worker](<../worker/Worker Contract.md#coordinating-active-work>) can report only after explicitly acknowledging each current text selected for it on every conversation still assigned to it for that task.
+[Selection](store/selection.rs) checks the reporting session's successful `acknowledge` requests against each latest digest inside the report transaction.
+This uses the same recipient rules as delivery. A provisional attempt can hide pending input until refusal, so neither an attempt nor its observation substitutes for a read.
+An intervening post or edit rejects the report and names the message to read. A restart preserves the requests and a successful report replay keeps its original receipt.
+The receipt attests to the session's declared reading. It cannot prove comprehension or that a correction was applied.
+
 A session that acknowledges a message by hand names the digest of the text it read and then holds that text, unless it already holds a later one; a session that was typed the original and acknowledges it after an amendment is therefore still owed the correction, once.
 A latest amendment that cannot be read fails the claim; the original is not typed in its place.
 

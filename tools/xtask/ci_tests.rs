@@ -70,6 +70,23 @@ pub fn cases() -> Result {
     assert_eq!(push(&base, &spec, false)["seed"], false);
     assert_eq!(push(&code, &docs, false)["profile"], "full");
     assert_eq!(push("unknown", &other, true)["seed"], true);
+    let marked = json!({"name":"Scope self-test (seed Lean)","conclusion":"success"});
+    let mut response = json!({"total_count":1,"jobs":[{"name":"plan","run_id":8,
+        "run_attempt":1,"head_sha":spec,"conclusion":"success","steps":[marked]}]});
+    assert!(requested(&response, 8, &spec)?);
+    assert!(requested(&response, 9, &spec).is_err());
+    assert!(requested(&response, 8, &code).is_err());
+    for steps in [
+        json!([]),
+        json!([{"name":"Scope self-test","conclusion":"success"}]),
+        json!([{"name":"Scope self-test (seed Lean)","conclusion":"failure"}]),
+        json!([marked, marked]),
+    ] {
+        response["jobs"][0]["steps"] = steps;
+        assert!(!requested(&response, 8, &spec)?);
+    }
+    response["jobs"][0]["run_attempt"] = json!(2);
+    assert!(requested(&response, 8, &spec).is_err());
     let verify = |id: u64, number: u64, result: &str| {
         json!({"name":"Verify","head_sha":code,"id":id,"status":"completed",
             "conclusion":result,"pull_requests":[{"number":number}]})

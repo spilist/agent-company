@@ -35,7 +35,9 @@ reported fine for settle_seconds (300 when absent, 0 to 86400); passing through 
 shorter flap to fine does not end it. For each occurrence watch posts one comment under this
 credential's own identity, with the check's summary line quoted as observed output: into the
 earliest conversation of the check's owner, a registered SESSION that is not main and has a
-conversation of its own. An ownerless occurrence waits on the board. The report itself names no owner. If this
+conversation of its own. An ownerless occurrence waits on the board by default.
+Set \"notify_main_if_unowned\": true on a critical check to tell main once instead while the
+reading is at attention or unknown. The report itself names no owner. If this
 process stays silent longer than unknown_seconds past the validity, the controller tells main
 once for the outage, whatever the number of checks, until it has been back for settle_seconds.
 main_conversation is the conversation on main that the commander wrote to most recently. `occurrences` in `ac workspace show`
@@ -50,6 +52,8 @@ struct Check {
     command: Vec<String>,
     #[serde(default)]
     owner: Option<String>,
+    #[serde(default)]
+    notify_main_if_unowned: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -64,7 +68,7 @@ struct Checks {
     checks: Vec<Check>,
 }
 
-/// The comment owed for an untold occurrence with a present owner other than main.
+/// The comment owed for an untold occurrence with a destination.
 fn post(
     checks: &Checks,
     source: &str,
@@ -73,11 +77,11 @@ fn post(
     readings: &[Value],
 ) -> Option<Value> {
     let subject = occurrence["subject"].as_str()?;
-    let named = checks
+    let check = checks
         .checks
         .iter()
-        .find(|check| check.subject == subject)
-        .and_then(|check| check.owner.as_deref());
+        .find(|check| check.subject == subject)?;
+    let named = check.owner.as_deref();
     let conversation = named.and_then(|owner| places["conversations"][owner].as_str());
     let owned = duty::owner(
         named.is_some(),
@@ -89,11 +93,17 @@ fn post(
         conversation.is_none(),
         named.is_some() && named == places["main"].as_str(),
     );
-    let (thread, reason) = match duty::tell(true, occurrence["told"] == true, owned) {
-        Telling::Nothing | Telling::Main => return None,
-        Telling::Owner => (conversation, "You are named as its owner."),
-    };
     let reading = readings.iter().find(|r| r["subject"] == subject)?;
+    let fallback = check.notify_main_if_unowned
+        && matches!(reading["level"].as_str(), Some("attention" | "unknown"));
+    let (thread, reason) = match duty::tell(true, occurrence["told"] == true, owned, fallback) {
+        Telling::Nothing => return None,
+        Telling::Owner => (conversation, "You are named as its owner."),
+        Telling::Main => (
+            places["main_conversation"].as_str(),
+            "This check asks main to be notified when no owner is available.",
+        ),
+    };
     let state = match reading["level"].as_str()? {
         "attention" => "needs attention",
         "unknown" => "cannot be read by its check",
@@ -230,7 +240,7 @@ pub fn run(args: &[&str]) -> Result<()> {
                                 owed.insert(key.into(), request);
                             }
                             None if occurrence["told"] != true => eprintln!(
-                                "Agent Company watch has no conversation for occurrence {key}; it waits on the board."
+                                "Agent Company watch left occurrence {key} on the board without notifying anyone."
                             ),
                             None => (),
                         }

@@ -97,7 +97,7 @@ test('company index shows worker statistics from journal records at 390px', asyn
 
 test.use({ locale: 'ko-KR' });
 
-test('Links puts the latest publication in the first viewport and remembers verified reading', async ({ page }) => {
+test('Links puts the latest publication in the first viewport and remembers verified reading', async ({ page, browser }) => {
 	test.setTimeout(90000);
 	const { f, waiting } = await buildFixture(page);
 	try {
@@ -150,7 +150,7 @@ test('Links puts the latest publication in the first viewport and remembers veri
 			await expect(first).toHaveAccessibleName('Architecture');
 			await expect(first).toContainText('Follow one command through the system.');
 			await expect(first.locator('time')).toHaveAttribute('datetime', article.resolved_at!);
-			await expect(first).toContainText('Unread in this browser');
+			await expect(first).toContainText('Unread');
 			await expect(list.getByRole('link')).toHaveCount(1);
 			await list.getByText('Earlier publications').click();
 			await expect(list.getByRole('link').nth(1)).toHaveAccessibleName('Earlier 5');
@@ -184,10 +184,34 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		Object.assign(article, matching);
 		await page.reload();
 		await expect(first).toHaveAccessibleName('Architecture');
-		await expect(first).toContainText('Unread in this browser');
+		await expect(first).toContainText('Unread');
+		await page.unroute('**/api/state');
+		const endpoint = root + 'api/wiki/' + id + '/read';
+		const headers = { Authorization: 'Bearer ' + f.token };
+		const mark = (digest: string) => page.request.put(endpoint, { headers, data: { digest } });
+		expect((await mark('wrong')).status()).toBe(409);
+		const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });
+		await f.connect(phone);
+		await phone.goto(root + '?links');
+		const latest = phone.getByRole('link', { name: 'Architecture', exact: true });
+		await expect(latest.locator('b')).toHaveText('Unread');
+		await page.route(endpoint, route => route.abort(), { times: 1 });
+		await first.click();
+		await expect(page.locator('.publication .markdown')).toContainText('one command');
+		await page.goBack();
+		await expect(first.locator('b')).toHaveText('Unread');
+		const recorded = page.waitForResponse(endpoint);
 		await first.click();
 		await expect(page).toHaveURL(root + '?wiki=' + id);
 		await expect(page.locator('.publication .markdown')).toContainText('one command');
+		expect((await recorded).ok()).toBeTruthy();
+		await expect(latest).not.toContainText('Unread');
+		await expect(latest).toBeVisible();
+		await phone.close();
+		expect((await mark(article.digest)).ok()).toBeTruthy();
+		const worker = readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim();
+		const workerView = await page.request.get(root + 'api/state', { headers: { Authorization: 'Bearer ' + worker } });
+		expect((await workerView.json()).read_publications).toEqual([]);
 		const back = page.getByRole('link', { name: '← Links' });
 		const contents = page.getByRole('navigation', { name: 'Contents' });
 		const toggle = contents.getByRole('button', { name: /Contents/ });
@@ -250,25 +274,13 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await page.goto(root);
 		await page.getByRole('button', { name: 'Home', exact: true }).click();
 		await links.click();
-		state.actor = 'fixture-codex';
+		// On a phone the first screen opens Links once the full board has arrived; stop only after that.
+		await expect(first).toHaveAccessibleName('Architecture');
+		await f.stop();
+		await f.restart();
 		await page.reload();
-		await expect(first).toContainText('Unread');
-		state.actor = 'commander';
-		await page.addInitScript(() => {
-			const { getItem, setItem } = Storage.prototype;
-			Storage.prototype.getItem = function (key) {
-				if (key.startsWith('ac.read.')) throw new Error('Read history unavailable');
-				return getItem.call(this, key);
-			};
-			Storage.prototype.setItem = function (key, value) {
-				if (key.startsWith('ac.read.')) throw new Error('Read history unavailable');
-				setItem.call(this, key, value);
-			};
-		});
-		await page.reload();
-		await expect(first).toBeVisible();
-		await first.click();
-		await expect(page.locator('.publication .markdown')).toBeVisible();
+		await expect(first).toHaveAccessibleName('Architecture');
+		await expect(first).not.toContainText('Unread');
 	} finally { await f.close(); }
 });
 

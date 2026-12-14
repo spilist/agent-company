@@ -166,20 +166,22 @@ theorem an_unnamed_owner_is_none (known gone main : Bool) : owner false known go
 
 theorem a_present_named_session_owns : owner true true false false = true := by rfl
 
-/-- What the reporter does about a condition occurrence: tell its owner, or nobody when it
-has none, has been told or has ended. -/
-def tell (active told owned : Bool) : Telling :=
-  if !active || told then .nothing else if owned then .owner else .nothing
+/-- Tell an eligible owner first. Only a check with an explicit fallback can reach main. -/
+def tell (active told owned fallback : Bool) : Telling :=
+  if !active || told then .nothing else if owned then .owner else if fallback then .main else .nothing
 
-theorem a_told_occurrence_is_not_told_again (active owned : Bool) : tell active true owned = .nothing := by
-  cases active <;> rfl
+theorem a_told_occurrence_is_not_told_again (active owned fallback : Bool) :
+    tell active true owned fallback = .nothing := by cases active <;> rfl
 
-theorem an_ended_occurrence_is_not_told (told owned : Bool) : tell false told owned = .nothing := by
-  cases told <;> rfl
+theorem an_ended_occurrence_is_not_told (told owned fallback : Bool) :
+    tell false told owned fallback = .nothing := by cases told <;> rfl
 
-theorem an_ownerless_occurrence_waits : tell true false false = .nothing := by rfl
+theorem an_ownerless_occurrence_waits : tell true false false false = .nothing := by rfl
 
-theorem an_owned_occurrence_reaches_its_owner : tell true false true = .owner := by rfl
+theorem an_ownerless_occurrence_with_fallback_reaches_main : tell true false false true = .main := by rfl
+
+theorem an_owned_occurrence_reaches_its_owner (fallback : Bool) :
+    tell true false true fallback = .owner := by rfl
 
 /-- The controller tells main once about an open reporter outage. -/
 def tellOutage (active told : Bool) : Telling :=
@@ -215,7 +217,7 @@ structure Record where
 
 inductive Event where
   | sight (seen : Seen) (lasted settled : Bool)
-  | act (owned : Bool)
+  | act (owned fallback : Bool)
   deriving DecidableEq, Repr
 
 def apply (r : Record) : Event → Record
@@ -224,8 +226,8 @@ def apply (r : Record) : Event → Record
     | .begin _ => { r with active := true, told := false, begun := r.begun + 1 }
     | .finish => { r with active := false }
     | .none => r
-  | .act owned =>
-    match tell r.active r.told owned with
+  | .act owned fallback =>
+    match tell r.active r.told owned fallback with
     | .nothing => r
     | _ => { r with told := true, posts := r.posts + 1 }
 
@@ -243,8 +245,8 @@ theorem a_step_keeps_posts_within_occurrences (r : Record) (event : Event)
   | sight seen lasted settled =>
     cases active <;> cases told <;> cases seen <;> cases lasted <;> cases settled <;>
       simp_all [apply, change, owed] <;> omega
-  | act owned =>
-    cases active <;> cases told <;> cases owned <;> simp_all [apply, tell, owed] <;> omega
+  | act owned fallback =>
+    cases active <;> cases told <;> cases owned <;> cases fallback <;> simp_all [apply, tell, owed] <;> omega
 
 theorem posts_stay_within_occurrences (events : List Event) (r : Record)
     (within : r.posts + owed r ≤ r.begun) : (run r events).posts + owed (run r events) ≤ (run r events).begun := by
@@ -275,7 +277,7 @@ theorem an_open_occurrence_stays_the_same_one (events : List Event) (r : Record)
       cases event with
       | sight seen lasted settled =>
         cases seen <;> cases lasted <;> cases settled <;> simp_all [apply, change, Event.keeps]
-      | act owned => cases told <;> cases owned <;> simp_all [apply, tell]
+      | act owned fallback => cases told <;> cases owned <;> cases fallback <;> simp_all [apply, tell]
     have rest' := step (apply r event) next.1 (fun e member => calm e (by simp [member]))
     exact ⟨rest'.1, by rw [show run r (event :: rest) = run (apply r event) rest from rfl, rest'.2, next.2]⟩
 
@@ -296,7 +298,7 @@ theorem without_a_settled_fine_report_there_is_one_occurrence (events : List Eve
         cases event with
         | sight seen lasted settled =>
           cases active <;> cases seen <;> cases lasted <;> cases settled <;> simp_all [apply, change]
-        | act owned => cases active <;> cases told <;> cases owned <;> simp_all [apply, tell]
+        | act owned fallback => cases active <;> cases told <;> cases owned <;> cases fallback <;> simp_all [apply, tell]
       rw [show run r (event :: rest) = run (apply r event) rest from rfl, same]
       exact one
     | false =>
@@ -305,16 +307,16 @@ theorem without_a_settled_fine_report_there_is_one_occurrence (events : List Eve
         cases event with
         | sight seen lasted settled =>
           cases active <;> cases seen <;> cases lasted <;> cases settled <;> simp_all [apply, change, Event.keeps]
-        | act owned => cases active <;> cases told <;> cases owned <;> simp_all [apply, tell]
+        | act owned fallback => cases active <;> cases told <;> cases owned <;> cases fallback <;> simp_all [apply, tell]
       have bound := step (apply r event) later
       rw [show run r (event :: rest) = run (apply r event) rest from rfl]
       omega
 
 /-- The reporter acting twice in a row tells nobody the second time. -/
-theorem nothing_is_told_when_nothing_changed (r : Record) (first : Bool) :
-    apply (apply r (.act first)) (.act first) = apply r (.act first) := by
+theorem nothing_is_told_when_nothing_changed (r : Record) (first fallback : Bool) :
+    apply (apply r (.act first fallback)) (.act first fallback) = apply r (.act first fallback) := by
   obtain ⟨active, told, begun, posts⟩ := r
-  cases active <;> cases told <;> cases first <;> simp [apply, tell]
+  cases active <;> cases told <;> cases first <;> cases fallback <;> simp [apply, tell]
 
 /-- The same level seen again, other than unknown crossing the stated time, changes nothing. -/
 theorem a_repeated_sight_changes_nothing (r : Record) (seen : Seen) (lasted settled : Bool) :
@@ -416,7 +418,7 @@ theorem separators_overrides_and_zero_width_space_are_hidden :
 theorem ordinary_text_is_not_hidden : hidden 0x41 = false ∧ hidden 0x20 = false ∧ hidden 0xAC00 = false := by decide
 
 def readable : String :=
-  "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells nobody when there is no owner or the occurrence was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n"
+  "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per open occurrence. Without an owner it tells main only if the check opts in and is still at attention or unknown. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n"
 
 def rustSource : String :=
   "/// The key of the one post about an occurrence: its number, then its author.\npub fn duty_key(number: u64, author: &str) -> String {\n    format!(" ++
@@ -441,9 +443,9 @@ def tlaSource : String :=
   String.intercalate "\n  [] " (bools.flatMap fun a => bools.flatMap fun s => bools.flatMap fun l => bools.map fun d =>
     "    active = " ++ tlaBool a ++ " /\\ silent = " ++ tlaBool s ++ " /\\ lasted = " ++ tlaBool l ++
     " /\\ settled = " ++ tlaBool d ++ " -> \"" ++ (outage a s l d).tla ++ "\"") ++ "\n" ++
-  "Tell(active, told, owned) == CASE\n" ++
-  String.intercalate "\n  [] " (bools.flatMap fun a => bools.flatMap fun t => bools.map fun o =>
+  "Tell(active, told, owned, fallback) == CASE\n" ++
+  String.intercalate "\n  [] " (bools.flatMap fun a => bools.flatMap fun t => bools.flatMap fun o => bools.map fun f =>
     "    active = " ++ tlaBool a ++ " /\\ told = " ++ tlaBool t ++ " /\\ owned = " ++ tlaBool o ++
-    " -> \"" ++ (tell a t o).name.toLower ++ "\"") ++ "\n====\n"
+    " /\\ fallback = " ++ tlaBool f ++ " -> \"" ++ (tell a t o f).name.toLower ++ "\"") ++ "\n====\n"
 
 end AcDuty

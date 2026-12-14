@@ -85,14 +85,25 @@ fn store(dir: &Path, key: &str, value: Value) {
     fs::write(dir.join(key), value.to_string()).unwrap();
 }
 
+fn push_run(sha: &str, attempt: u64, result: &str) -> Value {
+    json!({"id":8,"run_attempt":attempt,"event":"push","name":"Verify","head_sha":sha,
+        "head_branch":"main","status":"completed","conclusion":result})
+}
+
+fn push_jobs(sha: &str, attempt: u64) -> Value {
+    json!({"total_count":1,"jobs":[{"name":"verify","run_id":8,"run_attempt":attempt,
+        "head_sha":sha,"conclusion":"success"}]})
+}
+
+fn original_push(dir: &Path, sha: &str) {
+    store(dir, "original", push_run(sha, 1, "success"));
+    store(dir, "original-jobs", push_jobs(sha, 1));
+}
+
 fn fake(dir: &Path) {
     let executable = dir.join("gh");
     if !executable.is_symlink() {
-        symlink(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/landing-fixture"),
-            executable,
-        )
-        .unwrap();
+        symlink(crate::process_support::fixture_binary(), executable).unwrap();
     }
     let mut pr = json!({"number":7,"state":"open","mergeable":true,"draft":false,
         "head":{"sha":HEAD,"repo":{"full_name":REPO}},
@@ -127,9 +138,9 @@ fn fake(dir: &Path) {
     store(
         dir,
         "main",
-        json!({"workflow_runs":[{"id":8,"event":"push","name":"Verify","head_sha":BASE,
-        "head_branch":"main","status":"completed","conclusion":"success"}]}),
+        json!({"workflow_runs":[push_run(BASE, 1, "success")]}),
     );
+    original_push(dir, BASE);
     store(
         dir,
         "jobs",
@@ -138,11 +149,6 @@ fn fake(dir: &Path) {
         "steps":[{"name":format!("Record tree for PR #7 base {BASE} merge {TRIAL}"),"conclusion":"success"},{"name":format!("Verified tree {TREE}"),"conclusion":"success"}]},
         {"name":"docs","head_sha":HEAD,"conclusion":"success",
         "run_id":9,"run_attempt":1,"started_at":"2026-12-11T00:00:03Z","completed_at":"2026-12-11T00:00:30Z"}]}),
-    );
-    store(
-        dir,
-        "push",
-        json!({"total_count":1,"jobs":[{"name":"verify","head_sha":BASE,"conclusion":"success"}]}),
     );
 }
 
@@ -314,73 +320,8 @@ fn unavailable_merge_confirmation_holds_the_next_invocation() {
     assert!(run().unwrap_err().to_string().contains("Landing held"));
 }
 
-#[test]
-fn red_main_survives_a_green_rerun_until_human_clearance() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let gh = GitHub {
-        repository: REPO,
-        executable: &dir.join("gh"),
-    };
-    let hold = dir.join("hold");
-    store(dir, "hold", json!({"pr":7,"head":HEAD,"base":BASE}));
-    store(dir, "sent", json!({}));
-    let push = |result: &str| {
-        store(
-            dir,
-            "main",
-            json!({"workflow_runs":[{"id":8,"event":"push","name":"Verify","head_sha":MERGED,
-        "head_branch":"main","status":"completed","conclusion":result}]}),
-        )
-    };
-    let stale = check_merged(&gh, &hold).unwrap_err().to_string();
-    assert!(stale.contains(&format!("No matching Verify push run for {MERGED}")));
-    assert!(stale.contains(BASE) && !stale.contains("success"));
-    store(dir, "main", json!({"workflow_runs":[]}));
-    assert!(
-        check_merged(&gh, &hold)
-            .unwrap_err()
-            .to_string()
-            .contains("No Verify push run found")
-    );
-    store(
-        dir,
-        "main",
-        json!({"workflow_runs":[{"event":"push","name":"Verify","head_sha":MERGED,
-        "head_branch":"main","status":"in_progress","conclusion":null}]}),
-    );
-    let waiting = check_merged(&gh, &hold).unwrap_err().to_string();
-    assert!(waiting.contains(MERGED) && waiting.contains("in_progress"));
-    assert!(hold.exists() && !hold.with_extension("red").exists());
-    push("failure");
-    assert!(check_merged(&gh, &hold).is_err());
-    push("success");
-    store(
-        dir,
-        "push",
-        json!({"total_count":1,"jobs":[{"name":"verify","head_sha":MERGED,"conclusion":"success"}]}),
-    );
-    assert!(
-        check_merged(&gh, &hold)
-            .unwrap_err()
-            .to_string()
-            .contains("Human clearance")
-    );
-    fs::remove_file(hold.with_extension("red")).unwrap();
-    assert_eq!(check_merged(&gh, &hold).unwrap()["merged"], MERGED);
-    store(
-        dir,
-        "commit",
-        json!({"sha":MERGED,"tree":{"sha":TREE},"parents":[{"sha":HEAD},{"sha":BASE}]}),
-    );
-    assert!(
-        check_merged(&gh, &hold)
-            .unwrap_err()
-            .to_string()
-            .contains("Merge parents")
-    );
-}
+#[path = "manual_push_tests.rs"]
+mod push_tests;
 
 #[test]
 fn ordinary_answer_leaves_routine_and_approved_landing_clear() {
@@ -421,4 +362,35 @@ fn install_comment_requires_a_recognized_choice_and_the_same_source() {
     view["questions"][0]["recognition"]["choice"] = json!(format!("Install {HEAD}"));
     view["comments"][0]["source"]["snapshot"] = json!("different");
     assert!(!clear(&view));
+}
+
+#[test]
+fn only_the_requested_pull_request_can_trigger_repair() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    let gh = GitHub {
+        repository: REPO,
+        executable: &dir.join("gh"),
+    };
+    let red = dir.join("red");
+    for result in ["failure", "success"] {
+        store(
+            dir,
+            "ci",
+            json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify",
+            "head_sha":HEAD,"status":"completed","conclusion":result,
+            "pull_requests":[{"number":8,"head":{"sha":HEAD},"base":{"ref":"main","sha":BASE}}]}]}),
+        );
+        let error = verify(&gh, HEAD, Some((7, BASE)), &red).err().unwrap();
+        assert!(ci_facts(&*error).is_none(), "{result}: {error}");
+    }
+    store(
+        dir,
+        "main",
+        json!({"workflow_runs":[{"id":8,"event":"push","name":"Verify",
+        "head_branch":"main","head_sha":BASE,"status":"completed","conclusion":"cancelled"}]}),
+    );
+    let error = verify(&gh, BASE, None, &red).err().unwrap();
+    assert!(ci_facts(&*error).is_none(), "{error}");
 }

@@ -2,15 +2,11 @@ crates/ac-cli/src/conversations/containers.sql	1	generate storage operations fro
 crates/ac-cli/src/conversations/occurrence_lookup.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/conversations/schema.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/conversations/selection.sql	1	generate storage operations from formal schema
-crates/ac-cli/src/issues/command_test.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/journal/schema.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/amend.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/command_test.rs	3	replace process stubs with Rust fixtures
-crates/ac-cli/src/workspace/command_test/builtin_github_test.rs	10	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/command_test/duty.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/go_profiles.rs	1	replace process stubs with Rust fixtures
-crates/ac-cli/src/workspace/command_test/landing.rs	7	repo-landing GitHub and installer
-crates/ac-cli/src/workspace/command_test/landing_parallel.rs	1	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/command_test/seat_discovery.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/seat_holds.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/seat_refusal.rs	1	replace process stubs with Rust fixtures
@@ -18,7 +14,6 @@ crates/ac-cli/src/workspace/command_test/seat_tick_test.rs	1	replace process stu
 crates/ac-cli/src/workspace/command_test/serve.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/settings.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/command_test/worker.rs	1	replace process stubs with Rust fixtures
-crates/ac-cli/src/workspace/command_test/worker_resume_test.rs	1	replace process stubs with Rust fixtures
 crates/ac-cli/src/workspace/conversation.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/conversation_fold.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/delegation.sql	1	generate storage operations from formal schema
@@ -30,8 +25,6 @@ crates/ac-cli/src/workspace/drafts/schema.sql	1	generate storage operations from
 crates/ac-cli/src/workspace/duty/schema.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/hold.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/landing/github.rs	1	repo-landing GitHub and installer
-crates/ac-cli/src/workspace/landing/github_publish.rs	2	repo-landing GitHub and installer
-crates/ac-cli/src/workspace/landing/tests.rs	6	repo-landing GitHub and installer
 crates/ac-cli/src/workspace/look.rs	1	Rust browser driver for installed captures
 crates/ac-cli/src/workspace/partition.sql	1	generate storage operations from formal schema
 crates/ac-cli/src/workspace/promise_outcome.sql	1	generate storage operations from formal schema
@@ -61,12 +54,10 @@ vendor/overlord/package.json	9	local Overlord migration
 vendor/overlord/scripts/check-cognitive-complexity.ts	1	local Overlord migration
 vendor/overlord/scripts/check-oklch.sh	1	local Overlord migration
 vendor/overlord/scripts/deploy.sh	1	local Overlord migration
-vendor/overlord/scripts/install-voice.sh	1	local Overlord migration
 vendor/overlord/scripts/install.sh	1	local Overlord migration
 vendor/overlord/scripts/vendor-font.sh	1	local Overlord migration
 vendor/overlord/scripts/vendor-ghostty.sh	1	local Overlord migration
 vendor/overlord/scripts/vendor-symbols.sh	1	local Overlord migration
-vendor/overlord/scripts/voice-server.py	1	local Overlord migration
 vendor/overlord/src/daemon/tailnet.rs	1	local Overlord migration
 vendor/overlord/src/daemon/tests.rs	1	local Overlord migration
 vendor/overlord/src/procs.rs	1	local Overlord migration

@@ -145,3 +145,13 @@ The third worker session, `comment-ux-fix`, answered the recheck on `worker/comm
 - Twelve page mutants of these four fixes were applied and each fails a test of `comment-keep.spec.ts`.
 - Recorded limits, not built: text typed but not written is kept in that browser alone and shows nowhere once its conversation closes; with one written message open in two browsers the last save wins; a draft kept or removed changes the state tag of every identity, so every open page reads its view again; a draft's id length and images are checked when it is kept but no test holds that, and the send checks them again. The page's instructions and the workspace contract now state them.
 - The text of the unknown-image refusal and the remaining layout points. Deferred as the reviewers proposed; none was changed.
+
+## Holding a send across navigation
+
+The [reopen test](../../../web/tests/workspace.spec.ts) once found the submitted text as a saved message while still waiting for its outgoing preview.
+Fetching the command before delaying its receipt allowed a state poll to observe the commit.
+[Outgoing comments](../../../web/src/workspace.ts) remove the preview when that key appears in the conversation, so waiting longer cannot restore it.
+The navigation case now holds the request before commit while checking the preview and its lack of an edit control.
+The same-conversation case still delays the receipt after commit.
+Both check the new draft after reload and one stored copy of the submission.
+Three paired runs passed with the original assertion deadlines.
