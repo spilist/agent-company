@@ -151,7 +151,7 @@ theorem only_the_acceptance_of_the_current_report_of_accepted_work_dates_it (acc
   cases accepted <;> cases accepts <;> cases current <;> decide
 
 /-- How a product orders its accepted work: dated before undated, and dated work newer first; it shows
-the latest `latestShown` and `moreShown` more each time more is asked for. -/
+the first `latestShown` and `moreShown` more each time more is asked for. -/
 def acceptedRank (dated : Bool) : Nat := if dated then 0 else 1
 def latestShown : Nat := 3
 def moreShown : Nat := 20

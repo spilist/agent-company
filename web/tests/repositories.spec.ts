@@ -379,7 +379,7 @@ test('the company shows each product with its decisions, owners, linked work and
       await ac.getByRole('button', { name: 'Show 1 more', exact: true }).click();
       await expect(ac.locator('[data-accepted] li')).toHaveCount(4);
       // A product with only accepted work for another product's goal is one line that still opens all of it.
-      await expect(kit).toContainText(/No open goal or work · Latest accepted Kit (colours|fonts) .* · for Find my turn on the phone in ac/);
+      await expect(kit).toContainText(/No open goal or work · Accepted Kit (colours|fonts) .* · for Find my turn on the phone in ac/);
       await expect(kit).toHaveClass(/quiet/);
       await kit.screenshot({ path: info.outputPath(`kit-default-${width}.png`) });
       await kit.getByRole('button', { name: 'All 2 accepted here', exact: true }).click();
@@ -412,6 +412,27 @@ test('the company shows each product with its decisions, owners, linked work and
       await page.goto(`${f.origin}/agent-company/ac`);
       await expect(page.locator('[data-decision]')).toHaveCount(1);
       await expect(page.getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
+      // When only the later acceptance lost its assessment, the dated one is not called the latest.
+      const [later, earlier] = products(view).find(p => p.slug === 'terminal-kit')!.accepted;
+      expect(earlier.accepted!.at <= later.accepted!.at).toBe(true);
+      const mixed = view.journal.tasks.map(task => task.id === later.work.task ? { ...task, assessments: [] } : task);
+      await page.route('**/api/state', route => route.fulfill({ json: { ...view, journal: { ...view.journal, tasks: mixed } } }));
+      await page.goto(`${f.origin}/agent-company/`);
+      await f.whole(page);
+      await expect(kit.locator('.state')).toContainText(new RegExp(`^No open goal or work · Accepted ${earlier.work.title} \\S.* · for Find my turn on the phone in ac`));
+      await expect(kit.locator('.state time')).toHaveAttribute('datetime', earlier.accepted!.at);
+      await expect(kit.locator('.state a').first()).toHaveAttribute('href', new RegExp(`/${earlier.work.task}$`));
+      await expect(kit.locator('.state')).not.toContainText('acceptance time not recorded');
+      await expect(page.locator('.products')).not.toContainText('Latest');
+      await kit.screenshot({ path: info.outputPath(`mixed-${width}.png`) });
+      await kit.getByRole('button', { name: 'All 2 accepted here', exact: true }).click();
+      for (const item of [earlier, later]) await expect(kit.locator(`[data-accepted] [data-task="${item.work.task}"] a`)).toHaveAttribute('href', new RegExp(`/${item.work.task}$`));
+      await expect(kit.locator(`[data-accepted] [data-task="${earlier.work.task}"] time`)).toHaveAttribute('datetime', earlier.accepted!.at);
+      await expect(kit.locator(`[data-accepted] [data-task="${earlier.work.task}"]`)).toContainText(/accepted .* by You/);
+      await expect(kit.locator(`[data-accepted] [data-task="${later.work.task}"]`)).toContainText('acceptance time not recorded');
+      await kit.screenshot({ path: info.outputPath(`mixed-all-${width}.png`) });
+      await kit.locator(`[data-accepted] [data-task="${later.work.task}"] a`).click();
+      await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText(later.work.title);
       // Without matching assessments, phase still establishes acceptance but cannot establish recency.
       const tasks = view.journal.tasks.map(task => ({ ...task, assessments: [] }));
       await page.route('**/api/state', route => route.fulfill({ json: { ...view, journal: { ...view.journal, tasks } } }));

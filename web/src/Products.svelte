@@ -5,7 +5,7 @@
   let { data, root, open, zoom, enter }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void } = $props();
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   const shown = $derived(products(data));
-  // How many accepted rows each product shows: the latest few (Lean `latestShown`), more on request.
+  // How many accepted rows each product shows: the first few in Lean `acceptedRank` order (`latestShown`), more on request.
   let showing = $state<Record<string, number>>({});
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
   // A row opens the conversation of its task, or the board of its goal when the task has none.
@@ -39,7 +39,7 @@
     {#if product.line}
       <section class="product quiet" data-repository={product.slug} aria-label={name}>
         <h2><a href={repositoryAddress(root, product.slug)} onclick={e => inside(e, () => enter(product.slug))}>{product.slug}</a></h2>
-        <p class="state">No open goal or work{#if product.accepted[0] && count === latestShown}{@const last = product.accepted[0]}{@const go = link(last)}{last.accepted ? ' · Latest accepted ' : ' · Accepted '}<a href={go.href} onclick={e => inside(e, go.go)}>{last.work.title}</a>{#if last.accepted}{' '}<time datetime={last.accepted.at}>{stamp(last.accepted.at)}</time>{:else} · acceptance time not recorded{/if}{#if last.place === 'linked'}{` · for ${last.goal.title} in ${last.goal.repository}`}{/if}{#if product.accepted.length > 1}{' · '}<button class="all" onclick={() => showing[product.slug] = latestShown + moreShown}>All {product.accepted.length} accepted here</button>{/if}{/if}{#if !repository.checkout}{' · No checkout on this server.'}{/if}</p>
+        <p class="state">No open goal or work{#if product.accepted[0] && count === latestShown}{@const last = product.accepted[0]}{@const go = link(last)}{' · Accepted '}<a href={go.href} onclick={e => inside(e, go.go)}>{last.work.title}</a>{#if last.accepted}{' '}<time datetime={last.accepted.at}>{stamp(last.accepted.at)}</time>{:else} · acceptance time not recorded{/if}{#if last.place === 'linked'}{` · for ${last.goal.title} in ${last.goal.repository}`}{/if}{#if product.accepted.length > 1}{' · '}<button class="all" onclick={() => showing[product.slug] = latestShown + moreShown}>All {product.accepted.length} accepted here</button>{/if}{/if}{#if !repository.checkout}{' · No checkout on this server.'}{/if}</p>
         {#if count > latestShown}<div class="listed">{@render acceptances(product, count)}</div>{/if}
       </section>
     {:else}
