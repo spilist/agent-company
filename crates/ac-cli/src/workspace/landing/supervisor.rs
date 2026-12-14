@@ -207,7 +207,7 @@ fn tick(
             if check["ready"] != false {
                 return false;
             }
-            match pass.waiting(root, &actor, work, check) {
+            match pass.waiting(Some(&tx), root, &actor, work, check) {
                 Ok(waiting) => waiting,
                 Err(error) => {
                     pass.reasons

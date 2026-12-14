@@ -183,7 +183,7 @@ impl Overlord {
     pub(super) fn answers(&self, answer: Option<(u16, &'static str)>) {
         self.0.lock().unwrap().answer = answer;
     }
-    fn draft(&self, value: &str) {
+    pub(super) fn draft(&self, value: &str) {
         self.0.lock().unwrap().draft = value.to_owned();
     }
     fn holds(&self, held: bool) {

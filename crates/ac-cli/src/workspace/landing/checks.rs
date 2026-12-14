@@ -139,7 +139,14 @@ pub(super) struct Pass {
 }
 
 impl Pass {
-    pub fn waiting(&self, root: &Path, actor: &str, work: &Work, check: &Value) -> Result<bool> {
+    pub fn waiting(
+        &self,
+        db: Option<&Connection>,
+        root: &Path,
+        actor: &str,
+        work: &Work,
+        check: &Value,
+    ) -> Result<bool> {
         if check["ready"] != false {
             return Ok(false);
         }
@@ -153,15 +160,27 @@ impl Pass {
             .as_ref()
             .map_err(String::as_str)?;
         let report = manual::report(view, &work.task)?;
-        Ok(report["id"] == work.report
-            && !manual::decision_for(
-                view,
-                &work.task,
-                report,
-                &check["screens"],
-                serial::mode(report).as_deref() == Some("decision"),
-                check["head"].as_str().ok_or("Missing decision head")?,
-            )?)
+        if report["id"] != work.report {
+            return Ok(false);
+        }
+        let choice = manual::installation(
+            view,
+            &work.task,
+            report,
+            &check["screens"],
+            serial::mode(report).as_deref() == Some("decision"),
+            check["head"].as_str().ok_or("Missing decision head")?,
+        )?;
+        if choice.needs_main {
+            // A pre-upgrade check lacks the verified receipt. Resume preflight once.
+            if check.get("review").is_none() {
+                return Ok(!super::notice::current_base(check)?);
+            }
+            if let Some(db) = db {
+                super::notice::tell(db, view, work, check)?;
+            }
+        }
+        Ok(!choice.clear)
     }
 }
 

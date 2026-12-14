@@ -225,6 +225,10 @@ fn exercise_queue(close_first: bool) {
         let mut comments = json!([{"id":12,"user":{"login":"spilist"},
             "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]);
         save("comments", comments.clone());
+        let name = ["decision-a", "decision-b", "first", "second", "third"][position];
+        let task = format!("ws-{name}-task");
+        let task = task.as_str();
+
         let current = [
             "ws-decision-a-report",
             "ws-decision-b-report",
@@ -257,6 +261,7 @@ fn exercise_queue(close_first: bool) {
                 fs::read_to_string(root.join("server.stderr")).unwrap_or_default()
             );
             assert_eq!(branches().lines().count(), turn + 1);
+            assert!(!helpers::notified(&w, task), "still waiting for CI");
             // Fail each read once with Verify still active. A subsequent observation of
             // the same run proves the holder resumed before anybody else could publish.
             for prefix in [
@@ -321,10 +326,6 @@ fn exercise_queue(close_first: bool) {
         if index == 1 {
             git(&["push", "origin", &format!("+{head}:refs/pull/7/merge")]);
         }
-        let name = ["decision-a", "decision-b", "first", "second", "third"][position];
-        let task = format!("ws-{name}-task");
-        let task = task.as_str();
-
         if turn == 3 {
             failed_screen_head = Some(head.clone());
             wait(&root, "screen failure yields", || {
@@ -341,7 +342,7 @@ fn exercise_queue(close_first: bool) {
         if index == 1 {
             web_trial(&root, &repo, &merged);
         }
-        if turn == 2 {
+        if turn <= 2 {
             // External review has arrived, but main has yet to interpret it.
             wait(&root, "main review pending", || {
                 w.show()["comments"].as_array().unwrap().iter().any(|c| {
@@ -351,18 +352,10 @@ fn exercise_queue(close_first: bool) {
             assert_eq!(lane(), vec![current.to_owned()]);
             assert_eq!(branches().lines().count(), turn + 1);
         }
+        assert!(!helpers::notified(&w, task), "review still undecided");
         super::decide(&w, task, current, "worker-b", "pass");
         if turn < 2 {
-            let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-            wait(&root, "decision parked", || {
-                db.query_row(
-                    "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.ready')=0",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap()
-                    == turn as i64 + 1
-            });
+            helpers::parked(&mut w, &root, turn, task, &head);
             assert!(!hold.exists() && !root.join("sent").exists());
             continue;
         }
