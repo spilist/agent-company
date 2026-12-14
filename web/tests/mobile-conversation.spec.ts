@@ -226,8 +226,24 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
     await expect(field).toHaveValue('aaaaaaㅎ');
     await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
     expect(await writes.jsonValue()).toEqual(['aaaaaa', 'aaaaaaㅎ']);
+    // A second tab saves a newer draft between this mount's read and its first effect.
+    const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
+    await page.evaluate(storage => {
+      const get = Storage.prototype.getItem;
+      Storage.prototype.getItem = function(name) {
+        const result = get.call(this, name);
+        if (name === storage) {
+          Storage.prototype.getItem = get;
+          localStorage.setItem(name, JSON.stringify({ body: 'Another tab', images: [] }));
+        }
+        return result;
+      };
+    }, storage);
     await open(page, 'Alpha plan');
     await expect(field).toHaveValue('aaaaaaㅎ');
+    await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+    await open(page, 'Alpha plan');
+    await expect(field).toHaveValue('Another tab');
     expect(errors).toEqual([]);
   } finally { await f.close(); }
 });
