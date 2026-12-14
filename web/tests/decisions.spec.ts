@@ -471,7 +471,7 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
     await expect.poll(() => focused(touch)).toBe('Goals');
     expect(views.filter(view => view === 'board'), 'still one full read once the move is done').toHaveLength(1);
     const top = await goalsTop(touch);
-    expect(top, 'the goals start on the screen').toBeGreaterThanOrEqual(0);
+    expect(top, 'the goals start on the screen, give or take the sub-pixel the scroll rounds off').toBeGreaterThanOrEqual(-1);
     expect(top).toBeLessThan(844);
     await expect(goals.getByRole('link', { name: 'First use works' })).toBeInViewport();
     await touch.screenshot({ path: info.outputPath('goals-jump-after-390x844.png') });
