@@ -11,6 +11,7 @@ pub(super) mod manual;
 pub mod repair;
 pub(super) mod screens;
 pub(super) mod serial;
+pub(super) mod step;
 pub mod supervisor;
 #[cfg(test)]
 mod tests;

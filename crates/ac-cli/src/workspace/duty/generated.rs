@@ -1,5 +1,5 @@
 // Generated from workspace/duty/spec/Duty.lean.
-pub const RULES: &str = "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells nobody when there is no owner or the occurrence was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n";
+pub const RULES: &str = "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per open occurrence. Without an owner it tells main only if the check opts in and is still at attention or unknown. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n";
 
 /// The key of the one post about an occurrence: its number, then its author.
 pub fn duty_key(number: u64, author: &str) -> String {
@@ -214,15 +214,16 @@ pub enum Telling {
     Main,
 }
 
-/// What the reporter does about a condition occurrence: tell its owner, or nobody when it
-/// has none, has been told or has ended.
+/// Tell an eligible owner first. Only a check with an explicit fallback can reach main.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn tell(active: bool, told: bool, owned: bool) -> Telling {
+pub fn tell(active: bool, told: bool, owned: bool, fallback: bool) -> Telling {
     if !active || told {
         Telling::Nothing
     } else if owned {
         Telling::Owner
+    } else if fallback {
+        Telling::Main
     } else {
         Telling::Nothing
     }
@@ -407,7 +408,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "change" => change(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "outage" => outage(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "owner" => owner(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "tell" => tell(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "tell" => tell(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "tell_outage" => tell_outage(Case::read(&args[0]), Case::read(&args[1])).show(),
         "placed" => placed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "label" => label(Case::read(&args[0]), Case::read(&args[1])).show(),

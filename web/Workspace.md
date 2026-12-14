@@ -367,7 +367,9 @@ ac workspace watch "$ENDPOINT" "$WATCH_CREDENTIAL_FILE" "$CHECKS_FILE"
 The company's-work whiteboard shows what needs attention and what is unknown among the checks and opens to every row; `ac workspace show` and `inbox` list the same rows under `conditions`.
 Keep a summary stable while nothing changes, because every changed summary is a new report and a stored request; the row's `since` already tells how long.
 A condition that turns to needs attention, or stays unknown longer than `unknown_seconds`, begins an [occurrence](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) that lasts until the condition has been reported fine for `settle_seconds`.
-The reporter posts once per occurrence under its own identity, with the check's summary line: to the conversation of the check's optional `owner`, a registered session that is not main and has a conversation whose target is that session, and tells nobody when there is no owner; that occurrence waits on the board.
+The reporter posts the summary once per occurrence under its own identity to the check's optional `owner`, a registered session other than main with a conversation targeting that session.
+Without an eligible owner the occurrence waits on the board by default.
+Set `"notify_main_if_unowned": true` on a critical check to send that one comment to main when no owner is available and the reading still needs attention or is unknown.
 Open the owner's conversation as the commander with `discuss`, target `{"kind": "session", "id": "SESSION"}` and that session as receiver.
 `ac workspace show` names main's conversation as `main_conversation`: the conversation on main that the commander wrote to most recently.
 The page says beside each open occurrence who was told and since when: `told` and the owner, `no owner · raised to main`, or `nobody notified · waiting` when nobody was notified.
