@@ -332,7 +332,7 @@ fn retro_id(window_end: &str) -> String {
     format!("retro-{}", window_end.replace(['-', ':', 'T', 'Z'], ""))
 }
 
-fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Result<()> {
+pub(super) fn post(db: &Connection, key: &str, thread: &str, body: &str, at: &str) -> Result<()> {
     let request = Request {
         key: key.into(),
         actor: "controller".into(),

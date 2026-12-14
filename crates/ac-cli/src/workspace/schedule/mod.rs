@@ -1,4 +1,6 @@
 pub mod generated;
+pub(super) mod premortem;
+use premortem::DEVICE;
 #[test]
 fn every_translated_rule_matches_its_lean_definition_on_every_sample() {
     crate::test_lean::compare("workspace/schedule", &[("schedule", generated::rule)]);
@@ -21,6 +23,8 @@ pub struct ScheduleView {
     /// `uncertain` when a run is dangling, `waiting` otherwise.
     pub status: &'static str,
     pub last_result: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub premortem: Option<serde_json::Value>,
 }
 
 fn rows(db: &Connection) -> Result<Vec<(String, i64, i64)>> {
@@ -43,7 +47,7 @@ fn dangling(db: &Connection, device: &str) -> Result<bool> {
 
 /// Fires every due device without a dangling run, once per due time. A dangling run is
 /// never refired; a duplicate record of an already-recorded due creates no second run.
-fn run_due(db: &Connection, now: u64) -> Result<()> {
+fn run_due(db: &Connection, root: &Path, now: u64) -> Result<()> {
     for (device, interval, next) in rows(db)? {
         let interval = u64::try_from(interval.max(0)).unwrap_or(0);
         if !generated::due(now, u64::try_from(next.max(0)).unwrap_or(0)) {
@@ -77,13 +81,18 @@ fn run_due(db: &Connection, now: u64) -> Result<()> {
             continue;
         }
         let advance = generated::next_due(now, interval);
+        let (summary, result) = if device == DEVICE {
+            premortem::sample(db, root, now)?
+        } else {
+            ("ok".to_owned(), "ok".to_owned())
+        };
         db.execute(
-            "UPDATE workspace_schedules SET last_started_at=?2,next_due_at=?3,last_finished_at=?2,last_result='ok' WHERE device=?1",
-            params![device, i64::try_from(now)?, i64::try_from(advance)?],
+            "UPDATE workspace_schedules SET last_started_at=?2,next_due_at=?3,last_finished_at=?2,last_result=?4 WHERE device=?1",
+            params![device, i64::try_from(now)?, i64::try_from(advance)?, summary],
         )?;
         db.execute(
-            "UPDATE workspace_schedule_runs SET finished_at=?3,result='ok' WHERE device=?1 AND due_at=?2",
-            params![device, next, i64::try_from(now)?],
+            "UPDATE workspace_schedule_runs SET finished_at=?3,result=?4 WHERE device=?1 AND due_at=?2",
+            params![device, next, i64::try_from(now)?,result],
         )?;
     }
     Ok(())
@@ -113,27 +122,35 @@ fn rest(db: &Connection, now: u64) -> Result<Duration> {
 }
 
 /// The controller's clock for schedules: a due and unstarted device fires once, a
-/// dangling one stays visible as uncertain. Nothing is written unless something is due.
+/// dangling one stays visible as uncertain. After registration, only a due device writes.
 pub fn tick(root: &Path) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
     {
         let db = crate::storage::read_database(&path)?;
         let now: i64 = db.query_row("SELECT unixepoch('now')", [], |row| row.get(0))?;
-        if !due_any(&db, u64::try_from(now.max(0)).unwrap_or(0))? {
+        if db
+            .prepare("SELECT 1 FROM workspace_schedules WHERE device=?1")?
+            .exists([DEVICE])?
+            && !due_any(&db, u64::try_from(now.max(0)).unwrap_or(0))?
+        {
             return Ok(Some(rest(&db, u64::try_from(now.max(0)).unwrap_or(0))?));
         }
     }
     let mut db = crate::storage::database(&path)?;
     let tx = crate::journal::store::begin(&mut db)?;
     let at: i64 = tx.query_row("SELECT unixepoch('now')", [], |row| row.get(0))?;
-    run_due(&tx, u64::try_from(at.max(0)).unwrap_or(0))?;
+    tx.execute(
+        "INSERT OR IGNORE INTO workspace_schedules(device,interval_seconds,next_due_at) VALUES(?1,?2,?3+?2)",
+        params![DEVICE, i64::try_from(generated::period())?, at],
+    )?;
+    run_due(&tx, root, u64::try_from(at.max(0)).unwrap_or(0))?;
     tx.commit()?;
     Ok(None)
 }
 
 /// Every registered device, uncertain ones first, for the company index.
 pub fn project(db: &Connection) -> Result<Vec<ScheduleView>> {
-    Ok(db
+    let mut views = db
         .prepare("SELECT s.device,s.interval_seconds,strftime('%Y-%m-%dT%H:%M:%SZ',s.next_due_at,'unixepoch'),strftime('%Y-%m-%dT%H:%M:%SZ',s.last_started_at,'unixepoch'),strftime('%Y-%m-%dT%H:%M:%SZ',s.last_finished_at,'unixepoch'),s.last_result,EXISTS(SELECT 1 FROM workspace_schedule_runs r WHERE r.device=s.device AND r.finished_at IS NULL) FROM workspace_schedules s ORDER BY 7 DESC,s.device")?
         .query_map([], |row| {
             let pending: bool = row.get(6)?;
@@ -149,7 +166,15 @@ pub fn project(db: &Connection) -> Result<Vec<ScheduleView>> {
                     "waiting"
                 },
                 last_result: row.get(5)?,
+                premortem: None,
             })
         })?
-        .collect::<rusqlite::Result<Vec<ScheduleView>>>()?)
+        .collect::<rusqlite::Result<Vec<ScheduleView>>>()?;
+    if let Some(view) = views.iter_mut().find(|v| v.device == DEVICE) {
+        view.premortem = premortem::latest(db)?;
+        if view.premortem.is_none() && view.last_result.is_some() {
+            view.last_result = Some("No goal evidence".into());
+        }
+    }
+    Ok(views)
 }

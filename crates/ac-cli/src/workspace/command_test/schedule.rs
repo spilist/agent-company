@@ -27,7 +27,8 @@ fn schedule(w: &Workspace) -> Value {
     w.show()["schedules"]
         .as_array()
         .unwrap()
-        .first()
+        .iter()
+        .find(|s| s["device"] != "goal-premortem")
         .cloned()
         .unwrap_or(Value::Null)
 }

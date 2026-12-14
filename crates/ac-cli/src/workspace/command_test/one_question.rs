@@ -155,7 +155,7 @@ fn recognize(w: &Workspace, task: &str, question: &str, comment: &str, choice: &
            "basis":thread(w,task)["basis"],"comment":comment,"digest":c["source"]["snapshot"],"choice":choice})
 }
 
-fn reported_install() -> (Workspace, String) {
+pub(super) fn reported_install() -> (Workspace, String) {
     let w = Workspace::new();
     let main = start(&w);
     let (_, task) = create_work(&w, &main);

@@ -1,5 +1,51 @@
 // Generated from workspace/schedule/spec/Schedule.lean.
-pub const RULES: &str = "A periodic device is due once the clock reaches its next due time. A due device starts only when no run for it is dangling; a dangling run is uncertain and never refires. A finished run advances the next due by the stored interval. A duplicate record of the same due names the same run key and creates no second run. A restarted controller keeps the stored record, so a missed due fires once when no run is dangling or stays uncertain when one is. A schedule run writes to the store and the index only and posts no per-run message to main.\n";
+pub const RULES: &str = "A periodic device is due once the clock reaches its next due time. A due device starts only when no run for it is dangling; a dangling run is uncertain and never refires. A finished run advances the next due by the stored interval. A duplicate record of the same due names the same run key and creates no second run. A restarted controller keeps the stored record, so a missed due fires once when no run is dangling or stays uncertain when one is. The goal premortem samples accepted work every three hours. An unpaused report waiting at least three hours gets one notice to main. Posting is not assessment.\n";
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn period() -> u64 {
+    10800
+}
+
+/// A report stays outstanding through a hold, delivery or receipt.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn risk(age: u64, paused: bool, told: bool, routed: bool) -> String {
+    if paused {
+        "paused".to_owned()
+    } else if age < period() {
+        "watching".to_owned()
+    } else if told {
+        "outstanding".to_owned()
+    } else if routed {
+        "notify".to_owned()
+    } else {
+        "awaiting route".to_owned()
+    }
+}
+
+/// Commander holds survive changes of judge. A delegated hold is report-local.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn keep_choice(commander_held: bool, commander: bool, same_report: bool) -> bool {
+    commander || (same_report && !commander_held)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn include_goal(closed: bool, previously_open: bool) -> bool {
+    !closed || previously_open
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn departure(assessed: bool) -> String {
+    if assessed {
+        "assessed".to_owned()
+    } else {
+        "no longer current".to_owned()
+    }
+}
 
 /// A due time has arrived once the clock reaches it.
 #[rustfmt::skip]
@@ -81,6 +127,11 @@ impl crate::test_lean::Case for Action {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "period" => period().show(),
+        "risk" => risk(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "keep_choice" => keep_choice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "include_goal" => include_goal(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "departure" => departure(Case::read(&args[0])).show(),
         "due" => due(Case::read(&args[0]), Case::read(&args[1])).show(),
         "should_start" => should_start(Case::read(&args[0]), Case::read(&args[1])).show(),
         "uncertain" => uncertain(Case::read(&args[0])).show(),

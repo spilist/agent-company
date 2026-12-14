@@ -143,8 +143,38 @@ theorem starts_stay_within_finished (events : List Event) (r : Record)
   | nil => exact kept
   | cons head tail ih => exact ih _ (a_step_keeps_starts_within_finished r head kept)
 
+def period : Nat := 10800
+
+/-- A report stays outstanding through a hold, delivery or receipt. -/
+def risk (age : Nat) (paused told routed : Bool) : String :=
+  if paused then "paused"
+  else if age < period then "watching"
+  else if told then "outstanding"
+  else if routed then "notify"
+  else "awaiting route"
+
+/-- Commander holds survive changes of judge. A delegated hold is report-local. -/
+def keepChoice (commanderHeld commander sameReport : Bool) : Bool :=
+  commander || (sameReport && !commanderHeld)
+
+def includeGoal (closed previouslyOpen : Bool) : Bool :=
+  !closed || previouslyOpen
+
+def departure (assessed : Bool) : String :=
+  if assessed then "assessed" else "no longer current"
+
+theorem no_repeat (age : Nat) (paused routed : Bool) :
+    risk age paused true routed ≠ "notify" := by
+  unfold risk
+  split <;> simp_all
+  split <;> decide
+
+theorem old_report_reaches_main (age : Nat) (old : period ≤ age) :
+    risk age false false true = "notify" := by
+  simp [risk, Nat.not_lt.mpr old]
+
 def readable : String :=
-  "A periodic device is due once the clock reaches its next due time. A due device starts only when no run for it is dangling; a dangling run is uncertain and never refires. A finished run advances the next due by the stored interval. A duplicate record of the same due names the same run key and creates no second run. A restarted controller keeps the stored record, so a missed due fires once when no run is dangling or stays uncertain when one is. A schedule run writes to the store and the index only and posts no per-run message to main.\n"
+  "A periodic device is due once the clock reaches its next due time. A due device starts only when no run for it is dangling; a dangling run is uncertain and never refires. A finished run advances the next due by the stored interval. A duplicate record of the same due names the same run key and creates no second run. A restarted controller keeps the stored record, so a missed due fires once when no run is dangling or stays uncertain when one is. The goal premortem samples accepted work every three hours. An unpaused report waiting at least three hours gets one notice to main. Posting is not assessment.\n"
 
 def rustSource : String := ""
 
