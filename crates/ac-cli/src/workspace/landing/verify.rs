@@ -39,6 +39,61 @@ pub(super) struct Trial {
     pub(super) tree: String,
 }
 
+/// A Verify outcome the queue must act on without reading prose. `pending` is in flight and keeps
+/// the publication lane; `failure` needs the worker's repair; infra states are reportable failures
+/// that must not hold later reports.
+#[derive(Debug)]
+pub(super) struct CiHold {
+    pub state: &'static str,
+    pub run_id: Option<String>,
+    pub failed_jobs: Vec<String>,
+    message: String,
+}
+
+impl CiHold {
+    fn pending(message: String) -> Self {
+        Self {
+            state: "pending",
+            run_id: None,
+            failed_jobs: Vec::new(),
+            message,
+        }
+    }
+
+    fn outcome(
+        state: &'static str,
+        run_id: Option<u64>,
+        failed_jobs: Vec<String>,
+        message: String,
+    ) -> Self {
+        Self {
+            state,
+            run_id: run_id.map(|id| id.to_string()),
+            failed_jobs,
+            message,
+        }
+    }
+
+    pub(super) fn facts(&self) -> serde_json::Value {
+        let mut facts = serde_json::json!({"ci": self.state});
+        if let Some(run) = &self.run_id {
+            facts["run_id"] = serde_json::json!(run);
+        }
+        if !self.failed_jobs.is_empty() {
+            facts["failed_jobs"] = serde_json::json!(self.failed_jobs);
+        }
+        facts
+    }
+}
+
+impl std::fmt::Display for CiHold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for CiHold {}
+
 fn tested_pair(ci: Option<Ci>, job: &Value, number: u64, head: &str, base: &str) -> Result<Trial> {
     let prefix = format!("Record tree for PR #{number} base ");
     let mut stamps = rows(job, "steps")?.iter().filter_map(|step| {
@@ -76,7 +131,21 @@ fn tested_pair(ci: Option<Ci>, job: &Value, number: u64, head: &str, base: &str)
     )
 }
 
-fn require_success(run: &Value, event: &str, sha: &str, red: Option<&Path>) -> Result<()> {
+fn jobs_of(gh: &GitHub, run: Option<u64>) -> Result<Vec<Value>> {
+    let Some(run) = run else {
+        return Ok(Vec::new());
+    };
+    let data = get(gh, &format!("actions/runs/{run}/jobs?per_page=100"))?;
+    Ok(rows(&data, "jobs")?.to_vec())
+}
+
+fn require_success(
+    gh: &GitHub,
+    run: &Value,
+    event: &str,
+    sha: &str,
+    red: Option<&Path>,
+) -> Result<()> {
     let conclusion = run["conclusion"].as_str().map(str::to_owned);
     let matches = run["event"] == event
         && run["name"] == "Verify"
@@ -92,17 +161,55 @@ fn require_success(run: &Value, event: &str, sha: &str, red: Option<&Path>) -> R
     }
     if !generated::ci_success(current, &conclusion) {
         if !matches {
-            return Err(format!(
-                "No matching Verify {event} run for {sha}. Observed result is for {} {} on {} at {}",
+            return Err(CiHold::pending(format!(
+                "No matching Verify {event} run for {sha}. Latest result is for {} {} on {} at {}",
                 run["name"], run["event"], run["head_branch"], run["head_sha"]
-            )
+            ))
             .into());
         }
         let status = field(run, "status")?;
         let outcome = conclusion.as_deref().unwrap_or("unavailable");
-        return Err(
-            format!("Verify {event} for {sha} has status {status}, conclusion {outcome}").into(),
-        );
+        if status != "completed" {
+            return Err(CiHold::pending(format!(
+                "Verify {event} for {sha} has status {status}, conclusion {outcome}"
+            ))
+            .into());
+        }
+        // A failed main run is never evidence that this worker needs repair.
+        if event == "push" {
+            return Err(
+                format!("Verify push for {sha} has status {status}, conclusion {outcome}").into(),
+            );
+        }
+        let run_id = run["id"].as_u64();
+        let state = match conclusion.as_deref() {
+            Some("failure") => "failure",
+            Some("cancelled") => "cancelled",
+            Some("startup_failure") => "startup_failure",
+            Some("timed_out") => "timed_out",
+            _ => {
+                return Err(format!(
+                    "Verify {event} for {sha} has status {status}, conclusion {outcome}"
+                )
+                .into());
+            }
+        };
+        let failed_jobs = if state == "failure" {
+            jobs_of(gh, run_id)?
+                .iter()
+                .filter(|job| job["conclusion"] == "failure")
+                .filter_map(|job| job["name"].as_str().map(str::to_owned))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        return Err(CiHold::outcome(
+            state,
+            run_id,
+            failed_jobs,
+            format!("Verify {event} for {sha} has status {status}, conclusion {outcome}"),
+        )
+        .into());
     }
     Ok(())
 }
@@ -140,9 +247,8 @@ pub(super) fn verify(
         &format!("actions/workflows/verify.yml/runs?event={event}&{query}&per_page=1"),
     )?;
     let Some(run) = rows(&runs, "workflow_runs")?.first() else {
-        return Err(format!("No Verify {event} run found for {sha}").into());
+        return Err(CiHold::pending(format!("No Verify {event} run found for {sha}")).into());
     };
-    require_success(run, event, sha, pr.is_none().then_some(red))?;
     if let Some((number, base)) = pr
         && !rows(run, "pull_requests")?.iter().any(|p| {
             p["number"] == number
@@ -153,6 +259,7 @@ pub(super) fn verify(
     {
         return Err(format!("Verify run does not identify PR #{number} at PR base {base}").into());
     }
+    require_success(gh, run, event, sha, pr.is_none().then_some(red))?;
     let id = run["id"].as_u64().ok_or("Missing Verify run ID")?;
     let path = format!("actions/runs/{id}");
     if let Some((number, base)) = pr {
@@ -182,7 +289,7 @@ pub(super) fn verify(
     // The latest success is a prerequisite. Only the original attempt supplies proof.
     let first = format!("{path}/attempts/1");
     let original = get(gh, &first)?;
-    require_success(&original, "push", sha, None)?;
+    require_success(gh, &original, "push", sha, None)?;
     let data = get(gh, &format!("{first}/jobs?per_page=100"))?;
     let aggregate = passed(&data, id, sha, "verify")?;
     if original["id"] != id

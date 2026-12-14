@@ -3,6 +3,16 @@ use super::{Result, generated, github::GitHub};
 use crate::storage::digest;
 use serde_json::{Value, json};
 
+#[derive(Debug)]
+pub(super) struct ReviewPending;
+
+impl std::fmt::Display for ReviewPending {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("No complete Independent review · Ready for this head and base yet")
+    }
+}
+impl std::error::Error for ReviewPending {}
+
 pub(super) struct Receipt {
     pub evidence: Value,
 }
@@ -19,7 +29,7 @@ pub(super) fn snapshot(
     base: &str,
     items: &[Value],
 ) -> Result<Receipt> {
-    let missing = "No complete Independent review · Ready for this head and base yet";
+    let missing = "Incomplete independent review record";
     let mut records = Vec::new();
     let mut selected = None;
     for item in items {
@@ -49,7 +59,7 @@ pub(super) fn snapshot(
         // Include edits and every subsequent comment, without interpreting reply text.
         records.push(json!([id, author, item["updated_at"], body]));
     }
-    let (id, review) = selected.ok_or(missing)?;
+    let (id, review) = selected.ok_or(ReviewPending)?;
     let discussion = digest(&serde_json::to_vec(&records)?);
     Ok(Receipt {
         evidence: json!({

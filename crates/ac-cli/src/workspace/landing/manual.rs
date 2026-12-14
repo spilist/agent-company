@@ -105,6 +105,18 @@ fn reserve(path: &Path, value: impl std::fmt::Display) -> Result<()> {
 mod verification;
 use verification::verify;
 
+/// A pending external review is in-flight work: the queue keeps the publication lane for it.
+pub(super) fn review_pending(error: &(dyn std::error::Error + 'static)) -> bool {
+    error.downcast_ref::<external::ReviewPending>().is_some()
+}
+
+/// Structured Verify facts for a failure the queue can act on without reading prose.
+pub(super) fn ci_facts(error: &(dyn std::error::Error + 'static)) -> Option<Value> {
+    error
+        .downcast_ref::<verification::CiHold>()
+        .map(verification::CiHold::facts)
+}
+
 pub(super) fn report<'a>(view: &'a Value, task: &str) -> Result<&'a Value> {
     let actor = field(view, "actor")?;
     let entry = rows(&view["journal"], "tasks")?

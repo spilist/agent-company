@@ -244,43 +244,43 @@ fn builtin_provider_flow(mode: u8) {
     }
     if matches!(mode, 2 | 4 | 7 | 9 | 10 | 12) {
         let deadline = Instant::now() + Duration::from_secs(30);
-        if mode == 4 {
+        if matches!(mode, 2 | 7) {
+            std::thread::sleep(Duration::from_secs(6));
+        } else {
+            // Observe the supervisor's result before checking that it withheld the merge.
+            let expected = if mode == 4 {
+                "red main"
+            } else {
+                "검토 없음"
+            };
             loop {
                 let view = w.show();
-                let seen = view["conditions"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|c| c["subject"] == "red main");
-                if seen || Instant::now() >= deadline {
-                    assert!(seen, "red main must be visible on the board");
+                let seen = if mode == 4 {
+                    view["conditions"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|c| c["subject"] == expected)
+                } else {
+                    view["comments"].as_array().unwrap().iter().any(|c| {
+                        c["thread"] == "ws-request-task"
+                            && c["body"].as_str().unwrap_or("").contains(expected)
+                    })
+                };
+                if seen {
                     break;
                 }
+                assert!(
+                    Instant::now() < deadline,
+                    "missing {expected} for mode {mode}"
+                );
                 std::thread::sleep(Duration::from_millis(200));
             }
-        } else {
-            std::thread::sleep(Duration::from_secs(6));
         }
-        assert!(!count.exists(), "changed or red main must not merge");
+        assert!(!count.exists(), "held report must not merge");
         assert_request_phase(&w);
         if mode == 4 {
             assert!(fs::read_to_string(&trace).unwrap().lines().next().is_some());
-        }
-        if matches!(mode, 9 | 10 | 12) {
-            let view = w.show();
-            let body = view["comments"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|c| {
-                    c["thread"] == "ws-request-task"
-                        && c["body"].as_str().unwrap_or("").contains("검토 없음")
-                })
-                .map(|c| c["body"].as_str().unwrap_or("").to_owned());
-            assert!(
-                body.is_some(),
-                "review unavailable must be shown as 검토 없음"
-            );
         }
         return;
     }
