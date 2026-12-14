@@ -90,6 +90,25 @@ OpenCode Go reads usage over HTTP and does not require its CLI for that request.
 An executable that resolves but fails during startup or returns unusable data can still yield `usage unavailable`.
 The collector uses its existing refresh cycle and never runs a login shell for discovery.
 
+### Starting the service fixture
+
+In CI run 49257742225 the service test stopped at `service_path.rs:31` with `Text file busy` before either the installer output or the survey could establish a result for that invocation.
+The fixture copied the script at line 8 and requested direct execution at line 22.
+A concurrent fork can retain a writable descriptor after the copying thread closes it.
+With a temporary home and `PATH=/usr/bin:/bin`, retaining that descriptor in a child reproduced errno 26 on the copy.
+Closing it restored direct execution.
+The CI run did not identify the descriptor holder.
+
+The fixture now links the vendored installer once during setup, like the other executable fixtures.
+Direct execution preserves the script path in `$0` and checks the declared interpreter without opening the executable for writing.
+While the copy was busy the link reached argument processing.
+Explicitly invoking a shell on the copy also reproduced the original 871 bytes of help output, but introduced a shell call rejected by the source check.
+The normal test omitted the descriptor hold and could pass without exposing the setup failure.
+The native gate still requires the generated service paths to reach the collector and survey on both simulated platforms.
+The upgrade build fixture separately commits a repository before executing its installer.
+The profile test replaces the CLI to exercise a failed launch.
+Neither establishes another occurrence of this setup failure.
+
 ### Existing Linux service
 
 Only the installation owner runs these commands.

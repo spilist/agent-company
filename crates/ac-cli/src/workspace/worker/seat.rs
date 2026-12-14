@@ -350,7 +350,7 @@ fn tick(
         );
         return Ok(Some(Duration::from_secs(2)));
     }
-    super::usage::periodic();
+    super::usage::periodic(store);
     let policy = super::machines::pull::policy(store)?;
     let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
     // Even the most favorable board cannot start a worker without a slot.
