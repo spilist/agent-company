@@ -44,7 +44,7 @@ The daily job is the smallest form of that audit that can run every day.
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | The survivor registry and mutation runner | Handwritten | Mutation and Cargo require file and process access | Check the runner status on unregistered survivors and stale registry entries |
-| Publication of a completed run and propagation of failures | Handwritten | The launcher handles atomic file replacement and process exit codes around the existing slot and workspace commands | [Service and board probes](<reviews/Mutation Publication.md>) |
+| Publication of a completed run and propagation of failures | Handwritten | The launcher handles atomic file replacement and process exit codes around the existing slot and workspace commands | [Service and board probes](<reviews/Mutation Publication.md>) and `many_survivors_keep_the_test_review_and_its_unknown_never_fails_the_run` |
 | Whether the daily test review reads clear and whether its reviewed commit may advance | Lean | | `testReviewClear` and `testReviewAdvances` in the shared compare |
 | Listing changed test files and recording an advance in the registry | Handwritten | Reading git objects and writing the registry need file and process access | `each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_commit` and the retro command test |
 
@@ -85,7 +85,8 @@ Reconsider a Cargo-level mutation tool only if the operator set here misses a cl
 Mutant survival does not say whether a newly added test is needed, so the same daily run also shows the tests that changed for a person to review.
 The requirements quote input 1998, whose author is not recorded: "첫화면에 입력창이 없어야 통과 이런거 완전 강결합이고 네거티브한 테스트는 다 지우는 게 맞음".
 `test_review.reviewed` in the registry is the last commit through which changed tests were reviewed.
-`ac mutation review` lists every file outside `vendor/` changed since then that holds tests on either side, read conservatively: any path with a `test` segment or a `_cases.rs` name (specs, fixtures, helpers, case tables) and any Rust file with a `#[test]` marker, with the test markers added and removed in its diff.
+`ac mutation review` lists every file outside `vendor/` changed since then that holds tests on either side, read conservatively: any path with a `test` segment or a `_cases.rs` name (specs, fixtures, helpers, case tables) and any Rust file with a `#[test]` marker or an assertion line, such as a self-test runner or a process double, with the test markers added and removed in its diff.
+Lean theorems and TLA+ invariants are not listed; their proofs and model checks guard them in `cargo xtask verify`.
 It infers no duplicates and parses no test bodies, so an ambiguous file stays listed rather than being judged by a heuristic.
 The reading `mutation test review` is attention while any listed file is not reviewed, ok only when none changed since the reviewed commit, and unknown when that commit is missing, unreachable or not an ancestor of the checked revision, or when git cannot read a side that exists.
 Its summary names the range, the head date and the last review in the history; the cause of an unknown is cut to one line so the observe is never refused for it.

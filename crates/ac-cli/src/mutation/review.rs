@@ -25,8 +25,9 @@ fn marks(line: &str) -> bool {
 }
 
 /// A path that holds tests on either side, read conservatively: anything whose path names a test
-/// (specs, fixtures, helpers, case runners), and Rust source with a test marker. A side that exists
-/// and cannot be read is an error, never "no tests".
+/// (specs, fixtures, helpers, case runners), and Rust source with a test marker or an assertion
+/// line, such as a self-test runner or a process double. A side that exists and cannot be read is
+/// an error, never "no tests".
 fn holds_tests(dir: &Path, sides: &[(&str, bool)], path: &str) -> Result<bool, String> {
     if path.starts_with("vendor/") {
         return Ok(false);
@@ -41,7 +42,7 @@ fn holds_tests(dir: &Path, sides: &[(&str, bool)], path: &str) -> Result<bool, S
         if *present
             && git(dir, &["cat-file", "-p", &format!("{rev}:{path}")])?
                 .lines()
-                .any(marks)
+                .any(|l| marks(l) || l.trim_start().starts_with("assert"))
         {
             return Ok(true);
         }
@@ -65,9 +66,13 @@ fn changed(dir: &Path, reviewed: &str, to: &str) -> Result<Listing, String> {
         .map_err(|_| format!("{reviewed} is not an ancestor of {head}"))?;
     git(dir, &["merge-base", "--is-ancestor", &head, "HEAD"])
         .map_err(|_| format!("{head} is not an ancestor of HEAD"))?;
-    let date = git(dir, &["show", "-s", "--format=%cs", &head])?
-        .trim()
-        .to_owned();
+    // Both ends' dates, so a backlog of several days never reads as one day's change.
+    let day = |rev: &str| -> Result<String, String> {
+        Ok(git(dir, &["show", "-s", "--format=%cs", rev])?
+            .trim()
+            .to_owned())
+    };
+    let date = format!("{} to {}", day(reviewed)?, day(&head)?);
     let listing = git(
         dir,
         &[
@@ -92,7 +97,19 @@ fn changed(dir: &Path, reviewed: &str, to: &str) -> Result<Listing, String> {
         if !holds_tests(dir, &sides, path)? {
             continue;
         }
-        let diff = git(dir, &["diff", "-U0", reviewed, &head, "--", path])?;
+        let diff = git(
+            dir,
+            &[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "-U0",
+                reviewed,
+                &head,
+                "--",
+                path,
+            ],
+        )?;
         let count = |sign: char| {
             diff.lines()
                 .filter(|l| !l.starts_with("+++") && !l.starts_with("---"))

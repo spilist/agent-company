@@ -176,6 +176,7 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
             ("src/gone.rs", Some(&test("leaves", "assert!(left())"))),
             ("src/pay.rs", Some("fn pay() {}\n")),
             ("src/pay_test/helpers.rs", Some(&helper("assert!(paid())"))),
+            ("tools/hook.rs", Some(&helper("assert!(hooked())"))),
             ("tools/unit_cases.rs", Some("fn case() {}\n")),
         ],
     );
@@ -192,8 +193,8 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
         (reading["level"].as_str(), detail["state"].as_str()),
         (Some("ok"), Some("unchanged"))
     );
-    // Next day: a duplicate arrives beside the test it repeats, a test file goes, a helper and a
-    // case table without test markers change, and plain source changes.
+    // Next day: a duplicate arrives beside the test it repeats, a test file goes, a helper, a
+    // self-test runner and a case table without test markers change, and plain source changes.
     let day2 = commit(
         dir,
         &[
@@ -204,6 +205,7 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
                 "src/pay_test/helpers.rs",
                 Some(&helper("assert!(paid_once())")),
             ),
+            ("tools/hook.rs", Some(&helper("assert!(hooked_once())"))),
             ("tools/unit_cases.rs", Some("fn case() { }\n")),
         ],
     );
@@ -215,6 +217,7 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
             {"file":"src/a.rs","status":"M","tests_added":1,"tests_removed":0},
             {"file":"src/gone.rs","status":"D","tests_added":0,"tests_removed":1},
             {"file":"src/pay_test/helpers.rs","status":"M","tests_added":0,"tests_removed":0},
+            {"file":"tools/hook.rs","status":"M","tests_added":0,"tests_removed":0},
             {"file":"tools/unit_cases.rs","status":"M","tests_added":0,"tests_removed":0}
         ])
     );
@@ -262,7 +265,7 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
     assert_eq!(read()["test_review"]["reviewed"], day3);
     assert_eq!(
         read()["test_review"]["history"],
-        json!([{"from":day1,"to":day3,"date":"day3","files":4,"reason":reason}])
+        json!([{"from":day1,"to":day3,"date":"day3","files":5,"reason":reason}])
     );
     let (reading, detail, _) = at(&read());
     assert_eq!(reading["level"], "attention");
@@ -279,8 +282,28 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
         (reading["level"].as_str(), detail["state"].as_str()),
         (Some("ok"), Some("unchanged"))
     );
-    // A review cannot go back before the reviewed commit.
+    // A review cannot go back before the reviewed commit, nor leave the checked-out history.
     assert!(review::advance(dir, &registry, reason, &day2, "day3").is_err());
+    let side = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "commit-tree",
+            &format!("{day3}^{{tree}}"),
+            "-p",
+            &day3,
+            "-m",
+            "side",
+        ])
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "fixture")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "fixture")
+        .output()
+        .unwrap();
+    let side = String::from_utf8(side.stdout).unwrap();
+    assert!(review::advance(dir, &registry, reason, side.trim(), "day3").is_err());
+    assert_eq!(read()["test_review"]["reviewed"], day3);
     // It recurs the next day, in a browser spec too, and is shown again until reviewed.
     let spec = "test('no banner', async ({ page }) => {\n  await expect(page.getByText('Banner')).not.toBeVisible();\n});\n";
     commit(dir, &[("web/tests/pay.spec.ts", Some(spec))]);
