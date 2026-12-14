@@ -145,10 +145,15 @@ inductive Standing where
   | finishing | quit | stalled | working
   deriving Repr, DecidableEq
 
+/-- A gone pane releases its slot after an exit mark, while its session holds the conversation, or
+once the session reported and `enter` wrote the agent's exit status: a person may quit an agent
+whose input nobody can type into safely, such as OpenCode, and its pane ends without a typed exit.
+An empty Overlord listing alone never releases a reported worker: a tmux error yields one while
+the agent still runs. -/
 def stand (f : Facts) : Standing :=
   if f.gone then
-    (if f.dirty then (if f.marked || f.assigned then .leftWork else .vanished)
-     else if f.marked || f.assigned then .released else .vanished)
+    (if f.dirty then (if f.marked || f.assigned || (f.reported && f.exited) then .leftWork else .vanished)
+     else if f.marked || f.assigned || (f.reported && f.exited) then .released else .vanished)
   else if f.assigned && !f.alive && f.exited && f.matching then
     (if f.marked then .ended else if f.dirty then .leftWork else .released)
   else if !f.matching then .foreign
@@ -209,8 +214,14 @@ theorem a_pane_is_closed_exactly_when_marked_matching_and_owing_no_report :
       ((f.assigned = true ∧ f.alive = false ∧ f.exited = true) ∨ (f.taken = false ∨ f.reported = true)) := by facts
 
 theorem a_slot_is_released_exactly_after_its_dead_pane_is_gone_with_no_uncommitted_work :
-    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ f.assigned = true)) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
+    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ f.assigned = true ∨ (f.reported = true ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
   facts
+
+/-- A pane missing from one Overlord listing, with no exit mark, no exit status and no assignment,
+never releases the slot: the agent may still run there. -/
+theorem a_missing_pane_alone_never_releases_a_worker :
+    ∀ f : Facts, f.gone = true → f.marked = false → f.assigned = false → f.exited = false →
+      (stand f).act ≠ .release := by facts
 
 theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_or_asks_a_person :
     ∀ f : Facts, (stand f).act = .wait ↔ f.gone = false ∧ f.matching = true ∧ f.marked = false ∧
