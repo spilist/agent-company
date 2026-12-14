@@ -492,7 +492,9 @@ for (const width of [390, 1280]) test(`every Overlord host opens its own pane an
   await expect(list.locator('.tree-pane.row.stale')).toHaveCount(0);
   await expect(terminalHost(page, 'here')).not.toContainText('unavailable');
   await expect(terminalHost(page, 'far')).toContainText('Ready · OpenCode');
-  await expect(terminalHost(page, 'survey-only')).toContainText('unavailable');
+  const missing = terminalHost(page, 'survey-only');
+  await expect(missing).toContainText('unavailable');
+  expect(await missing.locator('h2').evaluate(h => h.scrollWidth <= h.clientWidth)).toBe(true);
   await expect(terminalHost(page, 'idle')).not.toContainText('unavailable');
   await expect(list.locator('.empty-host .proj')).toHaveText(['no panes']);
   await expect(terminalHost(page, 'asleep')).toContainText('unavailable');
@@ -534,23 +536,25 @@ test('a list request cancelled by leaving for a terminal shows no outage', async
   const asked = await openTerminals(page, 390, () => (cancel ? (cancel = false, 'abort') : [{ name: 'here', sessions: [terminalPane('codex')] }]));
   const list = page.getByLabel('Overlord terminals');
   await expect(list.locator('[data-tree-id="here|%1"]')).toBeVisible();
-  // The navigation is dropped, so the page stays to be looked at while its request is cancelled.
   await page.route('https://overlord.test/**', route => route.abort('aborted'));
   await list.locator('[data-tree-id="here|%1"]').click({ noWaitAfter: true });
   cancel = true;
   await page.clock.runFor(5000);
   await expect.poll(() => cancel).toBe(false);
-  await expect.poll(() => asked.length).toBe(2);
+  expect(asked).toHaveLength(2);
   await expect(list.locator('[data-tree-id="here|%1"]')).not.toHaveClass(/stale/);
-  await expect(list).not.toContainText('unavailable');
+  await expect(terminalHost(page, 'here')).not.toContainText('unavailable');
   await expect(page.getByText('Terminal list unavailable')).toHaveCount(0);
 });
 
 test('Terminals asks once per reading whatever the host count, and not at all once closed', async ({ page }) => {
-  const asked = await openTerminals(page, 1280, () => [{ name: 'a', sessions: [terminalPane('codex')] }, { name: 'b', sessions: [terminalPane('codex')] }, { name: 'c', sessions: [] }]);
+  let read = 0;
+  const asked = await openTerminals(page, 1280, () => [{ name: 'a', sessions: [terminalPane('codex')] }, { name: 'b', sessions: [terminalPane('codex')] }, { name: 'c' + ++read, sessions: [] }]);
   await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="b|%1"]')).toBeVisible();
-  await page.clock.runFor(10_000);
-  await expect.poll(() => asked.length).toBe(3);
+  for (const host of ['c2', 'c3']) {
+    await page.clock.runFor(5000);
+    await expect(terminalHost(page, host)).toBeVisible();
+  }
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
   await expect(page.getByLabel('Overlord terminals')).toHaveCount(0);
   await page.clock.runFor(30_000);
@@ -577,7 +581,6 @@ for (const first of [false, true]) test(`a request cancelled by opening a termin
   lost = 2;
   await page.clock.runFor(3000);
   await expect.poll(() => lost).toBe(1);
-  // The miss before was answered, so this one is again only a miss: nothing red at any moment.
   await expect(page.locator('body')).not.toHaveAttribute('data-flashed', 'yes');
   await expect(banner).toHaveCount(0);
   await page.clock.runFor(3000);

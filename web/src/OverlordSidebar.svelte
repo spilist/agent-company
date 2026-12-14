@@ -60,7 +60,10 @@
 </section>
 <style>
   p, .summary { color: var(--dim); }
-  .summary { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; grid-column: 1 / -1; justify-self: end; font: 400 var(--fs-tag) var(--mono); }
+  section :global(.machine) { display: flex; flex-wrap: wrap; height: auto; min-height: 24px; }
+  section :global(.machine h2) { mask-image: none; white-space: normal; overflow-wrap: anywhere; }
+  section :global(.machine-stats) { display: block; margin-left: auto; }
+  .summary { overflow-wrap: anywhere; font: 400 var(--fs-tag) var(--mono); }
   /* Overlord dims a host's last panes once it stops answering; ac does not load that stylesheet. */
   section :global(.tree-pane.row.stale) { opacity: 0.4; }
 </style>
