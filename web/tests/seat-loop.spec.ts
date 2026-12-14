@@ -161,7 +161,8 @@ for (const width of [390, 1280]) {
       const local = cell('local Codex');
       const detail = page.getByRole('region', { name: 'CLI details' });
       await expect(code).toHaveAccessibleName(/Ready, Test only/, { timeout: 15000 });
-      await expect(code).toHaveAccessibleName(/No auto-starts from this workspace/, { timeout: 1500 });
+      // A peer has no remote-only verdict: it reads the same Auto label as this machine.
+      await expect(code).toHaveAccessibleName(/Test only, Auto off$/, { timeout: 1500 });
       await expect(code.locator('time')).toHaveCount(0);
       await expect(table.getByRole('columnheader').first()).toHaveText('Auto off');
       await expect(other).toHaveText('Config');
@@ -181,7 +182,10 @@ for (const width of [390, 1280]) {
       });
       const help = table.getByRole('button', { name: /About readiness/ });
       await help.press('Enter');
-      await expect(page.getByRole('region', { name: 'About readiness' })).toContainText('Dates show the last report');
+      const about = page.getByRole('region', { name: 'About readiness' });
+      await expect(about).toContainText('Dates show the last report');
+      await expect(about).toContainText('↻ marks a report from an automatic start.');
+      await expect(about).toContainText("A peer's timer is not observed, so a peer never shows Auto in use; there Auto unconfirmed means no current evidence, not a failure.");
       await shot(page, info, `help-${width}`);
       await help.press('Enter');
       await expect(page.getByRole('region', { name: 'About readiness' })).toHaveCount(0);
@@ -199,7 +203,7 @@ for (const width of [390, 1280]) {
       await shot(page, info, `host-${width}`);
       await code.click();
       await expect(detail).toContainText('laptop · Codex · Ready');
-      await expect(detail).toContainText('No auto-starts from this workspace');
+      await expect(detail.locator('.meta')).toContainText('Auto off');
       await expect(detail.getByText(/Test ·/)).toBeVisible();
       await expect(detail).toContainText('Check the install guide');
       await shot(page, info, `ready-${width}`);
@@ -212,6 +216,15 @@ for (const width of [390, 1280]) {
       await expect(code.locator('time')).toBeInViewport();
       await expect(code.locator('time')).toHaveText(/\d+\/\d+/);
       await expect(code).not.toHaveAccessibleName(/Test only/);
+      await expect(code).toHaveAccessibleName(/Last report [^·]+, Auto off$/);
+      await expect(code.locator('.auto')).toHaveCount(0);
+      // The controller registered this peer start, so the report is marked as automatic.
+      const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'));
+      ledger.exec("CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;");
+      ledger.prepare("INSERT INTO peer_starts VALUES(?, ?, 'laptop', '{}', 1, 1, 'codex', 'finished')").run(session, task);
+      ledger.close();
+      await expect(code).toHaveAccessibleName(/ · Automatic, Auto off$/, { timeout: 15000 });
+      await expect(code.locator('time')).toHaveText(/^↻\d+\/\d+$/);
       await expect(other).toHaveAccessibleName(/Ready/);
       await other.click();
       await expect(detail).toContainText('Eligible for a free start.');
@@ -247,6 +260,10 @@ for (const width of [390, 1280]) {
       write('worker-peers.json', { laptop: { ...refreshed, agents: { ...refreshed.agents, agy: { ...missing, missing_cli_at: Date.now() } } }, server });
       await expect(problem).toHaveAttribute('aria-pressed', 'false');
       await code.click();
+      await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
+      await expect(code).toHaveAccessibleName(/Ready, Last report .* · Automatic, Auto unconfirmed$/);
+      await expect(detail.locator('.meta')).toContainText('Auto unconfirmed');
+      await shot(page, info, `peer-auto-${width}`);
       const expires = Date.now() + 7000;
       write('worker-peers.json', { laptop: { ...refreshed, checked_at: expires - 1_200_000 }, server });
       await expect(code).toHaveAccessibleName(/Ready/);
@@ -262,6 +279,10 @@ for (const width of [390, 1280]) {
       await expect(code.locator('time')).toHaveAttribute('datetime', reported);
       await expect(detail).toContainText('No current CLI check');
       await shot(page, info, `no-reading-report-${width}`);
+      // Moving the run to this machine drops the peer start it no longer matches.
+      const cleared = new DatabaseSync(join(f.store, 'worker-resume.sqlite'));
+      cleared.exec('DELETE FROM peer_starts');
+      cleared.close();
       write('worker-runs.json', [{ ...run, host: 'local', test: false }]);
       await expect(local.locator('time')).toHaveAttribute('datetime', reported, { timeout: 15000 });
       await expect(code).toHaveCount(0);
@@ -372,14 +393,18 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await f.say(page);
     await f.enroll();
     const session = 'fixture-codex';
-    const task = (await f.apply(session, { operation: 'open', title: 'Search the guide', body: 'Read it.', requirements: 'Find a page.', session, consumer: 'commander' })).result.object;
-    const basis = () => f.thread(task).basis.task!.expected;
-    const take = await f.apply(session, { operation: 'take', task, expected: basis() });
-    const evidence = [{ reference: 'ac:product:guide-search', observation: 'Counterexample: No result.\nRuled out by opening the page.' }];
-    const commit = 'a'.repeat(40);
-    const reported = await f.apply(session, { operation: 'report', task, expected: basis(), sortie: take.result.key, summary: 'Checked.', commit, gate: { status: 'pass', observation: 'Tested' }, evidence: [{ reference: 'guide', observation: 'Found the page.' }] });
-    const report = reported.result.key;
-    await f.apply('commander', { operation: 'assess', task, expected: basis(), report, verdict: 'accept', summary: 'Result inspected.', evidence });
+    async function accept(title: string, product: string, commit: string, observation: string) {
+      const task = (await f.apply(session, { operation: 'open', title, body: 'Read it.', requirements: 'Find a page.', session, consumer: 'commander' })).result.object;
+      const basis = () => f.thread(task).basis.task!.expected;
+      const take = await f.apply(session, { operation: 'take', task, expected: basis() });
+      const evidence = [{ reference: 'ac:product:' + product, observation: 'Counterexample: No result.\nRuled out by ' + observation }];
+      const reported = await f.apply(session, { operation: 'report', task, expected: basis(), sortie: take.result.key, summary: 'Checked.', commit, gate: { status: 'pass', observation: 'Tested' }, evidence: [{ reference: 'guide', observation: 'Found the page.' }] });
+      const report = reported.result.key;
+      await f.apply('commander', { operation: 'assess', task, expected: basis(), report, verdict: 'accept', summary: 'Result inspected.', evidence });
+      return { task, report, commit, receipt: JSON.stringify(evidence[0]) };
+    }
+    const search = await accept('Search the guide', 'guide-search', 'a'.repeat(40), 'opening the page.');
+    const bookmark = await accept('Save the page', 'bookmark', 'b'.repeat(40), 'reopening the bookmark.');
     await page.goto(f.origin + '/agent-company/');
     await page.getByRole('button', { name: 'Tokens', exact: true }).click();
     const summary = page.getByText('AC usage & weekly change', { exact: true });
@@ -390,18 +415,21 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     expect(await (await response).text()).not.toContain('never render');
     const panel = page.getByRole('region', { name: 'Usage breakdown' });
     await expect(panel).toContainText('143 observed tokens');
+    await expect(panel).toContainText('Local AC sessions only.');
+    await expect(panel).toContainText('Remote usage unobserved.');
     await expect(panel).toContainText('Cache read 600');
     await expect(panel).toContainText('Input including writes 40');
     await expect(panel).toContainText('Missing fields');
     await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
     await expect(panel).toContainText('No weekly readings');
-    await panel.getByText(/1 accepted/).click();
+    await panel.getByText(/2 accepted/).click();
     await expect(panel).toContainText('Tokens per change unavailable');
     await expect(panel.locator('.total').first()).toContainText('main111');
     await f.stop();
     const journal = new DatabaseSync(join(f.store, 'journal.sqlite3'));
     journal.exec('CREATE TABLE IF NOT EXISTS landing_progress(task,report,status,review_commit,review_receipt)');
-    journal.prepare('INSERT INTO landing_progress(task,report,status,review_commit,review_receipt) VALUES (?,?,?,?,?)').run(task, report, 'done', commit, JSON.stringify(evidence[0]));
+    const install = journal.prepare('INSERT INTO landing_progress(task,report,status,review_commit,review_receipt) VALUES (?,?,?,?,?)');
+    for (const { task, report, commit, receipt } of [search, bookmark]) install.run(task, report, 'done', commit, receipt);
     journal.close();
     const db = new DatabaseSync(join(f.store, 'usage.sqlite3'));
     db.exec("INSERT INTO accounts VALUES (1,'codex','private')");
@@ -412,9 +440,9 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await panel.getByRole('button', { name: '1h', exact: true }).click();
     await expect(panel).toContainText('111 observed tokens');
     await expect(panel).toContainText('50% · +2 pp');
-    await panel.getByText(/1 accepted/).click();
-    await expect(panel).toContainText('111 observed tokens per verified change');
-    await expect(panel.getByRole('link', { name: 'Search the guide' })).toHaveAttribute('href', new RegExp(task + '$'));
+    await panel.getByText(/2 accepted/).click();
+    await expect(panel).toContainText('56 observed tokens per verified change');
+    await expect(panel.getByRole('link', { name: 'Search the guide' })).toHaveAttribute('href', new RegExp(search.task + '$'));
     await expect(panel).not.toContainText('private');
     expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await shot(page, info, 'usage-' + width);

@@ -242,6 +242,9 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     let arrived!: () => void;
     const waiting = new Promise<void>(resolve => arrived = resolve);
     await page.route('**/api/commands', async route => {
+      // A poll can replace the outgoing preview as soon as the command commits.
+      // Hold the request across navigation and the receipt in the same-pane case.
+      if (switchContext) { arrived(); await gate; await route.continue(); return; }
       const response = await route.fetch(); arrived(); await gate; await route.fulfill({ response });
     });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('The submitted message.');

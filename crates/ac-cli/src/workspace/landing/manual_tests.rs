@@ -103,11 +103,7 @@ fn original_push(dir: &Path, sha: &str) {
 fn fake(dir: &Path) {
     let executable = dir.join("gh");
     if !executable.is_symlink() {
-        symlink(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/landing-fixture"),
-            executable,
-        )
-        .unwrap();
+        symlink(crate::process_support::fixture_binary(), executable).unwrap();
     }
     let mut pr = json!({"number":7,"state":"open","mergeable":true,"draft":false,
         "head":{"sha":HEAD,"repo":{"full_name":REPO}},
@@ -366,4 +362,35 @@ fn install_comment_requires_a_recognized_choice_and_the_same_source() {
     view["questions"][0]["recognition"]["choice"] = json!(format!("Install {HEAD}"));
     view["comments"][0]["source"]["snapshot"] = json!("different");
     assert!(!clear(&view));
+}
+
+#[test]
+fn only_the_requested_pull_request_can_trigger_repair() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    let gh = GitHub {
+        repository: REPO,
+        executable: &dir.join("gh"),
+    };
+    let red = dir.join("red");
+    for result in ["failure", "success"] {
+        store(
+            dir,
+            "ci",
+            json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify",
+            "head_sha":HEAD,"status":"completed","conclusion":result,
+            "pull_requests":[{"number":8,"head":{"sha":HEAD},"base":{"ref":"main","sha":BASE}}]}]}),
+        );
+        let error = verify(&gh, HEAD, Some((7, BASE)), &red).err().unwrap();
+        assert!(ci_facts(&*error).is_none(), "{result}: {error}");
+    }
+    store(
+        dir,
+        "main",
+        json!({"workflow_runs":[{"id":8,"event":"push","name":"Verify",
+        "head_branch":"main","head_sha":BASE,"status":"completed","conclusion":"cancelled"}]}),
+    );
+    let error = verify(&gh, BASE, None, &red).err().unwrap();
+    assert!(ci_facts(&*error).is_none(), "{error}");
 }

@@ -1,3 +1,4 @@
+use super::super::delivery::overlord;
 use super::{Actor, ApiResult, App, Arc, Extension, Json, State, StatusCode, blocking, json};
 
 pub(super) async fn snapshot(
@@ -12,9 +13,27 @@ pub(super) async fn snapshot(
     }
     blocking(move || {
         let (base, _) = app.overlord.as_ref().ok_or("overlord is not configured")?;
-        let host = super::super::delivery::host(base)?;
-        let sessions = super::super::delivery::overlord_sidebar(base)?;
-        Ok(json!({"host":host, "sessions":sessions["sessions"]}))
+        let hosts = overlord::hosts(base)?;
+        // Each host is read at once and alone: a slow or absent one costs its own timeout only.
+        let sessions: Vec<Option<serde_json::Value>> = std::thread::scope(|scope| {
+            let reads: Vec<_> = hosts
+                .iter()
+                .map(|(_, url)| scope.spawn(move || overlord::sidebar(url).ok()))
+                .collect();
+            reads
+                .into_iter()
+                .map(|read| read.join().ok().flatten())
+                .collect()
+        });
+        let hosts: Vec<_> = hosts
+            .into_iter()
+            .zip(sessions)
+            .map(|((name, _), read)| {
+                // No sessions means this host is unknown now, never that it is empty.
+                json!({"name": name, "sessions": read.map(|r| r["sessions"].clone())})
+            })
+            .collect();
+        Ok(json!({ "hosts": hosts }))
     })
     .await
 }

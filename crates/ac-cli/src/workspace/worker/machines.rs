@@ -78,7 +78,7 @@ pub(super) fn now() -> u64 {
 }
 
 pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
-    let (host, peers) = overlord::peers(base)?;
+    let roster = overlord::roster(base)?;
     let caps = overlord::capabilities(base).ok();
     let quotas = overlord::quotas(base).unwrap_or_default();
     let accounts = rotation::accounts(&quotas);
@@ -142,11 +142,11 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     }
     Ok((
         Survey {
-            host,
+            host: roster.local,
             checked_at,
             agents,
         },
-        peers.into_iter().map(|p| p.name).collect(),
+        roster.peers.into_keys().collect(),
     ))
 }
 
@@ -352,14 +352,21 @@ pub(crate) fn project(
                         .get(&(host.clone(), name.into()))
                         .cloned()
                         .unwrap_or_default();
-                    let enabled = rules::enabled_for_rotation(
-                        status.enabled && local && read.is_none_or(|r| r.configured != Some(false)),
-                        skipped,
-                    );
+                    // The local loop reads this CLI's configuration directly, so a
+                    // disabled CLI is off there. A remote configuration is a survey
+                    // reading that expires; a stored one never authorizes or refuses a
+                    // peer start, which checks the survey sent with its request. It
+                    // stays in readiness instead of turning automatic pickup off.
+                    let configured = local && read.is_some_and(|r| r.configured == Some(false));
+                    let enabled =
+                        rules::enabled_for_rotation(status.enabled && !configured, skipped);
                     let fit = read.is_some_and(|r| r.fit(name, skipped, fresh, time));
+                    // Only the local seat tick observes a start loop running now. A peer's
+                    // timer is not observed here, so a peer stays unconfirmed however fresh
+                    // its survey; its automatic reports keep their own origin and time.
                     let pickup = rules::pickup(
                         enabled,
-                        ready,
+                        local && ready,
                         fit,
                         records.automatic_work,
                         records.automatic_test,

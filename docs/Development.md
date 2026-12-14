@@ -23,6 +23,8 @@ Git permits deliberate bypass with `--no-verify`, so this is a local guard rathe
 
 `cargo xtask install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
 Run it again after updating the checkout, or use `cargo xtask install /chosen/directory` to install under that directory's `bin`.
+The optional voice proxy uses a separately managed loopback transcription service at `http://127.0.0.1:7379` or `OVERLORD_VOICE_URL`. The repository does not install a speech model or server.
+
 For the daemon, `cargo xtask overlord-web` builds the dashboard with the npm lockfile and `cargo xtask overlord-build` embeds it in the locked Rust release.
 The runner invokes the installed Svelte checker, TypeScript compiler and Vite directly, then verifies the 100 KiB compressed index limit with gzip.
 Use `cargo xtask install-overlord "$PWD/target/staged"` to build and install only `bin/overlord` under that prefix.
@@ -183,6 +185,8 @@ Recheck the candidate revision immediately before merging; review of an earlier 
 This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
 
 ## Implementation language
+
+Keep Python out of tracked programs, including embedded test doubles, build steps and maintenance scripts. Use the shared Rust [process fixture](../tools/landing-fixture.rs) for tests that need a real executable.
 
 Run `ac docs sources` at the checkout root to check the [language decision](Decisions.md#implementation-language).
 Both `cargo xtask verify` and the full-history CI documentation job run it through `cargo xtask docs-verify`.

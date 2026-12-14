@@ -57,7 +57,7 @@ Sight == \E report \in flying :
            /\ UNCHANGED <<taken, keys, posts, believed, tries, mail, restarts>>
 
 \* The reporter reads the open occurrence from a receipt and decides whom to tell.
-Read == /\ \E owned \in BOOLEAN : Tell(active, number \in {key[1] : key \in keys}, owned) # "nothing"
+Read == /\ \E owned, fallback \in BOOLEAN : Tell(active, number \in {key[1] : key \in keys}, owned, fallback) # "nothing"
         /\ believed' = believed \cup {number}
         /\ UNCHANGED <<taken, flying, active, number, fines, last, keys, posts, tries, mail, restarts>>
 

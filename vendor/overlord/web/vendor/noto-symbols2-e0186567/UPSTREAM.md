@@ -9,7 +9,7 @@ Only missing glyphs use this face. Terminal cell metrics remain Inconsolata's.
 - Original SHA-256: `7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21`
 - License: SIL Open Font License 1.1, copyright Noto Project Authors (OFL.txt); trailing whitespace normalized.
 - Conversion: FontTools 4.61.1 and Brotli 1.2.1; glyph outlines unchanged.
-- Reproduce: `sh scripts/vendor-symbols.sh` (requires uv for maintenance only).
+- Refresh: `sh scripts/vendor-symbols.sh` (requires hb-subset, fc-query and woff2_compress).
 
 The renderer waits for this local WOFF2 before drawing its first frame. No CDN
 or runtime network service is needed. Other glyphs, including genuine emoji

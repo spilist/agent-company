@@ -133,7 +133,11 @@ def attributed (d : Delivery) : Bool :=
 
 def testMarked (existing additional : Bool) : Bool := existing || additional
 
-def automaticDelivery (localHost confirmed : Bool) : Bool := localHost && confirmed
+/-- A local start is automatic only when the controller confirmed that seat start.
+A peer start is automatic only when the controller registered the peer's reservation
+for the same session and task. Neither origin can borrow the other's evidence. -/
+def automaticDelivery (localHost confirmed peerRegistered : Bool) : Bool :=
+  if localHost then confirmed else peerRegistered
 
 def controllerRecent (ageSeconds : Nat) : Bool := ageSeconds < 30
 
@@ -150,6 +154,8 @@ inductive Pickup where
   | off | unobserved | testOnly | inUse
   deriving Repr, DecidableEq
 
+/-- `ready` says the start loop on this host was observed current. Only the local seat tick
+is such an observation; a peer's timer is not observed, so a peer never reaches `inUse`. -/
 def pickup (enabled ready fit automaticWork automaticTest : Bool) : Pickup :=
   if !enabled then .off
   else if !ready then .unobserved
@@ -166,6 +172,12 @@ theorem stalled_controller_cannot_claim_use (fit work test : Bool) :
 theorem use_requires_fit_and_automatic_work (enabled ready fit work test : Bool) :
     pickup enabled ready fit work test = .inUse → ready = true ∧ fit = true ∧ work = true := by
   cases ready <;> cases enabled <;> cases fit <;> cases work <;> cases test <;> decide
+
+theorem local_delivery_never_uses_peer_evidence (peerRegistered : Bool) :
+    automaticDelivery true false peerRegistered = false := by simp [automaticDelivery]
+
+theorem peer_delivery_needs_peer_registration (confirmed : Bool) :
+    automaticDelivery false confirmed false = false := by simp [automaticDelivery]
 
 /-- Peer offers are point-in-time observations, never a lease on assigned work. -/
 def offerCurrent (ageMs aheadMs : Nat) : Bool :=
@@ -187,7 +199,7 @@ theorem peer_requires_all_observations (current fit mapped equipped authorized u
 
 
 /-- A fresh peer start has no session yet: it needs no prior work grant or capability list,
-and the host may hold only one open reservation. -/
+and the host must be unoccupied (`peerOccupies`). -/
 def peerStart (current fit mapped unoccupied : Bool) : Bool :=
   peerCandidate current fit mapped true true unoccupied
 
@@ -199,6 +211,40 @@ theorem an_old_offer_cannot_reserve (ageMs aheadMs : Nat) (old : 30000 ≤ ageMs
     (fit mapped unoccupied : Bool) :
     peerStart (offerCurrent ageMs aheadMs) fit mapped unoccupied = false := by
   simp [peerStart, peerCandidate, offerCurrent, Nat.not_lt.mpr old]
+
+/-- Whether one open reservation keeps its host from another. A reserved row is still being
+started; a registered worker works until it reported its task, after which its standing only
+leads to the exit (`Worker.lean`), so it keeps its slot on the peer but no longer its host. -/
+def peerOccupies (registered reported : Bool) : Bool := !registered || !reported
+
+theorem a_reservation_being_started_occupies (reported : Bool) :
+    peerOccupies false reported = true := by simp [peerOccupies]
+
+theorem an_unreported_worker_occupies : peerOccupies true false = true := rfl
+
+theorem a_reported_worker_only_retires : peerOccupies true true = false := rfl
+
+/-- What a host's `reserve` gets, over all of its open rows. A row still reserved is replayed, so a
+lost reply never opens a second reservation; any other occupying row makes the host busy; only a
+host whose open rows all retire may get a fresh reservation. -/
+inductive PeerReserve where
+  | replay | busy | fresh
+  deriving Repr, DecidableEq
+
+def peerReserve (anyReserved anyOccupying : Bool) : PeerReserve :=
+  if anyReserved then .replay
+  else if anyOccupying then .busy
+  else .fresh
+
+theorem a_reserved_row_is_always_replayed (anyOccupying : Bool) :
+    peerReserve true anyOccupying = .replay := by simp [peerReserve]
+
+theorem a_fresh_reservation_needs_no_occupying_row (anyReserved anyOccupying : Bool) :
+    peerReserve anyReserved anyOccupying = .fresh → anyReserved = false ∧ anyOccupying = false := by
+  cases anyReserved <;> cases anyOccupying <;> simp [peerReserve]
+
+theorem retiring_workers_never_block_a_fresh_reservation :
+    peerReserve false (peerOccupies true true) = .fresh := rfl
 
 /-- What the controller does with a reserved peer's registration. A registration that already
 happened is replayed before any gate, so a lost reply never strands a started worker. -/
@@ -293,6 +339,9 @@ rust_module rules where
   emit_fn offerCurrent
   emit_fn peerCandidate
   emit_fn peerStart
+  emit_fn peerOccupies
+  emit_type PeerReserve "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerReserve
   emit_type PeerRegister "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerRegister
   emit_fn peerFinish
