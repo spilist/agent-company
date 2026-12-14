@@ -160,7 +160,8 @@ Use `in_reply_to` on a reply or work request to record how that message was hand
 
 ## Codex receiver
 
-For a new main, start Codex in tmux with `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'` before invoking this skill. A title alone cannot prove which pane owns the conversation.
+For a new main, start Codex in tmux with `codex --no-daemon -c 'tui.terminal_title=["spinner","run-state","thread-id"]'` before invoking this skill.
+A title alone cannot prove which pane owns the conversation.
 
 From the trusted checkout, use the configured local controller and Overlord from the settings above.
 Run this [read-only check](receiver.rs) for an incoming or continuing Codex main.
@@ -173,8 +174,10 @@ Require one matching pane with `approximate` false before reporting certain iden
 Busy, unanswered questions or missing delivery evidence can still delay input.
 If degraded, keep handling messages manually as described above.
 Main stays commissioned while the shared server holds its writer lock.
-An active session needs no restart or separate executable.
-A shared-server client cannot qualify for automatic delivery even with the thread ID in its title. The foreground helper waits up to 90 seconds for a closed client’s writer to become available, then rechecks the binding and panes before opening the same thread with `--no-daemon`. If the writer stays busy, keep reading manually and check for another open client.
+An active `--no-daemon` session needs no restart or separate executable.
+A shared-server client cannot qualify for automatic delivery even with the thread ID in its title; close it and reopen main with the helper below.
+The foreground helper waits up to 90 seconds for a closed client’s writer to become available, then rechecks the binding and panes before opening the same thread with `--no-daemon`.
+If the writer stays busy, keep reading manually and check for another open client.
 A message that arrives during the wait makes the helper report a change; read it, then run the helper again.
 Never stop the shared server or remove its lock to obtain exact delivery.
 
