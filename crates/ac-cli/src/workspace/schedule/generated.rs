@@ -24,13 +24,6 @@ pub fn risk(age: u64, paused: bool, told: bool, routed: bool) -> String {
     }
 }
 
-/// Commander holds survive changes of judge. A delegated hold is report-local.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn keep_choice(commander_held: bool, commander: bool, same_report: bool) -> bool {
-    commander || (same_report && !commander_held)
-}
-
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn include_goal(closed: bool, previously_open: bool) -> bool {
@@ -129,7 +122,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "period" => period().show(),
         "risk" => risk(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "keep_choice" => keep_choice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "include_goal" => include_goal(Case::read(&args[0]), Case::read(&args[1])).show(),
         "departure" => departure(Case::read(&args[0])).show(),
         "due" => due(Case::read(&args[0]), Case::read(&args[1])).show(),

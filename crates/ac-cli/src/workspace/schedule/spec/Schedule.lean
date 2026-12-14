@@ -153,10 +153,6 @@ def risk (age : Nat) (paused told routed : Bool) : String :=
   else if routed then "notify"
   else "awaiting route"
 
-/-- Commander holds survive changes of judge. A delegated hold is report-local. -/
-def keepChoice (commanderHeld commander sameReport : Bool) : Bool :=
-  commander || (sameReport && !commanderHeld)
-
 def includeGoal (closed previouslyOpen : Bool) : Bool :=
   !closed || previouslyOpen
 

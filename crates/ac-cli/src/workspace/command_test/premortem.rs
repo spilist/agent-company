@@ -33,35 +33,65 @@ fn premortem_follows_report_through_install_wait_delivery_and_assessment() {
     assert_eq!(waiting["reports"][report]["pause"]["question"], "install");
     assert!(waiting["reports"][report]["notice"].is_null());
     w.apply("release","commander",json!({"operation":"answer","thread":task,"question":"install","basis":thread(&w,&task)["basis"],"body":install}));
+    let mut own = question(&w, &task, "worker-a");
+    own["options"] = json!([install, "Hold"]);
+    own["grounds"] = json!("Routine decision with a linked report.");
+    w.apply("own", "worker-a", own);
+    w.apply("own-hold","worker-a",json!({"operation":"answer","thread":task,"question":"own","basis":thread(&w,&task)["basis"],"body":"Hold"}));
+    let outstanding = sample(&mut w, 3);
+    let notice = &outstanding["reports"][report]["notice"];
+    assert!(notice.is_string(), "{outstanding}");
+    let mut next = question(&w, &task, "commander");
+    next["options"] = json!([install, "Hold"]);
+    next["body"] = json!("Check this installation again?");
+    w.apply("check-again", "worker-a", next);
+    let paused = sample(&mut w, 4);
+    assert_eq!(paused["reports"][report]["notice"], *notice);
+    assert_eq!(paused["reports"][report]["state"], "paused");
+    w.apply("released","commander",json!({"operation":"answer","thread":task,"question":"check-again","basis":thread(&w,&task)["basis"],"body":install}));
     let stand = Overlord::start(
         &w,
         vec![pane("%1", "codex", "fixture-worker-a", "idle", json!({}))],
     );
-    let outstanding = sample(&mut w, 3);
-    let notice = &outstanding["reports"][report]["notice"];
-    assert!(notice.is_string(), "{outstanding}");
-    until("main receives the old judge and report", || {
+    w.stop();
+    w.start();
+    until("main sees the exact premortem delivery", || {
         let posts = stand.posts(200);
-        if let Some(last) = posts.last() {
-            stand.set(vec![pane("%1","codex","fixture-worker-a","idle",json!({"latest_request":format!("Agent Company delivery {}",last["id"].as_str().unwrap())}))]);
-        }
-        posts
+        let target = posts.iter().find(|post| {
+            post["text"].as_str().is_some_and(|text| {
+                text.contains("Goal premortem")
+                    && text.contains(report)
+                    && text.contains("worker-b")
+            })
+        });
+        let id = target.or_else(|| posts.last())?["id"].as_str()?;
+        stand.set(vec![pane(
+            "%1",
+            "codex",
+            "fixture-worker-a",
+            "idle",
+            json!({"latest_request":format!("Agent Company delivery {id}")}),
+        )]);
+        target?;
+        w.show()["delivery"]["attempts"]
+            .as_array()?
             .iter()
-            .any(|post| {
-                post["text"].as_str().is_some_and(|text| {
-                    text.contains("Goal premortem")
-                        && text.contains(report)
-                        && text.contains("worker-b")
-                })
+            .any(|a| {
+                a["session"] == "worker-a"
+                    && a["id"] == id
+                    && a["seen_at"].is_string()
+                    && a["messages"]
+                        .as_array()
+                        .is_some_and(|msgs| msgs.iter().any(|m| m["id"] == *notice))
             })
             .then_some(())
     });
-    let again = sample(&mut w, 4);
+    let again = sample(&mut w, 5);
     assert_eq!(again["reports"][report]["notice"], *notice);
     assert_eq!(again["reports"][report]["state"], "outstanding");
     w.apply("bind-judge", "worker-b", binding(1, "worker-b"));
     w.apply("assess","worker-b",json!({"operation":"assess","task":task,"expected":w.basis_for(&task),"report":report,"verdict":"accept","summary":"Checked installation.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
-    let done = sample(&mut w, 5);
+    let done = sample(&mut w, 6);
     assert_eq!(
         done["departures"][report]["assessment"]["verdict"],
         "accept"
@@ -127,4 +157,32 @@ fn premortem_suppresses_delayed_delivery_on_hold_and_after_assessment() {
         "reject"
     );
     assert_eq!(after["goals"]["ws-goal"]["accepted"], 0);
+}
+
+#[test]
+fn premortem_has_no_baseline_or_wake_from_an_empty_timer_receipt() {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    create_work(&w, &main);
+    let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    until("premortem registration", || {
+        db.prepare("SELECT 1 FROM workspace_schedules WHERE device='goal-premortem'")
+            .unwrap()
+            .exists([])
+            .unwrap()
+            .then_some(())
+    });
+    db.execute_batch(
+        "UPDATE workspace_schedules SET last_result='ok' WHERE device='goal-premortem';
+        INSERT INTO workspace_schedule_runs VALUES('goal-premortem',1,1,1,'ok');",
+    )
+    .unwrap();
+    let before = w.show();
+    assert_eq!(before["schedules"][0]["last_result"], "No goal evidence");
+    let idle = sample(&mut w, 1);
+    assert!(idle["goals"]["ws-goal"]["previous"].is_null());
+    assert_eq!(idle["reports"], json!({}));
+    let after = w.show();
+    assert_eq!(after["comments"], before["comments"]);
+    assert_eq!(after["decisions"], before["decisions"]);
 }

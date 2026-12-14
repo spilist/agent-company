@@ -4,7 +4,7 @@ use super::{Result, generated};
 use crate::journal::{generated::Phase, store};
 use crate::workspace::{
     board, conversation, duty, landing, repositories, retro, task_time, threads,
-    types::{QuestionView, Target},
+    types::{QuestionView, Target, Thread},
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -24,54 +24,31 @@ pub(super) fn latest(db: &Connection) -> Result<Option<Value>> {
 
 fn pause(
     db: &Connection,
+    threads: &[Thread],
     questions: &[QuestionView],
     task: &str,
     report: &str,
 ) -> Result<Option<Value>> {
-    let mut hold: Option<Value> = None;
-    for view in questions {
-        let q = &view.question;
-        let direct = q.thread == task;
-        if !direct
-            && !q
-                .affects
-                .iter()
-                .any(|t| matches!(t,Target::Task{id} if id==task))
-        {
-            continue;
-        }
-        let evidence = json!({"question":q.id,"respondent":q.respondent,"answer":view.answer});
-        if q.respondent == "commander" && board::generated::unsettled(view.state) {
-            return Ok(Some(evidence));
-        }
-        if !direct
-            || !q
-                .options
-                .iter()
-                .any(|o| o.strip_prefix("Install ").is_some_and(landing::oid))
-        {
-            continue;
-        }
-        let Some(answer) = &view.answer else { continue };
-        let body: String = db.query_row(
-            "SELECT body FROM workspace_comments WHERE id=?1",
-            [answer],
-            |r| r.get(0),
-        )?;
-        let choice = q.recognition.as_ref().map_or(body.as_str(), |r| &r.choice);
-        let same = q.basis.task.as_ref().and_then(|b| b.report.as_deref()) == Some(report);
-        let commander_held = hold
-            .as_ref()
-            .is_some_and(|v| v["respondent"] == "commander");
-        if generated::keep_choice(commander_held, q.respondent == "commander", same) {
-            if choice == "Hold" {
-                hold = Some(evidence);
-            } else if q.options.iter().any(|o| o == choice) && choice.starts_with("Install ") {
-                hold = None;
-            }
-        }
+    let relevant: Vec<_> = questions
+        .iter()
+        .filter(|v| {
+            v.question.thread == task
+                || v.question
+                    .affects
+                    .iter()
+                    .any(|t| matches!(t,Target::Task{id} if id==task))
+        })
+        .collect();
+    if relevant.is_empty() {
+        return Ok(None);
     }
-    Ok(hold)
+    let task_threads = threads
+        .iter()
+        .filter(|t| t.id == task)
+        .cloned()
+        .collect::<Vec<_>>();
+    let view = json!({"questions":relevant,"comments":crate::workspace::store::read_comments(db,&task_threads)?});
+    landing::manual::report_wait(&view, task, report)
 }
 
 pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, String)> {
@@ -113,7 +90,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 )
                 .optional()?;
             let told = author.as_deref() == Some("controller");
-            let paused = pause(db, &questions, &task.id, &report.id)?;
+            let paused = pause(db, &threads, &questions, &task.id, &report.id)?;
             let age = task_time::seconds(&report.recorded_at)
                 .and_then(|at| u64::try_from(at).ok())
                 .and_then(|at| now.checked_sub(at));
@@ -229,7 +206,15 @@ pub(in crate::workspace) fn refresh(
         if questions.is_none() {
             questions = Some(conversation::questions(db, threads, None)?);
         }
-        if pause(db, questions.as_deref().unwrap_or_default(), task, report)?.is_none() {
+        if pause(
+            db,
+            threads,
+            questions.as_deref().unwrap_or_default(),
+            task,
+            report,
+        )?
+        .is_none()
+        {
             db.execute("INSERT INTO live_premortems VALUES(?1)", [key])?;
         }
     }
