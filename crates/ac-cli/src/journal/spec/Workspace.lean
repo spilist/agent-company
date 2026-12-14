@@ -1,17 +1,18 @@
 import Lean
 import Translate
 import Workspace.Answers
+import Workspace.Reviews
 namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish | dismiss
-  | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | requestMend | withdrawQuestion | interpret | work | reconcile | attestSource | hold | observe | retract | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | partition | retro | seatLoop
+  | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | requestMend | withdrawQuestion | interpret | work | reconcile | attestSource | hold | observe | retract | endReporter | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | partition | retro | seatLoop
   | releaseTarget | release | releaseClaim | releaseObservation
   deriving Repr, DecidableEq
 inductive Guard where
   | authenticated | commander | administrator | session | participant | create | work | manage | assess
   | publish | routed | basis | covered | previous | proposal | reviewed | decisions
-  | lifecycle | enrolled | respondent | author
+  | lifecycle | enrolled | respondent | author | disposer
   deriving Repr, DecidableEq
 
 inductive Capability where
@@ -20,11 +21,11 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish, .dismiss,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .requestMend, .withdrawQuestion, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .retract, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .partition, .retro, .seatLoop,
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .requestMend, .withdrawQuestion, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .retract, .endReporter, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .partition, .retro, .seatLoop,
   .releaseTarget, .release, .releaseClaim, .releaseObservation]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed, .decisions,
-  .lifecycle, .enrolled, .respondent, .author]
+  .lifecycle, .enrolled, .respondent, .author, .disposer]
 def required : Action → List Guard
   | .register | .grant | .revoke => [.administrator]
   | .commission | .revokeCommission | .attestSource | .wip | .retro | .seatLoop => [.commander]
@@ -42,10 +43,10 @@ def required : Action → List Guard
   | .comment | .acknowledge => [.participant]
   | .promise | .messageOutcome | .resolveReply | .partition => [.participant, .session]
   | .resolvePromise | .rebindPromise => [.participant, .session, .author]
-  | .observe | .retract => [.session]
+  | .observe | .retract => [.session] | .endReporter => [.session, .manage]
   | .amend => [.participant, .author]
   | .review => [.participant, .proposal]
-  | .dispose => [.publish, .proposal]
+  | .dispose => [.participant, .disposer, .proposal]
   | .assess => [.assess]
   | .propose => [.participant, .basis, .covered, .previous]
   | .publish => [.publish, .basis, .covered, .proposal, .previous, .reviewed, .decisions]
@@ -140,25 +141,6 @@ theorem only_its_author_amends_a_message (facts : Guard → Bool) (other : facts
 theorem an_author_amends_without_any_delegated_capability :
     allowed .amend (fun g => g == .authenticated || g == .participant || g == .author) = true := by decide
 
-def reviewEligible (subject independent complete available disposed blockers : Bool) : Bool :=
-  subject && independent && complete && available && disposed && !blockers
-
-/-- A review is bound when its exact head matches the report head it is shown for and its
-receipt pointer is present, over a credited source. An uncredited source or a missing receipt
-cannot stand as approval. -/
-def reviewBound (credited commitMatches receiptPresent : Bool) : Bool :=
-  credited && commitMatches && receiptPresent
-
-theorem an_unbound_review_is_never_eligible (subject independent complete available disposed blockers credited commitMatches : Bool) :
-    reviewEligible subject independent complete available disposed blockers = true →
-    reviewBound credited commitMatches false = false := by intro _; simp [reviewBound]
-
-theorem a_changed_head_never_binds (credited receiptPresent : Bool) :
-    reviewBound credited false receiptPresent = false := by simp [reviewBound]
-
-def reviewReady (needed eligible : Nat) (blockers : Bool) : Bool :=
-  needed ≤ 2 && eligible ≥ needed && !blockers
-
 theorem successful_checks_required (action : Action) (facts : Guard → Bool)
     (h : allowed action facts = true) (guard : Guard) (needed : guard ∈ required action) :
     facts guard = true := by
@@ -196,19 +178,6 @@ theorem publication_requires_current_covered_authorized_reviewed_proposal (facts
     successful_checks_required .publish facts h .proposal (by simp [required]),
     successful_checks_required .publish facts h .previous (by simp [required]), successful_checks_required .publish facts h .reviewed (by simp [required]), successful_checks_required .publish facts h .decisions (by simp [required])⟩
 
-theorem unknown_review_never_eligible (subject independent disposed blockers : Bool) :
-    reviewEligible subject independent false false disposed blockers = false := by simp [reviewEligible]
-
-theorem changed_subject_never_eligible (independent complete available disposed blockers : Bool) :
-    reviewEligible false independent complete available disposed blockers = false := by simp [reviewEligible]
-
-theorem required_review_count (required eligible : Nat) (blockers : Bool) (h : reviewReady required eligible blockers = true) :
-    eligible ≥ required := by
-  exact of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2
-
-theorem unresolved_review_blocks (required eligible : Nat) : reviewReady required eligible true = false := by
-  simp [reviewReady]
-
 theorem delegated_publication_witness :
     allowed .publish (fun g => g != .commander) = true := by decide
 
@@ -217,8 +186,6 @@ theorem delegated_assessment_witness :
 
 theorem a_session_alone_cannot_publish (facts : Guard → Bool) (noGrant : facts .publish = false) :
     allowed .publish facts = false := by simp [allowed, required, noGrant]
-
-theorem routine_summary_without_independent_review : reviewReady 0 0 false = true := by decide
 
 def Action.name : Action → String
   | .releaseTarget => "ReleaseTarget" | .release => "Release"
@@ -230,7 +197,7 @@ def Action.name : Action → String
   | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish" | .dismiss => "Dismiss"
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .recognizeAnswer => "RecognizeAnswer" | .requestMend => "RequestMend" | .withdrawQuestion => "WithdrawQuestion" | .interpret => "Interpret"
-  | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .placeGoal => "PlaceGoal" | .observe => "Observe" | .retract => "Retract"
+  | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .placeGoal => "PlaceGoal" | .observe => "Observe" | .retract => "Retract" | .endReporter => "EndReporter"
   | .partition => "Partition" | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .rebindPromise => "RebindPromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply" | .retro => "Retro" | .seatLoop => "SeatLoop"
 
 def Guard.name : Guard → String
@@ -239,7 +206,7 @@ def Guard.name : Guard → String
   | .assess => "assess" | .publish => "publish" | .routed => "routed" | .basis => "basis"
   | .covered => "covered" | .previous => "previous" | .proposal => "proposal" | .reviewed => "reviewed" | .decisions => "decisions"
   | .lifecycle => "lifecycle" | .enrolled => "enrolled" | .respondent => "respondent"
-  | .author => "author"
+  | .author => "author" | .disposer => "disposer"
 
 def peerRequest (session mainRoute currentMain : Bool) : Bool :=
   session && mainRoute && !currentMain
@@ -300,7 +267,7 @@ def Action.fields : Action → List (String × String)
   | .returnThread => [("thread", "String"), ("generation", "u64"), ("session", "String")]
   | .take => [("task", "String"), ("expected", "crate::journal::Expected")]
   | .report => [("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>"), ("commit", "Option<String>"), ("gate", "Option<crate::journal::Gate>")]
-  | .wait => [("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("reason", "String"), ("resume_when", "String"), ("uncertain", "bool"), ("commit", "Option<String>")]
+  | .wait => [("worker_limit", "Option<super::types::WorkerLimit>"), ("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("reason", "String"), ("resume_when", "String"), ("uncertain", "bool"), ("commit", "Option<String>")]
   | .assess => [("task", "String"), ("expected", "crate::journal::Expected"), ("report", "String"), ("verdict", "crate::journal::Verdict"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .revise => [("task", "String"), ("expected", "crate::journal::Expected"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("reason", "String")]
   | .cancel => [("task", "String"), ("expected", "crate::journal::Expected"), ("reason", "String")]
@@ -327,7 +294,7 @@ def Action.fields : Action → List (String × String)
   | .repository => [("slug", "String"), ("remote", "Option<String>"), ("reason", "String")]
   | .amend => [("thread", "String"), ("comment", "String"), ("body", "String")]
   | .observe => [("valid_seconds", "u64"), ("unknown_seconds", "Option<u64>"), ("settle_seconds", "Option<u64>"), ("readings", "Vec<super::types::Reading>")]
-  | .retract => [("subjects", "Vec<String>")]
+  | .retract => [("subjects", "Vec<String>")] | .endReporter => [("reporter", "String"), ("report_sequence", "u64"), ("observed_at", "String"), ("reason", "String")]
   | .releaseTarget => [("slug", "String"), ("destination", "String"), ("host", "String"), ("executor", "String"), ("settings", "std::collections::BTreeMap<String, bool>"), ("expected", "Option<String>")]
   | .release => [("slug", "String"), ("destination", "String"), ("expected", "String"), ("revision", "String")]
   | .releaseClaim => [("slug", "String"), ("destination", "String"), ("host", "String"), ("release", "String"), ("verified_revision", "String")]
@@ -346,7 +313,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if (a == .placeGoal && (name == "mission_revision" || name == "display_title")) || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "landing_review" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "worker_limit" || (a == .placeGoal && (name == "mission_revision" || name == "display_title")) || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "landing_review" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++
@@ -361,7 +328,7 @@ def readable : String :=
   "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n" ++
   "| Operation | Required facts |\n|---|---|\n" ++
   String.join (actions.map fun a => "| " ++ a.operation ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
-  "\nThe commander or the administration key registers sessions and changes grants, and that key passes nothing else; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. A sent message is amended only by the identity that wrote it; the original stays recorded. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\nAn identity also retracts its own named subjects, which removes exactly those readings and leaves every other reading's time and level untouched; a retracted reading ends its occurrence.\n"
+  "\nThe commander or the administration key registers sessions and changes grants, and that key passes nothing else; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. A delivered review finding is settled by a holder of the publish grant or by the author of the proposal it was delivered on; the latest disposition of a finding stands and every earlier one stays recorded. A sent message is amended only by the identity that wrote it; the original stays recorded. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\nAn identity also retracts its own named subjects, which removes exactly those readings and leaves every other reading's time and level untouched; a retracted reading ends its occurrence.\nA session that manages the whole workspace may end another reporter that stopped: naming the reporter, sequence and time of its last report removes its readings only while that sequence is current and all readings still carry that time, and a later report stands as any report.\n"
 
 theorem an_action_is_allowed_exactly_for_an_identified_actor_with_every_required_fact
     (action : Action) (facts : Guard → Bool) :
@@ -478,6 +445,10 @@ rust_module rules where
   emit_fn reviewEligible
   emit_fn reviewBound
   emit_fn reviewReady
+  emit_fn disposer
+  emit_fn reviewCommitRecordable
+  emit_fn blockNamesFinding
+  emit_fn receiptAccepted
   emit_fn fresh
   emit_fn peerRequest
   emit_fn replyOwed

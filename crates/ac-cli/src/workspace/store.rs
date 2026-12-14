@@ -21,6 +21,11 @@ pub fn initialize(root: &Path) -> Result<()> {
     let tx = journal::store::begin(&mut db)?;
     tx.execute_batch(super::push::outbox::SCHEMA)?;
     tx.execute_batch(include_str!("conversation_fold.sql"))?;
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_observe_by_actor
+         ON workspace_requests(json_extract(request,'$.actor'),sequence)
+         WHERE json_extract(request,'$.command.operation')='observe'",
+    )?;
     // The first retro follows the first scheduled KST time after install, so
     // the install time is fixed here, before the controller starts ticking.
     tx.execute(
@@ -427,6 +432,12 @@ pub(super) fn snapshot(
 
 fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
     let mut conditions = super::readings::all(db)?;
+    for rows in conditions.chunk_by_mut(|a, b| a.session == b.session) {
+        let sequence = super::readings::report_sequence(db, &rows[0].session)?;
+        for row in rows {
+            row.report_sequence = sequence;
+        }
+    }
     conditions.extend(super::upgrade::pending(root));
     Ok(conditions)
 }

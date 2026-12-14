@@ -145,10 +145,13 @@ inductive Standing where
   | finishing | quit | stalled | working
   deriving Repr, DecidableEq
 
+/-- An unmarked reported worker needs a recorded exit even while assigned.
+A failed pane listing can look empty while the agent still runs. -/
 def stand (f : Facts) : Standing :=
   if f.gone then
-    (if f.dirty then (if f.marked || f.assigned then .leftWork else .vanished)
-     else if f.marked || f.assigned then .released else .vanished)
+    if f.marked || (if f.reported then f.exited else f.assigned) then
+      (if f.dirty then .leftWork else .released)
+    else .vanished
   else if f.assigned && !f.alive && f.exited && f.matching then
     (if f.marked then .ended else if f.dirty then .leftWork else .released)
   else if !f.matching then .foreign
@@ -209,13 +212,46 @@ theorem a_pane_is_closed_exactly_when_marked_matching_and_owing_no_report :
       ((f.assigned = true ∧ f.alive = false ∧ f.exited = true) ∨ (f.taken = false ∨ f.reported = true)) := by facts
 
 theorem a_slot_is_released_exactly_after_its_dead_pane_is_gone_with_no_uncommitted_work :
-    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ f.assigned = true)) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
+    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ (f.reported = false ∧ f.assigned = true) ∨ (f.reported = true ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
   facts
+
+/-- A missing pane cannot establish exit after a report or loss of assignment. -/
+theorem a_missing_pane_alone_never_releases_a_worker :
+    ∀ f : Facts, f.gone = true → f.marked = false → (f.reported = true ∨ f.assigned = false) → f.exited = false →
+      (stand f).act ≠ .release := by facts
 
 theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_or_asks_a_person :
     ∀ f : Facts, (stand f).act = .wait ↔ f.gone = false ∧ f.matching = true ∧ f.marked = false ∧
       f.exited = false ∧ (f.registered = false ∧ f.certain = false ∨
         f.registered = true ∧ f.rested = false) := by facts
+
+/-- Only the exact running assignment can attribute a terminal limit to this worker. -/
+def limitAlert (standing : Standing) (assigned same : Bool) (kind : String)
+    (taken failure finished : Nat) : Bool :=
+  standing == .stalled && assigned && same &&
+    (kind == "go_limit" || kind == "free_limit") &&
+    decide (taken ≤ failure) && decide (failure ≤ finished)
+
+theorem old_failure_is_irrelevant (s : Standing) (a b : Bool) (k : String) (t f i : Nat)
+    (old : f < t) : limitAlert s a b k t f i = false := by
+  simp [limitAlert, Nat.not_le_of_lt old]
+
+theorem no_foreign_alert (s : Standing) (a : Bool) (k : String) (t f i : Nat) :
+    limitAlert s a false k t f i = false := by simp [limitAlert]
+
+theorem transient_is_not_exhaustion (s : Standing) (a b : Bool) (t f i : Nat) :
+    limitAlert s a b "rate_limit" t f i = false := by simp [limitAlert]
+
+/-- An observation is a notice only for the current assigned OpenCode worker.
+The existing wait authority must already have been checked. -/
+def limitNotice (current assigned registered matchingKey : Bool) : Bool :=
+  current && assigned && registered && matchingKey
+
+theorem no_stale_notice (a r k : Bool) : limitNotice false a r k = false := by simp [limitNotice]
+
+/-- A new resolution starts a distinct episode within a sortie. -/
+def limitEpisode (sortie kind : String) (resolved : Nat) : String :=
+  sortie ++ ":" ++ kind ++ ":" ++ toString resolved
 
 rust_module rules where
   emit_fn trustAdd
@@ -236,6 +272,9 @@ rust_module rules where
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand
+  emit_fn limitAlert
+  emit_fn limitNotice
+  emit_fn limitEpisode
   emit_type Act "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn Standing.act
   emit_fn Standing.says

@@ -45,6 +45,7 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         .header("authorization", format!("Bearer {}", key.trim()))
         .send_json(json!({"thread":main,"digest":thread(&w,&main)["coverage"]["digest"],"revision":0,"done":true})).unwrap();
     assert_eq!(folded.status().as_u16(), 200);
+    let journal = w.hold_revision();
     let (_, board_tag, board) = state("commander", "board", "none");
     let (status, first_tag, bytes) = state("commander", "first", "none");
     assert_eq!(status, 200);
@@ -129,12 +130,7 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     // The board's 304 never answers the first read, and the first read's own tag does.
     assert_eq!(state("commander", "first", &board_tag).0, 200);
     assert_eq!(state("commander", "board", &first_tag).0, 200);
-    // Background passes may change the store between two reads; a fresh tag answers 304 when none did.
-    let unchanged = (0..5).any(|_| {
-        let (_, tag, _) = state("commander", "first", "none");
-        state("commander", "first", &tag).0 == 304
-    });
-    assert!(unchanged);
+    assert_eq!(state("commander", "first", &first_tag).0, 304);
 
     // Decisions span sessions, while their rows follow the requested session.
     let (status, selected_tag, selected) =
@@ -159,4 +155,5 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     );
     assert_eq!(theirs["written"], 0);
     assert_eq!(theirs["questions"].as_array().unwrap().len(), 1);
+    journal.execute_batch("ROLLBACK").unwrap();
 }

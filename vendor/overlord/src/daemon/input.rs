@@ -97,7 +97,7 @@ pub(super) fn reported_input(sessions: &[Session], pane: &str, screen: &tmux::Sc
 
 /// `expect_idle`: the agent waits for a new message and holds no unsent draft a paste
 /// would be joined to. Only the adapter interprets the screen.
-fn check_idle(sessions: &[Session], pane: &str, screen: &tmux::Screen) -> Result<(), (u16, String)> {
+pub(super) fn check_idle(sessions: &[Session], pane: &str, screen: &tmux::Screen) -> Result<(), (u16, String)> {
     if let Some(why) = idle_refusal(sessions, pane) {
         return Err((409, why.into()));
     }
