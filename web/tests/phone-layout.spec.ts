@@ -98,6 +98,8 @@ test('installed PWA lets the board scroll and keeps its place on focus', async (
     const stage = page.locator('.stage');
     const y = () => stage.evaluate(el => Math.round(el.scrollTop));
     try {
+      // The conversations outside every product start folded; open them as a reader would.
+      await page.locator('details.fold summary').tap();
       const room = await stage.evaluate(el => el.scrollHeight - el.clientHeight);
       expect(room, 'level 0 has scroll room on a phone').toBeGreaterThan(400);
       await stage.evaluate(el => el.scrollTo(0, 400));

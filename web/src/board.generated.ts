@@ -10,3 +10,23 @@ const settles = [[false, false], [true, false]] as const;
 export function settled(closed: boolean, undecided: boolean): boolean {
   return settles[closed ? 1 : 0][undecided ? 1 : 0];
 }
+/** Where a row about a task stands on a product, by [the work runs there][its goal belongs there]. */
+const places = [["none", "none"], ["linked", "own"]] as const;
+export type Place = typeof places[number][number];
+export function placeIn(product: string, ran: string, goal: string): Place {
+  return places[product === ran ? 1 : 0][product === goal ? 1 : 0];
+}
+/** Whether a product is one line, by [own goal in the overview][work running][decision or wait]. */
+const lines = [[[true, false], [false, false]], [[false, false], [false, false]]] as const;
+export function productLine(goal: boolean, working: boolean, waiting: boolean): boolean {
+  return lines[goal ? 1 : 0][working ? 1 : 0][waiting ? 1 : 0];
+}
+/** Whether an assessment dates a task's acceptance, by [task accepted][assessment accepts][about the report the task stands on]. */
+const dates = [[[false, false], [false, false]], [[false, false], [false, true]]] as const;
+export function datesAcceptance(accepted: boolean, accepts: boolean, current: boolean): boolean {
+  return dates[accepted ? 1 : 0][accepts ? 1 : 0][current ? 1 : 0];
+}
+/** Accepted work is ordered by this rank first, dated before undated, then newer first. */
+export const acceptedRanks = [1, 0] as const;
+export const latestShown = 3;
+export const moreShown = 20;
