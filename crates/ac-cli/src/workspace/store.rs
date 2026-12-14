@@ -222,50 +222,7 @@ pub(super) fn snapshot(
         .filter(|t| session.is_none_or(|s| t.session.as_deref() == Some(s)))
         .cloned()
         .collect();
-    let mut comments = Vec::new();
-    let mut statement = tx.prepare(&format!(
-        "WITH latest AS (SELECT comment, MAX(sequence) AS seq FROM workspace_amendments GROUP BY comment)
-         SELECT {},
-                c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit
-         FROM workspace_comments c LEFT JOIN latest ON latest.comment=c.id
-         LEFT JOIN workspace_amendments a ON a.sequence=latest.seq ORDER BY c.sequence",
-        super::amendments::FIELDS,
-    ))?;
-    let mut rows = statement.query([])?;
-    while let Some(row) = rows.next()? {
-        let thread = row.get_ref("thread")?.as_str()?;
-        if !threads.iter().any(|t| t.id == thread) {
-            continue;
-        }
-        let source: crate::conversations::Event =
-            serde_json::from_str(row.get_ref("source")?.as_str()?)?;
-        let amended = super::amendments::read(row)?;
-        comments.push(Comment {
-            sequence: row.get("sequence")?,
-            id: row.get("id")?,
-            thread: thread.into(),
-            actor: row.get("actor")?,
-            body: match &amended {
-                Some(a) => a.body.clone(),
-                None => row.get("original")?,
-            },
-            recorded_at: row.get("recorded_at")?,
-            source: journal::Source {
-                session: "ac.workspace".into(),
-                event: row.get("id")?,
-                snapshot: row.get("digest")?,
-            },
-            acknowledged_by: vec![],
-            images: super::images::from_content(source.content),
-            landing_review: source.kind == "landing_review",
-            source_kind: source.kind,
-            report: row.get("report")?,
-            report_commit: row.get("report_commit")?,
-            amended,
-            mark: super::board::generated::Mark::Covered,
-            main_at_write: source.record["main"] == true,
-        });
-    }
+    let mut comments = read_comments(&tx, &threads)?;
     let wiki = wiki::project(&tx, root, &threads)?;
     let frames: Vec<Frame> = journal::store::query(
         &tx,
@@ -488,4 +445,52 @@ pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
         "SELECT document FROM workspace_sessions WHERE id = ?1",
         id,
     )
+}
+
+pub(super) fn read_comments(tx: &Connection, threads: &[Thread]) -> Result<Vec<Comment>> {
+    let mut comments = Vec::new();
+    let mut statement = tx.prepare(&format!(
+        "WITH latest AS (SELECT comment, MAX(sequence) AS seq FROM workspace_amendments GROUP BY comment)
+         SELECT {},
+                c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit
+         FROM workspace_comments c LEFT JOIN latest ON latest.comment=c.id
+         LEFT JOIN workspace_amendments a ON a.sequence=latest.seq ORDER BY c.sequence",
+        super::amendments::FIELDS,
+    ))?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let thread = row.get_ref("thread")?.as_str()?;
+        if !threads.iter().any(|t| t.id == thread) {
+            continue;
+        }
+        let source: crate::conversations::Event =
+            serde_json::from_str(row.get_ref("source")?.as_str()?)?;
+        let amended = super::amendments::read(row)?;
+        comments.push(Comment {
+            sequence: row.get("sequence")?,
+            id: row.get("id")?,
+            thread: thread.into(),
+            actor: row.get("actor")?,
+            body: match &amended {
+                Some(a) => a.body.clone(),
+                None => row.get("original")?,
+            },
+            recorded_at: row.get("recorded_at")?,
+            source: journal::Source {
+                session: "ac.workspace".into(),
+                event: row.get("id")?,
+                snapshot: row.get("digest")?,
+            },
+            acknowledged_by: vec![],
+            images: super::images::from_content(source.content),
+            landing_review: source.kind == "landing_review",
+            source_kind: source.kind,
+            report: row.get("report")?,
+            report_commit: row.get("report_commit")?,
+            amended,
+            mark: super::board::generated::Mark::Covered,
+            main_at_write: source.record["main"] == true,
+        });
+    }
+    Ok(comments)
 }

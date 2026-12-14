@@ -81,6 +81,7 @@ pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pend
 fn pending_for(db: &Connection, session: Option<&str>, every: &[Thread]) -> Result<Vec<Pending>> {
     rules(db)?;
     prior::refresh(db)?;
+    crate::workspace::landing::notice::refresh(db, every)?;
     let mut pending = vec![];
     let main = super::super::lifecycle::main_session(db)?;
     let mut unread = db.prepare(&format!(
