@@ -31,6 +31,7 @@ pub(crate) fn check_limits(
     w: &mut super::Workspace,
     stand: &Overlord,
     peer: Option<&str>,
+    restart: impl Fn(&mut super::Workspace),
     mut pane: Value,
     pass: impl Fn(&super::Workspace) -> std::process::Output,
 ) {
@@ -110,8 +111,7 @@ pub(crate) fn check_limits(
     db.execute_batch("DROP TRIGGER refuse_limit").unwrap();
     step(w, pane.clone());
     assert_eq!(receipts(), 1);
-    w.stop();
-    w.start();
+    restart(w);
     step(w, pane.clone());
     let mut repeated = pane.clone();
     let later = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as u64;
@@ -155,8 +155,7 @@ pub(crate) fn check_limits(
         text.contains("16628000") && text.contains("quota reset") && !text.contains("private"),
         "{text}"
     );
-    w.stop();
-    w.start();
+    restart(w);
     stand.rounds();
     assert_eq!(sent().len(), 1);
     pane["task"]["terminal"]["after_seq"] = json!(1145);

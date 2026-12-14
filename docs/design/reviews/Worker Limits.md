@@ -30,3 +30,18 @@ The [process fixture](../../../crates/ac-cli/src/workspace/command_test/worker_h
 A live provider turn and daemon upgrade remain operator checks.
 Other CLI observers retain their own evidence contracts.
 Quota collection describes eligibility for new work and cannot establish the outcome of a particular turn.
+
+## Peer restart fixture
+
+A tick can return `look` for both a stalled worker and a refused reservation.
+Checking only that aggregate hid which step failed.
+After the first limit receipt, the isolated peer test observed “The controller refused” and a local survey naming the fixture host with no peers.
+On restart the controller connects to the stand-in daemon for main delivery.
+Its [startup survey](../../../crates/ac-cli/src/workspace/worker/machines.rs) then records that same host as local, so the [roster check](../../../crates/ac-cli/src/workspace/worker/machines/pull.rs) rejects its reservation.
+Restoring the fixture roster before a tick still raced with that survey.
+
+The [peer test](../../../crates/ac-cli/src/workspace/command_test/peer_start.rs) waits for each startup survey before restoring the controller roster.
+It now checks the named worker and the separate busy reservation even when inserting a notice fails.
+Both restarts then passed through delivery, acknowledgement and report.
+Local passes have no reservation, and the [retirement test](../../../crates/ac-cli/src/workspace/command_test/peer_retire.rs) shares the named worker lookup for concurrent follows.
+The production survey and reservation rules are unchanged.

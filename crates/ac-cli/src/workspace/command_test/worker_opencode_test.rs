@@ -111,6 +111,10 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         &mut w,
         &stand,
         None,
+        |w| {
+            w.stop();
+            w.start();
+        },
         agent("idle", json!({})),
         |w| pass_command(w).output().unwrap(),
     );

@@ -441,9 +441,17 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let session = w.show()["sessions"].as_array().unwrap().iter().find(|s| s["id"] == go).unwrap().clone();
     assert_eq!((session["engine"].clone(), session["provider_session"].clone()), (json!("opencode"), json!("native-go")));
     w.apply("go-take", &go, json!({"operation":"take","task":SECOND,"expected":w.basis_for(SECOND)}));
-    super::super::delivery::worker_helpers::check_limits(&mut w, &peer.stand, Some(&go), opencode("idle", json!(1)), |w| peer.tick(w));
-    // Restarting with the stand-in daemon updates the machine survey. Restore the controller roster.
-    roster(&w, &["fixture"]);
+    let restart = |w: &mut Workspace| {
+        w.stop();
+        w.start();
+        // The controller now sees the peer daemon as local. Wait for its startup survey before restoring the roster.
+        super::super::delivery::until("startup survey", || {
+            let survey: Value = serde_json::from_slice(&fs::read(w.store.join("worker-local.json")).ok()?).ok()?;
+            (survey[0]["host"] == "fixture").then_some(())
+        });
+        roster(w, &["fixture"]);
+    };
+    super::super::delivery::worker_helpers::check_limits(&mut w, &peer.stand, Some(&go), restart, opencode("idle", json!(1)), |w| peer.tick(w));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == SECOND).unwrap()["current_sortie"].clone();
     switch(&w, "pause-again", false, &[], 3);
     let view = w.show();
