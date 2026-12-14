@@ -236,6 +236,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         } => super::repositories::register(db, request, slug, remote, reason, at),
         Command::Observe { .. } => super::readings::observe(db, request, at),
         Command::Retract { .. } => super::readings::retract(db, request, at),
+        Command::EndReporter { .. } => super::readings::end_reporter(db, request, at),
         Command::Amend { .. } => super::amendments::execute(db, request, at),
         Command::Comment { .. } => super::promises::comment(db, request, at),
         Command::Partition { .. } => super::partition::execute(db, request, at),
@@ -487,8 +488,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             Ok(json!({"thread":thread,"session":session,"generation": u64::try_from(current)? + 1}))
         }
     };
-    // An overdue open promise is notified exactly once: the first write
-    // at or after its deadline records that, later writes keep it.
+    // The first write after the deadline second records the overdue notice for an open promise.
     super::promises::mark_overdue(db, at)?;
     let skip = match &request.command {
         Command::Promise { .. } => Some(request.key.as_str()),
