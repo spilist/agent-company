@@ -217,9 +217,11 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       // Hold one request until the browser's own deadline. The other cases fail immediately.
       const stalled = width === 390 && author === 'commander';
       if (stalled) test.setTimeout(info.timeout + receiptTimeoutMs);
+      let fetchedAt = 0;
       await page.route('**/api/commands', route => {
         keys.push(route.request().postDataJSON().key);
         if (keys.length > 1) return route.continue();
+        fetchedAt = performance.now();
         if (!stalled) return route.abort('failed');
       });
       await message(page).fill('Recoverable');
@@ -231,11 +233,15 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       const echoMs = performance.now() - startSend;
       await expect(status.filter({ hasText: 'Receipt unknown' })).toBeVisible(stalled ? { timeout: info.timeout } : {});
       if (stalled) {
-        const recoveryMs = performance.now() - startSend;
-        console.log({ echoMs, recoveryMs, receiptTimeoutMs });
+        const recoveryMs = performance.now() - startSend, deadlineMs = performance.now() - fetchedAt;
+        console.log({ echoMs, recoveryMs, deadlineMs, receiptTimeoutMs });
         expect(recoveryMs).toBeGreaterThanOrEqual(receiptTimeoutMs);
+        // The deadline counts from the commands fetch (Receipt.tla); allow polling and rendering, not a second budget.
+        expect(deadlineMs).toBeLessThan(receiptTimeoutMs + 2000);
       }
       await expect(log.getByText('Recoverable')).toHaveCount(1);
+      // A commander message keeps its own delivery line while the next one is unconfirmed.
+      if (author === 'commander') await expect(original.getByLabel('Message delivery', { exact: true })).toBeVisible();
       await message(page).fill('Later draft');
       await stable();
       await shot(page, info, `recovery-${author}-${width}`);
