@@ -171,7 +171,12 @@ pub(super) fn window(
         }
         return Err(StartFailure::held(error));
     }
-    let line = format!("{ac} worker enter {name}");
+    // This dedicated pane should end with the worker even if its slot is released
+    // before the next close pass. Replacing the shell also keeps its recorded PID.
+    let line = format!(
+        "exec '{}' worker enter {name}",
+        ac.to_string().replace('\'', "'\\''")
+    );
     if let Some(refusal) =
         overlord::keys(base, &pane, None, &request, &line).map_err(StartFailure::held)?
     {

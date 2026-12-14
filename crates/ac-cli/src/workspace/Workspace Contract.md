@@ -30,6 +30,23 @@ Both controller startup and administrative mutation refuse while another writer 
 `admin-apply STORE REQUEST.json` accepts an explicit actor and labels its receipt `local_administration`; it is not delegated workflow evidence.
 `admin-show STORE` remains a read-only local observation.
 `ac workspace upgrade` times one `show()` after the units come back and appends `{rev, at, ms, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock; the lock file is never unlinked); `show()` and the level-0 text board carry one `perf` line (current, previous, ratio) at attention above 1.5x the previous install (legacy `bin/perf_metrics.py:18`), unknown on first, missing, stale (48h), unreadable series or a latest revision other than the installed one; the ETag includes that `perf` status; a measurement failure is printed and never fails the install.
+Each new install has a random attempt ID. The latest row also carries the active regression baseline and undelivered work or comment evidence across pruning.
+A controller clock sends the first regression as authenticated work under the performance origin task’s mission, using the bound main as consumer and routing to the main role.
+Set `AC_PERF_ORIGIN` to an existing task ID in the settings file passed to `ac workspace upgrade`.
+The value follows systemd EnvironmentFile quoting and escapes; the upgrade reads it as data and never executes or expands the settings file.
+The task must have a source conversation targeting that same task. Invalid settings are reported and measurements are retained without opening work. A persistent slowdown retains its comparison baseline so a corrected setting can create work on the next measured install. An unreadable database is reported separately from an invalid setting.
+When validation is temporarily unavailable, the controller retries the saved measurements in order after the database recovers, without requiring another installation. Later measurements wait behind earlier validation failures.
+The validation backlog has the same 500-sample bound as performance history. Beyond that bound measurements remain subject to the normal history retention, but some incident transitions cannot be reconstructed: the board reports a persistent unknown with the first omitted sample ID and time, and new incident classification stops. The retained prefix can still be delivered, but it does not establish complete incident delivery. The marker is not cleared automatically.
+For reconciliation, if delivery is paused by an unset or invalid origin, main first configures a valid origin and performs a successful install to resume the retained queue. Main then prevents new upgrades and waits for any running upgrade to finish. With the controller still running, the operator inspects retained evidence, reconciles the missing period and any still-active incident (including its recovery), and confirms retained pending events have drained. Main then stops the controller, rechecks the frozen series for pending events and its active incident, archives `evidence/perf-series.jsonl` intact under a distinct evidence name, and moves it out of the live series path. If the recheck differs, resume reconciliation before archiving. Restarting the controller and performing a successful install begins a new baseline. The archived series and existing journal incidents remain evidence; this reset does not claim that omitted incidents were delivered.
+Each successful sample with an absent or blank setting pauses delivery, new work and repeated delay comments while keeping the normal performance display.
+A measured recovery still closes the active series and queues one comment so a later slowdown can open separate work.
+A configured sample resumes the queue. Changing the setting affects only new incidents. Each incident keeps the origin captured with its first slow sample.
+If an undelivered opening has no valid origin and no receipt, the controller logs and retires that incident and its dependent comments while retaining measurements. Before classifying a later measurement or retry, the same receipt and origin check applies to the active opening even behind older queued events. Retirement preserves its comparison baseline for correction and leaves earlier incidents intact. A committed opening keeps its task and receives follow-up comments; lookup failures never establish invalidity.
+After main rotation the role follows the new main. Changing the named consumer requires an explicit task revision.
+An unavailable configured task, main, credentials or authority leaves the effect pending and logs a controller error.
+After a lost reply the clock checks the committed request key before rebuilding any request against a new conversation basis.
+Later measurements compare with the incident’s original baseline for follow-up comments, even when adjacent installs have the same slow time.
+A measurement within the threshold ends that series of comments. It supplies historical evidence only. The consumer still verifies and assesses the work.
 The most recent twelve samples appear newest first in `perf.history`, even when no sample represents the current install.
 Local verification time comes from a successful local run on the same tree, when recorded in the installation checkout.
 The optional CI observation comes from the verified pull request when the installed revision has the verified tree and the exact reserved base and head as its two parents.
@@ -221,6 +238,14 @@ A scheduled report creates no question or decision push and preserves earlier qu
 The period check is translated from `retroDue`. Process tests exercise KST timing, collection and two periods around an explicit decision.
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
 A `take` that follows a `reject` delivers the latest reject in its result with current requirements and as a `controller` comment in the same transaction; a reject whose requirements differ is marked for the older revision, and `worker start` appends the same summary to its prompt.
+A [worker limit](<worker/Worker Contract.md#opencode-worker-limits>) uses the optional typed `worker_limit` field on `wait`.
+This observation requires the same work grant and the currently assigned OpenCode session, its provider identity, running sortie, current basis and episode key.
+It requires `uncertain: true`, empty reason and resume text and no commit.
+The controller constructs the notice from typed fields and commits it with the receipt without changing the journal.
+The supervisor observes the provider locally, so the controller relies on the worker for that evidence.
+Older controllers reject the unknown field.
+Without it the ordinary journal wait still applies.
+
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.
 `revise` names the new consumer as well as requirements and rationale.
 `assign` checks route generation; task routing additionally requires its journal basis and reopens the task to fence the previous sortie.
@@ -466,7 +491,10 @@ For a condition's occurrence the controller tells nobody.
 The `observe` receipt lists the reporter's open occurrences under `occurrences.open` with each one's request key and whether it was told, and while one is untold also the registered sessions, the main session, main's conversation and each session's earliest conversation of its own.
 `ac workspace watch` decides from that and from its local checks file, where a check may name an `owner` session.
 The owner counts only if it is registered, is not main and has a conversation whose target is that session and that is still routed to it; a session without one is treated as gone, because the workspace records no end of a session.
-The reporter sends one ordinary `comment` under its own identity and the existing checks for a comment to the owner's conversation; with no owner it tells nobody and the occurrence waits on the board.
+The reporter sends one ordinary `comment` under its own identity to the owner's conversation.
+Without an eligible owner the occurrence waits on the board by default.
+A check with `"notify_main_if_unowned": true` instead sends that comment to main's conversation if its current reading is at attention or unknown.
+Each report considers only open, untold occurrences, so enabling the option skips ended occurrences and never repeats a post to an owner.
 Main's conversation is the one whose target is main, that follows the main role and that the commander wrote to most recently, the later-created first among equals; nobody else's comment moves it.
 The snapshot names it as `main_conversation`, and a [hold](<delivery/Delivery Contract.md#delivery-class>) there batches outage posts because their author is an automated source.
 The comment says what the condition reads at that moment, that it is an observation and not an instruction, and then the check's summary line quoted as data.
@@ -505,7 +533,7 @@ The [authority design](<../../../../docs/design/Workspace Authority.md>) propose
 
 The occurrence, outage, owner, telling, placement and label rules are translated from their Lean definitions and compared with them by the domain's single rule comparison; one [differential test](duty/model_tests.rs) compares the key, hidden-character and retention rules, which stay emitted by hand, and `cargo xtask test workspace/duty` runs the proofs, both models and that test.
 [Process tests](command_test/duty.rs) run the controller and a real `ac workspace watch` for what the models cannot reach: the SQL that finds, ages and bounds occurrences, the controller's clock, the watcher's loop and the conversations a post lands in.
-They cover an owned condition that posts once across restarts of both processes and again after settled fine, with the summary after the observation sentence; one that flaps through unknown; one that flaps to fine inside the settle time; one whose named owner is main and reaches main's held conversation once; one with nowhere to go and a named owner without a conversation; a stopped reporter; and pruning by age and by rank with a summary and a subject that carry hidden characters.
+They cover an owned condition that posts once across restarts of both processes and again after settled fine, with the summary after the observation sentence; one that flaps through unknown; one that flaps to fine inside the settle time; one naming main as owner that stays on the board by default; one opting in that reaches main's pane once across restarts; one with nowhere to go and a named owner without a conversation; a stopped reporter; and pruning by age and by rank with a summary and a subject that carry hidden characters.
 One test sends reports directly, because the controller is what acts: brief silence tells nobody, lasting silence is told once in the conversation the commander wrote to last although another session wrote elsewhere, a foreign session is refused the controller's and another reporter's key, back and down again inside the settle time is one outage, and a key already held leaves the next outage recorded and untold.
 Another shows that silence does not count toward a condition's unknown time.
 

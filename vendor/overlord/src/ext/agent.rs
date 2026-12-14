@@ -76,6 +76,7 @@ fn convert_observation(raw: overlord_core::Observation, source: &'static str) ->
         finished_at: t.finished_at,
     });
     Observation {
+        terminal: None,
         state,
         task,
         latest_request: raw.latest_request,

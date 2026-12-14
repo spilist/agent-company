@@ -203,7 +203,7 @@ fn suite(program: &str, hosted: bool) -> Result<Command> {
 }
 
 fn rust_tests(args: &[&str], hosted: bool) -> Result {
-    helper("landing-fixture")?;
+    tools("build", &["--bin", "landing-fixture"])?;
     test_with_runner(args, hosted, &[])
 }
 
@@ -262,6 +262,17 @@ fn focused(domain: &str) -> Result {
     Ok(())
 }
 
+fn tools(action: &str, args: &[&str]) -> Result {
+    run(command("cargo")
+        .arg(action)
+        .args([
+            "--locked",
+            "--manifest-path=tools/Cargo.toml",
+            "--target-dir=target/xtask",
+        ])
+        .args(args))
+}
+
 fn check_rust() -> Result {
     cargo(&["fmt", "--all", "--", "--check"])?;
     cargo(&[
@@ -279,17 +290,7 @@ fn check_rust() -> Result {
         "-D",
         "warnings",
     ])?;
-    cargo(&[
-        "clippy",
-        "--locked",
-        "--manifest-path",
-        "tools/Cargo.toml",
-        "--target-dir",
-        "target/xtask",
-        "--",
-        "-D",
-        "warnings",
-    ])
+    tools("clippy", &["--", "-D", "warnings"])
 }
 
 fn phase(name: &str, f: impl FnOnce() -> Result) -> Result {
@@ -374,14 +375,14 @@ fn verify_local() -> Result {
         prepare::tools_share()?;
     }
     phase("Doctor", pins::doctor)?;
+    verify_docs()?;
     if slot {
         phase("Web dependencies", prepare::share)?;
     }
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
     phase("TLC models and broken variants", formal::models)?;
-    verify_suites(false)?;
-    verify_docs()
+    verify_suites(false)
 }
 
 fn main() -> Result {
@@ -467,6 +468,7 @@ fn main() -> Result {
         ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
         ["docs-verify"] => docs(),
         ["mutation"] => run(ac().args(["mutation", "daily", ".worker"])),
+        ["ci-seed-request"] => ci::seed_request(),
         ["ci-plan"] => ci::plan(),
         ["ci-test"] => ci::cases(),
         ["ci-lean"] => pins::lean(),

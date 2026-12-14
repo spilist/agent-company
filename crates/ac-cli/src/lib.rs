@@ -24,3 +24,5 @@ mod test_io;
 #[cfg(test)]
 #[path = "testing/process.rs"]
 mod test_process;
+#[cfg(test)]
+use test_process as process_support;

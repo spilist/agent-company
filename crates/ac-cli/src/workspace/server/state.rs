@@ -1,6 +1,6 @@
 use super::{
     Actor, App, Arc, Extension, IntoResponse, Json, Query, Response, State, StatusCode, Value,
-    blocking, first, fold, json, store, terminal,
+    blocking, first, fold, json, reading, store, terminal,
 };
 use crate::workspace::delivery;
 use serde::Deserialize;
@@ -92,6 +92,7 @@ pub(super) async fn snapshot(
         if let Some((tasks, comments)) = rows {
             return Ok(json!({"tag": tag, "view": first::project(&view, &tasks, &comments)?}));
         }
+        view["read_publications"] = json!(reading::list(&app.root, &actor.0)?);
         view["terminal_openings"] = terminal::all(&app.root, &shown.threads)?;
         let mut answer = json!({"tag": tag});
         answer["view"] = view;

@@ -105,6 +105,18 @@ fn reserve(path: &Path, value: impl std::fmt::Display) -> Result<()> {
 mod verification;
 use verification::verify;
 
+/// A pending external review is in-flight work: the queue keeps the publication lane for it.
+pub(super) fn review_pending(error: &(dyn std::error::Error + 'static)) -> bool {
+    error.downcast_ref::<external::ReviewPending>().is_some()
+}
+
+/// Structured Verify facts for a failure the queue can act on without reading prose.
+pub(super) fn ci_facts(error: &(dyn std::error::Error + 'static)) -> Option<Value> {
+    error
+        .downcast_ref::<verification::CiHold>()
+        .map(verification::CiHold::facts)
+}
+
 pub(super) fn report<'a>(view: &'a Value, task: &str) -> Result<&'a Value> {
     let actor = field(view, "actor")?;
     let entry = rows(&view["journal"], "tasks")?
@@ -218,8 +230,11 @@ pub(super) fn submit(
     if integration.is_some() && screens::missing(git, &pair, screen)? {
         verify(gh, base, None, &red)?;
         receipt(gh, number, head, &pr)?;
-        screens::prepare(git, number, &pair)
-            .map_err(|e| format!("Screen comparison for {} failed. {e}", pair.merge))?;
+        if let Err(error) = screens::prepare(git, number, &pair) {
+            return Ok(
+                json!({"terminal_hold":format!("Screen comparison for {} failed. {error}", pair.merge)}),
+            );
+        }
         return Ok(json!({"captured":pair.merge}));
     }
     let screens = screens::read(git, &pair, screen)?;
@@ -283,6 +298,9 @@ pub(super) fn submit(
             return Ok(
                 json!({"ready":false,"head":head,"base":base,"screens":screens,"reason":reason}),
             );
+        }
+        if integration.is_some() && (!same_base || latest["mergeable"] == false) {
+            return Ok(json!({"terminal_hold":reason}));
         }
         return Err(reason.into());
     }

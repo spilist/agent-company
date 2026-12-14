@@ -8,6 +8,11 @@ A new holder sees these in the conversation without receiving them again as fres
 Explicit session assignments retain per-session delivery, including the independent route for a worker and an answer to main on that worker's conversation.
 A new comment, an amendment without a matching receipt and input posted during a vacancy remain eligible under the usual rules.
 
+Automatic delivery skips an unchanged duty post when the matching occurrence has ended and the author matches [duty accounting](../duty/mod.rs).
+It also skips a controller verdict when the original take on that task recorded the rejection at the post’s workspace timestamp and the task is currently accepted or cancelled.
+Reopening the task restores ordinary selection. Missing evidence, amendments and requests for replies keep ordinary selection too.
+Neither exclusion records a read or changes what a worker must acknowledge before reporting.
+
 The [recipient rules](../../journal/spec/Delivery/Recipient.lean) use [binding history](main_history.sql) in request order.
 For a text still held by a former main, the evidence is either a hand acknowledgement of its exact digest during that tenure or a retained attempt on the same main route.
 A legacy hand acknowledgement without a digest cannot establish the text received and leaves the message eligible.
@@ -51,6 +56,8 @@ An author is automated when its session's engine is one of ac's own reporter kin
 Landing decisions and automatic review records have source kind `landing_review`. They stay out of typed delivery, conversation coverage and reply accounting. An ordinary report card reply remains a message. A review request from the controller uses the main-only report notice route.
 
 A session whose engine is an agent engine and that was not main at write time is a worker session. A worker session's comment is a conversation record: it is selected for no receiver, pending counts only selected (typed) rows, and direct means a deliverable non-automated row. It stays readable in the conversation (show) and is never typed to main, to a successor worker, or to its author; a returned thread's worker progress is not typed to main either. Journal documents are never typed; report and wait notices (structured source kind `report_notice` or `wait_notice`) are typed once to the current main and counted for main only, never to a successor worker or the author. Open promises and decisions are never typed and never counted; a comment bound to a report follows the same rule, and its anchor is ignored for delivery. What main receives is a report or wait notice through delivery once (task, title, summary/commit/evidence details or reason/resume_when/uncertain/commit, gate status and observation for reports, so that one text suffices to decide), plus typed answers as above; a worker asks through report or wait notice (blocking) or a promise (show only, non-blocking, stating the assumption and continuing). A pending notice waits for the next main and is delivered once globally: once any main has claimed it (attempt recorded, undo on 409 reverses it), no later main retypes it; an acked notice's amendment is not retyped, an unacked notice types once with its latest text.
+A [worker limit observation](<../worker/Worker Contract.md#opencode-worker-limits>) is also a wait notice.
+Its fixed text describes a past failure while the task stays running.
 A send needs a ready receiver, a due conversation and no attempt for that session that is unseen and younger than thirty seconds.
 Among due conversations those without a hold or with direct input go first, then the one whose unread input is oldest, and one reading sends at most one text to a session.
 
@@ -64,6 +71,12 @@ A message always leaves with its latest text.
 A receiver holds the latest text it was given of each message, so a message its author amended before the receiver was given it leaves once, like any other.
 A message amended after the receiver was given an earlier text is unread again and leaves once more, as a correction: its line adds that its author corrected it, when, and that it replaces the text the receiver was given.
 Several amendments made before that text leaves are one correction, and an author is never sent a correction of its own message.
+An [OpenCode worker](<../worker/Worker Contract.md#coordinating-active-work>) can report only after explicitly acknowledging each current text selected for it on every conversation still assigned to it for that task.
+[Selection](store/selection.rs) checks the reporting session's successful `acknowledge` requests against each latest digest inside the report transaction.
+This uses the same recipient rules as delivery. A provisional attempt can hide pending input until refusal, so neither an attempt nor its observation substitutes for a read.
+An intervening post or edit rejects the report and names the message to read. A restart preserves the requests and a successful report replay keeps its original receipt.
+The receipt attests to the session's declared reading. It cannot prove comprehension or that a correction was applied.
+
 A session that acknowledges a message by hand names the digest of the text it read and then holds that text, unless it already holds a later one; a session that was typed the original and acknowledges it after an amendment is therefore still owed the correction, once.
 A latest amendment that cannot be read fails the claim; the original is not typed in its place.
 

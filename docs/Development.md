@@ -23,6 +23,8 @@ Git permits deliberate bypass with `--no-verify`, so this is a local guard rathe
 
 `cargo xtask install` uses Cargo's standard installation directory, normally `~/.cargo/bin`; ensure it is on `PATH`.
 Run it again after updating the checkout, or use `cargo xtask install /chosen/directory` to install under that directory's `bin`.
+The optional voice proxy uses a separately managed loopback transcription service at `http://127.0.0.1:7379` or `OVERLORD_VOICE_URL`. The repository does not install a speech model or server.
+
 For the daemon, `cargo xtask overlord-web` builds the dashboard with the npm lockfile and `cargo xtask overlord-build` embeds it in the locked Rust release.
 The runner invokes the installed Svelte checker, TypeScript compiler and Vite directly, then verifies the 100 KiB compressed index limit with gzip.
 Use `cargo xtask install-overlord "$PWD/target/staged"` to build and install only `bin/overlord` under that prefix.
@@ -39,6 +41,7 @@ Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI
 The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`tools/xtask/ci.rs`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust with native observers, documentation, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
 Run `cargo xtask ci-test` for the local scope, aggregate and cache cases.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
+Local verification runs the documentation and structural checks right after the tool doctor, so a document, source inventory or file length error fails before the Lean build, models and test suites.
 On Linux with at least ten available CPUs, local verification runs Rust tests and Playwright concurrently unless `RUST_TEST_THREADS` is set.
 A successful local run starting and ending on the same clean Git tree records the full tree ID and elapsed milliseconds in the shared Git directory under `ac-verify/`.
 The first two hex digits select one of 256 files. Installation reads the last successful local measurement only when the full tree matches. A collision leaves the displaced tree unmeasured.
@@ -182,6 +185,8 @@ Recheck the candidate revision immediately before merging; review of an earlier 
 This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
 
 ## Implementation language
+
+Keep Python out of tracked programs, including embedded test doubles, build steps and maintenance scripts. Use the shared Rust [process fixture](../tools/landing-fixture.rs) for tests that need a real executable.
 
 Run `ac docs sources` at the checkout root to check the [language decision](Decisions.md#implementation-language).
 Both `cargo xtask verify` and the full-history CI documentation job run it through `cargo xtask docs-verify`.

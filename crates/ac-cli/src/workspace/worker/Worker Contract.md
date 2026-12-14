@@ -22,6 +22,10 @@ The exit mark is written only when overlord accepted the typed exit or the agent
 ## Coordinating active work
 
 Use the receiver's [workspace delivery](<../delivery/Delivery Contract.md>) first.
+OpenCode cannot report a clear composer, so even idle guarded input is refused. Neither queue nor steer is available.
+During active work the worker follows the member skill and reads corrections at explicit checkpoints using `ac workspace show` and acknowledges each text with its session credential.
+This is delayed delivery. A worker pass cannot wake an idle model this way. For an idle worker, have the same worker resume the reading procedure. After a report, route later work through the task owner. A successor can only acknowledge for itself.
+
 For an authorized live handoff, inspect the target terminal and its bindings.
 Run `ac worker list` to see the adapter defaults in `working_shortcuts`.
 A null action has no qualified shortcut. Leave the request in the workspace and wait for the receiver.
@@ -223,6 +227,9 @@ What remains is the allowlisted environment above, the grant of `work` on the on
 
 ## Decided (seat loop)
 
+The seat loop excludes automatic installation incidents with a `ws-state-build-` task ID followed by 32 hexadecimal digits.
+Main can investigate or delegate them explicitly, so a worker installation cannot trigger another automatic start for its own performance evidence.
+
 A timer is the controller's `every` clock, not an OS timer: the workspace server ticks `resume`, `landing` and `seat` in the same process, so no second service or environment can drift. `seat::tick` starts at most one interactive worker when this machine has a free slot and takeable work (`seatCandidate`), and nothing when the loop is off.
 When three or more current ac reports are ready for final validation or own a merge or installation fence, local and remote pickup and new hand starts defer ac work.
 Other repositories stay eligible. Checks in progress, open decisions before reservation, manual reports and installed results awaiting assessment consume no capacity. Resumes keep their existing rules. In-flight workers keep passing through `resume` while the loop is off; seat off never closes a session main started. The loop needs both `AC_SEAT_KEY` and the resume key: a started worker whose resume key is absent would hold its slot forever, so the seat tick checks the resume key before starting and fails with the fix named. After a main rotation each tick follows the store's own copy of the current main key instead of erroring every tick. Hand starts and resume restarts do not write the seat ledger; only seat starts do, so a hand start never opens the ledger and a resume sortie is counted through sorties. The commander switch is the `seat_loop` command (`enabled`, full `skip` list, `reason`), shown on the company index with the last tick reason, and `worker-agents.json` mirroring only writes entries whose skip state changed, restoring only entries the loop itself disabled, by temp file plus rename. Wasted sessions are `wasted` in the company stats: a sortie with no report plus a ledger start that never took. A failure that never held a slot is refunded with backoff; a failure that held a slot keeps its reservation, so two failed starts sunset one basis instead of retrying forever.
@@ -257,6 +264,34 @@ A v1 database, resumed older sessions, nonstandard process names and multiple ne
 OpenCode does not supply a draft check for guarded delivery.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
 
+### OpenCode worker limits
+
+The [native observer](../../../../../vendor/overlord/src/file_state/opencode/terminal.rs) projects `task.terminal` for completed OpenCode turns.
+It reads the session and up to sixteen idle events by descending sequence in one SQLite snapshot.
+The latest event must match the session's outcome and idle time.
+A failed summary permits looking past consecutive no-route failures.
+A success, interruption, malformed event or different error ends the search.
+Only typed Go and free limit errors with integer status 429 qualify.
+Generic rate limits remain separate.
+Older daemons omit the field, missing schema is unsupported and inconsistent evidence is unknown.
+
+Local and peer supervisors use the [same check](outcome.rs) for a stalled worker.
+The registered provider session and active assigned sortie must match, and the failure must fall between take and turn completion.
+Keep peer and controller clocks synchronized.
+A second indexed lookup finds the latest preceding success or interruption in the session.
+Its successor sequence (zero without a resolution), the limit category and the sortie identify the episode across restarts.
+Repeats and a subsequent routing failure in the episode share one request key.
+A new resolution allows a later failure to generate another notice.
+
+The controller sends a dated observation through the existing [wait notice](<../delivery/Delivery Contract.md>) path to the current main.
+The task continues running and the pass takes its ordinary action.
+The message includes the provider retry delay at failure when available.
+It cannot establish which usage window ran out.
+Check current progress and quota reset before resuming, especially if main was unavailable at the time.
+A later recovery leaves the historical message intact.
+No provider error text, response or account is included.
+See the [qualification record](<../../../../../docs/design/reviews/Worker Limits.md>) before enabling the observer.
+
 ## Machine evidence
 
 Select **Machines** on the left rail below Tokens, or read `.seat.machines` in `ac workspace show`.
@@ -275,9 +310,9 @@ Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
 **Missing** means the worker could not find the CLI on its PATH.
 **At limit** means a current quota check found no allowance left.
-A date below the status identifies the last real report.
+A date below the status identifies the last real report, marked ↻ when it came from an automatic start.
 Select a status to read the reason, full timestamp, automatic pickup, tests and task links.
-The question mark beside Auto explains readiness, dates and local automatic starts.
+The question mark beside Auto explains readiness, dates, the automatic mark and why peers stay unconfirmed.
 
 Machines without a current check or any deliveries appear below the table.
 Select one to see why readiness is unknown.
@@ -336,9 +371,9 @@ mv "$next" "$file"
 ```
 
 The controller never uses a stored survey to authorize a start; a [peer start](#peer-starts) carries its own survey, checked within thirty seconds.
-The automatic pickup indicator describes only the local seat loop.
-[Peer pickup](#peer-pickup) assigns work to an existing session through a separate opt-in command.
-The remote label describes this controller's reach and says nothing about another controller's settings.
+A peer's survey shows readiness only, never that its timer runs.
+A delivery from a registered [peer start](#peer-starts) counts as automatic with its report time, like a confirmed local seat start.
+[Peer pickup](#peer-pickup) assigns work to an existing session through a separate opt-in command and never counts as an automatic start.
 See [remote registration](../../../../../docs/Install.md#start-the-session-and-register-it) for manual work.
 A separate loop on another store would have independent reservations and could exceed a shared seat limit.
 
@@ -438,15 +473,25 @@ A lost TARGET pane, for example after tmux restarts, makes every start fail unti
 After enrollment the commander's seat switch, skip list and the landing backlog are the only controls; there is no switch per peer.
 The peer has no workspace server, so its timer does not compete with the controller's `every` clock and reads the central settings on each request.
 
-A tick does one thing:
+A tick follows every worker the peer started, then reserves:
 
-- With a slot holding a worker it started, the peer follows it with the same [standing](../../journal/spec/Worker.lean) as `pass`: it types the exit text and closes the pane itself, and sends the registration and the final release to the controller.
+- The peer follows each slot holding a worker it started with the same [standing](../../journal/spec/Worker.lean) as `pass`: it types the exit text and closes the pane itself, and sends the registration and the final release to the controller.
   Once the worker's key is kept, each follow reads `GET /api/worker-facts?task=TASK` with that key instead of the whole `state`.
   The answer covers only the key's own session: whether its `NAME-grant` exists, revoked or not, whether it took or reported TASK, whether TASK's conversation is assigned to it, and its provider session.
-  An absent task gives false facts, and a finished worker's deleted key is refused as for `state`, so the tick fails until the peer's copy is gone.
-  A controller without this route answers `404` and every follow tick fails, so upgrade the controller before its peers.
-  The answer stays about a hundred bytes however many tasks and comments the workspace holds; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
-- Otherwise, with a free slot, it sends `reserve` with its survey, mapped repositories and free slot count.
+  An absent task gives false facts, and a finished worker's deleted key is refused as for `state`, so that worker's follow fails until the peer's copy is gone.
+  A controller without this route answers `404` and every follow fails, so upgrade the controller before its peers.
+  Each worker is followed on its own: a failure that belongs to one worker, such as its key, its facts, its exit text or its finish, becomes that worker's `look` entry and keeps neither the other workers nor the reservation below from progressing.
+  A reported worker whose CLI's input cannot be read waits in `finishing` without anything typed, keeps its slot and its entry on every tick, and exits once its input can be read again.
+  A failure every worker shares, Overlord's session list, stops the tick before anything is reserved.
+  The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
+  OpenCode also includes the current owned sortie and up to two recent limit notice IDs.
+  The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
+- Then, with a free slot, it sends `reserve` with its survey, mapped repositories and free slot count.
+  The controller decides over all of the host's open reservations with `peerReserve` and `peerOccupies` in [Rotation.lean](../../journal/spec/Rotation.lean): a reservation not yet registered is replayed; a registered worker that has not reported its task makes the host busy; a worker that reported only retires, so it keeps its peer slot but no longer the host.
+  Whether a worker reported is the fact `worker-facts` gives the peer, read from the same journal row.
+  A replayed reservation naming a worker the peer already holds a slot for opens no second window; [PeerHost](../../journal/spec/PeerHost.tla) shows that without this check one reservation runs two windows, and that ignoring an unreported worker runs two working workers on one host.
+  So a host runs at most one working worker, plus retiring ones within the slots the peer reports free.
+  An older controller still answers `busy` for any open reservation, so a reported worker frees its host only once the controller runs this version; upgrade the controller first.
   Under the controller's seat and launch locks, `reserve` applies the seat switch, the landing backlog and the seat candidate rule, requires a current survey with at least one fit CLI under the central skip list and a mapped repository (`peerStart` in [Rotation.lean](../../journal/spec/Rotation.lean)), takes a numbered name as a restart does and records the reservation in the `peer_starts` table of `worker-resume.sqlite`.
 - The peer chooses the CLI with its own rotation cursor and login check and the controller's skip list, so OpenCode and every other recognized CLI take their turn, then claims a slot and opens the window as a local start does.
 - When Overlord reports the session, `register` applies `peerRegister`: it registers the session, grants work on the task, assigns its conversation, mints the key and returns it, and the peer writes it where the prompt says.
@@ -456,7 +501,7 @@ A tick does one thing:
 - `finish` requires `peerFinish`, the same host and a gone pane. In the order of a local release it returns the conversation, revokes the grant, returns taken unreported work to ready, deletes the key and closes the reservation; the peer then deletes its copy and releases the slot.
 
 Every starter on the controller, the seat loop, the resume supervisor, a hand start and `pull`, treats an open reservation as a held slot.
-A host holds at most one reservation, and asking again returns it.
+A host holds at most one reservation that is not registered, and asking again returns it.
 A missing answer changes nothing on the peer, which sends the same request on the next tick.
 The controller never releases a reservation because of time or silence; the [model](../../journal/spec/PeerStart.tla) shows that dropping one on silence, letting another host finish it, not fencing it, or letting two ticks of one peer open windows for the same reply can run two CLIs for one task.
 The seat reason names a task held by a peer, with the worker, host and time.
@@ -467,7 +512,7 @@ echo '{"op":"finish","name":"NAME","gone":true}' | ac worker pull STORE ENDPOINT
 ```
 
 The survey and pane facts are the peer's trusted input, without independent attestation.
-The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release.
+The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release, and a reported OpenCode worker held on an unreadable input while the peer starts, registers and follows the next worker and later releases the held one.
 Operation on physical peers remains for main to qualify.
 
 ### Work attribution
@@ -494,14 +539,17 @@ Tests display separately and never replace the latest real report.
 A wait, an uncertain report, a new assignee or an open pane cannot supply a delivery.
 The report link opens the task conversation.
 A report does not establish acceptance or slot release.
-The report field `seat_start` is true for a confirmed local seat-loop start and false when no matching seat-loop record exists.
-Both automatic resumes and manual launches can lack that record.
-A missing or unreadable seat ledger leaves a local delivery's origin unknown (`null`).
+The report field `seat_start` is true for a confirmed local seat-loop start or, on a peer, a registered or finished peer start for the same session and task.
+It is false when the readable ledger has no matching record.
+Automatic resumes, manual launches and peer pickup can lack that record.
+Every peer start writes the controller's peer ledger, so its absence means none was recorded.
+A missing local seat ledger, an unreadable ledger or a peer reservation whose registration was not recorded as complete leaves the delivery's origin unknown (`null`).
+[Rotation.lean](../../journal/spec/Rotation.lean) keeps each host's evidence to its own ledger.
 
-Only a confirmed local seat start for the same session and task can establish automatic use.
+Only a recorded automatic start for the same session and task can establish automatic use.
 Off takes precedence when the loop is disabled or a CLI is excluded.
 When all claimable slots are held, the tick authenticates main against the same store and records the full capacity without fetching the board. [Worker.lean](../../journal/spec/Worker.lean) proves this decision independent of pending reports and available work.
-With a free slot, the tick reads tasks, conversation targets and holds from one journal snapshot with the types the board uses; when no task is a candidate even without an open predecessor and with a routable conversation, it authenticates main the same way and records `no_work` (nothing ready) or `ready_held` (with taken, held and conversationless counts) without fetching the board.
+With a free slot, the tick reads tasks, conversation targets and holds from one journal snapshot with the types the board uses; when no task is a candidate even assuming no open predecessor, a routable conversation and no automatic incident, it authenticates main the same way and records `no_work` (nothing ready) or `ready_held` (with taken, held and conversationless counts) without fetching the board.
 [Worker.lean](../../journal/spec/Worker.lean) proves that such a task is no candidate under any predecessor or route, and that a loop without work starts nothing; goals, landing and machine policy only remove candidates.
 An unreadable or unexpected snapshot fetches the board as before.
 Errors that only the board would raise surface on the next tick that fetches it, or in the server log from the resume loop, which still reads the board every tick.
@@ -509,6 +557,7 @@ When the fetched board selects nothing, the tick records `no_work` without ready
 An enabled loop needs a successful authenticated tick in this serving process for the current settings version within the last thirty seconds.
 After a restart, failed preflight or stalled tick, pickup stays unobserved until the next successful check.
 In use means currently fit with a real automatic delivery in the retained history.
+Only the local tick observes a running start loop, so a peer shows Auto off or Auto unconfirmed however fresh its survey; its automatic deliveries still show with their times.
 Test only means only test deliveries have been observed automatically.
 Other enabled combinations are unobserved.
 Removing peer readings and annotations drops that evidence on the next page refresh.

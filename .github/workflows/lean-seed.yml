@@ -1,0 +1,61 @@
+name: Lean seed
+
+on:
+  workflow_run:
+    workflows: [Verify]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  lean-seed:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.run_attempt == '1' &&
+      github.ref == 'refs/heads/main'
+    concurrency: lean-seed-${{ github.event.workflow_run.head_sha }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      # Ordinary pushes stop here without downloading tools or compiling xtask.
+      - id: lookup
+        uses: ./.github/actions/verify-setup
+        with:
+          lean: 'true'
+          lookup-only: 'true'
+      - id: setup
+        if: steps.lookup.outputs.lean_cache_hit != 'true'
+        uses: ./.github/actions/verify-setup
+        with:
+          lean: 'true'
+      - id: request
+        if: steps.setup.outcome == 'success' && steps.setup.outputs.lean_cache_hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: cargo xtask ci-seed-request
+      - name: Install the pinned Lean toolchain
+        if: steps.request.outputs.seed == 'true'
+        run: cargo xtask ci-lean
+      - name: Lean proofs (cache seed)
+        if: steps.request.outputs.seed == 'true'
+        run: cargo xtask formal
+      - name: Save the Lean build cache (main seed, on a miss)
+        if: steps.request.outputs.seed == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            crates/ac-cli/src/**/spec/.lake
+            crates/ac-cli/spec/.lake
+          key: ${{ steps.setup.outputs.lean_cache_primary_key }}

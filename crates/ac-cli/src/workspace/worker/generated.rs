@@ -46,12 +46,12 @@ pub fn retry_due(now: u64, deadline: u64) -> bool {
 }
 
 /// A ready task may be picked by the seat loop exactly when it is untaken, unheld and
-/// has no open predecessor question. No idle worker is required: a fresh mission with only
+/// has no open predecessor question or automatic installation incident. No idle worker is required: a fresh mission with only
 /// ready work may still be picked.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn seat_candidate(ready: bool, taken: bool, held: bool, predecessor: bool, routed: bool) -> bool {
-    (((ready && !taken) && !held) && !predecessor) && routed
+pub fn seat_candidate(ready: bool, taken: bool, held: bool, predecessor: bool, routed: bool, incident: bool) -> bool {
+    ((((ready && !taken) && !held) && !predecessor) && routed) && !incident
 }
 
 /// What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
@@ -213,6 +213,28 @@ pub fn stand(f: &Facts) -> Standing {
     }
 }
 
+/// Only the exact running assignment can attribute a terminal limit to this worker.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn limit_alert(standing: Standing, assigned: bool, same: bool, kind: &str, taken: u64, failure: u64, finished: u64) -> bool {
+    (((((standing == Standing::Stalled) && assigned) && same) && ((*kind == *(&"go_limit".to_owned())) || (*kind == *(&"free_limit".to_owned())))) && (taken <= failure)) && (failure <= finished)
+}
+
+/// An observation is a notice only for the current assigned OpenCode worker.
+/// The existing wait authority must already have been checked.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn limit_notice(current: bool, assigned: bool, registered: bool, matching_key: bool) -> bool {
+    ((current && assigned) && registered) && matching_key
+}
+
+/// A new resolution starts a distinct episode within a sortie.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn limit_episode(sortie: &str, kind: &str, resolved: u64) -> String {
+    [[[[sortie.to_owned(), ":".to_owned()].concat(), kind.to_owned()].concat(), ":".to_owned()].concat(), resolved.to_string()].concat()
+}
+
 /// What one pass does; `exit` types the exit text and marks it once typed, and `look` does nothing
 /// and fails so that a person looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -370,7 +392,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "retry_allowed" => retry_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retry_delay" => retry_delay(Case::read(&args[0])).show(),
         "retry_due" => retry_due(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "seat_candidate" => seat_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "seat_candidate" => seat_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "landing_full" => landing_full(Case::read(&args[0])).show(),
         "seat_act" => seat_act(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "restart_key" => restart_key(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
@@ -379,6 +401,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
+        "limit_alert" => limit_alert(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "limit_notice" => limit_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "limit_episode" => limit_episode(&<String>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2])).show(),
         "standing_act" => standing_act(Case::read(&args[0])).show(),
         "standing_says" => standing_says(Case::read(&args[0])).show(),
         _ => return None,
