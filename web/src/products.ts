@@ -35,6 +35,12 @@ function acceptance(data: Workspace, work: Work) {
 // Dated before undated (Lean `acceptedRank`), then newer first; the times are the store's ISO strings.
 const order = (a: Placed, b: Placed) => acceptedRanks[a.accepted ? 1 : 0] - acceptedRanks[b.accepted ? 1 : 0] || (b.accepted?.at ?? '').localeCompare(a.accepted?.at ?? '');
 
+function ownerName(data: Workspace, session: string | null) {
+  if (session === data.actor) return 'You';
+  if (session === 'commander') return 'Commander';
+  return session === null ? 'Unassigned' : actorName(data, session);
+}
+
 export function products(data: Workspace): Product[] {
   const homes = new Map(data.threads.map(t => [t.id, productOfThread(data, t.id)]));
   return data.repositories.map(({ slug }) => {
@@ -55,9 +61,7 @@ export function products(data: Workspace): Product[] {
       if (!additionalWait(wait.session === data.actor, wait.thread !== null && yours.has(wait.thread))) continue;
       counts.set(wait.session, (counts.get(wait.session) ?? 0) + 1);
     }
-    const owners = Array.from(counts, ([session, count]) => ({
-      who: session === data.actor ? 'You' : session === null ? 'Unassigned' : actorName(data, session), count,
-    }));
+    const owners = Array.from(counts, ([session, count]) => ({ who: ownerName(data, session), count }));
     return {
       slug, line: productLine(own.length > 0, running.length > 0, owners.length > 0),
       open: own.filter(g => !g.closed), closing: own.filter(g => g.closed), running, accepted, owners,

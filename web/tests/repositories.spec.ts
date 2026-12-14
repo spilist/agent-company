@@ -332,6 +332,11 @@ test('the company shows each product with its decisions, owners, linked work and
     for (const task of [t.mine, t.lag]) expect(view.threads.find(row => row.id === task)!.status.needs_me).toBe(true);
     expect(view.waiting).toContainEqual(expect.objectContaining({ kind: 'work', thread: t.mine, session: view.actor }));
     expect(view.waiting).toContainEqual(expect.objectContaining({ kind: 'work', thread: t.lag, session: 'fixture-claude' }));
+    // For a session viewer, a separate commander wait must not read as another “You”.
+    const judge = products({ ...view, actor: 'fixture-claude' });
+    expect(judge.find(p => p.slug === 'overlord')!.owners).toEqual([
+      { who: 'You', count: 3 }, { who: 'Commander', count: 1 },
+    ]);
     // If both reports go to distinct sessions with the same label, keep both counts.
     const peers = products({ ...view,
       sessions: view.sessions.map(session => ({ ...session, label: 'Reviewer' })),
@@ -368,6 +373,7 @@ test('the company shows each product with its decisions, owners, linked work and
       // A product with only accepted work for another product's goal is one line that still opens all of it.
       await expect(kit).toContainText(/No open goal or work · Latest accepted Kit (colours|fonts) .* · for Find my turn on the phone in ac/);
       await expect(kit).toHaveClass(/quiet/);
+      await kit.screenshot({ path: info.outputPath(`kit-default-${width}.png`) });
       await kit.getByRole('button', { name: 'All 2 accepted here', exact: true }).click();
       await expect(kit.locator('[data-accepted] li')).toHaveCount(2);
       // Every accepted task is listed once across the products: as many as the goals have met.
