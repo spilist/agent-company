@@ -10,6 +10,11 @@ use super::super::super::delivery::worker_helpers::peer_entry as entry;
 
 #[test]
 fn a_reported_opencode_worker_keeps_its_slot_until_a_person_quits_it() {
+    check_quit(false);
+    check_quit(true);
+}
+
+fn check_quit(returned: bool) {
     let w = controller(&["fixture"], &[]);
     let peer = Peer::new(&w);
     switch(&w, "on", true, &["codex"], 0);
@@ -37,10 +42,12 @@ fn a_reported_opencode_worker_keeps_its_slot_until_a_person_quits_it() {
     let tasks = w.show()["journal"]["tasks"].clone();
     let sortie = tasks.as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["current_sortie"].clone();
     w.apply("report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"Reported.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
-    // Main takes the conversation back, as after every report it reviews.
-    w.apply("revise", "commander", json!({"operation":"revise","task":TASK,"expected":w.basis_for(TASK),"title":"Peer work","requirements":"Reports again.","consumer":"commander","reason":"Main revised it"}));
-    let mine = thread(&w.show(), TASK);
-    w.apply("back", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":mine["generation"],"session":name}));
+    if returned {
+        // Main takes the conversation back, as after every report it reviews.
+        w.apply("revise", "commander", json!({"operation":"revise","task":TASK,"expected":w.basis_for(TASK),"title":"Peer work","requirements":"Reports again.","consumer":"commander","reason":"Main revised it"}));
+        let mine = thread(&w.show(), TASK);
+        w.apply("back", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":mine["generation"],"session":name}));
+    }
     // After it, every tick asks for the exit, is refused, types nothing and keeps the slot.
     for tick in 1..=2 {
         let held = peer.tick(&w);
@@ -73,10 +80,10 @@ fn a_reported_opencode_worker_keeps_its_slot_until_a_person_quits_it() {
     assert_eq!(ledger(&w).iter().map(|(_, _, s)| s.clone()).collect::<Vec<_>>(), ["registered"]);
     // Clean, the next tick returns the slot without typing anything.
     fs::remove_file(tree.join("left.txt")).unwrap();
-    // The revised task is ready again, so the same tick's reserve step wants a shell: only the
+    // After revision the task is ready again, so the same tick's reserve step wants a shell: only the
     // worker's own entry is read here.
     let released: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
     assert_eq!((entry(&released, &name)["act"].clone(), entry(&released, &name)["standing"].clone()), (json!("release"), json!("released")), "{released}");
-    assert_eq!(ledger(&w).iter().find(|(n, _, _)| *n == name).map(|(_, _, s)| s.as_str()), Some("finished"), "the released slot ends its row; the revised task is reserved anew");
+    assert_eq!(ledger(&w).iter().find(|(n, _, _)| *n == name).map(|(_, _, s)| s.as_str()), Some("finished"), "the released slot ends its row");
     assert!(peer.stand.posts(200).iter().all(|p| p["expect_session_id"] != "native-180"), "Overlord typed nothing into the worker");
 }
