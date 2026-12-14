@@ -1,5 +1,6 @@
 <script lang="ts">
-  let { root, token }: { root: string; token: string } = $props();
+  import { addressOf, placeOf, type Listing } from './workspace.ts';
+  let { root, token, data }: { root: string; token: string; data: Listing } = $props();
   type Group = {
     role: string; cli: string; provider: string; model: string; at: number; partial: boolean;
     input: number | null; read: number | null; write: number | null; output: number | null; noncached: number | null;
@@ -8,15 +9,16 @@
     provider: string; number: number; start: number; at: number; reset: number | null;
     used: number; delta: number | null; stale: boolean;
   };
-  type Report = { since: number; at: number; groups: Group[]; weekly: Week[]; coverage: Record<string, [number, number, number]> };
+  type Outcome = { task: string; product: string; at: number; counted: boolean; installed: boolean; reviewed: boolean; passed: boolean; rejections: number };
+  type Report = { outcomes: Outcome[]; since: number; at: number; groups: Group[]; weekly: Week[]; coverage: Record<string, [number, number, number]> };
   let hours = $state(24);
   let reload = $state(0);
   let report = $state<Report>();
   let failed = $state(false);
   const stamp = (at: number) => new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   const number = (v: number | null) => v?.toLocaleString() ?? '—';
-  const sum = (groups: Group[]) => groups.some(g => g.noncached !== null || g.output !== null)
-    ? number(groups.reduce((n, g) => n + (g.noncached ?? 0) + (g.output ?? 0), 0)) : '—';
+  const amount = (groups: Group[]) => groups.some(g => g.noncached !== null || g.output !== null)
+    ? groups.reduce((n, g) => n + (g.noncached ?? 0) + (g.output ?? 0), 0) : null;
   $effect(() => {
     void reload;
     const controller = new AbortController();
@@ -43,13 +45,29 @@
   {#if failed}Usage unavailable.
   {:else if !report}Reading local usage…
   {:else}
+    {@const changes = report.outcomes.filter(o => o.counted).length}
+    {@const total = amount(report.groups)}
     <small>{stamp(report.since)} – {stamp(report.at)}</small>
-    <h3>{sum(report.groups)} observed tokens</h3>
+    <h3>{number(amount(report.groups))} observed tokens</h3>
     Local AC sessions only. Includes cache writes and output. Cache reads excluded. Remote usage unobserved.
+    <details>
+      <summary>{report.outcomes.length} accepted · {report.outcomes.filter(o => o.installed).length} installed · {changes} verified product changes</summary>
+      {#if changes && total !== null}
+        <strong>{number(Math.round(total / changes))} observed tokens per verified change</strong>
+      {:else}Tokens per change unavailable.{/if}
+      <small>By acceptance date. Work can cross periods. Only distinct consumer-marked changes with a reviewed install and passing gate count. This period ratio cannot assign costs to a product. Post-install regressions unknown.</small>
+      {#each report.outcomes as outcome}
+        {@const thread = data.threads.find(t => t.target.kind === 'task' && t.target.id === outcome.task)}
+        {@const title = data.journal.tasks.find(t => t.id === outcome.task)?.revisions.at(-1)?.title ?? outcome.task}
+        <div>{outcome.product} · {stamp(outcome.at)}</div>
+        {#if thread}<a href={addressOf(data, root, placeOf(data, thread), thread.id)}>{title}</a>{:else}{title} · Link unavailable{/if}
+        <small>{outcome.counted ? 'Verified change' : 'Excluded from ratio'} · {outcome.installed ? 'Installed' : 'Install unconfirmed'} · {outcome.passed ? 'Gate passed' : 'Gate unconfirmed'} · {outcome.reviewed ? 'Reviewed' : 'Review unconfirmed'} · {outcome.rejections} prior rejections</small>
+      {/each}
+    </details>
     {#each ['main', 'worker', 'subagent', 'unknown'] as role}
       {@const groups = report.groups.filter(g => g.role === role)}
       {#if groups.length || role !== 'unknown'}
-        <div class="total"><strong>{role}</strong><strong>{sum(groups)}</strong></div>
+        <div class="total"><strong>{role}</strong><strong>{number(amount(groups))}</strong></div>
         {#each groups as g}
           <div>{g.cli} · {g.provider} / {g.model}</div>
           <small>Input {number(g.input)} · Output {number(g.output)}<br />
@@ -73,6 +91,7 @@
 </section>
 
 <style>
+  summary { cursor: pointer; font-weight: 600; margin-block: var(--g2); }
   section { font-size: var(--fs-body); line-height: 1.5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
   h3 { font-size: inherit; margin: var(--g3) 0 var(--g1); }
   small { display: block; color: var(--dim); margin-bottom: var(--g2); }

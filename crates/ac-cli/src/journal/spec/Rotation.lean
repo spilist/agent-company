@@ -265,7 +265,25 @@ def freshInput (inputs reads : Nat) : Nat := inputs - reads
 theorem cache_is_disjoint (inputs reads : Nat) (h : reads ≤ inputs) :
     freshInput inputs reads + reads = inputs := by unfold freshInput; omega
 
+/-- A gap consumes its baseline. The first complete sample after it only
+re-establishes the baseline for that counter. -/
+def comparableCounter (previous sample : Nat) (known present : Bool) : Bool :=
+  known && present && previous ≤ sample
+
+theorem gap_cannot_charge_previous_period (previous sample : Nat) (present : Bool) :
+    comparableCounter previous sample false present = false := by simp [comparableCounter]
+
+def productChange (accepted linked installed passed evidence unique : Bool) : Bool :=
+  accepted && linked && installed && passed && evidence && unique
+
+theorem no_credit_for_repeat_or_uninstalled (accepted linked installed passed evidence unique : Bool)
+    (excluded : unique = false ∨ installed = false) :
+    productChange accepted linked installed passed evidence unique = false := by
+  rcases excluded with h | h <;> simp [productChange, h]
+
 rust_module rules where
+  emit_fn comparableCounter
+  emit_fn productChange
   emit_type UsageRole "#[derive(serde::Serialize)]\n#[serde(rename_all = \"lowercase\")]"
   emit_fn usageRole
   emit_fn advances

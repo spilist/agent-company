@@ -133,6 +133,7 @@ fn claude(sessions: &mut Sessions, home: &Path) -> Result<()> {
 struct Cursor {
     offset: u64,
     high: [u64; 4],
+    missing: [bool; 4],
     model: String,
     provider: String,
     gaps: bool,
@@ -305,10 +306,7 @@ impl Reader<'_> {
             }
             let Some(at) = v["timestamp"]
                 .as_str()
-                .and_then(|s| {
-                    time::OffsetDateTime::parse(s, &time::format_description::well_known::Rfc3339)
-                        .ok()
-                })
+                .and_then(crate::workspace::task_time::timestamp)
                 .and_then(|t| u64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok())
             else {
                 self.cursor.gaps = true;
@@ -342,39 +340,43 @@ impl Reader<'_> {
     }
 
     fn cumulative(&mut self, at: u64, u: &Value) -> Result<()> {
-        let [Some(input), Some(read), write, Some(output)] = [
+        let sample = [
             "input_tokens",
             "cached_input_tokens",
             "cache_write_input_tokens",
             "output_tokens",
         ]
-        .map(|k| u[k].as_u64()) else {
+        .map(|k| u[k].as_u64());
+        let old = self.cursor.high;
+        let next = std::array::from_fn(|n| sample[n].unwrap_or(old[n]));
+        if next.iter().zip(old).any(|(a, b)| *a < b) {
             self.cursor.gaps = true;
             return Ok(());
-        };
-        let next = [input, read, write.unwrap_or(self.cursor.high[2]), output];
-        let old = self.cursor.high;
+        }
+        let [input, read, write, output] = std::array::from_fn(|n| {
+            rules::comparable_counter(
+                old[n],
+                next[n],
+                !self.cursor.missing[n],
+                sample[n].is_some(),
+            )
+            .then(|| rules::token_delta(old[n], next[n]))
+        });
+        self.cursor.high = next;
+        self.cursor.missing = sample.map(|v| v.is_none());
         if next == old {
             return Ok(());
         }
-        let [i, r, w, o] = std::array::from_fn(|n| rules::token_delta(old[n], next[n]));
-        if next.iter().zip(old).any(|(a, b)| *a < b) || r.saturating_add(w) > i {
-            self.cursor.gaps = true;
-            return Ok(());
-        }
-        self.cursor.high = next;
-        let net = rules::fresh_input(i, r);
-        self.save(
-            &format!("{input}:{output}"),
-            at,
-            [
-                write.map(|_| rules::fresh_input(net, w)),
-                Some(r),
-                write.map(|_| w),
-                Some(o),
-            ],
-            Some(net),
-        )
+        let net = input
+            .zip(read)
+            .filter(|(i, r)| i >= r)
+            .map(|(i, r)| rules::fresh_input(i, r));
+        let fresh = net
+            .zip(write)
+            .filter(|(n, w)| n >= w)
+            .map(|(n, w)| rules::fresh_input(n, w));
+        self.cursor.gaps |= net.is_none() || output.is_none();
+        self.save(&format!("{next:?}"), at, [fresh, read, write, output], net)
     }
 
     fn open_code(&mut self, db: &Connection, id: &str) -> Result<()> {
@@ -396,7 +398,7 @@ impl Reader<'_> {
                 ];
                 self.save(
                     &storage::digest(r.get::<_, String>(0)?.as_bytes()),
-                    m["time"]["completed"].as_u64().unwrap_or_else(|| {
+                    m["time"]["completed"].as_u64().unwrap_or({
                         if updated >= 100_000_000_000_000 {
                             updated / 1000
                         } else {
@@ -422,4 +424,28 @@ fn subtotal([input, _, write, _]: [Option<u64>; 4]) -> Option<u64> {
                 .saturating_add(write.unwrap_or_default()),
         ),
     }
+}
+
+#[test]
+fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = super::database(dir.path())?;
+    db.execute("INSERT INTO sources VALUES('test','codex','main',NULL)", [])?;
+    let mut cursor = Cursor::default();
+    let mut reader = Reader {
+        db: &db,
+        source: "test",
+        since: 100,
+        cursor: &mut cursor,
+    };
+    reader.cumulative(50, &json!({"input_tokens":100,"output_tokens":7}))?;
+    reader.cumulative(
+        101,
+        &json!({"input_tokens":140,"cached_input_tokens":60,"output_tokens":9}),
+    )?;
+    let row = db.query_row("SELECT noncached,output FROM events", [], |r| {
+        Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?))
+    })?;
+    assert_eq!(row, (None, 2));
+    Ok(())
 }

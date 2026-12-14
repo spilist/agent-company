@@ -101,7 +101,7 @@
       <summary>AC usage &amp; weekly change</summary>
       {#if usage}
         {#await import('./Usage.svelte') then module}
-          <module.default {root} {token} />
+          <module.default {root} {token} {data} />
         {:catch}Usage unavailable.{/await}
       {/if}
     </details>

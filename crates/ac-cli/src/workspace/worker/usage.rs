@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 mod logs;
+mod outcomes;
 #[cfg(test)]
 mod tests;
 
@@ -34,7 +35,26 @@ const DAY: u64 = 86_400_000;
 fn database(root: &Path) -> Result<Connection> {
     let db = storage::database(&root.join("usage.sqlite3"))?;
     db.busy_timeout(std::time::Duration::ZERO)?;
-    db.execute_batch(include_str!("usage/schema.sql"))?;
+    db.execute_batch(
+        "
+PRAGMA max_page_count = 32768;
+CREATE TABLE IF NOT EXISTS accounts(
+    number INTEGER PRIMARY KEY, provider TEXT, account TEXT, UNIQUE(provider,account)
+);
+CREATE TABLE IF NOT EXISTS samples(
+    provider TEXT, account TEXT, at INTEGER, reset INTEGER, used REAL,
+    PRIMARY KEY(provider,account,at)
+);
+CREATE TABLE IF NOT EXISTS sources(
+    source TEXT PRIMARY KEY, cli TEXT, role TEXT, cursor TEXT
+);
+CREATE TABLE IF NOT EXISTS events(
+    source TEXT REFERENCES sources(source), event TEXT, at INTEGER,
+    provider TEXT, model TEXT, input INTEGER, read INTEGER, write INTEGER,
+    output INTEGER, noncached INTEGER, PRIMARY KEY(source,event)
+);
+",
+    )?;
     Ok(db)
 }
 
@@ -166,7 +186,7 @@ fn summarize(root: &Path, home: &Path, hours: u64) -> Result<Value> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(stmt);
-    let result = json!({"at":now,"since":since,"coverage":coverage,"groups":groups,"weekly":weekly(&tx,since,now)?});
+    let result = json!({"at":now,"since":since,"outcomes":outcomes::read(root,since,now)?,"coverage":coverage,"groups":groups,"weekly":weekly(&tx,since,now)?});
     tx.commit()?;
     Ok(result)
 }

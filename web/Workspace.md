@@ -100,12 +100,21 @@ Choose the last hour, day or seven days and use **Refresh** to read new records.
 The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
 Subsequent reads resume from stored offsets and message update times.
 A child counts once even if registered, and main responsibility takes precedence over work grants for the same provider session.
-The observed subtotal includes new input, cache writes and output, with cache reads shown separately.
+The [observed subtotal](<../docs/design/reviews/Usage Period Boundaries.md>) includes new input, cache writes and output, with cache reads shown separately.
 Missing fields, unreadable sessions and remote work limit coverage.
 Weekly percentages cover whole accounts, including use outside the workspace.
 Each local account number stays fixed across periods.
 The change in percentage points starts at the first sample in the selected period with the current reset time.
 Samples come from the enabled seat timer and on-demand reads and expire after seven days.
+
+Expand the acceptance line to follow a task to its evidence.
+The period uses the consumer acceptance date.
+The landing record confirms installation for the accepted report but does not date the installation.
+For a new user-visible result, the consumer can use an assessment evidence reference of `ac:product:<stable-outcome-name>` with the observed result.
+Reuse that name within the repository for the same benefit and omit it on rechecks and administrative closure.
+Only the first qualifying name and change with passing verification and a reviewed installation contributes to the ratio.
+Other acceptances stay visible, including those without surviving installation records.
+The ratio includes carried work and does not attribute a particular task's cost or prove freedom from regressions.
 
 Neither table opens when you expand the sidebar or select Terminals.
 Choose the other button to switch tables.

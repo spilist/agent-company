@@ -45,7 +45,7 @@ fn registered_sources_replay_and_partial_tail() -> Result<()> {
     let root = dir.path();
     let journal = storage::database(&root.join("journal.sqlite3"))?;
     journal.execute_batch(r#"
-        CREATE TABLE workspace_sessions(id,document);
+        CREATE TABLE tasks(id,document); CREATE TABLE workspace_sessions(id,document);
         CREATE TABLE workspace_grants(session,document);
         CREATE TABLE workspace_commissions(session,document,role);
         INSERT INTO workspace_sessions VALUES
@@ -124,5 +124,48 @@ fn registered_sources_replay_and_partial_tail() -> Result<()> {
     assert_eq!(read()?["groups"], current["groups"]);
     writeln!(log)?;
     assert_eq!(read()?["groups"][0]["input"], 80);
+    Ok(())
+}
+
+#[test]
+fn observed_overlord_response_reaches_the_report_without_identifiers() -> Result<()> {
+    use std::io::{BufRead, BufReader};
+    let root = tempfile::tempdir()?;
+    let journal = storage::database(&root.path().join("journal.sqlite3"))?;
+    journal.execute_batch(
+        "CREATE TABLE workspace_sessions(id,document);
+        CREATE TABLE workspace_grants(session,document);
+        CREATE TABLE workspace_commissions(session,document,role);
+        CREATE TABLE tasks(id,document);",
+    )?;
+    let server = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let url = format!("http://{}", server.local_addr()?);
+    let now = machines::now();
+    let handle = std::thread::spawn(move || {
+        for (at, remaining) in [(now - 2000, 52), (now - 1000, 50)] {
+            let (mut stream, _) = server.accept().unwrap();
+            let mut input = BufReader::new(&stream).lines();
+            assert_eq!(input.next().unwrap().unwrap(), "GET /api/quotas HTTP/1.1");
+            for line in input {
+                if line.unwrap().is_empty() {
+                    break;
+                }
+            }
+            let data=json!({"accounts":[{"provider":"codex","id":"private-account",
+                "updated_at":at,"windows":[{"label":"7d","remaining":remaining,"resets_at":now/1000+3600}]}]}).to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                data.len(),
+                data
+            )
+            .unwrap();
+        }
+    });
+    report(root.path(), 1, Some(&url))?;
+    let result = report(root.path(), 1, Some(&url))?;
+    handle.join().unwrap();
+    assert_eq!(result["weekly"][0]["delta"], 2.0);
+    assert!(!result.to_string().contains("private-account"));
     Ok(())
 }

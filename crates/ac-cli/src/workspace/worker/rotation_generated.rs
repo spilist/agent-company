@@ -1,4 +1,18 @@
 // Generated from journal/spec/Rotation.lean.
+/// A gap consumes its baseline. The first complete sample after it only
+/// re-establishes the baseline for that counter.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn comparable_counter(previous: u64, sample: u64, known: bool, present: bool) -> bool {
+    (known && present) && (previous <= sample)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn product_change(accepted: bool, linked: bool, installed: bool, passed: bool, evidence: bool, unique: bool) -> bool {
+    ((((accepted && linked) && installed) && passed) && evidence) && unique
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum UsageRole {
@@ -365,6 +379,8 @@ impl crate::test_lean::Case for Walk {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "comparable_counter" => comparable_counter(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "product_change" => product_change(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "usage_role" => usage_role(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "advances" => advances(Case::read(&args[0]), Case::read(&args[1])).show(),
         "comparable_week" => comparable_week(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
