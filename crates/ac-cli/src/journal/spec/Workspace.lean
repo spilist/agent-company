@@ -6,7 +6,7 @@ namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
   | report | wait | assess | revise | cancel | acknowledge | propose | review | dispose | publish | dismiss
-  | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | requestMend | withdrawQuestion | interpret | work | reconcile | attestSource | hold | observe | retract | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | partition | retro | seatLoop
+  | commission | revokeCommission | bind | frame | question | answer | recognizeAnswer | requestMend | withdrawQuestion | interpret | work | reconcile | attestSource | hold | observe | retract | endReporter | amend | repository | placeGoal | promise | resolvePromise | rebindPromise | messageOutcome | resolveReply | wip | partition | retro | seatLoop
   | releaseTarget | release | releaseClaim | releaseObservation
   deriving Repr, DecidableEq
 inductive Guard where
@@ -21,7 +21,7 @@ inductive Capability where
 
 def actions : List Action := [.register, .grant, .revoke, .open, .discuss, .context, .comment,
   .assign, .returnThread, .take, .report, .wait, .assess, .revise, .cancel, .acknowledge, .propose, .review, .dispose, .publish, .dismiss,
-  .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .requestMend, .withdrawQuestion, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .retract, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .partition, .retro, .seatLoop,
+  .commission, .revokeCommission, .bind, .frame, .question, .answer, .recognizeAnswer, .requestMend, .withdrawQuestion, .interpret, .work, .reconcile, .attestSource, .hold, .observe, .retract, .endReporter, .amend, .repository, .placeGoal, .promise, .resolvePromise, .rebindPromise, .messageOutcome, .resolveReply, .wip, .partition, .retro, .seatLoop,
   .releaseTarget, .release, .releaseClaim, .releaseObservation]
 def guards : List Guard := [.authenticated, .commander, .administrator, .session, .participant, .create, .work,
   .manage, .assess, .publish, .routed, .basis, .covered, .previous, .proposal, .reviewed, .decisions,
@@ -43,7 +43,7 @@ def required : Action → List Guard
   | .comment | .acknowledge => [.participant]
   | .promise | .messageOutcome | .resolveReply | .partition => [.participant, .session]
   | .resolvePromise | .rebindPromise => [.participant, .session, .author]
-  | .observe | .retract => [.session]
+  | .observe | .retract => [.session] | .endReporter => [.session, .manage]
   | .amend => [.participant, .author]
   | .review => [.participant, .proposal]
   | .dispose => [.participant, .disposer, .proposal]
@@ -197,7 +197,7 @@ def Action.name : Action → String
   | .propose => "Propose" | .review => "Review" | .dispose => "Dispose" | .publish => "Publish" | .dismiss => "Dismiss"
   | .commission => "Commission" | .revokeCommission => "RevokeCommission" | .bind => "Bind"
   | .frame => "Frame" | .question => "Question" | .answer => "Answer" | .recognizeAnswer => "RecognizeAnswer" | .requestMend => "RequestMend" | .withdrawQuestion => "WithdrawQuestion" | .interpret => "Interpret"
-  | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .placeGoal => "PlaceGoal" | .observe => "Observe" | .retract => "Retract"
+  | .work => "Work" | .reconcile => "Reconcile" | .attestSource => "AttestSource" | .hold => "Hold" | .repository => "Repository" | .placeGoal => "PlaceGoal" | .observe => "Observe" | .retract => "Retract" | .endReporter => "EndReporter"
   | .partition => "Partition" | .amend => "Amend" | .promise => "Promise" | .resolvePromise => "ResolvePromise" | .rebindPromise => "RebindPromise" | .messageOutcome => "MessageOutcome" | .resolveReply => "ResolveReply" | .retro => "Retro" | .seatLoop => "SeatLoop"
 
 def Guard.name : Guard → String
@@ -294,7 +294,7 @@ def Action.fields : Action → List (String × String)
   | .repository => [("slug", "String"), ("remote", "Option<String>"), ("reason", "String")]
   | .amend => [("thread", "String"), ("comment", "String"), ("body", "String")]
   | .observe => [("valid_seconds", "u64"), ("unknown_seconds", "Option<u64>"), ("settle_seconds", "Option<u64>"), ("readings", "Vec<super::types::Reading>")]
-  | .retract => [("subjects", "Vec<String>")]
+  | .retract => [("subjects", "Vec<String>")] | .endReporter => [("reporter", "String"), ("report_sequence", "u64"), ("observed_at", "String"), ("reason", "String")]
   | .releaseTarget => [("slug", "String"), ("destination", "String"), ("host", "String"), ("executor", "String"), ("settings", "std::collections::BTreeMap<String, bool>"), ("expected", "Option<String>")]
   | .release => [("slug", "String"), ("destination", "String"), ("expected", "String"), ("revision", "String")]
   | .releaseClaim => [("slug", "String"), ("destination", "String"), ("host", "String"), ("release", "String"), ("verified_revision", "String")]
@@ -328,7 +328,7 @@ def readable : String :=
   "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n" ++
   "| Operation | Required facts |\n|---|---|\n" ++
   String.join (actions.map fun a => "| " ++ a.operation ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
-  "\nThe commander or the administration key registers sessions and changes grants, and that key passes nothing else; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. A delivered review finding is settled by a holder of the publish grant or by the author of the proposal it was delivered on; the latest disposition of a finding stands and every earlier one stays recorded. A sent message is amended only by the identity that wrote it; the original stays recorded. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\nAn identity also retracts its own named subjects, which removes exactly those readings and leaves every other reading's time and level untouched; a retracted reading ends its occurrence.\n"
+  "\nThe commander or the administration key registers sessions and changes grants, and that key passes nothing else; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. A delivered review finding is settled by a holder of the publish grant or by the author of the proposal it was delivered on; the latest disposition of a finding stands and every earlier one stays recorded. A sent message is amended only by the identity that wrote it; the original stays recorded. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\nAn identity also retracts its own named subjects, which removes exactly those readings and leaves every other reading's time and level untouched; a retracted reading ends its occurrence.\nA session that manages the whole workspace may end another reporter that stopped: naming the reporter, sequence and time of its last report removes its readings only while that sequence is current and all readings still carry that time, and a later report stands as any report.\n"
 
 theorem an_action_is_allowed_exactly_for_an_identified_actor_with_every_required_fact
     (action : Action) (facts : Guard → Bool) :

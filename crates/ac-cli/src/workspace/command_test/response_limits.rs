@@ -28,7 +28,7 @@ pub(super) fn check(w: &Workspace, thread: &str) {
     let endpoint = format!("http://{}/agent-company", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
         let mut heads = Vec::new();
-        for size in sizes {
+        for (index, size) in sizes.into_iter().enumerate() {
             let (stream, _) = listener.accept().unwrap();
             let mut reader = BufReader::new(stream);
             let (mut head, mut length) = (String::new(), 0);
@@ -48,12 +48,32 @@ pub(super) fn check(w: &Workspace, thread: &str) {
             // Stream the padding so the fixture holds no copy of the answer.
             let mut stream = reader.into_inner();
             let pad = (size - 10) as u64;
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {size}\r\nconnection: close\r\n\r\n{{\"pad\":\""
-            )
-            .and_then(|()| std::io::copy(&mut std::io::repeat(b'a').take(pad), &mut stream))
-            .and_then(|_| stream.write_all(b"\"}"));
+            let gzip = head.to_ascii_lowercase().contains("accept-encoding: gzip");
+            assert_eq!(gzip, index < 3, "snapshot negotiation at request {index}");
+            let body = |out: &mut dyn Write| -> std::io::Result<()> {
+                out.write_all(b"{\"pad\":\"")?;
+                std::io::copy(&mut std::io::repeat(b'a').take(pad), out)?;
+                out.write_all(b"\"}")
+            };
+            if index < 2 {
+                // The limit applies after decoding, including the byte beyond the bound.
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\nconnection: close\r\n\r\n"
+                )
+                .unwrap();
+                let mut encoder =
+                    flate2::write::GzEncoder::new(stream, flate2::Compression::fast());
+                body(&mut encoder).unwrap();
+                encoder.finish().unwrap();
+            } else {
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\ncontent-length: {size}\r\nconnection: close\r\n\r\n"
+                )
+                .unwrap();
+                let _ = body(&mut stream);
+            }
             heads.push(head.lines().next().unwrap().to_owned());
         }
         heads

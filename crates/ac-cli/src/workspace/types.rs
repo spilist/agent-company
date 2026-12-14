@@ -273,6 +273,8 @@ pub struct Condition {
     pub summary: String,
     pub since: String,
     pub observed_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report_sequence: Option<u64>,
     pub valid_seconds: u64,
     /// The open occurrence of this condition, or of its silent reporter's outage.
     pub occurrence: Option<super::duty::Occurrence>,
