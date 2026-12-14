@@ -438,7 +438,7 @@ test('the company shows each product with its decisions, owners, linked work and
       await page.route('**/api/state', route => route.fulfill({ json: { ...view, journal: { ...view.journal, tasks } } }));
       await page.goto(`${f.origin}/agent-company/`);
       await f.whole(page);
-      await expect(kit).toContainText('acceptance time not recorded');
+      await expect(kit.locator('.state')).toContainText(/Kit (colours|fonts) · acceptance time not recorded/);
       await expect(overlord.locator('[data-accepted] li')).toHaveCount(2);
       await expect(overlord.locator('[data-accepted]')).toContainText('acceptance time not recorded');
       await expect(page.locator('.products')).not.toContainText('Latest accepted');
