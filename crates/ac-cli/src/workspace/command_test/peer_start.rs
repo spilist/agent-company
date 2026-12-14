@@ -20,6 +20,10 @@ const MAIN: &str = "z-main";
 
 #[path = "peer_routes.rs"]
 mod routes;
+use routes::{get, observed};
+
+#[path = "peer_retire.rs"]
+mod retire;
 
 fn time() -> u64 {
     UNIX_EPOCH.elapsed().unwrap().as_millis() as u64
@@ -50,12 +54,16 @@ fn controller(peers: &[&str], more: &[&str]) -> Workspace {
     for key in more {
         w.apply(key, "commander", json!({"operation":"open","title":"More peer work","body":"Take it too.","requirements":"Reports.","consumer":"commander","session":null}));
     }
+    roster(&w, peers);
+    w
+}
+
+fn roster(w: &Workspace, peers: &[&str]) {
     fs::write(
         w.store.join("worker-local.json"),
         json!([{"host":"controller","checked_at":time(),"agents":{}},peers]).to_string(),
     )
     .unwrap();
-    w
 }
 
 fn switch(w: &Workspace, key: &str, enabled: bool, skip: &[&str], expected: u64) {
@@ -132,40 +140,6 @@ fn thread(view: &Value, task: &str) -> Value {
         .find(|t| t["id"] == task)
         .unwrap()
         .clone()
-}
-
-/// One authenticated GET as the peer sends it, without decoding; ENCODING asks for compression.
-fn get(w: &Workspace, key: &str, route: &str, encoding: &str) -> (u16, Vec<u8>) {
-    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
-    let mut request = agent.get(format!("{}/api/{route}", w.endpoint)).header("authorization", format!("Bearer {}", key.trim()));
-    if !encoding.is_empty() {
-        request = request.header("accept-encoding", encoding);
-    }
-    let mut response = request.call().unwrap();
-    let status = response.status().as_u16();
-    (status, response.body_mut().with_config().limit(64 << 20).read_to_vec().unwrap())
-}
-
-/// What `follow` reads now for NAME's key, checked against what it derived from `/state` before.
-fn observed(w: &Workspace, name: &str, task: &str) -> Value {
-    let key = fs::read_to_string(w.credential(name)).unwrap();
-    let (status, small) = get(w, &key, &format!("worker-facts?task={task}"), "");
-    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&small));
-    let (_, whole) = get(w, &key, "state", "");
-    let (facts, view): (Value, Value) = (serde_json::from_slice(&small).unwrap(), serde_json::from_slice(&whole).unwrap());
-    let find = |list: &Value, field: &str, id: &Value| list.as_array().unwrap().iter().find(|i| i[field] == *id).cloned();
-    let me = json!(name);
-    let entry = find(&view["journal"]["tasks"], "id", &json!(task));
-    let did = |list: &str, field: &str| entry.as_ref().is_some_and(|t| find(&t[list], field, &me).is_some());
-    let before = json!({
-        "grant": find(&view["grants"], "id", &json!(format!("{name}-grant"))).is_some(),
-        "taken": did("sorties", "owner"),
-        "reported": did("reports", "actor"),
-        "assigned": view["threads"].as_array().unwrap().iter().any(|t| t["session"] == me && t["target"] == json!({"kind":"task","id":task})),
-        "provider_session": find(&view["sessions"], "id", &me).map_or(Value::Null, |s| s["provider_session"].clone()),
-    });
-    assert_eq!(facts, before, "the small answer means what /state meant");
-    facts
 }
 
 #[test]
@@ -292,6 +266,7 @@ struct Peer {
     root: PathBuf,
     store: PathBuf,
     stand: Overlord,
+    capacity: std::cell::Cell<&'static str>,
 }
 
 impl Peer {
@@ -323,7 +298,7 @@ impl Peer {
         stand.quotas(json!({"accounts":[
             {"id":"codex:1a40d318853e04e906f7","provider":"codex","updated_at":now,"windows":[{"remaining":75}]},
             {"id":"go:1a40d318853e04e906f7","provider":"go","updated_at":now,"windows":[{"label":"5h","remaining":70},{"label":"7d","remaining":30},{"label":"month","remaining":50}]}]}));
-        Self { store: root.join("store"), root, stand }
+        Self { store: root.join("store"), root, stand, capacity: std::cell::Cell::new("5") }
     }
 
     fn tick(&self, w: &Workspace) -> Output {
@@ -341,7 +316,7 @@ impl Peer {
             .args(host_command(w, "fixture"))
             .env("AC_OVERLORD", fs::read_to_string(w.directory.path().join("overlord")).unwrap())
             .env("AC_SLOTS", self.root.join("slots"))
-            .env("AC_SLOT_COUNT", "5")
+            .env("AC_SLOT_COUNT", self.capacity.get())
             .env("AC_REPOSITORIES", self.root.join("repositories.json"))
             .env("HOME", self.root.join("home"))
             .env("CODEX_HOME", self.root.join("codex-home"))
@@ -361,6 +336,11 @@ impl Peer {
         serde_json::from_slice(&out.stdout).unwrap()
     }
 
+    /// One tick's entry for the worker it followed first.
+    fn follow(&self, w: &Workspace) -> Value {
+        self.step(w)["workers"][0].clone()
+    }
+
     fn slot(&self) -> PathBuf {
         self.root.join("slots/1")
     }
@@ -373,7 +353,7 @@ impl Peer {
 
 #[test]
 fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
-    let w = controller(&["fixture"], &["second", "third"]);
+    let mut w = controller(&["fixture"], &["second", "third"]);
     let peer = Peer::new(&w);
     peer.stand.set(vec![peer.shell()]);
     assert_eq!(peer.step(&w)["act"], "idle", "the switch is off");
@@ -382,7 +362,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let (first, second) = (peer.spawn(&w), peer.spawn(&w));
     let both: Vec<Value> = [first, second].into_iter().map(|c| success(c.wait_with_output().unwrap())).collect();
     assert_eq!(peer.stand.posts(201).len(), 1, "{both:?}");
-    let started = both.iter().find(|r| r["act"] == "started").unwrap().clone();
+    let started = both.iter().find(|r| r["act"] == "started").unwrap()["reserve"].clone();
     assert_eq!((started["act"].clone(), started["task"].clone(), started["agent"].clone()), (json!("started"), json!(TASK), json!("codex")), "{started}");
     let name = started["name"].as_str().unwrap().to_owned();
     let entered = peer.stand.posts(200);
@@ -393,13 +373,15 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert!(prompt.contains(&format!("KEY is {}", kept.display())), "{prompt}");
     assert!(!prompt.contains(&w.store.display().to_string()), "no controller path reaches the peer");
     // The CLI waits for its key until overlord names its session; then the controller registers it.
-    assert_eq!(peer.step(&w)["act"], "wait");
+    let unseen = peer.step(&w);
+    assert_eq!((unseen["workers"][0]["act"].clone(), unseen["reserve"]["act"].clone()), (json!("wait"), json!("following")), "{unseen}");
+    assert_eq!(peer.stand.posts(201).len(), 1, "a replayed reservation opens no second window");
     fs::write(files.join("agent"), "123").unwrap();
     // A folder trust dialog before any session id becomes one commander question.
     peer.stand.set(vec![pane("%5", "codex", "", "running", json!({"pid":123,"started":6,"cwd":peer.slot(),"session_id":null}))]);
     peer.stand.screen("Do you trust this folder?");
-    assert_eq!(peer.step(&w)["act"], "wait");
-    assert_eq!(peer.step(&w)["act"], "wait", "asked once");
+    assert_eq!(peer.follow(&w)["act"], "wait");
+    assert_eq!(peer.follow(&w)["act"], "wait", "asked once");
     let trust: Vec<_> = w.show()["questions"].as_array().unwrap().iter().filter(|q| q["id"].as_str().unwrap().starts_with("trust-")).cloned().collect();
     assert_eq!(trust.len(), 1);
     assert_eq!(trust[0]["thread"], TASK);
@@ -407,36 +389,46 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     peer.stand.screen("");
     let running = |state: &str, finished: Value| pane("%5", "codex", "native-peer", state, json!({"pid":123,"started":6,"cwd":peer.slot(),"task":{"finished_at":finished}}));
     peer.stand.set(vec![running("running", Value::Null)]);
-    assert_eq!(peer.step(&w)["act"], "register");
+    assert_eq!(peer.follow(&w)["act"], "register");
     assert_eq!(fs::read_to_string(&kept).unwrap(), fs::read_to_string(w.credential(&name)).unwrap());
     let session = w.show()["sessions"].as_array().unwrap().iter().find(|s| s["id"] == name).unwrap().clone();
     assert_eq!((session["engine"].clone(), session["provider_session"].clone()), (json!("codex"), json!("native-peer")));
-    assert_eq!(peer.step(&w)["act"], "wait", "working");
+    let registered = routes::machine(&w, "codex");
+    assert_eq!(registered["pickup"], "unobserved");
+    assert!(registered["last"].is_null());
+    let working = peer.step(&w);
+    assert_eq!((working["workers"][0]["act"].clone(), working["reserve"]["act"].clone()), (json!("wait"), json!("busy")), "an unreported worker occupies its host: {working}");
     // The worker takes and reports with its own key.
     w.apply("peer-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["current_sortie"].clone();
     w.apply("peer-report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"A peer started me.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
     assert_eq!(observed(&w, &name, TASK)["reported"], true);
+    routes::check_delivery(&w, TASK);
+    // Reported, the worker no longer occupies its host; paused, the ticks below reserve nothing.
+    switch(&w, "pause", false, &[], 1);
     peer.stand.set(vec![running("idle", json!(1))]);
-    assert_eq!(peer.step(&w)["act"], "exit");
+    assert_eq!(peer.follow(&w)["act"], "exit");
     assert!(files.join("exit").exists());
     peer.stand.set(vec![peer.shell()]);
-    assert_eq!(peer.step(&w)["act"], "close");
+    assert_eq!(peer.follow(&w)["act"], "close");
     peer.stand.set(vec![]);
-    assert_eq!(peer.step(&w)["act"], "release");
+    let released = peer.step(&w);
+    assert_eq!((released["workers"][0]["act"].clone(), released["reserve"]["act"].clone()), (json!("release"), json!("idle")), "{released}");
+    switch(&w, "resume", true, &[], 2);
     let view = w.show();
     assert_eq!(thread(&view, TASK)["session"], MAIN);
     let task = view["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap().clone();
     assert_eq!(task["state"]["phase"], "reported");
     assert!(!kept.exists() && !w.credential(&name).exists());
     assert!(ledger(&w).iter().any(|(n, h, s)| *n == name && h == "fixture" && s == "finished"));
+    assert_eq!(routes::machine(&w, "codex")["last"]["seat_start"], json!(true), "a finished start keeps its delivery");
     let slots: Value = serde_json::from_slice(&Command::new(env!("CARGO_BIN_EXE_ac")).args(["slot", "list"]).env("AC_SLOTS", peer.root.join("slots")).output().unwrap().stdout).unwrap();
     assert!(slots["slots"].as_array().unwrap().iter().all(|s| s["owner"].is_null()), "{slots}");
     // The next reservation rotates to OpenCode, which runs through report and release too.
     let tree = peer.slot().join("tree");
     let go_shell = pane("%5", "shell", "", "running", json!({"pid":78,"started":7,"cwd":tree}));
     peer.stand.set(vec![go_shell.clone()]);
-    let next = peer.step(&w);
+    let next = peer.step(&w)["reserve"].clone();
     assert_eq!((next["act"].clone(), next["task"].clone(), next["agent"].clone()), (json!("started"), json!(SECOND), json!("opencode")), "{next}");
     let go = next["name"].as_str().unwrap().to_owned();
     // The peer records the installation pair, free first, with Go opened by its positive balance.
@@ -445,36 +437,51 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     fs::write(tree.join(".worker/.ac/agent"), "124").unwrap();
     let opencode = |state: &str, finished: Value| pane("%5", "opencode", "native-go", state, json!({"pid":124,"started":8,"cwd":tree,"task":{"finished_at":finished}}));
     peer.stand.set(vec![opencode("running", Value::Null)]);
-    assert_eq!(peer.step(&w)["act"], "register");
+    assert_eq!(peer.follow(&w)["act"], "register");
     let session = w.show()["sessions"].as_array().unwrap().iter().find(|s| s["id"] == go).unwrap().clone();
     assert_eq!((session["engine"].clone(), session["provider_session"].clone()), (json!("opencode"), json!("native-go")));
     w.apply("go-take", &go, json!({"operation":"take","task":SECOND,"expected":w.basis_for(SECOND)}));
+    let restart = |w: &mut Workspace| {
+        w.stop();
+        w.start();
+        // The controller now sees the peer daemon as local. Wait for its startup survey before restoring the roster.
+        super::super::delivery::until("startup survey", || {
+            let survey: Value = serde_json::from_slice(&fs::read(w.store.join("worker-local.json")).ok()?).ok()?;
+            (survey[0]["host"] == "fixture").then_some(())
+        });
+        roster(w, &["fixture"]);
+    };
+    super::super::delivery::worker_helpers::check_limits(&mut w, &peer.stand, Some(&go), restart, opencode("idle", json!(1)), |w| peer.tick(w));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == SECOND).unwrap()["current_sortie"].clone();
+    switch(&w, "pause-again", false, &[], 3);
     let view = w.show();
     let original = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "second").unwrap();
     w.apply("go-read", &go, json!({"operation":"acknowledge","thread":SECOND,"comment":"second","digest":original["source"]["snapshot"]}));
     w.apply("go-report", &go, json!({"operation":"report","task":SECOND,"expected":w.basis_for(SECOND),"sortie":sortie,"summary":"OpenCode on a peer.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
+    assert_eq!(routes::machine(&w, "opencode")["last"]["seat_start"], json!(true), "OpenCode's peer start is recorded too");
     peer.stand.set(vec![opencode("idle", json!(1))]);
-    assert_eq!(peer.step(&w)["act"], "exit");
+    assert_eq!(peer.follow(&w)["act"], "exit");
     peer.stand.set(vec![go_shell]);
-    assert_eq!(peer.step(&w)["act"], "close");
+    assert_eq!(peer.follow(&w)["act"], "close");
     peer.stand.set(vec![]);
-    assert_eq!(peer.step(&w)["act"], "release");
+    assert_eq!(peer.follow(&w)["act"], "release");
+    switch(&w, "resume-again", true, &[], 4);
     let view = w.show();
     assert_eq!(thread(&view, SECOND)["session"], MAIN);
     assert!(!w.credential(&go).exists());
     // A refused registration stops the waiting CLI and gives the reservation back.
     peer.stand.set(vec![peer.shell()]);
-    let third = peer.step(&w);
+    let third = peer.step(&w)["reserve"].clone();
     assert_eq!((third["task"].clone(), third["agent"].clone()), (json!(THIRD), json!("codex")), "{third}");
-    switch(&w, "off", false, &[], 1);
+    switch(&w, "off", false, &[], 5);
+    assert_eq!(routes::machine(&w, "codex")["pickup"], "off", "the switch overrides recorded evidence");
     fs::write(files.join("agent"), "125").unwrap();
     peer.stand.set(vec![pane("%5", "codex", "native-third", "running", json!({"pid":125,"started":9,"cwd":peer.slot(),"task":{"finished_at":null}}))]);
-    let refusal = peer.step(&w);
+    let refusal = peer.follow(&w);
     assert!(refusal["says"].as_str().unwrap().contains("Refused by the controller"), "{refusal}");
     assert!(ledger(&w).iter().any(|(_, _, s)| s == "reserved"), "held until the pane is seen gone");
     peer.stand.set(vec![]);
-    assert_eq!(peer.step(&w)["act"], "release");
+    assert_eq!(peer.follow(&w)["act"], "release");
     assert!(ledger(&w).iter().all(|(_, _, s)| s == "finished"));
     assert_eq!(thread(&w.show(), THIRD)["session"], MAIN, "the refused worker was never assigned");
 }

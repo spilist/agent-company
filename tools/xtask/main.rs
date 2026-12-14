@@ -203,7 +203,7 @@ fn suite(program: &str, hosted: bool) -> Result<Command> {
 }
 
 fn rust_tests(args: &[&str], hosted: bool) -> Result {
-    helper("landing-fixture")?;
+    tools("build", &["--bin", "landing-fixture"])?;
     test_with_runner(args, hosted, &[])
 }
 
@@ -262,6 +262,17 @@ fn focused(domain: &str) -> Result {
     Ok(())
 }
 
+fn tools(action: &str, args: &[&str]) -> Result {
+    run(command("cargo")
+        .arg(action)
+        .args([
+            "--locked",
+            "--manifest-path=tools/Cargo.toml",
+            "--target-dir=target/xtask",
+        ])
+        .args(args))
+}
+
 fn check_rust() -> Result {
     cargo(&["fmt", "--all", "--", "--check"])?;
     cargo(&[
@@ -279,17 +290,7 @@ fn check_rust() -> Result {
         "-D",
         "warnings",
     ])?;
-    cargo(&[
-        "clippy",
-        "--locked",
-        "--manifest-path",
-        "tools/Cargo.toml",
-        "--target-dir",
-        "target/xtask",
-        "--",
-        "-D",
-        "warnings",
-    ])
+    tools("clippy", &["--", "-D", "warnings"])
 }
 
 fn phase(name: &str, f: impl FnOnce() -> Result) -> Result {

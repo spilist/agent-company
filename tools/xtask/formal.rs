@@ -126,6 +126,8 @@ fn domain_models(domain: &str) -> Result {
             "Continuation",
             "TerminalOpen",
             "ConversationFold",
+            "SerialPublication",
+            "PeerHost",
         ],
         "slots" => &["Slots"],
         "workspace/duty" => &["Duty", "Outage"],

@@ -8,6 +8,14 @@ use std::{
 };
 
 impl Workspace {
+    // Keep background writes out of comparisons between otherwise identical reads.
+    pub(super) fn hold_revision(&self) -> rusqlite::Connection {
+        let journal = rusqlite::Connection::open(self.store.join("journal.sqlite3")).unwrap();
+        journal.busy_timeout(Duration::from_secs(5)).unwrap();
+        journal.execute_batch("BEGIN IMMEDIATE").unwrap();
+        journal
+    }
+
     pub(super) fn basis_for(&self, task: &str) -> serde_json::Value {
         let view = self.show();
         view["threads"]

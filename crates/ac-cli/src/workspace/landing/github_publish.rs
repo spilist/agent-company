@@ -9,6 +9,28 @@ use std::{
     process::Command,
 };
 
+/// The creation request may have reached GitHub but its reply did not. The marker and the report
+/// branch remain the only evidence, so the caller keeps the publication lane and observes again.
+#[derive(Debug)]
+pub(super) struct PublicationUncertain(pub String);
+
+impl std::fmt::Display for PublicationUncertain {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for PublicationUncertain {}
+
+#[derive(Debug)]
+pub(super) struct ClosedUnmerged(u64);
+
+impl std::fmt::Display for ClosedUnmerged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Integration PR #{} closed without merging", self.0)
+    }
+}
+impl std::error::Error for ClosedUnmerged {}
+
 pub(super) fn repository(repo: &str) -> Result<(&str, &str)> {
     let mut parts = repo.split('/');
     let owner = parts.next().unwrap_or_default();
@@ -70,16 +92,20 @@ pub(super) fn verify_remote(git: &Path, checkout: &Path, repo: &str) -> Result<(
     Ok(())
 }
 
-fn pull_identity(pr: &Value, repo: &str, branch: &str) -> bool {
-    (pr["state"] == "open"
-        || (pr["state"] == "closed" && pr["merged_at"].as_str().is_some_and(|s| !s.is_empty())))
-        && pr["head"]["ref"] == branch
+fn pull_target(pr: &Value, repo: &str, branch: &str) -> bool {
+    pr["head"]["ref"] == branch
         && pr["head"]["sha"].as_str().is_some_and(oid)
         && pr["head"]["repo"]["full_name"] == repo
         && pr["base"]["ref"] == "main"
         && pr["base"]["repo"]["full_name"] == repo
         && pr["number"].as_u64().is_some_and(|n| n > 0)
         && pr["node_id"].as_str().is_some_and(|id| !id.is_empty())
+}
+
+fn pull_identity(pr: &Value, repo: &str, branch: &str) -> bool {
+    pull_target(pr, repo, branch)
+        && (pr["state"] == "open"
+            || (pr["state"] == "closed" && pr["merged_at"].as_str().is_some_and(|s| !s.is_empty())))
 }
 
 fn pull_valid(pr: &Value, repo: &str, branch: &str, commit: &str) -> bool {
@@ -165,6 +191,15 @@ fn lookup_impl(
         );
     }
     if let Some(pr) = pulls.first() {
+        // A missing merged_at is unknown. GitHub explicitly returns null for an unmerged PR.
+        if pr["state"] == "closed"
+            && pr.get("merged_at") == Some(&Value::Null)
+            && pr.get("merged").is_none_or(|merged| merged == false)
+            && pr["head"]["sha"] == commit
+            && pull_target(pr, repo, &branch)
+        {
+            return Err(ClosedUnmerged(pr["number"].as_u64().unwrap()).into());
+        }
         if !pull_identity(pr, repo, &branch) {
             return Err("Existing pull request does not match report branch, repository or base, or was closed without merging".into());
         }
@@ -264,9 +299,10 @@ pub fn publish(
         return Ok(Some(pr));
     }
     if pending {
-        return Err(
+        return Err(PublicationUncertain(
             "PR creation outcome remains unknown; wait for observation or reconcile it".into(),
-        );
+        )
+        .into());
     }
     let object = format!("{commit}^{{commit}}");
     let resolved = String::from_utf8(run(
@@ -303,7 +339,7 @@ pub fn publish(
     file.write_all(serde_json::to_string(&marker)?.as_bytes())?;
     file.sync_all()?;
     fs::File::open(store)?.sync_all()?;
-    run(
+    if let Err(error) = run(
         gh,
         &checkout,
         &[
@@ -317,7 +353,9 @@ pub fn publish(
             "-",
         ],
         &body,
-    )?;
+    ) {
+        return Err(PublicationUncertain(format!("PR creation outcome unknown: {error}")).into());
+    }
     Ok(None)
 }
 
@@ -326,13 +364,13 @@ mod public_test;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use crate::process_support::fixture;
 
     const COMMIT: &str = "1111111111111111111111111111111111111111";
 
-    fn script(path: &Path, body: &str) {
-        fs::write(path, body).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    fn pull_request() -> Value {
+        let branch = branch("report-1").unwrap();
+        json!({"number":1,"node_id":"PR_1","state":"open","head":{"ref":branch,"sha":COMMIT,"repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}}})
     }
 
     #[test]
@@ -344,51 +382,9 @@ mod tests {
         let pushed = checkout.join("pushed");
         let created = checkout.join("created");
         let visible = checkout.join("visible");
-        let b = branch("report-1").unwrap();
-        script(
-            &git,
-            &format!(
-                r##"#!/usr/bin/env python3
-import pathlib,sys
-p=pathlib.Path({pushed:?}); args=sys.argv[1:]
-if args==['rev-parse','--show-toplevel']: print({root:?})
-elif args[:2]==['remote','get-url']: print('https://github.com/owner/repo.git')
-elif args[:2]==['rev-parse','--verify']: print('{commit}')
-elif args[:2]==['ls-remote','--heads']:
- if p.exists(): print('{commit}\trefs/heads/{branch}')
-elif 'push' in args:
- assert not p.exists(), 'duplicate push'
- assert '--force-with-lease=refs/heads/{branch}:' in args
- p.write_text('pushed'); sys.exit(1)
-else: raise Exception(args)
-"##,
-                pushed = pushed.to_string_lossy(),
-                root = checkout.to_string_lossy(),
-                commit = COMMIT,
-                branch = b
-            ),
-        );
-        script(
-            &gh,
-            &format!(
-                r##"#!/usr/bin/env python3
-import json,pathlib,sys
-p=pathlib.Path({created:?}); visible=pathlib.Path({visible:?}); args=sys.argv[1:]
-if 'GET' in args:
- pr={{'number':1,'node_id':'PR_1','state':'open','head':{{'ref':'{branch}','sha':'{commit}','repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','repo':{{'full_name':'owner/repo'}}}}}}
- print(json.dumps([pr] if p.exists() and visible.exists() else []))
-elif 'POST' in args:
- assert not p.exists(), 'duplicate pull request'
- req=json.load(sys.stdin); assert req['head']=='{branch}' and req['base']=='main'
- p.write_text('created'); sys.exit(1)
-else: raise Exception(args)
-"##,
-                created = created.to_string_lossy(),
-                visible = visible.to_string_lossy(),
-                branch = b,
-                commit = COMMIT
-            ),
-        );
+        fs::write(checkout.join("pr"), pull_request().to_string()).unwrap();
+        fixture(&git, "unit-git");
+        fixture(&gh, "unit-gh");
         assert!(
             publish(
                 "owner/repo",
@@ -442,13 +438,49 @@ else: raise Exception(args)
         .unwrap()
         .unwrap();
         assert_eq!(pr["head"]["sha"], COMMIT);
+        assert_eq!(fs::read_to_string(pushed).unwrap(), "push\n");
+        assert_eq!(fs::read_to_string(created).unwrap(), "POST\n");
         assert!(!marker_path(&checkout, "report-1").unwrap().exists());
+    }
+
+    #[test]
+    fn only_explicit_closure_of_the_exact_pull_is_terminal() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let gh = root.join("gh");
+        fixture(&gh, "unit-gh");
+        fs::write(root.join("created"), "").unwrap();
+        fs::write(root.join("visible"), "").unwrap();
+        let closed = |pr: &Value| {
+            fs::write(root.join("pr"), pr.to_string()).unwrap();
+            lookup("owner/repo", "report-1", COMMIT, root, &gh)
+                .unwrap_err()
+                .is::<ClosedUnmerged>()
+        };
+        let mut pr = pull_request();
+        pr["state"] = json!("closed");
+        assert!(!closed(&pr));
+        pr["merged_at"] = Value::Null;
+        assert!(closed(&pr));
+        for field in [
+            "/head/sha",
+            "/head/ref",
+            "/head/repo/full_name",
+            "/base/ref",
+            "/base/repo/full_name",
+        ] {
+            let mut other = pr.clone();
+            *other.pointer_mut(field).unwrap() = json!("2".repeat(40));
+            assert!(!closed(&other));
+        }
+        pr["merged"] = json!(true);
+        assert!(!closed(&pr));
     }
 
     #[test]
     fn matching_pr_requires_exact_head_base_and_repository() {
         let branch = branch("report-1").unwrap();
-        let mut pr = json!({"number":1,"node_id":"PR_1","state":"open","head":{"ref":branch,"sha":COMMIT,"repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}}});
+        let mut pr = pull_request();
         assert!(pull_valid(&pr, "owner/repo", &branch, COMMIT));
         pr["head"]["sha"] = json!("2".repeat(40));
         assert!(!pull_valid(&pr, "owner/repo", &branch, COMMIT));

@@ -2,6 +2,18 @@
 # Pre-commit hook: fast type, lint, format, OKLCH, shellcheck, and secret checks on staged changes.
 set -eu
 
+check_size() {
+  command -v jq >/dev/null 2>&1 || { echo "Install jq to check Rust file sizes (brew install jq or apt install jq)." >&2; exit 1; }
+  report=$(tokei --output json src)
+  printf '%s\n' "$report" | jq -er '
+    [.Rust.reports[] | select(.stats.code > 500) | "\(.name) has \(.stats.code) code lines (limit 500)"]
+    | if length == 0 then true else error(join("\n")) end' >/dev/null
+}
+
+if [ "${1-}" = --rust-size ]; then
+  check_size
+  exit
+fi
 staged=$(git diff --cached --name-only --diff-filter=ACMR)
 [ -n "$staged" ] || exit 0
 
@@ -65,15 +77,7 @@ if [ "$need_rs" = 1 ]; then
   cargo fmt --check
   cargo clippy --all-targets -- -D warnings
   if command -v tokei >/dev/null 2>&1; then
-    tokei --output json src | python3 -c '
-import json, sys
-data = json.load(sys.stdin)
-bad = [(r["name"], r["stats"]["code"]) for r in data.get("Rust", {}).get("reports", []) if r["stats"]["code"] > 500]
-if bad:
-    for f, n in sorted(bad):
-        print(f"pre-commit: {f} has {n} code lines (limit 500)", file=sys.stderr)
-    sys.exit(1)
-'
+    check_size
   fi
   if command -v cargo-deny >/dev/null 2>&1; then
     cargo deny check licenses bans sources

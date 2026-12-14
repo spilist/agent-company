@@ -11,17 +11,14 @@ use crate::{
     journal::{self, Command as JournalCommand, Request as JournalRequest, types::Task},
     storage,
 };
+pub(super) use notice::insert as insert_report_or_wait_notice;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::path::Path;
-use support::target_key;
 pub(super) use support::{
     append_anchored, append_comment, append_notice, append_with_images, authority_text, event,
     nonblank, validate_consumer,
 };
-pub fn insert_report_or_wait_notice(tx: &Connection, request: &Request, at: &str) {
-    notice::insert(tx, request, at)
-}
 pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<Authority>> {
     let Some(capability) = generated::action_capability(request.command.action()) else {
         return Ok((request.actor == "commander").then_some(Authority::Commander));
@@ -29,7 +26,7 @@ pub fn decision_authority(db: &Connection, request: &Request) -> Result<Option<A
     authority::find(
         db,
         &request.actor,
-        target_key(db, request)?.as_deref(),
+        support::target_key(db, request)?.as_deref(),
         capability,
     )
 }
@@ -43,7 +40,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 .into(),
         );
     }
-    let target = target_key(db, request)?;
+    let target = support::target_key(db, request)?;
     let registered = |name: &str| store::load_session(db, name).is_ok();
     let session = generated::session_actor(&request.actor, registered(&request.actor));
     let commander = request.actor == "commander";
@@ -337,6 +334,11 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             Ok(result)
         }
         Command::Wait {
+            worker_limit: Some(_),
+            ..
+        } => notice::limit(db, request, assigned.as_deref(), at),
+        Command::Wait {
+            worker_limit: None,
             task,
             expected,
             sortie,

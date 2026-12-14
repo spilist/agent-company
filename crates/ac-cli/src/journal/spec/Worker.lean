@@ -24,21 +24,21 @@ def retryDelay (failures : Nat) : Nat :=
 def retryDue (now deadline : Nat) : Bool := deadline ≤ now
 
 /-- A ready task may be picked by the seat loop exactly when it is untaken, unheld and
-has no open predecessor question. No idle worker is required: a fresh mission with only
+has no open predecessor question or automatic installation incident. No idle worker is required: a fresh mission with only
 ready work may still be picked. -/
-def seatCandidate (ready taken held predecessor routed : Bool) : Bool :=
-  ready && !taken && !held && !predecessor && routed
+def seatCandidate (ready taken held predecessor routed incident : Bool) : Bool :=
+  ready && !taken && !held && !predecessor && routed && !incident
 
-theorem a_seat_candidate_needs_all_five (ready taken held predecessor routed : Bool) :
-    seatCandidate ready taken held predecessor routed = true ↔
-      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧ routed = true := by
-  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;> decide
+theorem seat_candidate_excludes_automatic_incidents (ready taken held predecessor routed incident : Bool) :
+    seatCandidate ready taken held predecessor routed incident = true ↔
+      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧ routed = true ∧ incident = false := by
+  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;> cases incident <;> decide
 
-/-- A task that is no candidate without an open predecessor and with a routable conversation is no
-candidate under any predecessor or route, so a tick can rule it out from the journal alone. -/
-theorem favorable_facts_bound_every_candidate (ready taken held predecessor routed : Bool)
-    (h : seatCandidate ready taken held false true = false) :
-    seatCandidate ready taken held predecessor routed = false := by
+/-- A task that is no candidate with a route, no open predecessor and no incident is no
+candidate under any predecessor, route or incident status, so a tick can rule it out from the journal alone. -/
+theorem favorable_facts_bound_every_candidate (ready taken held predecessor routed incident : Bool)
+    (h : seatCandidate ready taken held false true false = false) :
+    seatCandidate ready taken held predecessor routed incident = false := by
   cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;>
     simp_all [seatCandidate]
 
@@ -217,6 +217,34 @@ theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_
       f.exited = false ∧ (f.registered = false ∧ f.certain = false ∨
         f.registered = true ∧ f.rested = false) := by facts
 
+/-- Only the exact running assignment can attribute a terminal limit to this worker. -/
+def limitAlert (standing : Standing) (assigned same : Bool) (kind : String)
+    (taken failure finished : Nat) : Bool :=
+  standing == .stalled && assigned && same &&
+    (kind == "go_limit" || kind == "free_limit") &&
+    decide (taken ≤ failure) && decide (failure ≤ finished)
+
+theorem old_failure_is_irrelevant (s : Standing) (a b : Bool) (k : String) (t f i : Nat)
+    (old : f < t) : limitAlert s a b k t f i = false := by
+  simp [limitAlert, Nat.not_le_of_lt old]
+
+theorem no_foreign_alert (s : Standing) (a : Bool) (k : String) (t f i : Nat) :
+    limitAlert s a false k t f i = false := by simp [limitAlert]
+
+theorem transient_is_not_exhaustion (s : Standing) (a b : Bool) (t f i : Nat) :
+    limitAlert s a b "rate_limit" t f i = false := by simp [limitAlert]
+
+/-- An observation is a notice only for the current assigned OpenCode worker.
+The existing wait authority must already have been checked. -/
+def limitNotice (current assigned registered matchingKey : Bool) : Bool :=
+  current && assigned && registered && matchingKey
+
+theorem no_stale_notice (a r k : Bool) : limitNotice false a r k = false := by simp [limitNotice]
+
+/-- A new resolution starts a distinct episode within a sortie. -/
+def limitEpisode (sortie kind : String) (resolved : Nat) : String :=
+  sortie ++ ":" ++ kind ++ ":" ++ toString resolved
+
 rust_module rules where
   emit_fn trustAdd
   emit_fn trustRemove
@@ -236,6 +264,9 @@ rust_module rules where
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand
+  emit_fn limitAlert
+  emit_fn limitNotice
+  emit_fn limitEpisode
   emit_type Act "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn Standing.act
   emit_fn Standing.says
