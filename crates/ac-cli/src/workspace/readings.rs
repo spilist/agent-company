@@ -65,6 +65,63 @@ pub fn retract(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     )
 }
 
+/// Each committed observe replaces the entire set. Retraction leaves the remaining
+/// subjects on that same report, and replay inserts no new request.
+pub fn report_sequence(db: &Connection, reporter: &str) -> Result<Option<u64>> {
+    Ok(db
+        .prepare_cached(
+            "SELECT MAX(sequence) FROM workspace_requests
+             WHERE json_extract(request,'$.command.operation')='observe'
+             AND json_extract(request,'$.actor')=?1",
+        )?
+        .query_row([reporter], |row| row.get::<_, Option<i64>>(0))?
+        .map(u64::try_from)
+        .transpose()?)
+}
+
+/// End only the report the manager saw, even if the next report has the same time.
+pub fn end_reporter(db: &Connection, request: &Request, at: &str) -> Result<Value> {
+    let generated::Command::EndReporter {
+        reporter,
+        report_sequence: expected,
+        observed_at,
+        reason,
+    } = &request.command
+    else {
+        return Err("Not an end_reporter request".into());
+    };
+    line(reason, "Reason", 300)?;
+    let subjects: Vec<(String, String)> = db
+        .prepare(
+            "SELECT subject,observed_at FROM workspace_readings WHERE source=?1 ORDER BY subject",
+        )?
+        .query_map([reporter], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    if subjects.is_empty() {
+        return Err(format!("{reporter} reports no readings to end").into());
+    }
+    if report_sequence(db, reporter)? != Some(*expected)
+        || subjects.iter().any(|(_, time)| time != observed_at)
+    {
+        return Err(format!(
+            "{reporter} no longer matches report {expected} at {observed_at}; nothing was ended"
+        )
+        .into());
+    }
+    let ended: Vec<Value> = db
+        .prepare("SELECT id,kind,subject,began_at FROM workspace_occurrences WHERE source=?1 AND ended_at IS NULL ORDER BY id")?
+        .query_map([reporter], |row| {
+            Ok(json!({"id":row.get::<_, i64>(0)?,"kind":row.get::<_, String>(1)?,"subject":row.get::<_, String>(2)?,"began_at":row.get::<_, String>(3)?}))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    db.execute("DELETE FROM workspace_readings WHERE source=?1", [reporter])?;
+    super::duty::settle(db, at, Some(reporter))?;
+    let removed: Vec<String> = subjects.into_iter().map(|(subject, _)| subject).collect();
+    Ok(
+        json!({"reporter":reporter,"report_sequence":expected,"observed_at":observed_at,"reason":reason,"removed":removed,"ended":ended,"recorded_at":at}),
+    )
+}
+
 /// Replaces the actor's standing readings with the reported set. A subject keeps its `since`
 /// while its level is unchanged, and a subject left out of the set is no longer reported.
 pub fn observe(db: &Connection, request: &Request, at: &str) -> Result<Value> {
@@ -190,6 +247,7 @@ pub fn all(db: &Connection) -> Result<Vec<Condition>> {
                 summary: reading.summary,
                 since,
                 observed_at,
+                report_sequence: None,
                 valid_seconds: valid,
                 occurrence: None,
             }
