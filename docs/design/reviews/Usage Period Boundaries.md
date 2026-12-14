@@ -28,3 +28,10 @@ Giving the assessment its own observation and following the link exposed a secon
 The conversation showed the report and the assessment summary but omitted the consumer evidence used to qualify the result.
 The revised test requires the consumer observation at the destination.
 A Codex fixture without a cache-write field also checks that the known input including writes remains visible when the split is unknown.
+
+On the phone, comparing the quota panel above two editors caught one differing row of pixels in light and dark mode.
+At a measured height of 201.1875 pixels the capture extended beyond the last painted row of the panel.
+Changing the background behind it left the difference in place.
+Setting the disclosure summary line height to 20 pixels kept both captures equal without cropping either screenshot.
+The toolbar test checks local usage without a quota connection.
+The terminal layout test waits for the Terminals control because Tokens alone no longer proves that the terminal rail has arrived.

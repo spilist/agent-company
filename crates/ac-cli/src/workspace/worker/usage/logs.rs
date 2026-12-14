@@ -1,21 +1,10 @@
 use super::{Connection, Path, Result, Value, json, params, rules, storage};
-use rusqlite::OptionalExtension;
+use ac_agents::usage::{self, Counts, Record, Sessions};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    fs,
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
-    path::PathBuf,
 };
-
-#[derive(Default)]
-struct Session {
-    main: bool,
-    work: bool,
-    child: bool,
-    path: Option<PathBuf>,
-}
-type Sessions = BTreeMap<(String, String), Session>;
 
 fn registered(root: &Path) -> Result<Sessions> {
     let journal = storage::read_database(&root.join("journal.sqlite3"))?;
@@ -41,94 +30,6 @@ fn registered(root: &Path) -> Result<Sessions> {
     Ok(sessions)
 }
 
-fn descendants(db: &Connection, sessions: &mut Sessions, cli: &str, sql: &str) -> Result<()> {
-    let mut stmt = db.prepare(sql)?;
-    let mut pending: Vec<_> = sessions.keys().filter(|(c, _)| c == cli).cloned().collect();
-    while let Some((_, id)) = pending.pop() {
-        for child in stmt.query_map([id], |r| r.get::<_, String>(0))? {
-            let key = (cli.to_owned(), child?);
-            let session = sessions.entry(key.clone()).or_default();
-            if !session.child {
-                session.child = true;
-                pending.push(key)
-            }
-        }
-    }
-    Ok(())
-}
-
-fn codex(sessions: &mut Sessions, home: &Path) -> Result<()> {
-    let mut vars =
-        ac_agents::Vars::from([(std::ffi::OsString::from("HOME"), home.as_os_str().into())]);
-    if let Some(path) = std::env::var_os("CODEX_HOME") {
-        vars.insert("CODEX_HOME".into(), path);
-    }
-    let db = ac_agents::codex_state(&vars)?;
-    let edges = descendants(
-        &db,
-        sessions,
-        "codex",
-        "SELECT child_thread_id FROM thread_spawn_edges WHERE parent_thread_id=?",
-    );
-    let mut paths = db.prepare("SELECT rollout_path FROM threads WHERE id=?")?;
-    for ((cli, id), s) in sessions {
-        if cli == "codex" {
-            s.path = paths
-                .query_row([id], |r| r.get::<_, String>(0))
-                .optional()?
-                .map(PathBuf::from);
-        }
-    }
-    edges
-}
-
-fn claude(sessions: &mut Sessions, home: &Path) -> Result<()> {
-    let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".claude"));
-    for project in fs::read_dir(dir.join("projects"))? {
-        let project = project?;
-        if !project.file_type()?.is_dir() {
-            continue;
-        }
-        for entry in fs::read_dir(project.path())? {
-            let path = entry?.path();
-            if path.extension().is_none_or(|ext| ext != "jsonl") {
-                continue;
-            }
-            let Some(id) = path.file_stem().and_then(|v| v.to_str()) else {
-                continue;
-            };
-            let Some(s) = sessions.get_mut(&("claude".into(), id.into())) else {
-                continue;
-            };
-            s.path = Some(path.clone());
-            let folder = path.with_extension("").join("subagents");
-            if !folder.is_dir() {
-                continue;
-            }
-            for sub in fs::read_dir(folder)? {
-                let file = sub?.path();
-                if file.extension().is_some_and(|ext| ext == "jsonl") {
-                    let key = format!(
-                        "{id}/{}",
-                        file.file_name().unwrap_or_default().to_string_lossy()
-                    );
-                    sessions.insert(
-                        ("claude".into(), key),
-                        Session {
-                            child: true,
-                            path: Some(file),
-                            ..Default::default()
-                        },
-                    );
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
 #[derive(Default, Serialize, Deserialize)]
 struct Cursor {
     offset: u64,
@@ -143,21 +44,7 @@ struct Cursor {
 
 pub(super) fn collect(db: &Connection, root: &Path, home: &Path, since: u64) -> Result<Value> {
     let mut sessions = registered(root)?;
-    let codex_ok = codex(&mut sessions, home).is_ok();
-    let claude_ok = claude(&mut sessions, home).is_ok();
-    let path = std::env::var_os("OPENCODE_DB")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/share/opencode/opencode.db"));
-    let open = storage::read_database(&path).ok();
-    let open_ok = open.as_ref().is_some_and(|db| {
-        descendants(
-            db,
-            &mut sessions,
-            "opencode",
-            "SELECT id FROM session WHERE parent_id=?",
-        )
-        .is_ok()
-    });
+    let discovery = usage::discover(&mut sessions, home);
     let mut counts = BTreeMap::<String, [usize; 3]>::new();
     for ((cli, id), s) in sessions {
         let source = storage::digest(format!("{cli}\0{id}").as_bytes());
@@ -179,12 +66,16 @@ pub(super) fn collect(db: &Connection, root: &Path, home: &Path, since: u64) -> 
             cursor: &mut cursor,
         };
         db.execute_batch("SAVEPOINT observe")?;
-        let ok = match cli.as_str() {
-            "codex" | "claude" => s.path.is_some_and(|p| reader.file(&p, &cli, &id).is_ok()),
-            "opencode" => open
-                .as_ref()
-                .is_some_and(|o| reader.open_code(o, &id).is_ok()),
-            _ => false,
+        let ok = if let Some(p) = s.path {
+            reader.file(&p, &cli, &id).is_ok()
+        } else if let Some(messages) = discovery.database(&cli) {
+            usage::messages(messages, &id, reader.cursor.offset, |at, event| {
+                reader.observe(at, event)
+            })
+            .map(|offset| reader.cursor.offset = offset)
+            .is_ok()
+        } else {
+            false
         };
         let count = counts.entry(cli.clone()).or_default();
         count[0] += 1;
@@ -194,14 +85,7 @@ pub(super) fn collect(db: &Connection, root: &Path, home: &Path, since: u64) -> 
             continue;
         }
         db.execute_batch("RELEASE observe")?;
-        if cursor.gaps
-            || cursor.pending
-            || !match cli.as_str() {
-                "codex" => codex_ok,
-                "claude" => claude_ok,
-                _ => open_ok,
-            }
-        {
+        if cursor.gaps || cursor.pending || !discovery.complete(&cli) {
             count[2] += 1
         }
         db.execute(
@@ -217,18 +101,6 @@ struct Reader<'a> {
     source: &'a str,
     since: u64,
     cursor: &'a mut Cursor,
-}
-
-fn label(v: &Value) -> String {
-    v.as_str()
-        .filter(|s| {
-            !s.is_empty()
-                && s.len() <= 100
-                && s.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._-/:".contains(&b))
-        })
-        .unwrap_or("unknown")
-        .to_owned()
 }
 
 impl Reader<'_> {
@@ -285,24 +157,22 @@ impl Reader<'_> {
                 self.cursor.gaps = true;
                 continue;
             };
-            let p = &v["payload"];
-            if cli == "codex" && v["type"] == "session_meta" {
-                if p["id"] != id {
-                    return Err("session mismatch".into());
+            let event = usage::record(cli, id, &v)?;
+            match event {
+                Record::Skip => continue,
+                Record::Gap => {
+                    self.cursor.gaps = true;
+                    continue;
                 }
-                self.cursor.provider = label(&p["model_provider"]);
-                continue;
-            }
-            if cli == "codex" && v["type"] == "turn_context" {
-                self.cursor.model = label(&p["model"]);
-                continue;
-            }
-            let is_codex = cli == "codex"
-                && v["type"] == "event_msg"
-                && p["type"] == "token_count"
-                && !p["info"].is_null();
-            if !is_codex && !(cli == "claude" && v["type"] == "assistant") {
-                continue;
+                Record::Model(model) => {
+                    self.cursor.model = model;
+                    continue;
+                }
+                Record::Provider(provider) => {
+                    self.cursor.provider = provider;
+                    continue;
+                }
+                _ => {}
             }
             let Some(at) = v["timestamp"]
                 .as_str()
@@ -312,41 +182,34 @@ impl Reader<'_> {
                 self.cursor.gaps = true;
                 continue;
             };
-            if is_codex {
-                self.cumulative(at, &p["info"]["total_token_usage"])?;
-            } else {
-                let m = &v["message"];
-                if v["sessionId"] != id.split('/').next().unwrap_or_default()
-                    || !m["id"].is_string()
-                {
-                    self.cursor.gaps = true;
-                    continue;
-                }
-                self.cursor.model = label(&m["model"]);
-                self.cursor.provider = "anthropic".into();
-                let u = &m["usage"];
-                let counts = [
-                    "input_tokens",
-                    "cache_read_input_tokens",
-                    "cache_creation_input_tokens",
-                    "output_tokens",
-                ]
-                .map(|k| u[k].as_u64());
-                let key = storage::digest(format!("{}:{}", v["requestId"], m["id"]).as_bytes());
-                self.save(&key, at, counts, subtotal(counts))?;
-            }
+            self.observe(at, event)?;
         }
         Ok(())
     }
 
-    fn cumulative(&mut self, at: u64, u: &Value) -> Result<()> {
-        let sample = [
-            "input_tokens",
-            "cached_input_tokens",
-            "cache_write_input_tokens",
-            "output_tokens",
-        ]
-        .map(|k| u[k].as_u64());
+    fn observe(&mut self, at: u64, event: Record) -> Result<()> {
+        match event {
+            Record::Cumulative(counts) => self.cumulative(at, counts),
+            Record::Message {
+                key,
+                model,
+                provider,
+                counts,
+            } => {
+                self.cursor.provider = provider;
+                self.cursor.model = model;
+                self.save(
+                    &storage::digest(key.as_bytes()),
+                    at,
+                    counts,
+                    subtotal(counts),
+                )
+            }
+            _ => Err("expected usage".into()),
+        }
+    }
+
+    fn cumulative(&mut self, at: u64, sample: Counts) -> Result<()> {
         let old = self.cursor.high;
         let next = std::array::from_fn(|n| sample[n].unwrap_or(old[n]));
         if next.iter().zip(old).any(|(a, b)| *a < b) {
@@ -378,41 +241,6 @@ impl Reader<'_> {
         self.cursor.gaps |= net.is_none() || output.is_none();
         self.save(&format!("{next:?}"), at, [fresh, read, write, output], net)
     }
-
-    fn open_code(&mut self, db: &Connection, id: &str) -> Result<()> {
-        db.query_row("SELECT 1 FROM session WHERE id=?", [id], |_| Ok(()))?;
-        let mut stmt = db.prepare("SELECT id,time_updated,data FROM message WHERE session_id=? AND time_updated>=? ORDER BY time_updated")?;
-        let mut rows = stmt.query(params![id, self.cursor.offset as i64])?;
-        while let Some(r) = rows.next()? {
-            let updated = u64::try_from(r.get::<_, i64>(1)?)?;
-            let m: Value = serde_json::from_str(&r.get::<_, String>(2)?)?;
-            if m["role"] == "assistant" {
-                let u = &m["tokens"];
-                self.cursor.provider = label(&m["providerID"]);
-                self.cursor.model = label(&m["modelID"]);
-                let counts = [
-                    u["input"].as_u64(),
-                    u["cache"]["read"].as_u64(),
-                    u["cache"]["write"].as_u64(),
-                    u["output"].as_u64(),
-                ];
-                self.save(
-                    &storage::digest(r.get::<_, String>(0)?.as_bytes()),
-                    m["time"]["completed"].as_u64().unwrap_or({
-                        if updated >= 100_000_000_000_000 {
-                            updated / 1000
-                        } else {
-                            updated
-                        }
-                    }),
-                    counts,
-                    subtotal(counts),
-                )?;
-            }
-            self.cursor.offset = updated;
-        }
-        Ok(())
-    }
 }
 
 fn subtotal([input, _, write, _]: [Option<u64>; 4]) -> Option<u64> {
@@ -430,7 +258,7 @@ fn subtotal([input, _, write, _]: [Option<u64>; 4]) -> Option<u64> {
 fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = super::database(dir.path())?;
-    db.execute("INSERT INTO sources VALUES('test','codex','main',NULL)", [])?;
+    db.execute("INSERT INTO sources VALUES('test','cli','main',NULL)", [])?;
     let mut cursor = Cursor::default();
     let mut reader = Reader {
         db: &db,
@@ -438,11 +266,8 @@ fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
         since: 100,
         cursor: &mut cursor,
     };
-    reader.cumulative(50, &json!({"input_tokens":100,"output_tokens":7}))?;
-    reader.cumulative(
-        101,
-        &json!({"input_tokens":140,"cached_input_tokens":60,"output_tokens":9}),
-    )?;
+    reader.cumulative(50, [Some(100), None, None, Some(7)])?;
+    reader.cumulative(101, [Some(140), Some(60), None, Some(9)])?;
     let row = db.query_row("SELECT noncached,output FROM events", [], |r| {
         Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?))
     })?;

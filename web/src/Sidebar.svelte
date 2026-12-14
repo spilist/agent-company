@@ -175,7 +175,7 @@
   .find { padding: var(--g3) var(--g4) var(--g1); }
   .display { max-height: 60dvh; overflow: auto; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
   .tokens details { padding: var(--g2) var(--g3); }
-  .tokens summary { cursor: pointer; }
+  .tokens summary { cursor: pointer; line-height: 20px; }
   .tokens p { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
   .tokens .refresh, .tokens :global(.stale .name) { color: var(--err); }
   .tokens :global(.stale .label)::after { content: 'stale'; font-size: var(--fs-tag); color: var(--err); }
