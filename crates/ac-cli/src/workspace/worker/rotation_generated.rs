@@ -1,4 +1,51 @@
 // Generated from journal/spec/Rotation.lean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UsageRole {
+    Main,
+    Worker,
+    Subagent,
+    Unknown,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn usage_role(child: bool, main: bool, work: bool) -> UsageRole {
+    if child {
+        UsageRole::Subagent
+    } else if main {
+        UsageRole::Main
+    } else if work {
+        UsageRole::Worker
+    } else {
+        UsageRole::Unknown
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn advances(previous: u64, sample: u64) -> bool {
+    previous < sample
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn comparable_week(start: u64, finish: u64, reset: u64, next_reset: u64) -> bool {
+    (advances(start, finish) && (reset == next_reset)) && (finish < reset)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn token_delta(previous: u64, sample: u64) -> u64 {
+    sample.saturating_sub(previous)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn fresh_input(inputs: u64, reads: u64) -> u64 {
+    inputs.saturating_sub(reads)
+}
+
 /// Peer offers are point-in-time observations, never a lease on assigned work.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -218,6 +265,28 @@ pub fn choose(last: &Option<String>, candidates: &[Candidate]) -> Option<String>
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for UsageRole {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Main" => Self::Main,
+            "Worker" => Self::Worker,
+            "Subagent" => Self::Subagent,
+            "Unknown" => Self::Unknown,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Main => serde_json::json!(["Main"]),
+            Self::Worker => serde_json::json!(["Worker"]),
+            Self::Subagent => serde_json::json!(["Subagent"]),
+            Self::Unknown => serde_json::json!(["Unknown"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for PeerRegister {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -296,6 +365,11 @@ impl crate::test_lean::Case for Walk {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "usage_role" => usage_role(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "advances" => advances(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "comparable_week" => comparable_week(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "token_delta" => token_delta(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "fresh_input" => fresh_input(Case::read(&args[0]), Case::read(&args[1])).show(),
         "offer_current" => offer_current(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_candidate" => peer_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "peer_start" => peer_start(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

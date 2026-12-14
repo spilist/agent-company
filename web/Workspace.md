@@ -95,6 +95,18 @@ Tap **Machines** on the left rail to check [CLI readiness and last work](<../cra
 Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
 Machines without a current check or any reports appear below the table.
 When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
+The commander can also open **Tokens → AC usage & weekly change** without Overlord.
+Choose the last hour, day or seven days and use **Refresh** to read new records.
+The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
+Subsequent reads resume from stored offsets and message update times.
+A child counts once even if registered, and main responsibility takes precedence over work grants for the same provider session.
+The observed subtotal includes new input, cache writes and output, with cache reads shown separately.
+Missing fields, unreadable sessions and remote work limit coverage.
+Weekly percentages cover whole accounts, including use outside the workspace.
+Each local account number stays fixed across periods.
+The change in percentage points starts at the first sample in the selected period with the current reset time.
+Samples come from the enabled seat timer and on-demand reads and expire after seven days.
+
 Neither table opens when you expand the sidebar or select Terminals.
 Choose the other button to switch tables.
 Desktop and the open phone menu use a popover.

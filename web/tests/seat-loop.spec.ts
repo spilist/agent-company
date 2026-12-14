@@ -151,7 +151,7 @@ for (const width of [390, 1280]) {
       const toggle = page.getByRole('button', { name: 'Machines', exact: true });
       const table = page.getByRole('table', { name: 'Machines and CLIs' });
       await expect(table).toBeHidden();
-      await expect(page.getByRole('button', { name: 'Tokens' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Tokens' })).toBeVisible();
       await expect(toggle).toBeInViewport();
       await toggle.click();
       const cell = (name: string) => table.getByRole('button', { name: new RegExp('^' + name + ',') });

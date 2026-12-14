@@ -50,6 +50,7 @@
   const expanded = $derived(wide ? !collapsed : menu);
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
   let quotas = $state<Quotas | null>(null);
+  let usage = $state(false);
   let quotaError = $state('');
   let terminalsHeading: HTMLHeadingElement | undefined = $state();
   $effect(() => {
@@ -92,8 +93,18 @@
   {#if quotas && (quotas.accounts.length || quotas.sharedAccounts.length)}
     {#if quotaError}<p class="refresh">Tokens stale · refresh failed</p>{/if}
     <QuotaBar showOtherLimits snapshots={[quotas]} now={quotaNow} columns="min(35%, var(--width-quota-label)) repeat(4, minmax(0, 1fr))" />
-  {:else}
+  {:else if data.overlord}
     <p>Tokens: {quotas || quotaError ? 'not connected' : '…'}</p>
+  {/if}
+  {#if data.actor === 'commander'}
+    <details bind:open={usage}>
+      <summary>AC usage &amp; weekly change</summary>
+      {#if usage}
+        {#await import('./Usage.svelte') then module}
+          <module.default {root} {token} />
+        {:catch}Usage unavailable.{/await}
+      {/if}
+    </details>
   {/if}
 {/snippet}
 
@@ -135,7 +146,7 @@
         <span class="tab-label">{name}</span>
       </button>
     {/snippet}
-    {#if data.overlord}{@render control('Tokens')}{/if}
+    {#if data.overlord || data.actor === 'commander'}{@render control('Tokens')}{/if}
     {#if data.seat?.machines}{@render control('Machines')}{/if}
     <button class="home" class:needs={!!data.decisions?.length} aria-label="Home" title={data.decisions?.length ? 'Home · Decisions waiting' : 'Home'} onclick={home}><span aria-hidden="true" class="glyph">⌂</span><span class="tab-label">Home</span></button>
     <button class="narrow" aria-label="Boards and decisions" aria-pressed={menu && mode === 'boards' && view !== 'recent'} onclick={() => { if (menu && mode === 'boards' && view !== 'recent') { toggle(); } else { setMode('boards'); setView('boards'); if (!menu) toggle(); } }}><span aria-hidden="true" class="glyph">☰</span><span class="tab-label">Boards</span></button>
@@ -145,7 +156,7 @@
     <button aria-label="Settings" title="Settings" onclick={companyInfo}><span aria-hidden="true" class="glyph">⚙&#xFE0E;</span><span class="tab-label">Settings</span></button>
   </div>
   {#if !disclosure}
-    {#if data.overlord}<div class="display tokens" id="Tokens" popover="auto" role="status">{@render tokens()}</div>{/if}
+    {#if data.overlord || data.actor === 'commander'}<div class="display tokens" id="Tokens" popover="auto" role="status">{@render tokens()}</div>{/if}
     {#if data.seat?.machines}<div class="display" id="Machines" popover="auto"><Machines {data} {open} /></div>{/if}
   {/if}
 </nav>
@@ -163,6 +174,8 @@
   .panel { border-right: 1px solid var(--line-strong); display: flex; flex-direction: column; min-width: 0; flex: 1; padding: var(--space-inset-top) var(--sr) var(--space-inset) 0; }
   .find { padding: var(--g3) var(--g4) var(--g1); }
   .display { max-height: 60dvh; overflow: auto; margin: 0; padding: 0; border-bottom: 1px solid var(--line); }
+  .tokens details { padding: var(--g2) var(--g3); }
+  .tokens summary { cursor: pointer; }
   .tokens p { margin: 0; padding: var(--g2) var(--g4); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); }
   .tokens .refresh, .tokens :global(.stale .name) { color: var(--err); }
   .tokens :global(.stale .label)::after { content: 'stale'; font-size: var(--fs-tag); color: var(--err); }

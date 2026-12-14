@@ -2,7 +2,7 @@
 use super::{overlord, rotation_generated::refresh_due};
 use std::{sync::Mutex, time::Instant};
 
-pub(super) fn periodic() {
+pub(super) fn periodic(store: &Path) {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     let Ok(mut last) = LAST.try_lock() else {
         return;
@@ -14,5 +14,159 @@ pub(super) fn periodic() {
     let Ok(base) = super::reclaim::base() else {
         return;
     };
-    let _ = overlord::quotas(&base);
+    if let Ok(snapshot) = overlord::quotas(&base) {
+        let _ = sample(store, &snapshot, machines::now());
+    }
+}
+
+use super::{Result, machines, rotation, rotation_generated as rules};
+use crate::storage;
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+use std::path::Path;
+
+mod logs;
+#[cfg(test)]
+mod tests;
+
+const DAY: u64 = 86_400_000;
+
+fn database(root: &Path) -> Result<Connection> {
+    let db = storage::database(&root.join("usage.sqlite3"))?;
+    db.busy_timeout(std::time::Duration::ZERO)?;
+    db.execute_batch(include_str!("usage/schema.sql"))?;
+    Ok(db)
+}
+
+fn sample(root: &Path, snapshot: &Value, now: u64) -> Result<()> {
+    let mut db = database(root)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let accounts = rotation::accounts(snapshot);
+    for a in accounts {
+        let (Some(id), Some(provider)) = (a["id"].as_str(), a["provider"].as_str()) else {
+            continue;
+        };
+        if id.is_empty() || rotation::matching_account(accounts, id, provider).is_none() {
+            continue;
+        }
+        let Some(q) = rotation::observed(a, now) else {
+            continue;
+        };
+        let mut windows = a["windows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|w| matches!(w["label"].as_str(), Some("7d" | "weekly")));
+        let Some(w) = windows.next() else { continue };
+        if windows.next().is_some() {
+            continue;
+        }
+        let key = storage::digest(id.as_bytes());
+        let last = tx.query_row(
+            "SELECT max(at) FROM samples WHERE provider=? AND account=?",
+            params![provider, key],
+            |r| r.get::<_, Option<i64>>(0),
+        )?;
+        if rules::advances(last.unwrap_or_default() as u64, q.updated_at) {
+            tx.execute(
+                "INSERT OR IGNORE INTO accounts(provider,account) VALUES (?,?)",
+                params![provider, key],
+            )?;
+            let reset = w["resets_at"]
+                .as_u64()
+                .filter(|t| *t > 0)
+                .and_then(|t| t.checked_mul(1000));
+            tx.execute(
+                "INSERT INTO samples VALUES (?,?,?,?,?)",
+                params![
+                    provider,
+                    key,
+                    q.updated_at as i64,
+                    reset.map(|t| t as i64),
+                    100.0 - w["remaining"].as_f64().ok_or("missing percentage")?
+                ],
+            )?;
+        }
+    }
+    tx.execute(
+        "DELETE FROM samples WHERE at < ?",
+        [now.saturating_sub(7 * DAY) as i64],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn weekly(db: &Connection, since: u64, now: u64) -> Result<Vec<Value>> {
+    let mut accounts = std::collections::BTreeMap::new();
+    let mut stmt = db.prepare(
+        "SELECT provider,number,at,reset,used FROM samples JOIN accounts USING(provider,account) WHERE at BETWEEN ? AND ? ORDER BY at",
+    )?;
+    let mut rows = stmt.query([since as i64, now as i64])?;
+    while let Some(r) = rows.next()? {
+        let key = (r.get::<_, String>(0)?, r.get::<_, i64>(1)?);
+        let reading = (
+            r.get::<_, i64>(2)? as u64,
+            r.get::<_, Option<i64>>(3)?.map(|v| v as u64),
+            r.get::<_, f64>(4)?,
+        );
+        let pair = accounts.entry(key).or_insert((reading, reading));
+        if pair.1.1 != reading.1 {
+            pair.0 = reading
+        }
+        pair.1 = reading;
+    }
+    let mut weeks = Vec::new();
+    for ((provider, number), ((start, first, before), (at, reset, used))) in accounts {
+        let comparable = rules::comparable_week(
+            start,
+            at,
+            first.unwrap_or_default(),
+            reset.unwrap_or_default(),
+        );
+        weeks.push(json!({
+            "provider":provider, "number":number, "at":at, "start":start,
+            "reset":reset, "used":used, "delta":comparable.then_some(used-before),
+            "stale":!rules::reading_fresh(at,now,reset)
+        }));
+    }
+    Ok(weeks)
+}
+
+pub(in crate::workspace) fn report(root: &Path, hours: u64, base: Option<&str>) -> Result<Value> {
+    if !matches!(hours, 1 | 24 | 168) {
+        return Err("invalid interval".into());
+    }
+    if let Some(snapshot) = base.and_then(|url| overlord::quotas(url).ok()) {
+        sample(root, &snapshot, machines::now())?;
+    }
+    let home = std::env::var_os("HOME").ok_or("no home")?;
+    summarize(root, Path::new(&home), hours)
+}
+
+fn summarize(root: &Path, home: &Path, hours: u64) -> Result<Value> {
+    let mut db = database(root)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let now = machines::now();
+    let since = now - hours * 3_600_000;
+    let coverage = logs::collect(&tx, root, home, now - 7 * DAY)?;
+    tx.execute("DELETE FROM events WHERE at < ?", [(now - 7 * DAY) as i64])?;
+    let mut stmt = tx.prepare("SELECT role,cli,provider,model,sum(input),sum(read),sum(write),sum(output),max(at),
+        count(*) != count(input) OR count(*) != count(read) OR count(*) != count(write) OR count(*) != count(output),
+        sum(noncached) FROM events JOIN sources USING(source)
+        WHERE at BETWEEN ? AND ? GROUP BY role,cli,provider,model ORDER BY role,cli,provider,model")?;
+    let groups = stmt
+        .query_map([since as i64, now as i64], |r| {
+            let count = |i| r.get::<_, Option<i64>>(i);
+            let name = |i| r.get::<_, String>(i);
+            Ok(json!({
+                "role":name(0)?, "cli":name(1)?, "provider":name(2)?, "model":name(3)?,
+                "input":count(4)?, "read":count(5)?, "write":count(6)?, "output":count(7)?,
+                "at":count(8)?, "partial":r.get::<_,bool>(9)?, "noncached":count(10)?
+            }))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(stmt);
+    let result = json!({"at":now,"since":since,"coverage":coverage,"groups":groups,"weekly":weekly(&tx,since,now)?});
+    tx.commit()?;
+    Ok(result)
 }
