@@ -232,7 +232,7 @@ pub(super) fn retry_body(
     if matches!(ci, "cancelled" | "startup_failure" | "timed_out") {
         let run = observed["run_id"].as_str().unwrap_or("unknown");
         return format!(
-            "보고 {}의 실행 {}에서 러너/설치 등 인프라 실패가 재실행 1회 후에도 계속됐습니다. 이전 커밋: {}",
+            "보고 {}의 실행 {}에서 러너/설치 등 인프라 실패가 있었습니다. 이 큐 경로는 재실행하지 않았습니다. 이전 커밋: {}",
             work.report, run, work.commit
         );
     }

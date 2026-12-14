@@ -44,6 +44,14 @@ fn github(dir: &Path, args: &[&str]) {
     };
     let path = url.strip_prefix("repos/spilist/agent-company/").unwrap();
     let queue = env::var_os("SERIAL_FIXTURE").is_some();
+    if queue
+        && *method == "GET"
+        && let Ok(prefix) = fs::read_to_string(dir.join("fail-read"))
+        && path.starts_with(&prefix)
+    {
+        fs::rename(dir.join("fail-read"), dir.join("read-failed")).unwrap();
+        exit(1);
+    }
     let key = match (*method, path, rest) {
         ("GET", query, []) if queue && query.starts_with("pulls?") => {
             let branch = query

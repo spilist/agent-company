@@ -7,6 +7,7 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
     let mut view = json!({
         "journal": {"tasks": [
             {"id": "wb-ready", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
+            {"id": "ws-state-build-0123456789abcdef0123456789abcdef", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
             {"id": "wb-taken", "state": {"phase": "ready", "generation": 1}, "current_sortie": "s1", "mission": "m1", "latest_report": null},
             {"id": "wb-held", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
             {"id": "wb-asked", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
@@ -16,6 +17,7 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
         ]},
         "threads": [
             {"id": "th-ready", "target": {"kind": "task", "id": "wb-ready"}, "session": null, "hold_seconds": 0},
+            {"id": "th-perf", "target": {"kind": "task", "id": "ws-state-build-0123456789abcdef0123456789abcdef"}, "session": null, "hold_seconds": 0},
             {"id": "th-taken", "target": {"kind": "task", "id": "wb-taken"}, "session": null, "hold_seconds": 0},
             {"id": "th-held", "target": {"kind": "task", "id": "wb-held"}, "session": null, "hold_seconds": 30},
             {"id": "th-asked", "target": {"kind": "task", "id": "wb-asked"}, "session": null, "hold_seconds": 0},
@@ -33,6 +35,7 @@ fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free
         "goals": [
             {"mission": "m1", "work": [
                 {"task": "wb-ready", "undecided": false},
+                {"task": "ws-state-build-0123456789abcdef0123456789abcdef", "undecided": false},
                 {"task": "wb-taken", "undecided": false},
                 {"task": "wb-held", "undecided": false},
                 {"task": "wb-asked", "undecided": false},

@@ -182,21 +182,33 @@ pub fn serial_entry(gate_passed: bool, unique: bool, mode: &Option<String>) -> b
     (gate_passed && unique) && ((*mode == *(&Some("routine".to_owned()))) || (*mode == *(&Some("decision".to_owned()))))
 }
 
-/// A saved check grants priority only. Only one owner may resume or enter final validation.
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn serial_turn(owner: bool, first_ready: bool, has_ready: bool, reservations: u64) -> bool {
-    if reservations == 0 {
-        !has_ready || first_ready
-    } else {
-        (reservations == 1) && owner
-    }
-}
-
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn serial_load(active: bool, ready: bool, fenced: bool) -> bool {
     active && (ready || fenced)
+}
+
+/// An installation reservation admits only its owner and must be unique.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_turn(owner: bool, reservations: u64) -> bool {
+    (reservations == 1) && owner
+}
+
+/// Scan in delivery order after the reservation and any in-flight publication.
+/// A candidate must improve strictly on the current choice to displace it.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_prefer(parked: bool, empty: bool, ready: bool, prior_ready: bool, attempts: u64, prior: u64) -> bool {
+    !parked && ((empty || (ready && !prior_ready)) || ((ready == prior_ready) && (attempts < prior)))
+}
+
+/// A finished attempt or a hold without outstanding work gives up priority.
+/// A saved decision replaces the snapshot separately.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_release(finished: bool, hold: bool, in_flight: bool) -> bool {
+    finished || (hold && !in_flight)
 }
 
 #[rustfmt::skip]
@@ -271,9 +283,10 @@ pub enum Action {
 }
 
 /// A durable attempt supersedes all new integration work, even on restart.
+/// A failed Verify run needs the worker's repair and must not hold later reports.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn serial_action(held: bool, proven: bool, installed: bool, conflict: bool, blocker: bool, observed: bool) -> Action {
+pub fn serial_action(held: bool, proven: bool, installed: bool, conflict: bool, blocker: bool, observed: bool, ci: &Option<String>) -> Action {
     if held {
         if !proven {
             Action::Wait
@@ -282,7 +295,7 @@ pub fn serial_action(held: bool, proven: bool, installed: bool, conflict: bool, 
         } else {
             Action::Install
         }
-    } else if conflict || blocker {
+    } else if ((((conflict || blocker) || (*ci == *(&Some("failure".to_owned())))) || (*ci == *(&Some("cancelled".to_owned())))) || (*ci == *(&Some("startup_failure".to_owned())))) || (*ci == *(&Some("timed_out".to_owned()))) {
         Action::Retry
     } else if observed {
         Action::Wait
@@ -516,8 +529,10 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "manual_clear" => manual_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_replay" => review_replay(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "serial_entry" => serial_entry(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
-        "serial_turn" => serial_turn(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "serial_load" => serial_load(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "serial_turn" => serial_turn(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "serial_prefer" => serial_prefer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "serial_release" => serial_release(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "main_red" => main_red(&<Option<String>>::read(&args[0])).show(),
         "infra_failure" => infra_failure(&<Option<String>>::read(&args[0])).show(),
         "test_failure" => test_failure(&<Option<String>>::read(&args[0])).show(),
@@ -526,7 +541,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "rerun_allowed" => rerun_allowed(Case::read(&args[0])).show(),
         "conflict_resume_allowed" => conflict_resume_allowed(Case::read(&args[0])).show(),
         "review_allowed" => review_allowed(Case::read(&args[0])).show(),
-        "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), &<Option<String>>::read(&args[6])).show(),
         "sha_action" => sha_action(&<ShaFacts>::read(&args[0])).show(),
         "action" => action(&<Facts>::read(&args[0])).show(),
         "queue_action" => queue_action(&<QueueFacts>::read(&args[0]), &<Option<String>>::read(&args[1])).show(),

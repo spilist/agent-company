@@ -96,6 +96,7 @@ Choose a status for its reason and reports, a machine for its latest check, or t
 Machines without a current check or any reports appear below the table.
 When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
 Neither table opens when you expand the sidebar or select Terminals.
+Terminals joins the machine survey to Overlord by exact host name. A fresh survey can show ready CLIs. Only Overlord supplies pane links. A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
 Choose the other button to switch tables.
 Desktop and the open phone menu use a popover.
 With the phone menu closed, the selected table opens above the board.
@@ -366,7 +367,9 @@ ac workspace watch "$ENDPOINT" "$WATCH_CREDENTIAL_FILE" "$CHECKS_FILE"
 The company's-work whiteboard shows what needs attention and what is unknown among the checks and opens to every row; `ac workspace show` and `inbox` list the same rows under `conditions`.
 Keep a summary stable while nothing changes, because every changed summary is a new report and a stored request; the row's `since` already tells how long.
 A condition that turns to needs attention, or stays unknown longer than `unknown_seconds`, begins an [occurrence](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) that lasts until the condition has been reported fine for `settle_seconds`.
-The reporter posts once per occurrence under its own identity, with the check's summary line: to the conversation of the check's optional `owner`, a registered session that is not main and has a conversation whose target is that session, and tells nobody when there is no owner; that occurrence waits on the board.
+The reporter posts the summary once per occurrence under its own identity to the check's optional `owner`, a registered session other than main with a conversation targeting that session.
+Without an eligible owner the occurrence waits on the board by default.
+Set `"notify_main_if_unowned": true` on a critical check to send that one comment to main when no owner is available and the reading still needs attention or is unknown.
 Open the owner's conversation as the commander with `discuss`, target `{"kind": "session", "id": "SESSION"}` and that session as receiver.
 `ac workspace show` names main's conversation as `main_conversation`: the conversation on main that the commander wrote to most recently.
 The page says beside each open occurrence who was told and since when: `told` and the owner, `no owner · raised to main`, or `nobody notified · waiting` when nobody was notified.
@@ -471,7 +474,12 @@ The controller asks overlord for its panes every two seconds while a page has re
 A page opened after a pause, or a phone tab returning from the background, therefore shows the link a few seconds later, and a pane that closed keeps its link for up to about five seconds.
 A pane overlord is not certain of gets no link, as it gets no typed input.
 `AC_OVERLORD_PAGE` must be an exact origin as the browser origin is, or the server does not start.
-The page asks overlord nothing itself. When both settings are present, the sidebar also draws the imported Overlord pane tree for the local host. The browser polls the authenticated ac endpoint `/api/sidebar`; only the commander credential may read it, and the controller reads the local daemon. Selecting a pane opens Overlord in the same tab; terminal input and other machines are not integrated into this first shell.
+The page asks overlord nothing itself. When both settings are present, **Terminals** in the sidebar draws the imported Overlord pane tree for this host and every peer its overlord lists in `/api/peers`.
+While the list is open and the page is visible, the browser asks the authenticated ac endpoint `/api/sidebar` once, then again five seconds after each answer, whatever the number of hosts; only the commander credential may read it.
+The controller reads each host's sessions at the same moment with its own two-second limit and sends no ac credential to any of them, so a slow or absent host delays the answer by at most that limit and hides no other host.
+A host that answered with no panes shows **no panes**; a host with no answer shows **unavailable**, and one that answered before keeps its last panes dimmed under **unavailable** once it has missed three readings in a row, as in Overlord.
+Selecting a pane opens `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, so the same pane number on two hosts opens each host's own pane; terminal input is not integrated into this shell.
+Opening another page cancels a request in flight at once on Safari while the old page is still shown, so a single network failure of the workspace observation waits for the next observation, three seconds later, before the page reads as disconnected.
 
 Tap the text field on a phone to open Overlord's HTML keyboard.
 Only the active editor shows the Hide keyboard button. Messages, decisions, redo requests and edits share that control.
