@@ -64,8 +64,11 @@ fn check_quit(returned: bool) {
     assert!(!files.join("exit").exists());
     assert_eq!(ledger(&w).iter().map(|(_, _, s)| s.clone()).collect::<Vec<_>>(), ["registered"]);
     // A listing without the pane, as a tmux error gives while OpenCode still runs, releases nothing.
+    assert_eq!(thread(&w.show(), TASK)["session"], if returned { MAIN } else { name.as_str() });
     peer.stand.set(vec![]);
     let missing: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
+    assert_eq!(entry(&missing, &name)["reported"], true, "{missing}");
+    assert_eq!(entry(&missing, &name).get("status"), Some(&Value::Null), "{missing}");
     assert_eq!(entry(&missing, &name)["says"], "Look: the pane is gone and no exit was typed", "{missing}");
     assert_eq!(ledger(&w).iter().map(|(_, _, s)| s.clone()).collect::<Vec<_>>(), ["registered"]);
     // The person quits OpenCode with work left in the slot: `enter` writes the status and the
