@@ -488,8 +488,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             Ok(json!({"thread":thread,"session":session,"generation": u64::try_from(current)? + 1}))
         }
     };
-    // An overdue open promise is notified exactly once: the first write
-    // at or after its deadline records that, later writes keep it.
+    // Only the first write at or after an open promise's deadline records the overdue notice.
     super::promises::mark_overdue(db, at)?;
     let skip = match &request.command {
         Command::Promise { .. } => Some(request.key.as_str()),
