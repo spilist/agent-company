@@ -28,8 +28,26 @@ fn action(dir: &Path, provider: &Path) -> String {
 
 fn recover_failed_merge(dir: &Path, provider: &Path, fault: &str) -> String {
     fs::write(dir.join(fault), "").unwrap();
-    assert!(pass(dir, provider, &work(), Some(CANDIDATE), false).is_err());
+    let error = pass(dir, provider, &work(), Some(CANDIDATE), false).unwrap_err();
+    let state: Value =
+        serde_json::from_slice(&fs::read(dir.join("landing-state")).unwrap()).unwrap();
+    match fault {
+        "move-base" => assert_eq!(state["base"], "4".repeat(40), "{error}"),
+        "lose-response" => assert_eq!(state["merged_commit"], CANDIDATE, "{error}"),
+        _ => panic!("unknown merge fault"),
+    }
     action(dir, provider)
+}
+
+#[test]
+fn a_forked_descriptor_does_not_extend_the_previous_pass() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = lock(dir.path()).unwrap();
+    // Like a child between fork and exec, this descriptor shares the lock.
+    let _inherited = first.0.try_clone().unwrap();
+    assert!(lock(dir.path()).is_err());
+    drop(first);
+    let _next = lock(dir.path()).unwrap();
 }
 
 #[test]

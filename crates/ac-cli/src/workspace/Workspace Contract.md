@@ -466,7 +466,10 @@ For a condition's occurrence the controller tells nobody.
 The `observe` receipt lists the reporter's open occurrences under `occurrences.open` with each one's request key and whether it was told, and while one is untold also the registered sessions, the main session, main's conversation and each session's earliest conversation of its own.
 `ac workspace watch` decides from that and from its local checks file, where a check may name an `owner` session.
 The owner counts only if it is registered, is not main and has a conversation whose target is that session and that is still routed to it; a session without one is treated as gone, because the workspace records no end of a session.
-The reporter sends one ordinary `comment` under its own identity and the existing checks for a comment to the owner's conversation; with no owner it tells nobody and the occurrence waits on the board.
+The reporter sends one ordinary `comment` under its own identity to the owner's conversation.
+Without an eligible owner the occurrence waits on the board by default.
+A check with `"notify_main_if_unowned": true` instead sends that comment to main's conversation if its current reading is at attention or unknown.
+Each report considers only open, untold occurrences, so enabling the option skips ended occurrences and never repeats a post to an owner.
 Main's conversation is the one whose target is main, that follows the main role and that the commander wrote to most recently, the later-created first among equals; nobody else's comment moves it.
 The snapshot names it as `main_conversation`, and a [hold](<delivery/Delivery Contract.md#delivery-class>) there batches outage posts because their author is an automated source.
 The comment says what the condition reads at that moment, that it is an observation and not an instruction, and then the check's summary line quoted as data.
@@ -505,7 +508,7 @@ The [authority design](<../../../../docs/design/Workspace Authority.md>) propose
 
 The occurrence, outage, owner, telling, placement and label rules are translated from their Lean definitions and compared with them by the domain's single rule comparison; one [differential test](duty/model_tests.rs) compares the key, hidden-character and retention rules, which stay emitted by hand, and `cargo xtask test workspace/duty` runs the proofs, both models and that test.
 [Process tests](command_test/duty.rs) run the controller and a real `ac workspace watch` for what the models cannot reach: the SQL that finds, ages and bounds occurrences, the controller's clock, the watcher's loop and the conversations a post lands in.
-They cover an owned condition that posts once across restarts of both processes and again after settled fine, with the summary after the observation sentence; one that flaps through unknown; one that flaps to fine inside the settle time; one whose named owner is main and reaches main's held conversation once; one with nowhere to go and a named owner without a conversation; a stopped reporter; and pruning by age and by rank with a summary and a subject that carry hidden characters.
+They cover an owned condition that posts once across restarts of both processes and again after settled fine, with the summary after the observation sentence; one that flaps through unknown; one that flaps to fine inside the settle time; one naming main as owner that stays on the board by default; one opting in that reaches main's pane once across restarts; one with nowhere to go and a named owner without a conversation; a stopped reporter; and pruning by age and by rank with a summary and a subject that carry hidden characters.
 One test sends reports directly, because the controller is what acts: brief silence tells nobody, lasting silence is told once in the conversation the commander wrote to last although another session wrote elsewhere, a foreign session is refused the controller's and another reporter's key, back and down again inside the settle time is one outage, and a key already held leaves the next outage recorded and untold.
 Another shows that silence does not count toward a condition's unknown time.
 

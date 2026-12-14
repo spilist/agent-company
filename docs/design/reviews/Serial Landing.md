@@ -16,6 +16,69 @@ Changed main invalidates ready snapshots on installation. Final validation also 
 An old answer cannot approve a new integration.
 The [worker contract](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#automatic-rotation>) describes which work defers while the queue drains.
 
+## Publication drift
+
+A report can survive several base changes. The queue tracked its newest attempt and left earlier PRs open.
+Counting green runs hid the problem. The first investigation identified the repeated work, yet publishing continued while the fix waited for review in the same queue.
+
+Main owns reconciliation. Check the provider independently of the queue on handoff and after a base change.
+One bounded listing of open integration PRs can expose three conditions.
+Compare the first parent with the current base, group by the second parent to find repeated source commits, and count integrations with pending CI.
+A stale base, repeated source or overlapping CI warrants inspection. A partial listing or missing parent means unknown.
+An open count alone cannot distinguish a parked decision from a duplicate.
+Route one [standing condition](../../../web/Workspace.md#show-standing-conditions) to the current main for the episode.
+Verify receipt on the board and recovery on the next complete reading.
+
+If work is multiplying, pause publication before waiting for a queue repair.
+Preserve any merge or installation hold. Match the report, repository, exact head and both parents before retiring an obsolete PR.
+Keep the review trail and source branch. Never infer approval from an earlier head.
+After resuming, compare distinct reports integrated and installed with PRs and CI runs per report, and check the oldest waiting report.
+A quiet queue that installs nothing still needs attention.
+
+## One publication lane
+
+A merge moves main and invalidates every integration verified against the old base.
+Before the lane, a pass started a publication for every report that had no saved check, so four reports opened integration PRs on one base and all four were rebuilt and verified after a single merge.
+The #387 to #403 operation shows the shape: four integrations created within nine seconds on `f5ccd4ab`, one merge, then four rebuilds on `3ccddf68` whose report diffs were byte-identical (#388 and #393, #391 and #392), and further waves after each later merge.
+The [landing guide](../../Landing.md#automatic-queue-handoff) owns the queue procedure.
+
+`checks::select` records one publication lane in the saved check (`publishing`).
+The recorded holder resumes after a restart, and a merge or installation requires the fence owner.
+A CI run in flight, a capture, an unknown creation reply, a merge hold and a pending external or main review keep the lane because releasing any of them would let the next report publish on the same base and make the first merge discard the verified pair, which is the cost this change removes.
+A failed read of the PR, Verify or review leaves the current publisher in place until it can observe the result.
+A report parked on a decision yields the lane, as do confirmed review blockers, conflicts, failed or infra Verify runs, screen failures and final checks that find a changed base or an unmergeable PR.
+A run that never appears for a fresh head is indistinguishable from one still starting without the time threshold the requirement forbids; that state keeps the lane and main reconciles it, as it already does for an uncertain merge.
+After confirming the run cannot appear and no merge or installation is in flight, main can close the exact unmerged integration PR.
+The next lookup checks the repository, branch, base target and head and requires an explicit null merge timestamp before yielding to another report.
+An incomplete response, a mismatched head or a lost reply keeps the current publisher. A merge or installation reservation still requires its usual readback.
+The queue never reopens the closed PR. Main can reopen it on the same base to resume. A later base creates a different integration if the report remains eligible, so reject the report to retire the work itself.
+Candidates rotate by publication claims, not elapsed passes, and a task's count restarts when it delivers a new report, so a report that cannot progress does not starve fresh work.
+
+The [five-report experiment](../../../crates/ac-cli/src/workspace/landing/checks_tests.rs) applies the selection code to five routine reports.
+Each publishes once. Publishing every remaining report after each merge would require 5 + 4 + 3 + 2 + 1 = 15 integrations.
+These counts describe a model. Wall-clock savings depend on how long each integration waits.
+The [server fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) covers a different case.
+Two decisions remain open, a third report lands, and the fourth fails its screen comparison.
+The fifth can then land before the fourth gets a new head. That extra publication lets other work proceed.
+[SerialPublication.tla](<../../../crates/ac-cli/src/journal/spec/SerialPublication.tla>) models the one-in-flight publication and the parked yield; the three variants violate their invariants, and the model is registered in the journal model list.
+A failed final validation drops the previous readiness before the next selection.
+A fresh candidate then outranks the failed attempt. An outstanding merge still owns its fence.
+The Rust tests and the server fixture exercise persistence, restart and supersession.
+The worker host could not run the full gate: `cargo xtask verify` stops at Isolation on macOS.
+The delivered candidate ran `cargo test --lib` (252 passed), `cargo xtask formal`, `cargo xtask freshness`, `cargo xtask model-journal`, the document checks and the raw server fixture; the fixture reached the web-driver wait that also fails on the unmodified baseline, so the Linux full gate and the completed fixture remain for the consumer.
+
+| Surface | Observation | Check |
+|---|---|---|
+| Supervisor | Two in-flight publications preceded one installation | The lane is one saved flag; the [server fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) checks the exact remote branch count per turn and one publisher through the parked and merge turns |
+| Publication | A merge reply in flight did not stop a second publication | `serial::publish` refuses while the Git hold exists and reports the held queue |
+| CI | A failed Verify run held the lane open forever | `verify` returns pending, failure or infra; a failure or infra retries with the run identity and releases |
+| Review | A missing review released the lane and the next merge discarded it | The review wait is a flight fact; the fixture serves the review only after CI success and checks the lane and branch count |
+| Rotation | A damaged or stuck report could hold every later report | Each fresh report resets its attempt count. A damaged parked check leaves other reports eligible. |
+
+The first deployment drains the existing open integration PRs once: their saved checks belong to the old rule, and the merge that follows the upgrade deletes them as before.
+The lane does not close those branches; that remains an operator action.
+A report that loses eligibility while publishing (`serial::eligible` stops matching) releases the lane and may leave its integration PR open; the next merge also discards its saved check. Reconciliation of that orphan stays with the operator.
+
 ## Evidence
 
 A replay of the two parents of PR #285 with Git merge-tree produced the actual merged tree `84576e34`.
@@ -30,14 +93,13 @@ That contract remains available to other repositories.
 | Surface | Missing observation | Check |
 |---|---|---|
 | Worker handoff | A worker PR already consumed the first review | Explicit queue launch instructions and one public handoff row with passing gate |
-| Supervisor | Two in-flight PRs preceded one installation | Check the remote branch count and second parent pair across restart |
 | Review | A new integration could inherit approval for the report | Ask for the integrated head even on interaction-only changes |
 | Installer | A green push could describe the previous merge | Hold through the exact push, primary checkout, successful unit and installed revision |
 
 The [server fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) uses Git, a local bare repository and six reports forked from the same base. Two decisions stay open as independent routine reports proceed.
 The GitHub double loses creation and merge replies.
 After restarting the controller, a late blocker and then the old green push leave the hold intact without requesting repair.
-The fixture supplies the matching push and checks both installations, the second integration's parents and the absence of a worker repair.
+The fixture supplies the matching push and checks each installation, the integration parents and the absence of a worker repair.
 The older manual report stays out.
 GitHub, systemd and build commands are doubles.
 Live service qualification remains with main on first use.
@@ -62,6 +124,9 @@ In the clean case the block requested a restart and the second shell read both e
 | Rule | Owner | Boundary observation |
 |---|---|---|
 | Eligible handoff, owner or oldest ready report, load, held attempt and repair | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) | The supervisor reads report order and the gate table under the writer transaction |
+| Publication lane, parked yield, rotation by attempts and lane release | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serialPrefer`/`serialRelease`, [checks](../../../crates/ac-cli/src/workspace/landing/checks.rs) and [supervisor](../../../crates/ac-cli/src/workspace/landing/supervisor.rs) | The saved check, attempt count and one workspace view are the only inputs; no elapsed time or release text is read |
+| One in-flight publication and a parked report not holding the lane | [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) | The concurrent, stale-ready and parked-lane variants violate OnePublication and ParkedNotHolding |
+| CI outcome pending, failure or infra | [verify](../../../crates/ac-cli/src/workspace/landing/verify.rs) and Landing.lean `serialAction` | The workflow run, conclusion, run identity and failed job names come from the API, never from message text |
 | Only one reservation through installation | [SerialLanding.tla](../../../crates/ac-cli/src/journal/spec/SerialLanding.tla) | The early-reservation variant violates OneTurn |
 | Integration identity and conflict | [Git adapter](../../../crates/ac-cli/src/workspace/landing/serial.rs) | Git supplies the merge result and exit status, object IDs and clean checkout |
 | Publication and lost responses | [Publisher](../../../crates/ac-cli/src/workspace/landing/github_publish.rs) | The branch and creation marker use a digest of report and base, with a reproducible integration commit |
@@ -103,3 +168,17 @@ This checks the producer separately from the server fixture.
 The combined live GitHub and service path still needs observation after installation.
 Manual submission continues to require operator capture, and other providers keep their own workflow.
 The [landing guide](../../Landing.md#hold-or-disable) covers interruption and cleanup.
+
+## Observing unavailable reviews
+
+Under concurrent Linux verification the [built-in provider fixture](../../../crates/ac-cli/src/workspace/command_test/builtin_github_test.rs) failed all three unavailable-review cases.
+A six-thread run of the provider cases reproduced the missing external review notice, while the invalid-output case passed alone.
+The fixture sampled the conversation once after six seconds, independently of the supervisor's progress.
+With the same six threads, the external review notice became visible after 8.88 seconds and all 14 cases passed.
+This measures visibility in the fixture, not production latency.
+
+The [supervisor's comment](../../../crates/ac-cli/src/workspace/landing/repair.rs) must reach the report's conversation before the test judges the hold.
+The three cases now share the red-main observation loop and its deadline, then check that the report remains delivered and no merge was sent.
+A missing notice still fails the test.
+The changed-head cases have no required review notice and keep their separate negative check.
+The serial queue fixture already waits for the pending review and checks the published branches.
