@@ -84,12 +84,12 @@ test('the first screen in the atlas shares edges and surfaces at phone and deskt
 
 const order = async (page: Page) => page.evaluate(() => {
   const pick = (sel: string) => document.querySelector(`main ${sel}`);
-  const seq = [pick('form[aria-label="New request composer"]'), pick('[aria-label="Decisions waiting for you"]'), pick('[aria-label="Goals"]'), pick('[aria-label="Waiting"]'), pick('[aria-label="Open promises"]'), pick('[aria-label="Whiteboards"]')];
+  const seq = [pick('form[aria-label="New request composer"]'), pick('[aria-label="Decisions waiting for you"]'), pick('[aria-label="Products"]'), pick('[aria-label="Goals"]'), pick('[aria-label="Waiting"]'), pick('[aria-label="Open promises"]'), pick('[aria-label="Whiteboards"]')];
   const ordered = seq.filter(Boolean) as HTMLElement[];
-  return ordered.length >= 4 && ordered.every((el, i, all) => i === 0 || (all[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+  return ordered.length >= 5 && ordered.every((el, i, all) => i === 0 || (all[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
 });
 
-test('level 0 is ordered: new request, decisions, goals, waiting, promises, boards', async ({ page }) => {
+test('level 0 is ordered: new request, decisions, products, goals, waiting, promises, boards', async ({ page }) => {
   test.setTimeout(90000);
   const f = new Fixture();
   try {
