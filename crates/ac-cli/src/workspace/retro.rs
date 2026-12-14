@@ -313,6 +313,22 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
     })
 }
 
+/// The daily mutation run's test review as last reported, so that main reads it once a day;
+/// a missing or expired reading says so instead of passing for "nothing to judge".
+fn test_review(db: &Connection) -> Result<String> {
+    // Freshness is the board's own rule, so the retro and the board never disagree.
+    let latest = super::readings::all(db)?
+        .into_iter()
+        .filter(|c| c.subject == "mutation test review")
+        .max_by(|a, b| a.observed_at.cmp(&b.observed_at));
+    let line = match latest {
+        None => "관측되지 않았습니다: 일일 변이 실행의 테스트 검토 읽기가 없습니다.".to_owned(),
+        Some(c) if c.stale => format!("만료된 읽기 ({}): {}", c.observed_at, c.summary),
+        Some(c) => format!("{} ({}): {}", c.reported.name(), c.observed_at, c.summary),
+    };
+    Ok(format!("일일 테스트 검토\n- {line}"))
+}
+
 fn section(name: &str, items: &[String]) -> String {
     if items.is_empty() {
         format!("{name}\n- 해당 기록 없음")
@@ -407,11 +423,12 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         r.overdue
     );
     let body = format!(
-        "회고 {start} ~ {end} (UTC)\n{summary}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
+        "회고 {start} ~ {end} (UTC)\n{summary}\n{}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
         section("끝난 일", &r.completed),
         section("막힌 일", &r.blocked),
         section("사령관 결정", &r.decisions),
         section("열린 약속", &r.promises),
+        test_review(&tx)?,
     );
     tx.execute(
         "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session) VALUES (?1,'main',?2,1,1,NULL)",

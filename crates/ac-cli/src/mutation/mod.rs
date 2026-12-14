@@ -1,6 +1,7 @@
 mod daily;
 mod items;
 mod report;
+mod review;
 
 use items::Item;
 use serde_json::{Value, json};
@@ -152,7 +153,15 @@ fn status(files: &BTreeSet<&str>) -> Result<String> {
     )?)?)
 }
 
-const USAGE: &str = "ac mutation daily OUTPUT [--publish] [--ac PATH] | list | audit | run [--report PATH] [--observe PATH] [--registry PATH] [--only RULE] [--limit N] [--timeout SECONDS] [--check-clean]";
+fn today() -> Result<String> {
+    Ok(rusqlite::Connection::open_in_memory()?.query_row(
+        "SELECT strftime('%Y-%m-%dT%H:%M:%S+00:00','now')",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
+const USAGE: &str = "ac mutation daily OUTPUT [--publish] [--ac PATH] | review [--advance REASON [--to COMMIT]] [--registry PATH] | list | audit | run [--report PATH] [--observe PATH] [--registry PATH] [--only RULE] [--limit N] [--timeout SECONDS] [--check-clean]";
 
 pub fn run(args: &[String]) -> Result<bool> {
     let mut iter = args.iter().map(String::as_str);
@@ -167,18 +176,21 @@ pub fn run(args: &[String]) -> Result<bool> {
             );
             return Ok(true);
         }
-        "run" | "list" | "audit" => (),
+        "run" | "list" | "audit" | "review" => (),
         _ => return Err(USAGE.into()),
     }
     let (mut only, mut limit, mut timeout) = (None, None, 120);
     let mut registry = "tools/mutation/registry.json";
-    let (mut report, mut observe) = (None, None);
+    let (mut report, mut observe, mut advance, mut to) = (None, None, None, None);
     while let Some(arg) = iter.next() {
         if arg == "--check-clean" {
             continue;
         }
         let value = iter.next().ok_or(USAGE)?;
         match arg {
+            "--advance" | "--to" if action != "review" => return Err(USAGE.into()),
+            "--advance" => advance = Some(value),
+            "--to" => to = Some(value),
             "--only" => only = Some(value),
             "--limit" => limit = Some(value.parse()?),
             "--timeout" => timeout = value.parse()?,
@@ -187,6 +199,22 @@ pub fn run(args: &[String]) -> Result<bool> {
             "--report" => report = Some(Path::new(value)),
             _ => return Err(USAGE.into()),
         }
+    }
+    if action == "review" {
+        let to = to.unwrap_or("HEAD");
+        let data: Value = match advance {
+            Some(reason) => {
+                review::advance(Path::new("."), Path::new(registry), reason, to, &today()?)?
+            }
+            None => serde_json::from_slice(&fs::read(registry)?)?,
+        };
+        let (reading, detail, _) = review::review(Path::new("."), &data, to);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&json!({"reading":reading,"review":detail}))?
+        );
+        // Unreviewed files are the expected daily state; only an unobserved range fails.
+        return Ok(reading["level"] != "unknown");
     }
     let rules = items::enumerate()?;
     let mut items = items::build(&rules, only)?;
@@ -210,11 +238,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     }
     let registry = std::path::absolute(registry)?;
     let data: Value = serde_json::from_slice(&fs::read(&registry)?)?;
-    let started: String = rusqlite::Connection::open_in_memory()?.query_row(
-        "SELECT strftime('%Y-%m-%dT%H:%M:%S+00:00','now')",
-        [],
-        |r| r.get(0),
-    )?;
+    let started = today()?;
     let mut results = vec![];
     let mut errors = vec![];
     let mut survivors = vec![];
@@ -246,14 +270,15 @@ pub fn run(args: &[String]) -> Result<bool> {
         )
     }
     let rev = String::from_utf8(output(Command::new("git").args(["rev-parse", "HEAD"]))?)?;
-    let summary = json!({"version":1,"date":started,"commit":rev.trim(),"expected_count":items.len(),"attempted":results.len(),"mutants":results,"survivors":survivors,"errors":errors,"registry":registry});
+    let (reading, review, _) = review::review(Path::new("."), &data, "HEAD");
+    let summary = json!({"version":1,"date":started,"commit":rev.trim(),"expected_count":items.len(),"attempted":results.len(),"mutants":results,"survivors":survivors,"errors":errors,"registry":registry,"test_review":review});
     println!(
         "summary: killed={killed} survived={} errors={} total={}",
         survivors.len(),
         errors.len(),
         results.len()
     );
-    report::publish(report, observe, summary, &data, &survivors)
+    report::publish(report, observe, summary, &data, &survivors, reading)
 }
 
 #[cfg(test)]
