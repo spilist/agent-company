@@ -226,6 +226,18 @@ theorem a_full_board_asked_during_a_first_read_is_read_next (gotFirst stillFirst
     again gotFirst stillFirst = true ↔ gotFirst = true ∧ stillFirst = false := by
   cases gotFirst <;> cases stillFirst <;> decide
 
+/-- A full board read while this page's own draft write or send was on its way may hold drafts
+older than that change. It is drawn without its drafts and without its tag, so the next read
+answers in full and brings in drafts kept elsewhere; a kept tag always names the drafts shown. -/
+def takesDrafts (current unchanged : Bool) : Bool := current && !unchanged
+
+def keepsTag (current : Bool) : Bool := current
+
+theorem a_kept_tag_names_the_drafts_shown (current unchanged : Bool) :
+    (keepsTag current = true → takesDrafts current unchanged = true ∨ unchanged = true) ∧
+      (keepsTag current = false → takesDrafts current unchanged = false) := by
+  cases current <;> cases unchanged <;> decide
+
 def tlaSource : String :=
   "---- MODULE ReceiptRules ----\n" ++
   "ReceiptTimeoutMs == " ++ toString receiptTimeoutMs ++ "\n" ++
@@ -275,6 +287,13 @@ def tsSource : String :=
   "export function again(gotFirst: boolean, stillFirst: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.flatMap fun g => bools.map fun f =>
     toString (again g f)) ++ "][Number(gotFirst) * 2 + Number(stillFirst)]!;\n}\n" ++
+  "/** Whether a full board answer replaces the drafts shown: only when no local draft change crossed it. */\n" ++
+  "export function takesDrafts(current: boolean, unchanged: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.flatMap fun c => bools.map fun u =>
+    toString (takesDrafts c u)) ++ "][Number(current) * 2 + Number(unchanged)]!;\n}\n" ++
+  "/** Whether its tag is kept for the next read; never when its drafts were skipped. */\n" ++
+  "export function keepsTag(current: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.map fun c => toString (keepsTag c)) ++ "][Number(current)]!;\n}\n" ++
   "export const receiptTimeoutMs = " ++ toString receiptTimeoutMs ++ ";\n" ++
   "export const draftLimit = " ++ toString draftLimit ++ ";\n"
 

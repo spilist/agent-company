@@ -36,5 +36,13 @@ export function takes(gotFirst: boolean, stillFirst: boolean, shownFull: boolean
 export function again(gotFirst: boolean, stillFirst: boolean): boolean {
   return [false, false, true, false][Number(gotFirst) * 2 + Number(stillFirst)]!;
 }
+/** Whether a full board answer replaces the drafts shown: only when no local draft change crossed it. */
+export function takesDrafts(current: boolean, unchanged: boolean): boolean {
+  return [false, false, true, false][Number(current) * 2 + Number(unchanged)]!;
+}
+/** Whether its tag is kept for the next read; never when its drafts were skipped. */
+export function keepsTag(current: boolean): boolean {
+  return [false, true][Number(current)]!;
+}
 export const receiptTimeoutMs = 15000;
 export const draftLimit = 200;
