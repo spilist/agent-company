@@ -2,8 +2,9 @@
   import DecisionHistory from './DecisionHistory.svelte';
   import DecisionPush from './DecisionPush.svelte';
   import DecisionSubject from './DecisionSubject.svelte';
+  import { productOfThread } from './products.ts';
   import { onMount, tick, type Snippet } from 'svelte';
-  import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, repositoryOf, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
   // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation.
   // The full board's head offers one tap past the list to the goals, shown only where Goals is drawn; the first read passes `goals`, which reads the board first.
   let { archive, loadHistory, goals, data, root, open, visit, at, repository = '', enter, push, grounds }: { archive?: Workspace; loadHistory?: () => void; goals?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
@@ -28,7 +29,7 @@
     const question = data.questions.find(q => q.id === listed.question); const thread = data.threads.find(t => t.id === listed.thread);
     return question && thread ? [{ question, thread, goal: data.goals.find(g => g.mission === listed.goal), repository: listed.repository }] : [];
   }));
-  const also = $derived(data.threads.filter(t => t.status.also_needs_me && (!repository || repositoryOf(data, placeOf(data, t)) === repository)));
+  const also = $derived(data.threads.filter(t => t.status.also_needs_me && (!repository || productOfThread(data, t.id) === repository)));
   function waited(since: string): string {
     const minutes = Math.max(0, Math.floor(((at ?? clock) - Date.parse(since)) / 60000));
     const [days, hours] = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24];

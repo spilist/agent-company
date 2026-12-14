@@ -38,7 +38,7 @@ Do not provide the other reviewer's conclusions or ask either to agree with a pr
 One reviewer is an explicit exception only when a second perspective cannot supply independent evidence; explain it in the record.
 When native delegation is unavailable, retain that observation as unavailable and continue independent preparation; do not replace independent review with self-review or approve the affected boundary.
 
-Each delivered result identifies its context, lens, exact subject, verdict (`pass`, `block`, or `defer`), completeness, unread scope and findings with source evidence.
+Each delivered result identifies its context, lens, exact subject (for code, the full commit read), the originals it compared against by message or revision ID with whether the commander's words are known, verdict (`pass`, `block`, or `defer`), completeness, unread scope and findings with source evidence.
 Retain failed, interrupted and incomplete attempts; they are evidence, not approval.
 Record `Fresh-Eye Satisfaction: parent-delegated` only after the independent result reached the parent and was read.
 That describes delivery; record the verdict separately.
