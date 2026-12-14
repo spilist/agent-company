@@ -41,8 +41,7 @@
   const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && (!!loadPending(seen.actor) || composing(seen.actor)), asked);
   let token = $state('');
   let connected = $state(false), missed = false; // Safari cancels a request as soon as another page opens while it still shows this one: one network miss of the observation waits for the next.
-  let busy = $state(false);
-  let activeSubmission = $state('');
+  let busy = $state(false), activeSubmission = $state('');
   let loaded = $state(false);
   let error = $state(''), connectionError = $state('');
   let tag = '';
