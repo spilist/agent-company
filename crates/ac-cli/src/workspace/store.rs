@@ -150,6 +150,14 @@ pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<
     snapshot(root, session, viewer, false)
 }
 
+pub(super) fn current(db: &Connection) -> Result<()> {
+    let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version != journal::store::SCHEMA_VERSION {
+        return Err(format!("Workspace requires journal schema {}; start its server or apply a workspace request first", journal::store::SCHEMA_VERSION).into());
+    }
+    Ok(())
+}
+
 pub(super) fn snapshot(
     root: &Path,
     session: Option<&str>,
@@ -158,10 +166,7 @@ pub(super) fn snapshot(
 ) -> Result<View> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
-    let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != journal::store::SCHEMA_VERSION {
-        return Err(format!("Workspace requires journal schema {}; start its server or apply a workspace request first", journal::store::SCHEMA_VERSION).into());
-    }
+    current(&tx)?;
     if let Some(id) = session {
         load_session(&tx, id)?;
     }
@@ -361,7 +366,11 @@ pub(super) fn snapshot(
         &repositories,
         &retro_threads,
     );
-    let stats = super::stats::project(&journal, &super::worker::seat::never_took(root));
+    let stats = super::stats::project(
+        &journal,
+        &super::worker::seat::never_took(root),
+        &super::stats::asked(&tx, &every, asked)?,
+    );
     let seat = {
         let status = super::worker::seat::status(root, &tx);
         super::types::SeatStatus {
