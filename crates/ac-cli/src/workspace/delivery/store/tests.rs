@@ -168,6 +168,8 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
         CREATE TABLE workspace_acknowledgements(session TEXT NOT NULL, comment TEXT NOT NULL, recorded_at TEXT NOT NULL, amendment INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session, comment)) STRICT;
         CREATE TABLE workspace_amendments(sequence INTEGER PRIMARY KEY, comment TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, recorded_at TEXT NOT NULL) STRICT;
         CREATE TABLE workspace_requests(sequence INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, request TEXT NOT NULL, receipt TEXT NOT NULL) STRICT;
+        CREATE TABLE tasks(id TEXT PRIMARY KEY, document TEXT);
+        CREATE TABLE workspace_occurrences(key TEXT UNIQUE, kind TEXT, source TEXT, ended_at TEXT);
         CREATE TABLE workspace_questions(sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, thread TEXT NOT NULL, supersedes TEXT, document TEXT NOT NULL) STRICT;
         CREATE TABLE workspace_answers(id TEXT PRIMARY KEY, question TEXT NOT NULL) STRICT;
         CREATE TABLE workspace_returns(thread TEXT NOT NULL, session TEXT NOT NULL, through_sequence INTEGER NOT NULL) STRICT;
