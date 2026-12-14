@@ -470,10 +470,9 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
     expect(views.filter(view => view === 'board'), 'one full read for two taps').toHaveLength(1);
     await expect.poll(() => focused(touch)).toBe('Goals');
     expect(views.filter(view => view === 'board'), 'still one full read once the move is done').toHaveLength(1);
-    const top = await goalsTop(touch);
-    expect(top, 'the goals start on the screen, give or take the sub-pixel the scroll rounds off').toBeGreaterThanOrEqual(-1);
-    expect(top).toBeLessThan(844);
-    await expect(goals.getByRole('link', { name: 'First use works' })).toBeInViewport();
+    // What was below the first screen is now wholly on it: the heading and the goal's own link.
+    await expect(goals.getByText('Goals', { exact: true }), 'the Goals heading is wholly on the phone screen').toBeInViewport({ ratio: 1 });
+    await expect(goals.getByRole('link', { name: 'First use works' }), 'the first goal link is wholly on the phone screen').toBeInViewport({ ratio: 1 });
     await touch.screenshot({ path: info.outputPath('goals-jump-after-390x844.png') });
     // The decisions and the new request are still on the board above, as before.
     await expect(cards(touch)).toHaveCount(10);
@@ -511,10 +510,49 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
     await skip.focus();
     await wide.keyboard.press('Enter');
     await expect.poll(() => focused(wide)).toBe('Goals');
-    const desktop = await goalsTop(wide);
-    expect(desktop).toBeGreaterThanOrEqual(-1);
-    expect(desktop).toBeLessThan(800);
+    const landed = wide.locator('main').getByRole('region', { name: 'Goals', exact: true });
+    await expect(landed.getByText('Goals', { exact: true }), 'the Goals heading is wholly on the desktop screen').toBeInViewport({ ratio: 1 });
+    await expect(landed.getByRole('link', { name: 'First use works' }), 'the first goal link is wholly on the desktop screen').toBeInViewport({ ratio: 1 });
     await wide.screenshot({ path: info.outputPath('goals-jump-after-1280x800.png') });
+  } finally { await phone.close(); await desk.close(); await f.close(); }
+});
+
+test('a closed goal still awaiting a decision keeps its card on Goals and stays where the jump goes', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    await f.start();
+    const wide = await desk.newPage();
+    await f.connect(wide);
+    await f.say(wide, 'Make first use work without my help.');
+    await f.enroll();
+    // The goal's only task is accepted while its question is still open, so the goal closes awaiting a decision.
+    const own = (await f.apply('commander', { operation: 'open', title: 'Readable board on a phone', body: 'Readable board on a phone', requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object as string;
+    const sortie = (await f.apply('fixture-codex', { operation: 'take', task: own, expected: f.thread(own).basis.task!.expected })).result.key as string;
+    const report = (await f.apply('fixture-codex', { operation: 'report', task: own, expected: f.thread(own).basis.task!.expected, sortie, summary: 'Ready.', evidence: [{ reference: 'browser fixture', observation: 'Delivered.' }] })).result.key as string;
+    await f.apply('fixture-codex', { operation: 'question', thread: own, basis: f.thread(own).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: own }], supersedes: null });
+    await f.apply('commander', { operation: 'assess', task: own, expected: f.thread(own).basis.task!.expected, report, verdict: 'accept', summary: 'Accepted.', evidence: [{ reference: 'browser fixture', observation: 'Counterexample: nothing delivered.\nRuled out by reading the result.' }] });
+    expect(f.show().goals.every(g => g.closed), 'no goal is open').toBe(true);
+
+    await wide.goto(`${f.origin}/agent-company/`);
+    const closed = (page: Page) => page.locator('main').getByRole('region', { name: 'Goals', exact: true }).locator('[data-closed]');
+    await expect(closed(wide)).toHaveText('Closed · awaiting a decision');
+    const skip = region(wide).getByRole('button', { name: 'Go to goals', exact: true });
+    await expect(skip).toBeVisible();
+    await skip.click();
+    await expect.poll(() => focused(wide)).toBe('Goals');
+    await expect(closed(wide)).toBeInViewport({ ratio: 1 });
+    await expect(wide.getByRole('status').filter({ hasText: 'No goal is open here.' })).toHaveCount(0);
+
+    // From the phone's first read the one tap lands on the same closed card, not on a notice that nothing is there.
+    const touch = await phone.newPage();
+    await login(touch, f);
+    await region(touch).getByRole('button', { name: 'Go to goals', exact: true }).tap();
+    await expect.poll(() => focused(touch)).toBe('Goals');
+    await expect(closed(touch)).toBeInViewport({ ratio: 1 });
+    await expect(touch.getByRole('status').filter({ hasText: 'No goal is open here.' })).toHaveCount(0);
   } finally { await phone.close(); await desk.close(); await f.close(); }
 });
 

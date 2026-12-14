@@ -3,7 +3,7 @@
   import DecisionPush from './DecisionPush.svelte';
   import DecisionSubject from './DecisionSubject.svelte';
   import { onMount, tick, type Snippet } from 'svelte';
-  import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, repositoryOf, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, hasGrounds, isSettled, keyOfTarget, parentTitle, placeOf, repositoryAddress, repositoryOf, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
   // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation.
   // The full board's head offers one tap past the list to the goals, shown only where Goals is drawn; the first read passes `goals`, which reads the board first.
   let { archive, loadHistory, goals, data, root, open, visit, at, repository = '', enter, push, grounds }: { archive?: Workspace; loadHistory?: () => void; goals?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
@@ -17,8 +17,8 @@
     if (goals) { goals.tabIndex = -1; goals.scrollIntoView({ block: 'start' }); goals.focus({ preventScroll: true }); return; }
     void tick().then(() => { const none = section?.querySelector<HTMLElement>('.said'); none?.scrollIntoView({ block: 'nearest' }); none?.focus({ preventScroll: true }); });
   }
-  // The notice holds only while no goal is open here.
-  const anyGoal = $derived(data.goals.some(g => !g.closed && (!repository || g.repository === repository)));
+  // The notice holds only while Goals would draw no card here; a closed goal still awaiting a decision keeps one.
+  const anyGoal = $derived(data.goals.some(g => !isSettled(g) && (!repository || g.repository === repository)));
   let opened = $state<string[]>([]);
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
