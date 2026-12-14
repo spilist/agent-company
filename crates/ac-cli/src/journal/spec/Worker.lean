@@ -280,7 +280,7 @@ def Standing.says : Standing → String
   | .finishing => "Waiting: the work is reported and the agent is still in its turn"
   | .exitPending => "Look: exit reserved, child exit unconfirmed. Check the worker before acting."
   | .quit => "Look: the agent exited without a report"
-  | .stalled => "Look: the agent rests with taken work unreported"
+  | .stalled => "Look: CLI state is idle and taken work has no report"
   | .working => "Waiting: the agent is working"
 
 local macro "facts" : tactic => `(tactic| (intro f; unfold stand; grind [Standing.act]))
