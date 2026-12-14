@@ -433,6 +433,8 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await expect(totals.nth(3)).toContainText('unknown32');
     await expect(panel).toContainText('Of worker 32');
     await expect(panel).toContainText('claude · anthropic / example · of worker');
+    await totals.nth(0).scrollIntoViewIfNeeded();
+    await shot(page, info, 'roles-' + width);
     await f.stop();
     const journal = new DatabaseSync(join(f.store, 'journal.sqlite3'));
     journal.exec('CREATE TABLE IF NOT EXISTS landing_progress(task,report,status,review_commit,review_receipt)');

@@ -36,10 +36,16 @@ fn database(root: &Path) -> Result<Connection> {
     let db = storage::database(&root.join("usage.sqlite3"))?;
     db.busy_timeout(std::time::Duration::ZERO)?;
     // Version 1 dropped stored roles; sources and events restart together so cursors re-read.
-    if db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? < 1 {
-        db.execute_batch(
-            "BEGIN IMMEDIATE; DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS sources; PRAGMA user_version = 1; COMMIT;",
-        )?;
+    let version = |db: &Connection| db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0));
+    if version(&db)? < 1 {
+        db.execute_batch("BEGIN IMMEDIATE")?;
+        // Another process may have migrated and written since the first look.
+        let reset = if version(&db)? < 1 {
+            "DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS sources; PRAGMA user_version = 1; COMMIT;"
+        } else {
+            "COMMIT;"
+        };
+        db.execute_batch(reset)?;
     }
     db.execute_batch(
         "

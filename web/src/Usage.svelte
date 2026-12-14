@@ -64,7 +64,7 @@
         <small>{outcome.counted ? 'Verified change' : 'Excluded from ratio'} · {outcome.installed ? 'Installed' : 'Install unconfirmed'} · {outcome.passed ? 'Gate passed' : 'Gate unconfirmed'} · {outcome.reviewed ? 'Reviewed' : 'Review unconfirmed'} · {outcome.rejections} prior rejections</small>
       {/each}
     </details>
-    <small>Role at each event's time: main while bound to the main commission, worker while holding a work grant. Subagents keep the role of the session that started them.</small>
+    <small>Role at each event's time: main while bound to the main commission, worker while holding a work grant, otherwise unknown. Subagents are totalled separately, by the role of the session that started them.</small>
     {#each ['main', 'worker', 'subagent', 'unknown'] as role}
       {@const groups = report.groups.filter(g => g.role === role)}
       {#if groups.length || role !== 'unknown'}

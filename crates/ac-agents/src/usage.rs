@@ -32,10 +32,19 @@ fn descendants(db: &Connection, sessions: &mut Sessions, cli: &str, sql: &str) -
         for child in stmt.query_map([&parent.1], |r| r.get::<_, String>(0))? {
             let key = (cli.to_owned(), child?);
             let session = sessions.entry(key.clone()).or_default();
-            if !session.child {
+            // A registered child may be reached before its own parent's spans arrive;
+            // revisit it whenever it gains spans so its descendants inherit them too.
+            let mut grew = !session.child;
+            for (from, to) in [(&main, &mut session.main), (&work, &mut session.work)] {
+                for span in from {
+                    if !to.contains(span) {
+                        to.push(*span);
+                        grew = true;
+                    }
+                }
+            }
+            if grew {
                 session.child = true;
-                session.main.extend(main.iter().copied());
-                session.work.extend(work.iter().copied());
                 pending.push(key)
             }
         }
