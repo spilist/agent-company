@@ -43,6 +43,7 @@ Leave `.worker/.ac/` to the controller. Write each request as a file in `.worker
 3. Before building, put three real designs on the thread in the [design template](../../../.github/ISSUE_TEMPLATE/Design.md)'s shape, one of them the smallest that could work, and say which you chose and why.
    Give two fresh read-only reviewers the originals from `show`, the plan and the design for [critique](../critique/SKILL.md).
    Record each verdict on the thread and resolve any contradiction or unjustified duplication before building.
+   Keep the reviews as [review records](<../../../crates/ac-cli/src/workspace/wiki/Wiki Contract.md#delivered-review-and-parent-disposition>): `propose` the plan and design on the task's thread with `critique` `required` 2, post each reviewer's delivered result verbatim as a `comment`, and send `review` with that comment's ID as `receipt`, one receipt per review; then `dispose` every finding.
    Run any claim that can be run; what cannot be run is not a pass.
    A fix of one line that changes no behaviour may pass on your own word, with the reason named.
    A terminal statement that `show` does not hold yet is read from the requirements' verbatim quote, or from main's transcription on the thread; name that source in the report and build, since a missing record is no block.
@@ -92,6 +93,9 @@ Never acknowledge from a list of IDs alone or on behalf of another worker. A sen
 1. Follow [workspace delivery](../../../docs/Landing.md#workspace-delivery) for wiki drafts and private material. For ac repository changes, commit and leave a clean branch. When the starting prompt explicitly names the [automatic queue handoff](../../../docs/Landing.md#automatic-queue-handoff), follow that section instead of pushing, opening a PR or waiting for its external review. Otherwise follow [worker publication](../../../docs/Landing.md#worker-publication) before reporting, including the pre-push check and the successful `ac worker review PR HEAD` evidence. For other repositories follow their own publication authority.
 2. Before reporting, give two fresh read-only reviewers the latest originals first, then the plan and diff for [critique](../critique/SKILL.md) of the delivered result as the commander will see it (on a phone for page work).
    Record both verdicts on the thread, fix departures and show what ruled out the counterexample in the relevant condition’s evidence.
+   Keep them as review records the same way, on a proposal of the plan and diff summary, each `review` naming in `commit` the full head the reviewer read; dispose every finding, citing the fixing commit in an Act Before Ship resolution.
+   The report card shows a pass only when that head is the reported commit and no finding of any earlier head or plan stays unresolved, so review again after a later fix instead of reporting an earlier review.
+   These proposals carry reviews only; never publish them, and propose a knowledge conclusion separately.
    Run any claim that can be run; what cannot be run is not a pass.
 3. `report` with `commit` set only for repository changes to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, `gate` with `status` `pass`/`fail`/`not_run` and its `observation`, and a `summary` that names any condition left unmet.
 4. End the turn and take no other work; the pass that follows closes the session and releases the slot.
