@@ -60,6 +60,14 @@ fn inspect(view: &Value, me: &str, provider: &str) -> Result<Value> {
     }))
 }
 
+// Closing the old pane changes the delivery label before the next survey.
+// The live pane checks guard identity. Keep all handoff and delivery checks.
+fn same_handoff(mut first: Value, mut next: Value) -> bool {
+    first["receiver"].take();
+    next["receiver"].take();
+    first == next
+}
+
 fn stopped(panes: &[Value], provider: &str, shell: &str) -> Result {
     if panes.iter().any(|p| {
         !p["agent"].is_string()
@@ -129,9 +137,15 @@ fn writer_busy(home: &Path, provider: &str) -> Result<bool> {
 // Reconnecting to it cannot give the pane ownership of the rollout.
 fn wait_for_writer(home: &Path, provider: &str, limit: Duration) -> Result {
     let start = std::time::Instant::now();
+    let mut next_notice = 10;
     while writer_busy(home, provider)? {
         if start.elapsed() >= limit {
             return Err("The Codex writer is still active. Leave the server and lock intact; retry after the other client releases the thread.".into());
+        }
+        let elapsed = start.elapsed().as_secs();
+        if elapsed >= next_notice {
+            eprintln!("Codex is still releasing the thread ({elapsed}/{}s).", limit.as_secs());
+            next_notice += 10;
         }
         std::thread::sleep(Duration::from_secs(1));
     }
@@ -228,17 +242,17 @@ pub fn operator(args: &[&str]) -> Result {
         return Err("Resolve outstanding replies and uncertain typed deliveries first".into());
     }
     if writer_busy(&home, provider)? {
-        // A closed client's writer was observed to clear after about 60 seconds.
-        eprintln!("Waiting up to 90 seconds for Codex to release the thread.");
+        eprintln!("Waiting for the thread writer (typically 60s, limit 90s). Codex will reopen automatically.");
         wait_for_writer(&home, provider, Duration::from_secs(90))?;
     }
     // Cross the daemon's 800 ms scan cache and re-read the commission under the lock.
     std::thread::sleep(Duration::from_secs(1));
-    if read()? != first {
+    if !same_handoff(first, read()?) {
         return Err("Main or delivery changed. Inspect again".into());
     }
     stopped(rows(&survey(overlord)?, "sessions")?, provider, &shell)?;
     wait_for_writer(&home, provider, Duration::ZERO)?;
+    eprintln!("Writer free. Reopening the same Codex thread.");
     super::run(&mut launch(provider))
 }
 
