@@ -188,7 +188,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     let line = stand.post(200, 0);
     // An agent saved its workspace snapshot under this ordinary name while still running.
     std::fs::write(format!("{home}/tree/.worker/status"), b"{}").unwrap();
-    let entering = format!("{} worker enter w5", env!("CARGO_BIN_EXE_ac"));
+    let entering = format!("exec '{}' worker enter w5", env!("CARGO_BIN_EXE_ac").replace('\'', "'\\''"));
     assert_eq!(
         line,
         json!({"pane":"%5","text":entering,"submit":true,"id":line["id"]})

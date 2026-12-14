@@ -2,10 +2,7 @@ use super::*;
 use serde_json::json;
 use std::fs;
 
-#[test]
-fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
+fn reports(records: &[(&str, &str, &str)]) -> (Journal, [Session; 1]) {
     let basis = json!({"mission_revision":1,"revision":1,"generation":1});
     let task = |id: &str, outcome: &str, owner: &str| {
         serde_json::from_value(json!({
@@ -23,13 +20,10 @@ fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown()
         observed_at: String::new(),
         missions: vec![],
         entries: vec![],
-        tasks: vec![
-            task("2", "delivered", "s"),
-            task("1", "delivered", "s"),
-            task("3", "delivered", "s"),
-            task("4", "waiting", "s"),
-            task("5", "delivered", "other"),
-        ],
+        tasks: records
+            .iter()
+            .map(|&(id, outcome, owner)| task(id, outcome, owner))
+            .collect(),
     };
     let sessions = [Session {
         id: "s".into(),
@@ -38,6 +32,20 @@ fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown()
         label: "test".into(),
         registered_at: "0".into(),
     }];
+    (journal, sessions)
+}
+
+#[test]
+fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (journal, sessions) = reports(&[
+        ("2", "delivered", "s"),
+        ("1", "delivered", "s"),
+        ("3", "delivered", "s"),
+        ("4", "waiting", "s"),
+        ("5", "delivered", "other"),
+    ]);
     let mut notes: Vec<_> = journal
         .tasks
         .iter()
@@ -70,6 +78,85 @@ fn a_later_probe_or_wait_cannot_replace_work_and_conflicting_hosts_are_unknown()
     }
     fs::write(&path, serde_json::to_vec(&notes).unwrap()).unwrap();
     assert!(read().is_empty());
+}
+
+#[test]
+fn a_remote_start_counts_only_after_its_peer_registration() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (journal, sessions) = reports(&[("1", "delivered", "s")]);
+    let peers = BTreeMap::from([("remote".to_owned(), None)]);
+    let note = || {
+        fs::write(
+            root.join("worker-runs.json"),
+            json!([{"host":"remote","agent":"codex","session":"s","task":"1","test":false}])
+                .to_string(),
+        )
+        .unwrap();
+    };
+    note();
+    let seat_start = || {
+        let rows = history::collect(root, &journal, &sessions, "local", &peers);
+        let row = &rows[&("remote".into(), "codex".into())];
+        (row.automatic_work, json!(row.last)["seat_start"].clone())
+    };
+    assert_eq!(
+        seat_start(),
+        (false, json!(false)),
+        "every peer start writes the ledger, so without one there was none"
+    );
+    let db = host::ledger(root).unwrap();
+    db.execute(
+        "INSERT INTO peer_starts(name,task,host,expected,generation,reserved_at,agent,state) VALUES('s','1','remote','{}',1,1,'codex','reserved')",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        seat_start(),
+        (false, json!(null)),
+        "an unfinished registration is neither automatic nor manual"
+    );
+    db.execute(
+        "UPDATE peer_starts SET state='registered' WHERE name='s'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        seat_start(),
+        (true, json!(true)),
+        "the controller registered this peer start"
+    );
+    db.execute("UPDATE peer_starts SET task='2' WHERE name='s'", [])
+        .unwrap();
+    assert_eq!(
+        seat_start(),
+        (false, json!(false)),
+        "another task's registration cannot claim this report"
+    );
+    db.execute(
+        "UPDATE peer_starts SET task='1', state='finished' WHERE name='s'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        seat_start(),
+        (true, json!(true)),
+        "a finished start keeps its recorded delivery"
+    );
+    fs::remove_file(root.join("worker-runs.json")).unwrap();
+    assert_eq!(
+        seat_start(),
+        (true, json!(true)),
+        "the ledger alone attributes the report when the attribution write was lost"
+    );
+    drop(db);
+    note();
+    fs::write(root.join("worker-resume.sqlite"), "unreadable").unwrap();
+    assert_eq!(
+        seat_start(),
+        (false, json!(null)),
+        "an unreadable ledger is unknown, never manual"
+    );
 }
 
 #[test]

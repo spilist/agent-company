@@ -8,7 +8,9 @@ EXTENDS FiniteSets, Naturals
 \* Fenced: a reservation excludes the task from every later reserve.
 \* Owned: only the reserving starter can finish its reservation.
 \* Expire: the controller may drop a reservation when a peer goes silent.
-\* Locked: one tick at a time per starter, so a replayed reply opens one window.
+\* Locked: one tick at a time per starter, and a reply naming a reservation whose
+\* window the starter already holds opens none, so a replayed reply opens one window
+\* (the name check in peer.rs; PeerHost.tla checks it beside the host's other work).
 CONSTANTS Fenced, Owned, Expire, Locked
 Peers == {"a", "b"}
 Starters == Peers \cup {"here"}
