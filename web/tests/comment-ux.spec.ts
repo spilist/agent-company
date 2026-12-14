@@ -273,8 +273,8 @@ test('a draft kept elsewhere is counted and leaves even when a board read spans 
     const beta = f.show().comments.find(c => c.body === 'Beta plan')!.thread;
     await open(page, 'Alpha plan');
     await page.route('**/api/state', async route => { asked.resolve(); await answer.promise; await route.fulfill({ response: await route.fetch() }); }, { times: 1 });
-    await f.keep('commander', 'held-in-beta', 0, { operation: 'comment', thread: beta, body: 'Beta held for later' });
     await asked.promise;
+    await f.keep('commander', 'held-in-beta', 0, { operation: 'comment', thread: beta, body: 'Beta held for later' });
     await message(page).fill('Alpha note');
     await message(page).press('Control+Enter');
     await expect(kept(page)).toContainText('Alpha note');
