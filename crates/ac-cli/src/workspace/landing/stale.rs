@@ -1,0 +1,58 @@
+//! Whether a parked decision still waits once main may have moved past its base.
+use super::generated;
+use crate::slots::line;
+use std::path::Path;
+
+/// Where a parked check's integration base stands against the last fetched main.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Base {
+    Current,
+    /// Main moved past the base: it is a strict ancestor of the fetched main.
+    Moved,
+    /// No base, no fetched main, a rewound main or a Git failure. The wait is kept.
+    Unknown,
+}
+
+/// A parked check as one pass reads it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Status {
+    pub clear: bool,
+    pub needs_main: bool,
+    /// The check carries the verified review receipt of a current version.
+    pub reviewed: bool,
+    pub base: Base,
+}
+
+impl Status {
+    /// Waiting for main's choice on the current base. One such report bounds re-entry.
+    pub fn awaiting(&self) -> bool {
+        !self.clear && self.needs_main && self.base == Base::Current
+    }
+
+    /// Whether the check still waits, given whether another report already awaits main's
+    /// choice on the current base.
+    pub fn parked(&self, other_awaiting: bool) -> bool {
+        // A pre-upgrade check lacks the verified receipt. Resume preflight once on the
+        // current base so a receipt and notice follow.
+        if !self.clear && self.needs_main && !self.reviewed && self.base == Base::Current {
+            return false;
+        }
+        generated::serial_parked(
+            self.clear,
+            self.needs_main,
+            self.base == Base::Moved,
+            other_awaiting,
+        )
+    }
+}
+
+/// A base other than main counts as moved only when local Git shows main descends from it.
+pub(super) fn relation(repo: &Path, base: &str, main: &str) -> Base {
+    if base == main {
+        Base::Current
+    } else if line(repo, &["merge-base", "--is-ancestor", base, main]).is_ok() {
+        Base::Moved
+    } else {
+        Base::Unknown
+    }
+}

@@ -1,9 +1,14 @@
 //! Review snapshots schedule work. They never authorize a merge.
+use super::stale::{Base, Status, relation};
 use super::{Result, Work, generated, manual, serial};
-use crate::workspace::store;
+use crate::{slots::line, workspace::store};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use std::{cell::OnceCell, path::Path};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::HashMap,
+    path::Path,
+};
 
 pub(in crate::workspace) fn prepare(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY, snapshot TEXT NOT NULL) STRICT;
@@ -135,21 +140,51 @@ pub(super) fn record(db: &Connection, work: &Work, facts: &Value) -> Result<()> 
 #[derive(Default)]
 pub(super) struct Pass {
     view: OnceCell<std::result::Result<Value, String>>,
+    main: OnceCell<Option<String>>,
+    bases: RefCell<HashMap<String, Base>>,
+    /// Reports that await main's choice on the current base, once surveyed. Without a survey
+    /// every other report is assumed to await, so nothing re-enters.
+    awaiting: OnceCell<Vec<String>>,
     pub reasons: Vec<String>,
 }
 
 impl Pass {
-    pub fn waiting(
+    fn base(&self, check: &Value) -> Base {
+        let Some(base) = check["base"].as_str().filter(|b| super::oid(b)) else {
+            return Base::Unknown;
+        };
+        let main = self.main.get_or_init(|| {
+            let repo = serial::checkout().ok()?;
+            line(
+                &repo,
+                &["rev-parse", "--verify", "refs/remotes/origin/main"],
+            )
+            .ok()
+            .filter(|m| super::oid(m))
+        });
+        let Some(main) = main else {
+            return Base::Unknown;
+        };
+        if base == main {
+            return Base::Current;
+        }
+        *self
+            .bases
+            .borrow_mut()
+            .entry(base.to_owned())
+            .or_insert_with(|| {
+                serial::checkout().map_or(Base::Unknown, |repo| relation(&repo, base, main))
+            })
+    }
+
+    /// None when the check no longer belongs to the task's latest report.
+    fn status(
         &self,
-        db: Option<&Connection>,
         root: &Path,
         actor: &str,
         work: &Work,
         check: &Value,
-    ) -> Result<bool> {
-        if check["ready"] != false {
-            return Ok(false);
-        }
+    ) -> Result<Option<Status>> {
         let view = self
             .view
             .get_or_init(|| {
@@ -161,7 +196,7 @@ impl Pass {
             .map_err(String::as_str)?;
         let report = manual::report(view, &work.task)?;
         if report["id"] != work.report {
-            return Ok(false);
+            return Ok(None);
         }
         let choice = manual::installation(
             view,
@@ -171,16 +206,58 @@ impl Pass {
             serial::mode(report).as_deref() == Some("decision"),
             check["head"].as_str().ok_or("Missing decision head")?,
         )?;
-        if choice.needs_main {
-            // A pre-upgrade check lacks the verified receipt. Resume preflight once.
-            if check.get("review").is_none() {
-                return Ok(!super::notice::current_base(check)?);
-            }
-            if let Some(db) = db {
+        Ok(Some(Status {
+            clear: choice.clear,
+            needs_main: choice.needs_main,
+            reviewed: check.get("review").is_some(),
+            base: self.base(check),
+        }))
+    }
+
+    /// Read every parked check once so that at most one report re-enters on a base.
+    /// A check that cannot be read is skipped here and held by `waiting`.
+    pub fn survey(&self, root: &Path, actor: &str, parked: &[(&Work, Value)]) {
+        let awaiting = parked
+            .iter()
+            .filter(|(_, check)| check["ready"] == false)
+            .filter_map(|(work, check)| {
+                let status = self.status(root, actor, work, check).ok()??;
+                status.awaiting().then(|| work.report.clone())
+            })
+            .collect();
+        let _ = self.awaiting.set(awaiting);
+    }
+
+    pub fn waiting(
+        &self,
+        db: Option<&Connection>,
+        root: &Path,
+        actor: &str,
+        work: &Work,
+        check: &Value,
+    ) -> Result<bool> {
+        if check["ready"] != false {
+            return Ok(false);
+        }
+        let Some(status) = self.status(root, actor, work, check)? else {
+            return Ok(false);
+        };
+        let other = self
+            .awaiting
+            .get()
+            .is_none_or(|reports| reports.iter().any(|r| r != &work.report));
+        let parked = status.parked(other);
+        if parked
+            && status.needs_main
+            && status.reviewed
+            && let Some(db) = db
+        {
+            let view = self.view.get().and_then(|v| v.as_ref().ok());
+            if let Some(view) = view {
                 super::notice::tell(db, view, work, check)?;
             }
         }
-        Ok(!choice.clear)
+        Ok(parked)
     }
 }
 

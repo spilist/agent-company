@@ -148,7 +148,12 @@ journalctl --user -u agent-company-workspace.service -f
 
 The supervisor publishes and checks one integration at a time against the current base.
 A report waiting on a decision or repair yields the publication lane to the next report; a run, merge or installation in flight keeps it.
-It keeps a pending decision on its original head and checks other reports while the question is open.
+A pending decision waits on the base its integration was built on, and other reports are checked while it waits.
+Once main is known to have moved past that base, a report whose only blocker is main's missing choice is integrated again on the current base, and no earlier approval carries over to it.
+At most one such report awaits main's choice on a base, so each merge costs at most one republication and its superseded PR.
+A commander hold or unanswered commander question, any recorded refusal, a pending question or an unknown base keeps the original wait.
+An unanswered commander question on the old head therefore needs the commander's answer or withdrawal before a new integration is asked about.
+The queue knows main only from the primary checkout's last fetch, so a move made outside the queue is noticed at its next publication.
 A ready report gets the next merge turn; otherwise the least-attempted waiting report is published. The supervisor repeats verification, review and approval checks under the installation fence.
 Watch the task conversation and the journal for the integrated PR number and head.
 Check that the PR head has current main and the report commit as parents.
