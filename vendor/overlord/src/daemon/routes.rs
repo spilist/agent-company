@@ -303,7 +303,7 @@ impl Http {
             "/api/push/external-origin" => {
                 json_resp(200, &json!({ "origin": super::push_external::external_origin() }))
             }
-            "/api/peers" => self.api_peers(),
+            "/api/peers" => json_resp(200, &peers_answer(&self.cfg, self.board.as_deref())),
             "/api/tailnet" => match self.tailnet() {
                 Ok(v) => json_resp(200, &v),
                 Err(e) => err(500, &e),
@@ -312,7 +312,10 @@ impl Http {
             "/api/capabilities" => self.api_capabilities(),
             "/api/transcribe/speaker" => self.api_transcribe_speaker_status(),
             "/api/transcribe/speaker/sample" => self.api_transcribe_speaker_sample(url),
-            "/api/quotas" => self.api_quotas(),
+            "/api/quotas" => {
+                crate::quota::touch();
+                json_resp(200, &lock(&self.quotas))
+            }
             "/api/settings" => json_resp(200, &json!(crate::settings::get())),
             "/api/sessions" => self.api_sessions_get(url),
             "/api/screen" => self.api_screen(url),
@@ -363,19 +366,10 @@ impl Http {
         }
     }
 
-    fn api_peers(&self) -> Resp {
-        json_resp(200, &peers_answer(&self.cfg, self.board.as_deref()))
-    }
-
     fn api_metrics(&self, url: &str) -> Resp {
         crate::metrics::touch();
         let since = query(url).get("since").and_then(|v| v.parse().ok()).unwrap_or(0);
         json_resp(200, &crate::metrics::since(since))
-    }
-
-    fn api_quotas(&self) -> Resp {
-        crate::quota::touch();
-        json_resp(200, &lock(&self.quotas))
     }
 
     fn api_sessions_get(&self, url: &str) -> Resp {

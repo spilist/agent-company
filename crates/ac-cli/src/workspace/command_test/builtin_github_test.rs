@@ -9,7 +9,6 @@ use super::{
 use serde_json::json;
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::Path,
     process::Command,
     time::{Duration, Instant},
@@ -37,11 +36,6 @@ fn assert_request_phase(w: &Workspace) -> serde_json::Value {
         "reported"
     );
     view
-}
-
-fn executable(path: &Path, text: &str) {
-    fs::write(path, text).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 #[path = "serial_queue.rs"]
@@ -82,6 +76,63 @@ fn decide(w: &Workspace, task: &str, report: &str, actor: &str, verdict: &str) {
     );
 }
 
+fn checkout<const N: usize>(root: &Path, values: [&str; N]) -> (std::path::PathBuf, [String; N]) {
+    let repo = root.join("builtin-checkout");
+    fs::create_dir(&repo).unwrap();
+    run(&repo, &["init", "-q"]);
+    run(&repo, &["branch", "-M", "main"]);
+    super::upgrade_test::installer(&repo);
+    let commits = values.map(|value| {
+        fs::write(repo.join("input"), value).unwrap();
+        run(&repo, &["add", "input", "install.sh"]);
+        run(
+            &repo,
+            &[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture",
+                "commit",
+                "-qm",
+                value,
+            ],
+        );
+        run(&repo, &["rev-parse", "HEAD"])
+    });
+    (repo, commits)
+}
+
+fn github_fixture(root: &Path, repo: &Path, base: &str, head: &str, scenario: serde_json::Value) {
+    let bare = root.join("remote.git");
+    run(
+        repo,
+        &["clone", "-q", "--bare", ".", bare.to_str().unwrap()],
+    );
+    run(&bare, &["update-ref", "refs/heads/main", base]);
+    run(repo, &["checkout", "-q", "--detach", head]);
+    run(repo, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    let bin = root.join("builtin-bin");
+    fs::create_dir(&bin).unwrap();
+    let git = String::from_utf8(Command::new("which").arg("git").output().unwrap().stdout).unwrap();
+    std::os::unix::fs::symlink(git.trim(), bin.join("real-git")).unwrap();
+    for name in ["git", "gh", "reviewer"] {
+        crate::process_support::fixture(&bin.join(name), &format!("github-{name}"));
+    }
+    crate::process_support::fixture(&root.join("fake-systemd-run"), "case-systemd-run");
+    crate::process_support::fixture(&root.join("fake-systemctl"), "case-systemctl");
+    super::upgrade_test::fixture_link(&bin.join("cargo"));
+    fs::write(
+        bin.join("scenario.json"),
+        json!({"base":base,"scenario":scenario}).to_string(),
+    )
+    .unwrap();
+    fs::write(
+        root.join("repositories.json"),
+        json!({"ac":repo}).to_string(),
+    )
+    .unwrap();
+}
+
 fn builtin_provider_flow(mode: u8) {
     let mut w = workspace();
     if mode == 0 {
@@ -96,166 +147,28 @@ fn builtin_provider_flow(mode: u8) {
         w.apply("foreign-report", "worker-a", json!({"operation":"report","task":"ws-foreign-task","expected":expected(),"sortie":"ws-foreign-pickup","summary":"Foreign","commit":"f".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     }
     let root = w.directory.path().canonicalize().unwrap();
-    let repo = root.join("builtin-checkout");
-    fs::create_dir(&repo).unwrap();
-    run(&repo, &["init", "-q"]);
-    run(&repo, &["branch", "-M", "main"]);
-    super::upgrade_test::installer(&repo);
-    let commit = |value: &str| {
-        fs::write(repo.join("input"), value).unwrap();
-        run(&repo, &["add", "input", "install.sh"]);
-        run(
-            &repo,
-            &[
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=fixture@example.test",
-                "commit",
-                "-qm",
-                value,
-            ],
-        );
-        run(&repo, &["rev-parse", "HEAD"])
-    };
-    let base = commit("base");
-    let head = commit("head");
-    let updated = commit("updated");
-    let changed = commit("changed");
-    let updated_again = commit("updated-again");
-    let merged = commit("merged");
-    let bare = root.join("remote.git");
-    let out = Command::new("git")
-        .args(["clone", "-q", "--bare"])
-        .arg(&repo)
-        .arg(&bare)
-        .output()
-        .unwrap();
-    assert!(out.status.success());
-    run(&bare, &["update-ref", "refs/heads/main", &base]);
-    run(&repo, &["checkout", "-q", "--detach", &head]);
-    run(
-        &repo,
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://github.com/owner/repo.git",
+    let (repo, [base, head, _, changed, _, merged]) = checkout(
+        &root,
+        [
+            "base",
+            "head",
+            "updated",
+            "changed",
+            "updated-again",
+            "merged",
         ],
     );
-    let bin = root.join("builtin-bin");
-    fs::create_dir(&bin).unwrap();
-    let real_git = String::from_utf8(Command::new("which").arg("git").output().unwrap().stdout)
-        .unwrap()
-        .trim()
-        .to_owned();
-    executable(
-        &bin.join("git"),
-        &format!(
-            r##"#!/usr/bin/env python3
-import os,sys
-a=sys.argv[1:]; real={real_git:?}; bare={bare:?}
-if a[:2]==['remote','get-url']: print('https://github.com/owner/repo.git'); sys.exit(0)
-if a[:2]==['ls-remote','--heads']: a[2]=bare
-elif 'push' in a:
- i=a.index('origin'); a[i]=bare
-elif a[:3]==['fetch','--no-tags','origin']: a[2]=bare
-os.execv(real,[real]+a)
-"##,
-            bare = bare.to_string_lossy()
-        ),
+    github_fixture(
+        &root,
+        &repo,
+        &base,
+        &head,
+        json!({"mode":mode,"changed":changed,"merges":{(head.clone()):merged}}),
     );
+    let bin = root.join("builtin-bin");
     let state = root.join("builtin-state.json");
     let count = root.join("builtin-merge-count");
     let trace = root.join("builtin-gh-trace");
-    executable(
-        &bin.join("gh"),
-        &format!(
-            r##"#!/usr/bin/env python3
-import json,pathlib,subprocess,sys
-p=pathlib.Path({state:?}); counter=pathlib.Path({count:?}); trace=pathlib.Path({trace:?}); bare={bare:?}; git={real_git:?}
-head={head:?}; updated={updated:?}; changed={changed:?}; updated_again={updated_again:?}; base={base:?}; merged={merged:?}; mode={mode}
-s=json.loads(p.read_text()) if p.exists() else {{'pr':False,'merged':False,'branch':None,'head':head,'runs':0,'changed':False,'rerun':False,'reruns':0,'merge_rejected':False}}
-args=sys.argv[1:]
-with trace.open('a') as f: f.write(json.dumps(args)+'\n')
-def save(): p.write_text(json.dumps(s))
-def pull():
- return {{'number':1,'node_id':'PR_1','state':'closed' if s['merged'] else 'open','merged':s['merged'],'merged_at':'2026-01-01T00:00:00Z' if s['merged'] else None,'merge_commit_sha':merged if s['merged'] else None,'mergeable':mode!=5,'mergeable_state':'clean','user':{{'login':'spilist'}},'head':{{'ref':s['branch'],'sha':s['head'],'repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','sha':merged if s['merged'] else base,'repo':{{'full_name':'owner/repo'}}}}}}
-if args[:2]==['run','list']:
- assert '--repo' in args and args[args.index('--repo')+1]=='owner/repo'
- if '--branch' in args:
-  assert args[args.index('--branch')+1]=='main'
-  conclusion_main='failure' if mode==4 else 'success'
-  result=[{{'headSha':base,'status':'completed','conclusion':conclusion_main,'databaseId':999}}]
- else:
-  assert '--commit' in args and args[args.index('--commit')+1]==s['head']
-  s['runs']+=1
-  tested=s['head']
-  if mode==2 and not s['changed']:
-   s.update(head=changed,changed=True); save()
-  else: save()
-  if mode==3 and s.get('rerun'): conclusion='success'
-  elif mode==1: conclusion='failure'
-  elif mode==3: conclusion='cancelled'
-  else: conclusion='success'
-  result=[{{'headSha':head,'status':'completed','conclusion':'success','databaseId':10,'workflowDatabaseId':1}},{{'headSha':tested,'status':'completed','conclusion':conclusion,'databaseId':20,'workflowDatabaseId':1}}]
-elif args[:2]==['run','view']:
- run_id=args[2]
- if run_id=='999': result={{'jobs':[]}}
- elif mode==1: result={{'jobs':[{{'name':'run tests','conclusion':'failure'}}]}}
- elif mode==3: result={{'jobs':[{{'name':'runner','conclusion':'failure'}}]}}
- else: result={{'jobs':[]}}
-elif args[:2]==['run','rerun']:
- assert '--failed' in args
- s['reruns']+=1; s['rerun']=True; save(); result={{}}
-else:
- method=args[args.index('--method')+1]; path=args[args.index('--method')+2]
- if '/issues/' in path and '/comments' in path: result=[] if mode in (9,12) else ([{{'id':12,'body':'Independent review · Ready\nReviewed head: '+s['head']+'\nBase: '+base+'\n\n- **Blocker: external must fix.** No answer yet.','user':{{'login':'spilist'}}}}] if mode==11 else [{{'id':12,'body':'Independent review · Ready\nReviewed head: '+s['head']+'\nBase: '+base+'\n\nNo blocker remains from the prior review.','user':{{'login':'spilist'}}}}])
- elif '/pulls?' in path: result=[pull()] if s['pr'] else []
- elif path=='repos/owner/repo/pulls' and method=='POST':
-  body=json.load(sys.stdin); assert not s['pr']; s.update(pr=True,branch=body['head']); save(); result={{'number':1}}
- elif path=='repos/owner/repo/pulls/1' and method=='GET': result=pull()
- elif '/compare/' in path and method=='GET': result={{'status':'ahead'}}
- elif path.endswith('/update-branch') and method=='PUT': raise Exception('update-branch must not be called')
- elif path.endswith('/merge') and method=='PUT':
-  body=json.load(sys.stdin); assert body['sha']==s['head'] and body['merge_method']=='merge'
-  if mode==6:
-   s['merge_rejected']=True; save(); print('Method Not Allowed (HTTP 405)',file=sys.stderr); sys.exit(1)
-  if mode==7 and not s['changed']:
-   s.update(head=changed,changed=True); save(); print('Conflict (HTTP 409)',file=sys.stderr); sys.exit(1)
-  assert mode in (0,3), 'failed, red, conflict or changed CI must not merge'
-  assert not counter.exists(), 'merge was repeated'; counter.write_text('1')
-  s['merged']=True; save(); subprocess.check_call([git,'--git-dir',bare,'update-ref','refs/heads/main',merged]); result={{'merged':True,'sha':merged}}
- else: raise Exception((method,path))
-print(json.dumps(result))
-"##,
-            state = state.to_string_lossy(),
-            count = count.to_string_lossy(),
-            trace = trace.to_string_lossy(),
-            bare = bare.to_string_lossy(),
-        ),
-    );
-    executable(
-        &bin.join("reviewer"),
-        &format!(
-            "#!/usr/bin/env python3\nimport json,sys\nreq=json.load(sys.stdin)\nassert 'requirements' in req and 'evidence' in req and 'diff' in req, 'reviewer must receive requirements, evidence and diff'\nmode={}\nif mode==8: print(json.dumps({{'verdict':'blocker','detail':'fake reviewer blocker','conditions':[{{'condition':'fake condition','verdict':'blocker','basis':'diff shows intent not observed claim'}}]}})); sys.exit(0)\nif mode==9: sys.exit(1)\nif mode==10: print('not json'); sys.exit(0)\nprint(json.dumps({{'verdict':'pass','detail':'fake reviewer pass','conditions':[{{'condition':'fake condition','verdict':'pass','basis':'fake reviewer observed diff and evidence'}}]}}))\n",
-            mode
-        ),
-    );
-    super::upgrade_test::fixture_link(&bin.join("cargo"));
-    executable(
-        &root.join("fake-systemd-run"),
-        "#!/bin/sh\nshift 6\nexec \"$@\"\n",
-    );
-    executable(
-        &root.join("fake-systemctl"),
-        "#!/bin/sh\nprintf 'LoadState=loaded\\nActiveState=active\\nSubState=exited\\nResult=success\\nExecMainStatus=0\\n'\n",
-    );
-    fs::write(
-        root.join("repositories.json"),
-        json!({"ac":repo}).to_string(),
-    )
-    .unwrap();
     let stand = if matches!(mode, 1 | 5 | 6 | 8 | 11) {
         let stand = Overlord::start(&w, vec![]);
         fs::write(
@@ -331,43 +244,43 @@ print(json.dumps(result))
     }
     if matches!(mode, 2 | 4 | 7 | 9 | 10 | 12) {
         let deadline = Instant::now() + Duration::from_secs(30);
-        if mode == 4 {
+        if matches!(mode, 2 | 7) {
+            std::thread::sleep(Duration::from_secs(6));
+        } else {
+            // Observe the supervisor's result before checking that it withheld the merge.
+            let expected = if mode == 4 {
+                "red main"
+            } else {
+                "검토 없음"
+            };
             loop {
                 let view = w.show();
-                let seen = view["conditions"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|c| c["subject"] == "red main");
-                if seen || Instant::now() >= deadline {
-                    assert!(seen, "red main must be visible on the board");
+                let seen = if mode == 4 {
+                    view["conditions"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|c| c["subject"] == expected)
+                } else {
+                    view["comments"].as_array().unwrap().iter().any(|c| {
+                        c["thread"] == "ws-request-task"
+                            && c["body"].as_str().unwrap_or("").contains(expected)
+                    })
+                };
+                if seen {
                     break;
                 }
+                assert!(
+                    Instant::now() < deadline,
+                    "missing {expected} for mode {mode}"
+                );
                 std::thread::sleep(Duration::from_millis(200));
             }
-        } else {
-            std::thread::sleep(Duration::from_secs(6));
         }
-        assert!(!count.exists(), "changed or red main must not merge");
+        assert!(!count.exists(), "held report must not merge");
         assert_request_phase(&w);
         if mode == 4 {
             assert!(fs::read_to_string(&trace).unwrap().lines().next().is_some());
-        }
-        if matches!(mode, 9 | 10 | 12) {
-            let view = w.show();
-            let body = view["comments"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|c| {
-                    c["thread"] == "ws-request-task"
-                        && c["body"].as_str().unwrap_or("").contains("검토 없음")
-                })
-                .map(|c| c["body"].as_str().unwrap_or("").to_owned());
-            assert!(
-                body.is_some(),
-                "review unavailable must be shown as 검토 없음"
-            );
         }
         return;
     }
@@ -462,7 +375,7 @@ print(json.dumps(result))
             .contains("update-branch"),
         "exact head must merge without update-branch"
     );
-    assert_eq!(observed["head"], head);
+    assert_eq!(observed["prs"]["1"]["head"], head);
     if mode == 3 {
         assert_eq!(observed["reruns"], 1, "infra failure reruns once");
     }
@@ -497,170 +410,20 @@ mod cases;
 fn two_builtin_prs_merge_concurrently_and_install_serially() {
     let mut w = workspace();
     let root = w.directory.path().to_path_buf();
-    let repo = root.join("builtin-checkout");
-    fs::create_dir(&repo).unwrap();
-    run(&repo, &["init", "-q"]);
-    run(&repo, &["branch", "-M", "main"]);
-    super::upgrade_test::installer(&repo);
-    let commit = |value: &str| {
-        fs::write(repo.join("input"), value).unwrap();
-        run(&repo, &["add", "input", "install.sh"]);
-        run(
-            &repo,
-            &[
-                "-c",
-                "user.name=Fixture",
-                "-c",
-                "user.email=fixture@example.test",
-                "commit",
-                "-qm",
-                value,
-            ],
-        );
-        run(&repo, &["rev-parse", "HEAD"])
-    };
-    let base = commit("base");
-    let head1 = commit("head1");
-    let merged1 = commit("merged1");
-    let head2 = commit("head2");
-    let merged2 = commit("merged2");
-    let bare = root.join("remote.git");
-    let out = Command::new("git")
-        .args(["clone", "-q", "--bare"])
-        .arg(&repo)
-        .arg(&bare)
-        .output()
-        .unwrap();
-    assert!(out.status.success());
-    run(&bare, &["update-ref", "refs/heads/main", &base]);
-    run(&repo, &["checkout", "-q", "--detach", &head1]);
-    run(
+    let (repo, [base, head1, merged1, head2, merged2]) =
+        checkout(&root, ["base", "head1", "merged1", "head2", "merged2"]);
+    github_fixture(
+        &root,
         &repo,
-        &[
-            "remote",
-            "add",
-            "origin",
-            "https://github.com/owner/repo.git",
-        ],
+        &base,
+        &head1,
+        json!({"merges":{(head1.clone()):merged1,(head2.clone()):merged2}}),
     );
-    let bin = root.join("builtin-bin");
-    fs::create_dir(&bin).unwrap();
-    let real_git = String::from_utf8(Command::new("which").arg("git").output().unwrap().stdout)
-        .unwrap()
-        .trim()
-        .to_owned();
-    executable(
-        &bin.join("git"),
-        &format!(
-            r##"#!/usr/bin/env python3
-import os,sys
-a=sys.argv[1:]; real={real_git:?}; bare={bare:?}
-if a[:2]==['remote','get-url']: print('https://github.com/owner/repo.git'); sys.exit(0)
-if a[:2]==['ls-remote','--heads']: a[2]=bare
-elif 'push' in a:
- i=a.index('origin'); a[i]=bare
-elif a[:3]==['fetch','--no-tags','origin']: a[2]=bare
-os.execv(real,[real]+a)
-"##,
-            bare = bare.to_string_lossy()
-        ),
-    );
-    let state = root.join("builtin2-state.json");
-    let trace = root.join("builtin2-gh-trace");
+    let state = root.join("builtin-state.json");
+    let trace = root.join("builtin-gh-trace");
     let gate = root.join("builtin2-install-gate");
-    // Fake GitHub with two PRs, two heads. Each PR merges to its own commit.
-    executable(
-        &bin.join("gh"),
-        &format!(
-            r##"#!/usr/bin/env python3
-import json,pathlib,subprocess,sys
-p=pathlib.Path({state:?}); trace=pathlib.Path({trace:?}); bare={bare:?}; git={real_git:?}
-base={base:?}; head1={head1:?}; head2={head2:?}; merged1={merged1:?}; merged2={merged2:?}
-merged_for={{head1:merged1, head2:merged2}}
-s=json.loads(p.read_text()) if p.exists() else {{'prs':{{}},'next':1}}
-args=sys.argv[1:]
-with trace.open('a') as f: f.write(json.dumps(args)+'\n')
-def save(): p.write_text(json.dumps(s))
-def find_by_branch(branch):
- for pr in s['prs'].values():
-  if pr['branch']==branch: return pr
- return None
-def pull_view(pr):
- return {{'number':pr['number'],'node_id':f"PR_{{pr['number']}}",'state':'closed' if pr['merged'] else 'open','merged':pr['merged'],'merged_at':'2026-01-01T00:00:00Z' if pr['merged'] else None,'merge_commit_sha':pr['merged_commit'] if pr['merged'] else None,'mergeable':True,'mergeable_state':'clean','user':{{'login':'spilist'}},'head':{{'ref':pr['branch'],'sha':pr['head'],'repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','sha':pr['merged_commit'] if pr['merged'] else base,'repo':{{'full_name':'owner/repo'}}}}}}
-if args[:2]==['run','list']:
- assert '--repo' in args and args[args.index('--repo')+1]=='owner/repo'
- if '--branch' in args:
-  assert args[args.index('--branch')+1]=='main'
-  result=[{{'headSha':base,'status':'completed','conclusion':'success','databaseId':999}}]
- else:
-  head=args[args.index('--commit')+1]
-  assert head in (head1,head2), head
-  result=[{{'headSha':head,'status':'completed','conclusion':'success','databaseId':10,'workflowDatabaseId':1}}]
-elif args[:2]==['run','view']:
- result={{'jobs':[]}}
-elif args[:2]==['run','rerun']:
- result={{}}
-else:
- method=args[args.index('--method')+1]; path=args[args.index('--method')+2]
- if '/issues/' in path and '/comments' in path: n=path.split('/issues/')[-1].split('/')[0]; result=[{{'id':12,'body':'Independent review · Ready\nReviewed head: '+s['prs'][n]['head']+'\nBase: '+base+'\n\nNo blocker remains.','user':{{'login':'spilist'}}}}] if n in s['prs'] else []
- elif '/pulls?' in path:
-  # path contains head=owner%3A<branch>
-  branch=path.split('head=owner%3A')[-1].split('&')[0]
-  pr=find_by_branch(branch)
-  result=[pull_view(pr)] if pr else []
- elif path=='repos/owner/repo/pulls' and method=='POST':
-  body=json.load(sys.stdin); branch=body['head']
-  assert find_by_branch(branch) is None, 'duplicate PR'
-  n=s['next']; s['next']+=1
-  head=None
-  # head commit is resolved from the branch in bare (pushed just before)
-  out=subprocess.check_output([git,'--git-dir',bare,'rev-parse',f'refs/heads/{{branch}}']).decode().strip()
-  head=out
-  pr={{'number':n,'branch':branch,'head':head,'merged':False,'merged_commit':None}}
-  s['prs'][str(n)]=pr; save()
-  result={{'number':n}}
- elif path=='repos/owner/repo/pulls/1' and method=='GET': result=pull_view(s['prs']['1'])
- elif path=='repos/owner/repo/pulls/2' and method=='GET': result=pull_view(s['prs']['2'])
- elif '/compare/' in path and method=='GET': result={{'status':'ahead'}}
- elif path.endswith('/update-branch') and method=='PUT': raise Exception('update-branch must not be called')
- elif path.endswith('/merge') and method=='PUT':
-  body=json.load(sys.stdin)
-  num=path.split('/pulls/')[-1].split('/')[0]
-  pr=s['prs'][num]
-  assert body['sha']==pr['head'] and body['merge_method']=='merge'
-  assert not pr['merged'], 'double merge'
-  mc=merged_for[pr['head']]
-  pr['merged']=True; pr['merged_commit']=mc; save()
-  subprocess.check_call([git,'--git-dir',bare,'update-ref','refs/heads/main',mc])
-  result={{'merged':True,'sha':mc}}
- else: raise Exception((method,path))
-print(json.dumps(result))
-"##,
-            state = state.to_string_lossy(),
-            trace = trace.to_string_lossy(),
-            bare = bare.to_string_lossy(),
-        ),
-    );
-    executable(
-        &bin.join("reviewer"),
-        "#!/usr/bin/env python3\nimport json,sys\nreq=json.load(sys.stdin)\nassert 'requirements' in req and 'evidence' in req and 'diff' in req\nprint(json.dumps({'verdict':'pass','detail':'fake reviewer pass','conditions':[{'condition':'fake condition','verdict':'pass','basis':'observed'}]}))\n",
-    );
     // Serial-install gate: upgrade waits for the gate file, so merges can both land first.
     fs::write(w.store.join("serial"), "").unwrap();
-    super::upgrade_test::fixture_link(&bin.join("cargo"));
-    executable(
-        &root.join("fake-systemd-run"),
-        "#!/bin/sh\nshift 6\nexec \"$@\"\n",
-    );
-    executable(
-        &root.join("fake-systemctl"),
-        "#!/bin/sh\nprintf 'LoadState=loaded\\nActiveState=active\\nSubState=exited\\nResult=success\\nExecMainStatus=0\\n'\n",
-    );
-    fs::write(
-        root.join("repositories.json"),
-        json!({"ac":repo}).to_string(),
-    )
-    .unwrap();
     fs::write(root.join("builtin-landing"), "").unwrap();
     w.stop();
     w.start();

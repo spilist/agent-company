@@ -24,21 +24,21 @@ def retryDelay (failures : Nat) : Nat :=
 def retryDue (now deadline : Nat) : Bool := deadline ≤ now
 
 /-- A ready task may be picked by the seat loop exactly when it is untaken, unheld and
-has no open predecessor question. No idle worker is required: a fresh mission with only
+has no open predecessor question or automatic installation incident. No idle worker is required: a fresh mission with only
 ready work may still be picked. -/
-def seatCandidate (ready taken held predecessor routed : Bool) : Bool :=
-  ready && !taken && !held && !predecessor && routed
+def seatCandidate (ready taken held predecessor routed incident : Bool) : Bool :=
+  ready && !taken && !held && !predecessor && routed && !incident
 
-theorem a_seat_candidate_needs_all_five (ready taken held predecessor routed : Bool) :
-    seatCandidate ready taken held predecessor routed = true ↔
-      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧ routed = true := by
-  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;> decide
+theorem seat_candidate_excludes_automatic_incidents (ready taken held predecessor routed incident : Bool) :
+    seatCandidate ready taken held predecessor routed incident = true ↔
+      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧ routed = true ∧ incident = false := by
+  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;> cases incident <;> decide
 
-/-- A task that is no candidate without an open predecessor and with a routable conversation is no
-candidate under any predecessor or route, so a tick can rule it out from the journal alone. -/
-theorem favorable_facts_bound_every_candidate (ready taken held predecessor routed : Bool)
-    (h : seatCandidate ready taken held false true = false) :
-    seatCandidate ready taken held predecessor routed = false := by
+/-- A task that is no candidate with a route, no open predecessor and no incident is no
+candidate under any predecessor, route or incident status, so a tick can rule it out from the journal alone. -/
+theorem favorable_facts_bound_every_candidate (ready taken held predecessor routed incident : Bool)
+    (h : seatCandidate ready taken held false true false = false) :
+    seatCandidate ready taken held predecessor routed incident = false := by
   cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;>
     simp_all [seatCandidate]
 

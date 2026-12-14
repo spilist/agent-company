@@ -2,14 +2,12 @@ use super::{Workspace, import_records};
 use serde_json::{Value, json};
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     time::{Duration, Instant},
 };
 
-pub(super) fn start_provider(w: &mut Workspace, script: &str, pickup: &str) {
+pub(super) fn start_provider(w: &mut Workspace, kind: &str, pickup: &str) {
     let path = w.directory.path().join("landing-provider");
-    fs::write(&path, script).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    crate::process_support::fixture(&path, kind);
     fs::write(w.directory.path().join("landing-enabled"), "").unwrap();
     w.stop();
     w.start();
@@ -50,25 +48,7 @@ fn report_is_landed_and_installed_by_server_clock() {
     w.apply("landing-commission", "commander", json!({"operation":"commission","role":"main","sessions":["worker-b"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture main"}));
     w.apply("landing-bind", "worker-b", json!({"operation":"bind","commission":"landing-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Main is registered."}]}));
     let state = w.directory.path().join("landing-state");
-    let script = format!(
-        r##"#!/usr/bin/env python3
-import json,pathlib,sys
-p=pathlib.Path({state:?})
-s=json.loads(p.read_text()) if p.exists() else {{"exists":False,"head":None,"base":None,"tested_head":None,"tested_base":None,"tested_merge":None,"ci":None,"conflict":False,"merged_commit":None,"installed_commit":None}}
-r=json.load(sys.stdin); op=r['operation']; head='1'*40; base='2'*40; candidate='3'*40
-if op=='observe': print(json.dumps(s)); sys.exit(0)
-if op=='open': s.update(exists=True,head=head,base=base,tested_head=head,tested_base=base,tested_merge=candidate,ci='success')
-elif op=='merge':
- assert r['expected_head']==head and r['expected_base']==base and r['tested_merge']==candidate
- s['merged_commit']=candidate
-elif op=='install':
- assert r['merged_commit']==candidate
- s['installed_commit']=candidate
-p.write_text(json.dumps(s)); print('{{"ok":true}}')
-"##,
-        state = state.to_string_lossy()
-    );
-    start_provider(&mut w, &script, "landing-pickup");
+    start_provider(&mut w, "case-install", "landing-pickup");
     w.apply("landing-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-landing-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     let until = Instant::now() + Duration::from_secs(20);
     loop {
@@ -146,55 +126,15 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
     let merged = git(&["rev-parse", "HEAD"]);
     let bin = w.directory.path().join("bin");
     fs::create_dir(&bin).unwrap();
-    let executable = |path: &std::path::Path, text: &str| {
-        fs::write(path, text).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
-    };
     fs::write(w.store.join("check-settings"), "").unwrap();
     super::upgrade_test::fixture_link(&bin.join("cargo"));
-    executable(
-        &w.directory.path().join("fake-systemd-run"),
-        "#!/bin/sh\nshift 3\nexport \"${1#--setenv=}\"; export \"${2#--setenv=}\"; export \"${3#--setenv=}\"\nshift 3\nexec \"$@\"\n",
-    );
-    executable(
-        &w.directory.path().join("fake-systemctl"),
-        "#!/bin/sh\nprintf 'LoadState=loaded\\nActiveState=active\\nSubState=exited\\nResult=success\\nExecMainStatus=0\\n'\n",
-    );
-    let state = w.directory.path().join("landing-state");
-    let script = format!(
-        r##"#!/usr/bin/env python3
-import json,pathlib,sys
-p=pathlib.Path({state:?}); r=json.load(sys.stdin); op=r['operation']; head={head:?}; merged={merged:?}; checkout={checkout:?}; base='2'*40
-s=json.loads(p.read_text()) if p.exists() else {{'exists':False,'head':None,'base':None,'tested_head':None,'tested_base':None,'tested_merge':None,'ci':None,'conflict':False,'merged_commit':None,'installed_commit':None}}
-if op=='observe': print(json.dumps(s)); sys.exit(0)
-if op=='open': s.update(exists=True,head=head,base=base,tested_head=head,tested_base=base,tested_merge=merged,ci='success')
-elif op=='merge':
- assert r['expected_head']==head and r['expected_base']==base and r['tested_merge']==merged
- s['merged_commit']=merged
-elif op=='prepare_install':
- assert r['merged_commit']==merged
- s['checkout']=checkout
-elif op=='confirm_install':
- assert r['merged_commit']==merged
- s['installed_commit']=merged
-else: raise Exception(op)
-p.write_text(json.dumps(s)); print('{{"ok":true}}')
-"##,
-        state = state.to_string_lossy(),
-        head = head,
-        merged = merged,
-        checkout = repo.to_string_lossy()
-    );
-    executable(&w.directory.path().join("landing-provider"), &script);
-    fs::write(w.directory.path().join("landing-enabled"), "").unwrap();
-    fs::write(w.directory.path().join("managed-landing"), "").unwrap();
-    w.stop();
-    w.start();
-    w.apply(
-        "install-pickup",
-        "worker-a",
-        json!({"operation":"take","task":"ws-request-task","expected":w.basis()}),
-    );
+    let root = w.directory.path();
+    crate::process_support::fixture(&root.join("fake-systemd-run"), "case-systemd-run");
+    crate::process_support::fixture(&root.join("fake-systemctl"), "case-systemctl");
+    let state = root.join("landing-state");
+    fs::write(root.join("revisions"), json!([head, merged]).to_string()).unwrap();
+    fs::write(root.join("managed-landing"), "").unwrap();
+    start_provider(&mut w, "case-managed", "install-pickup");
     w.apply("install-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-install-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
     let fence_deadline = Instant::now() + Duration::from_secs(45);
     loop {
@@ -273,18 +213,7 @@ fn cancelled_premerge_report_releases_lane_for_next_report() {
     w.apply("cancel-commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-b"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture"}));
     w.apply("cancel-bind","worker-b",json!({"operation":"bind","commission":"cancel-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}));
     let seen = w.directory.path().join("seen");
-    let script = format!(
-        r##"#!/usr/bin/env python3
-import json,pathlib,sys
-r=json.load(sys.stdin); task=r['work']['task']; op=r['operation']; h='1'*40; b='2'*40; m='3'*40
-if op=='observe':
- pathlib.Path({seen:?}).write_text(task)
- print(json.dumps({{'exists':True,'head':h,'base':b,'tested_head':h,'tested_base':b,'tested_merge':m,'ci':'pending','conflict':False,'merged_commit':None,'installed_commit':None}})); sys.exit(0)
-pathlib.Path({seen:?}).write_text(task); print('{{"ok":true}}')
-"##,
-        seen = seen.to_string_lossy()
-    );
-    start_provider(&mut w, &script, "cancel-pickup");
+    start_provider(&mut w, "case-cancel", "cancel-pickup");
     w.apply("cancel-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-cancel-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     wait_for_active(
         &w,
@@ -325,29 +254,11 @@ fn queue_fixture(lost: bool) {
     w.apply("queue-bind","worker-b",json!({"operation":"bind","commission":"queue-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}));
     let state = w.directory.path().join("queue-state");
     let count = w.directory.path().join("queue-count");
-    let script = format!(
-        r##"#!/usr/bin/env python3
-import json,pathlib,sys
-p=pathlib.Path({state:?}); count=pathlib.Path({count:?}); r=json.load(sys.stdin); op=r['operation']; head='1'*40; merged='3'*40
-s=json.loads(p.read_text()) if p.exists() else {{'mode':'queue','exists':False,'head':None,'base':None,'tested_head':None,'tested_base':None,'tested_merge':None,'ci':None,'conflict':False,'merged_commit':None,'installed_commit':None,'queue_policy_verified':True,'queue_state':None,'merged_commit_checks_verified':False}}
-if op=='observe': print(json.dumps(s)); sys.exit(0)
-if op=='open': s.update(exists=True,head=head,queue_state='unqueued')
-elif op=='enqueue':
- assert r['expected_head']==head
- count.write_text(str(int(count.read_text())+1) if count.exists() else '1')
- if {lost}: sys.exit(1)
- s.update(queue_state='merged',merged_commit=merged,merged_commit_checks_verified=True)
-elif op=='install':
- assert r['merged_commit']==merged
- s['installed_commit']=merged
-else: raise Exception(op)
-p.write_text(json.dumps(s)); print('{{"ok":true}}')
-"##,
-        state = state.to_string_lossy(),
-        count = count.to_string_lossy(),
-        lost = if lost { "True" } else { "False" }
+    start_provider(
+        &mut w,
+        if lost { "case-lost" } else { "case-queue" },
+        "queue-pickup",
     );
-    start_provider(&mut w, &script, "queue-pickup");
     w.apply("queue-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-queue-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     let deadline = Instant::now() + Duration::from_secs(24);
     loop {
@@ -412,19 +323,7 @@ fn observation_does_not_hold_writer_and_stale_result_causes_no_effect() {
     w.apply("stale-bind","worker-b",json!({"operation":"bind","commission":"stale-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}));
     let entered = w.directory.path().join("observing");
     let effect = w.directory.path().join("effect");
-    let script = format!(
-        r##"#!/usr/bin/env python3
-import json,pathlib,sys,time
-r=json.load(sys.stdin)
-if r['operation']=='observe':
- pathlib.Path({entered:?}).touch(); time.sleep(2)
- print(json.dumps({{'exists':False,'head':None,'base':None,'tested_head':None,'tested_base':None,'tested_merge':None,'ci':None,'conflict':False,'merged_commit':None,'installed_commit':None}}))
-else: pathlib.Path({effect:?}).touch(); print('{{"ok":true}}')
-"##,
-        entered = entered.to_string_lossy(),
-        effect = effect.to_string_lossy()
-    );
-    start_provider(&mut w, &script, "stale-pickup");
+    start_provider(&mut w, "case-stale", "stale-pickup");
     w.apply("stale-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis(),"sortie":"ws-stale-pickup","summary":"Done","commit":"1".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     let deadline = Instant::now() + Duration::from_secs(10);
     while !entered.exists() {

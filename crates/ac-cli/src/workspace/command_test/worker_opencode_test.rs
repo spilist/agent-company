@@ -36,8 +36,12 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         !root.join("slots/1/tree").exists(),
         "preflight must precede slot claim"
     );
-    stand.extensions(vec![json!({"id":"opencode","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]})]);
-    let started = begin(&w, "w5", "opencode:example/custom", "%1").output().unwrap();
+    stand.extensions(vec![
+        json!({"id":"opencode","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]}),
+    ]);
+    let started = begin(&w, "w5", "opencode:example/custom", "%1")
+        .output()
+        .unwrap();
     assert!(
         started.status.success(),
         "{}",
@@ -103,11 +107,19 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
     stands(vec![agent("idle", json!({}))], "stalled");
-    super::super::worker_helpers::check_limits(&mut w, &stand, agent("idle", json!({})), |w| pass_command(w).output().unwrap());
+    super::super::worker_helpers::check_limits(
+        &mut w,
+        &stand,
+        None,
+        agent("idle", json!({})),
+        |w| pass_command(w).output().unwrap(),
+    );
     let stands = |panes: Vec<Value>, standing: &str| {
         stand.set(panes);
         assert_eq!(pass(&w), standing);
     };
+    let original = &w.show()["comments"][0];
+    w.apply("read", "w5", json!({"operation":"acknowledge","thread":original["thread"],"comment":original["id"],"digest":original["source"]["snapshot"]}));
     w.apply("report", "w5", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"fixture","observation":"Seen."}]}));
     stands(vec![agent("working", json!({}))], "finishing");
     stands(vec![agent("idle", json!({}))], "finished");
@@ -127,7 +139,8 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     );
     let seen = std::fs::read_to_string(format!("{tree}/seen")).unwrap();
     assert!(
-        seen.starts_with(&format!("{tree}\n")) && seen.contains("--model\nexample/custom\n--auto\n--prompt\n"),
+        seen.starts_with(&format!("{tree}\n"))
+            && seen.contains("--model\nexample/custom\n--auto\n--prompt\n"),
         "{seen}"
     );
     std::fs::remove_file(format!("{tree}/seen")).unwrap();

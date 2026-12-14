@@ -295,6 +295,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             commit,
             gate,
         } => {
+            super::delivery::check_report(db, task, &request.actor)?;
             let stored = match gate {
                 Some(g) if g.observation.trim().is_empty() => {
                     return Err(format!(

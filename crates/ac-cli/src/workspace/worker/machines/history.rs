@@ -13,6 +13,10 @@ pub(super) struct Run {
     session: String,
     task: String,
     test: bool,
+    /// Only the controller's peer ledger can set this. An annotation cannot claim a
+    /// peer start, so a hand-written run can never manufacture remote evidence.
+    #[serde(skip)]
+    peer: bool,
 }
 
 pub(super) fn annotations(root: &Path) -> Option<Vec<Run>> {
@@ -34,7 +38,7 @@ pub(in crate::workspace::worker) fn registered(
     name: &str,
     record: &serde_json::Value,
 ) -> Result<()> {
-    let (host, _) = super::overlord::peers(base)?;
+    let host = super::overlord::host(base)?;
     save(root, name, record, &host)
 }
 
@@ -64,6 +68,7 @@ fn local_runs(root: &Path) -> Result<Vec<Run>> {
                 task: r.get(1)?,
                 agent: r.get(2)?,
                 test: false,
+                peer: false,
             })
         })?
         .collect::<rusqlite::Result<_>>()?)
@@ -81,24 +86,33 @@ fn confirmed(root: &Path) -> Option<HashSet<(String, String)>> {
 }
 
 pub(super) fn inputs(root: &Path) -> impl Serialize {
-    // Registrations and confirmed starts only accumulate. Only a requested
-    // start can be deleted. Count the two sets without decoding every row
-    // or invalidating the page on unrelated seat heartbeat writes.
+    // Registrations, confirmed starts and registered peer starts only accumulate.
+    // Only a requested start can be deleted, and a peer reservation either
+    // registers or stays pending. Count them without decoding every row or
+    // invalidating the page on unrelated seat heartbeat writes.
     let registrations = storage::read_database(&root.join(DB)).ok().and_then(|db| {
         db.query_row("SELECT count(*) FROM worker_runs", [], |r| {
             r.get::<_, i64>(0)
         })
         .ok()
     });
-    let starts = seat::read_db(root).and_then(|db| {
-        db.query_row(
-            "SELECT count(*) FROM seat_starts WHERE state='confirmed'",
-            [],
-            |r| r.get::<_, i64>(0),
+    let (starts, peers) = seat::read_db(root).map_or((None, None), |db| {
+        (
+            db.query_row(
+                "SELECT count(*) FROM seat_starts WHERE state='confirmed'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .ok(),
+            db.query_row(
+                "SELECT count(*), coalesce(sum(state='reserved'), 0) FROM peer_starts",
+                [],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .ok(),
         )
-        .ok()
     });
-    (annotations(root), registrations, starts)
+    (annotations(root), registrations, starts, peers)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -132,11 +146,7 @@ pub(super) fn collect(
     let mut runs = HashMap::new();
     let mut locations = HashMap::new();
     let mut conflicts = HashSet::new();
-    for run in local_runs(root)
-        .unwrap_or_default()
-        .into_iter()
-        .chain(notes)
-    {
+    let mut record = |run: Run| {
         let location = locations
             .entry(run.session.clone())
             .or_insert_with(|| (run.host.clone(), run.agent.clone()));
@@ -145,8 +155,37 @@ pub(super) fn collect(
         }
         let id = (run.session.clone(), run.task.clone());
         runs.entry(id)
-            .and_modify(|old: &mut Run| old.test = rules::test_marked(old.test, run.test))
+            .and_modify(|old: &mut Run| {
+                old.test = rules::test_marked(old.test, run.test);
+                old.peer |= run.peer;
+            })
             .or_insert(run);
+    };
+    for run in local_runs(root)
+        .unwrap_or_default()
+        .into_iter()
+        .chain(notes)
+    {
+        record(run);
+    }
+    // The controller writes this ledger under the same lock that registers the peer's
+    // session, so it names the start even when a later attribution write was lost.
+    let peer = super::host::evidence(root);
+    let mut pending = HashSet::new();
+    for start in peer.iter().flatten() {
+        match (&start.agent, start.registered) {
+            (Some(agent), true) => record(Run {
+                host: start.host.clone(),
+                agent: agent.clone(),
+                session: start.name.clone(),
+                task: start.task.clone(),
+                test: false,
+                peer: true,
+            }),
+            _ => {
+                pending.insert((start.name.clone(), start.task.clone()));
+            }
+        }
     }
     let starts = confirmed(root);
     let mut out = History::new();
@@ -176,17 +215,26 @@ pub(super) fn collect(
         if !rules::attributed(&delivery) {
             continue;
         }
+        let local = run.host == here;
         let automatic = rules::automatic_delivery(
-            run.host == here,
+            local,
             starts
                 .as_ref()
                 .is_some_and(|s| s.contains(&(run.session.clone(), run.task.clone()))),
+            run.peer,
         );
+        // An unreadable ledger or an unfinished registration leaves the origin unknown; a
+        // readable ledger without a matching row is a hand-started or offered session.
+        let known = if local {
+            starts.is_some()
+        } else {
+            peer.is_some() && !pending.contains(&(run.session.clone(), run.task.clone()))
+        };
         let work = Work {
             task: task.id.clone(),
             report: report.id.clone(),
             reported_at: report.recorded_at.clone(),
-            seat_start: (run.host != here || starts.is_some()).then_some(automatic),
+            seat_start: known.then_some(automatic),
         };
         let row = out.entry(key.clone()).or_default();
         let rank = ranks.entry(key).or_insert(0);

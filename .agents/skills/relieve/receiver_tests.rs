@@ -13,7 +13,13 @@ pub fn cases() -> Result {
     assert_eq!(observation["unseen"], 0);
     assert_eq!(observation["pending"], 8);
     assert_eq!(observation["receiver"], "approximate");
+    view["delivery"]["receivers"][0]["receiver"] = json!("unmatched");
+    assert!(same_handoff(
+        observation.clone(),
+        inspect(&view, "me", "thread")?
+    ));
     view["delivery"]["attempts"][0]["hook"] = json!(false);
+    assert!(!same_handoff(observation, inspect(&view, "me", "thread")?));
     assert_eq!(inspect(&view, "me", "thread")?["unseen"], 1);
     assert!(inspect(&view, "me", "wrong").is_err());
     view["threads"][0]["session"] = Value::Null;
@@ -46,24 +52,18 @@ pub fn cases() -> Result {
     assert!(!writer_busy(store.path(), "thread")?);
     let writer = fs::File::create(dir.join("thread.lock"))?;
     writer.try_lock()?;
-    let busy = writer_busy(store.path(), "thread")?;
-    assert!(busy);
-    let shared = launch("thread", busy);
-    assert_eq!(
-        shared.get_args().collect::<Vec<_>>(),
-        [
-            "--remote",
-            "unix://",
-            "-c",
-            r#"tui.terminal_title=["spinner","run-state","thread-id"]"#,
-            "resume",
-            "thread"
-        ]
-    );
+    assert!(wait_for_writer(store.path(), "thread", Duration::ZERO).is_err());
     assert!(writer_busy(store.path(), "thread")?);
-    drop(writer);
-    assert!(!writer_busy(store.path(), "thread")?);
-    let command = launch("thread", false);
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1500));
+        drop(writer);
+    });
+    let start = std::time::Instant::now();
+    wait_for_writer(store.path(), "thread", Duration::from_secs(5))?;
+    assert!(start.elapsed() >= Duration::from_secs(1));
+    release.join().map_err(|_| "release thread panicked")?;
+    wait_for_writer(store.path(), "thread", Duration::ZERO)?;
+    let command = launch("thread");
     assert_eq!(command.get_program(), "codex");
     assert_eq!(
         command.get_args().collect::<Vec<_>>(),

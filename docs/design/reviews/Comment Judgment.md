@@ -40,6 +40,8 @@ Supply a rationale and exercise the generated rule. Both reviewers passed the re
 “This conversation is open in another app” persisted after dropping the standalone flag. A ready title alone had passed the earlier check.
 With a disposable Codex server holding the writer after client disconnect, explicit local socket attachment reached an input prompt. The status panel showed the original UUID.
 The trial used real Codex and tmux with simulated workspace and pane observations. Delivery to an idle live pane remains a separate check.
+A later isolated check by main with the installed ac, a separate Codex CLI and real Overlord found such an attached client approximate even with the thread ID in its title.
+After the writer cleared, a `--no-daemon` resume of the same UUID read typed input without a Goal, so the resume helper now waits for the writer and never attaches.
 
 Private trial logs are identified by SHA-256.
 

@@ -137,6 +137,7 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, encoding, body)
     };
+    let journal = w.hold_revision();
     let (status, tag, encoding, plain) = state("identity", "none", "full");
     assert_eq!((status, encoding), (200, None));
     assert_eq!(
@@ -183,6 +184,7 @@ fn a_compressed_state_is_smaller_keeps_its_tag_and_still_answers_not_modified() 
         let (status, same, _, body) = state(accept, &tag, "full");
         assert_eq!((status, &same, body.len()), (304, &tag, 0));
     }
+    journal.execute_batch("ROLLBACK").unwrap();
 }
 
 #[test]

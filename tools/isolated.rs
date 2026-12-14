@@ -78,7 +78,6 @@ fn sandbox(targets: &Targets) -> io::Result<Command> {
         .env("HOME", PRIVATE)
         .env("PATH", "/guard:/usr/bin:/bin")
         .env("LANG", "C.UTF-8")
-        .env("PYTHONDONTWRITEBYTECODE", "1")
         .args([
             "--unshare-all",
             "--die-with-parent",

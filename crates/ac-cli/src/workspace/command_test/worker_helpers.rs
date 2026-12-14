@@ -30,6 +30,7 @@ pub(crate) fn assert_worker_taken(task: &Value, name: &str) {
 pub(crate) fn check_limits(
     w: &mut super::Workspace,
     stand: &Overlord,
+    peer: Option<&str>,
     mut pane: Value,
     pass: impl Fn(&super::Workspace) -> std::process::Output,
 ) {
@@ -44,10 +45,28 @@ pub(crate) fn check_limits(
         )
         .unwrap()
     };
+    let observe = |w: &super::Workspace| {
+        let out = pass(w);
+        let Some(name) = peer else {
+            return (out, None);
+        };
+        let tick: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(tick["reserve"]["act"], "busy", "{tick}");
+        let worker = tick["workers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["name"] == name)
+            .unwrap();
+        assert_eq!(tick["act"] == "look", worker["act"] == "look", "{tick}");
+        assert_eq!(out.status.success(), tick["act"] != "look", "{tick}");
+        (out, Some(worker.clone()))
+    };
     let step = |w: &super::Workspace, sample: Value| {
         stand.set(vec![sample]);
-        let out = pass(w);
-        let result: Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
+        let (out, worker) = observe(w);
+        let result =
+            worker.unwrap_or_else(|| serde_json::from_slice(&out.stdout).unwrap_or_default());
         assert!(
             matches!(result["act"].as_str(), Some("look" | "wait")),
             "{result} {}",
@@ -78,7 +97,18 @@ pub(crate) fn check_limits(
     assert_eq!(receipts(), 0);
     db.execute_batch("CREATE TRIGGER refuse_limit BEFORE INSERT ON workspace_comments WHEN NEW.id LIKE 'worker-limit-%' BEGIN SELECT RAISE(IGNORE); END;").unwrap();
     stand.set(vec![pane.clone()]);
-    let refused = pass(w);
+    let (refused, worker) = observe(w);
+    assert!(!refused.status.success());
+    if let Some(worker) = worker {
+        assert_eq!(worker["act"], "look");
+        assert!(
+            worker["says"]
+                .as_str()
+                .unwrap()
+                .contains("notice was not recorded"),
+            "{worker}"
+        );
+    }
     let error = String::from_utf8_lossy(&refused.stderr);
     assert!(error.contains("notice was not recorded"), "{error}");
     assert_eq!(receipts(), 0);

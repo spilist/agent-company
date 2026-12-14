@@ -115,7 +115,7 @@ fn derive(inputs: &BTreeMap<String, String>) -> Vec<(&'static str, String)> {
     out
 }
 
-fn parse(text: &str) -> BTreeMap<String, String> {
+pub(super) fn parse(text: &str) -> BTreeMap<String, String> {
     text.lines()
         .filter_map(|line| {
             let line = line.trim();
@@ -128,6 +128,9 @@ fn parse(text: &str) -> BTreeMap<String, String> {
         })
         .collect()
 }
+
+mod envfile;
+pub(super) use envfile::environment_value;
 
 fn read_file(path: &Path) -> Result<BTreeMap<String, String>> {
     if !path.exists() {
@@ -249,25 +252,6 @@ fn tailscale_fact() -> Option<serde_json::Value> {
     serde_json::from_slice(&output.stdout).ok()
 }
 
-fn overlord_peers(address: &str) -> Option<Vec<String>> {
-    let agent = ureq::Agent::new_with_defaults();
-    let url = format!("{}/api/peers", address.trim_end_matches('/'));
-    let response = agent.get(&url).header("X-Overlord", "ac").call().ok()?;
-    let value: serde_json::Value = response.into_body().read_json().ok()?;
-    let list = value
-        .get("peers")
-        .or_else(|| value.get("result"))?
-        .as_array()?;
-    Some(
-        list.iter()
-            .filter_map(|peer| {
-                peer.get("name")
-                    .and_then(|name| name.as_str())
-                    .map(str::to_owned)
-            })
-            .collect(),
-    )
-}
 pub(super) fn check(path: &Path) -> usize {
     let mut problems: Vec<String> = Vec::new();
     if !path.exists() {
@@ -336,10 +320,10 @@ pub(super) fn check(path: &Path) -> usize {
     }
     problems.extend(crate::workspace::worker::seat_settings::init_problems(&all));
     if let (Some(address), Some(tailnet)) = (inputs.get("OVERLORD"), inputs.get("TAILNET"))
-        && let Some(peers) = overlord_peers(address)
-        && peers.is_empty()
+        && let Ok(roster) = super::delivery::overlord::roster(address.trim_end_matches('/'))
+        && roster.peers.is_empty()
     {
-        problems.push(format!("MISMATCH OVERLORD peer list in {}: overlord at {address} lists no peers. Fix: add each peer with a systemd drop-in (--peer NAME=https://NAME.{tailnet}:7377) and restart the overlord service.", path.display()));
+        problems.push(format!("MISMATCH OVERLORD peer list in {}: overlord at {address} lists no unambiguous remote peers. Fix: add each peer with a systemd drop-in (--peer NAME=https://NAME.{tailnet}:7377) and restart the overlord service.", path.display()));
     }
     for problem in &problems {
         println!("{problem}");

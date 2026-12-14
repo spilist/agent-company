@@ -13,11 +13,43 @@ pub fn peer_candidate(current: bool, fit: bool, mapped: bool, equipped: bool, au
 }
 
 /// A fresh peer start has no session yet: it needs no prior work grant or capability list,
-/// and the host may hold only one open reservation.
+/// and the host must be unoccupied (`peerOccupies`).
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn peer_start(current: bool, fit: bool, mapped: bool, unoccupied: bool) -> bool {
     peer_candidate(current, fit, mapped, true, true, unoccupied)
+}
+
+/// Whether one open reservation keeps its host from another. A reserved row is still being
+/// started; a registered worker works until it reported its task, after which its standing only
+/// leads to the exit (`Worker.lean`), so it keeps its slot on the peer but no longer its host.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_occupies(registered: bool, reported: bool) -> bool {
+    !registered || !reported
+}
+
+/// What a host's `reserve` gets, over all of its open rows. A row still reserved is replayed, so a
+/// lost reply never opens a second reservation; any other occupying row makes the host busy; only a
+/// host whose open rows all retire may get a fresh reservation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeerReserve {
+    Replay,
+    Busy,
+    Fresh,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_reserve(any_reserved: bool, any_occupying: bool) -> PeerReserve {
+    if any_reserved {
+        PeerReserve::Replay
+    } else if any_occupying {
+        PeerReserve::Busy
+    } else {
+        PeerReserve::Fresh
+    }
 }
 
 /// What the controller does with a reserved peer's registration. A registration that already
@@ -75,10 +107,17 @@ pub fn test_marked(existing: bool, additional: bool) -> bool {
     existing || additional
 }
 
+/// A local start is automatic only when the controller confirmed that seat start.
+/// A peer start is automatic only when the controller registered the peer's reservation
+/// for the same session and task. Neither origin can borrow the other's evidence.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn automatic_delivery(local_host: bool, confirmed: bool) -> bool {
-    local_host && confirmed
+pub fn automatic_delivery(local_host: bool, confirmed: bool, peer_registered: bool) -> bool {
+    if local_host {
+        confirmed
+    } else {
+        peer_registered
+    }
 }
 
 #[rustfmt::skip]
@@ -102,6 +141,8 @@ pub enum Pickup {
     InUse,
 }
 
+/// `ready` says the start loop on this host was observed current. Only the local seat tick
+/// is such an observation; a peer's timer is not observed, so a peer never reaches `inUse`.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn pickup(enabled: bool, ready: bool, fit: bool, automatic_work: bool, automatic_test: bool) -> Pickup {
@@ -218,6 +259,26 @@ pub fn choose(last: &Option<String>, candidates: &[Candidate]) -> Option<String>
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for PeerReserve {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Replay" => Self::Replay,
+            "Busy" => Self::Busy,
+            "Fresh" => Self::Fresh,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Replay => serde_json::json!(["Replay"]),
+            Self::Busy => serde_json::json!(["Busy"]),
+            Self::Fresh => serde_json::json!(["Fresh"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for PeerRegister {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -299,11 +360,13 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "offer_current" => offer_current(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_candidate" => peer_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "peer_start" => peer_start(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "peer_occupies" => peer_occupies(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "peer_reserve" => peer_reserve(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_register" => peer_register(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_finish" => peer_finish(Case::read(&args[0]), Case::read(&args[1])).show(),
         "attributed" => attributed(&<Delivery>::read(&args[0])).show(),
         "test_marked" => test_marked(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "automatic_delivery" => automatic_delivery(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "automatic_delivery" => automatic_delivery(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "controller_recent" => controller_recent(Case::read(&args[0])).show(),
         "replace_last" => replace_last(&<Delivery>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "pickup" => pickup(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
