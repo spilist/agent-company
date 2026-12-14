@@ -497,7 +497,7 @@
         {/each}
         </div>
       </div>
-    {:else}{#if knownHosts.has(machine.host.name)}{#if onlineHosts.has(machine.host.name)}<button type="button" class="tree-pane row empty-host empty-action" disabled={busy || readonly} onclick={() => create(machine.host, 'window', null)} title="Start new tmux session in ~"><span class="ag"><span class="add-ic" aria-hidden="true">+</span></span><span class="main"><span class="proj">New session</span><span class="br">~</span></span></button>{:else}<div class="tree-pane row empty-host"><span class="ag"><span>-</span></span><span class="main"><span class="proj">no panes</span><span class="br">-</span></span></div>{/if}{/if}{/each}
+    {:else}{#if knownHosts.has(machine.host.name)}{#if onlineHosts.has(machine.host.name) && !readonly}<button type="button" class="tree-pane row empty-host empty-action" disabled={busy || readonly} onclick={() => create(machine.host, 'window', null)} title="Start new tmux session in ~"><span class="ag"><span class="add-ic" aria-hidden="true">+</span></span><span class="main"><span class="proj">New session</span><span class="br">~</span></span></button>{:else}<div class="tree-pane row empty-host"><span class="ag"><span>-</span></span><span class="main"><span class="proj">no panes</span><span class="br">-</span></span></div>{/if}{/if}{/each}
   </div>
 {:else}<div class="empty">no panes</div>{/each}
 </div>
