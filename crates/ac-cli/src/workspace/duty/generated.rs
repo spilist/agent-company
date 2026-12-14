@@ -1,5 +1,5 @@
 // Generated from workspace/duty/spec/Duty.lean.
-pub const RULES: &str = "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per occurrence, tells nobody when there is no owner or the occurrence was told or has ended. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n";
+pub const RULES: &str = "An occurrence of a standing condition begins when the condition is seen at attention, or has stayed unknown longer than the time its reporter states. It ends when the condition has been reported fine for the settle time its reporter states, or is no longer reported. A passage through unknown or a shorter flap to fine does not end it. Its owner is the session named in the reporter's check file unless that session is unknown, gone or main, in which case it has none. The reporter tells the owner once per open occurrence. Without an owner it tells main only if the check opts in and is still at attention or unknown. A reporter that stays silent longer than its stated time is one outage, whatever the number of its conditions, and the controller tells main once per outage. An outage ends once the reporter has reported again for its settle time. The board says beside an open occurrence whether an owner was told, main was told or nobody yet. Request keys beginning with duty- are reserved: an actor may use only the key of its own post, which ends in its own name.\n";
 
 /// The key of the one post about an occurrence: its number, then its author.
 pub fn duty_key(number: u64, author: &str) -> String {
@@ -43,6 +43,109 @@ pub fn hidden(character: char) -> bool {
         | 917505..=917505
         | 917536..=917631
     )
+}
+
+/// Compare against the previous install until an incident pins that baseline.
+/// The pinned baseline survives pruning of the previous sample.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SampleBasis {
+    Missing,
+    Previous,
+    Pinned,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn sample_basis(active: bool, previous: bool) -> SampleBasis {
+    if active {
+        SampleBasis::Pinned
+    } else if previous {
+        SampleBasis::Previous
+    } else {
+        SampleBasis::Missing
+    }
+}
+
+/// An older opening without a recorded origin can only be acknowledged
+/// if it already committed. Follow-up comments have a deterministic task ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SampleDelivery {
+    Acknowledge,
+    Retire,
+    Send,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn sample_delivery(committed: bool, opening: bool, valid_origin: bool) -> SampleDelivery {
+    if committed {
+        SampleDelivery::Acknowledge
+    } else if opening && !valid_origin {
+        SampleDelivery::Retire
+    } else {
+        SampleDelivery::Send
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn defer_invalid(installed: bool, slow: bool) -> bool {
+    installed && slow
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retain_retired_baseline(active_matches: bool) -> bool {
+    active_matches
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn sample_paused(paused: bool, configured: bool, transient: bool) -> bool {
+    if transient {
+        paused
+    } else {
+        !configured
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retry_full(count: u64, limit: u64) -> bool {
+    limit <= count
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retry_frozen(overflow: bool, replay: bool) -> bool {
+    overflow && !replay
+}
+
+/// Only a measured install can supply recovery evidence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SampleAction {
+    Skip,
+    OpenWork,
+    Evidence,
+    Recover,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn sample_action(configured: bool, active: bool, measured: bool, slow: bool) -> SampleAction {
+    if !measured || (!configured && slow) {
+        SampleAction::Skip
+    } else if active {
+        if slow {
+            SampleAction::Evidence
+        } else {
+            SampleAction::Recover
+        }
+    } else if slow {
+        SampleAction::OpenWork
+    } else {
+        SampleAction::Skip
+    }
 }
 
 /// How long a condition may stay unknown before that is an occurrence, when its reporter states
@@ -214,15 +317,16 @@ pub enum Telling {
     Main,
 }
 
-/// What the reporter does about a condition occurrence: tell its owner, or nobody when it
-/// has none, has been told or has ended.
+/// Tell an eligible owner first. Only a check with an explicit fallback can reach main.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn tell(active: bool, told: bool, owned: bool) -> Telling {
+pub fn tell(active: bool, told: bool, owned: bool, fallback: bool) -> Telling {
     if !active || told {
         Telling::Nothing
     } else if owned {
         Telling::Owner
+    } else if fallback {
+        Telling::Main
     } else {
         Telling::Nothing
     }
@@ -280,6 +384,68 @@ pub fn label(is_outage: bool, x: Placement) -> String {
             } else {
                 "nobody notified · waiting".to_owned()
             }
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for SampleBasis {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Missing" => Self::Missing,
+            "Previous" => Self::Previous,
+            "Pinned" => Self::Pinned,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Missing => serde_json::json!(["Missing"]),
+            Self::Previous => serde_json::json!(["Previous"]),
+            Self::Pinned => serde_json::json!(["Pinned"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for SampleDelivery {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Acknowledge" => Self::Acknowledge,
+            "Retire" => Self::Retire,
+            "Send" => Self::Send,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Acknowledge => serde_json::json!(["Acknowledge"]),
+            Self::Retire => serde_json::json!(["Retire"]),
+            Self::Send => serde_json::json!(["Send"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for SampleAction {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Skip" => Self::Skip,
+            "OpenWork" => Self::OpenWork,
+            "Evidence" => Self::Evidence,
+            "Recover" => Self::Recover,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Skip => serde_json::json!(["Skip"]),
+            Self::OpenWork => serde_json::json!(["OpenWork"]),
+            Self::Evidence => serde_json::json!(["Evidence"]),
+            Self::Recover => serde_json::json!(["Recover"]),
         }
     }
 }
@@ -391,6 +557,14 @@ impl crate::test_lean::Case for Placement {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "sample_basis" => sample_basis(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "sample_delivery" => sample_delivery(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "defer_invalid" => defer_invalid(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "retain_retired_baseline" => retain_retired_baseline(Case::read(&args[0])).show(),
+        "sample_paused" => sample_paused(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "retry_full" => retry_full(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "retry_frozen" => retry_frozen(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "default_unknown_seconds" => default_unknown_seconds().show(),
         "maximum_unknown_seconds" => maximum_unknown_seconds().show(),
         "default_settle_seconds" => default_settle_seconds().show(),
@@ -407,7 +581,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "change" => change(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "outage" => outage(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "owner" => owner(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "tell" => tell(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "tell" => tell(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "tell_outage" => tell_outage(Case::read(&args[0]), Case::read(&args[1])).show(),
         "placed" => placed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "label" => label(Case::read(&args[0]), Case::read(&args[1])).show(),

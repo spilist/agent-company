@@ -9,11 +9,7 @@ pub(super) fn installer(repo: &Path) {
 }
 
 pub(super) fn fixture_link(file: &Path) {
-    std::os::unix::fs::symlink(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/landing-fixture"),
-        file,
-    )
-    .unwrap();
+    std::os::unix::fs::symlink(crate::process_support::fixture_binary(), file).unwrap();
 }
 
 #[test]

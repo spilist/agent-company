@@ -25,6 +25,8 @@ for (const width of [390, 1280]) test(`one goal shows the repository of its othe
     });
     await f.connect(page);
     const goal = page.locator(`[data-goal="${mission}"]`);
+    // Goal lists start folded; open the remaining work as a user would.
+    await goal.getByRole('button', { name: /^2 remaining/ }).click();
     await expect(goal.locator(`[data-task="${task}"]`)).toContainText('overlord');
     await expect(goal.locator(`[data-task="${initial.goals[0].work[0].task}"]`)).not.toContainText(/\b(?:ac|overlord)\b/);
     await page.screenshot({ path: info.outputPath(`goal-${width}.png`) });
@@ -177,9 +179,22 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       const decision = tree.getByRole('link', { name: 'State Ownership.md' });
       await expect(decision).toHaveAccessibleDescription(/SQLite owns/);
       const name = (await decision.getByText('State Ownership.md').boundingBox())!;
-      const preview = (await decision.getByText(/SQLite owns/).boundingBox())!;
-      expect(preview.height).toBeLessThan(2 * name.height);
-      expect(preview.x - (phone ? name.x : name.x + name.width)).toBeLessThan(name.height);
+      const preview = decision.getByText(/SQLite owns/);
+      if (phone) {
+        await expect(preview).toBeHidden();
+        expect(await preview.evaluate(span => {
+          const row = span.parentElement!;
+          const height = row.offsetHeight;
+          span.remove();
+          const difference = height - row.offsetHeight;
+          row.append(span);
+          return difference;
+        })).toBe(0);
+      } else {
+        const box = (await preview.boundingBox())!;
+        expect(box.height).toBeLessThan(2 * name.height);
+        expect(box.x - name.x - name.width).toBeLessThan(name.height);
+      }
       await expect(guide).toBeHidden();
       expect(await tree.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       await page.screenshot({ path: info.outputPath('folders.png') });

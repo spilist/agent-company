@@ -1,0 +1,54 @@
+use serde_json::Value;
+use std::{fs, io, io::Write, path::Path, process::exit};
+
+pub fn run(kind: &str, dir: &Path, args: &[&str]) {
+    if kind == "unit-delay" {
+        if args.is_empty() {
+            let status = std::process::Command::new(dir.join("provider"))
+                .arg("child")
+                .status()
+                .unwrap();
+            assert!(status.success());
+        } else {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            fs::write(dir.join("effect"), "x").unwrap();
+        }
+        return;
+    }
+    let pr: Value = serde_json::from_slice(&fs::read(dir.join("pr")).unwrap()).unwrap();
+    let branch = pr["head"]["ref"].as_str().unwrap();
+    let commit = pr["head"]["sha"].as_str().unwrap();
+    let reference = format!("refs/heads/{branch}");
+    let pushed = dir.join("pushed");
+    let created = dir.join("created");
+    match (kind, args) {
+        ("unit-git", ["rev-parse", "--show-toplevel"]) => println!("{}", dir.display()),
+        ("unit-git", ["remote", "get-url", ..]) => println!("https://github.com/owner/repo.git"),
+        ("unit-git", ["rev-parse", "--verify", ..]) => println!("{commit}"),
+        ("unit-git", ["ls-remote", "--heads", ..]) => {
+            if pushed.exists() {
+                println!("{commit}\t{reference}");
+            }
+        }
+        ("unit-git", args) if args.contains(&"push") => {
+            assert!(args.contains(&format!("--force-with-lease={reference}:").as_str()));
+            writeln!(super::append(&pushed), "push").unwrap();
+            exit(1);
+        }
+        ("unit-gh", args) if args.contains(&"GET") => {
+            if created.exists() && dir.join("visible").exists() {
+                println!("[{pr}]");
+            } else {
+                println!("[]");
+            }
+        }
+        ("unit-gh", args) if args.contains(&"POST") => {
+            let req: Value = serde_json::from_reader(io::stdin().lock()).unwrap();
+            assert_eq!(req["head"], branch);
+            assert_eq!(req["base"], "main");
+            writeln!(super::append(&created), "POST").unwrap();
+            exit(1);
+        }
+        _ => panic!("unexpected {kind} arguments {args:?}"),
+    }
+}

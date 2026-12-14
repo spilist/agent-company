@@ -33,13 +33,13 @@
   import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
-  // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it. `missed` counts failed reads, so a move to the goals tapped before one failed never runs on its own later.
-  let first = $state<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void } | undefined, missed = 0;
+  // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it. `failed` counts failed reads, Safari's silent miss included, so a move to the goals tapped before one failed never runs on its own later.
+  let first = $state<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void } | undefined, failed = 0;
   let fullDecisions = $state<ReturnType<typeof Decisions>>();
   const shown = $derived<First | Workspace | null>(data ?? first);
   const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && (!!loadPending(seen.actor) || composing(seen.actor)), asked);
   let token = $state('');
-  let connected = $state(false);
+  let connected = $state(false), missed = false; // Safari cancels a request as soon as another page opens while it still shows this one: one network miss of the observation waits for the next.
   let busy = $state(false);
   let activeSubmission = $state('');
   let loaded = $state(false);
@@ -209,7 +209,7 @@
     if (!token || refreshing) return;
     refreshing = true; refreshAfterCommit = false;
     const sent = token, firstOnly = !data && firstWanted(first), known = firstOnly ? first && firstTag : data && tag;
-    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller;
+    const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
     try {
       const response = await fetch(`${endpoint}/state`, { headers: { 'AC-View': firstOnly ? 'first' : 'board', Authorization: `Bearer ${sent}`, ...(known ? { 'If-None-Match': known } : {}) }, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
       // An answer to a key no longer in use belongs to nobody on this page.
@@ -218,7 +218,7 @@
       const unchanged = response.status === 304 && (firstOnly ? first : data);
       if (!response.ok && !unchanged) throw new Error(response.status === 401 ? 'The access key was not accepted.' : `Workspace unavailable (${response.status}).`);
       const answer: First | Workspace = unchanged || await response.json();
-      if (controller.signal.aborted || token !== sent) return;
+      if (controller.signal.aborted || token !== sent) return; missed = false; answered = true; // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
       if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
@@ -239,8 +239,8 @@
       data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
       if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); }
     } catch (cause) {
-      if (controller.signal.aborted) return;
-      ++missed; connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
+      if (controller.signal.aborted) return; ++failed; if (cause instanceof TypeError && !answered && connected && !missed) { missed = true; return; }
+      connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
     } finally { // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
       refreshing = false; if (refreshAfterCommit) void refresh(); else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(); }
     if (rejected) { rejected = false; first = null; firstTag = ''; queued = undefined; asked = false; if (!await identify() && !token) needsLogin = true; }
@@ -410,7 +410,7 @@
     {#key sideKey}<Sidebar whole={() => need()} disclosure={!wide && !menu ? { active: inlinePanel, toggle: togglePanel } : undefined} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered}>
       {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : 'Only decisions and boards are loaded.'} <button type="button" disabled={asked} onclick={() => need()}>Open new request, goals and conversations</button></p>
-        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} goals={() => { const at = missed; need(() => { if (missed === at) fullDecisions?.toGoals(); }); }} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} />
+        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} goals={() => { const at = failed; need(() => { if (failed === at) fullDecisions?.toGoals(); }); }} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} />
       {:else if view === 'links'}
         <Links {data} {root} zoom={zoomTo} />
       {:else}
@@ -421,7 +421,7 @@
           <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
           <Decisions bind:this={fullDecisions} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
           {#if repository && data.actor === 'commander'}{#key repository.slug}<Releases {repository} sessions={data.sessions} {send} disabled={blocked} />{/key}{/if}
-          <Goals {data} {root} zoom={zoomTo} {enter} {repo} />
+          <Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Retro {data} {open} />
           {#if !main?.session}<p class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</p>{/if}

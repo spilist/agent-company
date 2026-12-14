@@ -1,9 +1,13 @@
 use super::{Connection, Result, generated, main_history, ws_generated};
+use rusqlite::OptionalExtension;
 
-pub(super) const UNREAD: &str = r#"
+// Only the receipt differs. A provisional send counts for delivery, never for a worker read.
+macro_rules! selected {
+    ($missing:literal) => {
+        concat!(r#"
 FROM delivery_posts c
 WHERE thread=?1 AND not_own(c.actor,?2)
-AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)
+AND "#, $missing, r#"
 AND selected(
     COALESCE(c.receiver=?2,0),
     EXISTS(SELECT 1 FROM workspace_answers a JOIN workspace_questions q ON q.id=a.question
@@ -24,7 +28,46 @@ AND selected(
     COALESCE(json_extract(c.source,'$.kind'),'message'))
 AND incoming(c.route_role IS 'main' AND c.receiver IS ?2,c.main_author,
     EXISTS(SELECT 1 FROM prior_main p WHERE p.comment=c.id AND p.digest=c.latest_digest))
-"#;
+"#)
+    };
+}
+
+pub(super) const UNREAD: &str = selected!(
+    "outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)"
+);
+
+const UNCONFIRMED: &str = selected!(
+    "NOT EXISTS(SELECT 1 FROM main_events e
+    WHERE e.operation='acknowledge' AND e.session=?2 AND e.thread=c.thread
+    AND e.comment=c.id AND e.digest=c.latest_digest)"
+);
+
+/// Check in the report transaction so an intervening post or edit forces another read.
+pub(in crate::workspace) fn check_report(db: &Connection, task: &str, session: &str) -> Result<()> {
+    let engine = super::store::load_session(db, session)?.engine;
+    if !generated::needs_read_receipt(&engine) {
+        return Ok(());
+    }
+    rules(db)?;
+    super::prior::refresh(db)?;
+    let mut missing = db.prepare(&format!(
+        "SELECT c.id {UNCONFIRMED} ORDER BY c.sequence LIMIT 1"
+    ))?;
+    let mut assigned = db.prepare(
+        "SELECT id FROM workspace_threads WHERE session=?1
+        AND json_extract(target,'$.kind')='task' AND json_extract(target,'$.id')=?2 ORDER BY rowid",
+    )?;
+    for thread in assigned.query_map([session, task], |r| r.get::<_, String>(0))? {
+        let thread = thread?;
+        if let Some(id) = missing
+            .query_row([thread.as_str(), session], |row| row.get::<_, String>(0))
+            .optional()?
+        {
+            return Err(format!("Before reporting, read message {id} on {thread} with ac workspace show and acknowledge the digest you read as {session}. Then retry the report.").into());
+        }
+    }
+    Ok(())
+}
 
 /// Gives the unread selection its rule: SQLite asks the translated rules for each message.
 pub(super) fn rules(db: &Connection) -> Result<()> {

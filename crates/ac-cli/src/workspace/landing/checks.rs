@@ -20,9 +20,64 @@ pub(super) fn snapshot(db: &Connection, work: &Work) -> Result<Value> {
         )
         .optional()?;
     Ok(row
-        .map(|s| serde_json::from_str(&s))
+        .map(|s| serde_json::from_str(&s).map(Value::Object))
         .transpose()?
         .unwrap_or_default())
+}
+
+/// The recorded publication lane. A ready check is kept for final validation; an older decision
+/// check is dropped because the answer is being checked against a new integration.
+pub(super) fn publish(db: &Connection, work: &Work) -> Result<()> {
+    let mut next = snapshot(db, work)?;
+    if next["ready"] != true {
+        next = serde_json::json!({});
+    }
+    next["publishing"] = serde_json::json!(true);
+    db.execute(
+        "INSERT OR REPLACE INTO landing_checks VALUES(?1,?2)",
+        params![work.report, next.to_string()],
+    )?;
+    Ok(())
+}
+
+/// A claim is a real publication attempt, so rotation counts claims, never elapsed passes.
+pub(super) fn claim(db: &Connection, work: &Work) -> Result<()> {
+    publish(db, work)?;
+    // A delivered report starts its own count; repeated claims of the same report rotate it.
+    db.execute(
+        "INSERT INTO landing_progress(task,report,status,attempts) VALUES(?1,?2,'active',1)
+         ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='active',
+           attempts=CASE WHEN landing_progress.report=excluded.report
+             THEN landing_progress.attempts+1 ELSE 1 END",
+        params![work.task, work.report],
+    )?;
+    Ok(())
+}
+
+/// A failed final check invalidates its readiness. Only a parked decision still
+/// needs the previous head. A pending merge has its own durable fence.
+pub(super) fn yield_lane(db: &Connection, work: &Work) -> Result<()> {
+    db.execute(
+        "DELETE FROM landing_checks WHERE report=?1 AND json_type(snapshot,'$.ready') IS NOT 'false'",
+        [&work.report],
+    )?;
+    db.execute(
+        "UPDATE landing_checks SET snapshot=json_remove(snapshot,'$.publishing')
+         WHERE report=?1 AND json_type(snapshot,'$.publishing') IS NOT NULL",
+        [&work.report],
+    )?;
+    Ok(())
+}
+
+fn attempts(db: &Connection, work: &Work) -> Result<u64> {
+    let count: Option<i64> = db
+        .query_row(
+            "SELECT attempts FROM landing_progress WHERE task=?1 AND report=?2",
+            params![work.task, work.report],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(count.unwrap_or(0).max(0) as u64)
 }
 
 pub(super) fn reserve(tx: &Connection, work: &Work, check: &Value) -> Result<bool> {
@@ -51,17 +106,28 @@ pub(super) fn record(db: &Connection, work: &Work, facts: &Value) -> Result<()> 
     if facts["action"] == "done" {
         // Main advanced. An outstanding question still refers to the original head.
         db.execute(
-            "DELETE FROM landing_checks WHERE CASE WHEN json_valid(snapshot) THEN json_type(snapshot,'$.ready')='true' ELSE 0 END",
+            "DELETE FROM landing_checks WHERE CASE WHEN json_valid(snapshot) THEN json_type(snapshot,'$.ready')='true' OR json_type(snapshot,'$.publishing')='true' ELSE 0 END",
             [],
         )?;
     }
     if facts["check"].is_object() {
+        let mut check = facts["check"].clone();
+        // Final validation keeps the lane through merge and installation. A parked decision
+        // check has no lane and waits for its own answer.
+        if check["ready"] == true && snapshot(db, work)?["publishing"] == true {
+            check["publishing"] = serde_json::json!(true);
+        }
         db.execute(
             "INSERT OR REPLACE INTO landing_checks VALUES(?1,?2)",
-            params![work.report, facts["check"].to_string()],
+            params![work.report, check.to_string()],
         )?;
-    } else {
-        db.execute("DELETE FROM landing_checks WHERE report=?1", [&work.report])?;
+    } else if generated::serial_release(
+        facts["action"] == "retry" || facts["action"] == "done",
+        facts["terminal_hold"] == true,
+        facts["ci"] == "pending" || facts["queue"] == true || facts["flight"] == true,
+    ) {
+        // A failed observation is not evidence that the current attempt has stopped.
+        yield_lane(db, work)?;
     }
     Ok(())
 }
@@ -140,32 +206,127 @@ pub(super) fn recover(
     }
 }
 
-pub(super) fn select(db: &Connection, candidates: &mut Vec<(String, Work)>) -> Result<()> {
-    let mut query = db.prepare("SELECT report FROM landing_install_fence")?;
-    let owners = query
-        .query_map([], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut ready = None;
-    for (_, work) in candidates.iter() {
-        if owners.is_empty() && snapshot(db, work).is_ok_and(|s| s["ready"] == true) {
-            ready = Some(work.report.clone());
-            break;
+/// Choose the one report that may publish next.
+///
+/// A fence owner keeps its lane through installation. Otherwise the recorded publication lane is
+/// resumed, a parked report yields it, and a ready report is chosen before a first attempt. Every
+/// other candidate waits for its turn, ordered by attempts and then delivery time, so a report
+/// that cannot progress does not starve later ones.
+pub(super) fn select(
+    db: &Connection,
+    candidates: &mut Vec<(String, Work)>,
+    guarded: bool,
+    mut parked: impl FnMut(&Work, &Value) -> bool,
+) -> Result<Vec<String>> {
+    let mut holds = Vec::new();
+    let owners: Vec<(String, String)> = {
+        let mut query = db.prepare("SELECT task, report FROM landing_install_fence")?;
+        query
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    if let Some((task, report)) = owners.first() {
+        candidates.retain(|(_, work)| {
+            generated::serial_turn(
+                &work.task == task && &work.report == report,
+                owners.len() as u64,
+            )
+        });
+        if candidates.len() != 1 {
+            return Err(
+                "Reconcile outstanding landing reservations before starting the ac queue".into(),
+            );
+        }
+        publish(db, &candidates[0].1)?;
+        return Ok(holds);
+    }
+    let holders: Vec<(String, String)> = {
+        let mut query = db.prepare(
+            "SELECT p.task, c.report FROM landing_checks c
+             LEFT JOIN landing_progress p ON p.report=c.report
+             WHERE CASE WHEN json_valid(c.snapshot) THEN json_type(c.snapshot,'$.publishing')='true' ELSE 0 END",
+        )?;
+        query
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                    r.get(1)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    if holders.len() > 1 {
+        return Err("Reconcile multiple publication lanes before starting the ac queue".into());
+    }
+    if let Some((task, report)) = holders.first() {
+        if let Some(position) = candidates
+            .iter()
+            .position(|(_, work)| &work.report == report)
+        {
+            let check = snapshot(db, &candidates[position].1)?;
+            if check["ready"] == false && parked(&candidates[position].1, &check) {
+                yield_lane(db, &candidates[position].1)?;
+            } else {
+                let chosen = candidates.remove(position);
+                candidates.clear();
+                candidates.push(chosen);
+                return Ok(holds);
+            }
+        } else if guarded {
+            return Err(
+                "Reconcile the recorded publication lane before starting the ac queue".into(),
+            );
+        } else {
+            yield_lane(
+                db,
+                &Work {
+                    task: task.clone(),
+                    report: report.clone(),
+                    commit: String::new(),
+                },
+            )?;
         }
     }
-    candidates.retain(|(_, work)| {
-        generated::serial_turn(
-            owners.contains(&work.report),
-            ready.as_ref() == Some(&work.report),
-            ready.is_some(),
-            owners.len() as u64,
-        )
-    });
-    if !owners.is_empty() && candidates.len() != 1 {
-        return Err(
-            "Reconcile outstanding landing reservations before starting the ac queue".into(),
-        );
+    let mut choice = None;
+    let (mut prior_ready, mut prior_attempts) = (false, 0);
+    for (index, (_, work)) in candidates.iter().enumerate() {
+        // Only a candidate's own decode error is local. Storage failures and the
+        // fenced owner above must still stop publication.
+        let check = match snapshot(db, work) {
+            Ok(check) => check,
+            Err(error) if error.is::<serde_json::Error>() => {
+                holds.push(format!(
+                    "Queue report {} held. Unreadable saved check. {error}",
+                    work.report
+                ));
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        let waiting = check["ready"] == false && parked(work, &check);
+        let ready = check["ready"] == true;
+        let count = attempts(db, work)?;
+        if generated::serial_prefer(
+            waiting,
+            choice.is_none(),
+            ready,
+            prior_ready,
+            count,
+            prior_attempts,
+        ) {
+            choice = Some(index);
+            (prior_ready, prior_attempts) = (ready, count);
+        }
     }
-    Ok(())
+    let Some(index) = choice else {
+        candidates.clear();
+        return Ok(holds);
+    };
+    let chosen = candidates.remove(index);
+    candidates.clear();
+    claim(db, &chosen.1)?;
+    candidates.push(chosen);
+    Ok(holds)
 }
 
 pub(in crate::workspace) fn load(db: &Connection) -> Result<u64> {
@@ -187,70 +348,5 @@ pub(in crate::workspace) fn load(db: &Connection) -> Result<u64> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn another_pass_cannot_enter_and_a_restart_resumes_only_the_owner() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("journal.sqlite3");
-        let queue = || {
-            ["decision", "older", "owner"]
-                .map(|name| {
-                    (
-                        String::new(),
-                        Work {
-                            task: name.into(),
-                            report: name.into(),
-                            commit: "a".repeat(40),
-                        },
-                    )
-                })
-                .to_vec()
-        };
-        let lock = super::super::lock(dir.path()).unwrap();
-        std::thread::scope(|scope| {
-            scope.spawn(|| assert!(super::super::lock(dir.path()).is_err()));
-        });
-        let db = Connection::open(&path).unwrap();
-        db.execute_batch("CREATE TABLE landing_progress(report TEXT,status TEXT);
-            CREATE TABLE landing_install_fence(task TEXT PRIMARY KEY, report TEXT, merged_commit TEXT);").unwrap();
-        prepare(&db).unwrap();
-        let mut items = queue();
-        select(&db, &mut items).unwrap();
-        assert_eq!(items.len(), 3);
-        let ready = json!({"ready":true});
-        for (_, work) in &items[1..] {
-            record(&db, work, &json!({"check":ready})).unwrap();
-        }
-        select(&db, &mut items).unwrap();
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].1.task, "older");
-        let owner = &queue()[2].1;
-        db.execute(
-            "INSERT INTO landing_install_fence VALUES('decision','decision',?1)",
-            [&owner.commit],
-        )
-        .unwrap();
-        recover(&db, &queue(), false, false).unwrap();
-        assert!(recover(&db, &queue(), true, false).is_err());
-        assert!(!reserve(&db, owner, &ready).unwrap());
-        recover(&db, &queue(), true, false).unwrap();
-        assert!(recover(&db, &queue(), false, true).is_err());
-        assert!(reserve(&db, &items[0].1, &ready).is_err());
-        drop(db);
-        // A parallel test may fork while this descriptor is open. Release the shared
-        // file description explicitly before simulating an immediate new pass.
-        lock.unlock().unwrap();
-        drop(lock);
-        let _lock = super::super::lock(dir.path()).unwrap();
-        let db = Connection::open(path).unwrap();
-        let mut items = queue();
-        select(&db, &mut items).unwrap();
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].1.task, "owner");
-        assert!(reserve(&db, owner, &ready).unwrap());
-        assert!(select(&db, &mut Vec::new()).is_err());
-    }
-}
+#[path = "checks_tests.rs"]
+mod tests;
