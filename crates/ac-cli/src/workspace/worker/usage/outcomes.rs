@@ -178,5 +178,6 @@ fn only_first_verified_product_change_counts_across_periods() -> Result<()> {
     assert_eq!(later.len(), 6);
     assert_eq!(later.iter().filter(|t| t["counted"] == true).count(), 1);
     assert_eq!(later[0]["task"], "another");
+    assert_eq!(later[0]["counted"], true);
     Ok(())
 }

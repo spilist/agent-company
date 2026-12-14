@@ -73,7 +73,7 @@
           <small>Input {number(g.input)} · Output {number(g.output)}<br />
             {#if g.partial && g.noncached !== null}Input including writes {number(g.noncached)}<br />{/if}
             Cache read {number(g.read)} · Write {number(g.write)}<br />
-            {stamp(g.at)}{g.partial ? ' · Partial' : ''}</small>
+            {stamp(g.at)}{g.partial ? ' · Missing fields' : ''}</small>
         {/each}
       {/if}
     {/each}
@@ -86,7 +86,7 @@
     <h3>Local coverage</h3>
     <small>— means unobserved. Totals include known amounts only. Registered sessions and discovered children, including finished work.</small>
     {#each Object.entries(report.coverage) as [cli, [all, missing, partial]]}
-      <div>{cli} · {all} sources · {missing} unavailable · {partial} partial</div>
+      <div>{cli} · {all} source{all === 1 ? '' : 's'} · {missing} unavailable · {partial} incomplete reads</div>
     {/each}
   {/if}
 </section>

@@ -392,6 +392,8 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await expect(panel).toContainText('143 observed tokens');
     await expect(panel).toContainText('Cache read 600');
     await expect(panel).toContainText('Input including writes 40');
+    await expect(panel).toContainText('Missing fields');
+    await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
     await expect(panel).toContainText('No weekly readings');
     await panel.getByText(/1 accepted/).click();
     await expect(panel).toContainText('Tokens per change unavailable');
