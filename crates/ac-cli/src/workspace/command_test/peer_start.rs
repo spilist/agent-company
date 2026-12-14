@@ -218,6 +218,7 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let task = |v: &Value| v["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap().clone();
     let successor = task(&w.show())["current_sortie"].clone();
     assert!(successor.is_string());
+    w.reject("late-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     // Each key reads only its own session: a named session in the query changes nothing.
     let theirs = observed(&w, "other", TASK);
     assert_eq!((theirs["taken"].clone(), theirs["assigned"].clone(), theirs["provider_session"].clone()), (json!(true), json!(true), json!("other-native")));
@@ -398,8 +399,11 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert!(registered["last"].is_null());
     let working = peer.step(&w);
     assert_eq!((working["workers"][0]["act"].clone(), working["reserve"]["act"].clone()), (json!("wait"), json!("busy")), "an unreported worker occupies its host: {working}");
-    // The worker takes and reports with its own key.
-    w.apply("peer-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
+    // Use the snapshot the peer can actually read before take.
+    let view = success(Command::new(env!("CARGO_BIN_EXE_ac")).args(["workspace","show",&w.endpoint]).arg(&kept).output().unwrap());
+    let assigned = thread(&view, TASK);
+    assert_eq!(assigned["session"], name);
+    w.apply("peer-take", &name, json!({"operation":"take","task":TASK,"expected":assigned["basis"]["task"]["expected"]}));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["current_sortie"].clone();
     w.apply("peer-report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"A peer started me.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
     assert_eq!(observed(&w, &name, TASK)["reported"], true);
@@ -419,6 +423,9 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(thread(&view, TASK)["session"], MAIN);
     let task = view["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap().clone();
     assert_eq!(task["state"]["phase"], "reported");
+    assert_eq!(task["sorties"].as_array().unwrap().len(), 1);
+    assert_eq!(task["sorties"][0]["owner"], name);
+    assert_eq!(task["reports"][0]["actor"], name);
     assert!(!kept.exists() && !w.credential(&name).exists());
     assert!(ledger(&w).iter().any(|(n, h, s)| *n == name && h == "fixture" && s == "finished"));
     assert_eq!(routes::machine(&w, "codex")["last"]["seat_start"], json!(true), "a finished start keeps its delivery");
