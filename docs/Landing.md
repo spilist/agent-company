@@ -149,7 +149,11 @@ journalctl --user -u agent-company-workspace.service -f
 The supervisor publishes and checks one integration at a time against the current base.
 A report waiting on a decision or repair yields the publication lane to the next report; a run, merge or installation in flight keeps it.
 It keeps a pending decision on its original head and checks other reports while the question is open.
-A ready report gets the next merge turn; otherwise the least-attempted waiting report is published. The supervisor repeats verification, review and approval checks under the installation fence.
+A ready report goes first.
+An explicit installation choice for the latest report with a current review and base gets one recheck before new reports.
+Within each group the supervisor picks the report with the fewest attempts, breaking ties by delivery order.
+Claiming the recheck consumes the saved decision snapshot.
+The supervisor repeats verification, review and approval checks under the installation fence.
 Watch the task conversation and the journal for the integrated PR number and head.
 Check that the PR head has current main and the report commit as parents.
 The queue sends main a report notice for the integration.
