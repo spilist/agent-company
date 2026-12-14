@@ -194,11 +194,7 @@ pub(super) fn parked(w: &mut Workspace, root: &Path, turn: usize, task: &str, he
         .unwrap()
             == turn as i64 + 1
     });
-    wait(root, "installation notice", || {
-        w.show()["comments"].as_array().unwrap().iter().any(|c| {
-            c["thread"] == task && c["id"].as_str().unwrap().starts_with("install-needed-")
-        })
-    });
+    wait(root, "installation notice", || notified(w, task));
     if turn == 1 {
         receive(w, root, &db, task, head);
     }
@@ -306,4 +302,12 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
         1
     );
     stand.set(vec![]);
+}
+
+pub(super) fn notified(w: &Workspace, task: &str) -> bool {
+    w.show()["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["thread"] == task && c["id"].as_str().unwrap().starts_with("install-needed-"))
 }
