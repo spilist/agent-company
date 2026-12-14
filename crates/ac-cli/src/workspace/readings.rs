@@ -65,14 +65,25 @@ pub fn retract(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     )
 }
 
-/// Ends a reporter that stopped, on the word of a session that manages the workspace. Its
-/// readings are removed only while every one still carries the named time of its last report, so
-/// a report that arrived since refuses the request and changes nothing; its occurrences settle as
-/// for any reporter with no readings left. Its reports, this request and the ended occurrences
-/// stay recorded, and a later report stands as any report.
+/// Each committed observe replaces the entire set. Retraction leaves the remaining
+/// subjects on that same report, and replay inserts no new request.
+pub fn report_sequence(db: &Connection, reporter: &str) -> Result<Option<u64>> {
+    Ok(db
+        .prepare_cached(
+            "SELECT MAX(sequence) FROM workspace_requests
+             WHERE json_extract(request,'$.command.operation')='observe'
+             AND json_extract(request,'$.actor')=?1",
+        )?
+        .query_row([reporter], |row| row.get::<_, Option<i64>>(0))?
+        .map(u64::try_from)
+        .transpose()?)
+}
+
+/// End only the report the manager saw, even if the next report has the same time.
 pub fn end_reporter(db: &Connection, request: &Request, at: &str) -> Result<Value> {
     let generated::Command::EndReporter {
         reporter,
+        report_sequence: expected,
         observed_at,
         reason,
     } = &request.command
@@ -89,22 +100,25 @@ pub fn end_reporter(db: &Connection, request: &Request, at: &str) -> Result<Valu
     if subjects.is_empty() {
         return Err(format!("{reporter} reports no readings to end").into());
     }
-    if subjects.iter().any(|(_, time)| time != observed_at) {
-        return Err(
-            format!("{reporter} has reported since {observed_at}; nothing was ended").into(),
-        );
+    if report_sequence(db, reporter)? != Some(*expected)
+        || subjects.iter().any(|(_, time)| time != observed_at)
+    {
+        return Err(format!(
+            "{reporter} no longer matches report {expected} at {observed_at}; nothing was ended"
+        )
+        .into());
     }
-    db.execute("DELETE FROM workspace_readings WHERE source=?1", [reporter])?;
-    super::duty::settle(db, at, Some(reporter))?;
     let ended: Vec<Value> = db
-        .prepare("SELECT id,kind,subject,began_at FROM workspace_occurrences WHERE source=?1 AND ended_at=?2 ORDER BY id")?
-        .query_map(params![reporter, at], |row| {
+        .prepare("SELECT id,kind,subject,began_at FROM workspace_occurrences WHERE source=?1 AND ended_at IS NULL ORDER BY id")?
+        .query_map([reporter], |row| {
             Ok(json!({"id":row.get::<_, i64>(0)?,"kind":row.get::<_, String>(1)?,"subject":row.get::<_, String>(2)?,"began_at":row.get::<_, String>(3)?}))
         })?
         .collect::<rusqlite::Result<_>>()?;
+    db.execute("DELETE FROM workspace_readings WHERE source=?1", [reporter])?;
+    super::duty::settle(db, at, Some(reporter))?;
     let removed: Vec<String> = subjects.into_iter().map(|(subject, _)| subject).collect();
     Ok(
-        json!({"reporter":reporter,"observed_at":observed_at,"reason":reason,"removed":removed,"ended":ended,"recorded_at":at}),
+        json!({"reporter":reporter,"report_sequence":expected,"observed_at":observed_at,"reason":reason,"removed":removed,"ended":ended,"recorded_at":at}),
     )
 }
 
@@ -233,6 +247,7 @@ pub fn all(db: &Connection) -> Result<Vec<Condition>> {
                 summary: reading.summary,
                 since,
                 observed_at,
+                report_sequence: None,
                 valid_seconds: valid,
                 occurrence: None,
             }

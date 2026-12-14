@@ -9,10 +9,11 @@ EXTENDS Naturals, DutyRules
 \* stored. A post is the comment whose identity is the outage's number, written with the record
 \* in one transaction; main is assumed to have a conversation. Fault names a deliberately broken
 \* variant; "none" is the implementation.
-\* Main may end the reporter: it reads the time of the reporter's last report from the board, and
+\* Main may end the reporter: it reads the sequence of the reporter's last report from the board, and
 \* later asks to end that report. The ending removes the reporter's readings in one transaction only
 \* if no report arrived since; without readings the controller sees no silence and the outage ends.
-\* version counts stored reports, rows says whether the reporter has readings, seen is the version
+\* version counts stored reports (the rank of the committed observe sequence for this reporter).
+\* rows says whether the reporter has readings, seen is the version
 \* main read and endedAt the version an ending removed.
 CONSTANTS Quiets, Ticks, Reports, Fault
 
@@ -104,7 +105,7 @@ Report == /\ quiet = "reporting" /\ version < Reports
           /\ rows' = TRUE
           /\ UNCHANGED <<quiet, calm, quiets, longs, unseen, active, number, ends, last, posts, ticks, seen, endedAt>>
 
-\* Main reads the board, at any moment, and keeps the time of the last report it saw.
+\* Main reads the board, at any moment, and keeps the sequence of the last report it saw.
 Read == /\ seen' = version
         /\ UNCHANGED <<quiet, calm, quiets, longs, unseen, active, number, ends, last, posts, ticks, version, rows, endedAt>>
 

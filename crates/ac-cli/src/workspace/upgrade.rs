@@ -124,6 +124,7 @@ pub(super) fn pending(store: &Path) -> Option<Condition> {
         ),
         since: since.into(),
         observed_at: since.into(),
+        report_sequence: None,
         valid_seconds: 0,
         occurrence: None,
     })
