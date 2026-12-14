@@ -1,16 +1,12 @@
 //! Nothing is typed into an OpenCode worker on a peer: Overlord cannot vouch that its input is empty
 //! or that nobody types into it meanwhile, so it refuses the exit as it refuses any guarded input.
 //! After its report the worker keeps its slot, and every tick names the pane and asks its owner to
-//! keep any draft and quit it. The person's quit ends the pane, and the next tick returns the slot,
-//! even after main took the conversation back. Overlord's refusal is tested with the daemon.
+//! copy out any unsent text and quit it. The person's quit ends the pane, and the next tick returns
+//! a clean slot, even after main took the conversation back. A listing that merely misses the pane
+//! returns nothing. Overlord's refusal itself is tested with the daemon.
 use super::*;
 
 use super::super::super::delivery::worker_helpers::peer_entry as entry;
-
-/// What Overlord accepted to type into the CLI whose session is SESSION.
-fn typed(peer: &Peer, session: &str) -> usize {
-    peer.stand.posts(200).iter().filter(|p| p["expect_session_id"] == session).count()
-}
 
 #[test]
 fn a_reported_opencode_worker_keeps_its_slot_until_a_person_quits_it() {
@@ -34,7 +30,7 @@ fn a_reported_opencode_worker_keeps_its_slot_until_a_person_quits_it() {
     peer.stand.set(vec![opencode("idle")]);
     let unreported: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
     assert_eq!(entry(&unreported, &name)["says"], "Look: the agent rests with taken work unreported", "{unreported}");
-    assert_eq!(peer.stand.posts(409).len() + typed(&peer, "native-180"), 0, "nothing is typed before the report");
+    assert_eq!(peer.stand.posts(409).len(), 0, "nothing is asked to be typed before the report");
     let view = w.show();
     let original = view["comments"].as_array().unwrap().iter().find(|c| c["thread"] == TASK).unwrap().clone();
     w.apply("read", &name, json!({"operation":"acknowledge","thread":TASK,"comment":original["id"],"digest":original["source"]["snapshot"]}));
@@ -52,11 +48,18 @@ fn a_reported_opencode_worker_keeps_its_slot_until_a_person_quits_it() {
         assert!(!held.status.success(), "a held worker needs a person: {tick_json}");
         let says = entry(&tick_json, &name)["says"].as_str().unwrap_or_default().to_owned();
         assert!(says.starts_with(&format!("Look: Worker {name} exit blocked in pane %5")), "{says}");
-        assert!(says.ends_with("Ask the pane owner to keep any draft and quit the agent in pane %5, and the next peer tick releases the slot."), "{says}");
+        assert!(says.ends_with("Ask the pane owner to copy out any unsent text, then quit the agent in pane %5, not its window, and the next peer tick releases a clean slot."), "{says}");
         assert_eq!(peer.stand.posts(409).len(), tick, "one refused exit per tick");
+        // Each exit asked Overlord's guard, which is what keeps a draft: the real daemon refuses it.
+        let asked = peer.stand.posts(409).last().cloned().unwrap();
+        assert_eq!((asked["expect_session_id"].clone(), asked["expect_idle"].clone()), (json!("native-180"), json!(true)), "{asked}");
     }
-    assert_eq!(typed(&peer, "native-180"), 0, "nothing reached the prompt");
     assert!(!files.join("exit").exists());
+    assert_eq!(ledger(&w).iter().map(|(_, _, s)| s.clone()).collect::<Vec<_>>(), ["registered"]);
+    // A listing without the pane, as a tmux error gives while OpenCode still runs, releases nothing.
+    peer.stand.set(vec![]);
+    let missing: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
+    assert_eq!(entry(&missing, &name)["says"], "Look: the pane is gone and no exit was typed", "{missing}");
     assert_eq!(ledger(&w).iter().map(|(_, _, s)| s.clone()).collect::<Vec<_>>(), ["registered"]);
     // The person quits OpenCode with work left in the slot: `enter` writes the status and the
     // window, which runs it by exec, ends with it. The slot is held and the look says why.
@@ -75,5 +78,5 @@ fn a_reported_opencode_worker_keeps_its_slot_until_a_person_quits_it() {
     let released: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
     assert_eq!((entry(&released, &name)["act"].clone(), entry(&released, &name)["standing"].clone()), (json!("release"), json!("released")), "{released}");
     assert_eq!(ledger(&w).iter().find(|(n, _, _)| *n == name).map(|(_, _, s)| s.as_str()), Some("finished"), "the released slot ends its row; the revised task is reserved anew");
-    assert_eq!(typed(&peer, "native-180"), 0);
+    assert!(peer.stand.posts(200).iter().all(|p| p["expect_session_id"] != "native-180"), "Overlord typed nothing into the worker");
 }

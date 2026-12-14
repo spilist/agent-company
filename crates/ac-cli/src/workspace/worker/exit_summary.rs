@@ -5,7 +5,8 @@ pub fn exit_summary(name: &str, pane: &str, reason: &str) -> String {
 }
 
 /// The same for a worker a peer follows. Its next tick tries the exit again by itself, and once a
-/// person quit the agent it releases the slot (`stand` in Worker.lean).
+/// person quit the agent it releases a clean slot (`stand` in Worker.lean); closing the window
+/// instead kills `enter` before it writes the exit status, and the slot stays held.
 pub fn peer_exit_summary(name: &str, pane: &str, reason: &str) -> String {
     let then = "and the next peer tick tries the exit again";
     summary(
@@ -13,7 +14,7 @@ pub fn peer_exit_summary(name: &str, pane: &str, reason: &str) -> String {
         pane,
         reason,
         then,
-        "and the next peer tick releases the slot",
+        "and the next peer tick releases a clean slot",
     )
 }
 
@@ -45,7 +46,7 @@ fn summary(name: &str, pane: &str, reason: &str, then: &str, quit: &str) -> Stri
             "Input in pane {pane} is not confirmed empty. Ask the pane owner to check, {then}."
         ),
         "agent does not report whether its input is clear" => format!(
-            "Nothing is typed, since a draft cannot be ruled out. Ask the pane owner to keep any draft and quit the agent in pane {pane}, {quit}."
+            "Nothing is typed. Ask the pane owner to copy out any unsent text, then quit the agent in pane {pane}, not its window, {quit}."
         ),
         "pane is in a tmux mode" => {
             format!("Exit tmux mode in pane {pane}, {then}.")
@@ -101,7 +102,7 @@ mod tests {
             ),
             (
                 "overlord: agent does not report whether its input is clear",
-                "Ask the pane owner to keep any draft and quit the agent in pane %5, then run ac worker pass",
+                "Ask the pane owner to copy out any unsent text, then quit the agent in pane %5, not its window, then run ac worker pass",
             ),
             (
                 "overlord: pane is in a tmux mode",
@@ -140,7 +141,7 @@ mod tests {
             unread.starts_with("Worker ar-3dcd567aa0f728f4-2 exit blocked in pane %125"),
             "{unread}"
         );
-        assert!(unread.ends_with("Ask the pane owner to keep any draft and quit the agent in pane %125, and the next peer tick releases the slot."), "{unread}");
+        assert!(unread.ends_with("Ask the pane owner to copy out any unsent text, then quit the agent in pane %125, not its window, and the next peer tick releases a clean slot."), "{unread}");
         assert!(
             !unread.contains("tries the exit again") && !unread.contains("ac worker pass"),
             "{unread}"

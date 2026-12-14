@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use super::http_util::percent_decode;
-use super::input::{idle_refusal, input_refusal, reported_input, runs_session};
+use super::input::{check_idle, idle_refusal, input_refusal, reported_input, runs_session};
 use super::scan::{Session, session_json};
 use super::seen::{IdleSettle, stop_fingerprint, sync_seen};
 use super::subproc::output_within;
@@ -331,13 +331,10 @@ fn an_opencode_prompt_that_looks_empty_still_refuses_input() {
         mouse: false,
         mode: String::new(),
     };
-    let refusal = |screen: tmux::Screen| {
-        idle_refusal(&sessions, "%1").or_else(|| input_refusal(reported_input(&sessions, "%1", &screen)))
-    };
     for (draft, x, y) in [("", 5, 1), ("HUMAN-DRAFT", 16, 1), ("", 30, 4)] {
         assert_eq!(
-            refusal(screen(draft, x, y)),
-            Some("agent does not report whether its input is clear"),
+            check_idle(&sessions, "%1", &screen(draft, x, y)),
+            Err((409, "agent does not report whether its input is clear".to_owned())),
             "{draft:?} at {x},{y}"
         );
     }

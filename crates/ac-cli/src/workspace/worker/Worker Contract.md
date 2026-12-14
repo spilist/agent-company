@@ -268,7 +268,8 @@ On a Mac, main saw a draft scrolled above blank visible rows reappear with Up, s
 Overlord's input lock also excludes only its own requests, not a person typing into the pane between its check and the Enter that follows a paste by 150 ms, and main saw a simulated keypress joined as `exitHUMAN567`.
 A reader of the visible box was therefore withdrawn (main's review of PR #567).
 What is guaranteed: no exit, delivery or nudge is typed into OpenCode, and its pane is closed only after its own exit or a refused registration.
-What is not automated: an OpenCode worker's exit. After its report it keeps its slot until a person keeps any draft and quits it in its pane; that ends the pane, and the next `pass` or peer tick releases the slot (`stand` in [Worker.lean](../../journal/spec/Worker.lean)), unless the slot holds uncommitted work.
+What is not automated: an OpenCode worker's exit. After its report it keeps its slot until a person copies out any unsent text and quits the agent in its pane. `enter` then writes the exit status and the pane ends, and the next `pass` or peer tick releases the slot (`stand` in [Worker.lean](../../journal/spec/Worker.lean)), unless the slot holds uncommitted work.
+A pane missing from a listing without that status releases nothing, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
 
 ### OpenCode worker limits
@@ -490,7 +491,7 @@ A tick follows every worker the peer started, then reserves:
   Each worker is followed on its own: a failure that belongs to one worker, such as its key, its facts, its exit text or its finish, becomes that worker's `look` entry and keeps neither the other workers nor the reservation below from progressing.
   A reported worker whose CLI's state cannot be read waits in `finishing` without anything typed, keeps its slot and its entry on every tick, and exits once its state can be read again.
   An exit that Overlord refuses types nothing. On every tick it becomes that worker's `look` entry, which names the pane and who acts, and the peer's service log keeps these tick outputs.
-  For a draft Overlord sees, the next tick tries again. For input it cannot vouch for, which is every OpenCode prompt, the entry asks the pane owner to keep any draft and quit the agent; its pane then ends and the next tick releases the slot, also after main took the conversation back.
+  For a draft Overlord sees, the next tick tries again. For input it cannot vouch for, which is every OpenCode prompt, the entry asks the pane owner to copy out any unsent text and quit the agent, not its window. Its pane then ends with an exit status and the next tick releases a clean slot, also after main took the conversation back.
   A failure every worker shares, Overlord's session list, stops the tick before anything is reserved.
   The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
   OpenCode also includes the current owned sortie and up to two recent limit notice IDs.
