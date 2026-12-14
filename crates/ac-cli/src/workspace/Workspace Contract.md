@@ -122,7 +122,7 @@ A technical consumer may assess its own implementation when explicitly authorize
 Only actual human input establishes human acceptance; access to the commander credential is not evidence that a human supplied a particular judgment.
 
 Registered participants can contribute messages, proposals and independent-review records without authority to adopt decisions.
-Only publication authority permits parent finding dispositions and knowledge adoption.
+Publication authority or authorship of the proposal a review was delivered on permits parent finding dispositions; only publication authority permits knowledge adoption.
 Prepared publications persist the original grant; recovery rechecks that same grant, so a replacement grant does not authorize the old pending effect.
 Revocation prevents future effects without rewriting completed history.
 
