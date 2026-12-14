@@ -526,6 +526,8 @@ Wiki opens with the latest current publication and its opening line.
 Expand **Documents** to browse each repository’s `docs` folder and its listed subfolders. A single repository opens automatically. On phones the list shows filenames without preview lines.
 The commander can open a document in the reader and use the browser’s Back button to return to its row. Use **Files** to explore the rest of the checkout.
 **Other links** holds the remaining groups and the company index.
+Its **Waits, last 7 days** counts each wait from the receipt that made the task wait to the one that started a worker, recorded a report, or accepted or cancelled it; an open wait counts up to the end time shown. While Links is open the page reads the statistics again every minute, and at once on opening Links, even when nothing was written.
+Only an open question names who holds that time, when its respondent is the commander or the session holding main; a direct answer closes it at its comment and a recognized comment at its recognition; after an answer or a ready receipt the next start is main's or automatic resume's, and the rest stays unattributed.
 Only the latest current page can show **Unread**.
 The marker clears when the verified article opens for this account in a visible tab.
 The workspace remembers the publication for this account across devices. Previous browser-only marks are not imported.
