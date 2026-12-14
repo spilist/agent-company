@@ -1,5 +1,6 @@
 //! The ac queue checks reports independently and finalizes one at a time. Other providers share only the install lane.
-use super::repair::{bump, comment, freeze, retry_body, review_comment, rounds};
+use super::repair::freeze;
+use super::step::step;
 use super::{Result, Work, checks, serial};
 use crate::{
     journal, storage,
@@ -84,6 +85,10 @@ fn tick(
     // Older stores already have the table without these columns.
     let _ = tx.execute_batch("ALTER TABLE landing_progress ADD COLUMN review_commit TEXT;");
     let _ = tx.execute_batch("ALTER TABLE landing_progress ADD COLUMN review_receipt TEXT;");
+    // Rotation counts real attempts, not time. Older stores start every report at zero.
+    let _ = tx.execute_batch(
+        "ALTER TABLE landing_progress ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;",
+    );
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_install_fence(task TEXT PRIMARY KEY, report TEXT NOT NULL, merged_commit TEXT NOT NULL) STRICT;
         CREATE TRIGGER IF NOT EXISTS landing_fence_task_update BEFORE UPDATE ON tasks WHEN EXISTS(SELECT 1 FROM landing_install_fence WHERE task=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;
         CREATE TRIGGER IF NOT EXISTS landing_fence_task_delete BEFORE DELETE ON tasks WHEN EXISTS(SELECT 1 FROM landing_install_fence WHERE task=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;
@@ -191,20 +196,28 @@ fn tick(
             params![task, report],
         )?;
     }
+    let mut pass = checks::Pass::default();
     if serial {
         checks::prepare(&tx)?;
-        checks::recover(
-            &tx,
-            &candidates,
-            serial::checkout()?
-                .join(super::manual::PENDING)
-                .try_exists()?,
-            root.join("landing-install.json").try_exists()?,
-        )?;
-        checks::select(&tx, &mut candidates)?;
+        let checkout = serial::checkout()?;
+        let held = checkout.join(super::manual::PENDING).try_exists()?;
+        let installing = root.join("landing-install.json").try_exists()?;
+        checks::recover(&tx, &candidates, held, installing)?;
+        checks::select(&tx, &mut candidates, held || installing, |work, check| {
+            if check["ready"] != false {
+                return false;
+            }
+            match pass.waiting(root, &actor, work, check) {
+                Ok(waiting) => waiting,
+                Err(error) => {
+                    pass.reasons
+                        .push(format!("Queue report {} held. {error}", work.report));
+                    true
+                }
+            }
+        })?;
     }
     tx.commit()?;
-    let mut pass = checks::Pass::default();
     for (_, work) in candidates {
         let result = step(root, provider, key, &actor, &work, serial, &mut pass);
         if let Err(error) = result {
@@ -236,244 +249,6 @@ fn tick(
         tx.commit()?;
     }
     Ok(Some(Duration::from_secs(2)))
-}
-
-fn step(
-    root: &Path,
-    provider: &Path,
-    key: &Path,
-    actor: &str,
-    work: &Work,
-    serial: bool,
-    pass: &mut checks::Pass,
-) -> Result<()> {
-    let mut db = storage::database(&root.join("journal.sqlite3"))?;
-    {
-        let tx = journal::store::begin(&mut db)?;
-        tx.execute("INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'active') ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='active'", params![work.task, work.report])?;
-        tx.commit()?;
-    }
-    let mut observed = if serial {
-        Value::Null
-    } else {
-        super::observe(root, provider, work)?
-    };
-    let tx = journal::store::begin(&mut db)?;
-    let current: Option<String> = tx
-        .query_row(
-            "SELECT document FROM tasks WHERE id=?1",
-            [&work.task],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let valid = current
-        .as_deref()
-        .and_then(|doc| serde_json::from_str::<Value>(doc).ok())
-        .is_some_and(|t| {
-            t["state"]["phase"] == "reported"
-                && t["latest_report"] == work.report
-                && t["reports"].as_array().is_some_and(|rs| {
-                    rs.iter().any(|r| {
-                        r["id"] == work.report
-                            && r["commit"] == work.commit
-                            && r["outcome"] == "delivered"
-                    })
-                })
-        });
-    let scope = builtin_scope(&tx, provider)?;
-    if scope.as_ref().is_some_and(|slug| {
-        current
-            .as_deref()
-            .and_then(|doc| serde_json::from_str::<Value>(doc).ok())
-            .and_then(|task| task_repository(&tx, &task).ok())
-            .as_ref()
-            != Some(slug)
-    }) {
-        tx.commit()?;
-        return Ok(());
-    }
-    let reserved: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM landing_progress WHERE task=?1 AND report=?2 AND status='active')", params![work.task, work.report], |r| r.get(0))?;
-    let authenticated =
-        credentials::authenticate(root, fs::read_to_string(key)?.trim()).as_deref() == Some(actor);
-    let authority = super::super::authority::find(
-        &tx,
-        actor,
-        Some(&format!("task:{}", work.task)),
-        super::super::generated::Capability::Manage,
-    )?
-    .is_some();
-    if !valid
-        || !authority
-        || !reserved
-        || !authenticated
-        || lifecycle::main_session(&tx)?.as_deref() != Some(actor)
-    {
-        tx.commit()?;
-        return Ok(());
-    }
-    let tx = if serial {
-        let check = checks::snapshot(&tx, work)?;
-        let owner = checks::reserve(&tx, work, &check)?;
-        tx.commit()?;
-        if !owner && pass.waiting(root, actor, work, &check)? {
-            pass.reasons.push(format!(
-                "Queue integration {} held. {}",
-                check["head"], check["reason"]
-            ));
-            return Ok(());
-        }
-        observed = serial::advance(root, actor, work, &check)?;
-        if let Some(reason) = observed["hold_reason"].as_str() {
-            pass.reasons.push(reason.to_owned());
-        }
-        let tx = journal::store::begin(&mut db)?;
-        // Preflight has no fence. Discard observations if the report or main changed.
-        let live: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND json_extract(document,'$.latest_report')=?2 AND json_extract(document,'$.state.phase')='reported')", params![work.task,work.report], |r| r.get(0))?;
-        if !live || lifecycle::main_session(&tx)?.as_deref() != Some(actor) {
-            return Ok(());
-        }
-        checks::record(&tx, work, &observed)?;
-        tx
-    } else {
-        freeze(&tx, root, actor, &observed)?;
-        tx
-    };
-    review_comment(&tx, root, actor, work, &observed)?;
-    let fenced: Option<String> = tx
-        .query_row(
-            "SELECT merged_commit FROM landing_install_fence WHERE task=?1 AND report=?2",
-            params![work.task, work.report],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let attempted: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM landing_queue_attempt WHERE task=?1 AND report=?2)",
-        params![work.task, work.report],
-        |r| r.get(0),
-    )?;
-    let rerun_seen: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM landing_rerun WHERE task=?1 AND report=?2 AND head=?3)",
-        params![work.task, work.report, work.commit],
-        |r| r.get(0),
-    )?;
-    let rerun_attempted = !super::generated::rerun_allowed(u64::from(rerun_seen));
-    let result = if serial {
-        observed.clone()
-    } else {
-        super::pass_observed(
-            root,
-            provider,
-            work,
-            fenced.as_deref(),
-            attempted,
-            rerun_attempted,
-            observed.clone(),
-        )?
-    };
-    tx.execute(
-        "UPDATE landing_progress SET review_commit=?1, review_receipt=?2 WHERE task=?3 AND report=?4",
-        params![result["review_commit"].as_str(), result["review_receipt"].as_str(), work.task, work.report],
-    )?;
-    match result["action"].as_str() {
-        Some("fence_install") => {
-            let commit = result["merged_commit"]
-                .as_str()
-                .filter(|s| super::oid(s))
-                .ok_or("Missing merged revision for install fence")?;
-            tx.execute("INSERT INTO landing_install_fence(task,report,merged_commit) VALUES(?1,?2,?3) ON CONFLICT(task) DO UPDATE SET report=excluded.report,merged_commit=excluded.merged_commit", params![work.task, work.report, commit])?;
-        }
-        Some("rerun") => {
-            tx.execute("INSERT INTO landing_rerun(task,report,head) VALUES(?1,?2,?3) ON CONFLICT(task) DO UPDATE SET report=excluded.report,head=excluded.head", params![work.task, work.report, work.commit])?;
-        }
-        Some("prepare_install") => {
-            let merged = result["merged_commit"]
-                .as_str()
-                .ok_or("Missing merged revision")?
-                .to_owned();
-            tx.commit()?;
-            super::send_prepare(root, provider, work, &merged)?;
-            return Ok(());
-        }
-        Some("reserve_enqueue") => {
-            tx.execute("INSERT INTO landing_queue_attempt(task,report) VALUES(?1,?2) ON CONFLICT(task) DO UPDATE SET report=excluded.report", params![work.task, work.report])?;
-            tx.commit()?;
-            super::send_enqueue(root, provider, work)?;
-            return Ok(());
-        }
-        Some("done") => {
-            tx.execute(
-                "DELETE FROM landing_queue_attempt WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
-            tx.execute(
-                "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
-            tx.execute(
-                "DELETE FROM landing_rerun WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
-            tx.execute(
-                "UPDATE landing_progress SET status='done' WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
-        }
-        Some("retry") => {
-            tx.execute(
-                "DELETE FROM landing_queue_attempt WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
-            tx.execute(
-                "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
-            tx.execute(
-                "DELETE FROM landing_rerun WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
-            let before_conflict = rounds(&tx, "landing_conflict_rounds", &work.task)?;
-            let before_review = rounds(&tx, "landing_review_rounds", &work.task)?;
-            let mut body = None;
-            if observed["conflict"] == true {
-                if super::generated::conflict_resume_allowed(before_conflict) {
-                    let n = bump(&tx, "landing_conflict_rounds", &work.task)?;
-                    body = Some(retry_body(work, &observed, n, before_review));
-                }
-            } else if observed["review"] == "blocker" {
-                if super::generated::review_allowed(before_review) {
-                    let n = bump(&tx, "landing_review_rounds", &work.task)?;
-                    body = Some(retry_body(work, &observed, before_conflict, n));
-                }
-            } else {
-                body = Some(retry_body(work, &observed, before_conflict, before_review));
-            }
-            if let Some(text) = body {
-                comment(&tx, root, actor, work, text)?;
-            }
-            tx.execute(
-                "UPDATE landing_progress SET status='retry' WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
-        }
-        Some("wait")
-            if super::generated::release_fence(
-                result["queue"] == true,
-                result["merged"] == true,
-                super::generated::Action::Wait,
-            ) =>
-        {
-            tx.execute(
-                "DELETE FROM landing_install_fence WHERE task=?1 AND report=?2",
-                params![work.task, work.report],
-            )?;
-        }
-        _ => (),
-    }
-    tx.commit()?;
-    if serial && result["action"] == "done" {
-        serial::cleanup(root, work)?;
-    }
-    Ok(())
 }
 
 pub fn configured(root: &Path, last_hold: &mut Option<String>) -> Result<Option<Duration>> {

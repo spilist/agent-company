@@ -9,6 +9,18 @@ use std::{
     process::Command,
 };
 
+/// The creation request may have reached GitHub but its reply did not. The marker and the report
+/// branch remain the only evidence, so the caller keeps the publication lane and observes again.
+#[derive(Debug)]
+pub(super) struct PublicationUncertain(pub String);
+
+impl std::fmt::Display for PublicationUncertain {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for PublicationUncertain {}
+
 pub(super) fn repository(repo: &str) -> Result<(&str, &str)> {
     let mut parts = repo.split('/');
     let owner = parts.next().unwrap_or_default();
@@ -264,9 +276,10 @@ pub fn publish(
         return Ok(Some(pr));
     }
     if pending {
-        return Err(
+        return Err(PublicationUncertain(
             "PR creation outcome remains unknown; wait for observation or reconcile it".into(),
-        );
+        )
+        .into());
     }
     let object = format!("{commit}^{{commit}}");
     let resolved = String::from_utf8(run(
@@ -303,7 +316,7 @@ pub fn publish(
     file.write_all(serde_json::to_string(&marker)?.as_bytes())?;
     file.sync_all()?;
     fs::File::open(store)?.sync_all()?;
-    run(
+    if let Err(error) = run(
         gh,
         &checkout,
         &[
@@ -317,7 +330,9 @@ pub fn publish(
             "-",
         ],
         &body,
-    )?;
+    ) {
+        return Err(PublicationUncertain(format!("PR creation outcome unknown: {error}")).into());
+    }
     Ok(None)
 }
 
