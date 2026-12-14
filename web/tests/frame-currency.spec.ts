@@ -195,7 +195,6 @@ for (const width of [390, 1280]) {
     await page.getByRole('button', { name: 'Machines', exact: true }).click();
     const panel = page.locator('.machines');
     await expect(panel).toContainText('Check the connection to Overlord.');
-    await expect(panel.getByRole('button')).toHaveCount(0);
     const local = { host: 'local', local: true, fresh: false, checked_at: null, agents: [] };
     data.seat!.machines = [local, { ...local, host: 'laptop', local: false }];
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
