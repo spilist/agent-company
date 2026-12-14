@@ -449,7 +449,7 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     const hour = panel.getByRole('button', { name: '1h', exact: true });
     db.exec('BEGIN IMMEDIATE');
     await hour.click();
-    await expect(panel).toContainText('Refresh blocked');
+    await expect(panel.getByText(/Refresh blocked/)).toBeInViewport();
     await expect(panel).toContainText('111 observed tokens');
     await expect(panel).toContainText('Of worker 32');
     db.exec('ROLLBACK');

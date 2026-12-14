@@ -466,7 +466,12 @@ fn nested_children_use_only_the_root_authority_even_on_a_locked_read() -> Result
     );
     assert_eq!(read(1)?["groups"], fresh["groups"]);
     threads.execute("INSERT INTO thread_spawn_edges VALUES ('other','z')", [])?;
-    assert_eq!(read(1)?["groups"][0]["input"], 32);
+    let conflict = read(1)?;
+    let groups = conflict["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0]["role"], "subagent");
+    assert_eq!(groups[0]["owner"], "unknown");
+    assert_eq!(groups[0]["input"], 32);
     threads.execute(
         "DELETE FROM thread_spawn_edges WHERE parent_thread_id='other'",
         [],
