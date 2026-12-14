@@ -19,7 +19,8 @@ pub struct Decision {
     pub thread: String,
     /// The mission the question's conversation is about, directly or through its task.
     pub goal: Option<String>,
-    /// The repository of that goal; none for a question about main, a session or a document.
+    /// The repository its task runs in, or else that of its goal; none for a question about main,
+    /// a session or a document.
     pub repository: Option<String>,
 }
 

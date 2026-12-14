@@ -81,6 +81,83 @@ theorem a_goal_is_settled_exactly_when_closed_with_nothing_undecided (closed ask
     settled closed asked = true ↔ closed = true ∧ asked = false := by
   cases closed <;> cases asked <;> decide
 
+/-- Where one row about a task (the task itself, its wait or a decision on it) stands on a product of
+the company board: the product the work runs in lists it, as its own when the goal is that
+product's too and as linked work when the goal belongs to another product; every other product
+leaves it out. A goal is counted only by its own product. -/
+inductive Place where
+  | own | linked | none
+  deriving Repr, DecidableEq
+
+def place (ranHere goalHere : Bool) : Place :=
+  if !ranHere then .none else if goalHere then .own else .linked
+
+def Place.name : Place → String
+  | .own => "own" | .linked => "linked" | .none => "none"
+
+/-- A product of the board, by its name: whether a task's work and its goal belong to it. -/
+def placeIn (product ran goal : String) : Place := place (product == ran) (product == goal)
+
+theorem a_row_is_placed_on_exactly_the_product_its_work_runs_in (products : List String)
+    (ran goal : String) (distinct : products.Nodup) (known : ran ∈ products) :
+    (products.filter (fun p => placeIn p ran goal != .none)).length = 1 := by
+  have same : (fun p => placeIn p ran goal != .none) = (fun p => p == ran) := by
+    funext p; unfold placeIn place
+    cases h : p == ran <;> cases g : p == goal <;> rfl
+  rw [same, ← List.countP_eq_length_filter, ← List.count_eq_countP]
+  exact distinct.count_of_mem known
+
+theorem linked_work_is_never_its_products_goal (product ran goal : String) :
+    placeIn product ran goal = .linked → (product == goal) = false := by
+  unfold placeIn place; cases product == ran <;> cases product == goal <;> simp
+
+theorem work_run_in_the_goals_own_product_is_never_linked (product goal : String) :
+    placeIn product goal goal ≠ .linked := by
+  unfold placeIn place; cases h : product == goal <;> simp
+
+/-- A product already counts the viewer once for each conversation that needs them.
+A waiting row can still name another person on that conversation. -/
+def additionalWait (viewer countedThread : Bool) : Bool := !(viewer && countedThread)
+
+theorem only_a_wait_for_the_same_person_and_conversation_is_already_counted (viewer countedThread : Bool) :
+    additionalWait viewer countedThread = false ↔ viewer = true ∧ countedThread = true := by
+  cases viewer <;> cases countedThread <;> decide
+
+/-- How a product is drawn on the company board: a whole card while one of its own goals is still
+in the goal overview, work runs in it that is neither accepted nor cancelled, or a decision or a
+wait is placed on it; otherwise one line with its name and state. -/
+inductive ProductRow where
+  | card | line
+  deriving Repr, DecidableEq
+
+def productRow (goal working waiting : Bool) : ProductRow :=
+  if goal || working || waiting then .card else .line
+
+theorem a_product_is_one_line_exactly_when_nothing_is_open_running_or_waiting (goal working waiting : Bool) :
+    productRow goal working waiting = .line ↔ goal = false ∧ working = false ∧ waiting = false := by
+  cases goal <;> cases working <;> cases waiting <;> decide
+
+theorem a_decision_or_wait_never_folds_its_product_to_one_line (goal working : Bool) :
+    productRow goal working true = .card := by
+  cases goal <;> cases working <;> decide
+
+/-- Which assessment dates a task's acceptance on a product: one that accepts the report the task
+stands on, while the task is accepted. An older acceptance of reopened work, a rejection or an
+acceptance left on cancelled work dates nothing, and nothing else is given a date. -/
+def datesAcceptance (accepted accepts current : Bool) : Bool := accepted && accepts && current
+
+theorem only_the_acceptance_of_the_current_report_of_accepted_work_dates_it (accepted accepts current : Bool) :
+    datesAcceptance accepted accepts current = true ↔ accepted = true ∧ accepts = true ∧ current = true := by
+  cases accepted <;> cases accepts <;> cases current <;> decide
+
+/-- How a product orders its accepted work: dated before undated, and dated work newer first; it shows
+the latest `latestShown` and `moreShown` more each time more is asked for. -/
+def acceptedRank (dated : Bool) : Nat := if dated then 0 else 1
+def latestShown : Nat := 3
+def moreShown : Nat := 20
+
+theorem dated_acceptances_come_before_undated_ones : acceptedRank true < acceptedRank false := by decide
+
 /-- The page reads each task's place in the goal overview from this table, keyed by the phase the
 state already carries, so nothing new is sent and the page holds no copy of the rule. -/
 def tsSource : String :=
@@ -92,6 +169,25 @@ def tsSource : String :=
   "/** Whether a goal has left the goal overview, by [closed][undecided]: a closed goal with undecided work has not. */\n" ++
   "const settles = [[" ++ toString (settled false false) ++ ", " ++ toString (settled false true) ++ "], [" ++
     toString (settled true false) ++ ", " ++ toString (settled true true) ++ "]] as const;\n" ++
-  "export function settled(closed: boolean, undecided: boolean): boolean {\n  return settles[closed ? 1 : 0][undecided ? 1 : 0];\n}\n"
+  "export function settled(closed: boolean, undecided: boolean): boolean {\n  return settles[closed ? 1 : 0][undecided ? 1 : 0];\n}\n" ++
+  "/** Where a row about a task stands on a product, by [the work runs there][its goal belongs there]. */\n" ++
+  "const places = [[" ++ (place false false).name.quote ++ ", " ++ (place false true).name.quote ++ "], [" ++
+    (place true false).name.quote ++ ", " ++ (place true true).name.quote ++ "]] as const;\n" ++
+  "export type Place = typeof places[number][number];\n" ++
+  "export function placeIn(product: string, ran: string, goal: string): Place {\n  return places[product === ran ? 1 : 0][product === goal ? 1 : 0];\n}\n" ++
+  "const additional = [[" ++ toString (additionalWait false false) ++ ", " ++ toString (additionalWait false true) ++ "], [" ++
+    toString (additionalWait true false) ++ ", " ++ toString (additionalWait true true) ++ "]] as const;\n" ++
+  "export function additionalWait(viewer: boolean, countedThread: boolean): boolean {\n  return additional[viewer ? 1 : 0][countedThread ? 1 : 0];\n}\n" ++
+  "/** Whether a product is one line, by [own goal in the overview][work running][decision or wait]. */\n" ++
+  "const lines = [" ++ String.intercalate ", " ([false, true].map fun g => "[" ++ String.intercalate ", " ([false, true].map fun w =>
+    "[" ++ String.intercalate ", " ([false, true].map fun q => toString (productRow g w q == .line)) ++ "]") ++ "]") ++ "] as const;\n" ++
+  "export function productLine(goal: boolean, working: boolean, waiting: boolean): boolean {\n  return lines[goal ? 1 : 0][working ? 1 : 0][waiting ? 1 : 0];\n}\n" ++
+  "/** Whether an assessment dates a task's acceptance, by [task accepted][assessment accepts][about the report the task stands on]. */\n" ++
+  "const dates = [" ++ String.intercalate ", " ([false, true].map fun a => "[" ++ String.intercalate ", " ([false, true].map fun v =>
+    "[" ++ String.intercalate ", " ([false, true].map fun c => toString (datesAcceptance a v c)) ++ "]") ++ "]") ++ "] as const;\n" ++
+  "export function datesAcceptance(accepted: boolean, accepts: boolean, current: boolean): boolean {\n  return dates[accepted ? 1 : 0][accepts ? 1 : 0][current ? 1 : 0];\n}\n" ++
+  "/** Accepted work is ordered by this rank first, dated before undated, then newer first. */\n" ++
+  "export const acceptedRanks = [" ++ toString (acceptedRank false) ++ ", " ++ toString (acceptedRank true) ++ "] as const;\n" ++
+  "export const latestShown = " ++ toString latestShown ++ ";\nexport const moreShown = " ++ toString moreShown ++ ";\n"
 
 end AcBoard
