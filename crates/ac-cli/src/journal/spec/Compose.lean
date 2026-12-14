@@ -180,9 +180,24 @@ theorem unknown_exactly_without_observation_receipt_or_active_fetch (observed co
       observed = false ∧ committed = false ∧ active = false := by
   cases observed <;> cases committed <;> cases active <;> decide
 
+/-- Existing local text needs recovery on entry. A mounted editor owns its new text. -/
+def recover (pending localText mounted : Bool) : Bool :=
+  pending || (localText && !mounted)
+
+/-- A successful new request on the first view needs no conversation observation. -/
+def received (first current discuss : Bool) : Bool :=
+  first && current && discuss
+
+theorem typing_does_not_escalate (text : Bool) : recover false text true = false := by
+  cases text <;> decide
+
+theorem receipt_only_for_current_request (first current discuss : Bool) :
+    received first current discuss = true ↔ first = true ∧ current = true ∧ discuss = true := by
+  simp [received, and_assoc]
+
 /-- A phone opened at the company's own address reads the small first view of decisions and
 boards. It reads the full board as before when the address names a place, when the identity keeps
-written drafts, a saved submission or text a composer keeps on the device (known only once the
+written drafts, a saved submission or pre-existing text on the device (known only once the
 first view names the identity), and once
 anything that needs the full board was asked for. -/
 def firstRead (narrow root written saved asked : Bool) : Bool :=
@@ -241,6 +256,12 @@ def tsSource : String :=
     bools.map fun a => "'" ++ echo o c a ++ "'") ++ "] as const;\n" ++
   "export function echo(observed: boolean, committed: boolean, active: boolean) {\n" ++
   "  return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;\n}\n" ++
+  "export function recover(pending: boolean, localText: boolean, mounted: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.flatMap fun p => bools.flatMap fun t =>
+    bools.map fun m => toString (recover p t m)) ++ "][Number(pending) * 4 + Number(localText) * 2 + Number(mounted)]!;\n}\n" ++
+  "export function received(first: boolean, current: boolean, discuss: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.flatMap fun f => bools.flatMap fun c =>
+    bools.map fun d => toString (received f c d)) ++ "][Number(first) * 4 + Number(current) * 2 + Number(discuss)]!;\n}\n" ++
   "/** Whether this page reads the first view: a phone at the root, nothing written or saved, nothing asked. */\n" ++
   "export function firstRead(narrow: boolean, root: boolean, written: boolean, saved: boolean, asked: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.flatMap fun n => bools.flatMap fun r => bools.flatMap fun w =>

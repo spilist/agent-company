@@ -277,7 +277,7 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     const views: string[] = [];
     page.on('request', r => { if (r.url().endsWith('/api/state')) views.push(r.headers()['ac-view'] ?? ''); });
     await page.goto(`${f.origin}/agent-company/`);
-    const rest = page.getByRole('button', { name: 'Open new request, goals and conversations', exact: true });
+    const rest = page.getByRole('button', { name: 'Open goals and conversations', exact: true });
     await expect(rest).toBeVisible();
     await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toHaveCount(0);
     expect(views.every(v => v === 'first'), `views before the tap: ${views.join(',')}`).toBe(true);
