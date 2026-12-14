@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { actorName, addressOf, latestReport, placeOf, repositoryOf, threadTitle, type Workspace } from './workspace.ts';
+  import { productOfThread, productOfWait } from './products.ts';
+  import { actorName, addressOf, latestReport, placeOf, threadTitle, type Workspace } from './workspace.ts';
   let { data, root, open, zoom, enter, repo = '' }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void; repo?: string } = $props();
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
@@ -15,7 +16,7 @@
     return (data.owed_replies ?? []).flatMap(reply => {
       const thread = data.threads.find(t => t.id === reply.thread);
       if (!thread) return [];
-      if (repo && repositoryOf(data, placeOf(data, thread)) !== repo) return [];
+      if (repo && productOfThread(data, thread.id) !== repo) return [];
       return [{ key: `owed:${reply.comment}`, kind: 'owed' as const, who: reply.actor && reply.actor !== 'commander'
         ? `${actorName(data, reply.actor)} → ${actorName(data, reply.session)}`
         : actorName(data, reply.session), what: threadTitle(data, thread), body: reply.body, waiting: waited(reply.recorded_at), why: null, href: addressOf(data, root, placeOf(data, thread), thread.id), go: () => open(thread.id) }];
@@ -29,11 +30,12 @@
       if (wait.kind === 'needs') {
         if (!thread) continue;
         const place = placeOf(data, thread);
-        if (repo && repositoryOf(data, place) !== repo) continue;
+        if (repo && productOfWait(data, wait) !== repo) continue;
         out.push({ key: `needs:${thread.id}`, kind: 'needs', who, what: threadTitle(data, thread), body: null, waiting: null, why: null, href: addressOf(data, root, place, thread.id), go: () => open(thread.id) });
         continue;
       }
-      if (repo && !data.goals.some(g => g.mission === wait.mission && g.repository === repo)) continue;
+      // A product lists the rows of the work that runs in it, as its card on the company board counts them.
+      if (repo && productOfWait(data, wait) !== repo) continue;
       const place = `mission:${wait.mission}`;
       const report = latestReport(data, wait.task);
       out.push({
