@@ -125,14 +125,23 @@ fn writer_busy(home: &Path, provider: &str) -> Result<bool> {
     }
 }
 
-fn launch(provider: &str, busy: bool) -> Command {
-    let mut cmd = Command::new("codex");
-    if busy {
-        cmd.args(["--remote", "unix://"]);
-    } else {
-        cmd.arg("--no-daemon");
+// The shared server may keep the writer briefly after the last client leaves.
+// Reconnecting to it cannot give the pane ownership of the rollout.
+fn wait_for_writer(home: &Path, provider: &str, limit: Duration) -> Result {
+    let start = std::time::Instant::now();
+    while writer_busy(home, provider)? {
+        if start.elapsed() >= limit {
+            return Err("The Codex writer is still active. Leave the server and lock intact; retry after the other client releases the thread.".into());
+        }
+        std::thread::sleep(Duration::from_secs(1));
     }
+    Ok(())
+}
+
+fn launch(provider: &str) -> Command {
+    let mut cmd = Command::new("codex");
     cmd.args([
+        "--no-daemon",
         "-c",
         r#"tui.terminal_title=["spinner","run-state","thread-id"]"#,
         "resume",
@@ -218,19 +227,18 @@ pub fn operator(args: &[&str]) -> Result {
     if first["unseen"] != 0 || first["owed"] != 0 {
         return Err("Resolve outstanding replies and uncertain typed deliveries first".into());
     }
+    if writer_busy(&home, provider)? {
+        eprintln!("Waiting up to 90 seconds for Codex to release the thread.");
+        wait_for_writer(&home, provider, Duration::from_secs(90))?;
+    }
     // Cross the daemon's 800 ms scan cache and re-read the commission under the lock.
     std::thread::sleep(Duration::from_secs(1));
     if read()? != first {
         return Err("Main or delivery changed. Inspect again".into());
     }
     stopped(rows(&survey(overlord)?, "sessions")?, provider, &shell)?;
-    let busy = writer_busy(&home, provider)?;
-    if busy {
-        eprintln!(
-            "Thread writer active. Connecting to the local Codex server. Verify delivery separately."
-        );
-    }
-    super::run(&mut launch(provider, busy))
+    wait_for_writer(&home, provider, Duration::ZERO)?;
+    super::run(&mut launch(provider))
 }
 
 #[path = "receiver_tests.rs"]

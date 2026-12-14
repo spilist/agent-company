@@ -46,24 +46,11 @@ pub fn cases() -> Result {
     assert!(!writer_busy(store.path(), "thread")?);
     let writer = fs::File::create(dir.join("thread.lock"))?;
     writer.try_lock()?;
-    let busy = writer_busy(store.path(), "thread")?;
-    assert!(busy);
-    let shared = launch("thread", busy);
-    assert_eq!(
-        shared.get_args().collect::<Vec<_>>(),
-        [
-            "--remote",
-            "unix://",
-            "-c",
-            r#"tui.terminal_title=["spinner","run-state","thread-id"]"#,
-            "resume",
-            "thread"
-        ]
-    );
+    assert!(wait_for_writer(store.path(), "thread", Duration::ZERO).is_err());
     assert!(writer_busy(store.path(), "thread")?);
     drop(writer);
-    assert!(!writer_busy(store.path(), "thread")?);
-    let command = launch("thread", false);
+    wait_for_writer(store.path(), "thread", Duration::ZERO)?;
+    let command = launch("thread");
     assert_eq!(command.get_program(), "codex");
     assert_eq!(
         command.get_args().collect::<Vec<_>>(),
