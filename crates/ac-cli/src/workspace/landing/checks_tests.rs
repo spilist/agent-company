@@ -233,23 +233,21 @@ fn status(clear: bool, needs_main: bool, reviewed: bool, base: Base) -> Status {
     }
 }
 
+/// The truth table is `serialParked` in Landing.lean. Only the adapter around it is local:
+/// the pre-upgrade preflight, the Base mapping and the bound over the other reports.
 #[test]
-fn a_parked_decision_waits_only_on_its_own_base_and_keeps_every_hold() {
-    let missing = |base| status(false, true, true, base);
-    // Before: a missing main choice on the current or an unknown base keeps the wait.
-    assert!(missing(Base::Current).parked(false));
-    assert!(missing(Base::Unknown).parked(false));
-    // After main moved past it, the same report re-enters unless another awaits on the base.
-    assert!(!missing(Base::Moved).parked(false));
-    assert!(missing(Base::Moved).parked(true));
-    // A commander hold, an unanswered question or a recorded refusal is not main's missing
-    // choice, so a moved base keeps it parked.
-    assert!(status(false, false, true, Base::Moved).parked(false));
-    // A cleared decision never waits.
-    assert!(!status(true, false, true, Base::Moved).parked(true));
+fn the_adapter_keeps_preflight_unknown_bases_and_the_bound() {
     // A pre-upgrade check without a receipt resumes preflight once, only on the current base.
     assert!(!status(false, true, false, Base::Current).parked(true));
     assert!(status(false, true, false, Base::Unknown).parked(false));
+    assert!(status(false, true, true, Base::Unknown).parked(false));
+    let awaiting = ["first-report".to_owned()];
+    // Without a survey, or with another report awaiting, nothing re-enters.
+    assert!(other_awaiting(None, "second-report"));
+    assert!(other_awaiting(Some(&awaiting), "second-report"));
+    // The awaiting report itself does not block its own re-entry.
+    assert!(!other_awaiting(Some(&awaiting), "first-report"));
+    assert!(!other_awaiting(Some(&[]), "second-report"));
 }
 
 #[test]
@@ -315,12 +313,16 @@ fn moved_base_experiment_counts_republications_per_merge() {
                 .filter(|(_, w)| of(w).awaiting())
                 .map(|(_, w)| w.report.clone())
                 .collect();
+            let bound = if bounded { &awaiting[..] } else { &[] };
             let mut items = remaining.clone();
             select(&db, &mut items, false, |w, check| {
-                check["ready"] == false
-                    && rule(&of(w), bounded && awaiting.iter().any(|r| r != &w.report))
+                check["ready"] == false && rule(&of(w), other_awaiting(Some(bound), &w.report))
             })
             .unwrap();
+            if bounded && !awaiting.is_empty() {
+                // One report awaits main on this base: no stale report re-enters beside it.
+                assert!(items.iter().all(|(_, w)| bases[&w.report].0 == main));
+            }
             let Some((_, chosen)) = items.pop() else {
                 // Main chooses for the integration awaiting on the current base.
                 let Some(report) = awaiting.first() else {

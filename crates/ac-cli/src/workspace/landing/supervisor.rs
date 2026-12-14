@@ -204,11 +204,12 @@ fn tick(
         let installing = root.join("landing-install.json").try_exists()?;
         checks::recover(&tx, &candidates, held, installing)?;
         // An unreadable saved check is held by selection itself.
-        let parked: Vec<_> = candidates
-            .iter()
-            .filter_map(|(_, work)| Some((work, checks::snapshot(&tx, work).ok()?)))
-            .collect();
-        pass.survey(root, &actor, &parked);
+        pass.survey(
+            candidates
+                .iter()
+                .filter_map(|(_, work)| Some((work.clone(), checks::snapshot(&tx, work).ok()?)))
+                .collect(),
+        );
         let holds = checks::select(&tx, &mut candidates, held || installing, |work, check| {
             if check["ready"] != false {
                 return false;

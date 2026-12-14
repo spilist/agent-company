@@ -56,3 +56,9 @@ pub(super) fn relation(repo: &Path, base: &str, main: &str) -> Base {
         Base::Unknown
     }
 }
+
+/// Whether a report other than `report` awaits main's choice on the current base. Without a
+/// survey every other report is assumed to await, so nothing re-enters.
+pub(super) fn other_awaiting(awaiting: Option<&[String]>, report: &str) -> bool {
+    awaiting.is_none_or(|reports| reports.iter().any(|r| r != report))
+}

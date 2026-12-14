@@ -1,7 +1,7 @@
 //! Review snapshots schedule work. They never authorize a merge.
-use super::stale::{Base, Status, relation};
+use super::stale::{Base, Status, other_awaiting, relation};
 use super::{Result, Work, generated, manual, serial};
-use crate::{slots::line, workspace::store};
+use crate::workspace::store;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::{
@@ -140,41 +140,36 @@ pub(super) fn record(db: &Connection, work: &Work, facts: &Value) -> Result<()> 
 #[derive(Default)]
 pub(super) struct Pass {
     view: OnceCell<std::result::Result<Value, String>>,
-    main: OnceCell<Option<String>>,
+    main: OnceCell<std::result::Result<String, String>>,
     bases: RefCell<HashMap<String, Base>>,
-    /// Reports that await main's choice on the current base, once surveyed. Without a survey
-    /// every other report is assumed to await, so nothing re-enters.
+    /// The candidates' saved checks. Without them every other report is assumed to await.
+    parked: OnceCell<Vec<(Work, Value)>>,
+    /// Reports awaiting main's choice on the current base, read once and only when needed.
     awaiting: OnceCell<Vec<String>>,
     pub reasons: Vec<String>,
 }
 
 impl Pass {
-    fn base(&self, check: &Value) -> Base {
+    /// An unreadable fetched main is reported, and the wait is kept.
+    fn base(&self, check: &Value) -> Result<Base> {
         let Some(base) = check["base"].as_str().filter(|b| super::oid(b)) else {
-            return Base::Unknown;
+            return Ok(Base::Unknown);
         };
-        let main = self.main.get_or_init(|| {
-            let repo = serial::checkout().ok()?;
-            line(
-                &repo,
-                &["rev-parse", "--verify", "refs/remotes/origin/main"],
-            )
-            .ok()
-            .filter(|m| super::oid(m))
-        });
-        let Some(main) = main else {
-            return Base::Unknown;
-        };
+        let main = self
+            .main
+            .get_or_init(|| super::notice::main_ref().map_err(|e| e.to_string()))
+            .as_ref()
+            .map_err(|error| format!("Fetched main unreadable, decision kept waiting. {error}"))?;
         if base == main {
-            return Base::Current;
+            return Ok(Base::Current);
         }
-        *self
-            .bases
-            .borrow_mut()
-            .entry(base.to_owned())
-            .or_insert_with(|| {
-                serial::checkout().map_or(Base::Unknown, |repo| relation(&repo, base, main))
-            })
+        let mut bases = self.bases.borrow_mut();
+        if let Some(known) = bases.get(base) {
+            return Ok(*known);
+        }
+        let known = relation(&serial::checkout()?, base, main);
+        bases.insert(base.to_owned(), known);
+        Ok(known)
     }
 
     /// None when the check no longer belongs to the task's latest report.
@@ -210,22 +205,33 @@ impl Pass {
             clear: choice.clear,
             needs_main: choice.needs_main,
             reviewed: check.get("review").is_some(),
-            base: self.base(check),
+            base: self.base(check)?,
         }))
     }
 
-    /// Read every parked check once so that at most one report re-enters on a base.
-    /// A check that cannot be read is skipped here and held by `waiting`.
-    pub fn survey(&self, root: &Path, actor: &str, parked: &[(&Work, Value)]) {
-        let awaiting = parked
-            .iter()
-            .filter(|(_, check)| check["ready"] == false)
-            .filter_map(|(work, check)| {
-                let status = self.status(root, actor, work, check).ok()??;
-                status.awaiting().then(|| work.report.clone())
-            })
-            .collect();
-        let _ = self.awaiting.set(awaiting);
+    /// Keep the candidates' saved checks so the first stale check can bound re-entry.
+    pub fn survey(&self, parked: Vec<(Work, Value)>) {
+        let _ = self.parked.set(parked);
+    }
+
+    /// Reports awaiting main's choice on the current base. A check that cannot be read counts as
+    /// awaiting, so an unknown never lets a second report re-enter.
+    fn awaiting(&self, root: &Path, actor: &str) -> Option<&[String]> {
+        let parked = self.parked.get()?;
+        let awaiting = self.awaiting.get_or_init(|| {
+            parked
+                .iter()
+                .filter(|(_, check)| check["ready"] == false)
+                .filter(
+                    |(work, check)| match self.status(root, actor, work, check) {
+                        Ok(status) => status.is_some_and(|s| s.awaiting()),
+                        Err(_) => true,
+                    },
+                )
+                .map(|(work, _)| work.report.clone())
+                .collect()
+        });
+        Some(awaiting)
     }
 
     pub fn waiting(
@@ -242,20 +248,18 @@ impl Pass {
         let Some(status) = self.status(root, actor, work, check)? else {
             return Ok(false);
         };
-        let other = self
-            .awaiting
-            .get()
-            .is_none_or(|reports| reports.iter().any(|r| r != &work.report));
+        // Only a stale check that could re-enter needs to know about the others.
+        let other =
+            status.base != Base::Moved || other_awaiting(self.awaiting(root, actor), &work.report);
         let parked = status.parked(other);
         if parked
             && status.needs_main
             && status.reviewed
+            && status.base == Base::Current
             && let Some(db) = db
+            && let Some(Ok(view)) = self.view.get()
         {
-            let view = self.view.get().and_then(|v| v.as_ref().ok());
-            if let Some(view) = view {
-                super::notice::tell(db, view, work, check)?;
-            }
+            super::notice::tell(db, view, work, check)?;
         }
         Ok(parked)
     }

@@ -264,10 +264,10 @@ theorem another_awaited_choice_keeps_the_wait (n m : Bool) :
 theorem a_moved_base_frees_a_missing_main_choice : serialParked false true true false = false := by
   rfl
 
-/-- An undecided report re-enters only without a pending question, a commander hold or unsettled
+/-- A report re-enters only without a pending question, a commander hold or unsettled
 question, and without any recorded commander or main choice. -/
 theorem reentry_preserves_every_recorded_hold (p s r h u : Bool) (c m : Option Bool)
-    (moved other : Bool) (undecided : installClear p s r h u c m = false)
+    (moved other : Bool)
     (free : serialParked false (needsMainInstall p s r h u c m) moved other = false) :
     p = false ∧ h = false ∧ u = false ∧ c = none ∧ m = none ∧ moved = true ∧ other = false := by
   cases hn : needsMainInstall p s r h u c m

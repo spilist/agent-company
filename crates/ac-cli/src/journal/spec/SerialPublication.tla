@@ -10,7 +10,7 @@
 \* stale report re-entering on the same base.
 EXTENDS Integers, FiniteSets
 CONSTANT Bound, Yield, Invalidate, Rebase, Fresh, Limit
-Reports == 1..3
+Reports == 1..4
 \* hold marks a report with a commander hold, an unanswered question or a recorded refusal. It is
 \* fixed per behavior: a lifted hold may legitimately let a second re-entered report await.
 VARIABLES phase, lane, base, main, parkBase, approved, hold, requeued
@@ -62,7 +62,10 @@ Resume(i) ==
   /\ Decided(i)
   /\ phase' = [phase EXCEPT ![i] = "checking"]
   /\ lane' = i
-  /\ UNCHANGED <<base, main, parkBase, approved, hold, requeued>>
+  \* A report returning on its own answer is not a bounded re-entry: a choice that arrives after
+  \* main moved costs its own new integration, as it did before.
+  /\ requeued' = [requeued EXCEPT ![i] = FALSE]
+  /\ UNCHANGED <<base, main, parkBase, approved, hold>>
 
 Requeue(i) ==
   /\ Rebase
@@ -106,8 +109,9 @@ ParkedNotHolding == \A i \in Reports : phase[i] = "decision" => lane # i
 \* A report reaches the merge turn only with a choice made for an integration on its own base.
 NoStaleApproval == \A i \in Reports : phase[i] = "ready" => approved[i] = base[i]
 \* With the lane free and nobody awaiting a choice on the current base, a stale wait can end.
+\* This restates Requeue's guard: it pins the guard, and the serial_queue fixture shows the end.
 StaleHasExit == \A i \in Reports :
   (Stale(i) /\ lane = 0 /\ \A j \in Reports : ~Awaiting(j)) => ENABLED Requeue(i)
-\* Re-entry costs at most one integration awaiting a choice per base.
+\* Re-entry for main's missing choice leaves at most one integration awaiting a choice per base.
 OneRequeuedAwaiting == Cardinality({i \in Reports : Awaiting(i) /\ requeued[i]}) <= 1
 ====
