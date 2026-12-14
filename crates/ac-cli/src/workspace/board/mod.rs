@@ -357,15 +357,17 @@ pub fn decisions(
                 Target::Task { id } => journal.tasks.iter().find(|t| t.id == *id),
                 _ => None,
             };
-            listed(q.state, work.map(|t| t.state.phase)).then_some((q, thread))
+            listed(q.state, work.map(|t| t.state.phase)).then_some((q, thread, work))
         })
-        .map(|(asked, thread)| {
+        .map(|(asked, thread, work)| {
             let goal = generated::goal_of(&object(&thread.target), &missions, &works);
             let mission = goal
                 .as_ref()
                 .and_then(|id| journal.missions.iter().find(|m| &m.id == id));
+            // A decision on a task stands with the product its work runs in, as the task does.
+            let ran = work.and_then(|task| task.repository.clone());
             Decision {
-                repository: mission.map(|m| repository::repository_of(&None, &m.repository)),
+                repository: mission.map(|m| repository::repository_of(&ran, &m.repository)),
                 goal,
                 question: asked.question.id.clone(),
                 thread: thread.id.clone(),
