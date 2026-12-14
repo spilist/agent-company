@@ -123,17 +123,45 @@ pub(in crate::workspace::landing) fn prepare(git: &Path, number: u64, pair: &Pai
     Ok(())
 }
 
+// Lock only admission. A completed rename frees a place without discarding evidence.
+fn admit(parent: &Path, merge: &str) -> Result<tempfile::TempDir> {
+    let lock = fs::File::open(parent)?;
+    lock.lock()?;
+    let dir = parent.join(merge);
+    if dir.try_exists()? {
+        return Err(format!("Inspect existing evidence at {}", dir.display()).into());
+    }
+    let mut busy = Vec::new();
+    for entry in fs::read_dir(parent)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let name = entry.file_name();
+        if name.to_str().is_some_and(super::super::oid)
+            && entry.path().join("screens.json").is_file()
+        {
+            continue;
+        }
+        busy.push(name.to_string_lossy().into_owned());
+    }
+    if !super::generated::capture_room(busy.len() as u64) {
+        return Err(format!(
+            "No comparison slot under .git/ac-screens. Wait or inspect unfinished directories: {}",
+            busy.join(", ")
+        )
+        .into());
+    }
+    Ok(tempfile::Builder::new()
+        .prefix(&format!("{merge}."))
+        .tempdir_in(parent)?)
+}
+
 fn compare(repo: &Path, pair: &Pair, automatic: bool) -> Result<Value> {
     let parent = repo.join(".git/ac-screens");
     fs::create_dir_all(&parent)?;
-    if !super::generated::capture_room(fs::read_dir(&parent)?.count() as u64) {
-        return Err("Review and remove completed comparisons under .git/ac-screens first".into());
-    }
     let dir = parent.join(pair.merge);
-    if dir.exists() {
-        return Err(format!("Inspect existing evidence at {}", dir.display()).into());
-    }
-    let out = tempfile::tempdir_in(parent)?;
+    let out = admit(&parent, pair.merge)?;
     let out_path = out.path().canonicalize()?;
     let tmp = tempfile::tempdir_in(out.path())?;
     let root = tmp.path().canonicalize()?;
@@ -169,4 +197,33 @@ fn compare(repo: &Path, pair: &Pair, automatic: bool) -> Result<Value> {
     let evidence = super::record(&out_path, pair)?;
     fs::rename(out.path(), &dir)?;
     Ok(json!({"directory": dir.strip_prefix(repo)?, "screens":evidence}))
+}
+
+#[test]
+fn two_callers_share_one_remaining_place() {
+    let root = tempfile::tempdir().unwrap();
+    let parent = root.path();
+    let missing = "a".repeat(40);
+    fs::create_dir(parent.join(&missing)).unwrap();
+    assert!(admit(parent, &missing).is_err());
+    fs::write(parent.join("notes"), "").unwrap();
+    let first = admit(parent, "one").unwrap();
+    fs::write(first.path().join("screens.json"), "{}").unwrap();
+    let _second = admit(parent, "two").unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    let attempt = || {
+        barrier.wait();
+        admit(parent, "next").map_err(|e| e.to_string())
+    };
+    let (a, b) = std::thread::scope(|scope| {
+        let other = scope.spawn(attempt);
+        (attempt(), other.join().unwrap())
+    });
+    let (Ok(last), Err(reason)) = (if a.is_ok() { (a, b) } else { (b, a) }) else {
+        panic!("exactly one caller must get the last place");
+    };
+    assert!(reason.contains(&missing) && reason.contains("one.") && reason.contains("two."));
+    assert_eq!(fs::read_dir(parent).unwrap().count(), 5);
+    last.close().unwrap();
+    admit(parent, "resumed").unwrap();
 }
