@@ -178,7 +178,7 @@
       const draft = JSON.parse(raw ?? '{}');
       const held: Held | undefined = draft.keeping;
       // Decode before exposing any part of the draft or resuming an in-flight write.
-      if (held && !Array.isArray(held.images)) throw new Error('Invalid held images');
+      if ((held && !Array.isArray(held.images)) || (draft.images !== undefined && !Array.isArray(draft.images))) throw new Error('Invalid draft images');
       const writing = held && outbox.writes.get(held.id);
       const left = held && !writing && !previewed(held.id) && !outbox.posted(held.id) && !outbox.items.some(item => item.id === held.id) ? held : null;
       const text = [left?.body, draft.body].filter(Boolean).join('\n');

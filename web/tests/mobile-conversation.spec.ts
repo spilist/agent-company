@@ -198,14 +198,16 @@ test('an unreadable held draft stays intact when reopened without editing', asyn
   const f = await started(page);
   try {
     const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
-    const raw = JSON.stringify({ keeping: { id: 'orphan', body: 'held', images: {} }, body: 'draft', images: [] });
-    await page.evaluate(({ storage, raw }) => localStorage.setItem(storage, raw), { storage, raw });
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await open(page, 'Alpha plan');
-      await expect(pane(page).getByRole('alert')).toContainText('The saved draft is unreadable');
-      await expect(message(page)).toHaveValue('');
-      await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
-      expect(await page.evaluate(key => localStorage.getItem(key), storage)).toBe(raw);
+    for (const [heldImages, images] of [[{}, []], [[], 'bad']]) {
+      const raw = JSON.stringify({ keeping: { id: 'orphan', body: 'held', images: heldImages }, body: 'draft', images });
+      await page.evaluate(({ storage, raw }) => localStorage.setItem(storage, raw), { storage, raw });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await open(page, 'Alpha plan');
+        await expect(pane(page).getByRole('alert')).toContainText('The saved draft is unreadable');
+        await expect(message(page)).toHaveValue('');
+        await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+        expect(await page.evaluate(key => localStorage.getItem(key), storage)).toBe(raw);
+      }
     }
   } finally { await f.close(); }
 });

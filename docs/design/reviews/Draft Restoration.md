@@ -14,3 +14,7 @@ The ordinary restore still used one read.
 Both storage operations share the guard.
 Completed writes, refused writes and real edits change the tracked state and retain the existing save path.
 This check does not make separate browser storage calls atomic or merge simultaneous edits.
+
+A second probe supplied a string in the later draft's image field.
+JavaScript spread it into characters and recovery replaced the damaged record.
+The [unreadable draft test](../../../web/tests/mobile-conversation.spec.ts) now checks both image lists for a visible warning, a blank editor and unchanged bytes through two reopens.
