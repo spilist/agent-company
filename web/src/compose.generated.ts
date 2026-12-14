@@ -18,6 +18,12 @@ const echoes = ['Receipt unknown', 'Sending…', 'Saved', 'Saved', '', '', '', '
 export function echo(observed: boolean, committed: boolean, active: boolean) {
   return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;
 }
+export function recover(pending: boolean, localText: boolean, mounted: boolean): boolean {
+  return [false, false, true, false, true, true, true, true][Number(pending) * 4 + Number(localText) * 2 + Number(mounted)]!;
+}
+export function received(first: boolean, current: boolean, discuss: boolean): boolean {
+  return [false, false, false, false, false, false, false, true][Number(first) * 4 + Number(current) * 2 + Number(discuss)]!;
+}
 /** Whether this page reads the first view: a phone at the root, nothing written or saved, nothing asked. */
 export function firstRead(narrow: boolean, root: boolean, written: boolean, saved: boolean, asked: boolean): boolean {
   return [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, true, false, false, false, false, false, false, false][Number(narrow) * 16 + Number(root) * 8 + Number(written) * 4 + Number(saved) * 2 + Number(asked)]!;
