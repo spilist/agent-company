@@ -176,14 +176,19 @@
     try {
       const draft = JSON.parse(localStorage.getItem(key) ?? '{}');
       const held: Held | undefined = draft.keeping;
-      recover = !!held;
+      // Decode before exposing any part of the draft or resuming an in-flight write.
+      if (held && !Array.isArray(held.images)) throw new Error('Invalid held images');
       const writing = held && outbox.writes.get(held.id);
+      const left = held && !writing && !previewed(held.id) && !outbox.posted(held.id) && !outbox.items.some(item => item.id === held.id) ? held : null;
+      const text = [left?.body, draft.body].filter(Boolean).join('\n');
+      const files = [...left?.images ?? [], ...draft.images ?? []];
+      body = text;
+      images = files;
+      recover = !!held;
       if (held && writing) {
         keeping = held;
         turn = finish(held, writing);
       }
-      const left = held && !writing && !previewed(held.id) && !outbox.posted(held.id) && !outbox.items.some(item => item.id === held.id) ? held : null;
-      body = [left?.body, draft.body].filter(Boolean).join('\n'); images = [...left?.images ?? [], ...draft.images ?? []];
     } catch { problem = 'The saved draft is unreadable. Its original storage has been retained.'; }
     // Opening an editor must not write a stale read over another tab's newer draft.
     if (!recover) restored = { key, body, images };
