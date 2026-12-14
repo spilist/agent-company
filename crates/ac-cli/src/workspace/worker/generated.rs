@@ -279,7 +279,7 @@ pub fn standing_says(x: Standing) -> String {
         Standing::Finished => "Typing the exit text: the work is reported or nothing was taken".to_owned(),
         Standing::Finishing => "Waiting: the work is reported and the agent is still in its turn".to_owned(),
         Standing::Quit => "Look: the agent exited without a report".to_owned(),
-        Standing::Stalled => "Look: the agent rests with taken work unreported".to_owned(),
+        Standing::Stalled => "Look: CLI state is idle and taken work has no report".to_owned(),
         Standing::Working => "Waiting: the agent is working".to_owned(),
     }
 }
