@@ -172,7 +172,17 @@ pub fn observe(store: &Path, provider: &Path, work: &Work) -> Result<Value> {
 pub fn observe_main(store: &Path, provider: &Path) -> Result<Value> {
     invoke(store, provider, &json!({"operation":"main_state"}))
 }
-fn lock(store: &Path) -> Result<std::fs::File> {
+struct LandingLock(std::fs::File);
+
+impl Drop for LandingLock {
+    fn drop(&mut self) {
+        // A concurrent fork can retain the open file description until exec.
+        // End this pass's lock even while that duplicate remains open.
+        let _ = self.0.unlock();
+    }
+}
+
+fn lock(store: &Path) -> Result<LandingLock> {
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
@@ -181,7 +191,7 @@ fn lock(store: &Path) -> Result<std::fs::File> {
         .open(store.join("landing.lock"))?;
     lock.try_lock()
         .map_err(|_| "another landing pass holds the store lock")?;
-    Ok(lock)
+    Ok(LandingLock(lock))
 }
 
 pub fn pass_observed(
