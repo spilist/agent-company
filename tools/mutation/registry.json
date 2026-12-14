@@ -1,5 +1,11 @@
 {
   "version": 1,
+  "test_review": {
+    "reviewed": "aec3c558a0932590a5a3227fad1ebee62d3804a6",
+    "basis": "Last registry audit (2026-12-12); tests changed since then were never judged.",
+    "verdicts": [],
+    "history": []
+  },
   "survivors": [],
   "tests": [
     {

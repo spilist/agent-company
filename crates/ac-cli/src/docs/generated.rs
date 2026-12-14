@@ -127,6 +127,14 @@ pub fn mutation_succeeded(runner_ok: bool, fresh: bool, applied: bool, released:
     ((runner_ok && fresh) && applied) && released
 }
 
+/// The daily test review is clear, and its reviewed commit may advance, only when the change
+/// since that commit was observed and no candidate is left without a judgment.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn test_review_clear(observed: bool, unjudged: u64) -> bool {
+    observed && (unjudged == 0)
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn length_accepts(lines: u64, record: Option<u64>) -> bool {
@@ -242,6 +250,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "publish_mutation" => publish_mutation(Case::read(&args[0]), Case::read(&args[1])).show(),
         "mutation_failed" => mutation_failed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "mutation_succeeded" => mutation_succeeded(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "test_review_clear" => test_review_clear(Case::read(&args[0]), Case::read(&args[1])).show(),
         "length_accepts" => length_accepts(Case::read(&args[0]), Case::read(&args[1])).show(),
         "vocabulary" => vocabulary().show(),
         "kind_name" => kind_name(Case::read(&args[0])).show(),

@@ -47,6 +47,15 @@ def mutationFailed (invalid unlisted stale incomplete empty errors : Bool) : Boo
 def mutationSucceeded (runnerOk fresh applied released : Bool) : Bool :=
   runnerOk && fresh && applied && released
 
+/-- The daily test review is clear, and its reviewed commit may advance, only when the change
+since that commit was observed and no candidate is left without a judgment. -/
+def testReviewClear (observed : Bool) (unjudged : Nat) : Bool :=
+  observed && unjudged == 0
+
+theorem test_review_clear_needs_observation (observed : Bool) (unjudged : Nat)
+    (clear : testReviewClear observed unjudged = true) : observed = true ∧ unjudged = 0 := by
+  simpa [testReviewClear] using clear
+
 def lengthAccepts (lines : Nat) (record : Option Nat) : Bool :=
   match record with
   | none => lines ≤ 500

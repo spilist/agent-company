@@ -10,6 +10,7 @@ rust_module translated where
   emit_fn publishMutation
   emit_fn mutationFailed
   emit_fn mutationSucceeded
+  emit_fn testReviewClear
   emit_fn lengthAccepts
   emit_type Relations.Kind
   emit_fn Relations.vocabulary
