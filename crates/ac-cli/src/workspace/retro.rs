@@ -313,6 +313,72 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
     })
 }
 
+/// Count work, not PRs or reports. A later repair cannot move the first
+/// observation into another window. Keep reproduction text on its task.
+fn friction(db: &Connection, start: &str, end: &str) -> Result<Vec<String>> {
+    let mut query = db.prepare(
+        "SELECT substr(t.target_key,6), c.id, c.body, c.recorded_at
+         FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread
+         WHERE t.target_key GLOB 'task:*' AND c.body GLOB 'ac:friction:*'
+         ORDER BY c.sequence",
+    )?;
+    let mut rows = query.query([])?;
+    let mut groups = std::collections::BTreeMap::new();
+    let mut observed = std::collections::BTreeSet::new();
+    while let Some(row) = rows.next()? {
+        let body: String = row.get(2)?;
+        let Some((cause, evidence)) = body["ac:friction:".len()..].split_once(char::is_whitespace)
+        else {
+            continue;
+        };
+        if cause.is_empty()
+            || cause.len() > 48
+            || !cause
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            || evidence.trim().is_empty()
+        {
+            continue;
+        }
+        let task: String = row.get(0)?;
+        let at: String = row.get(3)?;
+        if at[..19.min(at.len())] > end[..19] {
+            continue;
+        }
+        if cause != "none" {
+            observed.insert(task.clone());
+        }
+        groups
+            .entry(cause.to_owned())
+            .or_insert_with(std::collections::BTreeMap::new)
+            .entry(task)
+            .or_insert((row.get::<_, String>(1)?, in_window(&at, start, end)));
+    }
+    let mut lines = Vec::new();
+    for (cause, mut tasks) in groups {
+        if cause == "none" {
+            tasks.retain(|task, _| !observed.contains(task));
+        }
+        if tasks.values().any(|(_, new)| *new) {
+            let sources = tasks
+                .iter()
+                .map(|(task, (id, _))| format!("{task}/{id}"))
+                .collect::<Vec<_>>();
+            let label = if cause == "none" {
+                "마찰 없음"
+            } else {
+                &cause
+            };
+            lines.push(format!(
+                "{label} · 누적 {}건 · {}",
+                tasks.len(),
+                sources.join(", ")
+            ));
+        }
+    }
+    Ok(lines)
+}
+
 fn section(name: &str, items: &[String]) -> String {
     if items.is_empty() {
         format!("{name}\n- 해당 기록 없음")
@@ -407,11 +473,15 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         r.overdue
     );
     let body = format!(
-        "회고 {start} ~ {end} (UTC)\n{summary}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
+        "회고 {start} ~ {end} (UTC)\n{summary}\n{}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
         section("끝난 일", &r.completed),
         section("막힌 일", &r.blocked),
         section("사령관 결정", &r.decisions),
         section("열린 약속", &r.promises),
+        section(
+            "PR 마찰 (미기록은 미확인) · 반복 원인 하나의 담당자와 다음 작업 결과를 답글로 남기세요",
+            &friction(&tx, &start, &end)?
+        ),
     );
     tx.execute(
         "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session) VALUES (?1,'main',?2,1,1,NULL)",
