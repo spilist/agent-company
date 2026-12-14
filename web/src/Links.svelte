@@ -1,10 +1,15 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { beforeNavigate, snapshot } from '$app/navigation';
-  import { addressOf, fileLink, placeOf, type Workspace } from './workspace.ts';
+  import { addressOf, fileLink, placeOf, type WaitHeld, type Workspace } from './workspace.ts';
   import { documentAddress, documentPathOf } from './readerLinks.ts';
   import Publications from './Publications.svelte';
+  import { clockedStats } from './statsView.svelte.ts';
   import SNAPSHOT from './company-stats.json';
-  let { data, root, zoom }: { data: Workspace; root: string; zoom: (key: string) => void } = $props();
+  let { data, root, endpoint, token, zoom }: { data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
+  const clocked = clockedStats(() => ({ endpoint, token, actor: data.actor, board: data.stats }));
+  onMount(() => clocked.start());
+  const stats = $derived(clocked.stats);
   type Folder = { children: Map<string, Folder>; files: { name: string; target?: string; text: string }[] };
   function folder(parent: Map<string, Folder>, name: string) {
     if (!parent.has(name)) parent.set(name, { children: new Map(), files: [] });
@@ -57,7 +62,6 @@
     file.scrollIntoView({ block: 'center' });
   }
   snapshot({ id: 'document', capture: () => opened, restore });
-  const stats = $derived(data.stats);
   const perf = $derived(data.perf);
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
   const taskHref = (task: string) => { const thread = threadOf(task); return thread ? addressOf(data, root, placeOf(data, thread), thread.id) : undefined; };
@@ -66,7 +70,9 @@
   const retroHref = $derived(retro ? addressOf(data, root, placeOf(data, retro), retro.id) : undefined);
   const prompts = $derived((data.links ?? []).filter(link => link.group === 'Prompts'));
   const vocabulary = $derived((data.links ?? []).find(link => link.title === 'Company Vocabulary'));
-  const openWaits = $derived((stats?.tasks ?? []).flatMap(task => task.sorties.slice(-1).filter(sortie => sortie.ended_by === 'wait').map(sortie => ({ task: task.task, sortie: sortie.sortie, reports: sortie.reports }))));
+  const week = $derived(stats?.week);
+  const ends: Record<string, string> = { running: 'next worker', reported: 'same worker reported', accepted: 'accepted without a worker', cancelled: 'cancelled', open: 'still open' };
+  const holders = (held: WaitHeld) => ([['commander', held.commander], ['main', held.main], ['released', held.released], ['no record', held.unattributed]] as const).filter(([, s]) => s > 0).map(([who, s]) => `${who} ${fmt(s)}`).join(' · ');
 </script>
 <svelte:window onpageshow={event => { if (event.persisted) restore(opened); }} />
 <section class="links" aria-label="Links">
@@ -155,17 +161,22 @@
           {/each}
         </details>
       {/each}
-      <h3>Waiting for main</h3>
-      {#if stats.gaps.length}
-        {#each stats.gaps as gap (gap.task + gap.from_report)}
-          {@const href = taskHref(gap.task)}
-          <p class="item"><span>{#if href}<a href={href}>{gap.task}</a>{:else}{gap.task}{/if}</span><span>{gap.from_report} → {gap.to_sortie} · {fmt(gap.seconds)}</span></p>
-        {/each}
+      <h3>Waits, last 7 days</h3>
+      {#if week}
+        <p class="totals">{week.resumed.count} resumed · {fmt(week.resumed.seconds)} · {week.open.count} still open{week.open.count ? ` · at least ${fmt(week.open.seconds)}` : ''} · {week.ended.count} ended without a worker · {fmt(week.ended.seconds)}</p>
+        <p class="totals">On the commander {fmt(week.held.commander)} · on main {fmt(week.held.main)} · released, awaiting the next start {fmt(week.held.released)} · no record says who {fmt(week.held.unattributed)}</p>
+        <p class="muted">From {week.from.slice(0, 16).replace('T', ' ')} to {week.to.slice(0, 16).replace('T', ' ')} UTC, counting only time inside the window. Waits on different tasks overlap, so the totals can exceed seven days. A wait runs from entering waiting until a worker starts, the same worker reports, or the task is accepted or cancelled; an open wait counts up to the end time above, which this page reads again each minute while it is open. An open question names who holds the time when its respondent is the commander or the session holding main. After an answer, or once the task is made ready, the next start belongs to main or automatic resume. Nothing else is attributed, and report wording is never read.</p>
+        {#if week.waits.length}
+          <details class="task">
+            <summary>{week.waits.length} wait{week.waits.length === 1 ? '' : 's'}, longest first, times in UTC</summary>
+            {#each week.waits as wait (wait.task + wait.report)}
+              {@const href = taskHref(wait.task)}
+              <p class="item"><span>{#if href}<a href={href}>{wait.task}</a>{:else}{wait.task}{/if} · {wait.report}</span><span>{wait.waited_at.slice(5, 16).replace('T', ' ')} → {wait.ended_at ? wait.ended_at.slice(5, 16).replace('T', ' ') : week.to.slice(5, 16).replace('T', ' ')} · {ends[wait.end] ?? wait.end} · {fmt(wait.seconds)}{holders(wait.held) ? ` · ${holders(wait.held)}` : ''}</span></p>
+            {/each}
+          </details>
+        {/if}
       {:else}
-        <p class="muted">No wait was followed by a next worker on the same task.</p>
-      {/if}
-      {#if openWaits.length}
-        <p class="muted">{openWaits.length} wait{openWaits.length === 1 ? '' : 's'} still open, with no next worker yet: {openWaits.map(w => `${w.task} ${w.sortie}`).join(', ')}.</p>
+        <p class="muted">The observation time could not be read, so no weekly wait is shown.</p>
       {/if}
       <h3>Tokens</h3>
       <p class="muted">The journal has no token record per worker session.</p>
