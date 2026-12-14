@@ -194,6 +194,22 @@ test('a refused Write precedes Korean input typed meanwhile, including after a r
   } finally { await f.close(); }
 });
 
+test('an unreadable held draft stays intact when reopened without editing', async ({ page }) => {
+  const f = await started(page);
+  try {
+    const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
+    const raw = JSON.stringify({ keeping: { id: 'orphan', body: 'held', images: {} }, body: 'draft', images: [] });
+    await page.evaluate(({ storage, raw }) => localStorage.setItem(storage, raw), { storage, raw });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await open(page, 'Alpha plan');
+      await expect(pane(page).getByRole('alert')).toContainText('The saved draft is unreadable');
+      await expect(message(page)).toHaveValue('');
+      await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+      expect(await page.evaluate(key => localStorage.getItem(key), storage)).toBe(raw);
+    }
+  } finally { await f.close(); }
+});
+
 test('a typing burst shares one draft save and leaving the conversation flushes the next one', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -226,8 +242,24 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
     await expect(field).toHaveValue('aaaaaaㅎ');
     await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
     expect(await writes.jsonValue()).toEqual(['aaaaaa', 'aaaaaaㅎ']);
+    // A second tab saves a newer draft between this mount's read and its first effect.
+    const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
+    await page.evaluate(storage => {
+      const get = Storage.prototype.getItem;
+      Storage.prototype.getItem = function(name) {
+        const result = get.call(this, name);
+        if (name === storage) {
+          Storage.prototype.getItem = get;
+          localStorage.setItem(name, JSON.stringify({ body: 'Another tab', images: [] }));
+        }
+        return result;
+      };
+    }, storage);
     await open(page, 'Alpha plan');
     await expect(field).toHaveValue('aaaaaaㅎ');
+    await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+    await open(page, 'Alpha plan');
+    await expect(field).toHaveValue('Another tab');
     expect(errors).toEqual([]);
   } finally { await f.close(); }
 });
