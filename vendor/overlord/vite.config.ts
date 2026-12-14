@@ -23,7 +23,7 @@ export default defineConfig({
     },
   },
   server: {
-    // Development only: tests/browser_fixture.py daemon. Present the request as
+    // Development only: present requests to the fixture daemon as
     // same-origin loopback so the daemon's Host/Origin allowlist stays strict.
     // Fonts under web/vendor are served by Vite itself, as in the production bundle.
     proxy: Object.fromEntries(

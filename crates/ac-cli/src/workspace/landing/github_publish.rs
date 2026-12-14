@@ -326,13 +326,13 @@ mod public_test;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, os::unix::fs::PermissionsExt};
+    use crate::process_support::fixture;
 
     const COMMIT: &str = "1111111111111111111111111111111111111111";
 
-    fn script(path: &Path, body: &str) {
-        fs::write(path, body).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    fn pull_request() -> Value {
+        let branch = branch("report-1").unwrap();
+        json!({"number":1,"node_id":"PR_1","state":"open","head":{"ref":branch,"sha":COMMIT,"repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}}})
     }
 
     #[test]
@@ -344,51 +344,9 @@ mod tests {
         let pushed = checkout.join("pushed");
         let created = checkout.join("created");
         let visible = checkout.join("visible");
-        let b = branch("report-1").unwrap();
-        script(
-            &git,
-            &format!(
-                r##"#!/usr/bin/env python3
-import pathlib,sys
-p=pathlib.Path({pushed:?}); args=sys.argv[1:]
-if args==['rev-parse','--show-toplevel']: print({root:?})
-elif args[:2]==['remote','get-url']: print('https://github.com/owner/repo.git')
-elif args[:2]==['rev-parse','--verify']: print('{commit}')
-elif args[:2]==['ls-remote','--heads']:
- if p.exists(): print('{commit}\trefs/heads/{branch}')
-elif 'push' in args:
- assert not p.exists(), 'duplicate push'
- assert '--force-with-lease=refs/heads/{branch}:' in args
- p.write_text('pushed'); sys.exit(1)
-else: raise Exception(args)
-"##,
-                pushed = pushed.to_string_lossy(),
-                root = checkout.to_string_lossy(),
-                commit = COMMIT,
-                branch = b
-            ),
-        );
-        script(
-            &gh,
-            &format!(
-                r##"#!/usr/bin/env python3
-import json,pathlib,sys
-p=pathlib.Path({created:?}); visible=pathlib.Path({visible:?}); args=sys.argv[1:]
-if 'GET' in args:
- pr={{'number':1,'node_id':'PR_1','state':'open','head':{{'ref':'{branch}','sha':'{commit}','repo':{{'full_name':'owner/repo'}}}},'base':{{'ref':'main','repo':{{'full_name':'owner/repo'}}}}}}
- print(json.dumps([pr] if p.exists() and visible.exists() else []))
-elif 'POST' in args:
- assert not p.exists(), 'duplicate pull request'
- req=json.load(sys.stdin); assert req['head']=='{branch}' and req['base']=='main'
- p.write_text('created'); sys.exit(1)
-else: raise Exception(args)
-"##,
-                created = created.to_string_lossy(),
-                visible = visible.to_string_lossy(),
-                branch = b,
-                commit = COMMIT
-            ),
-        );
+        fs::write(checkout.join("pr"), pull_request().to_string()).unwrap();
+        fixture(&git, "unit-git");
+        fixture(&gh, "unit-gh");
         assert!(
             publish(
                 "owner/repo",
@@ -442,13 +400,15 @@ else: raise Exception(args)
         .unwrap()
         .unwrap();
         assert_eq!(pr["head"]["sha"], COMMIT);
+        assert_eq!(fs::read_to_string(pushed).unwrap(), "push\n");
+        assert_eq!(fs::read_to_string(created).unwrap(), "POST\n");
         assert!(!marker_path(&checkout, "report-1").unwrap().exists());
     }
 
     #[test]
     fn matching_pr_requires_exact_head_base_and_repository() {
         let branch = branch("report-1").unwrap();
-        let mut pr = json!({"number":1,"node_id":"PR_1","state":"open","head":{"ref":branch,"sha":COMMIT,"repo":{"full_name":"owner/repo"}},"base":{"ref":"main","repo":{"full_name":"owner/repo"}}});
+        let mut pr = pull_request();
         assert!(pull_valid(&pr, "owner/repo", &branch, COMMIT));
         pr["head"]["sha"] = json!("2".repeat(40));
         assert!(!pull_valid(&pr, "owner/repo", &branch, COMMIT));

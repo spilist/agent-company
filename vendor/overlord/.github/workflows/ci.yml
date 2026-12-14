@@ -23,7 +23,7 @@ jobs:
 
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-machete, cargo-deny
+          tool: cargo-machete, cargo-deny, tokei
 
       - name: Install gitleaks
         env:
@@ -41,19 +41,7 @@ jobs:
       - name: Rust format, file size, unused deps, and license/advisory audit
         run: |
           cargo fmt --check
-          python3 -c '
-          import pathlib, re, sys
-          bad = []
-          for p in sorted(pathlib.Path("src").rglob("*.rs")):
-              text = re.sub(r"/\*.*?\*/", "", p.read_text(), flags=re.S)
-              code = sum(1 for l in text.splitlines() if (s := l.strip()) and not s.startswith("//"))
-              if code > 500:
-                  bad.append((str(p), code))
-          if bad:
-              for f, n in bad:
-                  print(f"{f} has {n} code lines (limit 500)", file=sys.stderr)
-              sys.exit(1)
-          '
+          .githooks/pre-commit --rust-size
           cargo machete
           cargo deny check advisories bans licenses sources
 

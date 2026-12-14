@@ -1,5 +1,5 @@
 #[path = "../testing/process.rs"]
-mod process_support;
+pub mod process_support;
 #[path = "../testing/requests.rs"]
 mod requests;
 use process_support::json as success;

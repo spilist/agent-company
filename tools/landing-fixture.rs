@@ -1,4 +1,7 @@
 //! Process doubles for the landing and upgrade tests. Each test owns its links and state.
+mod github_cases;
+mod landing_cases;
+mod unit_cases;
 use std::{
     env, fs,
     io::{self, Write},
@@ -342,8 +345,26 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
 fn main() {
     let argv: Vec<_> = env::args().collect();
     let path = Path::new(&argv[0]);
+    let resolved = (path.components().count() == 1)
+        .then(|| {
+            env::split_paths(&env::var_os("PATH").unwrap_or_default())
+                .map(|dir| dir.join(path))
+                .find(|p| p.is_file())
+        })
+        .flatten();
+    let path = resolved.as_deref().unwrap_or(path);
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
-    match path.file_name().unwrap().to_str().unwrap() {
+    let name = path.file_name().unwrap().to_str().unwrap();
+    if let Ok(kind) = fs::read_to_string(path.with_file_name(format!("{name}.fixture"))) {
+        let dir = path.parent().unwrap();
+        return match kind.split_once('-').unwrap().0 {
+            "github" => github_cases::run(&kind, dir, &args),
+            "case" => landing_cases::run(&kind, dir, &args),
+            "unit" => unit_cases::run(&kind, dir, &args),
+            _ => panic!("unknown fixture {kind}"),
+        };
+    }
+    match name {
         program @ ("cargo" | "npm" | "node")
             if env::var_os("SERIAL_FIXTURE").is_some() && !args.starts_with(&["xtask"]) =>
         {
@@ -381,6 +402,10 @@ fn main() {
         "landing-fixture" => match args.as_slice() {
             ["inherited"] => {
                 // The process group belongs to the bounded runner, which kills the writer.
+                #[expect(
+                    clippy::zombie_processes,
+                    reason = "the writer must outlive its parent"
+                )]
                 std::process::Command::new("sleep")
                     .arg("10")
                     .spawn()
@@ -437,6 +462,7 @@ fn main() {
                 args.last().unwrap()
             )
             .unwrap();
+            #[expect(clippy::zombie_processes, reason = "emulate detached systemd launch")]
             std::process::Command::new(args[6])
                 .args(&args[7..])
                 .process_group(0)

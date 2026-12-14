@@ -7,7 +7,6 @@ use process_support::json as success;
 use serde_json::{Value, json};
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Command, Output},
 };
@@ -21,27 +20,7 @@ impl Fixture {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let fake = root.path().join("gh");
-        fs::write(
-            &fake,
-            r##"#!/usr/bin/env python3
-import json, os, pathlib, sys
-root = pathlib.Path(os.environ['AC_GITHUB_FIXTURE'])
-method = sys.argv[sys.argv.index('--method') + 1]
-with (root / 'calls').open('a') as calls: calls.write(method + '\n')
-remote = root / 'remote.json'
-if method == 'GET':
-    result = json.loads(remote.read_text())
-else:
-    request = json.load(sys.stdin)
-    result = dict(request, number=42, html_url='https://github.com/example/project/issues/42')
-    result['labels'] = [{'name': name} for name in request['labels']]
-    remote.write_text(json.dumps(result))
-    if os.environ.get('AC_LOST_REPLY'): sys.exit(1)
-print(json.dumps(result))
-"##,
-        )
-        .unwrap();
-        fs::set_permissions(fake, fs::Permissions::from_mode(0o700)).unwrap();
+        process_support::fixture(&fake, "github-issues");
         let draft = root.path().join("draft.md");
         Self { root, draft }
     }
@@ -53,10 +32,7 @@ print(json.dumps(result))
 
     fn run(&self, args: &[&str], lost: bool) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
-        command
-            .arg("issues")
-            .args(args)
-            .env("AC_GITHUB_FIXTURE", self.root.path());
+        command.arg("issues").args(args);
         let path = std::env::join_paths(
             std::iter::once(self.root.path().to_path_buf())
                 .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
