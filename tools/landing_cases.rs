@@ -1,0 +1,136 @@
+//! Landing provider cases exercised through the workspace server clock.
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+    thread::sleep,
+    time::Duration,
+};
+
+pub fn run(kind: &str, dir: &Path, args: &[&str]) {
+    if kind == "case-systemd-run" {
+        use std::os::unix::process::CommandExt;
+        let mut job = std::process::Command::new(args[6]);
+        for setting in &args[3..6] {
+            let (name, value) = setting
+                .strip_prefix("--setenv=")
+                .unwrap()
+                .split_once('=')
+                .unwrap();
+            job.env(name, value);
+        }
+        panic!("{}", job.args(&args[7..]).exec());
+    }
+    if kind == "case-systemctl" {
+        println!(
+            "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainStatus=0"
+        );
+        return;
+    }
+    let r: Value = serde_json::from_reader(io::stdin()).unwrap();
+    let op = r["operation"].as_str().unwrap();
+    let task = r["work"]["task"].as_str().unwrap();
+    let base = "2".repeat(40);
+    let (head, merged): (String, String) = if kind == "case-managed" {
+        serde_json::from_slice(&fs::read(dir.join("revisions")).unwrap()).unwrap()
+    } else {
+        ("1".repeat(40), "3".repeat(40))
+    };
+    let opened = json!({
+        "exists":true, "conflict":false, "head":head, "base":base,
+        "tested_head":head, "tested_base":base, "tested_merge":merged, "ci":"success"
+    });
+    let path = dir.join(match kind {
+        "case-parallel" => {
+            assert!(matches!(task, "ws-request-task" | "ws-next-task"));
+            task
+        }
+        "case-queue" | "case-lost" => "queue-state",
+        _ => "landing-state",
+    });
+    let mut state = if path.exists() {
+        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap()
+    } else {
+        json!({"exists":false,"conflict":false})
+    };
+    match kind {
+        "case-stale" => {
+            if op == "observe" {
+                fs::write(dir.join("observing"), "").unwrap();
+                sleep(Duration::from_secs(2));
+            } else {
+                fs::write(dir.join("effect"), "").unwrap();
+            }
+        }
+        "case-cancel" => {
+            fs::write(dir.join("seen"), task).unwrap();
+            state = opened.clone();
+            state["ci"] = json!("pending");
+        }
+        "case-queue" | "case-lost" => {
+            state["mode"] = json!("queue");
+            state["queue_policy_verified"] = json!(true);
+        }
+        "case-install" | "case-managed" | "case-parallel" | "case-unit" => {}
+        _ => panic!("unknown landing case {kind}"),
+    }
+    match op {
+        "observe" => {
+            println!("{state}");
+            return;
+        }
+        "open" if state["mode"] == "queue" => {
+            state["exists"] = json!(true);
+            state["head"] = json!(head);
+            state["queue_state"] = json!("unqueued");
+        }
+        "open" => state = opened,
+        "rerun" if kind == "case-unit" => {}
+        "enqueue" => {
+            assert_eq!(r["expected_head"], head);
+            write!(super::append(&dir.join("queue-count")), "1").unwrap();
+            if kind == "case-lost" {
+                std::process::exit(1);
+            }
+            state["queue_state"] = json!("merged");
+            state["merged_commit"] = json!(merged);
+            state["merged_commit_checks_verified"] = json!(true);
+        }
+        "merge" => {
+            if kind == "case-unit" && dir.join("move-base").exists() {
+                state["base"] = json!("4".repeat(40));
+                fs::write(&path, state.to_string()).unwrap();
+            }
+            assert_eq!(r["expected_head"], state["head"]);
+            assert_eq!(r["expected_base"], state["base"]);
+            assert_eq!(r["tested_merge"], state["tested_merge"]);
+            assert_eq!(state["ci"], "success");
+            state["merged_commit"] = state["tested_merge"].clone();
+        }
+        "prepare_install" => {
+            assert_eq!(kind, "case-managed");
+            assert_eq!(r["merged_commit"], state["merged_commit"]);
+            state["checkout"] = json!(dir.join("checkout"));
+        }
+        "install" | "confirm_install" => {
+            assert_eq!(op == "confirm_install", kind == "case-managed");
+            assert_eq!(r["merged_commit"], state["merged_commit"]);
+            if kind == "case-parallel" {
+                while !dir.join("install-gate").exists() {
+                    sleep(Duration::from_millis(50));
+                }
+            }
+            state["installed_commit"] = state["merged_commit"].clone();
+        }
+        _ => panic!("unexpected provider operation {op}"),
+    }
+    fs::write(path, state.to_string()).unwrap();
+    if kind == "case-unit" && op == "merge" && dir.join("lose-response").exists() {
+        std::process::exit(1);
+    }
+    if kind == "case-parallel" {
+        writeln!(super::append(&dir.join("parallel-log")), "{op} {task}").unwrap();
+    }
+    println!(r#"{{"ok":true}}"#);
+}

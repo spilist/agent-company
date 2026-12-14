@@ -324,7 +324,7 @@ fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
     write("probe.service", "[Service]\n  ExecStart=/bin/sh -c true\n");
     write("web/src/tool.mjs", "export default 1");
     write("worker", concat!("#!", "/bin/sh\n"));
-    write("offender.py", "print(1)");
+    write("offender.py", "");
     write("old.rs", &call.repeat(2));
     let output = check("pull_request");
     assert_eq!(output.status.code(), Some(1));

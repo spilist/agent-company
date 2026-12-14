@@ -515,14 +515,14 @@ Open **Links** to browse **Wiki** and **Documents**.
 Wiki opens with the latest current publication and its opening line.
 **Earlier publications** holds the remaining current pages, newest first.
 **Archive** holds outdated, historical and unavailable pages.
-Expand **Documents** to browse each repository’s `docs` folder and its listed subfolders. A single repository opens automatically.
+Expand **Documents** to browse each repository’s `docs` folder and its listed subfolders. A single repository opens automatically. On phones the list shows filenames without preview lines.
 The commander can open a document in the reader and use the browser’s Back button to return to its row. Use **Files** to explore the rest of the checkout.
 **Other links** holds the remaining groups and the company index.
 Its **Waits, last 7 days** counts each wait from the receipt that made the task wait to the one that started a worker, recorded a report, or accepted or cancelled it; an open wait counts up to now.
 Only an open question names who holds that time, when its respondent is the commander or the session holding main; after an answer or a ready receipt the next start is main's or automatic resume's, and the rest stays unattributed.
-Only the latest current page can show **Unread in this browser**.
+Only the latest current page can show **Unread**.
 The marker clears when the verified article opens for this account in a visible tab.
-Browsers do not share this history.
+The workspace remembers the publication for this account across devices. Previous browser-only marks are not imported.
 
 Select a published title in **Knowledge**, **Links** or the goal’s recent work to read it.
 For articles with multiple section headings, **Contents** follows the section in view and lets you jump to another.

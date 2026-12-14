@@ -267,12 +267,12 @@ fn reported_failure_restarts(conflict: bool) {
     w.stop();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
     let provider = root.join("repair-provider");
-    let mode = if conflict { "True" } else { "False" };
-    let script = format!(
-        "#!/usr/bin/env python3\nimport sys,json\nr=json.load(sys.stdin)\nc={mode}\nh=r['work']['commit']\nprint(json.dumps({{'exists':True,'head':h,'base':'b'*40,'tested_head':None if c else h,'tested_base':None if c else 'b'*40,'tested_merge':None if c else 'c'*40,'ci':None if c else 'failure','conflict':c,'merged_commit':None,'installed_commit':None}}))\n"
-    );
-    std::fs::write(&provider, script).unwrap();
-    std::fs::set_permissions(&provider, PermissionsExt::from_mode(0o755)).unwrap();
+    crate::process_support::fixture(&provider, "case-unit");
+    let base = "b".repeat(40);
+    let state = json!({"exists":true,"head":commit,"base":base,"conflict":conflict,
+        "tested_head":(!conflict).then_some(&commit),"tested_base":(!conflict).then_some(&base),
+        "tested_merge":(!conflict).then(|| "c".repeat(40)),"ci":(!conflict).then_some("failure")});
+    std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
     let cwd = root.join("slots/1");
     stand.set(vec![pane(
         "%5",
