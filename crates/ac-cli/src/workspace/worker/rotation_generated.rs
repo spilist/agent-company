@@ -36,6 +36,19 @@ pub fn usage_role(child: bool, main: bool, work: bool) -> UsageRole {
     }
 }
 
+/// A registered descendant cannot supply its own authority to its starter.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn usage_owner(child: bool, resolved: bool, main: bool, work: bool, starter_main: bool, starter_work: bool) -> UsageRole {
+    if !resolved {
+        UsageRole::Unknown
+    } else if child {
+        usage_role(false, starter_main, starter_work)
+    } else {
+        usage_role(false, main, work)
+    }
+}
+
 /// A main tenure or work grant covers an observation from its start up to,
 /// but not at, its end. Enrollment without a tenure covers nothing.
 #[rustfmt::skip]
@@ -451,6 +464,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "comparable_counter" => comparable_counter(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "product_change" => product_change(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "usage_role" => usage_role(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "usage_owner" => usage_owner(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "held_at" => held_at(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "advances" => advances(Case::read(&args[0]), Case::read(&args[1])).show(),
         "comparable_week" => comparable_week(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

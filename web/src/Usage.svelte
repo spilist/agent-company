@@ -10,7 +10,7 @@
     used: number; delta: number | null; stale: boolean;
   };
   type Outcome = { task: string; product: string; at: number; counted: boolean; installed: boolean; reviewed: boolean; passed: boolean; rejections: number };
-  type Report = { outcomes: Outcome[]; since: number; at: number; groups: Group[]; weekly: Week[]; coverage: Record<string, [number, number, number]> };
+  type Report = { refreshBlocked: boolean; outcomes: Outcome[]; since: number; at: number; groups: Group[]; weekly: Week[]; coverage: Record<string, [number, number, number]> };
   let hours = $state(24);
   let reload = $state(0);
   let report = $state<Report>();
@@ -48,6 +48,9 @@
     {@const changes = report.outcomes.filter(o => o.counted).length}
     {@const total = amount(report.groups)}
     <small>{stamp(report.since)} – {stamp(report.at)}</small>
+    {#if report.refreshBlocked}
+      <strong>Refresh blocked. Showing saved readings only. New tokens and weekly changes may be missing.</strong>
+    {/if}
     <h3>{number(total)} observed tokens</h3>
     Local AC sessions only. Includes cache writes and output. Cache reads excluded. Remote usage unobserved.
     <details>
@@ -64,7 +67,7 @@
         <small>{outcome.counted ? 'Verified change' : 'Excluded from ratio'} · {outcome.installed ? 'Installed' : 'Install unconfirmed'} · {outcome.passed ? 'Gate passed' : 'Gate unconfirmed'} · {outcome.reviewed ? 'Reviewed' : 'Review unconfirmed'} · {outcome.rejections} prior rejections</small>
       {/each}
     </details>
-    <small>Role at each event's time: main while bound to the main commission, worker while holding a work grant, otherwise unknown. Subagents are totalled separately, by the role of the session that started them.</small>
+    <small>Role at each event's time: main while bound to the main commission, worker while holding a work grant, otherwise unknown. Subagents are totalled separately, by the role of the session at the root of their spawn chain.</small>
     {#each ['main', 'worker', 'subagent', 'unknown'] as role}
       {@const groups = report.groups.filter(g => g.role === role)}
       {#if groups.length || role !== 'unknown'}

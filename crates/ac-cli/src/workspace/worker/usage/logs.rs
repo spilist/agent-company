@@ -57,7 +57,7 @@ fn registered(root: &Path) -> Result<Sessions> {
     Ok(sessions)
 }
 
-type Holders = BTreeMap<String, (bool, Spans, Spans)>;
+type Holders = BTreeMap<String, (usage::Session, bool)>;
 
 fn holds(spans: &Spans, at: u64) -> bool {
     spans
@@ -78,11 +78,22 @@ fn classify(db: &Connection, holders: Holders) -> Result<()> {
             move |c| {
                 let source: String = c.get(0)?;
                 let at = c.get::<i64>(1)?.max(0) as u64;
-                let (child, main, work) = holders
-                    .get(&source)
-                    .map(|(c, m, w)| (*c && !owner, holds(m, at), holds(w, at)))
-                    .unwrap_or_default();
-                let role = rules::usage_role(child, main, work);
+                let Some((session, complete)) = holders.get(&source) else {
+                    return Ok(Some("unknown".to_owned()));
+                };
+                let starter = session.starter.as_ref().and_then(|key| holders.get(key));
+                let role = if session.child && !owner {
+                    rules::usage_role(true, false, false)
+                } else {
+                    rules::usage_owner(
+                        session.child,
+                        *complete && (!session.child || starter.is_some()),
+                        holds(&session.main, at),
+                        holds(&session.work, at),
+                        starter.is_some_and(|(s, _)| holds(&s.main, at)),
+                        starter.is_some_and(|(s, _)| holds(&s.work, at)),
+                    )
+                };
                 Ok(serde_json::to_value(role)
                     .ok()
                     .and_then(|v| v.as_str().map(str::to_owned)))
@@ -104,20 +115,29 @@ struct Cursor {
     pending: bool,
 }
 
-pub(super) fn collect(db: &Connection, root: &Path, home: &Path, since: u64) -> Result<Value> {
+pub(super) fn collect(
+    db: &Connection,
+    root: &Path,
+    home: &Path,
+    since: u64,
+    refresh: bool,
+) -> Result<Value> {
     let mut sessions = registered(root)?;
     let discovery = usage::discover(&mut sessions, home);
     let mut counts = BTreeMap::<String, [usize; 3]>::new();
     let mut holders = Holders::new();
-    for ((cli, id), s) in sessions {
-        let source = storage::digest(format!("{cli}\0{id}").as_bytes());
-        let usage::Session {
-            main,
-            work,
-            child,
-            path,
-        } = s;
-        holders.insert(source.clone(), (child, main, work));
+    for ((cli, id), mut session) in sessions {
+        let digest = |id: &str| storage::digest(format!("{cli}\0{id}").as_bytes());
+        let source = digest(&id);
+        let path = session.path.take();
+        session.starter = session.starter.as_deref().map(digest);
+        holders.insert(source.clone(), (session, discovery.complete(&cli)));
+        let count = counts.entry(cli.clone()).or_default();
+        count[0] += 1;
+        if !refresh {
+            count[2] += 1;
+            continue;
+        }
         let saved: Option<String> = db.query_row(
             "INSERT INTO sources VALUES(?,?,NULL) ON CONFLICT(source)
              DO UPDATE SET cli=excluded.cli RETURNING cursor",
@@ -146,8 +166,6 @@ pub(super) fn collect(db: &Connection, root: &Path, home: &Path, since: u64) -> 
         } else {
             false
         };
-        let count = counts.entry(cli.clone()).or_default();
-        count[0] += 1;
         if !ok {
             db.execute_batch("ROLLBACK TO observe; RELEASE observe")?;
             count[1] += 1;

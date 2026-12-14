@@ -48,3 +48,36 @@ Relabeling by current role instead would have moved most finished work to unknow
 Roles therefore follow the [held span rule](../../../crates/ac-cli/src/journal/spec/Rotation.lean) at each event's time, using the delivery bind history for main tenure and grant records for work.
 They are computed at read time, so a bind committed after its receipt time or a later revocation cannot leave a stale stored role.
 The fixture writes real commission, bind, grant and revocation requests, and making spans ignore time changed main from 23 to 77 tokens in that test.
+
+## Registered descendants and overlapping periods
+
+Two isolated probes at `859d8b83` reproduced incorrect results despite the existing replay and period checks.
+The Rust test launcher used a temporary home and a restricted executable path.
+
+Removing the parent bind while keeping a registered child's work grant returned a worker owner.
+The provider traversal in `ac-agents/src/usage.rs:38` merged spans into each child.
+The owner lookup in `usage/logs.rs:83` then cleared the child flag while evaluating the merged spans.
+The main bind in the old fixture masked that leak through main precedence.
+Checking the child role alone could never distinguish the two owners.
+Codex and OpenCode now discover a graph before following the parent chain, and Claude supplies a starter from its directory layout.
+The [owner rule](../../../crates/ac-cli/src/journal/spec/Rotation.lean) excludes direct child authority.
+The [journal fixture](../../../crates/ac-cli/src/workspace/worker/usage/tests.rs) checks an unbound root, a working intermediate session and a bound leaf.
+It observes 20 tokens of unknown ownership and another 12 under worker after the root receives a grant.
+The same test exercises conflicting parents, a cycle and a missing edge table.
+
+After a 24-hour read, holding an immediate write transaction made a one-hour read fail with SQLite error 5.
+Releasing the writer restored that same read.
+The report in `usage.rs:180` required a writer even to read stored events, with zero wait at line 37.
+Quota sampling also needed a writer before the period query.
+The sequential test waited for each report and never held a write lock across the next request.
+Aborting a browser fetch leaves the server free to complete its transaction.
+
+Local requests now serialize the index update, including any on-demand quota sample.
+A separate writer can prevent that update.
+The saved read then recomputes roles and filters committed events and samples by the selected period.
+The fixture checks a corrected grant during the lock, an unchanged cursor and one catch-up after release.
+The periodic sampler remains best effort.
+The [browser test](../../../web/tests/seat-loop.spec.ts) checks the saved-reading warning, then stalls a provider read until the server holds the writer, switches periods and releases the older response last.
+Both widths kept the one-hour subtotal of 111 instead of the day subtotal of 143.
+These fixtures cover local observations and simulated quota replies.
+They cannot establish completeness of live provider data.

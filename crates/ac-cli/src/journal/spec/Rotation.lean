@@ -290,6 +290,20 @@ def usageRole (child main work : Bool) : UsageRole :=
 theorem registered_child_counted_once (main work : Bool) :
     usageRole true main work = .subagent := by simp [usageRole]
 
+/-- A registered descendant cannot supply its own authority to its starter. -/
+def usageOwner (child resolved main work starterMain starterWork : Bool) : UsageRole :=
+  if !resolved then .unknown
+  else if child then usageRole false starterMain starterWork
+  else usageRole false main work
+
+theorem child_owner_ignores_direct_grants (main work sm sw : Bool) :
+    usageOwner true true main work sm sw = usageRole false sm sw := by
+  simp [usageOwner]
+
+theorem unresolved_owner (child main work sm sw : Bool) :
+    usageOwner child false main work sm sw = .unknown := by
+  simp [usageOwner]
+
 /-- A main tenure or work grant covers an observation from its start up to,
 but not at, its end. Enrollment without a tenure covers nothing. -/
 def heldAt (start observed : Nat) (finish : Option Nat) : Bool :=
@@ -349,6 +363,7 @@ rust_module rules where
   emit_fn productChange
   emit_type UsageRole "#[derive(serde::Serialize)]\n#[serde(rename_all = \"lowercase\")]"
   emit_fn usageRole
+  emit_fn usageOwner
   emit_fn heldAt
   emit_fn advances
   emit_fn comparableWeek

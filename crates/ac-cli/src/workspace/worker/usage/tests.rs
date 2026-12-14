@@ -181,6 +181,7 @@ fn registered_sources_replay_and_partial_tail() -> Result<()> {
     assert_eq!(role("main")["input"], 70);
     assert_eq!(role("main")["noncached"], 80);
     assert_eq!(role("subagent")["input"], 30);
+    assert_eq!(role("subagent")["owner"], "main");
     assert_eq!(role("worker")["output"], 9);
     assert_eq!(role("worker")["noncached"], 5);
     assert!(role("unknown")["write"].is_null());
@@ -199,7 +200,7 @@ fn observed_overlord_response_reaches_the_report_without_identifiers() -> Result
     let url = format!("http://{}", server.local_addr()?);
     let now = machines::now();
     let handle = std::thread::spawn(move || {
-        for (at, remaining) in [(now - 2000, 52), (now - 1000, 50)] {
+        for (at, remaining) in [(now - 2000, 52), (now - 1000, 50), (now - 1000, 50)] {
             let (mut stream, _) = server.accept().unwrap();
             let mut input = BufReader::new(&stream).lines();
             assert_eq!(input.next().unwrap().unwrap(), "GET /api/quotas HTTP/1.1");
@@ -219,9 +220,17 @@ fn observed_overlord_response_reaches_the_report_without_identifiers() -> Result
             .unwrap();
         }
     });
-    report(root.path(), 1, Some(&url))?;
+    report(root.path(), 24, Some(&url))?;
+    let writer = database(root.path())?;
+    writer.execute_batch("BEGIN IMMEDIATE")?;
+    let saved = report(root.path(), 1, Some(&url))?;
+    assert_eq!(saved["refreshBlocked"], true);
+    assert_eq!(saved["weekly"][0]["used"], 48.0);
+    assert!(saved["weekly"][0]["delta"].is_null());
+    writer.execute_batch("ROLLBACK")?;
     let result = report(root.path(), 1, Some(&url))?;
     handle.join().unwrap();
+    assert_eq!(result["refreshBlocked"], false);
     assert_eq!(result["weekly"][0]["delta"], 2.0);
     assert!(!result.to_string().contains("private-account"));
     Ok(())
@@ -349,5 +358,124 @@ fn stored_roles_restart_with_their_cursors() -> Result<()> {
     let count: i64 =
         database(dir.path())?.query_row("SELECT count(*) FROM sources", [], |r| r.get(0))?;
     assert_eq!(count, 1, "a current store is kept");
+    Ok(())
+}
+#[test]
+fn nested_children_use_only_the_root_authority_even_on_a_locked_read() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let apply = journal(root);
+    register(
+        &apply,
+        &[
+            ("parent", "codex", "a"),
+            ("middle", "codex", "z"),
+            ("leaf", "codex", "b"),
+        ],
+    );
+    let source = source(root);
+    grant(&apply, &source, "middle");
+    commission(&apply, &source, "main", &["leaf"]);
+    bind(&apply, "main", 0, "leaf");
+    fs::create_dir(root.join(".codex"))?;
+    let threads = storage::database(&root.join(".codex/state_5.sqlite"))?;
+    threads.execute_batch(
+        "CREATE TABLE threads(id,rollout_path);
+        CREATE TABLE thread_spawn_edges(parent_thread_id,child_thread_id);
+        INSERT INTO thread_spawn_edges VALUES ('z','b'),('a','z');",
+    )?;
+    let event = |input| {
+        let stamp = time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap();
+        json!({"timestamp":stamp,"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":input,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":0}}}})
+    };
+    for id in ["z", "b"] {
+        let path = root.join(id);
+        threads.execute(
+            "INSERT INTO threads VALUES(?,?)",
+            params![id, path.to_str()],
+        )?;
+        fs::write(
+            path,
+            format!(
+                "{}\n{}\n",
+                json!({"type":"session_meta","payload":{"id":id}}),
+                event(10)
+            ),
+        )?;
+    }
+    let read = |hours| summarize(root, root, hours);
+    let initial = read(24)?;
+    let groups = initial["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0]["role"], "subagent");
+    assert_eq!(groups[0]["owner"], "unknown");
+    assert_eq!(groups[0]["input"], 20);
+
+    std::thread::sleep(std::time::Duration::from_millis(4));
+    grant(&apply, &source, "parent");
+    let mut log = fs::OpenOptions::new().append(true).open(root.join("b"))?;
+    writeln!(log, "{}", event(17))?;
+    let warm = read(24)?;
+    let writer = database(root)?;
+    let cursor = || {
+        writer.query_row(
+            "SELECT cursor FROM sources WHERE source=?",
+            [storage::digest(b"codex\0b")],
+            |r| r.get::<_, String>(0),
+        )
+    };
+    let before = cursor()?;
+    writer.execute_batch("BEGIN IMMEDIATE")?;
+    writeln!(log, "{}", event(22))?;
+    let saved = read(1)?;
+    assert_eq!(
+        saved["at"].as_u64().unwrap() - saved["since"].as_u64().unwrap(),
+        3_600_000
+    );
+    assert_eq!(saved["refreshBlocked"], true);
+    assert_eq!(saved["coverage"]["codex"], json!([3, 0, 3]));
+    assert_eq!(saved["groups"], warm["groups"]);
+    assert_eq!(cursor()?, before);
+    // A late correction to the journal must reclassify even a saved reading.
+    let db = storage::database(&root.join("journal.sqlite3"))?;
+    db.execute(
+        "UPDATE workspace_grants SET revoked_at=document->>'recorded_at' WHERE session='parent'",
+        [],
+    )?;
+    assert_eq!(read(1)?["groups"][0]["input"], 27);
+    db.execute(
+        "UPDATE workspace_grants SET revoked_at=NULL WHERE session='parent'",
+        [],
+    )?;
+    writer.execute_batch("ROLLBACK")?;
+    let fresh = read(1)?;
+    let groups = fresh["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 2);
+    assert!(groups.iter().all(|g| g["role"] == "subagent"));
+    assert!(
+        groups
+            .iter()
+            .any(|g| g["owner"] == "unknown" && g["input"] == 20)
+    );
+    assert!(
+        groups
+            .iter()
+            .any(|g| g["owner"] == "worker" && g["input"] == 12)
+    );
+    assert_eq!(read(1)?["groups"], fresh["groups"]);
+    threads.execute("INSERT INTO thread_spawn_edges VALUES ('other','z')", [])?;
+    assert_eq!(read(1)?["groups"][0]["input"], 32);
+    threads.execute(
+        "DELETE FROM thread_spawn_edges WHERE parent_thread_id='other'",
+        [],
+    )?;
+    threads.execute("INSERT INTO thread_spawn_edges VALUES ('b','a')", [])?;
+    assert_eq!(read(1)?["groups"][0]["owner"], "unknown");
+    threads.execute("DROP TABLE thread_spawn_edges", [])?;
+    let incomplete = read(1)?;
+    assert_eq!(incomplete["groups"][0]["role"], "unknown");
+    assert_eq!(incomplete["coverage"]["codex"], json!([3, 1, 2]));
     Ok(())
 }

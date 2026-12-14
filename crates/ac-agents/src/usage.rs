@@ -3,7 +3,7 @@ use crate::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -11,42 +11,68 @@ use std::{
 /// Unix-millisecond spans `[start, end)` in which a session held a role; `None` is still open.
 pub type Spans = Vec<(u64, Option<u64>)>;
 
-/// A child inherits the spans of the session that spawned it, so its usage keeps its owner's role.
+/// Direct authority stays separate from the root of the provider's spawn chain.
 #[derive(Default)]
 pub struct Session {
     pub main: Spans,
     pub work: Spans,
     pub child: bool,
+    pub starter: Option<String>,
     pub path: Option<PathBuf>,
 }
 pub type Sessions = BTreeMap<(String, String), Session>;
 
 fn descendants(db: &Connection, sessions: &mut Sessions, cli: &str, sql: &str) -> Result<()> {
+    let mut pending: Vec<_> = sessions
+        .keys()
+        .filter(|(c, _)| c == cli)
+        .map(|(_, id)| id.clone())
+        .collect();
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let mut children = BTreeMap::<String, Vec<String>>::new();
+    let mut parents = BTreeMap::<String, Option<String>>::new();
     let mut stmt = db.prepare(sql)?;
-    let mut pending: Vec<_> = sessions.keys().filter(|(c, _)| c == cli).cloned().collect();
-    while let Some(parent) = pending.pop() {
-        let (main, work) = sessions
-            .get(&parent)
-            .map(|p| (p.main.clone(), p.work.clone()))
-            .unwrap_or_default();
-        for child in stmt.query_map([&parent.1], |r| r.get::<_, String>(0))? {
-            let key = (cli.to_owned(), child?);
-            let session = sessions.entry(key.clone()).or_default();
-            // A registered child may be reached before its own parent's spans arrive;
-            // revisit it whenever it gains spans so its descendants inherit them too.
-            let mut grew = !session.child;
-            for (from, to) in [(&main, &mut session.main), (&work, &mut session.work)] {
-                for span in from {
-                    if !to.contains(span) {
-                        to.push(*span);
-                        grew = true;
-                    }
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let parent: String = row.get(0)?;
+        let child: String = row.get(1)?;
+        parents
+            .entry(child.clone())
+            .and_modify(|p| {
+                if p.as_ref() != Some(&parent) {
+                    *p = None;
                 }
+            })
+            .or_insert(Some(parent.clone()));
+        children.entry(parent).or_default().push(child);
+    }
+    // Finish discovery before resolving ownership. A registered intermediate
+    // node can be visited before its own parent, in either provider.
+    while let Some(id) = pending.pop() {
+        if let Some(ids) = children.remove(&id) {
+            for child in ids {
+                sessions.entry((cli.to_owned(), child.clone())).or_default();
+                pending.push(child);
             }
-            if grew {
-                session.child = true;
-                pending.push(key)
+        }
+    }
+    for ((engine, id), session) in sessions {
+        if engine != cli || !parents.contains_key(id) {
+            continue;
+        }
+        session.child = true;
+        let mut seen = BTreeSet::new();
+        let mut at = id;
+        while let Some(Some(parent)) = parents.get(at) {
+            if !seen.insert(at) {
+                break;
             }
+            at = parent;
+        }
+        if !parents.contains_key(at) {
+            session.starter = Some(at.clone());
         }
     }
     Ok(())
@@ -62,7 +88,7 @@ fn codex(sessions: &mut Sessions, home: &Path) -> Result<()> {
         &db,
         sessions,
         "codex",
-        "SELECT child_thread_id FROM thread_spawn_edges WHERE parent_thread_id=?",
+        "SELECT parent_thread_id,child_thread_id FROM thread_spawn_edges",
     );
     let mut paths = db.prepare("SELECT rollout_path FROM threads WHERE id=?")?;
     for ((cli, id), s) in sessions {
@@ -97,7 +123,6 @@ fn claude(sessions: &mut Sessions, home: &Path) -> Result<()> {
                 continue;
             };
             s.path = Some(path.clone());
-            let (main, work) = (s.main.clone(), s.work.clone());
             let folder = path.with_extension("").join("subagents");
             if !folder.is_dir() {
                 continue;
@@ -112,10 +137,10 @@ fn claude(sessions: &mut Sessions, home: &Path) -> Result<()> {
                     sessions.insert(
                         ("claude".into(), key),
                         Session {
-                            main: main.clone(),
-                            work: work.clone(),
+                            starter: Some(id.to_owned()),
                             child: true,
                             path: Some(file),
+                            ..Session::default()
                         },
                     );
                 }
@@ -151,7 +176,7 @@ pub fn discover(sessions: &mut Sessions, home: &Path) -> Discovery {
             db,
             sessions,
             "opencode",
-            "SELECT id FROM session WHERE parent_id=?",
+            "SELECT parent_id,id FROM session WHERE parent_id IS NOT NULL",
         )
         .is_ok()
     });

@@ -34,7 +34,6 @@ const DAY: u64 = 86_400_000;
 
 fn database(root: &Path) -> Result<Connection> {
     let db = storage::database(&root.join("usage.sqlite3"))?;
-    db.busy_timeout(std::time::Duration::ZERO)?;
     // Version 1 dropped stored roles; sources and events restart together so cursors re-read.
     let version = |db: &Connection| db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0));
     if version(&db)? < 1 {
@@ -72,7 +71,14 @@ CREATE TABLE IF NOT EXISTS events(
 
 fn sample(root: &Path, snapshot: &Value, now: u64) -> Result<()> {
     let mut db = database(root)?;
+    db.busy_timeout(std::time::Duration::ZERO)?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    record_samples(&tx, snapshot, now)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn record_samples(tx: &Connection, snapshot: &Value, now: u64) -> Result<()> {
     let accounts = rotation::accounts(snapshot);
     for a in accounts {
         let (Some(id), Some(provider)) = (a["id"].as_str(), a["provider"].as_str()) else {
@@ -124,7 +130,6 @@ fn sample(root: &Path, snapshot: &Value, now: u64) -> Result<()> {
         "DELETE FROM samples WHERE at < ?",
         [now.saturating_sub(7 * DAY) as i64],
     )?;
-    tx.commit()?;
     Ok(())
 }
 
@@ -168,20 +173,43 @@ pub(in crate::workspace) fn report(root: &Path, hours: u64, base: Option<&str>) 
     if !matches!(hours, 1 | 24 | 168) {
         return Err("invalid interval".into());
     }
-    if let Some(snapshot) = base.and_then(|url| overlord::quotas(url).ok()) {
-        sample(root, &snapshot, machines::now())?;
-    }
+    let snapshot = base.and_then(|url| overlord::quotas(url).ok());
     let home = std::env::var_os("HOME").ok_or("no home")?;
-    summarize(root, Path::new(&home), hours)
+    summarize_with(root, Path::new(&home), hours, snapshot.as_ref())
 }
 
+#[cfg(test)]
 fn summarize(root: &Path, home: &Path, hours: u64) -> Result<Value> {
-    let mut db = database(root)?;
-    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    summarize_with(root, home, hours, None)
+}
+
+fn summarize_with(root: &Path, home: &Path, hours: u64, snapshot: Option<&Value>) -> Result<Value> {
+    // A cancelled HTTP request can still be indexing the very first batch.
+    // Queue local reports behind it, without holding a lock during quota I/O.
+    static REPORT: Mutex<()> = Mutex::new(());
+    let _report = REPORT.lock().unwrap_or_else(|e| e.into_inner());
+    let db = database(root)?;
+    db.busy_timeout(std::time::Duration::ZERO)?;
+    let (tx, refresh) =
+        match rusqlite::Transaction::new_unchecked(&db, rusqlite::TransactionBehavior::Immediate) {
+            Ok(tx) => (tx, true),
+            // Another process is writing. Read its last commit for this interval
+            // without consuming any new log offsets or claiming a fresh sample.
+            Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy) => {
+                (db.unchecked_transaction()?, false)
+            }
+            Err(e) => return Err(e.into()),
+        };
+    tx.busy_timeout(std::time::Duration::from_secs(5))?;
     let now = machines::now();
     let since = now - hours * 3_600_000;
-    let coverage = logs::collect(&tx, root, home, now - 7 * DAY)?;
-    tx.execute("DELETE FROM events WHERE at < ?", [(now - 7 * DAY) as i64])?;
+    let coverage = logs::collect(&tx, root, home, now - 7 * DAY, refresh)?;
+    if refresh {
+        if let Some(snapshot) = snapshot {
+            record_samples(&tx, snapshot, now)?;
+        }
+        tx.execute("DELETE FROM events WHERE at < ?", [(now - 7 * DAY) as i64])?;
+    }
     let mut stmt = tx.prepare("SELECT usage_role(source,at) AS role,usage_owner(source,at) AS owner,
         cli,provider,model,sum(input),sum(read),sum(write),sum(output),max(at),
         count(*) != count(input) OR count(*) != count(read) OR count(*) != count(write) OR count(*) != count(output),
@@ -199,7 +227,7 @@ fn summarize(root: &Path, home: &Path, hours: u64) -> Result<Value> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     drop(stmt);
-    let result = json!({"at":now,"since":since,"outcomes":outcomes::read(root,since,now)?,"coverage":coverage,"groups":groups,"weekly":weekly(&tx,since,now)?});
+    let result = json!({"refreshBlocked":!refresh,"at":now,"since":since,"outcomes":outcomes::read(root,since,now)?,"coverage":coverage,"groups":groups,"weekly":weekly(&tx,since,now)?});
     tx.commit()?;
     Ok(result)
 }
