@@ -273,6 +273,8 @@ pub struct Condition {
     pub summary: String,
     pub since: String,
     pub observed_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report_sequence: Option<u64>,
     pub valid_seconds: u64,
     /// The open occurrence of this condition, or of its silent reporter's outage.
     pub occurrence: Option<super::duty::Occurrence>,
@@ -427,4 +429,15 @@ pub struct View {
     pub push_delivery: Option<serde_json::Value>,
     /// Installed state-build timing (one metric, live board only).
     pub perf: super::perf::Perf,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerLimit {
+    pub kind: String,
+    pub after_seq: u64,
+    pub failed_at: u64,
+    pub finished_at: u64,
+    pub retry_after_ms: Option<u64>,
+    pub provider_session: String,
 }

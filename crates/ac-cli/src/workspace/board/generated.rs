@@ -642,6 +642,67 @@ pub fn report_bound(has_report: bool, found: bool, same_work: bool) -> bool {
     !has_report || (found && same_work)
 }
 
+/// The review status one line on a report card shows for that report's own commit, computed by
+/// the server from the reviews on the proposals of the task's conversations. A commitless report is
+/// unknown. Any unresolved finding on any of those reviews, whatever head or plan it was delivered
+/// on, is blocked, whatever else passed; so is a delivered block without findings at the report's
+/// commit, which only a stored record from before such blocks were refused can be. Coverage counts only
+/// reviews recorded with the report's exact commit, per proposal: fewer credited reviews than that
+/// proposal's critique selection, or a selection of zero, is unknown, never a pass; the server reads
+/// the card as covered when some proposal of the task meets its own selection, and shows the receipt
+/// of that proposal's first credited review. A block delivered at the report's commit is shown as
+/// overruled once all its findings are settled, by a fix without a new head or by a rejection, so a
+/// disposition never turns a reviewer's block into a pass. The web client draws the
+/// status and repeats no rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewStatus {
+    Unknown,
+    Pass,
+    Overruled,
+    Blocked,
+}
+
+/// A delivered finding stays unresolved until it has a disposition, and a disposition that
+/// promises a fix (Act Before Ship or Bundle Anyway) needs resolution evidence too.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn finding_unresolved(disposed: bool, promises_fix: bool, resolved: bool) -> bool {
+    !disposed || (promises_fix && !resolved)
+}
+
+/// A review blocks when it delivered a block without naming a finding, or any of its findings is
+/// unresolved.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_blocking(block_verdict: bool, findings_empty: bool, any_unresolved: bool) -> bool {
+    (block_verdict && findings_empty) || any_unresolved
+}
+
+/// Credited reviews cover a commit when the proposal selected review at all and at least that
+/// many distinct contexts and perspectives were credited at that commit.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_covered(needed: u64, credited: u64) -> bool {
+    (0 < needed) && (needed <= credited)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_status(has_commit: bool, blocked: bool, covered: bool, delivered_block: bool) -> ReviewStatus {
+    if !has_commit {
+        ReviewStatus::Unknown
+    } else if blocked {
+        ReviewStatus::Blocked
+    } else if !covered {
+        ReviewStatus::Unknown
+    } else if delivered_block {
+        ReviewStatus::Overruled
+    } else {
+        ReviewStatus::Pass
+    }
+}
+
 /// Offered to an idle worker with a free slot exactly when ready, untaken, unheld, no predecessor.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -916,6 +977,28 @@ impl crate::test_lean::Case for Mark {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for ReviewStatus {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Unknown" => Self::Unknown,
+            "Pass" => Self::Pass,
+            "Overruled" => Self::Overruled,
+            "Blocked" => Self::Blocked,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Unknown => serde_json::json!(["Unknown"]),
+            Self::Pass => serde_json::json!(["Pass"]),
+            Self::Overruled => serde_json::json!(["Overruled"]),
+            Self::Blocked => serde_json::json!(["Blocked"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
@@ -963,6 +1046,10 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "mark" => mark(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "urgency" => urgency(Case::read(&args[0])).show(),
         "report_bound" => report_bound(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "finding_unresolved" => finding_unresolved(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "review_blocking" => review_blocking(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "review_covered" => review_covered(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "review_status" => review_status(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "offerable" => offerable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "idle_seconds" => idle_seconds(Case::read(&args[0]), Case::read(&args[1])).show(),
         _ => return None,

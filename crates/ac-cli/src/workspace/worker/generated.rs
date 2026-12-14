@@ -159,18 +159,22 @@ pub enum Standing {
     Working,
 }
 
+/// An unmarked reported worker needs a recorded exit even while assigned.
+/// A failed pane listing can look empty while the agent still runs.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn stand(f: &Facts) -> Standing {
     if f.gone {
-        if f.dirty {
-            if f.marked || f.assigned {
+        if f.marked || (if f.reported {
+            f.exited
+        } else {
+            f.assigned
+        }) {
+            if f.dirty {
                 Standing::LeftWork
             } else {
-                Standing::Vanished
+                Standing::Released
             }
-        } else if f.marked || f.assigned {
-            Standing::Released
         } else {
             Standing::Vanished
         }
@@ -211,6 +215,28 @@ pub fn stand(f: &Facts) -> Standing {
     } else {
         Standing::Working
     }
+}
+
+/// Only the exact running assignment can attribute a terminal limit to this worker.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn limit_alert(standing: Standing, assigned: bool, same: bool, kind: &str, taken: u64, failure: u64, finished: u64) -> bool {
+    (((((standing == Standing::Stalled) && assigned) && same) && ((*kind == *(&"go_limit".to_owned())) || (*kind == *(&"free_limit".to_owned())))) && (taken <= failure)) && (failure <= finished)
+}
+
+/// An observation is a notice only for the current assigned OpenCode worker.
+/// The existing wait authority must already have been checked.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn limit_notice(current: bool, assigned: bool, registered: bool, matching_key: bool) -> bool {
+    ((current && assigned) && registered) && matching_key
+}
+
+/// A new resolution starts a distinct episode within a sortie.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn limit_episode(sortie: &str, kind: &str, resolved: u64) -> String {
+    [[[[sortie.to_owned(), ":".to_owned()].concat(), kind.to_owned()].concat(), ":".to_owned()].concat(), resolved.to_string()].concat()
 }
 
 /// What one pass does; `exit` types the exit text and marks it once typed, and `look` does nothing
@@ -379,6 +405,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
+        "limit_alert" => limit_alert(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "limit_notice" => limit_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "limit_episode" => limit_episode(&<String>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2])).show(),
         "standing_act" => standing_act(Case::read(&args[0])).show(),
         "standing_says" => standing_says(Case::read(&args[0])).show(),
         _ => return None,
