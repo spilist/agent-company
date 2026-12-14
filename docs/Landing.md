@@ -70,6 +70,17 @@ A report or assessment can supersede an in-progress proposal.
 After acceptance a participant reads the latest thread basis, proposes the settled Markdown and obtains the required reviews and dispositions.
 The scoped publisher uses `publish` with the proposal ID and digest and checks in `workspace show` that the resulting publication is current and the obligation has cleared.
 
+## PR friction
+
+For manual and queued PRs, before reporting, leave one optional private task comment per cause.
+Start its body with `ac:friction:<cause>` followed by a space, the step, observed cost or failure and a reproducible check or evidence reference.
+Reuse a short cause from the [daily retro](../web/Workspace.md#daily-retro), using up to 48 lowercase ASCII letters, digits or hyphens.
+For example, `ac:friction:cache-wait Compare job end with the last required step. Four runs spent 185 seconds saving the cache.`
+Use `ac:friction:none <step checked>` for an observed smooth run. Omission means unknown.
+Keep secrets out of both places. Only the fixed prompt goes into the public PR.
+A report may cite the comment ID. Never copy the observation into a repair or replacement PR.
+For friction first seen after reporting, the author or main adds the same kind of comment to the original task, even after closure.
+
 ## Automatic queue handoff
 
 Use only with an explicit queue prompt for a public ac change.
