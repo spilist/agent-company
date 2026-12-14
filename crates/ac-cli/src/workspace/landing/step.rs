@@ -116,13 +116,8 @@ pub(super) fn step(
                 return Ok(());
             }
         }
-        observed = match serial::advance(root, actor, work, &check) {
-            Ok(observed) => observed,
-            Err(error) => {
-                release_lane(root, work)?;
-                return Err(error);
-            }
-        };
+        // An unknown outcome must resume this publication on the next pass.
+        observed = serial::advance(root, actor, work, &check)?;
         if let Some(reason) = observed["hold_reason"].as_str() {
             pass.reasons.push(reason.to_owned());
         }

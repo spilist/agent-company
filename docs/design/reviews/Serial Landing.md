@@ -45,7 +45,8 @@ The [landing guide](../../Landing.md#automatic-queue-handoff) owns the queue pro
 `checks::select` records one publication lane in the saved check (`publishing`).
 The recorded holder resumes after a restart, and a merge or installation requires the fence owner.
 A CI run in flight, a capture, an unknown creation reply, a merge hold and a pending external or main review keep the lane because releasing any of them would let the next report publish on the same base and make the first merge discard the verified pair, which is the cost this change removes.
-A report parked on a decision yields the lane, and so does a review blocker, a conflict, a failed or infra Verify run, a screen failure and every other non-progress outcome, so later reports proceed while the blocked one waits for its next turn.
+A failed read of the PR, Verify or review leaves the current publisher in place until it can observe the result.
+A report parked on a decision yields the lane, as do confirmed review blockers, conflicts, failed or infra Verify runs, screen failures and final checks that find a changed base or an unmergeable PR.
 A run that never appears for a fresh head is indistinguishable from one still starting without the time threshold the requirement forbids; that state keeps the lane and main reconciles it, as it already does for an uncertain merge.
 The lane marker has no dedicated reconcile command: after confirming the run cannot appear, an operator clears the `publishing` field or closes the stale integration, as it would for an orphaned publication.
 Candidates rotate by publication claims, not elapsed passes, and a task's count restarts when it delivers a new report, so a report that cannot progress does not starve fresh work.

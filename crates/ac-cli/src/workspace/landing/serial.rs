@@ -217,6 +217,10 @@ fn publish(
             }
             Ok(facts)
         }
+        Ok(progress) if progress["terminal_hold"].is_string() => Ok(json!({
+            "terminal_hold":true, "review_detail":label,
+            "hold_reason":format!("Queue {label} held. {}", progress["terminal_hold"].as_str().unwrap())
+        })),
         Ok(progress) if progress["review_request"].is_string() => Ok(json!({
             "flight":true, "review_request": progress["review_request"], "hold_reason":progress["review_request"]
         })),

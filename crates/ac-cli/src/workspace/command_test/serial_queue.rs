@@ -223,6 +223,30 @@ fn automatic_queue_reviews_only_the_integration_and_waits_through_install() {
                 fs::read_to_string(root.join("server.stderr")).unwrap_or_default()
             );
             assert_eq!(branches().lines().count(), turn + 1);
+            // Fail each read once with Verify still active. A subsequent observation of
+            // the same run proves the holder resumed before anybody else could publish.
+            for prefix in [
+                "actions/workflows/verify.yml/runs?event=pull_request",
+                "pulls/7",
+                "pulls?",
+            ] {
+                let pending = || {
+                    fs::read_to_string(root.join("server.stderr"))
+                        .unwrap_or_default()
+                        .matches("status in_progress")
+                        .count()
+                };
+                let before = pending();
+                fs::write(root.join("staging"), prefix).unwrap();
+                fs::rename(root.join("staging"), root.join("fail-read")).unwrap();
+                wait(&root, "failed GitHub read", || {
+                    root.join("read-failed").exists()
+                });
+                fs::remove_file(root.join("read-failed")).unwrap();
+                wait(&root, "same Verify run resumed", || pending() > before);
+                assert_eq!(lane(), vec![current.to_owned()]);
+                assert_eq!(branches().lines().count(), turn + 1);
+            }
         }
         save(
             "jobs",

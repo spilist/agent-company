@@ -230,8 +230,11 @@ pub(super) fn submit(
     if integration.is_some() && screens::missing(git, &pair, screen)? {
         verify(gh, base, None, &red)?;
         receipt(gh, number, head, &pr)?;
-        screens::prepare(git, number, &pair)
-            .map_err(|e| format!("Screen comparison for {} failed. {e}", pair.merge))?;
+        if let Err(error) = screens::prepare(git, number, &pair) {
+            return Ok(
+                json!({"terminal_hold":format!("Screen comparison for {} failed. {error}", pair.merge)}),
+            );
+        }
         return Ok(json!({"captured":pair.merge}));
     }
     let screens = screens::read(git, &pair, screen)?;
@@ -295,6 +298,9 @@ pub(super) fn submit(
             return Ok(
                 json!({"ready":false,"head":head,"base":base,"screens":screens,"reason":reason}),
             );
+        }
+        if integration.is_some() && (!same_base || latest["mergeable"] == false) {
+            return Ok(json!({"terminal_hold":reason}));
         }
         return Err(reason.into());
     }

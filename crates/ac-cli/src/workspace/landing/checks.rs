@@ -123,10 +123,10 @@ pub(super) fn record(db: &Connection, work: &Work, facts: &Value) -> Result<()> 
         )?;
     } else if generated::serial_release(
         facts["action"] == "retry" || facts["action"] == "done",
-        facts["hold_reason"].is_string(),
+        facts["terminal_hold"] == true,
         facts["ci"] == "pending" || facts["queue"] == true || facts["flight"] == true,
     ) {
-        // An in-flight run or a held merge keeps the lane; every other outcome yields it.
+        // A failed observation is not evidence that the current attempt has stopped.
         yield_lane(db, work)?;
     }
     Ok(())

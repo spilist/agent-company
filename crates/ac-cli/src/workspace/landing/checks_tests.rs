@@ -124,7 +124,12 @@ fn attempts_rotate_a_report_that_cannot_progress() {
         let ready = json!({"ready":true});
         record(&db, &chosen, &json!({"check":ready})).unwrap();
         reserve(&db, &chosen, &ready).unwrap();
-        record(&db, &chosen, &json!({"hold_reason":"not mergeable"})).unwrap();
+        record(
+            &db,
+            &chosen,
+            &json!({"terminal_hold":true,"hold_reason":"not mergeable"}),
+        )
+        .unwrap();
         recover(&db, &queue(&["first", "second", "third"]), false, false).unwrap();
     }
     assert_eq!(
