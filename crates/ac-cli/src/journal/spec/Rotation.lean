@@ -280,7 +280,28 @@ theorem a_live_pane_never_finishes (owned : Bool) : peerFinish owned false = fal
 theorem another_host_never_finishes (gone : Bool) : peerFinish false gone = false := by
   simp [peerFinish]
 
+/-- Each automatic start boundary takes a new reading. Only macOS requires native path facts. -/
+inductive PeerNetwork where
+  | manual | unreadable | unavailable | expensive | constrained | allow
+  deriving Repr, DecidableEq
+
+def peerNetwork (restricted native observed satisfied expensive constrained : Bool) : PeerNetwork :=
+  if restricted then .manual
+  else if !native then .allow
+  else if !observed then .unreadable
+  else if !satisfied then .unavailable
+  else if expensive then .expensive
+  else if constrained then .constrained
+  else .allow
+
+theorem native_admission (r o s e c : Bool) :
+    peerNetwork r true o s e c = .allow ↔
+      r = false ∧ o = true ∧ s = true ∧ e = false ∧ c = false := by
+  cases r <;> cases o <;> cases s <;> cases e <;> cases c <;> decide
+
 rust_module rules where
+  emit_type PeerNetwork "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerNetwork
   emit_fn offerCurrent
   emit_fn peerCandidate
   emit_fn peerStart
