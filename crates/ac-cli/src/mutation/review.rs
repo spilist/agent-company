@@ -24,13 +24,14 @@ fn marks(line: &str) -> bool {
     MARKERS.iter().any(|m| line.trim_start().starts_with(m))
 }
 
-/// A path that holds tests on either side: every browser spec, and Rust source with a test
-/// marker. A side that exists and cannot be read is an error, never "no tests".
+/// A path that holds tests on either side, read conservatively: anything whose path names a test
+/// (specs, fixtures, helpers, case runners), and Rust source with a test marker. A side that exists
+/// and cannot be read is an error, never "no tests".
 fn holds_tests(dir: &Path, sides: &[(&str, bool)], path: &str) -> Result<bool, String> {
     if path.starts_with("vendor/") {
         return Ok(false);
     }
-    if path.ends_with(".spec.ts") {
+    if path.split('/').any(|part| part.contains("test")) || path.ends_with("_cases.rs") {
         return Ok(true);
     }
     if !path.ends_with(".rs") {
@@ -54,11 +55,16 @@ pub(super) struct Listing {
     files: Vec<Value>,
 }
 
-fn changed(dir: &Path, reviewed: &str) -> Result<Listing, String> {
+/// The range from the reviewed commit to `to`, which must lie on the checked-out history.
+fn changed(dir: &Path, reviewed: &str, to: &str) -> Result<Listing, String> {
     git(dir, &["cat-file", "-e", &format!("{reviewed}^{{commit}}")])?;
-    git(dir, &["merge-base", "--is-ancestor", reviewed, "HEAD"])
-        .map_err(|_| format!("{reviewed} is not an ancestor of HEAD"))?;
-    let head = git(dir, &["rev-parse", "HEAD"])?.trim().to_owned();
+    let head = git(dir, &["rev-parse", "--verify", &format!("{to}^{{commit}}")])?
+        .trim()
+        .to_owned();
+    git(dir, &["merge-base", "--is-ancestor", reviewed, &head])
+        .map_err(|_| format!("{reviewed} is not an ancestor of {head}"))?;
+    git(dir, &["merge-base", "--is-ancestor", &head, "HEAD"])
+        .map_err(|_| format!("{head} is not an ancestor of HEAD"))?;
     let date = git(dir, &["show", "-s", "--format=%cs", &head])?
         .trim()
         .to_owned();
@@ -103,7 +109,13 @@ fn changed(dir: &Path, reviewed: &str) -> Result<Listing, String> {
 fn line(text: String) -> String {
     let text: String = text
         .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| {
+            if c.is_control() || crate::workspace::duty::generated::hidden(c) {
+                ' '
+            } else {
+                c
+            }
+        })
         .take(280)
         .collect();
     text.trim().to_owned()
@@ -113,13 +125,14 @@ fn short(commit: &str) -> String {
     commit.chars().take(8).collect()
 }
 
-/// The day's reading, the report section, and the listing when it could be observed.
-pub(super) fn review(dir: &Path, registry: &Value) -> (Value, Value, Option<Listing>) {
+/// The reading for the range up to `to` (HEAD for the daily run), the report section, and the
+/// listing when it could be observed.
+pub(super) fn review(dir: &Path, registry: &Value, to: &str) -> (Value, Value, Option<Listing>) {
     let review = &registry["test_review"];
     let reviewed = review["reviewed"].as_str().filter(|r| !r.trim().is_empty());
     let result = reviewed
         .ok_or_else(|| "no test_review.reviewed in tools/mutation/registry.json".to_owned())
-        .and_then(|r| changed(dir, r));
+        .and_then(|r| changed(dir, r, to));
     let unreviewed = result.as_ref().map_or(0, |l| l.files.len());
     let clear = test_review_clear(result.is_ok(), unreviewed as u64);
     let listing = match result {
@@ -182,17 +195,20 @@ pub(super) fn review(dir: &Path, registry: &Value) -> (Value, Value, Option<List
     )
 }
 
-/// `ac mutation review --advance REASON`: records an explicit review of the whole range up to
-/// HEAD with its reason, and only then moves the reviewed commit; keys are written sorted.
+/// `ac mutation review --advance REASON [--to COMMIT]`: records an explicit review of the range up
+/// to COMMIT (HEAD by default) with its reason, and only then moves the reviewed commit there;
+/// keys are written sorted.
 pub(super) fn advance(
     dir: &Path,
     registry: &Path,
     reason: &str,
+    to: &str,
     today: &str,
 ) -> super::Result<Value> {
     let mut data: Value = serde_json::from_slice(&std::fs::read(registry)?)?;
-    let (_, detail, listing) = review(dir, &data);
-    if !test_review_advances(listing.is_some(), !reason.trim().is_empty()) {
+    let (_, detail, listing) = review(dir, &data, to);
+    let reasoned = !reason.trim().is_empty() && !reason.starts_with("--");
+    if !test_review_advances(listing.is_some(), reasoned) {
         return Err(match listing {
             None => format!("refusing: {}", detail["cause"]),
             Some(_) => {

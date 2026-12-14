@@ -168,66 +168,77 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
         |name: &str, assertion: &str| format!("#[test]\nfn {name}() {{\n    {assertion};\n}}\n");
     let paid = test("pays_once", "assert_eq!(pay(1), 1)");
     let again = test("pays_once_again", "assert_eq!(pay(1), 1)");
+    let helper = |assertion: &str| format!("pub fn check() {{\n    {assertion};\n}}\n");
     let day1 = commit(
         dir,
         &[
             ("src/a.rs", Some(&paid)),
+            ("src/gone.rs", Some(&test("leaves", "assert!(left())"))),
             ("src/pay.rs", Some("fn pay() {}\n")),
+            ("src/pay_test/helpers.rs", Some(&helper("assert!(paid())"))),
+            ("tools/unit_cases.rs", Some("fn case() {}\n")),
         ],
     );
     // Past deletions in the registry are not today's review.
     let past = json!([{"verdict":"delete"},{"verdict":"delete"},{"verdict":"delete"}]);
     let outside = tempfile::tempdir().unwrap();
     let registry = outside.path().join("registry.json");
-    let save = |reviewed: &Value| {
-        fs::write(
-            &registry,
-            serde_json::to_vec(
-                &json!({"test_review":{"reviewed":reviewed,"history":[]},"tests":past}),
-            )
-            .unwrap(),
-        )
-        .unwrap()
-    };
-    save(&json!(day1));
+    let record = json!({"test_review":{"reviewed":day1,"history":[]},"tests":past});
+    fs::write(&registry, serde_json::to_vec(&record).unwrap()).unwrap();
     let read = || -> Value { serde_json::from_slice(&fs::read(&registry).unwrap()).unwrap() };
-    let (reading, detail, _) = review::review(dir, &read());
+    let at = |registry: &Value| review::review(dir, registry, "HEAD");
+    let (reading, detail, _) = at(&read());
     assert_eq!(
         (reading["level"].as_str(), detail["state"].as_str()),
         (Some("ok"), Some("unchanged"))
     );
-    // Next day: a duplicate test arrives beside the one it repeats, and plain source changes.
-    commit(
+    // Next day: a duplicate arrives beside the test it repeats, a test file goes, a helper and a
+    // case table without test markers change, and plain source changes.
+    let day2 = commit(
         dir,
         &[
             ("src/a.rs", Some(&format!("{paid}{again}"))),
+            ("src/gone.rs", None),
             ("src/pay.rs", Some("fn pay() { }\n")),
+            (
+                "src/pay_test/helpers.rs",
+                Some(&helper("assert!(paid_once())")),
+            ),
+            ("tools/unit_cases.rs", Some("fn case() { }\n")),
         ],
     );
-    let (reading, detail, _) = review::review(dir, &read());
+    let (reading, detail, _) = at(&read());
     assert_eq!(reading["level"], "attention");
     assert_eq!(
         detail["files"],
-        json!([{"file":"src/a.rs","status":"M","tests_added":1,"tests_removed":0}])
+        json!([
+            {"file":"src/a.rs","status":"M","tests_added":1,"tests_removed":0},
+            {"file":"src/gone.rs","status":"D","tests_added":0,"tests_removed":1},
+            {"file":"src/pay_test/helpers.rs","status":"M","tests_added":0,"tests_removed":0},
+            {"file":"tools/unit_cases.rs","status":"M","tests_added":0,"tests_removed":0}
+        ])
     );
     // A restart over the same state reads the same.
-    assert_eq!(review::review(dir, &read()).0, reading);
+    assert_eq!(at(&read()).0, reading);
     // Only an explicit review with a reason moves the reviewed commit.
-    assert!(review::advance(dir, &registry, " ", "day2").is_err());
+    for reason in [" ", "--to"] {
+        assert!(review::advance(dir, &registry, reason, "HEAD", "day2").is_err());
+    }
     assert_eq!(read()["test_review"]["reviewed"], day1);
     // What cannot be read is never "no change", and its cause stays one accepted line.
-    let odd = format!("{}\nü", "é".repeat(400));
+    let odd = format!("{}\n\u{200e}ü", "é".repeat(400));
     for reviewed in [
         json!(""),
         json!("0123456789abcdef0123456789abcdef01234567"),
         json!(odd),
         Value::Null,
     ] {
-        let (reading, _, _) = review::review(dir, &json!({"test_review":{"reviewed":reviewed}}));
+        let (reading, _, _) = at(&json!({"test_review":{"reviewed":reviewed}}));
         let summary = reading["summary"].as_str().unwrap();
         assert_eq!(reading["level"], "unknown", "{reviewed}");
+        let hidden = |c: char| c.is_control() || crate::workspace::duty::generated::hidden(c);
         assert!(
-            summary.chars().count() <= 300 && !summary.chars().any(char::is_control),
+            summary.chars().count() <= 300 && !summary.chars().any(hidden),
             "{summary}"
         );
         let path = outside.path().join("other.json");
@@ -236,40 +247,44 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
             serde_json::to_vec(&json!({"test_review":{"reviewed":reviewed}})).unwrap(),
         )
         .unwrap();
-        assert!(review::advance(dir, &path, "reviewed", "day2").is_err());
+        assert!(review::advance(dir, &path, "reviewed", "HEAD", "day2").is_err());
     }
-    // Reviewing: the duplicate goes, a real case is added, and the review records its range and reason.
+    // Reviewing: the duplicate goes and a real case is added; a review may stop at a named commit,
+    // so what merged after the reader looked stays listed.
     let twice = test("pays_twice", "assert_eq!(pay(2), 2)");
     let day3 = commit(dir, &[("src/a.rs", Some(&format!("{paid}{twice}")))]);
+    let later = commit(dir, &[("src/a.rs", Some(&format!("{paid}{twice}{again}")))]);
     let reason = "Removed pays_once_again: pays_once makes the same proof; kept pays_twice.";
-    let written = review::advance(dir, &registry, reason, "day3").unwrap();
+    assert!(review::advance(dir, &registry, reason, &later, "day3").is_ok());
+    fs::write(&registry, serde_json::to_vec(&record).unwrap()).unwrap();
+    let written = review::advance(dir, &registry, reason, &day3, "day3").unwrap();
     assert_eq!(written, read());
     assert_eq!(read()["test_review"]["reviewed"], day3);
     assert_eq!(
         read()["test_review"]["history"],
-        json!([{"from":day1,"to":day3,"date":"day3","files":1,"reason":reason}])
+        json!([{"from":day1,"to":day3,"date":"day3","files":4,"reason":reason}])
     );
-    let (reading, detail, _) = review::review(dir, &read());
-    assert_eq!(
-        (reading["level"].as_str(), detail["state"].as_str()),
-        (Some("ok"), Some("unchanged"))
-    );
+    let (reading, detail, _) = at(&read());
+    assert_eq!(reading["level"], "attention");
+    assert_eq!(detail["files"][0]["tests_added"], 1);
     assert!(
         reading["summary"]
             .as_str()
             .unwrap()
             .contains("last reviewed day3")
     );
+    // The range up to the reviewed commit itself is clear.
+    let (reading, detail, _) = review::review(dir, &read(), &day3);
+    assert_eq!(
+        (reading["level"].as_str(), detail["state"].as_str()),
+        (Some("ok"), Some("unchanged"))
+    );
+    // A review cannot go back before the reviewed commit.
+    assert!(review::advance(dir, &registry, reason, &day2, "day3").is_err());
     // It recurs the next day, in a browser spec too, and is shown again until reviewed.
     let spec = "test('no banner', async ({ page }) => {\n  await expect(page.getByText('Banner')).not.toBeVisible();\n});\n";
-    commit(
-        dir,
-        &[
-            ("src/a.rs", Some(&format!("{paid}{again}"))),
-            ("web/tests/pay.spec.ts", Some(spec)),
-        ],
-    );
-    let (reading, detail, _) = review::review(dir, &read());
+    commit(dir, &[("web/tests/pay.spec.ts", Some(spec))]);
+    let (reading, detail, _) = at(&read());
     assert_eq!(reading["level"], "attention");
     let files: Vec<_> = detail["files"]
         .as_array()

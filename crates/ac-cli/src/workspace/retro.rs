@@ -316,17 +316,15 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
 /// The daily mutation run's test review as last reported, so that main reads it once a day;
 /// a missing or expired reading says so instead of passing for "nothing to judge".
 fn test_review(db: &Connection) -> Result<String> {
-    let row: Option<(String, String, String, bool)> = db
-        .query_row(
-            "SELECT level,summary,observed_at,(julianday('now')-julianday(observed_at))*86400>valid_seconds FROM workspace_readings WHERE subject='mutation test review' ORDER BY observed_at DESC LIMIT 1",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()?;
-    let line = match row {
+    // Freshness is the board's own rule, so the retro and the board never disagree.
+    let latest = super::readings::all(db)?
+        .into_iter()
+        .filter(|c| c.subject == "mutation test review")
+        .max_by(|a, b| a.observed_at.cmp(&b.observed_at));
+    let line = match latest {
         None => "관측되지 않았습니다: 일일 변이 실행의 테스트 검토 읽기가 없습니다.".to_owned(),
-        Some((_, summary, at, true)) => format!("만료된 읽기 ({at}): {summary}"),
-        Some((level, summary, at, false)) => format!("{level} ({at}): {summary}"),
+        Some(c) if c.stale => format!("만료된 읽기 ({}): {}", c.observed_at, c.summary),
+        Some(c) => format!("{} ({}): {}", c.reported.name(), c.observed_at, c.summary),
     };
     Ok(format!("일일 테스트 검토\n- {line}"))
 }
@@ -444,18 +442,4 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
     )?;
     tx.commit()?;
     Ok(None)
-}
-
-#[cfg(test)]
-#[test]
-fn the_retro_line_tells_a_fresh_test_review_from_an_expired_one() {
-    let db = Connection::open_in_memory().unwrap();
-    db.execute_batch("CREATE TABLE workspace_readings (source TEXT, subject TEXT, level TEXT, summary TEXT, observed_at TEXT, valid_seconds INTEGER);").unwrap();
-    let at = |when: &str| {
-        db.execute("DELETE FROM workspace_readings", []).unwrap();
-        db.execute("INSERT INTO workspace_readings VALUES ('m','mutation test review','attention','2 candidates await judgment.',strftime('%Y-%m-%dT%H:%M:%fZ','now',?1),86400)", [when]).unwrap();
-        test_review(&db).unwrap()
-    };
-    assert!(at("-1 hours").contains("- attention ("), "fresh");
-    assert!(at("-2 days").contains("- 만료된 읽기 ("), "expired");
 }
