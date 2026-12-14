@@ -269,7 +269,7 @@ Overlord's input lock also excludes only its own requests, not a person typing i
 A reader of the visible box was therefore withdrawn (main's review of PR #567).
 What is guaranteed: no exit, delivery or nudge is typed into OpenCode, and its pane is closed only after its own exit or a refused registration.
 What is not automated: an OpenCode worker's exit. After its report it keeps its slot until a person copies out any unsent text and quits the agent in its pane. `enter` then writes the exit status and the pane ends, and the next `pass` or peer tick releases the slot (`stand` in [Worker.lean](../../journal/spec/Worker.lean)), unless the slot holds uncommitted work.
-A pane missing from a listing without that status releases nothing, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
+After a report with no exit mark, a missing pane without that status releases nothing regardless of who holds the conversation, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
 
 ### OpenCode worker limits
@@ -522,7 +522,7 @@ echo '{"op":"finish","name":"NAME","gone":true}' | ac worker pull STORE ENDPOINT
 ```
 
 The survey and pane facts are the peer's trusted input, without independent attestation.
-The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release, and a reported OpenCode worker held on an unreadable input while the peer starts, registers and follows the next worker and later releases the held one, and a reported OpenCode worker whose exit Overlord refuses, held with nothing typed until a person quits it and released on the next tick after main took its conversation back.
+The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release, and a reported OpenCode worker held on an unreadable input while the peer starts, registers and follows the next worker and later releases the held one, and a reported OpenCode worker whose exit Overlord refuses, held with nothing typed until a person quits it and released on the next clean tick whether or not main took its conversation back.
 Operation on physical peers remains for main to qualify.
 
 ### Work attribution

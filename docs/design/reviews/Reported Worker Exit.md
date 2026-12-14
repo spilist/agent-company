@@ -1,4 +1,4 @@
-A reported worker can still own its conversation while the agent holds an unsent draft.
+A [reported worker](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#native-observation>) can still own its conversation while the agent holds an unsent draft.
 Conversation ownership cannot establish that the agent exited.
 
 ## Reproduction
