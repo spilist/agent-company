@@ -97,7 +97,7 @@
     <p>Tokens: {quotas || quotaError ? 'not connected' : '…'}</p>
   {/if}
   {#if data.actor === 'commander'}
-    <details bind:open={usage}>
+    <details bind:open={usage} ontoggle={e => { if (e.currentTarget.open && !full) whole?.(); }}>
       <summary>AC usage &amp; weekly change</summary>
       {#if usage}
         {#await import('./Usage.svelte') then module}

@@ -78,7 +78,7 @@ fn outcomes(db: &Connection, since: u64, now: u64) -> Result<Vec<Value>> {
         let landing = installs.get(&(id.to_owned(), report.to_owned()));
         let reviewed = landing.is_some_and(|(head, receipt)| *receipt && oid(head));
         let head = landing.map_or("", |(h, _)| h);
-        let passed = r["gate"]["status"] == "pass";
+        let passed = crate::workspace::landing::serial::gate_passed(db, report)?;
         let product = match task["repository"].as_str() {
             Some(slug) => slug.to_owned(),
             None => crate::workspace::landing::supervisor::task_repository(db, &task)?,
@@ -123,6 +123,8 @@ fn only_first_verified_product_change_counts_across_periods() -> Result<()> {
     let db = Connection::open_in_memory()?;
     db.execute_batch(
         "CREATE TABLE tasks(id,document);
+        CREATE TABLE workspace_report_gates(report,status);
+        INSERT INTO workspace_report_gates VALUES ('r','pass');
         CREATE TABLE landing_progress(task,report,status,review_commit,review_receipt);",
     )?;
     for (n, kind) in [
@@ -151,7 +153,7 @@ fn only_first_verified_product_change_counts_across_periods() -> Result<()> {
         };
         let commit = format!("{n:040x}");
         let task = json!({"id":kind,"state":{"phase":phase},"repository":"app","latest_report":"r",
-            "revisions":[{"consumer":"buyer"}],"reports":[{"id":"r","commit":commit,"gate":{"status":"pass"}}],
+            "revisions":[{"consumer":"buyer"}],"reports":[{"id":"r","commit":commit}],
             "assessments":[{"consumer":"buyer","report":"r","recorded_at":at,"verdict":"accept","evidence":evidence}]});
         db.execute("INSERT INTO tasks VALUES(?,?)", [*kind, &task.to_string()])?;
         let report = if *kind == "missing" { "replaced" } else { "r" };

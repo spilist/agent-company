@@ -48,7 +48,7 @@
     {@const changes = report.outcomes.filter(o => o.counted).length}
     {@const total = amount(report.groups)}
     <small>{stamp(report.since)} – {stamp(report.at)}</small>
-    <h3>{number(amount(report.groups))} observed tokens</h3>
+    <h3>{number(total)} observed tokens</h3>
     Local AC sessions only. Includes cache writes and output. Cache reads excluded. Remote usage unobserved.
     <details>
       <summary>{report.outcomes.length} accepted · {report.outcomes.filter(o => o.installed).length} installed · {changes} verified product changes</summary>

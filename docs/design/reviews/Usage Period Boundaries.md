@@ -14,3 +14,11 @@ The replay and partial-line tests cover repeated readings and delayed completion
 Claude and OpenCode report per-message quantities, so they do not subtract a prior counter.
 Weekly account changes have their own reset boundary and require two readings.
 None of these checks establishes coverage for missing remote records.
+
+The product ratio also needs observations from different owners.
+A synthetic task with an embedded gate passed the unit test while both browser widths showed “Gate unconfirmed” for an installed result.
+The [journal contract](<../../../crates/ac-cli/src/journal/Journal Contract.md>) stores verification separately.
+The report now shares the landing gate lookup and the fixture uses the separate table.
+After this correction the desktop showed the evidence link, while the phone's limited first read lacked the accepted task.
+Opening usage requests the full board through the existing sidebar callback.
+The browser checks the task link on both screens.

@@ -335,6 +335,7 @@ for (const width of [390, 1280]) {
 }
 
 for (const width of [390, 1280]) test('local usage without a quota connection at ' + width, async ({ page }, info) => {
+  test.setTimeout(60000);
   const f = new Fixture();
   try {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
