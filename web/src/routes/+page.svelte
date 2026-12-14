@@ -412,7 +412,7 @@
       {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : 'Only decisions and boards are loaded.'} <button type="button" disabled={asked} onclick={() => need()}>Open new request, goals and conversations</button></p>
         <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} />
       {:else if view === 'links'}
-        <Links {data} {root} zoom={zoomTo} />
+        <Links {data} {root} {endpoint} {token} zoom={zoomTo} />
       {:else}
         {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
         {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}

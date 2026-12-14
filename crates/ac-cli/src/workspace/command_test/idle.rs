@@ -466,3 +466,6 @@ fn goal_placement_follows_the_record_across_corrections_and_catalog_changes() {
         json!(["ws-second-mission"])
     );
 }
+
+#[path = "stats_refresh.rs"]
+mod stats_refresh;

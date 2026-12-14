@@ -85,6 +85,11 @@ impl Workspace {
                 server.env("AC_SLOTS", self.directory.path().join("slots"));
                 server.env("AC_SLOT_COUNT", "5");
             }
+            if let Ok(seconds) =
+                std::fs::read_to_string(self.directory.path().join("stats-refresh"))
+            {
+                server.env("AC_STATS_REFRESH_SECONDS", seconds.trim());
+            }
             if self.directory.path().join("repair-provider").exists() {
                 server.env(
                     "AC_LANDING_PROVIDER",

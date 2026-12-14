@@ -67,6 +67,7 @@ export async function standalone(page: Page, f: Fixture, theme: 'light' | 'dark'
     key: 'area:review-' + i, kind: 'area', repository: 'ac', title: 'Review area ' + (i + 1), threads: [], goals: [], readings: [],
   }));
   await page.route('**/api/state', async route => {
+    if (route.request().headers()['ac-view'] === 'stats') return route.continue(); // Only the board's rows are rewritten here.
     const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
     const data = await response.json();
     Object.assign(data.threads[0].status, { also_needs_me: true, label: 'Awaiting judgement' });
