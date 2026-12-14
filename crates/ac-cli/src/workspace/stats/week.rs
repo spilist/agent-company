@@ -9,7 +9,8 @@
 //!
 //! Attribution reads records, never the report's words, through the Lean `wait_holder`: a
 //! question about the task (asked on its conversation or naming it in `affects`) that is open
-//! names its respondent, the commander first; after an answer or a receipt making the task
+//! names its respondent, the commander first, until a direct answer or the recognition of a
+//! comment closes it; after an answer or a receipt making the task
 //! ready, the next start belongs to main or automatic resume (`released`); the rest is
 //! unattributed.
 
@@ -57,7 +58,8 @@ fn held_main(
     )?)
 }
 
-/// The questions about each task, with the time of the comment that answered each one.
+/// The questions about each task, with the time each one was answered: its recognition, or
+/// the answering comment when the respondent answered directly.
 pub fn asked(
     db: &rusqlite::Connection,
     threads: &[Thread],
@@ -85,15 +87,18 @@ pub fn asked(
             .collect();
         tasks.sort();
         tasks.dedup();
-        let answer = match &view.answer {
-            Some(comment) => db
+        // A recognized comment answers only from its recognition, which links it; a direct
+        // answer from its own comment, as the decision history and the retrospective read it.
+        let answer = match (&view.answer, &question.recognition) {
+            (Some(_), Some(recognition)) => Some(recognition.recorded_at.clone()),
+            (Some(comment), None) => db
                 .query_row(
                     "SELECT recorded_at FROM workspace_comments WHERE id=?1",
                     [comment],
                     |row| row.get::<_, String>(0),
                 )
                 .optional()?,
-            None => None,
+            (None, _) => None,
         };
         let successor = (view.superseded_by.as_deref())
             .and_then(|id| questions.iter().find(|q| q.question.id == id))
