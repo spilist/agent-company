@@ -2,12 +2,18 @@
 
 [package]
 name = "xtask"
+default-run = "xtask"
 edition = "2024"
 publish = false
 
 [[bin]]
 name = "xtask"
 path = "xtask/main.rs"
+test = false
+
+[[bin]]
+name = "landing-fixture"
+path = "landing-fixture.rs"
 test = false
 
 [dependencies]

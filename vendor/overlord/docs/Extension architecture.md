@@ -54,7 +54,7 @@ Architecture specification for splitting Overlord into a minimal core kernel and
 
 ## Runtime extension protocol
 
-- **Drop-in manifest**: `~/.config/overlord/extensions/<id>/extension.json` requires `api_version: 1`, `id`, `kind` (`quota`, `notifier`, `agent`, `previewer`), `command` (or `entry` for iframe previewers), `timeout_ms`, optional `description`, `requires` (e.g. `["jq", "python3"]` checked in `PATH` before enabling), UI metadata (SVG icon, file globs), and optional flat config fields (`bool`, `string`, `number`, with optional `secret: true`).
+- **Drop-in manifest**: `~/.config/overlord/extensions/<id>/extension.json` requires `api_version: 1`, `id`, `kind` (`quota`, `notifier`, `agent`, `previewer`), `command` (or `entry` for iframe previewers), `timeout_ms`, optional `description`, `requires` (e.g. `["jq"]` checked in `PATH` before enabling), UI metadata (SVG icon, file globs), and optional flat config fields (`bool`, `string`, `number`, with optional `secret: true`).
 - **Opt-in activation & live reload**: Newly discovered external extensions default to `enabled: false` until the user reviews `description`/`kind`/`command` and enables them via `SettingsModal` or `overlord ext enable <id>` (built-ins default to `enabled: true`). Changes to `extensions.json` or `POST /api/ext/reload` (Settings Reload button) reload external extensions without restarting the daemon or dropping live `tmux` SSE streams.
 - **Install & multi-host distribution**: `overlord ext add <path|git-url>` copies/clones into `~/.config/overlord/extensions/<id>` and runs **static validation only** (manifest schema, `api_version`, `requires`, executable bit) without executing `command`; the user then explicitly runs `overlord ext check <id>` or enables it. `overlord ext remove <id>` cleans it up. `scripts/deploy.sh --extensions` optionally mirrors `~/.config/overlord/extensions/` across peers; because secrets live separately in `~/.overlord/ext-secrets.json`, secrets can never leak during mirroring.
 - **One protocol (stateless CLI + file drop)**: No long-running sidecar supervisor in core.
@@ -90,25 +90,22 @@ jq -r '"\(.config.topic_url)\t\(.agent) (\(.pane)): \(.event)"' \
   | while IFS="$(printf '\t')" read -r url msg; do curl -fsS -d "$msg" "$url"; done
 ```
 
-**2. Python `QuotaProvider` (`~/.config/overlord/extensions/custom-quota/`)**
+**2. Static `QuotaProvider` (`~/.config/overlord/extensions/custom-quota/`)**
 
 ```json
 {
   "api_version": 1,
   "id": "custom-quota",
   "kind": "quota",
-  "command": "python3 ./collect.py",
+  "command": "cat ./example.json",
   "timeout_ms": 8000,
-  "requires": ["python3"]
+  "requires": ["cat"]
 }
 ```
 
-```python
-import json, time
-print(json.dumps({
-  "id": "custom:main", "provider": "custom", "updated_at": int(time.time() * 1000),
-  "windows": [{"label": "5h", "remaining": 82.0, "resets_at": int(time.time()) + 3600}],
-}))
+```json
+{"id":"custom:main","provider":"custom","updated_at":1797206400000,
+ "windows":[{"label":"5h","remaining":82.0,"resets_at":1797210000}]}
 ```
 
 **3. Single-file HTML `Previewer` (`~/.config/overlord/extensions/csv-view/`)**
