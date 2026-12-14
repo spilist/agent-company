@@ -264,6 +264,34 @@ A v1 database, resumed older sessions, nonstandard process names and multiple ne
 OpenCode does not supply a draft check for guarded delivery.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
 
+### OpenCode worker limits
+
+The [native observer](../../../../../vendor/overlord/src/file_state/opencode/terminal.rs) projects `task.terminal` for completed OpenCode turns.
+It reads the session and up to sixteen idle events by descending sequence in one SQLite snapshot.
+The latest event must match the session's outcome and idle time.
+A failed summary permits looking past consecutive no-route failures.
+A success, interruption, malformed event or different error ends the search.
+Only typed Go and free limit errors with integer status 429 qualify.
+Generic rate limits remain separate.
+Older daemons omit the field, missing schema is unsupported and inconsistent evidence is unknown.
+
+Local and peer supervisors use the [same check](outcome.rs) for a stalled worker.
+The registered provider session and active assigned sortie must match, and the failure must fall between take and turn completion.
+Keep peer and controller clocks synchronized.
+A second indexed lookup finds the latest preceding success or interruption in the session.
+Its successor sequence (zero without a resolution), the limit category and the sortie identify the episode across restarts.
+Repeats and a subsequent routing failure in the episode share one request key.
+A new resolution allows a later failure to generate another notice.
+
+The controller sends a dated observation through the existing [wait notice](<../delivery/Delivery Contract.md>) path to the current main.
+The task continues running and the pass takes its ordinary action.
+The message includes the provider retry delay at failure when available.
+It cannot establish which usage window ran out.
+Check current progress and quota reset before resuming, especially if main was unavailable at the time.
+A later recovery leaves the historical message intact.
+No provider error text, response or account is included.
+See the [qualification record](<../../../../../docs/design/reviews/Worker Limits.md>) before enabling the observer.
+
 ## Machine evidence
 
 Select **Machines** on the left rail below Tokens, or read `.seat.machines` in `ac workspace show`.
@@ -456,7 +484,8 @@ A tick follows every worker the peer started, then reserves:
   A reported worker whose CLI's input cannot be read waits in `finishing` without anything typed, keeps its slot and its entry on every tick, and exits once its input can be read again.
   A failure every worker shares, Overlord's session list, stops the tick before anything is reserved.
   The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
-  The answer stays about a hundred bytes however many tasks and comments the workspace holds; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
+  OpenCode also includes the current owned sortie and up to two recent limit notice IDs.
+  The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
 - Then, with a free slot, it sends `reserve` with its survey, mapped repositories and free slot count.
   The controller decides over all of the host's open reservations with `peerReserve` and `peerOccupies` in [Rotation.lean](../../journal/spec/Rotation.lean): a reservation not yet registered is replayed; a registered worker that has not reported its task makes the host busy; a worker that reported only retires, so it keeps its peer slot but no longer the host.
   Whether a worker reported is the fact `worker-facts` gives the peer, read from the same journal row.
