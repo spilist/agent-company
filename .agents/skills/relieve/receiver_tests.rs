@@ -48,7 +48,14 @@ pub fn cases() -> Result {
     writer.try_lock()?;
     assert!(wait_for_writer(store.path(), "thread", Duration::ZERO).is_err());
     assert!(writer_busy(store.path(), "thread")?);
-    drop(writer);
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1500));
+        drop(writer);
+    });
+    let start = std::time::Instant::now();
+    wait_for_writer(store.path(), "thread", Duration::from_secs(5))?;
+    assert!(start.elapsed() >= Duration::from_secs(1));
+    release.join().map_err(|_| "release thread panicked")?;
     wait_for_writer(store.path(), "thread", Duration::ZERO)?;
     let command = launch("thread");
     assert_eq!(command.get_program(), "codex");

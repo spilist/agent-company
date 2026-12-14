@@ -228,6 +228,7 @@ pub fn operator(args: &[&str]) -> Result {
         return Err("Resolve outstanding replies and uncertain typed deliveries first".into());
     }
     if writer_busy(&home, provider)? {
+        // A closed client's writer was observed to clear after about 60 seconds.
         eprintln!("Waiting up to 90 seconds for Codex to release the thread.");
         wait_for_writer(&home, provider, Duration::from_secs(90))?;
     }

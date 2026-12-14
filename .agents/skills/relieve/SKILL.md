@@ -175,6 +175,7 @@ If degraded, keep handling messages manually as described above.
 Main stays commissioned while the shared server holds its writer lock.
 An active session needs no restart or separate executable.
 A shared-server client cannot qualify for automatic delivery even with the thread ID in its title. The foreground helper waits up to 90 seconds for a closed client’s writer to become available, then rechecks the binding and panes before opening the same thread with `--no-daemon`. If the writer stays busy, keep reading manually and check for another open client.
+A message that arrives during the wait makes the helper report a change; read it, then run the helper again.
 Never stop the shared server or remove its lock to obtain exact delivery.
 
 After reviewing pending input and finishing the old session, the operator can resume the **same** UUID in one shell pane of the local tmux server.
