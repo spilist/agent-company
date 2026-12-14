@@ -99,6 +99,6 @@ Never acknowledge from a list of IDs alone or on behalf of another worker. A sen
    Run any claim that can be run; what cannot be run is not a pass.
 3. What slowed this PR down and how did you reproduce it? For manual and automatic publication, use the optional [private friction comment](../../../docs/Landing.md#pr-friction) once before reporting. Skip repeats on repair.
 4. `report` with `commit` set only for repository changes to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, `gate` with `status` `pass`/`fail`/`not_run` and its `observation`, and a `summary` that names any condition left unmet.
-4. End the turn and take no other work; the pass that follows closes the session and releases the slot.
+5. End the turn and take no other work; the pass that follows closes the session and releases the slot.
 
 With nothing produced, do not report: after a take send `wait`, before one a `comment` (show-only), stating plainly that nothing was produced, why, and what was tried.

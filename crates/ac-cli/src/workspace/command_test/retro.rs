@@ -46,10 +46,13 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "commander",
         json!({"operation":"retro","hour":0,"minute":0,"period_hours":24,"reason":"Make the first retro due at any wall clock"}),
     );
+    super::conversation::start(&w);
     for key in ["manual", "queued", "smooth"] {
         w.apply(key, "commander", json!({"operation":"open","title":key,"body":"Review a change","requirements":"Check publication","session":"worker-a","consumer":"commander"}));
     }
     for (key, task, note) in [
+        ("old", "manual", "rebase conflict"),
+        ("again", "manual", "rebase repeated on repair"),
         ("early", "manual", "none checked"),
         ("late", "manual", "cache-wait private-sentinel"),
         ("retry", "manual", "cache-wait same repair"),
@@ -66,7 +69,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     )
     .unwrap();
     db.execute(
-        "UPDATE workspace_comments SET recorded_at='2020-01-01T00:00:00Z' WHERE id='late'",
+        "UPDATE workspace_comments SET recorded_at='2020-01-01T00:00:00Z' WHERE id IN ('old','early','late')",
         [],
     )
     .unwrap();
@@ -103,6 +106,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         body.contains("마찰 없음 · 누적 1건 · ws-smooth-task/clear"),
         "{body}"
     );
+    assert!(!body.contains("rebase"), "{body}");
     assert!(!body.contains("private-sentinel"), "{body}");
     // Empty sections stay empty and the
     // migration count stays unknown without a ledger.
@@ -139,6 +143,27 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         .find(|b| b["key"] == "other")
         .unwrap();
     assert_eq!(other["threads"][0], thread.as_str());
+
+    // Main can follow the same cause through an owner and a comparable run.
+    let change =
+        "cache-wait · owner worker-a · move seed off Verify · baseline 68s · check ws-smooth-task";
+    let outcome = "cache-wait · ws-smooth-task/clear · seed started after Verify · 68s to 0s";
+    for (key, note) in [("owner", change), ("result", outcome)] {
+        w.apply(
+            key,
+            "worker-a",
+            json!({"operation":"comment","thread":thread,"body":note}),
+        );
+    }
+    let view = w.show();
+    let replies: Vec<_> = view["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["thread"] == thread && c["actor"] == "worker-a")
+        .map(|c| c["body"].as_str().unwrap())
+        .collect();
+    assert_eq!(replies, [change, outcome]);
 
     // The schedule itself is commander-set and readable.
     w.apply(
