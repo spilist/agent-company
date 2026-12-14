@@ -262,6 +262,8 @@ A phone opened at the company's root first requests `AC-View: first`: the viewer
 The rows are the questions of each decision with what it replaced and what replaced it, the conversations of the decisions, those needing the viewer and those of the machines' last work, task and mission titles, goal titles and states, and the sessions, frame titles, first messages and published page titles that name them.
 The page keeps this view apart from the board and draws only decisions, their grounds read in place and the menu from it. Writing, conversations, goals and any other address read the board; [Compose.lean](../journal/spec/Compose.lean) decides when the first view is read and that a late one never replaces the board.
 The existing compression layer negotiates zstd or gzip for the snapshot.
+The CLI requests gzip on snapshot reads, including session views, and also accepts a plain response.
+The [peer read check](<../../../../docs/design/reviews/Peer Snapshot Reads.md>) covers the worker’s first read before take and the decoded size bound.
 The uncompressed and compressed responses share a tag and answer a matching conditional request with `304`.
 A `304` carries `Vary: AC-View`, and a reader whose only `Accept-Encoding` is `identity;q=0` is answered `406`.
 A store in write-ahead mode keeps no change counter, so the controller then answers every poll in full and skips no pass.
