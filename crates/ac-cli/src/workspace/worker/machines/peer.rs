@@ -334,7 +334,9 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 None => fs::write(files.join("exit"), "")?,
                 Some(reason) => {
                     act = generated::Act::Look;
-                    says = format!("Look: the exit text was not typed: {reason}");
+                    let summary =
+                        super::super::exit_summary::peer_exit_summary(name, pane_id, &reason);
+                    says = format!("Look: {summary}");
                 }
             }
         }

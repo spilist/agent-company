@@ -159,18 +159,22 @@ pub enum Standing {
     Working,
 }
 
+/// An unmarked reported worker needs a recorded exit even while assigned.
+/// A failed pane listing can look empty while the agent still runs.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn stand(f: &Facts) -> Standing {
     if f.gone {
-        if f.dirty {
-            if f.marked || f.assigned {
+        if f.marked || (if f.reported {
+            f.exited
+        } else {
+            f.assigned
+        }) {
+            if f.dirty {
                 Standing::LeftWork
             } else {
-                Standing::Vanished
+                Standing::Released
             }
-        } else if f.marked || f.assigned {
-            Standing::Released
         } else {
             Standing::Vanished
         }
