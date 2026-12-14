@@ -144,7 +144,10 @@ fn wait_for_writer(home: &Path, provider: &str, limit: Duration) -> Result {
         }
         let elapsed = start.elapsed().as_secs();
         if elapsed >= next_notice {
-            eprintln!("Codex is still releasing the thread ({elapsed}/{}s).", limit.as_secs());
+            eprintln!(
+                "Codex is still releasing the thread ({elapsed}/{}s).",
+                limit.as_secs()
+            );
             next_notice += 10;
         }
         std::thread::sleep(Duration::from_secs(1));
@@ -242,7 +245,9 @@ pub fn operator(args: &[&str]) -> Result {
         return Err("Resolve outstanding replies and uncertain typed deliveries first".into());
     }
     if writer_busy(&home, provider)? {
-        eprintln!("Waiting for the thread writer (typically 60s, limit 90s). Codex will reopen automatically.");
+        eprintln!(
+            "Waiting for the thread writer (typically 60s, limit 90s). Codex will reopen automatically."
+        );
         wait_for_writer(&home, provider, Duration::from_secs(90))?;
     }
     // Cross the daemon's 800 ms scan cache and re-read the commission under the lock.

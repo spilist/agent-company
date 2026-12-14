@@ -14,7 +14,10 @@ pub fn cases() -> Result {
     assert_eq!(observation["pending"], 8);
     assert_eq!(observation["receiver"], "approximate");
     view["delivery"]["receivers"][0]["receiver"] = json!("unmatched");
-    assert!(same_handoff(observation.clone(), inspect(&view, "me", "thread")?));
+    assert!(same_handoff(
+        observation.clone(),
+        inspect(&view, "me", "thread")?
+    ));
     view["delivery"]["attempts"][0]["hook"] = json!(false);
     assert!(!same_handoff(observation, inspect(&view, "me", "thread")?));
     assert_eq!(inspect(&view, "me", "thread")?["unseen"], 1);
