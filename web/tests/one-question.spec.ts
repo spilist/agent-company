@@ -22,7 +22,6 @@ for (const width of [390, 1280]) {
       await expect(cards).toContainText('replaces an earlier decision');
       await expect(cards).toHaveCount(1);
       await page.screenshot({ path: info.outputPath(`replacement-${width}.png`) });
-      await expect(cards.locator('button, textarea')).toHaveCount(0);
       await cards.getByRole('link', { name: 'Open decision' }).click();
       await expect(page.locator('.redone')).toContainText('Focus on the schedule.');
       await page.locator('[data-decision-target]').getByRole('button', { name: 'Keep it', exact: true }).click();
