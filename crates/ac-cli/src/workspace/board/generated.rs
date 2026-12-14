@@ -317,6 +317,14 @@ pub fn untouched(asked: bool, work: &[Phase]) -> bool {
     !asked && work.iter().all(|&x| (x == Phase::Ready))
 }
 
+/// A goal leaves the goal overview only when it is closed and none of its work is undecided: a
+/// question settles apart from the phase, so a closed goal with undecided work still awaits a decision.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn settled(closed: bool, asked: bool) -> bool {
+    closed && !asked
+}
+
 /// The person who can move work on the first screen. A pending decision
 /// already has a row of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -338,6 +346,159 @@ pub fn wait_role(closed: bool, decided: bool, phase: Phase) -> WaitRole {
             _ => WaitRole::OmitRow,
         }
     }
+}
+
+/// Whose turn an unfinished task of a goal is on the home's goal pulse. It extends `waitRole`: the
+/// judge once the task is reported, its worker while it waits on a condition or runs, and nobody's
+/// yet while it waits for pickup. A question about the task is drawn only by its own decision card and
+/// the red square, never as a turn, so the pulse does not draw it twice. A closed goal has no turns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Turn {
+    Judge,
+    Worker,
+    Pickup,
+    None,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn pulse_turn(closed: bool, phase: Phase) -> Turn {
+    match wait_role(closed, false, phase) {
+        WaitRole::Judge => Turn::Judge,
+        WaitRole::Session => Turn::Worker,
+        WaitRole::OmitRow => {
+            if closed {
+                Turn::None
+            } else {
+                match phase {
+                    Phase::Running => Turn::Worker,
+                    Phase::Ready => Turn::Pickup,
+                    _ => Turn::None,
+                }
+            }
+        }
+    }
+}
+
+/// What happens next on a turn: the judge assesses the report, a waiting worker resumes on the
+/// condition its report names, a running worker works, and someone takes work no one has taken; no
+/// one is pending.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Next {
+    Assess,
+    Resume,
+    Work,
+    Take,
+    None,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn turn_next(x: Turn, x_1: Phase) -> Next {
+    match (x, x_1) {
+        (Turn::Judge, _) => Next::Assess,
+        (Turn::Worker, Phase::Waiting) => Next::Resume,
+        (Turn::Worker, _) => Next::Work,
+        (Turn::Pickup, _) => Next::Take,
+        (Turn::None, _) => Next::None,
+    }
+}
+
+/// The record that dates when a turn began: the latest report for a judge or a wait, the take of
+/// the current sortie for running work, and for work waiting for pickup the later of its latest
+/// revision and its latest rejection (`reopenedAt`), since a rejection returns work to pickup
+/// without a revision. Nothing else dates a turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Since {
+    Report,
+    Sortie,
+    Reopened,
+    None,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn turn_since(x: Turn, x_1: Phase) -> Since {
+    match (x, x_1) {
+        (Turn::Judge, _) => Since::Report,
+        (Turn::Worker, Phase::Waiting) => Since::Report,
+        (Turn::Worker, _) => Since::Sortie,
+        (Turn::Pickup, _) => Since::Reopened,
+        (Turn::None, _) => Since::None,
+    }
+}
+
+/// When work went back to pickup, in milliseconds: the later of its latest revision and its latest
+/// rejection; unknown only when neither is recorded.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn reopened_at(x: Option<u64>, x_1: Option<u64>) -> Option<u64> {
+    match (x, x_1) {
+        (Some(revised), Some(rejected)) => Some(revised.max(rejected)),
+        (Some(revised_1), None) => Some(revised_1),
+        (None, rejected_1) => rejected_1,
+    }
+}
+
+/// The order of a goal's turns: dated before undated, older first.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn pulse_before(x: Option<u64>, x_1: Option<u64>) -> bool {
+    match (x, x_1) {
+        (Some(revised), Some(rejected)) => revised < rejected,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}
+
+/// Who holds a turn: the judge, the session of the task's own conversation for its worker (as on
+/// the waiting list), and nobody named for pickup.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn turn_who(turn: Turn, judge: &str, session: &Option<String>) -> Option<String> {
+    match turn {
+        Turn::Judge => Some(judge.to_owned()),
+        Turn::Worker => session.to_owned(),
+        _ => None,
+    }
+}
+
+/// A session that held the main commission and is no longer among the live main sessions: work
+/// whose turn it holds waits on a former lead.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn former_main(held: bool, live: bool) -> bool {
+    held && !live
+}
+
+/// The order of a goal's acceptances, in milliseconds: dated before undated (`acceptedRank`), newer
+/// first; the first is the goal's latest result.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn accepted_before(x: Option<u64>, x_1: Option<u64>) -> bool {
+    match (x, x_1) {
+        (Some(revised), Some(rejected)) => rejected < revised,
+        (Some(_), None) => true,
+        (None, _) => false,
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn pulse_shown() -> u64 {
+    4
+}
+
+/// Which assessment dates a task's acceptance on a product: one that accepts the report the task
+/// stands on, while the task is accepted. An older acceptance of reopened work, a rejection or an
+/// acceptance left on cancelled work dates nothing, and nothing else is given a date.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn dates_acceptance(accepted: bool, accepts: bool, current: bool) -> bool {
+    (accepted && accepts) && current
 }
 
 /// What a conversation shows as its standing on the board.
@@ -816,6 +977,74 @@ impl crate::test_lean::Case for WaitRole {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Turn {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Judge" => Self::Judge,
+            "Worker" => Self::Worker,
+            "Pickup" => Self::Pickup,
+            "None" => Self::None,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Judge => serde_json::json!(["Judge"]),
+            Self::Worker => serde_json::json!(["Worker"]),
+            Self::Pickup => serde_json::json!(["Pickup"]),
+            Self::None => serde_json::json!(["None"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Next {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Assess" => Self::Assess,
+            "Resume" => Self::Resume,
+            "Work" => Self::Work,
+            "Take" => Self::Take,
+            "None" => Self::None,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Assess => serde_json::json!(["Assess"]),
+            Self::Resume => serde_json::json!(["Resume"]),
+            Self::Work => serde_json::json!(["Work"]),
+            Self::Take => serde_json::json!(["Take"]),
+            Self::None => serde_json::json!(["None"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for Since {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Report" => Self::Report,
+            "Sortie" => Self::Sortie,
+            "Reopened" => Self::Reopened,
+            "None" => Self::None,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Report => serde_json::json!(["Report"]),
+            Self::Sortie => serde_json::json!(["Sortie"]),
+            Self::Reopened => serde_json::json!(["Reopened"]),
+            Self::None => serde_json::json!(["None"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Status {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -937,7 +1166,18 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "met" => met(&<Vec<Phase>>::read(&args[0])).show(),
         "dropped" => dropped(&<Vec<Phase>>::read(&args[0])).show(),
         "untouched" => untouched(Case::read(&args[0]), &<Vec<Phase>>::read(&args[1])).show(),
+        "settled" => settled(Case::read(&args[0]), Case::read(&args[1])).show(),
         "wait_role" => wait_role(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "pulse_turn" => pulse_turn(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "turn_next" => turn_next(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "turn_since" => turn_since(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "reopened_at" => reopened_at(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "pulse_before" => pulse_before(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "turn_who" => turn_who(Case::read(&args[0]), &<String>::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
+        "former_main" => former_main(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "accepted_before" => accepted_before(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "pulse_shown" => pulse_shown().show(),
+        "dates_acceptance" => dates_acceptance(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "wiki_outstanding" => wiki_outstanding(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "needs_new_proposal" => needs_new_proposal(Case::read(&args[0]), Case::read(&args[1])).show(),
         "assessing" => assessing(&<Thread>::read(&args[0])).show(),

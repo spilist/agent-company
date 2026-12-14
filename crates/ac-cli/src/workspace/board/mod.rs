@@ -1,6 +1,6 @@
 pub(super) mod generated;
 mod waiting;
-pub use waiting::{Wait, waiting};
+pub use waiting::{Wait, pulse, waiting};
 mod view;
 pub use view::*;
 
@@ -426,6 +426,9 @@ pub fn goals(
                         label: generated::phase_label(task.state.phase),
                         standing: generated::work_label(asked(true), undecided, task.state.phase),
                         undecided,
+                        accepted: None,
+                        since: None,
+                        why: None,
                     }
                 })
                 .collect();
@@ -441,6 +444,7 @@ pub fn goals(
                 dropped: generated::dropped(&phases),
                 untouched: generated::untouched(work.iter().any(|w| w.undecided), &phases),
                 work,
+                pulse: Pulse::default(),
             }
         })
         .collect()
