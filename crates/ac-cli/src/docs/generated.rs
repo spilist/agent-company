@@ -127,12 +127,20 @@ pub fn mutation_succeeded(runner_ok: bool, fresh: bool, applied: bool, released:
     ((runner_ok && fresh) && applied) && released
 }
 
-/// The daily test review is clear, and its reviewed commit may advance, only when the change
-/// since that commit was observed and no candidate is left without a judgment.
+/// The daily test review reads clear only when the change since the reviewed commit was
+/// observed and no changed test file is left unreviewed.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn test_review_clear(observed: bool, unjudged: u64) -> bool {
-    observed && (unjudged == 0)
+pub fn test_review_clear(observed: bool, unreviewed: u64) -> bool {
+    observed && (unreviewed == 0)
+}
+
+/// The reviewed commit moves only through an explicit review of an observed range that states
+/// its reason.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn test_review_advances(observed: bool, reasoned: bool) -> bool {
+    observed && reasoned
 }
 
 #[rustfmt::skip]
@@ -251,6 +259,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "mutation_failed" => mutation_failed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "mutation_succeeded" => mutation_succeeded(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "test_review_clear" => test_review_clear(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "test_review_advances" => test_review_advances(Case::read(&args[0]), Case::read(&args[1])).show(),
         "length_accepts" => length_accepts(Case::read(&args[0]), Case::read(&args[1])).show(),
         "vocabulary" => vocabulary().show(),
         "kind_name" => kind_name(Case::read(&args[0])).show(),

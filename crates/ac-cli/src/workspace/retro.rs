@@ -448,10 +448,9 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
 
 #[cfg(test)]
 #[test]
-fn the_retro_line_tells_a_fresh_test_review_from_an_expired_or_missing_one() {
+fn the_retro_line_tells_a_fresh_test_review_from_an_expired_one() {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch("CREATE TABLE workspace_readings (source TEXT, subject TEXT, level TEXT, summary TEXT, observed_at TEXT, valid_seconds INTEGER);").unwrap();
-    assert!(test_review(&db).unwrap().contains("관측되지 않았습니다"));
     let at = |when: &str| {
         db.execute("DELETE FROM workspace_readings", []).unwrap();
         db.execute("INSERT INTO workspace_readings VALUES ('m','mutation test review','attention','2 candidates await judgment.',strftime('%Y-%m-%dT%H:%M:%fZ','now',?1),86400)", [when]).unwrap();

@@ -1,29 +1,10 @@
-//! The daily test review: tests new or changed since the registry's reviewed commit, and the
-//! candidates among them that a person judges before the reviewed commit may advance.
-use crate::docs::test_review_clear;
+//! The daily test review: the test files changed since the registry's reviewed commit, shown
+//! conservatively until a person reviews them and records the range with a reason.
+use crate::docs::{test_review_advances, test_review_clear};
 use serde_json::{Value, json};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-    process::Command,
-};
+use std::{path::Path, process::Command};
 
-/// Assertion forms that pin an absence: nothing is shown, returned or present.
-const ABSENT: [&str; 7] = [
-    "assert!(!",
-    "assert_ne!(",
-    ".is_none()",
-    ".is_empty())",
-    ".not.to",
-    "toHaveCount(0)",
-    "toBeHidden(",
-];
-
-struct Test {
-    name: String,
-    body: String,
-    asserts: BTreeSet<String>,
-}
+const MARKERS: [&str; 3] = ["#[test]", "#[tokio::test", "test("];
 
 fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")
@@ -39,141 +20,38 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     String::from_utf8(out.stdout).map_err(|e| e.to_string())
 }
 
-fn marker(line: &str, spec: bool) -> bool {
-    let line = line.trim_start();
-    if spec {
-        line.starts_with("test(") || line.starts_with("test.only(")
-    } else {
-        line.starts_with("#[test]") || line.starts_with("#[tokio::test")
-    }
+fn marks(line: &str) -> bool {
+    MARKERS.iter().any(|m| line.trim_start().starts_with(m))
 }
 
-fn header(lines: &[&str], i: usize, spec: bool) -> Option<String> {
-    if !marker(lines[i], spec) {
-        return None;
+/// A path that holds tests on either side: every browser spec, and Rust source with a test
+/// marker. A side that exists and cannot be read is an error, never "no tests".
+fn holds_tests(dir: &Path, sides: &[(&str, bool)], path: &str) -> Result<bool, String> {
+    if path.starts_with("vendor/") {
+        return Ok(false);
     }
-    if spec {
-        let rest = lines[i].trim_start().split_once('(')?.1.trim_start();
-        let quote = rest.chars().next().filter(|c| "'\"`".contains(*c))?;
-        let name = &rest[1..];
-        return Some(name[..name.find(quote)?].to_owned());
+    if path.ends_with(".spec.ts") {
+        return Ok(true);
     }
-    lines[i..lines.len().min(i + 4)].iter().find_map(|l| {
-        let after = l.split_once("fn ")?.1;
-        Some(after[..after.find('(')?].trim().to_owned())
-    })
-}
-
-/// Each assertion statement of a test's text, from its macro or `expect(` to the `;`, without
-/// whitespace.
-fn assertions(body: &str, spec: bool) -> BTreeSet<String> {
-    let starts: &[&str] = if spec {
-        &["expect("]
-    } else {
-        &["assert!(", "assert_eq!(", "assert_ne!("]
-    };
-    let mut found = BTreeSet::new();
-    for start in starts {
-        for (at, _) in body.match_indices(start) {
-            let before = body[..at].chars().next_back();
-            if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.') {
-                continue;
-            }
-            let mut depth = 0i64;
-            let end = body[at..]
-                .char_indices()
-                .find(|&(_, c)| {
-                    depth += match c {
-                        '(' | '[' | '{' => 1,
-                        ')' | ']' | '}' => -1,
-                        _ => 0,
-                    };
-                    depth < 0 || (depth == 0 && c == ';')
-                })
-                .map_or(body.len(), |(i, _)| at + i);
-            found.insert(body[at..end].split_whitespace().collect());
+    if !path.ends_with(".rs") {
+        return Ok(false);
+    }
+    for (rev, present) in sides {
+        if *present
+            && git(dir, &["cat-file", "-p", &format!("{rev}:{path}")])?
+                .lines()
+                .any(marks)
+        {
+            return Ok(true);
         }
     }
-    found
-}
-
-fn indent(line: &str) -> usize {
-    line.len() - line.trim_start().len()
-}
-
-/// Each test with its whitespace-free text and the number of test markers, so that a marker the
-/// reader could not follow is reported rather than skipped. A test ends on its own line when that
-/// line closes it, else at the first closing brace at its marker's indentation (as rustfmt and
-/// the spec formatter lay it out), else before the next marker; braces inside strings never count.
-fn tests(text: &str, spec: bool) -> (Vec<Test>, usize) {
-    let lines: Vec<_> = text.lines().collect();
-    let markers = lines.iter().filter(|l| marker(l, spec)).count();
-    let (mut found, mut i) = (vec![], 0);
-    while i < lines.len() {
-        let Some(name) = header(&lines, i, spec) else {
-            i += 1;
-            continue;
-        };
-        let alone = lines[i].contains('{') && lines[i].trim_end().ends_with(['}', ';', ')']);
-        let end = if alone {
-            i
-        } else {
-            let close = (i + 1..lines.len()).find(|&j| {
-                marker(lines[j], spec)
-                    || (lines[j].trim_start().starts_with('}')
-                        && indent(lines[j]) == indent(lines[i]))
-            });
-            match close {
-                Some(j) if marker(lines[j], spec) => j - 1,
-                Some(j) => j,
-                None => lines.len() - 1,
-            }
-        };
-        let body: String = lines[i..=end].concat().split_whitespace().collect();
-        let asserts = assertions(&lines[i..=end].join(" "), spec);
-        found.push(Test {
-            name,
-            body,
-            asserts,
-        });
-        i = end + 1;
-    }
-    (found, markers)
-}
-
-fn source(path: &str) -> Option<bool> {
-    if path.starts_with("vendor/") {
-        None
-    } else if path.ends_with(".spec.ts") {
-        Some(true)
-    } else {
-        path.ends_with(".rs").then_some(false)
-    }
-}
-
-/// Why a test needs a judgment, if it does: it asserts only absences, or every assertion it makes
-/// is also made by another test of the same file.
-fn candidate(test: &Test, file: &[Test]) -> Option<&'static str> {
-    if test.asserts.is_empty() {
-        return None;
-    }
-    if test
-        .asserts
-        .iter()
-        .all(|a| ABSENT.iter().any(|p| a.contains(p)))
-    {
-        return Some("absence-only");
-    }
-    file.iter()
-        .any(|o| o.name != test.name && test.asserts.is_subset(&o.asserts))
-        .then_some("duplicate-assertions")
+    Ok(false)
 }
 
 pub(super) struct Listing {
     head: String,
     date: String,
-    changed: Vec<Value>,
-    removed: Vec<String>,
+    files: Vec<Value>,
 }
 
 fn changed(dir: &Path, reviewed: &str) -> Result<Listing, String> {
@@ -186,147 +64,154 @@ fn changed(dir: &Path, reviewed: &str) -> Result<Listing, String> {
         .to_owned();
     let listing = git(
         dir,
-        &["diff", "--name-only", "--no-renames", "-z", reviewed, &head],
+        &[
+            "diff",
+            "--name-status",
+            "--no-renames",
+            "-z",
+            reviewed,
+            &head,
+        ],
     )?;
-    let paths: BTreeSet<_> = listing
-        .split('\0')
-        .filter(|p| source(p).is_some())
-        .collect();
-    let mut before: BTreeMap<(String, String), usize> = BTreeMap::new();
-    let mut after = vec![];
-    for path in paths {
-        let spec = source(path) == Some(true);
-        let at = |rev: &str| git(dir, &["cat-file", "-p", &format!("{rev}:{path}")]).ok();
-        for test in at(reviewed).map_or(vec![], |t| tests(&t, spec).0) {
-            *before.entry((test.name, test.body)).or_default() += 1;
+    let fields: Vec<_> = listing.split('\0').filter(|f| !f.is_empty()).collect();
+    let mut files = vec![];
+    for pair in fields.chunks(2) {
+        let [status, path] = pair else {
+            return Err("unreadable git diff listing".into());
+        };
+        let sides = [
+            (reviewed, !status.starts_with('A')),
+            (head.as_str(), !status.starts_with('D')),
+        ];
+        if !holds_tests(dir, &sides, path)? {
+            continue;
         }
-        if let Some(text) = at(&head) {
-            let (found, markers) = tests(&text, spec);
-            if found.len() != markers {
-                return Err(format!(
-                    "{path} has {markers} test markers but {} tests were read",
-                    found.len()
-                ));
-            }
-            after.push((path, found));
-        }
+        let diff = git(dir, &["diff", "-U0", reviewed, &head, "--", path])?;
+        let count = |sign: char| {
+            diff.lines()
+                .filter(|l| !l.starts_with("+++") && !l.starts_with("---"))
+                .filter_map(|l| l.strip_prefix(sign))
+                .filter(|l| marks(l))
+                .count()
+        };
+        files.push(json!({"file":path,"status":status,"tests_added":count('+'),"tests_removed":count('-')}));
     }
-    let named: BTreeSet<_> = after
-        .iter()
-        .flat_map(|(_, f)| f.iter().map(|t| &t.name))
-        .collect();
-    let was: BTreeSet<_> = before.keys().map(|(n, _)| n.clone()).collect();
-    let removed = was.iter().filter(|n| !named.contains(n)).cloned().collect();
-    let mut changed = vec![];
-    for (path, file) in &after {
-        for test in file {
-            let key = (test.name.clone(), test.body.clone());
-            if let Some(n) = before.get_mut(&key).filter(|n| **n > 0) {
-                *n -= 1;
-                continue;
-            }
-            let change = if was.contains(&test.name) {
-                "changed"
-            } else {
-                "new"
-            };
-            changed.push(json!({"file":path,"test":test.name,"change":change,"candidate":candidate(test, file)}));
-        }
-    }
-    Ok(Listing {
-        head,
-        date,
-        changed,
-        removed,
-    })
+    Ok(Listing { head, date, files })
 }
 
-fn judged(registry: &Value, test: &Value) -> bool {
-    registry["test_review"]["verdicts"]
-        .as_array()
-        .is_some_and(|rows| {
-            rows.iter().any(|r| {
-                r["file"] == test["file"]
-                    && r["test"] == test["test"]
-                    && r["reason"].as_str().is_some_and(|s| !s.trim().is_empty())
-            })
-        })
+/// One line the workspace accepts as a reading summary, whatever a cause contains.
+fn line(text: String) -> String {
+    let text: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(280)
+        .collect();
+    text.trim().to_owned()
+}
+
+fn short(commit: &str) -> String {
+    commit.chars().take(8).collect()
 }
 
 /// The day's reading, the report section, and the listing when it could be observed.
 pub(super) fn review(dir: &Path, registry: &Value) -> (Value, Value, Option<Listing>) {
-    let reviewed = registry["test_review"]["reviewed"]
-        .as_str()
-        .filter(|r| !r.trim().is_empty());
+    let review = &registry["test_review"];
+    let reviewed = review["reviewed"].as_str().filter(|r| !r.trim().is_empty());
     let result = reviewed
         .ok_or_else(|| "no test_review.reviewed in tools/mutation/registry.json".to_owned())
         .and_then(|r| changed(dir, r));
-    let short = reviewed.map_or("", |r| &r[..r.len().min(8)]);
+    let unreviewed = result.as_ref().map_or(0, |l| l.files.len());
+    let clear = test_review_clear(result.is_ok(), unreviewed as u64);
     let listing = match result {
         Err(cause) => {
-            let summary = format!("Test review not observed: {cause}.");
-            let reading =
-                json!({"subject":"mutation test review","level":"unknown","summary":summary});
+            let summary = line(format!("Test review not observed: {cause}."));
             return (
-                reading,
+                json!({"subject":"mutation test review","level":"unknown","summary":summary}),
                 json!({"state":"unobserved","reviewed":reviewed,"cause":cause}),
                 None,
             );
         }
         Ok(listing) => listing,
     };
-    let unjudged: Vec<_> = listing
-        .changed
-        .iter()
-        .filter(|t| !t["candidate"].is_null() && !judged(registry, t))
-        .cloned()
-        .collect();
-    let span = format!("{short}..{} ({})", &listing.head[..8], listing.date);
-    let (level, summary) = if test_review_clear(true, unjudged.len() as u64) {
+    let span = format!(
+        "{}..{} ({})",
+        short(reviewed.unwrap_or("")),
+        short(&listing.head),
+        listing.date
+    );
+    let last = review["history"].as_array().and_then(|h| h.last()).map_or(
+        "no review recorded yet".to_owned(),
+        |h| {
+            format!(
+                "last reviewed {} through {}",
+                h["date"].as_str().unwrap_or("?"),
+                short(h["to"].as_str().unwrap_or("?"))
+            )
+        },
+    );
+    let sum = |key: &str| {
+        listing
+            .files
+            .iter()
+            .map(|f| f[key].as_u64().unwrap_or(0))
+            .sum::<u64>()
+    };
+    let (level, state, summary) = if clear {
         (
             "ok",
-            format!(
-                "No unjudged candidate among {} tests new or changed in {span}.",
-                listing.changed.len()
-            ),
+            "unchanged",
+            format!("No test file changed in {span}; {last}."),
         )
     } else {
         (
             "attention",
+            "to_review",
             format!(
-                "{} candidates await judgment among {} tests new or changed in {span}; run ac mutation review.",
-                unjudged.len(),
-                listing.changed.len()
+                "{unreviewed} test files changed in {span} (+{} -{} tests) and are not reviewed; {last}; run ac mutation review.",
+                sum("tests_added"),
+                sum("tests_removed")
             ),
         )
     };
-    let state = if level == "ok" { "clear" } else { "to_judge" };
-    let detail = json!({"state":state,"reviewed":reviewed,"head":listing.head,"unjudged":unjudged,"changed":listing.changed,"removed":listing.removed});
+    let detail =
+        json!({"state":state,"reviewed":reviewed,"head":listing.head,"files":listing.files});
     (
-        json!({"subject":"mutation test review","level":level,"summary":summary}),
+        json!({"subject":"mutation test review","level":level,"summary":line(summary)}),
         detail,
         Some(listing),
     )
 }
 
-/// Moves the reviewed commit to HEAD only when every remaining candidate has a keep reason.
-pub(super) fn advance(dir: &Path, registry: &mut Value, today: &str) -> Result<(), String> {
-    let (_, detail, listing) = review(dir, registry);
-    let listing = listing.ok_or_else(|| format!("refusing: {}", detail["cause"]))?;
-    let unjudged = detail["unjudged"].as_array().map_or(0, Vec::len);
-    if !test_review_clear(true, unjudged as u64) {
-        return Err(format!(
-            "refusing: {unjudged} candidates have no keep reason: {}",
-            detail["unjudged"]
-        ));
+/// `ac mutation review --advance REASON`: records an explicit review of the whole range up to
+/// HEAD with its reason, and only then moves the reviewed commit; keys are written sorted.
+pub(super) fn advance(
+    dir: &Path,
+    registry: &Path,
+    reason: &str,
+    today: &str,
+) -> super::Result<Value> {
+    let mut data: Value = serde_json::from_slice(&std::fs::read(registry)?)?;
+    let (_, detail, listing) = review(dir, &data);
+    if !test_review_advances(listing.is_some(), !reason.trim().is_empty()) {
+        return Err(match listing {
+            None => format!("refusing: {}", detail["cause"]),
+            Some(_) => {
+                "refusing: a review needs a reason naming what was removed, rewritten or kept"
+                    .to_owned()
+            }
+        }
+        .into());
     }
-    let review = &mut registry["test_review"];
-    let entry = json!({"from":review["reviewed"],"to":listing.head,"date":today,"changed":listing.changed.len(),"kept":listing.changed.iter().filter(|t| !t["candidate"].is_null()).count()});
+    let listing = listing.ok_or("refusing: not observed")?;
+    let review = &mut data["test_review"];
+    let entry = json!({"from":review["reviewed"],"to":listing.head,"date":today,"files":listing.files.len(),"reason":reason.trim()});
     match review["history"].as_array_mut() {
         Some(history) => history.push(entry),
         None => review["history"] = json!([entry]),
     }
     review["reviewed"] = listing.head.into();
-    review["verdicts"] = json!([]);
-    Ok(())
+    let mut bytes = serde_json::to_vec_pretty(&data)?;
+    bytes.push(b'\n');
+    super::atomic(registry, &bytes)?;
+    Ok(data)
 }

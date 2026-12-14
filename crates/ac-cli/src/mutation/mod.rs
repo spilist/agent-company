@@ -161,7 +161,7 @@ fn today() -> Result<String> {
     )?)
 }
 
-const USAGE: &str = "ac mutation daily OUTPUT [--publish] [--ac PATH] | review [--advance] [--registry PATH] | list | audit | run [--report PATH] [--observe PATH] [--registry PATH] [--only RULE] [--limit N] [--timeout SECONDS] [--check-clean]";
+const USAGE: &str = "ac mutation daily OUTPUT [--publish] [--ac PATH] | review [--advance REASON] [--registry PATH] | list | audit | run [--report PATH] [--observe PATH] [--registry PATH] [--only RULE] [--limit N] [--timeout SECONDS] [--check-clean]";
 
 pub fn run(args: &[String]) -> Result<bool> {
     let mut iter = args.iter().map(String::as_str);
@@ -181,17 +181,14 @@ pub fn run(args: &[String]) -> Result<bool> {
     }
     let (mut only, mut limit, mut timeout) = (None, None, 120);
     let mut registry = "tools/mutation/registry.json";
-    let (mut report, mut observe, mut advance) = (None, None, false);
+    let (mut report, mut observe, mut advance) = (None, None, None);
     while let Some(arg) = iter.next() {
         if arg == "--check-clean" {
             continue;
         }
-        if arg == "--advance" {
-            advance = true;
-            continue;
-        }
         let value = iter.next().ok_or(USAGE)?;
         match arg {
+            "--advance" => advance = Some(value),
             "--only" => only = Some(value),
             "--limit" => limit = Some(value.parse()?),
             "--timeout" => timeout = value.parse()?,
@@ -202,13 +199,12 @@ pub fn run(args: &[String]) -> Result<bool> {
         }
     }
     if action == "review" {
-        let mut data: Value = serde_json::from_slice(&fs::read(registry)?)?;
-        if advance {
-            review::advance(Path::new("."), &mut data, &today()?)?;
-            let mut bytes = serde_json::to_vec_pretty(&data)?;
-            bytes.push(b'\n');
-            atomic(Path::new(registry), &bytes)?;
-        }
+        let data: Value = match advance {
+            Some(reason) => {
+                review::advance(Path::new("."), Path::new(registry), reason, &today()?)?
+            }
+            None => serde_json::from_slice(&fs::read(registry)?)?,
+        };
         let (reading, detail, _) = review::review(Path::new("."), &data);
         println!(
             "{}",

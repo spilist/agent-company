@@ -152,132 +152,130 @@ fn many_survivors_keep_the_test_review_and_its_unknown_never_fails_the_run() {
 }
 
 #[test]
-fn each_day_names_only_unjudged_candidates_and_moves_the_reviewed_commit_only_after_judgment() {
+fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_commit() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
-    assert!(
+    let git = |args: &[&str]| {
         Command::new("git")
             .arg("-C")
             .arg(dir)
-            .args(["init", "-q"])
+            .args(args)
             .status()
             .unwrap()
-            .success()
-    );
+    };
+    assert!(git(&["init", "-q"]).success());
     let test =
         |name: &str, assertion: &str| format!("#[test]\nfn {name}() {{\n    {assertion};\n}}\n");
     let paid = test("pays_once", "assert_eq!(pay(1), 1)");
     let again = test("pays_once_again", "assert_eq!(pay(1), 1)");
-    let banner = test("no_banner", "assert!(!shown(\"{banner}\"))");
-    let stranger = test("a_stranger_cannot_pay", "assert!(!pay_as(\"stranger\"))");
-    let day1 = commit(dir, &[("src/a.rs", Some(&paid))]);
+    let day1 = commit(
+        dir,
+        &[
+            ("src/a.rs", Some(&paid)),
+            ("src/pay.rs", Some("fn pay() {}\n")),
+        ],
+    );
     // Past deletions in the registry are not today's review.
     let past = json!([{"verdict":"delete"},{"verdict":"delete"},{"verdict":"delete"}]);
-    let mut registry = json!({"test_review":{"reviewed":day1,"verdicts":[]},"tests":past});
-    let level = |r: &Value| {
-        review::review(dir, r).0["level"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+    let outside = tempfile::tempdir().unwrap();
+    let registry = outside.path().join("registry.json");
+    let save = |reviewed: &Value| {
+        fs::write(
+            &registry,
+            serde_json::to_vec(
+                &json!({"test_review":{"reviewed":reviewed,"history":[]},"tests":past}),
+            )
+            .unwrap(),
+        )
+        .unwrap()
     };
-    assert_eq!(level(&registry), "ok");
-    // Next day: a moved test stays judged; a duplicate, an absence-only test and a refusal arrive.
+    save(&json!(day1));
+    let read = || -> Value { serde_json::from_slice(&fs::read(&registry).unwrap()).unwrap() };
+    let (reading, detail, _) = review::review(dir, &read());
+    assert_eq!(
+        (reading["level"].as_str(), detail["state"].as_str()),
+        (Some("ok"), Some("unchanged"))
+    );
+    // Next day: a duplicate test arrives beside the one it repeats, and plain source changes.
     commit(
         dir,
         &[
-            ("src/a.rs", None),
-            (
-                "src/b.rs",
-                Some(&[paid.as_str(), &again, &banner, &stranger].concat()),
-            ),
+            ("src/a.rs", Some(&format!("{paid}{again}"))),
+            ("src/pay.rs", Some("fn pay() { }\n")),
         ],
     );
-    let (reading, detail, _) = review::review(dir, &registry);
+    let (reading, detail, _) = review::review(dir, &read());
     assert_eq!(reading["level"], "attention");
-    let named = |d: &Value| -> Vec<(String, String)> {
-        d["unjudged"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| {
-                (
-                    t["test"].as_str().unwrap().into(),
-                    t["candidate"].as_str().unwrap().into(),
-                )
-            })
-            .collect()
-    };
-    let pairs = |v: &[(&str, &str)]| -> Vec<(String, String)> {
-        v.iter().map(|(a, b)| ((*a).into(), (*b).into())).collect()
-    };
     assert_eq!(
-        named(&detail),
-        pairs(&[
-            ("pays_once_again", "duplicate-assertions"),
-            ("no_banner", "absence-only"),
-            ("a_stranger_cannot_pay", "absence-only")
-        ])
+        detail["files"],
+        json!([{"file":"src/a.rs","status":"M","tests_added":1,"tests_removed":0}])
     );
     // A restart over the same state reads the same.
-    let again_read = review::review(dir, &registry);
-    assert_eq!((again_read.0, again_read.1), (reading, detail));
-    // The reviewed commit cannot move while a candidate has no judgment.
-    assert!(review::advance(dir, &mut registry, "day2").is_err());
-    assert_eq!(registry["test_review"]["reviewed"], day1);
-    assert_eq!(level(&registry), "attention");
-    // What cannot be read is never "no change".
-    for reviewed in ["", "0123456789abcdef0123456789abcdef01234567"] {
-        assert_eq!(
-            level(&json!({"test_review":{"reviewed":reviewed}})),
-            "unknown",
-            "{reviewed}"
+    assert_eq!(review::review(dir, &read()).0, reading);
+    // Only an explicit review with a reason moves the reviewed commit.
+    assert!(review::advance(dir, &registry, " ", "day2").is_err());
+    assert_eq!(read()["test_review"]["reviewed"], day1);
+    // What cannot be read is never "no change", and its cause stays one accepted line.
+    let odd = format!("{}\nü", "é".repeat(400));
+    for reviewed in [
+        json!(""),
+        json!("0123456789abcdef0123456789abcdef01234567"),
+        json!(odd),
+        Value::Null,
+    ] {
+        let (reading, _, _) = review::review(dir, &json!({"test_review":{"reviewed":reviewed}}));
+        let summary = reading["summary"].as_str().unwrap();
+        assert_eq!(reading["level"], "unknown", "{reviewed}");
+        assert!(
+            summary.chars().count() <= 300 && !summary.chars().any(char::is_control),
+            "{summary}"
         );
+        let path = outside.path().join("other.json");
+        fs::write(
+            &path,
+            serde_json::to_vec(&json!({"test_review":{"reviewed":reviewed}})).unwrap(),
+        )
+        .unwrap();
+        assert!(review::advance(dir, &path, "reviewed", "day2").is_err());
     }
-    assert_eq!(level(&json!({})), "unknown");
-    // Judging: the duplicate and the absence pin go; the refusal is a real boundary and stays.
-    let day3 = commit(
-        dir,
-        &[("src/b.rs", Some(&[paid.as_str(), &stranger].concat()))],
-    );
-    registry["test_review"]["verdicts"] = json!([{"file":"src/b.rs","test":"a_stranger_cannot_pay","reason":"Refused action: authority boundary."}]);
-    review::advance(dir, &mut registry, "day3").unwrap();
-    assert_eq!(registry["test_review"]["reviewed"], day3);
+    // Reviewing: the duplicate goes, a real case is added, and the review records its range and reason.
+    let twice = test("pays_twice", "assert_eq!(pay(2), 2)");
+    let day3 = commit(dir, &[("src/a.rs", Some(&format!("{paid}{twice}")))]);
+    let reason = "Removed pays_once_again: pays_once makes the same proof; kept pays_twice.";
+    let written = review::advance(dir, &registry, reason, "day3").unwrap();
+    assert_eq!(written, read());
+    assert_eq!(read()["test_review"]["reviewed"], day3);
     assert_eq!(
-        registry["test_review"]["history"],
-        json!([{"from":day1,"to":day3,"date":"day3","changed":1,"kept":1}])
+        read()["test_review"]["history"],
+        json!([{"from":day1,"to":day3,"date":"day3","files":1,"reason":reason}])
     );
-    assert_eq!(registry["test_review"]["verdicts"], json!([]));
-    assert_eq!(level(&registry), "ok");
-    // It recurs the next day, in a browser spec too, and is named again.
+    let (reading, detail, _) = review::review(dir, &read());
+    assert_eq!(
+        (reading["level"].as_str(), detail["state"].as_str()),
+        (Some("ok"), Some("unchanged"))
+    );
+    assert!(
+        reading["summary"]
+            .as_str()
+            .unwrap()
+            .contains("last reviewed day3")
+    );
+    // It recurs the next day, in a browser spec too, and is shown again until reviewed.
     let spec = "test('no banner', async ({ page }) => {\n  await expect(page.getByText('Banner')).not.toBeVisible();\n});\n";
     commit(
         dir,
         &[
-            (
-                "src/b.rs",
-                Some(&[paid.as_str(), &stranger, &again].concat()),
-            ),
+            ("src/a.rs", Some(&format!("{paid}{again}"))),
             ("web/tests/pay.spec.ts", Some(spec)),
         ],
     );
-    let (reading, detail, _) = review::review(dir, &registry);
+    let (reading, detail, _) = review::review(dir, &read());
     assert_eq!(reading["level"], "attention");
-    assert_eq!(
-        named(&detail),
-        pairs(&[
-            ("pays_once_again", "duplicate-assertions"),
-            ("no banner", "absence-only")
-        ])
-    );
-    // A test marker the reader cannot follow makes the day unknown and names the file.
-    commit(
-        dir,
-        &[(
-            "src/c.rs",
-            Some("#[test]\n// a\n// b\n// c\n// d\nfn late() {}\n"),
-        )],
-    );
-    let (reading, _, _) = review::review(dir, &registry);
-    assert_eq!(reading["level"], "unknown");
-    assert!(reading["summary"].as_str().unwrap().contains("src/c.rs"));
+    let files: Vec<_> = detail["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(files, ["src/a.rs", "web/tests/pay.spec.ts"]);
 }

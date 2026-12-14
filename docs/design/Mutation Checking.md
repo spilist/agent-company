@@ -80,17 +80,19 @@ Translated rules keep no dedicated tests: the shared compare per spec already na
 Handwritten tests that only restate a translated output are deleted; the ones kept name their boundary in the registry.
 Reconsider a Cargo-level mutation tool only if the operator set here misses a class of survivors for a full cycle.
 
-Mutant survival does not say whether a newly added test is needed, so the same daily run also reviews tests.
+Mutant survival does not say whether a newly added test is needed, so the same daily run also shows the tests that changed for a person to review.
 The commander's words in the requirements: "첫화면에 입력창이 없어야 통과 이런거 완전 강결합이고 네거티브한 테스트는 다 지우는 게 맞음", read through the requirements' transcription of input 1998.
-`test_review.reviewed` in the registry is the last commit whose changed tests were judged; `ac mutation review` lists Rust `#[test]` and `*.spec.ts` tests new or changed since then, outside `vendor/`, matched by name and whitespace-free text so a moved test is not listed and a copied one is.
-A candidate is a changed test whose every assertion pins an absence, or whose assertions are all made by another test of the same file.
-The reading `mutation test review` is attention while a candidate has no judgment, ok when none is left, and unknown when the reviewed commit is missing, unreachable or not an ancestor of the checked revision, git fails, or a changed file has a test marker the reader cannot follow.
+`test_review.reviewed` in the registry is the last commit through which changed tests were reviewed.
+`ac mutation review` lists every file changed since then that holds tests on either side: each `*.spec.ts` and each Rust file with a `#[test]` marker, outside `vendor/`, with the test markers added and removed in its diff.
+It infers no duplicates and parses no test bodies, so an ambiguous file stays listed rather than being judged by a heuristic.
+The reading `mutation test review` is attention while any listed file is not reviewed, ok only when none changed since the reviewed commit, and unknown when that commit is missing, unreachable or not an ancestor of the checked revision, or when git cannot read a side that exists.
+Its summary names the range, the head date and the last review in the history; the cause of an unknown is cut to one line so the observe is never refused for it.
 It never changes whether the run fails, and the daily retro repeats it to main, saying so when it is missing or expired.
-Judge each candidate: a negative assertion that follows a refused action, such as a permission refusal, a rejected write or protection from loss, is a real boundary and is kept with a reason in `test_review.verdicts`; one that only pins that something is absent is rewritten as the user's outcome or deleted, as is a test whose proof and counterexample another test already makes.
-Commit the deletions and rewrites, add a keep reason for each remaining candidate, then run `ac mutation review --advance`, which moves the reviewed commit to that HEAD only when the [rule](../../crates/ac-cli/src/docs/spec/Contract.lean) `testReviewClear` holds and appends the range and counts to `test_review.history`.
+Review the listed diffs: a negative assertion that follows a refused action, such as a permission refusal, a rejected write or protection from loss, is a real boundary and stays; one that only pins that something is absent is rewritten as the user's outcome or deleted, as is a test whose proof and counterexample another test already makes.
+Commit the deletions and rewrites, then run `ac mutation review --advance REASON`, which moves the reviewed commit to that HEAD only when the [rule](../../crates/ac-cli/src/docs/spec/Contract.lean) `testReviewAdvances` holds for an observed range and a stated reason, and appends the range, the file count and the reason to `test_review.history`, writing the registry with sorted keys.
 Past registry rows and history are never counted in the day's reading.
-The commit that records the judgment cannot name itself, so its own test edits appear the next day; they need a judgment only if they are candidates.
-The first reviewed commit is `aec3c558`, the last registry audit, because no later test was judged; on this change's base 424 tests had changed since then and 8 were candidates.
+The commit that records the review cannot name itself, so its own test edits are listed the next day.
+The first reviewed commit is `aec3c558`, the last registry audit, because no later test was reviewed.
 
 ## Acceptance
 
