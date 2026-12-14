@@ -135,20 +135,27 @@ pub(super) fn record(db: &Connection, work: &Work, facts: &Value) -> Result<()> 
 #[derive(Default)]
 pub(super) struct Pass {
     view: OnceCell<std::result::Result<Value, String>>,
+    main: OnceCell<String>,
     pub reasons: Vec<String>,
 }
 
+fn default_rank(check: &Value) -> u64 {
+    generated::serial_priority(check["ready"] == true, false, false, false)
+}
+
 impl Pass {
-    pub fn waiting(
+    /// None keeps the check parked. A rank grants only a new publication attempt.
+    pub fn priority(
         &self,
         db: Option<&Connection>,
         root: &Path,
         actor: &str,
         work: &Work,
         check: &Value,
-    ) -> Result<bool> {
+    ) -> Result<Option<u64>> {
+        let ordinary = Some(default_rank(check));
         if check["ready"] != false {
-            return Ok(false);
+            return Ok(ordinary);
         }
         let view = self
             .view
@@ -161,7 +168,7 @@ impl Pass {
             .map_err(String::as_str)?;
         let report = manual::report(view, &work.task)?;
         if report["id"] != work.report {
-            return Ok(false);
+            return Ok(ordinary);
         }
         let choice = manual::installation(
             view,
@@ -174,13 +181,26 @@ impl Pass {
         if choice.needs_main {
             // A pre-upgrade check lacks the verified receipt. Resume preflight once.
             if check.get("review").is_none() {
-                return Ok(!super::notice::current_base(check)?);
+                return Ok(if super::notice::current_base(check, &self.main)? {
+                    ordinary
+                } else {
+                    None
+                });
             }
             if let Some(db) = db {
-                super::notice::tell(db, view, work, check)?;
+                super::notice::tell(db, view, work, check, &self.main)?;
             }
         }
-        Ok(!choice.clear)
+        if !choice.clear {
+            return Ok(None);
+        }
+        let current = choice.approved && super::notice::current(check, view, work, &self.main)?;
+        Ok(Some(generated::serial_priority(
+            false,
+            choice.clear,
+            choice.approved,
+            current,
+        )))
     }
 }
 
@@ -228,14 +248,13 @@ pub(super) fn recover(
 /// Choose the one report that may publish next.
 ///
 /// A fence owner keeps its lane through installation. Otherwise the recorded publication lane is
-/// resumed, a parked report yields it, and a ready report is chosen before a first attempt. Every
-/// other candidate waits for its turn, ordered by attempts and then delivery time, so a report
-/// that cannot progress does not starve later ones.
+/// resumed, a parked report yields it, and a ready report precedes a current answer.
+/// Claim consumes an answer's snapshot, so failures rotate by attempts and delivery order.
 pub(super) fn select(
     db: &Connection,
     candidates: &mut Vec<(String, Work)>,
     guarded: bool,
-    mut parked: impl FnMut(&Work, &Value) -> bool,
+    mut priority: impl FnMut(&Work, &Value) -> Option<u64>,
 ) -> Result<Vec<String>> {
     let mut holds = Vec::new();
     let owners: Vec<(String, String)> = {
@@ -283,7 +302,7 @@ pub(super) fn select(
             .position(|(_, work)| &work.report == report)
         {
             let check = snapshot(db, &candidates[position].1)?;
-            if check["ready"] == false && parked(&candidates[position].1, &check) {
+            if check["ready"] == false && priority(&candidates[position].1, &check).is_none() {
                 yield_lane(db, &candidates[position].1)?;
             } else {
                 let chosen = candidates.remove(position);
@@ -307,7 +326,7 @@ pub(super) fn select(
         }
     }
     let mut choice = None;
-    let (mut prior_ready, mut prior_attempts) = (false, 0);
+    let (mut prior_rank, mut prior_attempts) = (0, 0);
     for (index, (_, work)) in candidates.iter().enumerate() {
         // Only a candidate's own decode error is local. Storage failures and the
         // fenced owner above must still stop publication.
@@ -322,19 +341,19 @@ pub(super) fn select(
             }
             Err(error) => return Err(error),
         };
-        let waiting = check["ready"] == false && parked(work, &check);
-        let ready = check["ready"] == true;
+        let priority = priority(work, &check);
+        let rank = priority.unwrap_or_default();
         let count = attempts(db, work)?;
         if generated::serial_prefer(
-            waiting,
+            priority.is_none(),
             choice.is_none(),
-            ready,
-            prior_ready,
+            rank,
+            prior_rank,
             count,
             prior_attempts,
         ) {
             choice = Some(index);
-            (prior_ready, prior_attempts) = (ready, count);
+            (prior_rank, prior_attempts) = (rank, count);
         }
     }
     let Some(index) = choice else {

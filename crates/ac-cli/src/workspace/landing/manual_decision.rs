@@ -41,6 +41,7 @@ pub(in crate::workspace::landing) fn decision_for(
 
 pub(in crate::workspace::landing) struct Installation {
     pub clear: bool,
+    pub approved: bool,
     pub needs_main: bool,
 }
 
@@ -157,6 +158,7 @@ pub(in crate::workspace::landing) fn installation(
     let screen = screens::changed(screens).unwrap_or(false);
     let held = held == Some(false);
     Ok(Installation {
+        approved: generated::install_decision(commander, held || unsettled, main) == Some(true),
         clear: generated::install_clear(
             pending, screen, requested, held, unsettled, commander, main,
         ),
