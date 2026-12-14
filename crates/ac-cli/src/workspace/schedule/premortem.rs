@@ -77,8 +77,42 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
             .filter(|t| t.state.phase == Phase::Accepted)
             .filter_map(|t| t.assessments.last().map(|a| (&t.id, a)))
             .max_by_key(|(_, a)| &a.recorded_at)
-            .map(|(task, a)| json!({"task":task,"assessment":a.id,"at":a.recorded_at}));
-        sample["goals"][id] = json!({"previous":before,"accepted":goal.met,"latest_acceptance":accepted,"closed":goal.closed});
+            .map(|(task, a)| json!({"task":task,"report":a.report,"assessment":a.id,"at":a.recorded_at}));
+        let mission = journal
+            .missions
+            .iter()
+            .find(|m| m.id == *id)
+            .ok_or("Missing goal")?
+            .current();
+        let mut open = json!({});
+        for task in tasks
+            .clone()
+            .filter(|t| !board::generated::finished(t.state.phase))
+        {
+            let route = threads.iter().find(|t| t.id == task.id);
+            let owner = task
+                .sorties
+                .iter()
+                .find(|s| Some(&s.id) == task.current_sortie.as_ref());
+            let work = goal
+                .work
+                .iter()
+                .find(|w| w.task == task.id)
+                .ok_or("Missing goal work")?;
+            open[&task.id] = json!({
+                "phase":work.phase,"standing":work.standing,"revision":task.state.revision,
+                "session":route.and_then(|t|t.session.as_ref()),"owner":owner.map(|s|&s.owner),
+                "sortie":task.current_sortie,"judge":work.judge,"report":task.latest_report
+            });
+        }
+        let previous = &prior["goals"][id];
+        sample["goals"][id] = json!({
+            "source":mission.source,"revision":mission.revision,"closed":goal.closed,
+            "previous":before,"accepted":goal.met,"latest_acceptance":accepted,
+            "previous_acceptance":previous["latest_acceptance"],
+            "previous_open":previous["open"],"open":open,
+            "next":"Main to compare the last assessment and report evidence with the original, verify product effect and identify the next unmet condition or recorded wait"
+        });
         for task in tasks.filter(|t| t.state.phase == Phase::Reported) {
             let report = task.reports.last().ok_or("Reported task lacks a report")?;
             let key = format!("premortem-{}", report.id);

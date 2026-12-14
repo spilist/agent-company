@@ -14,6 +14,10 @@ A schedule entry alone cannot establish that anyone considered an outcome.
 
 In [workspace show](../../../web/Workspace.md), inspect `.schedules[] | select(.device == "goal-premortem") | .premortem`.
 The [sample](../../../crates/ac-cli/src/workspace/schedule/premortem.rs) keeps each open goal's accepted count, prior count and latest accepted assessment.
+Compare `previous_open` with `open` even if no reports exist.
+The task IDs link to the recorded requirements, active owner and any wait report with its resumption condition.
+Follow `source` to the original and `latest_acceptance` to the assessment and report evidence.
+Main checks product effect and what to do next even when the open set is empty.
 A missing baseline is unknown.
 A goal also appears on the first sample after closure.
 Compare the goal ID with the mission's original and the task ID with its current requirements.

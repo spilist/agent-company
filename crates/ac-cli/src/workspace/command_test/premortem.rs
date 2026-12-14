@@ -185,4 +185,23 @@ fn premortem_has_no_baseline_or_wake_from_an_empty_timer_receipt() {
     let after = w.show();
     assert_eq!(after["comments"], before["comments"]);
     assert_eq!(after["decisions"], before["decisions"]);
+    let goal = &idle["goals"]["ws-goal"];
+    assert_eq!(
+        goal["source"],
+        before["journal"]["missions"][0]["revisions"][0]["source"]
+    );
+    assert_eq!(goal["open"]["ws-work"]["phase"], "ready");
+    assert!(goal["latest_acceptance"].is_null());
+    w.apply(
+        "begin",
+        "worker-a",
+        json!({"operation":"take","task":"ws-work","expected":w.basis_for("ws-work")}),
+    );
+    let running = sample(&mut w, 2);
+    let now = &running["goals"]["ws-goal"];
+    assert_eq!(now["previous_open"], goal["open"]);
+    assert_eq!(now["open"]["ws-work"]["owner"], "worker-a");
+    assert_eq!(now["open"]["ws-work"]["phase"], "running");
+    assert_eq!(now["accepted"], now["previous"]);
+    assert_eq!(running["reports"], json!({}));
 }
