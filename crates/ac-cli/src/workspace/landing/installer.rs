@@ -206,7 +206,7 @@ mod tests {
     use std::{fs, os::unix::fs::symlink};
 
     fn fixture(path: &Path) {
-        symlink(crate::process_support::FIXTURE, path).unwrap();
+        symlink(crate::process_support::fixture_binary(), path).unwrap();
     }
 
     #[test]

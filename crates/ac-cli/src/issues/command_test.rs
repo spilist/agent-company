@@ -33,12 +33,7 @@ impl Fixture {
     fn run(&self, args: &[&str], lost: bool) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
         command.arg("issues").args(args);
-        let path = std::env::join_paths(
-            std::iter::once(self.root.path().to_path_buf())
-                .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
-        )
-        .unwrap();
-        command.env("PATH", path);
+        command.env("PATH", self.root.path());
         if lost {
             command.env("AC_LOST_REPLY", "1");
         }

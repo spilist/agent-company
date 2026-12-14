@@ -402,7 +402,7 @@ fn timed_out_provider_kills_descendant_before_delayed_effect() {
 #[test]
 fn provider_exit_and_pipe_eof_are_independent() {
     let run = |mode: &str| {
-        let mut command = Command::new(crate::process_support::FIXTURE);
+        let mut command = Command::new(crate::process_support::fixture_binary());
         command.arg(mode);
         bounded(command, &[])
     };

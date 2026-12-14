@@ -3,7 +3,7 @@ use std::fs;
 
 fn executable(dir: &Path) -> std::path::PathBuf {
     let path = dir.join("gh-response");
-    std::os::unix::fs::symlink(crate::process_support::FIXTURE, &path).unwrap();
+    std::os::unix::fs::symlink(crate::process_support::fixture_binary(), &path).unwrap();
     path
 }
 

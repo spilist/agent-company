@@ -103,7 +103,7 @@ fn original_push(dir: &Path, sha: &str) {
 fn fake(dir: &Path) {
     let executable = dir.join("gh");
     if !executable.is_symlink() {
-        symlink(crate::process_support::FIXTURE, executable).unwrap();
+        symlink(crate::process_support::fixture_binary(), executable).unwrap();
     }
     let mut pr = json!({"number":7,"state":"open","mergeable":true,"draft":false,
         "head":{"sha":HEAD,"repo":{"full_name":REPO}},
