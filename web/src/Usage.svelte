@@ -2,7 +2,7 @@
   import { addressOf, placeOf, type Listing } from './workspace.ts';
   let { root, token, data }: { root: string; token: string; data: Listing } = $props();
   type Group = {
-    role: string; cli: string; provider: string; model: string; at: number; partial: boolean;
+    role: string; owner: string; cli: string; provider: string; model: string; at: number; partial: boolean;
     input: number | null; read: number | null; write: number | null; output: number | null; noncached: number | null;
   };
   type Week = {
@@ -64,12 +64,16 @@
         <small>{outcome.counted ? 'Verified change' : 'Excluded from ratio'} · {outcome.installed ? 'Installed' : 'Install unconfirmed'} · {outcome.passed ? 'Gate passed' : 'Gate unconfirmed'} · {outcome.reviewed ? 'Reviewed' : 'Review unconfirmed'} · {outcome.rejections} prior rejections</small>
       {/each}
     </details>
+    <small>Role at each event's time: main while bound to the main commission, worker while holding a work grant. Subagents keep the role of the session that started them.</small>
     {#each ['main', 'worker', 'subagent', 'unknown'] as role}
       {@const groups = report.groups.filter(g => g.role === role)}
       {#if groups.length || role !== 'unknown'}
         <div class="total"><strong>{role}</strong><strong>{number(amount(groups))}</strong></div>
+        {#if role === 'subagent' && groups.length}
+          <small>{['main', 'worker', 'unknown'].filter(o => groups.some(g => g.owner === o)).map(o => 'Of ' + o + ' ' + number(amount(groups.filter(g => g.owner === o)))).join(' · ')}</small>
+        {/if}
         {#each groups as g}
-          <div>{g.cli} · {g.provider} / {g.model}</div>
+          <div>{g.cli} · {g.provider} / {g.model}{role === 'subagent' ? ' · of ' + g.owner : ''}</div>
           <small>Input {number(g.input)} · Output {number(g.output)}<br />
             {#if g.partial && g.noncached !== null}Input including writes {number(g.noncached)}<br />{/if}
             Cache read {number(g.read)} · Write {number(g.write)}<br />

@@ -35,6 +35,12 @@ const DAY: u64 = 86_400_000;
 fn database(root: &Path) -> Result<Connection> {
     let db = storage::database(&root.join("usage.sqlite3"))?;
     db.busy_timeout(std::time::Duration::ZERO)?;
+    // Version 1 dropped stored roles; sources and events restart together so cursors re-read.
+    if db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? < 1 {
+        db.execute_batch(
+            "BEGIN IMMEDIATE; DROP TABLE IF EXISTS events; DROP TABLE IF EXISTS sources; PRAGMA user_version = 1; COMMIT;",
+        )?;
+    }
     db.execute_batch(
         "
 PRAGMA max_page_count = 32768;
@@ -46,7 +52,7 @@ CREATE TABLE IF NOT EXISTS samples(
     PRIMARY KEY(provider,account,at)
 );
 CREATE TABLE IF NOT EXISTS sources(
-    source TEXT PRIMARY KEY, cli TEXT, role TEXT, cursor TEXT
+    source TEXT PRIMARY KEY, cli TEXT, cursor TEXT
 );
 CREATE TABLE IF NOT EXISTS events(
     source TEXT REFERENCES sources(source), event TEXT, at INTEGER,
@@ -170,18 +176,19 @@ fn summarize(root: &Path, home: &Path, hours: u64) -> Result<Value> {
     let since = now - hours * 3_600_000;
     let coverage = logs::collect(&tx, root, home, now - 7 * DAY)?;
     tx.execute("DELETE FROM events WHERE at < ?", [(now - 7 * DAY) as i64])?;
-    let mut stmt = tx.prepare("SELECT role,cli,provider,model,sum(input),sum(read),sum(write),sum(output),max(at),
+    let mut stmt = tx.prepare("SELECT usage_role(source,at) AS role,usage_owner(source,at) AS owner,
+        cli,provider,model,sum(input),sum(read),sum(write),sum(output),max(at),
         count(*) != count(input) OR count(*) != count(read) OR count(*) != count(write) OR count(*) != count(output),
         sum(noncached) FROM events JOIN sources USING(source)
-        WHERE at BETWEEN ? AND ? GROUP BY role,cli,provider,model ORDER BY role,cli,provider,model")?;
+        WHERE at BETWEEN ? AND ? GROUP BY role,owner,cli,provider,model ORDER BY role,owner,cli,provider,model")?;
     let groups = stmt
         .query_map([since as i64, now as i64], |r| {
             let count = |i| r.get::<_, Option<i64>>(i);
             let name = |i| r.get::<_, String>(i);
             Ok(json!({
-                "role":name(0)?, "cli":name(1)?, "provider":name(2)?, "model":name(3)?,
-                "input":count(4)?, "read":count(5)?, "write":count(6)?, "output":count(7)?,
-                "at":count(8)?, "partial":r.get::<_,bool>(9)?, "noncached":count(10)?
+                "role":name(0)?, "owner":name(1)?, "cli":name(2)?, "provider":name(3)?, "model":name(4)?,
+                "input":count(5)?, "read":count(6)?, "write":count(7)?, "output":count(8)?,
+                "at":count(9)?, "partial":r.get::<_,bool>(10)?, "noncached":count(11)?
             }))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

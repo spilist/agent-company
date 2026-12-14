@@ -41,3 +41,10 @@ It wrote directly to the journal while the workspace server was using it.
 The test now stops the server before seeding installation and quota facts and restarts it before the next read.
 Six repeated browser runs across both widths completed with the same results after restart.
 This exercises persistence without assuming a quiet interval between server writes.
+
+Two external reviews of the integration found that the role split used enrollment, not binding.
+An executed query on the integrated SQL classified a standby enrolled for main but working under a grant as main, and counted revoked grants and commissions.
+Relabeling by current role instead would have moved most finished work to unknown, because the store revokes each worker's grant when its session ends and relief replaces the main commission.
+Roles therefore follow the [held span rule](../../../crates/ac-cli/src/journal/spec/Rotation.lean) at each event's time, using the delivery bind history for main tenure and grant records for work.
+They are computed at read time, so a bind committed after its receipt time or a later revocation cannot leave a stale stored role.
+The fixture writes real commission, bind, grant and revocation requests, and making spans ignore time changed main from 23 to 77 tokens in that test.

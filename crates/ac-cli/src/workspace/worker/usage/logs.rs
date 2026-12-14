@@ -1,21 +1,31 @@
 use super::{Connection, Path, Result, Value, json, params, rules, storage};
-use ac_agents::usage::{self, Counts, Record, Sessions};
+use ac_agents::usage::{self, Counts, Record, Sessions, Spans};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
 };
 
+/// Unix milliseconds of a journal or log timestamp, parsed the same way for both.
+fn millis(text: &str) -> Option<u64> {
+    crate::workspace::task_time::timestamp(text)
+        .and_then(|t| u64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok())
+}
+
+/// Main tenures come from the delivery bind history and work from grants, each
+/// timed by its own receipt or record. Enrollment and manage grants hold no role.
 fn registered(root: &Path) -> Result<Sessions> {
     let journal = storage::read_database(&root.join("journal.sqlite3"))?;
-    let mut stmt = journal.prepare("WITH roles AS (
-      SELECT session, value AS capability FROM workspace_grants, json_each(document,'$.capabilities')
-      UNION SELECT session,'manage' FROM workspace_commissions WHERE role='main'
-      UNION SELECT value,'manage' FROM workspace_commissions,json_each(document,'$.sessions') WHERE role='main')
-      SELECT s.document->>'engine',s.document->>'provider_session',
-      EXISTS(SELECT 1 FROM roles WHERE session=s.id AND capability='manage'),
-      EXISTS(SELECT 1 FROM roles WHERE session=s.id AND capability='work')
-      FROM workspace_sessions s WHERE s.document->>'provider_session' IS NOT NULL")?;
+    crate::workspace::delivery::main_history::ensure(&journal)?;
+    let mut stmt = journal.prepare("WITH spans AS (
+      SELECT b.session, 1 AS main, s.receipt->>'recorded_at' AS start, e.receipt->>'recorded_at' AS finish
+      FROM main_binds b JOIN workspace_requests s ON s.sequence=b.sequence
+      LEFT JOIN workspace_requests e ON e.sequence=b.until
+      UNION ALL SELECT session, 0, document->>'recorded_at', revoked_at FROM workspace_grants
+      WHERE EXISTS(SELECT 1 FROM json_each(document,'$.capabilities') WHERE value='work'))
+      SELECT s.document->>'engine', s.document->>'provider_session', p.main, p.start, p.finish
+      FROM workspace_sessions s LEFT JOIN spans p ON p.session=s.id
+      WHERE s.document->>'provider_session' IS NOT NULL")?;
     let mut rows = stmt.query([])?;
     let mut sessions = Sessions::new();
     while let Some(r) = rows.next()? {
@@ -24,10 +34,62 @@ fn registered(root: &Path) -> Result<Sessions> {
             continue;
         }
         let session = sessions.entry((cli, r.get(1)?)).or_default();
-        session.main |= r.get::<_, bool>(2)?;
-        session.work |= r.get::<_, bool>(3)?;
+        let (Some(main), Some(start)) = (
+            r.get::<_, Option<bool>>(2)?,
+            r.get::<_, Option<String>>(3)?.as_deref().and_then(millis),
+        ) else {
+            continue;
+        };
+        let finish = match r.get::<_, Option<String>>(4)? {
+            None => None,
+            Some(text) => match millis(&text) {
+                Some(at) => Some(at),
+                None => continue,
+            },
+        };
+        if main {
+            &mut session.main
+        } else {
+            &mut session.work
+        }
+        .push((start, finish));
     }
     Ok(sessions)
+}
+
+type Holders = BTreeMap<String, (bool, Spans, Spans)>;
+
+fn holds(spans: &Spans, at: u64) -> bool {
+    spans
+        .iter()
+        .any(|(start, finish)| rules::held_at(*start, at, *finish))
+}
+
+/// Classifies every stored event at read time, so a late bind or revocation is
+/// reflected on the next read and no stored role can go stale.
+fn classify(db: &Connection, holders: Holders) -> Result<()> {
+    let holders = std::sync::Arc::new(holders);
+    for (name, owner) in [("usage_role", false), ("usage_owner", true)] {
+        let holders = holders.clone();
+        db.create_scalar_function(
+            name,
+            2,
+            rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+            move |c| {
+                let source: String = c.get(0)?;
+                let at = c.get::<i64>(1)?.max(0) as u64;
+                let (child, main, work) = holders
+                    .get(&source)
+                    .map(|(c, m, w)| (*c && !owner, holds(m, at), holds(w, at)))
+                    .unwrap_or_default();
+                let role = rules::usage_role(child, main, work);
+                Ok(serde_json::to_value(role)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned)))
+            },
+        )?;
+    }
+    Ok(())
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -46,13 +108,20 @@ pub(super) fn collect(db: &Connection, root: &Path, home: &Path, since: u64) -> 
     let mut sessions = registered(root)?;
     let discovery = usage::discover(&mut sessions, home);
     let mut counts = BTreeMap::<String, [usize; 3]>::new();
+    let mut holders = Holders::new();
     for ((cli, id), s) in sessions {
         let source = storage::digest(format!("{cli}\0{id}").as_bytes());
-        let role = rules::usage_role(s.child, s.main, s.work);
+        let usage::Session {
+            main,
+            work,
+            child,
+            path,
+        } = s;
+        holders.insert(source.clone(), (child, main, work));
         let saved: Option<String> = db.query_row(
-            "INSERT INTO sources VALUES(?,?,?,NULL) ON CONFLICT(source)
-             DO UPDATE SET role=excluded.role RETURNING cursor",
-            params![source, cli, serde_json::to_value(role)?.as_str()],
+            "INSERT INTO sources VALUES(?,?,NULL) ON CONFLICT(source)
+             DO UPDATE SET cli=excluded.cli RETURNING cursor",
+            params![source, cli],
             |r| r.get(0),
         )?;
         let mut cursor: Cursor = saved
@@ -66,7 +135,7 @@ pub(super) fn collect(db: &Connection, root: &Path, home: &Path, since: u64) -> 
             cursor: &mut cursor,
         };
         db.execute_batch("SAVEPOINT observe")?;
-        let ok = if let Some(p) = s.path {
+        let ok = if let Some(p) = path {
             reader.file(&p, &cli, &id).is_ok()
         } else if let Some(messages) = discovery.database(&cli) {
             usage::messages(messages, &id, reader.cursor.offset, |at, event| {
@@ -93,6 +162,7 @@ pub(super) fn collect(db: &Connection, root: &Path, home: &Path, since: u64) -> 
             params![serde_json::to_string(&cursor)?, source],
         )?;
     }
+    classify(db, holders)?;
     Ok(json!(counts))
 }
 
@@ -258,7 +328,7 @@ fn subtotal([input, _, write, _]: [Option<u64>; 4]) -> Option<u64> {
 fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = super::database(dir.path())?;
-    db.execute("INSERT INTO sources VALUES('test','cli','main',NULL)", [])?;
+    db.execute("INSERT INTO sources VALUES('test','cli',NULL)", [])?;
     let mut cursor = Cursor::default();
     let mut reader = Reader {
         db: &db,

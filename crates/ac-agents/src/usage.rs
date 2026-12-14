@@ -8,10 +8,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Unix-millisecond spans `[start, end)` in which a session held a role; `None` is still open.
+pub type Spans = Vec<(u64, Option<u64>)>;
+
+/// A child inherits the spans of the session that spawned it, so its usage keeps its owner's role.
 #[derive(Default)]
 pub struct Session {
-    pub main: bool,
-    pub work: bool,
+    pub main: Spans,
+    pub work: Spans,
     pub child: bool,
     pub path: Option<PathBuf>,
 }
@@ -20,12 +24,18 @@ pub type Sessions = BTreeMap<(String, String), Session>;
 fn descendants(db: &Connection, sessions: &mut Sessions, cli: &str, sql: &str) -> Result<()> {
     let mut stmt = db.prepare(sql)?;
     let mut pending: Vec<_> = sessions.keys().filter(|(c, _)| c == cli).cloned().collect();
-    while let Some((_, id)) = pending.pop() {
-        for child in stmt.query_map([id], |r| r.get::<_, String>(0))? {
+    while let Some(parent) = pending.pop() {
+        let (main, work) = sessions
+            .get(&parent)
+            .map(|p| (p.main.clone(), p.work.clone()))
+            .unwrap_or_default();
+        for child in stmt.query_map([&parent.1], |r| r.get::<_, String>(0))? {
             let key = (cli.to_owned(), child?);
             let session = sessions.entry(key.clone()).or_default();
             if !session.child {
                 session.child = true;
+                session.main.extend(main.iter().copied());
+                session.work.extend(work.iter().copied());
                 pending.push(key)
             }
         }
@@ -78,6 +88,7 @@ fn claude(sessions: &mut Sessions, home: &Path) -> Result<()> {
                 continue;
             };
             s.path = Some(path.clone());
+            let (main, work) = (s.main.clone(), s.work.clone());
             let folder = path.with_extension("").join("subagents");
             if !folder.is_dir() {
                 continue;
@@ -92,9 +103,10 @@ fn claude(sessions: &mut Sessions, home: &Path) -> Result<()> {
                     sessions.insert(
                         ("claude".into(), key),
                         Session {
+                            main: main.clone(),
+                            work: work.clone(),
                             child: true,
                             path: Some(file),
-                            ..Default::default()
                         },
                     );
                 }

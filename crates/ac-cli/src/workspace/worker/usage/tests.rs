@@ -1,5 +1,65 @@
 use super::*;
-use std::{fs, io::Write};
+use std::{collections::BTreeMap, fs, io::Write};
+
+/// A journal written by real requests, so receipts and grant records carry their own times.
+fn journal(root: &Path) -> impl Fn(&str, Value) -> Value + '_ {
+    move |key, command| {
+        let request =
+            serde_json::from_value(json!({"actor":"commander","key":key,"command":command}))
+                .unwrap();
+        crate::workspace::store::apply(root, &request, "authenticated_workspace").unwrap()
+    }
+}
+
+fn register(apply: &impl Fn(&str, Value) -> Value, sessions: &[(&str, &str, &str)]) {
+    for (id, engine, provider) in sessions {
+        apply(
+            &format!("register-{id}"),
+            json!({"operation":"register","session":id,"engine":engine,"provider_session":provider,"label":id}),
+        );
+    }
+}
+
+fn source(root: &Path) -> Value {
+    apply_discuss(root);
+    let db = storage::read_database(&root.join("journal.sqlite3")).unwrap();
+    let digest: String = db
+        .query_row(
+            "SELECT digest FROM workspace_comments WHERE id='intent'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    json!({"session":"ac.workspace","event":"intent","snapshot":digest})
+}
+
+fn apply_discuss(root: &Path) {
+    journal(root)(
+        "intent",
+        json!({"operation":"discuss","target":{"kind":"main"},"body":"Track usage by role.","session":null}),
+    );
+}
+
+fn grant(apply: &impl Fn(&str, Value) -> Value, source: &Value, session: &str) {
+    apply(
+        &format!("{session}-grant"),
+        json!({"operation":"grant","session":session,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture work"}),
+    );
+}
+
+fn bind(apply: &impl Fn(&str, Value) -> Value, commission: &str, generation: u64, session: &str) {
+    apply(
+        &format!("bind-{commission}-{session}"),
+        json!({"operation":"bind","commission":commission,"generation":generation,"session":session,"reason":"Fixture handoff","evidence":[{"reference":"fixture","observation":"Registered and enrolled."}]}),
+    );
+}
+
+fn commission(apply: &impl Fn(&str, Value) -> Value, source: &Value, id: &str, sessions: &[&str]) {
+    apply(
+        id,
+        json!({"operation":"commission","role":"main","sessions":sessions,"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture main"}),
+    );
+}
 
 #[test]
 fn account_samples_survive_reopening_and_never_span_a_reset() -> Result<()> {
@@ -43,21 +103,24 @@ fn account_samples_survive_reopening_and_never_span_a_reset() -> Result<()> {
 fn registered_sources_replay_and_partial_tail() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
-    let journal = storage::database(&root.join("journal.sqlite3"))?;
-    journal.execute_batch(r#"
-        CREATE TABLE tasks(id,document); CREATE TABLE workspace_sessions(id,document);
-        CREATE TABLE workspace_grants(session,document);
-        CREATE TABLE workspace_commissions(session,document,role);
-        INSERT INTO workspace_sessions VALUES
-          ('leader','{"engine":"codex","provider_session":"parent"}'),
-          ('copy','{"engine":"codex","provider_session":"parent"}'),
-          ('registered','{"engine":"codex","provider_session":"child"}'),
-          ('worker','{"engine":"claude","provider_session":"worker"}'),
-          ('remote','{"engine":"claude","provider_session":"absent"}'),
-          ('other','{"engine":"opencode","provider_session":"open"}');
-        INSERT INTO workspace_commissions VALUES('leader','{}','main');
-        INSERT INTO workspace_grants VALUES ('worker','{"capabilities":["work"]}'),('registered','{"capabilities":["work"]}');
-    "#)?;
+    let apply = journal(root);
+    register(
+        &apply,
+        &[
+            ("leader", "codex", "parent"),
+            ("copy", "codex", "parent"),
+            ("registered", "codex", "child"),
+            ("worker", "claude", "worker"),
+            ("remote", "claude", "absent"),
+            ("other", "opencode", "open"),
+        ],
+    );
+    let source = source(root);
+    commission(&apply, &source, "main", &["leader", "copy"]);
+    bind(&apply, "main", 0, "leader");
+    grant(&apply, &source, "worker");
+    grant(&apply, &source, "registered");
+    std::thread::sleep(std::time::Duration::from_millis(5));
     fs::create_dir(root.join(".codex"))?;
     let threads = storage::database(&root.join(".codex/state_5.sqlite"))?;
     threads.execute_batch(
@@ -131,13 +194,7 @@ fn registered_sources_replay_and_partial_tail() -> Result<()> {
 fn observed_overlord_response_reaches_the_report_without_identifiers() -> Result<()> {
     use std::io::{BufRead, BufReader};
     let root = tempfile::tempdir()?;
-    let journal = storage::database(&root.path().join("journal.sqlite3"))?;
-    journal.execute_batch(
-        "CREATE TABLE workspace_sessions(id,document);
-        CREATE TABLE workspace_grants(session,document);
-        CREATE TABLE workspace_commissions(session,document,role);
-        CREATE TABLE tasks(id,document);",
-    )?;
+    crate::workspace::store::initialize(root.path())?;
     let server = std::net::TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}", server.local_addr()?);
     let now = machines::now();
@@ -167,5 +224,130 @@ fn observed_overlord_response_reaches_the_report_without_identifiers() -> Result
     handle.join().unwrap();
     assert_eq!(result["weekly"][0]["delta"], 2.0);
     assert!(!result.to_string().contains("private-account"));
+    Ok(())
+}
+
+/// Roles are the tenure or grant held at each event's time: enrollment alone,
+/// a revoked grant and a revoked commission hold none, and a handoff moves Main.
+#[test]
+fn roles_follow_bindings_and_grants_at_each_event() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let apply = journal(root);
+    register(
+        &apply,
+        &[
+            ("a", "claude", "pa"),
+            ("a-copy", "claude", "pa"),
+            ("b", "claude", "pb"),
+            ("c", "claude", "pc"),
+            ("d", "claude", "pd"),
+        ],
+    );
+    let source = source(root);
+    commission(&apply, &source, "first", &["a", "a-copy", "b", "d"]);
+    bind(&apply, "first", 0, "a");
+    grant(&apply, &source, "b");
+    grant(&apply, &source, "c");
+    let project = root.join(".claude/projects/test");
+    fs::create_dir_all(project.join("pa/subagents"))?;
+    let mut n = 0;
+    let mut say = |file: &Path, session: &str, output: u64| -> Result<()> {
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        n += 1;
+        let stamp = time::OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)?;
+        let line = json!({"timestamp":stamp,"sessionId":session,"requestId":format!("r{n}"),"type":"assistant",
+            "message":{"id":format!("m{n}"),"model":"b","usage":{"input_tokens":0,"output_tokens":output}}});
+        let mut log = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(file)?;
+        writeln!(log, "{line}")?;
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        Ok(())
+    };
+    let log = |p: &str| project.join(format!("{p}.jsonl"));
+    say(&log("pa"), "pa", 1)?;
+    say(&log("pb"), "pb", 10)?;
+    say(&log("pc"), "pc", 100)?;
+    say(&log("pd"), "pd", 1000)?;
+    say(&project.join("pa/subagents/x.jsonl"), "pa", 10000)?;
+    let totals = || -> Result<BTreeMap<(String, String), u64>> {
+        let mut out = BTreeMap::new();
+        for g in summarize(root, root, 1)?["groups"].as_array().unwrap() {
+            *out.entry((
+                g["role"].as_str().unwrap().to_owned(),
+                g["owner"].as_str().unwrap().to_owned(),
+            ))
+            .or_default() += g["output"].as_u64().unwrap();
+        }
+        Ok(out)
+    };
+    let key = |r: &str, o: &str| (r.to_owned(), o.to_owned());
+    assert_eq!(
+        totals()?,
+        BTreeMap::from([
+            (key("main", "main"), 1),
+            (key("subagent", "main"), 10000),
+            (key("unknown", "unknown"), 1000),
+            (key("worker", "worker"), 110),
+        ]),
+        "the enrolled standby with a work grant is a worker, enrollment alone holds nothing"
+    );
+    apply(
+        "c-revoke",
+        json!({"operation":"revoke","grant":"c-grant","reason":"The worker session ended"}),
+    );
+    bind(&apply, "first", 1, "a-copy");
+    say(&log("pa"), "pa", 2)?;
+    say(&log("pc"), "pc", 200)?;
+    bind(&apply, "first", 2, "b");
+    say(&log("pa"), "pa", 4)?;
+    say(&log("pb"), "pb", 20)?;
+    apply(
+        "first-revoke",
+        json!({"operation":"revoke_commission","commission":"first","reason":"Replace the holder."}),
+    );
+    say(&log("pb"), "pb", 40)?;
+    let after = totals()?;
+    assert_eq!(
+        after,
+        BTreeMap::from([
+            (key("main", "main"), 1 + 2 + 20),
+            (key("subagent", "main"), 10000),
+            (key("unknown", "unknown"), 1000 + 200 + 4),
+            (key("worker", "worker"), 10 + 100 + 40),
+        ]),
+        "a handoff between sessions of one provider keeps Main, later revocations never relabel earlier use"
+    );
+    assert_eq!(totals()?, after, "a repeated read classifies the same way");
+    Ok(())
+}
+
+#[test]
+fn stored_roles_restart_with_their_cursors() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let old = storage::database(&dir.path().join("usage.sqlite3"))?;
+    old.execute_batch(
+        "CREATE TABLE sources(source TEXT PRIMARY KEY, cli TEXT, role TEXT, cursor TEXT);
+         CREATE TABLE events(source TEXT, event TEXT, at INTEGER, provider TEXT, model TEXT, input INTEGER,
+           read INTEGER, write INTEGER, output INTEGER, noncached INTEGER, PRIMARY KEY(source,event));
+         INSERT INTO sources VALUES('s','claude','main','{\"offset\":99}');
+         INSERT INTO events VALUES('s','e',1,'p','m',1,0,0,1,1);",
+    )?;
+    drop(old);
+    let db = database(dir.path())?;
+    let left: (i64, i64) = db.query_row(
+        "SELECT (SELECT count(*) FROM sources),(SELECT count(*) FROM events)",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    assert_eq!(left, (0, 0));
+    db.execute("INSERT INTO sources VALUES('s','claude',NULL)", [])?;
+    drop(db);
+    let count: i64 =
+        database(dir.path())?.query_row("SELECT count(*) FROM sources", [], |r| r.get(0))?;
+    assert_eq!(count, 1, "a current store is kept");
     Ok(())
 }

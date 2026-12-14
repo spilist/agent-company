@@ -99,7 +99,11 @@ The commander can also open **Tokens → AC usage & weekly change** without Over
 Choose the last hour, day or seven days and use **Refresh** to read new records.
 The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
 Subsequent reads resume from stored offsets and message update times.
-A child counts once even if registered, and main responsibility takes precedence over work grants for the same provider session.
+Each event counts under the role its session held at that moment, recomputed on every read.
+Main runs from a bind of the main commission until the next bind or its revocation, and worker lasts while a work grant is unrevoked; anything else is unknown.
+Enrollment alone and manage grants never make a session main.
+A child counts once even if registered and keeps the role of the session that started it, shown as subagent of main, worker or unknown.
+For the same provider session, main takes precedence over work.
 The [observed subtotal](<../docs/design/reviews/Usage Period Boundaries.md>) includes new input, cache writes and output, with cache reads shown separately.
 Missing fields, unreadable sessions and remote work limit coverage.
 Weekly percentages cover whole accounts, including use outside the workspace.

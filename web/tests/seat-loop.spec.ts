@@ -361,6 +361,13 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
   try {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
     await f.start();
+    let requests = 0;
+    page.on('request', r => { if (r.url().includes('/api/usage?')) requests++; });
+    await f.connect(page);
+    await f.say(page);
+    await f.enroll();
+    // An enrolled standby that never binds counts by its work grant, not as main.
+    await f.apply('commander', { operation: 'grant', session: 'fixture-claude', scope: { kind: 'company' }, capabilities: ['work'], source: f.show().comments[0].source, reason: 'Fixture standby work.' });
     const project = join(f.directory, 'claude/projects/demo');
     const sessionId = 'test-fixture-claude';
     const child = join(project, sessionId, 'subagents');
@@ -387,11 +394,6 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
       { type: 'turn_context', payload: { model: 'demo' } },
       { type: 'event_msg', timestamp: new Date(now).toISOString(), payload: { type: 'token_count', info: { total_token_usage: usage } } }
     ].map(v => JSON.stringify(v) + '\n').join(''));
-    let requests = 0;
-    page.on('request', r => { if (r.url().includes('/api/usage?')) requests++; });
-    await f.connect(page);
-    await f.say(page);
-    await f.enroll();
     const session = 'fixture-codex';
     async function accept(title: string, product: string, commit: string, observation: string) {
       const task = (await f.apply(session, { operation: 'open', title, body: 'Read it.', requirements: 'Find a page.', session, consumer: 'commander' })).result.object;
@@ -417,14 +419,20 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await expect(panel).toContainText('143 observed tokens');
     await expect(panel).toContainText('Local AC sessions only.');
     await expect(panel).toContainText('Remote usage unobserved.');
-    await expect(panel).toContainText('Cache read 600');
+    await expect(panel).toContainText('Cache read 300');
     await expect(panel).toContainText('Input including writes 40');
     await expect(panel).toContainText('Missing fields');
     await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
     await expect(panel).toContainText('No weekly readings');
     await panel.getByText(/2 accepted/).click();
     await expect(panel).toContainText('Tokens per change unavailable');
-    await expect(panel.locator('.total').first()).toContainText('main111');
+    const totals = panel.locator('.total');
+    await expect(totals.nth(0)).toContainText('main47');
+    await expect(totals.nth(1)).toContainText('worker32');
+    await expect(totals.nth(2)).toContainText('subagent32');
+    await expect(totals.nth(3)).toContainText('unknown32');
+    await expect(panel).toContainText('Of worker 32');
+    await expect(panel).toContainText('claude · anthropic / example · of worker');
     await f.stop();
     const journal = new DatabaseSync(join(f.store, 'journal.sqlite3'));
     journal.exec('CREATE TABLE IF NOT EXISTS landing_progress(task,report,status,review_commit,review_receipt)');

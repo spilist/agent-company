@@ -290,6 +290,23 @@ def usageRole (child main work : Bool) : UsageRole :=
 theorem registered_child_counted_once (main work : Bool) :
     usageRole true main work = .subagent := by simp [usageRole]
 
+/-- A main tenure or work grant covers an observation from its start up to,
+but not at, its end. Enrollment without a tenure covers nothing. -/
+def heldAt (start observed : Nat) (finish : Option Nat) : Bool :=
+  start ≤ observed && !finish.any (· ≤ observed)
+
+theorem not_held_before_start (start observed : Nat) (finish : Option Nat)
+    (h : observed < start) : heldAt start observed finish = false := by
+  simp [heldAt]; omega
+
+theorem not_held_after_revocation (start observed finish : Nat) (h : finish ≤ observed) :
+    heldAt start observed (some finish) = false := by
+  simp [heldAt, h]
+
+theorem handoff_has_one_holder (start handoff observed : Nat) (finish : Option Nat) :
+    (heldAt start observed (some handoff) && heldAt handoff observed finish) = false := by
+  cases finish <;> simp [heldAt] <;> omega
+
 def advances (previous sample : Nat) : Bool := previous < sample
 
 theorem no_replay (previous sample : Nat) (h : sample ≤ previous) :
@@ -332,6 +349,7 @@ rust_module rules where
   emit_fn productChange
   emit_type UsageRole "#[derive(serde::Serialize)]\n#[serde(rename_all = \"lowercase\")]"
   emit_fn usageRole
+  emit_fn heldAt
   emit_fn advances
   emit_fn comparableWeek
   emit_fn tokenDelta

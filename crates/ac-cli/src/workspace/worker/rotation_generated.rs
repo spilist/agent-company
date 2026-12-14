@@ -36,6 +36,14 @@ pub fn usage_role(child: bool, main: bool, work: bool) -> UsageRole {
     }
 }
 
+/// A main tenure or work grant covers an observation from its start up to,
+/// but not at, its end. Enrollment without a tenure covers nothing.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn held_at(start: u64, observed: u64, finish: Option<u64>) -> bool {
+    (start <= observed) && !finish.is_some_and(|x| (x <= observed))
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn advances(previous: u64, sample: u64) -> bool {
@@ -443,6 +451,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "comparable_counter" => comparable_counter(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "product_change" => product_change(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "usage_role" => usage_role(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "held_at" => held_at(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "advances" => advances(Case::read(&args[0]), Case::read(&args[1])).show(),
         "comparable_week" => comparable_week(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "token_delta" => token_delta(Case::read(&args[0]), Case::read(&args[1])).show(),
