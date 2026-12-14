@@ -59,8 +59,7 @@ pub fn waiting(
             if inbox && thread.is_none() {
                 continue;
             }
-            let decided = covered.contains(task.task.as_str());
-            let session = match wait_role(goal.closed, decided, task.phase) {
+            let session = match wait_role(goal.closed, task.undecided, task.phase) {
                 WaitRole::Judge => Some(task.judge.clone()),
                 WaitRole::Session => thread.and_then(|t| t.session.clone()),
                 WaitRole::OmitRow => continue,
@@ -98,7 +97,7 @@ pub fn waiting(
 /// Fills each goal's pulse, and each task's `since` and `why`, for every viewer alike: whose turn
 /// each task is (Lean `pulseTurn`, who by `turnWho`), what comes next (`turnNext`), the record that
 /// dates the turn (`turnSince`, `reopenedAt`), oldest first (`pulseBefore`) up to `pulseShown`,
-/// and the goal's latest acceptance in `acceptedRank` order. A session that held the main commission
+/// and the goal's first acceptance in `acceptedRank` order. A session that held the main commission
 /// and is not among the current mains is a former main (`formerMain`).
 pub fn pulse(
     goals: &mut [Goal],
@@ -136,6 +135,8 @@ pub fn pulse(
     for goal in goals {
         let mut turns: Vec<PulseTurn> = Vec::new();
         let mut last: Option<PulseResult> = None;
+        let mut dated = 0;
+        let mut latest_time = None;
         for work in &mut goal.work {
             let thread = by_task.get(work.task.as_str());
             let record = records.get(work.task.as_str());
@@ -155,20 +156,20 @@ pub fn pulse(
             });
             if work.phase == Phase::Accepted {
                 let at = work.accepted.as_ref().map(|a| a.at.clone());
-                let better = last
-                    .as_ref()
-                    .is_none_or(|l| generated::accepted_before(unix(&at), unix(&l.at)));
-                if better {
+                let time = unix(&at);
+                dated += u64::from(time.is_some());
+                if last.is_none() || generated::accepted_before(time, latest_time) {
+                    latest_time = time;
                     last = Some(PulseResult {
                         task: work.task.clone(),
                         title: work.title.clone(),
                         thread: thread.map(|t| t.id.clone()),
                         by: work.accepted.as_ref().map(|a| a.by.clone()),
-                        at,
+                        at: at.filter(|_| time.is_some()),
                     });
                 }
             }
-            let turn = generated::pulse_turn(goal.closed, work.phase);
+            let turn = generated::pulse_turn(goal.closed, work.undecided, work.phase);
             let dated_by = generated::turn_since(turn, work.phase);
             work.since = record.and_then(|task| match dated_by {
                 Since::Report => task.reports.last().map(|r| r.recorded_at.clone()),
@@ -234,6 +235,7 @@ pub fn pulse(
         goal.pulse = Pulse {
             met: goal.met,
             total: (goal.work.len() as u64).saturating_sub(goal.dropped),
+            latest_known: generated::latest_known(dated, goal.met),
             last,
             turns,
             more,

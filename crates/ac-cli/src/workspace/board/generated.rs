@@ -363,12 +363,12 @@ pub enum Turn {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn pulse_turn(closed: bool, phase: Phase) -> Turn {
-    match wait_role(closed, false, phase) {
+pub fn pulse_turn(closed: bool, decided: bool, phase: Phase) -> Turn {
+    match wait_role(closed, decided, phase) {
         WaitRole::Judge => Turn::Judge,
         WaitRole::Session => Turn::Worker,
         WaitRole::OmitRow => {
-            if closed {
+            if closed || decided {
                 Turn::None
             } else {
                 match phase {
@@ -475,7 +475,7 @@ pub fn former_main(held: bool, live: bool) -> bool {
 }
 
 /// The order of a goal's acceptances, in milliseconds: dated before undated (`acceptedRank`), newer
-/// first; the first is the goal's latest result.
+/// first. Only complete dates establish recency.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn accepted_before(x: Option<u64>, x_1: Option<u64>) -> bool {
@@ -484,6 +484,13 @@ pub fn accepted_before(x: Option<u64>, x_1: Option<u64>) -> bool {
         (Some(_), None) => true,
         (None, _) => false,
     }
+}
+
+/// An undated acceptance could be newer than the first dated one.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn latest_known(dated: u64, accepted: u64) -> bool {
+    dated == accepted
 }
 
 #[rustfmt::skip]
@@ -526,6 +533,8 @@ pub struct Thread {
     pub asked: bool,
     /// The viewer is the consumer named by the conversation's task.
     pub consumer: bool,
+    /// An unsettled question targets or affects this task.
+    pub undecided: bool,
     /// An open question's subject changed after it was asked, so it must be asked again.
     pub outdated: bool,
     pub framed: bool,
@@ -560,7 +569,7 @@ pub fn needs_new_proposal(outstanding: bool, proposed: bool) -> bool {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn assessing(t: &Thread) -> bool {
-    (t.phase == Some(Phase::Reported)) && t.consumer
+    ((t.phase == Some(Phase::Reported)) && t.consumer) && !t.undecided
 }
 
 #[rustfmt::skip]
@@ -1085,10 +1094,10 @@ impl crate::test_lean::Case for Status {
 #[rustfmt::skip]
 impl crate::test_lean::Case for Thread {
     fn read(value: &serde_json::Value) -> Self {
-        Self { asked: crate::test_lean::Case::read(&value[0]), consumer: crate::test_lean::Case::read(&value[1]), outdated: crate::test_lean::Case::read(&value[2]), framed: crate::test_lean::Case::read(&value[3]), current: crate::test_lean::Case::read(&value[4]), raised: crate::test_lean::Case::read(&value[5]), published: crate::test_lean::Case::read(&value[6]), verified: crate::test_lean::Case::read(&value[7]), phase: crate::test_lean::Case::read(&value[8]), owned: crate::test_lean::Case::read(&value[9]), commander: crate::test_lean::Case::read(&value[10]), pending: crate::test_lean::Case::read(&value[11]) }
+        Self { asked: crate::test_lean::Case::read(&value[0]), consumer: crate::test_lean::Case::read(&value[1]), undecided: crate::test_lean::Case::read(&value[2]), outdated: crate::test_lean::Case::read(&value[3]), framed: crate::test_lean::Case::read(&value[4]), current: crate::test_lean::Case::read(&value[5]), raised: crate::test_lean::Case::read(&value[6]), published: crate::test_lean::Case::read(&value[7]), verified: crate::test_lean::Case::read(&value[8]), phase: crate::test_lean::Case::read(&value[9]), owned: crate::test_lean::Case::read(&value[10]), commander: crate::test_lean::Case::read(&value[11]), pending: crate::test_lean::Case::read(&value[12]) }
     }
     fn show(&self) -> serde_json::Value {
-        serde_json::json!([crate::test_lean::Case::show(&self.asked), crate::test_lean::Case::show(&self.consumer), crate::test_lean::Case::show(&self.outdated), crate::test_lean::Case::show(&self.framed), crate::test_lean::Case::show(&self.current), crate::test_lean::Case::show(&self.raised), crate::test_lean::Case::show(&self.published), crate::test_lean::Case::show(&self.verified), crate::test_lean::Case::show(&self.phase), crate::test_lean::Case::show(&self.owned), crate::test_lean::Case::show(&self.commander), crate::test_lean::Case::show(&self.pending)])
+        serde_json::json!([crate::test_lean::Case::show(&self.asked), crate::test_lean::Case::show(&self.consumer), crate::test_lean::Case::show(&self.undecided), crate::test_lean::Case::show(&self.outdated), crate::test_lean::Case::show(&self.framed), crate::test_lean::Case::show(&self.current), crate::test_lean::Case::show(&self.raised), crate::test_lean::Case::show(&self.published), crate::test_lean::Case::show(&self.verified), crate::test_lean::Case::show(&self.phase), crate::test_lean::Case::show(&self.owned), crate::test_lean::Case::show(&self.commander), crate::test_lean::Case::show(&self.pending)])
     }
 }
 
@@ -1168,7 +1177,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "untouched" => untouched(Case::read(&args[0]), &<Vec<Phase>>::read(&args[1])).show(),
         "settled" => settled(Case::read(&args[0]), Case::read(&args[1])).show(),
         "wait_role" => wait_role(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "pulse_turn" => pulse_turn(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "pulse_turn" => pulse_turn(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "turn_next" => turn_next(Case::read(&args[0]), Case::read(&args[1])).show(),
         "turn_since" => turn_since(Case::read(&args[0]), Case::read(&args[1])).show(),
         "reopened_at" => reopened_at(Case::read(&args[0]), Case::read(&args[1])).show(),
@@ -1176,6 +1185,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "turn_who" => turn_who(Case::read(&args[0]), &<String>::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
         "former_main" => former_main(Case::read(&args[0]), Case::read(&args[1])).show(),
         "accepted_before" => accepted_before(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "latest_known" => latest_known(Case::read(&args[0]), Case::read(&args[1])).show(),
         "pulse_shown" => pulse_shown().show(),
         "dates_acceptance" => dates_acceptance(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "wiki_outstanding" => wiki_outstanding(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

@@ -1,3 +1,5 @@
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Page } from '@playwright/test';
 import { Fixture } from './workspace-fixture.ts';
 
@@ -308,6 +310,25 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
       expect(open[0]).toBe(open[1]);
       await expect(big.getByRole('link', { name: 'First use works' })).toHaveAttribute('href', /mission/);
     }
+    // A question on the first pickup also affects a report on a different thread.
+    // Both leave the list before the cutoff. The other judges still have work.
+    const initial = f.show().goals.find(g => g.mission === large)!.pulse!.turns.map(t => t.task);
+    const [pickup, affected, independent] = initial;
+    const question = await f.apply('fixture-codex', { operation: 'question', thread: pickup, basis: f.thread(pickup).basis, body: 'Which part should go first?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: affected }], supersedes: null });
+    for (const pending of [true, false]) {
+      if (!pending) await f.apply('commander', { operation: 'answer', thread: pickup, question: question.key, basis: question.result.response_basis, body: 'Continue in order.' });
+      const waits = f.show().waiting!.map(w => w.kind === 'work' ? w.task : w.thread);
+      expect(waits).toContain(independent);
+      expect(waits.includes(affected)).toBe(!pending);
+      const expected = pending ? [...initial.slice(2), ...late.slice(0, 2)] : initial;
+      for (const p of pages) {
+        await p.goto(`${f.origin}/agent-company/`);
+        const card = p.locator(`main [data-pulse="${large}"]`);
+        await expect(card.locator('.more')).toHaveText(`+${pending ? 1 : 3} more on the goal board ↗`);
+        expect(await card.locator('[data-turn]').evaluateAll(rows => rows.map(row => row.getAttribute('data-turn')))).toEqual(expected);
+        await expect(p.locator('[data-decision]', { hasText: 'Which part should go first?' })).toHaveCount(pending ? 1 : 0);
+      }
+    }
     // A question on a late task and one on accepted work turn squares red; the question is drawn by its
     // decision card, never as a second row on the goal.
     const ask = async (on: string, where = on) => (await f.apply('fixture-codex', { operation: 'question', thread: where, basis: f.thread(where).basis, body: 'Which boundary?', options: [], respondent: 'commander', affects: [{ kind: 'task', id: on }], supersedes: null }));
@@ -346,6 +367,23 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     await expect(big.locator('[data-last]')).toContainText(/^4 of 11 accepted/);
     await expect(done).toHaveCount(0);
     await expect(goals.locator('.head .count')).toHaveText('1');
+
+    // Lose the latest assessment in the fixture itself so both server projections
+    // choose from mixed history. The earlier result keeps its date and link.
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    try {
+      db.prepare("UPDATE tasks SET document = json_remove(document, '$.assessments[0]') WHERE id = ?").run(accepted[3]);
+    } finally { db.close(); }
+    const mixed = f.show().goals.find(g => g.mission === large)!;
+    const previous = mixed.work.find(w => w.task === accepted[2])!.accepted!;
+    expect(mixed.pulse).toMatchObject({ latest_known: false, last: { task: accepted[2], at: previous.at } });
+    for (const p of pages) {
+      await p.goto(`${f.origin}/agent-company/`);
+      const result = p.locator(`main [data-pulse="${large}"] [data-last] a`);
+      await expect(result).toHaveText(/^accepted .* by You — Accepted part 3 ↗$/);
+      await expect(result).toHaveAttribute('href', new RegExp(`/${accepted[2]}$`));
+      await expect(result.locator('time')).toHaveAttribute('datetime', previous.at);
+    }
   } finally { await phone.close(); await desk.close(); await f.close(); }
 });
 

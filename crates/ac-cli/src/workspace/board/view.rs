@@ -119,7 +119,7 @@ pub struct Acceptance {
     pub by: String,
 }
 
-/// A goal on the home: how much is done of all its uncancelled work, its latest accepted result and,
+/// A goal on the home: how much is done of all its uncancelled work, a linked accepted result and,
 /// oldest turn first, whose turn each unfinished task is (Lean `pulseTurn`, `turnSince`,
 /// `pulseShown`). Counts are states, not a rate; installation is not recorded per task.
 #[derive(Debug, Default, Serialize)]
@@ -129,6 +129,8 @@ pub struct Pulse {
     pub total: u64,
     /// The first acceptance in Lean `acceptedRank` order: dated before undated, newer first.
     pub last: Option<PulseResult>,
+    /// Only complete acceptance dates establish recency.
+    pub latest_known: bool,
     pub turns: Vec<PulseTurn>,
     /// Unfinished tasks beyond the shown turns.
     pub more: u64,

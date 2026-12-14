@@ -29,30 +29,31 @@ inductive Turn where
   | judge | worker | pickup | none
   deriving Repr, DecidableEq
 
-def pulseTurn (closed : Bool) (phase : Phase) : Turn :=
-  match waitRole closed false phase with
+def pulseTurn (closed decided : Bool) (phase : Phase) : Turn :=
+  match waitRole closed decided phase with
   | .judge => .judge
   | .session => .worker
   | .omitRow =>
-    if closed then .none
+    if closed || decided then .none
     else match phase with
       | .running => .worker
       | .ready => .pickup
       | _ => .none
 
 theorem every_waiting_row_has_the_same_actor_on_the_pulse (closed decided : Bool) (phase : Phase) :
-    (waitRole closed decided phase = .judge → pulseTurn closed phase = .judge) ∧
-    (waitRole closed decided phase = .session → pulseTurn closed phase = .worker) := by
+    (waitRole closed decided phase = .judge → pulseTurn closed decided phase = .judge) ∧
+    (waitRole closed decided phase = .session → pulseTurn closed decided phase = .worker) := by
   cases closed <;> cases decided <;> cases phase <;> decide
 
-theorem the_pulse_adds_only_running_and_pickup_turns_to_the_waiting_list (closed : Bool) (phase : Phase) :
-    waitRole closed false phase = .omitRow → pulseTurn closed phase ≠ .none →
+theorem the_pulse_adds_only_running_and_pickup_turns_to_the_waiting_list (closed decided : Bool) (phase : Phase) :
+    waitRole closed decided phase = .omitRow → pulseTurn closed decided phase ≠ .none →
       phase = .running ∨ phase = .ready := by
-  cases closed <;> cases phase <;> decide
+  cases closed <;> cases decided <;> cases phase <;> decide
 
-theorem only_finished_work_of_an_open_goal_has_no_turn (phase : Phase) :
-    pulseTurn false phase = .none ↔ phase = .accepted ∨ phase = .cancelled := by
-  cases phase <;> decide
+theorem no_turn_iff (closed decided : Bool) (phase : Phase) :
+    pulseTurn closed decided phase = .none ↔
+      closed = true ∨ decided = true ∨ phase = .accepted ∨ phase = .cancelled := by
+  cases closed <;> cases decided <;> cases phase <;> decide
 
 /-- What happens next on a turn: the judge assesses the report, a waiting worker resumes on the
 condition its report names, a running worker works, and someone takes work no one has taken; no
@@ -90,9 +91,9 @@ def turnSince : Turn → Phase → Since
 def Since.name : Since → String
   | .report => "report" | .sortie => "sortie" | .reopened => "reopened" | .none => "none"
 
-theorem every_turn_is_dated_by_a_record (closed : Bool) (phase : Phase) :
-    turnSince (pulseTurn closed phase) phase = .none ↔ pulseTurn closed phase = .none := by
-  cases closed <;> cases phase <;> decide
+theorem every_turn_is_dated_by_a_record (closed decided : Bool) (phase : Phase) :
+    turnSince (pulseTurn closed decided phase) phase = .none ↔ pulseTurn closed decided phase = .none := by
+  cases closed <;> cases decided <;> cases phase <;> decide
 
 /-- When work went back to pickup, in milliseconds: the later of its latest revision and its latest
 rejection; unknown only when neither is recorded. -/
@@ -134,13 +135,20 @@ is drawn below it with its pulse; its accepted list then opens on request. -/
 def productDetail (ownOpenGoal : Bool) : Bool := !ownOpenGoal
 
 /-- The order of a goal's acceptances, in milliseconds: dated before undated (`acceptedRank`), newer
-first; the first is the goal's latest result. -/
+first. Only complete dates establish recency. -/
 def acceptedBefore : Option Nat → Option Nat → Bool
   | some a, some b => b < a
   | some _, none => true
   | none, _ => false
 
 theorem a_dated_acceptance_comes_before_an_undated_one (a : Nat) : acceptedBefore (some a) none = true := rfl
+
+/-- An undated acceptance could be newer than the first dated one. -/
+def latestKnown (dated accepted : Nat) : Bool := dated == accepted
+
+theorem missing_date_precludes_latest (dated accepted : Nat) (h : dated < accepted) :
+    latestKnown dated accepted = false := by
+  simp [latestKnown, Nat.ne_of_lt h]
 
 def pulseShown : Nat := 4
 

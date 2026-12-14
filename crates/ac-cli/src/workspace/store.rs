@@ -284,6 +284,7 @@ pub(super) fn snapshot(
         threads,
         &super::board::Sources {
             actor: viewer,
+            goals: &goals,
             journal: &journal,
             frames: &frames,
             interpretations: &interpretations,

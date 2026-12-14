@@ -247,6 +247,8 @@ structure Thread where
   asked : Bool
   /-- The viewer is the consumer named by the conversation's task. -/
   consumer : Bool
+  /-- An unsettled question targets or affects this task. -/
+  undecided : Bool
   /-- An open question's subject changed after it was asked, so it must be asked again. -/
   outdated : Bool
   framed : Bool
@@ -272,7 +274,7 @@ theorem an_outstanding_wiki_is_cleared_by_dismissal (completed published : Bool)
 theorem a_new_proposal_is_needed_exactly_when_outstanding_without_one (outstanding proposed : Bool) : needsNewProposal outstanding proposed = true ↔ outstanding = true ∧ proposed = false := by cases outstanding <;> cases proposed <;> simp [needsNewProposal]
 theorem a_current_proposal_hides_the_action_but_keeps_the_obligation (outstanding : Bool) : needsNewProposal outstanding true = false := by cases outstanding <;> simp [needsNewProposal]
 
-def assessing (t : Thread) : Bool := t.phase == some .reported && t.consumer
+def assessing (t : Thread) : Bool := t.phase == some .reported && t.consumer && !t.undecided
 
 def status (t : Thread) : Status :=
   if t.asked then .yourDecision
@@ -460,6 +462,7 @@ rust_module rules where
   emit_fn turnWho
   emit_fn formerMain
   emit_fn acceptedBefore
+  emit_fn latestKnown
   emit_fn pulseShown
   emit_fn datesAcceptance
   emit_type Status

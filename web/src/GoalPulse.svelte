@@ -19,7 +19,7 @@
 </script>
 
 <div class="pulse" data-pulse={mission}>
-  <p class="last" data-last><span class="state">{pulse.met} of {pulse.total} accepted</span>{#if pulse.last}{@const link = go(pulse.last.thread)}{' · '}<a href={link.href} onclick={e => inside(e, link.run)}>last accepted {#if pulse.last.at}<time datetime={pulse.last.at} title={new Date(pulse.last.at).toLocaleString()}>{elapsed(pulse.last.at, clock)} ago</time>{:else}(time not recorded){/if}{#if pulse.last.by}{` by ${named(pulse.last.by)}`}{/if} — {pulse.last.title} ↗</a>{:else}{' · No accepted result yet'}{/if}</p>
+  <p class="last" data-last><span class="state">{pulse.met} of {pulse.total} accepted</span>{#if pulse.last}{@const link = go(pulse.last.thread)}{' · '}<a href={link.href} onclick={e => inside(e, link.run)}>{pulse.latest_known ? 'last accepted' : 'accepted'} {#if pulse.last.at}<time datetime={pulse.last.at} title={new Date(pulse.last.at).toLocaleString()}>{elapsed(pulse.last.at, clock)} ago</time>{:else}(time not recorded){/if}{#if pulse.last.by}{` by ${named(pulse.last.by)}`}{/if} — {pulse.last.title} ↗</a>{:else}{' · No accepted result yet'}{/if}</p>
   {#each pulse.turns as turn (turn.task)}
     {@const link = go(turn.thread)}
     <p class="turn" data-turn={turn.task} data-who={turn.who} data-former={turn.former || null}><a href={link.href} onclick={e => inside(e, link.run)}><span class="who">{holder(turn)}</span> · {next(turn)} · {turn.title}{turn.repository !== repository ? ` · in\u00a0${turn.repository}` : ''} · {#if turn.since}<time datetime={turn.since} title={new Date(turn.since).toLocaleString()}>{dated(turn)}</time>{:else}{dated(turn)}{/if} ↗</a></p>
