@@ -54,12 +54,16 @@ fn controller(peers: &[&str], more: &[&str]) -> Workspace {
     for key in more {
         w.apply(key, "commander", json!({"operation":"open","title":"More peer work","body":"Take it too.","requirements":"Reports.","consumer":"commander","session":null}));
     }
+    roster(&w, peers);
+    w
+}
+
+fn roster(w: &Workspace, peers: &[&str]) {
     fs::write(
         w.store.join("worker-local.json"),
         json!([{"host":"controller","checked_at":time(),"agents":{}},peers]).to_string(),
     )
     .unwrap();
-    w
 }
 
 fn switch(w: &Workspace, key: &str, enabled: bool, skip: &[&str], expected: u64) {
@@ -349,7 +353,7 @@ impl Peer {
 
 #[test]
 fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
-    let w = controller(&["fixture"], &["second", "third"]);
+    let mut w = controller(&["fixture"], &["second", "third"]);
     let peer = Peer::new(&w);
     peer.stand.set(vec![peer.shell()]);
     assert_eq!(peer.step(&w)["act"], "idle", "the switch is off");
@@ -437,6 +441,17 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let session = w.show()["sessions"].as_array().unwrap().iter().find(|s| s["id"] == go).unwrap().clone();
     assert_eq!((session["engine"].clone(), session["provider_session"].clone()), (json!("opencode"), json!("native-go")));
     w.apply("go-take", &go, json!({"operation":"take","task":SECOND,"expected":w.basis_for(SECOND)}));
+    let restart = |w: &mut Workspace| {
+        w.stop();
+        w.start();
+        // The controller now sees the peer daemon as local. Wait for its startup survey before restoring the roster.
+        super::super::delivery::until("startup survey", || {
+            let survey: Value = serde_json::from_slice(&fs::read(w.store.join("worker-local.json")).ok()?).ok()?;
+            (survey[0]["host"] == "fixture").then_some(())
+        });
+        roster(w, &["fixture"]);
+    };
+    super::super::delivery::worker_helpers::check_limits(&mut w, &peer.stand, Some(&go), restart, opencode("idle", json!(1)), |w| peer.tick(w));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == SECOND).unwrap()["current_sortie"].clone();
     switch(&w, "pause-again", false, &[], 3);
     let view = w.show();

@@ -124,6 +124,7 @@ pub fn insert(tx: &Connection, request: &Request, at: &str) {
             let _ = append_notice(tx, request, task, &bounded(body), "report_notice", at);
         }
         Command::Wait {
+            worker_limit: None,
             task,
             reason,
             resume_when,
@@ -153,4 +154,85 @@ pub fn insert(tx: &Connection, request: &Request, at: &str) {
         }
         _ => {}
     }
+}
+
+pub(super) fn limit(
+    db: &Connection,
+    request: &Request,
+    assigned: Option<&str>,
+    at: &str,
+) -> super::Result<Value> {
+    use crate::{
+        journal::{
+            self,
+            generated::Phase,
+            types::{Mission, Task},
+        },
+        workspace::worker::generated::{Standing, limit_notice},
+    };
+    let Command::Wait {
+        task,
+        expected,
+        sortie,
+        worker_limit: Some(limit),
+        reason,
+        resume_when,
+        uncertain,
+        commit,
+    } = &request.command
+    else {
+        return Err("Missing worker limit".into());
+    };
+    let work: Task = journal::store::load(db, "SELECT document FROM tasks WHERE id=?1", task)?;
+    let mission: Mission = journal::store::load(
+        db,
+        "SELECT document FROM missions WHERE id=?1",
+        &work.mission,
+    )?;
+    let session = super::store::load_session(db, &request.actor)?;
+    let current = work.state.phase == Phase::Running
+        && work.current_sortie.as_ref() == Some(sortie)
+        && work.basis(mission.current().revision) == *expected
+        && work.sorties.iter().any(|s| {
+            s.id == *sortie
+                && s.basis == *expected
+                && s.owner == request.actor
+                && limit.qualifies(&s.recorded_at, Standing::Stalled, true, true)
+        });
+    if !limit_notice(
+        current,
+        assigned == Some(&request.actor),
+        session.engine == "opencode" && session.provider_session == limit.provider_session,
+        request.key == limit.notice_key(sortie),
+    ) || !reason.is_empty()
+        || !resume_when.is_empty()
+        || !uncertain
+        || commit.is_some()
+    {
+        return Err(
+            "Worker limit requires the current assigned OpenCode sortie and its observation key"
+                .into(),
+        );
+    }
+    let plan = if limit.kind == "go_limit" {
+        "Go"
+    } else {
+        "free"
+    };
+    let retry = limit
+        .retry_after_ms
+        .map(|ms| format!(" Retry delay at failure was {ms} ms."))
+        .unwrap_or_default();
+    let failed =
+        time::OffsetDateTime::from_unix_timestamp_nanos(i128::from(limit.failed_at) * 1_000_000)?
+            .format(&time::format_description::well_known::Rfc3339)?;
+    let body = format!(
+        "Task {task} worker {} observed an OpenCode {plan} limit (429) at {failed}.{retry} Check current progress and quota reset before resuming. The task was left running.",
+        request.actor
+    );
+    append_notice(db, request, task, &body, "wait_notice", at)?;
+    if db.changes() != 1 {
+        return Err("Worker limit notice was not recorded".into());
+    }
+    Ok(serde_json::json!({"notice":request.key,"task":task}))
 }
