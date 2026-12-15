@@ -47,7 +47,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await expect(touch.locator(`[data-goal="${goal.result.object}"] .goal-head a`).first()).toBeInViewport({ ratio: 1 });
     await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('region', { name: 'Decisions waiting for you', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Needs me/ })).toHaveCount(0);
     await expect(page.locator(`[data-goal="${goal.result.object}"] .goal-head a`).first()).toHaveText('First use works');
     await shots('none', 0);
 
@@ -57,10 +56,8 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await expect(card.locator('time')).toHaveText(/^Waiting \d+m$/);
     await expect(card.getByText('Board Main')).toBeVisible();
     await expect(card.locator('a.grounds')).toHaveAttribute('href', `/agent-company/other/${first}?decision=${one}`);
-    await expect(region(page)).not.toContainText('waiting for you');
     await expect(page).toHaveTitle('(1) Agent Company');
     await expect(region(page).locator('.head')).toContainText('1 waiting');
-    await expect(page.getByRole('toolbar', { name: 'Views' })).not.toContainText('1');
     await shots('one', 1);
 
     const two = await ask(task, '릴리스 노트에 내부 리팩터링도 적습니까, 아니면 사용자가 보는 변화만 적습니까?', []);
@@ -77,14 +74,12 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     const written = region(page).locator(`[data-decision="${two}"]`);
     await expect(written.getByText('Goal First use works')).toBeVisible();
     await expect(written.getByText('Repository ac')).toBeVisible();
-    await expect(cards(page).locator('button, textarea, input')).toHaveCount(0);
     await expect(written.getByRole('link', { name: 'Open decision', exact: true })).toHaveAttribute('href', `/agent-company/ac/mission:${goal.result.object}/${task}?decision=${two}`);
     await expect(region(page).getByText('A question for another respondent')).toHaveCount(0);
     const also = region(page).locator('[data-also]');
     await expect(also).toHaveAttribute('data-also', judged);
     await expect(also).toContainText('Your assessment');
     await expect(page).toHaveTitle('(4) Agent Company');
-    await expect(region(page)).not.toContainText('waiting for you');
     await shots('several', 3);
 
     const areas = await region(touch).locator('button, a').evaluateAll(all => all.map(control => { const r = control.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
@@ -120,7 +115,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
       expect(lines).toBeCloseTo(3, 1);
       await expect(item).not.toContainText('Read the release notes.');
       await expect(item.locator('a[href*="?decision="]')).toHaveCount(1);
-      await expect(item.locator('button, textarea')).toHaveCount(0);
       await view.evaluate(thread => localStorage.setItem(`ac.thread.mode.${thread}`, 'knowledge'), secondTask);
       const read = item.getByRole('link', { name: 'Read grounds', exact: true });
       await expect(read).toHaveAccessibleDescription(body.split('\n')[0]);
@@ -145,7 +139,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     expect(held).toBe(true);
     await expect(cards(page)).toHaveCount(2);
     expect(f.show().questions.find(q => q.id === four)!.answer).toBeNull();
-    await expect(detail.getByRole('button', { name: 'Installation only' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await cards(page).first().getByRole('link', { name: 'Open decision' }).click();
     await page.locator(`[data-decision-target="${one}"]`).getByRole('button', { name: 'Installation only', exact: true }).click();

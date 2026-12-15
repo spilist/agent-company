@@ -441,21 +441,24 @@ The installation choice is separate from the [review decision](#review-decision)
 
 For main's own choice set `RESPONDENT="$ME"`; to ask the commander set `RESPONDENT=commander`.
 In `GROUNDS`, say what was checked and why the change is routine or why the commander must decide. The decision history shows these grounds.
+Save the question receipt in a new file `ASK` outside the checkout.
 
 ```sh
 AC_WORKSPACE_ENDPOINT="$ENDPOINT" AC_SESSION_CREDENTIAL="$KEY" \
   "$AC" workspace ask "$TASK" "Install this change?" --grounds-file "$GROUNDS" \
-  "${pictures[@]}" --option "Install $head" --option "Hold" --respondent "$RESPONDENT"
+  "${pictures[@]}" --option "Install $head" --option "Hold" --respondent "$RESPONDENT" > "$ASK"
 ```
 
-For main's own choice, set `QUESTION` to the receipt's question ID, `CHOICE` to `Install $head` or `Hold`, `REQUEST` to a fresh key and `FILE` to a new file outside the checkout, then answer from the same session.
+For main's own choice, set `CHOICE` to `Install $head` or `Hold`, `REQUEST` to a fresh key and `FILE` to a new file outside the checkout.
+Answer from the same session using the receipt's [response basis](<../crates/ac-cli/src/workspace/Workspace Contract.md>) to avoid reading the entire workspace again.
+If the subject changed, read the new evidence and decide again.
 
 ```sh
-"$AC" workspace show "$ENDPOINT" "$KEY" |
-  jq -e --arg key "$REQUEST" --arg t "$TASK" --arg q "$QUESTION" --arg choice "$CHOICE" '
-    .threads[] | select(.id==$t) |
-    {key:$key,command:{operation:"answer",thread:$t,question:$q,basis:.basis,body:$choice}}' > "$FILE"
-"$AC" workspace apply "$ENDPOINT" "$KEY" "$FILE"
+jq -e --arg me "$ME" --arg key "$REQUEST" --arg t "$TASK" --arg choice "$CHOICE" '
+  select(.actor==$me) | .result |
+  select(.thread==$t and .actor==$me and .respondent==$me and .response_basis and (.options|index($choice))) |
+  {key:$key,command:{operation:"answer",thread:$t,question:.id,basis:.response_basis,body:$choice}}' "$ASK" > "$FILE" &&
+  "$AC" workspace apply "$ENDPOINT" "$KEY" "$FILE"
 ```
 
 Land counts main's choice only when all of these hold:

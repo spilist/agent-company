@@ -21,6 +21,11 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     if delay_ms > 0 {
         db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    } else {
+        // The mock controller never opens the journal after stop() kills a writer.
+        // Let SQLite recover before the installer measures through a read-only connection.
+        db.query_row("PRAGMA schema_version", [], |row| row.get::<_, i64>(0))
+            .unwrap();
     }
     let mut process = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env("AC_SYSTEMCTL", root.join("systemctl"))
