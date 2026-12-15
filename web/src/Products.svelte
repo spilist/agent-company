@@ -14,7 +14,7 @@
     const board = `mission:${row.goal.mission}`;
     return thread ? { href: addressOf(data, root, placeOf(data, thread), thread.id), go: () => open(thread.id) } : { href: addressOf(data, root, board), go: () => zoom(board) };
   };
-  // Linked work its goal's pulse already draws below (level 0 draws every unsettled goal) is not listed again.
+  // Linked work its goal's pulse already draws above (level 0 draws every unsettled goal) is not listed again.
   const linked = (row: Placed) => row.place === 'linked' && !row.goal.pulse?.turns.some(t => t.task === row.work.task);
   // The open-goal count goes to the first of those goals where Goals draws it, on this screen.
   function toGoals(mission: string) {
@@ -50,6 +50,8 @@
         <p class="line">{#if product.open.length || product.closing.length}<button class="jump" onclick={() => toGoals((product.open[0] ?? product.closing[0]).mission)}>{plural(product.open.length, 'open goal')}{product.closing.length ? ` · ${product.closing.length} closed awaiting a decision` : ''} ↑</button>{:else}0 open goals{/if} · {plural(product.conversations, 'conversation')}{#if repository.areas.length}{' · '}{plural(repository.areas.length, 'area')}{/if}</p>
         {#if !repository.checkout}<p class="line">No checkout on this server.</p>{/if}
         {#if product.owners.length && productDetail(product.open.length > 0)}<p class="next" data-next>Waiting on {product.owners.map(o => `${o.who} ${o.count}`).join(' · ')}</p>{/if}
+        {#if product.held}<p class="next">On hold {product.held}</p>{/if}
+        {#if product.queued}<p class="next">In queue {product.queued}</p>{/if}
         {#if product.running.some(linked)}
           <h3>Work here for goals of other products</h3>
           <ul data-linked>{#each product.running.filter(linked) as item (item.work.task)}{@render row(item)}{/each}</ul>

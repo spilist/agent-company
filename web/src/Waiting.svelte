@@ -11,7 +11,7 @@
   // screen (the server marks `pulsed`; which cards are drawn follows the repository zoomed into).
   const carded = (mission: string) => data.goals.some(g => g.mission === mission && !isSettled(g) && (!repo || g.repository === repo));
   const moved = $derived((data.waiting ?? []).filter(w => w.kind === 'work' && w.pulsed && carded(w.mission) && (!repo || productOfWait(data, w) === repo)).length);
-  type Row = { key: string; kind: 'owed' | 'needs' | 'work'; who: string; what: string; body: string | null; waiting: string | null; why: string | null; href: string | null; go: () => void | null };
+  type Row = { key: string; kind: 'owed' | 'needs' | 'work'; queued?: boolean; who: string; what: string; body: string | null; waiting: string | null; why: string | null; href: string | null; go: () => void | null };
   const owedRows = $derived.by((): Row[] => {
     return (data.owed_replies ?? []).flatMap(reply => {
       const thread = data.threads.find(t => t.id === reply.thread);
@@ -39,7 +39,7 @@
       if (wait.pulsed && carded(wait.mission)) continue;
       const place = `mission:${wait.mission}`;
       out.push({
-        key: `work:${wait.task}`, kind: 'work', who, what: wait.title,
+        key: `work:${wait.task}`, kind: 'work', queued: wait.held || wait.queued, who: wait.held ? `On hold · judge ${who}` : wait.queued ? `Queue · judge ${who}` : who, what: wait.title,
         waiting: wait.since ? waited(wait.since) : null, body: null,
         why: wait.phase === 'waiting' ? wait.why || wait.standing : wait.standing,
         href: addressOf(data, root, place, wait.thread ?? ''),
@@ -56,7 +56,7 @@
   <section class="waiting board-section" aria-label="Waiting">
     <p class="head section-title"><strong>Waiting</strong><span class="count">{rows.length}{#if moved}{` · ${moved} more under their goals`}{/if}</span></p>
     {#each rows as row (row.key)}
-      {@const label = [row.who, row.what, row.why, row.waiting ? `Waiting ${row.waiting}` : '(time not recorded)'].filter(Boolean).join(' · ')}
+      {@const label = [row.who, row.what, row.why, row.waiting ? (row.queued ? `reported ${row.waiting} ago` : `Waiting ${row.waiting}`) : '(time not recorded)'].filter(Boolean).join(' · ')}
       <p class="row" data-kind={row.kind}>
         {#if row.href && row.go}<a href={row.href} onclick={e => { const go = row.go; if (go) inside(e, go); }}>{label} ↗</a>{:else}{label}{/if}
       </p>

@@ -21,11 +21,12 @@ export interface Commission { id: string; role: 'main'; sessions: string[]; scop
 export interface Frame { id: string; thread: string; actor: string; basis: KnowledgeBasis; title: string; summary: string; next: string; attention: 'owner' | 'main' | 'commander' | 'none'; links: Target[]; evidence: { reference: string; observation: string }[]; recorded_at: string }
 /** A goal's pulse as the server derives it (Lean `pulseTurn`, `turnNext`, `turnSince`, `acceptedBefore`, `pulseShown`): accepted of all uncancelled tasks, a linked accepted result and, oldest first, whose turn each unfinished task is. */
 export interface Pulse {
+  pending_answers?: { who: string; thread: string; question: string }[];
   met: number; total: number; more: number; latest_known: boolean;
   last: { task: string; title: string; thread: string | null; at: string | null; by: string | null } | null;
-  turns: { task: string; title: string; repository: string; thread: string | null; turn: 'judge' | 'worker' | 'pickup'; who: string | null; main: boolean; former: boolean; next: 'assess' | 'resume' | 'work' | 'take'; why: string | null; since: string | null; dated_by: 'report' | 'sortie' | 'reopened' }[];
+  turns: { task: string; title: string; repository: string; thread: string | null; turn: 'judge' | 'worker' | 'pickup'; who: string | null; main: boolean; former: boolean; next: 'assess' | 'resume' | 'work' | 'take' | 'queue' | 'hold'; step?: string; why: string | null; since: string | null; dated_by: 'report' | 'sortie' | 'reopened' }[];
 }
-export interface Goal { mission: string; repository: string; title: string; closed: boolean; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; undecided: boolean; conditions: { text: string; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string }[] }
+export interface Goal { mission: string; repository: string; title: string; closed: boolean; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; queued?: boolean; held?: boolean; undecided: boolean; conditions: { text: string; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string }[] }
 /** The installed build of this store, stated apart from acceptance; `confirmed` when its measured start matches it. */
 export interface Installed { rev: string; confirmed: boolean }
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
@@ -68,7 +69,7 @@ export interface Machine {
 }
 export type BoardWait =
   | { kind: 'needs'; thread: string; session: string | null }
-  | { kind: 'work'; thread: string | null; session: string | null; mission: string; task: string; title: string; phase: 'reported' | 'waiting'; standing: string; since?: string | null; why?: string | null; pulsed?: boolean };
+  | { kind: 'work'; thread: string | null; session: string | null; mission: string; task: string; title: string; phase: 'reported' | 'waiting'; standing: string; queued?: boolean; held?: boolean; since?: string | null; why?: string | null; pulsed?: boolean };
 interface InstallSample {
   rev: string; at: number; ms: number; local_ms?: number;
   ci?: { pr: number; run: number; queue_seconds: number; run_seconds: number };

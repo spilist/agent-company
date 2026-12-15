@@ -7,10 +7,6 @@ import Translate
 namespace AcBoard
 open AcJournal (Phase phases)
 
-/-- Work that no longer changes: accepted by its consumer or cancelled. -/
-def finished : Phase → Bool
-  | .accepted | .cancelled => true
-  | _ => false
 /-- A configured decision route needs an endpoint and explicit consent. -/
 def decisionEnabled (routed endpoint consent : Bool) : Bool :=
   routed && endpoint && consent
@@ -24,16 +20,6 @@ theorem decision_push_exactly_when (routed endpoint consent decision newer : Boo
     routed = true ∧ endpoint = true ∧ consent = true ∧ decision = true ∧ newer = true := by
   simp [decisionPush, decisionEnabled, and_assoc]
 
-/-- A goal is closed once it has work and all of it is finished. -/
-def goalClosed (work : List Phase) : Bool := !work.isEmpty && work.all finished
-theorem a_goal_closes_exactly_when_it_has_work_and_all_of_it_is_finished (work : List Phase) :
-    goalClosed work = true ↔ work ≠ [] ∧ ∀ phase ∈ work, finished phase = true := by
-  cases work <;> simp [goalClosed]
-/-- Whether a new goal may open below the open-goal WIP limit: only while the open count is
-below the limit. Work under an existing goal is not a new goal and is not gated by this. -/
-def wipRoom (openCount maxOpen : Nat) : Bool := openCount < maxOpen
-theorem a_goal_opens_exactly_below_the_limit (openCount maxOpen : Nat) :
-    wipRoom openCount maxOpen = true ↔ openCount < maxOpen := by simp [wipRoom]
 /-- Whether a periodic retro is due: the last window end plus the period has been reached, in
 unix seconds read by the controller. `lastDue = 0` means no retro yet, so the first retro is due
 once the first scheduled KST time is reached. Written without an addition past `now` so the
@@ -245,10 +231,8 @@ structure Thread where
   /-- One of the conversation's questions `decides` for the viewer; Rust reads it from the same
   questions it lists as decisions. -/
   asked : Bool
-  /-- The viewer is the consumer named by the conversation's task. -/
-  consumer : Bool
-  /-- An unsettled question targets or affects this task. -/
-  undecided : Bool
+  /-- The viewer owns the next assessment according to the goal's turn. -/
+  assessing : Bool
   /-- An open question's subject changed after it was asked, so it must be asked again. -/
   outdated : Bool
   framed : Bool
@@ -274,12 +258,17 @@ theorem an_outstanding_wiki_is_cleared_by_dismissal (completed published : Bool)
 theorem a_new_proposal_is_needed_exactly_when_outstanding_without_one (outstanding proposed : Bool) : needsNewProposal outstanding proposed = true ↔ outstanding = true ∧ proposed = false := by cases outstanding <;> cases proposed <;> simp [needsNewProposal]
 theorem a_current_proposal_hides_the_action_but_keeps_the_obligation (outstanding : Bool) : needsNewProposal outstanding true = false := by cases outstanding <;> simp [needsNewProposal]
 
-def assessing (t : Thread) : Bool := t.phase == some .reported && t.consumer && !t.undecided
+def assessing (consumer questionOpen held queued : Bool) (phase : Phase) : Bool :=
+  consumer && turnNext held queued (pulseTurn false questionOpen phase) phase == .assess
+
+theorem assessment_exactly_for_unblocked_report (c u h q : Bool) (p : Phase) :
+    assessing c u h q p = (p == .reported && c && !u && !h && !q) := by
+  cases p <;> cases c <;> cases u <;> cases h <;> cases q <;> decide
 
 def status (t : Thread) : Status :=
   if t.asked then .yourDecision
   else if t.outdated then .questionStale
-  else if assessing t then .yourAssessment
+  else if t.assessing then .yourAssessment
   else if t.framed && !t.current then .newInput
   else if t.published && !t.verified then .knowledgeStale
   else match t.phase.filter finished with
@@ -295,7 +284,7 @@ def status (t : Thread) : Status :=
 
 /-- Whether the conversation is counted among those that need the viewer. -/
 def needsMe (t : Thread) : Bool :=
-  t.asked || t.outdated || (t.commander && t.framed && t.raised == .commander) || assessing t
+  t.asked || t.outdated || (t.commander && t.framed && t.raised == .commander) || t.assessing
 
 /-- What needs the viewer without a question: a stale question that must be asked again,
 an assessment that is theirs to give, or an interpretation that asks the commander to look. -/
@@ -330,7 +319,7 @@ theorem finished_work_is_never_asked_for_an_owner_or_a_look (t : Thread) (phase 
 
 theorem new_input_outranks_what_the_earlier_interpretation_asked (t : Thread)
     (framed : t.framed = true) (changed : t.current = false)
-    (quiet : t.asked = false ∧ assessing t = false ∧ t.outdated = false) :
+    (quiet : t.asked = false ∧ t.assessing = false ∧ t.outdated = false) :
     status t = .newInput := by simp [status, framed, changed, quiet]
 
 /-- The words an owed wiki is listed with. -/
@@ -451,6 +440,7 @@ rust_module rules where
   emit_fn settled
   emit_type WaitRole
   emit_fn waitRole
+  emit_fn queueStep
   emit_type Turn "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn pulseTurn
   emit_type Next "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"

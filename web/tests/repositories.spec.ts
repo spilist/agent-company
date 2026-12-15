@@ -428,9 +428,21 @@ test('the company shows each product with its decisions, owners, linked work and
       expect(earlier.accepted!.at <= later.accepted!.at).toBe(true);
       // The server dates acceptance (Lean `datesAcceptance`), so a lost assessment is a work row without `accepted`.
       const undate = (which: (task: string) => boolean) => view.goals.map(g => ({ ...g, work: g.work.map(w => which(w.task) ? { ...w, accepted: undefined } : w) }));
-      await page.route('**/api/state', route => route.fulfill({ json: { ...view, goals: undate(task => task === later.work.task) } }));
+      const held = view.waiting!.map(row => row.kind === 'work' && row.task === t.lag ? { ...row, held: true } : row);
+      expect(products({ ...view, waiting: held }).find(p => p.slug === 'overlord')).toMatchObject({ held: 1, queued: 0 });
+      const step = 'Check publication';
+      const waiting = view.waiting!.map(row => row.kind === 'work' && row.task === t.lag ? { ...row, queued: true, standing: step } : row);
+      const goals = structuredClone(undate(task => task === later.work.task));
+      for (const goal of goals) {
+        for (const work of goal.work) if (work.task === t.lag) Object.assign(work, { queued: true, standing: step });
+        for (const turn of goal.pulse?.turns ?? []) if (turn.task === t.lag) Object.assign(turn, { next: 'queue', step });
+      }
+      await page.route('**/api/state', route => route.fulfill({ json: { ...view, goals, waiting } }));
       await page.goto(`${f.origin}/agent-company/`);
       await f.whole(page);
+      await expect(overlord.locator('[data-next]')).toHaveText('Waiting on You 3');
+      await expect(overlord).toContainText('In queue 1');
+      await expect(page.locator(`main [data-turn="${t.lag}"]`)).toContainText('Queue · Check publication · judge Claude worker · Measure overlord input lag');
       await expect(kit.locator('.state')).toContainText(new RegExp(`^No open goal or work · Accepted ${earlier.work.title} \\S.* · for Find my turn on the phone in ac`));
       await expect(kit.locator('.state time')).toHaveAttribute('datetime', earlier.accepted!.at);
       await expect(kit.locator('.state a').first()).toHaveAttribute('href', new RegExp(`/${earlier.work.task}$`));
@@ -445,6 +457,8 @@ test('the company shows each product with its decisions, owners, linked work and
       await kit.screenshot({ path: info.outputPath(`mixed-all-${width}.png`) });
       await kit.locator(`[data-accepted] [data-task="${later.work.task}"] a`).click();
       await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText(later.work.title);
+      await page.goto(`${f.origin}/agent-company/overlord`);
+      await expect(page.getByRole('region', { name: 'Waiting', exact: true })).toContainText('Queue · judge fixture-claude · Measure overlord input lag · Check publication');
       // Without matching assessments, phase still establishes acceptance but cannot establish recency.
       await page.route('**/api/state', route => route.fulfill({ json: { ...view, goals: undate(() => true) } }));
       await page.goto(`${f.origin}/agent-company/`);

@@ -109,6 +109,8 @@ A live limit outside the fixed columns appears below its account when it has the
 A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
 Escape dismisses either table before closing the conversation.
 Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last.
+While another person owes a visible answer, the goal names the respondent and links to the question’s conversation once, even when that question holds several tasks. The respondent sees the decision card.
+
 Each goal shows its squares and its pulse, which the server derives once for every viewer and the phone's first read carries as it is: how many of its uncancelled tasks were accepted, as a state and never a rate; an accepted result, called the latest only when all acceptance dates are known, linked to its conversation, with how long ago and by whom, or that its time is not recorded, or that no result is accepted yet; and, oldest first, up to four unfinished tasks without an unsettled question (Lean `pulseShown`) with whose turn each is, what comes next and since which record, with the rest counted and linked to the goal's board.
 Whose turn it is follows Lean `pulseTurn`, which names the same judge or worker as the waiting list and adds running work and work no one has taken; a question about a task is drawn by its decision card and red square only.
 The age reads from the record that began the turn (Lean `turnSince`): the latest report for a judge or a wait, the take for running work, and for work waiting for pickup the later of its latest revision and its latest rejection; a missing record is named.
@@ -119,6 +121,10 @@ Squares beyond two rows stay folded, undecided ones first, until Conditions open
 The Waiting shortcut beside Goals scrolls to the first waiting list when present.
 The first screen and `ac workspace look` use the same viewer's `.waiting` list from `ac workspace show`; a row the pulse of a goal on the same screen draws (`pulsed`) is left out of Waiting, whose count says how many more are under their goals.
 A report names its judge and a conditional wait names the session assigned to its conversation.
+A product counts queued reports separately from people. A recorded installation hold takes precedence over both. The goal and the waiting list retain the judge and show the hold, and the product counts it once under On hold.
+For queued reports the goal pulse on the phone and full board shows the next queue check and names the final judge separately.
+Waiting shows the same check and judge when the goal card does not show that report.
+An independent request for a reply still counts. A question takes precedence, and installation returns the report to assessment.
 The narrower `main_brief.waiting_tasks` lists tasks in the journal's waiting phase.
 Waiting shows elapsed time from the record that began the turn (`since`) and identifies a missing time explicitly.
 The board input precedes its work history and stays behind an open conversation.

@@ -27,6 +27,10 @@ pub enum Wait {
         title: String,
         phase: Phase,
         standing: String,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        queued: bool,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        held: bool,
         /// When the current turn began (Lean `turnSince`); none when no record dates it.
         since: Option<String>,
         /// The resume condition a waiting task's latest report names.
@@ -73,6 +77,8 @@ pub fn waiting(
                 title: task.title.clone(),
                 phase: task.phase,
                 standing: task.standing.clone(),
+                queued: task.queued,
+                held: task.held,
                 since: task.since.clone(),
                 why: task.why.clone(),
                 pulsed: goal.pulse.turns.iter().any(|t| t.task == task.task),
@@ -94,11 +100,122 @@ pub fn waiting(
         .collect()
 }
 
+impl super::GoalWork {
+    pub(in crate::workspace) fn apply_hold(&mut self, paused: bool) {
+        if self.phase == Phase::Reported && !self.undecided && paused {
+            self.held = true;
+            self.standing =
+                crate::workspace::schedule::generated::follow_up(true, false, false, "");
+        }
+    }
+
+    pub(in crate::workspace) fn step(&self) -> Option<&str> {
+        (self.held || self.queued).then_some(self.standing.as_str())
+    }
+}
+
+/// The same read transaction supplies the task, gate and publication record.
+/// Compare only with the installed build. A board read never fetches Git or authorizes an action.
+pub(in crate::workspace) fn queue_steps(
+    db: &rusqlite::Connection,
+    installed: Option<&str>,
+    records: &HashMap<&str, &crate::journal::types::Task>,
+    goals: &mut [Goal],
+    mut evidence: Option<&mut serde_json::Value>,
+) -> super::Result<()> {
+    use crate::workspace::landing;
+    use rusqlite::OptionalExtension;
+    use serde_json::Value;
+
+    let enabled = landing::serial::enabled();
+    if (!enabled && evidence.is_none()) || !db.table_exists(None, "landing_progress")? {
+        return Ok(());
+    }
+    let installed = installed.filter(|s| landing::oid(s));
+    let checks = db.table_exists(None, "landing_checks")?;
+    let mut query = db.prepare(if checks {
+        "SELECT p.status, c.snapshot FROM landing_progress p
+         LEFT JOIN landing_checks c ON c.report=p.report WHERE p.task=?1 AND p.report=?2"
+    } else {
+        "SELECT status, NULL FROM landing_progress WHERE task=?1 AND report=?2"
+    })?;
+    for row in goals
+        .iter_mut()
+        .flat_map(|g| &mut g.work)
+        .filter(|w| w.phase == Phase::Reported && w.repository == "ac")
+    {
+        let Some(report) = records.get(row.task.as_str()).and_then(|t| {
+            t.reports
+                .iter()
+                .find(|r| Some(&r.id) == t.latest_report.as_ref())
+        }) else {
+            continue;
+        };
+        if report.commit.is_none() || report.outcome != crate::journal::types::Outcome::Delivered {
+            continue;
+        }
+        let mode = landing::serial::queue_mode(
+            report
+                .evidence
+                .iter()
+                .map(|e| (Some(e.reference.as_str()), Some(e.observation.as_str()))),
+        );
+        let pass = report
+            .gate
+            .as_ref()
+            .is_some_and(|g| g.status == crate::journal::GateStatus::Pass);
+        let eligible = landing::generated::serial_entry(pass, mode.is_some(), &mode);
+        let (status, snapshot) = query
+            .query_row([&row.task, &report.id], |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                ))
+            })
+            .optional()?
+            .unwrap_or_default();
+        let check: Value = snapshot
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or_default();
+        let base = check["base"].as_str().filter(|s| landing::oid(s));
+        if let (Some(hints), Some(status)) = (evidence.as_deref_mut(), status.as_deref()) {
+            let mut hint = serde_json::json!({"status":status});
+            if status == "active" && check.is_object() {
+                hint["publishing"] = (check["publishing"] == true).into();
+                if let (Some(base), Some(head)) =
+                    (base, check["head"].as_str().filter(|s| landing::oid(s)))
+                {
+                    hint["base"] = base.into();
+                    hint["head"] = head.into();
+                }
+            }
+            hints[&report.id] = hint;
+        }
+        if let Some(step) = super::generated::queue_step(
+            row.undecided,
+            enabled && checks && eligible,
+            !landing::supervisor::pending(status.as_deref()),
+            check["publishing"] == true,
+            check["ready"] == true,
+            base.is_some() && installed.is_some(),
+            base != installed,
+        ) {
+            row.queued = true;
+            row.standing = step;
+        }
+    }
+    Ok(())
+}
+
 /// Fills each goal's pulse, and each task's `since` and `why`, for every viewer alike: whose turn
 /// each task is (Lean `pulseTurn`, who by `turnWho`), what comes next (`turnNext`), the record that
 /// dates the turn (`turnSince`, `reopenedAt`), oldest first (`pulseBefore`) up to `pulseShown`,
 /// and the goal’s first acceptance. Only an actual binding establishes a main tenure.
 pub fn pulse(
+    installed: Option<&str>,
+    questions: &[super::QuestionView],
+    comments: &[crate::workspace::types::Comment],
     goals: &mut [Goal],
     threads: &[Thread],
     journal: &Journal,
@@ -124,6 +241,7 @@ pub fn pulse(
         })
         .collect();
     let records: HashMap<_, _> = journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
+    queue_steps(db, installed, &records, goals, None)?;
     // Milliseconds since the epoch, as the Lean rules compare them; an unreadable time is undated.
     let unix = |at: &Option<String>| {
         at.as_deref()
@@ -138,6 +256,25 @@ pub fn pulse(
         for work in &mut goal.work {
             let thread = by_task.get(work.task.as_str());
             let record = records.get(work.task.as_str());
+            if work.phase == Phase::Reported
+                && !work.undecided
+                && let Some(report) = record.and_then(|t| t.latest_report.as_deref())
+            {
+                let wait = crate::workspace::landing::manual::report_wait(
+                    questions,
+                    &work.task,
+                    report,
+                    || {
+                        Ok(serde_json::json!(
+                            comments
+                                .iter()
+                                .filter(|c| c.thread == work.task)
+                                .collect::<Vec<_>>()
+                        ))
+                    },
+                )?;
+                work.apply_hold(wait.is_some());
+            }
             // The consumer's acceptance of the report the task stands on (Lean `datesAcceptance`).
             work.accepted = record.and_then(|task| {
                 let a = task.assessments.iter().rev().find(|a| {
@@ -191,7 +328,7 @@ pub fn pulse(
                 }
                 Since::None => None,
             });
-            let next = generated::turn_next(turn, work.phase);
+            let next = generated::turn_next(work.held, work.queued, turn, work.phase);
             work.why = (next == generated::Next::Resume)
                 .then(|| record.and_then(|task| task.reports.last()?.resume_when.clone()))
                 .flatten();
@@ -212,6 +349,7 @@ pub fn pulse(
                 }),
                 who,
                 next,
+                step: work.step().map(str::to_owned),
                 why: work.why.clone(),
                 since: work.since.clone(),
                 dated_by,
@@ -230,7 +368,29 @@ pub fn pulse(
         let shown = usize::try_from(generated::pulse_shown()).unwrap_or(usize::MAX);
         let more = turns.len().saturating_sub(shown) as u64;
         turns.truncate(shown);
+        // Only questions visible to this reader. Their own questions already have decision cards.
+        let pending_answers = questions
+            .iter()
+            .filter(|q| q.state == generated::Asking::Waiting)
+            .filter_map(|q| {
+                let question = &q.question;
+                let thread = threads.iter().find(|t| t.id == question.thread)?;
+                let target = super::object(&thread.target);
+                let affects: Vec<_> = question.affects.iter().filter_map(super::object).collect();
+                goal.work
+                    .iter()
+                    .any(|w| {
+                        w.undecided && generated::undecided(&w.task, &target, &affects, q.state)
+                    })
+                    .then(|| super::PendingAnswer {
+                        who: question.respondent.clone(),
+                        thread: thread.id.clone(),
+                        question: question.id.clone(),
+                    })
+            })
+            .collect();
         goal.pulse = Pulse {
+            pending_answers,
             met: goal.met,
             total: (goal.work.len() as u64).saturating_sub(goal.dropped),
             latest_known: generated::latest_known(dated, goal.met),

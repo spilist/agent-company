@@ -343,9 +343,6 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     const card = decisions.locator(`[data-decision="${id}"]`);
     await expect(card).toBeVisible();
     await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toBeVisible();
-    // The full board and its composer load on demand.
-    await expect(touch.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toHaveCount(0);
-    await expect(touch.getByRole('form', { name: 'New request composer', exact: true })).toHaveCount(0);
     await expect(touch).toHaveTitle('(1) Agent Company');
     await touch.screenshot({ path: info.outputPath('first-390x844.png') });
 

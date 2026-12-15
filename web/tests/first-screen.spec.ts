@@ -254,7 +254,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     const dropped = await make('Dropped part');
     await f.apply('commander', { operation: 'cancel', task: dropped, expected: f.thread(dropped).basis.task!.expected, reason: 'No longer needed.' });
     const late = [await make('Ready part 1'), await make('Ready part 2'), await make('Ready part 3', `${conditions}\n13. ${long}`)];
-    // A small goal in a later area; its only task is reported, so Waiting lists it.
+    // A small goal in a later area has one report for the viewer.
     const own = (await f.apply('commander', { operation: 'open', title: 'Readable board on a phone', body: 'Readable board on a phone', requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object as string;
     const small = f.show().goals.find(g => g.work.some(w => w.task === own))!.mission;
     await f.apply('commander', { operation: 'place_goal', mission: large, area: 'board', previous: null, reason: 'This goal concerns the board.' });
@@ -297,10 +297,15 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
       await expect(big.locator('[data-turn]').first()).toContainText(/^Nobody yet · not taken yet · Observe the journey · ready for pickup \d+m/);
       await expect(big.locator('[data-turn]').nth(1)).toContainText(/^You · to assess the report · Reported part 1 · reported \d+m ago/);
       await expect(big.locator('.more')).toHaveText('+3 more on the goal board ↗');
-      const clip = await big.locator('.squares-row .squares').evaluate(el => [el.clientHeight, el.scrollHeight]);
-      expect(clip[0]).toBeLessThanOrEqual(34);
+      const clip = await big.locator('.squares-row .squares').evaluate(el => {
+        const bottom = el.getBoundingClientRect().bottom;
+        const visible = Array.from(el.children).filter(square => square.getBoundingClientRect().top < bottom);
+        return { rows: new Set(visible.map(square => square.getBoundingClientRect().top)).size, folded: el.scrollHeight > el.clientHeight };
+      });
+      expect(clip.rows).toBeGreaterThan(0);
+      expect(clip.rows).toBeLessThanOrEqual(2);
       // 135 squares fill more than two rows only on the phone.
-      if (p.viewportSize()!.width < 900) expect(clip[1]).toBeGreaterThan(clip[0]!);
+      if (p.viewportSize()!.width < 900) expect(clip.folded).toBe(true);
       // Each turn is drawn once: Waiting leaves out what the goal cards draw.
       for (const task of [own, ...late]) expect(await p.locator(`main [data-turn="${task}"]`).count()).toBeLessThanOrEqual(1);
       await expect(p.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
@@ -332,6 +337,19 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
         expect(await card.locator('[data-turn]').evaluateAll(rows => rows.map(row => row.getAttribute('data-turn')))).toEqual(expected);
         await expect(p.locator('[data-decision]', { hasText: 'Which part should go first?' })).toHaveCount(pending ? 1 : 0);
       }
+    }
+    // The only report is held by someone else's question, including on the first phone read.
+    const other = await f.apply('fixture-codex', { operation: 'question', thread: own, basis: f.thread(own).basis, body: 'Check this result?', options: [], respondent: 'fixture-codex', affects: [{ kind: 'task', id: own }], supersedes: null });
+    for (const p of pages) {
+      await p.goto(`${f.origin}/agent-company/`);
+      const link = p.locator(`main [data-pulse="${small}"] [data-respondent="fixture-codex"] a`);
+      await expect(link).toHaveText('Waiting for Codex worker to answer ↗');
+      await expect(link).toHaveAttribute('href', new RegExp(`/${own}$`));
+    }
+    await f.apply('fixture-codex', { operation: 'answer', thread: own, question: other.key, basis: other.result.response_basis, body: 'Checked.' });
+    for (const p of pages) {
+      await p.goto(`${f.origin}/agent-company/`);
+      await expect(p.locator(`main [data-pulse="${small}"] [data-turn="${own}"]`)).toContainText('You · to assess the report');
     }
     // A question on a late task and one on accepted work turn squares red; the question is drawn by its
     // decision card, never as a second row on the goal.
@@ -416,8 +434,7 @@ test('a tall waiting list does not push Goals off the first screen of the full b
     await expect(owed.locator('[data-owed]').filter({ hasText: 'Tall waiting message' })).toHaveCount(5);
     await expect(goals).toContainText('First use works');
     // Goal rows themselves fit on the first screen at phone portrait, not just the header.
-    const goalsBox = await goals.locator('[data-goal]').first().boundingBox();
-    expect(goalsBox && goalsBox.y + goalsBox.height <= 844, 'goal row fits the 844px first screen').toBe(true);
+    await expect(goals.locator('[data-goal]').first()).toBeInViewport({ ratio: 1 });
     const [d, g, o] = await Promise.all([decisions, goals, owed].map(section => section.evaluate(el => el.getBoundingClientRect().top)));
     expect(g, 'goals after decisions').toBeGreaterThan(d);
     expect(o, 'owed after goals').toBeGreaterThan(g);
@@ -582,8 +599,7 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     const deskRow = wide.locator(`main [data-turn="${judged}"]`);
     await expect(deskRow).toHaveCount(1);
     expect((await deskRow.innerText()).replace(/\d+m/g, 'N')).toBe(phoneText);
-    await expect(wide.locator('main .waiting .row', { hasText: long.slice(0, 40) })).toHaveCount(0);
-    await expect(wide.locator(`main [data-task="${judged}"]`)).toHaveCount(0);
+    await expect(wide.locator('main').getByRole('link').filter({ hasText: long })).toHaveCount(1);
     // Opening the row reaches the original conversation of the work.
     await deskRow.getByRole('link').click();
     await expect(wide.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText('Ready for the judge.');

@@ -66,6 +66,10 @@ pub struct GoalWork {
     pub phase: crate::journal::generated::Phase,
     pub label: String,
     pub standing: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub queued: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
     pub undecided: bool,
     /// The task's numbered completion conditions, each drawn as one square.
     pub conditions: Vec<GoalCondition>,
@@ -124,6 +128,8 @@ pub struct Acceptance {
 /// `pulseShown`). Counts are states, not a rate; installation is not recorded per task.
 #[derive(Debug, Default, Serialize)]
 pub struct Pulse {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pending_answers: Vec<PendingAnswer>,
     /// Accepted tasks (Lean `met`) of all uncancelled ones (`total`); a state, never a rate.
     pub met: u64,
     pub total: u64,
@@ -134,6 +140,13 @@ pub struct Pulse {
     pub turns: Vec<PulseTurn>,
     /// Unfinished tasks beyond the shown turns.
     pub more: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PendingAnswer {
+    pub who: String,
+    pub thread: String,
+    pub question: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -160,6 +173,8 @@ pub struct PulseTurn {
     /// The session held the main commission and is no longer a live main (Lean `formerMain`).
     pub former: bool,
     pub next: generated::Next,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub step: Option<String>,
     /// The resume condition of a waiting task, as its latest report names it.
     pub why: Option<String>,
     pub since: Option<String>,

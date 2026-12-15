@@ -23,6 +23,8 @@ mod mcp;
 mod one_question;
 #[path = "partition_tests.rs"]
 mod partition_tests;
+#[path = "premortem.rs"]
+mod premortem;
 #[path = "promise_tests.rs"]
 mod promise_tests;
 #[path = "push_delivery.rs"]

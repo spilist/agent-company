@@ -3,6 +3,43 @@ import Emit
 namespace AcBoard
 open AcJournal (Phase phases)
 
+/-- Work that no longer changes: accepted by its consumer or cancelled. -/
+def finished : Phase → Bool
+  | .accepted | .cancelled => true
+  | _ => false
+
+/-- A goal is closed once it has work and all of it is finished. -/
+def goalClosed (work : List Phase) : Bool := !work.isEmpty && work.all finished
+theorem a_goal_closes_exactly_when_it_has_work_and_all_of_it_is_finished (work : List Phase) :
+    goalClosed work = true ↔ work ≠ [] ∧ ∀ phase ∈ work, finished phase = true := by
+  cases work <;> simp [goalClosed]
+/-- Whether a new goal may open below the open-goal WIP limit: only while the open count is
+below the limit. Work under an existing goal is not a new goal and is not gated by this. -/
+def wipRoom (openCount maxOpen : Nat) : Bool := openCount < maxOpen
+theorem a_goal_opens_exactly_below_the_limit (openCount maxOpen : Nat) :
+    wipRoom openCount maxOpen = true ↔ openCount < maxOpen := by simp [wipRoom]
+
+/-- An automatic report keeps its judge. Until installation is recorded,
+    its next check is about the queue. An open question takes precedence. -/
+def queueStep (asked eligible done publishing ready compared different : Bool) : Option String :=
+  if asked || !eligible || done then none
+  else if publishing then some "Check publication"
+  else if ready then some "Check final verification"
+  else if !compared then some "Check queue status"
+  else if different then some "Recheck base · differs from installed version"
+  else some "Check review and installation decision"
+
+theorem queue_step_exactly_while_pending (a e d p r c b : Bool) :
+    (queueStep a e d p r c b).isSome = (!a && e && !d) := by
+  cases a <;> cases e <;> cases d <;> cases p <;> cases r <;> cases c <;> cases b <;> decide
+
+theorem decision_check_needs_matching_base (a e d p r c b : Bool)
+    (h : queueStep a e d p r c b = some "Check review and installation decision") :
+    c = true ∧ b = false := by
+  unfold queueStep at h
+  repeat' split at h <;> simp_all
+
+
 /-- The person who can move work on the first screen. A pending decision
 already has a row of its own. -/
 inductive WaitRole where
@@ -59,18 +96,23 @@ theorem no_turn_iff (closed decided : Bool) (phase : Phase) :
 condition its report names, a running worker works, and someone takes work no one has taken; no
 one is pending. -/
 inductive Next where
-  | assess | resume | work | take | none
+  | hold | queue | assess | resume | work | take | none
   deriving Repr, DecidableEq
 
-def turnNext : Turn → Phase → Next
-  | .judge, _ => .assess
+def turnNext (held queued : Bool) : Turn → Phase → Next
+  | .judge, _ => if held then .hold else if queued then .queue else .assess
   | .worker, .waiting => .resume
   | .worker, _ => .work
   | .pickup, _ => .take
   | .none, _ => .none
 
+theorem queued_judgement_waits_for_the_queue (p : Phase) : turnNext false true .judge p = .queue := by rfl
+
+theorem a_hold_precedes_queue_and_assessment (q : Bool) (p : Phase) :
+    turnNext true q .judge p = .hold := by rfl
+
 def Next.name : Next → String
-  | .assess => "assess" | .resume => "resume" | .work => "work" | .take => "take"
+  | .hold => "hold" | .queue => "queue" | .assess => "assess" | .resume => "resume" | .work => "work" | .take => "take"
   | .none => "none"
 
 /-- The record that dates when a turn began: the latest report for a judge or a wait, the take of

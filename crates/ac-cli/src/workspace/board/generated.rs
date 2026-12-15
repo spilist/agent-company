@@ -348,6 +348,26 @@ pub fn wait_role(closed: bool, decided: bool, phase: Phase) -> WaitRole {
     }
 }
 
+/// An automatic report keeps its judge. Until installation is recorded,
+/// its next check is about the queue. An open question takes precedence.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn queue_step(asked: bool, eligible: bool, done: bool, publishing: bool, ready: bool, compared: bool, different: bool) -> Option<String> {
+    if (asked || !eligible) || done {
+        None
+    } else if publishing {
+        Some("Check publication".to_owned())
+    } else if ready {
+        Some("Check final verification".to_owned())
+    } else if !compared {
+        Some("Check queue status".to_owned())
+    } else if different {
+        Some("Recheck base · differs from installed version".to_owned())
+    } else {
+        Some("Check review and installation decision".to_owned())
+    }
+}
+
 /// Whose turn an unfinished task of a goal is on the home's goal pulse. It extends `waitRole`: the
 /// judge once the task is reported, its worker while it waits on a condition or runs, and nobody's
 /// yet while it waits for pickup. A question about the task is drawn only by its own decision card and
@@ -387,6 +407,8 @@ pub fn pulse_turn(closed: bool, decided: bool, phase: Phase) -> Turn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Next {
+    Hold,
+    Queue,
     Assess,
     Resume,
     Work,
@@ -396,9 +418,17 @@ pub enum Next {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn turn_next(x: Turn, x_1: Phase) -> Next {
+pub fn turn_next(held: bool, queued: bool, x: Turn, x_1: Phase) -> Next {
     match (x, x_1) {
-        (Turn::Judge, _) => Next::Assess,
+        (Turn::Judge, _) => {
+            if held {
+                Next::Hold
+            } else if queued {
+                Next::Queue
+            } else {
+                Next::Assess
+            }
+        }
         (Turn::Worker, Phase::Waiting) => Next::Resume,
         (Turn::Worker, _) => Next::Work,
         (Turn::Pickup, _) => Next::Take,
@@ -531,10 +561,8 @@ pub struct Thread {
     /// One of the conversation's questions `decides` for the viewer; Rust reads it from the same
     /// questions it lists as decisions.
     pub asked: bool,
-    /// The viewer is the consumer named by the conversation's task.
-    pub consumer: bool,
-    /// An unsettled question targets or affects this task.
-    pub undecided: bool,
+    /// The viewer owns the next assessment according to the goal's turn.
+    pub assessing: bool,
     /// An open question's subject changed after it was asked, so it must be asked again.
     pub outdated: bool,
     pub framed: bool,
@@ -568,8 +596,8 @@ pub fn needs_new_proposal(outstanding: bool, proposed: bool) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn assessing(t: &Thread) -> bool {
-    ((t.phase == Some(Phase::Reported)) && t.consumer) && !t.undecided
+pub fn assessing(consumer: bool, question_open: bool, held: bool, queued: bool, phase: Phase) -> bool {
+    consumer && (turn_next(held, queued, pulse_turn(false, question_open, phase), phase) == Next::Assess)
 }
 
 #[rustfmt::skip]
@@ -579,7 +607,7 @@ pub fn status(t: &Thread) -> Status {
         Status::YourDecision
     } else if t.outdated {
         Status::QuestionStale
-    } else if assessing(t) {
+    } else if t.assessing {
         Status::YourAssessment
     } else if t.framed && !t.current {
         Status::NewInput
@@ -620,7 +648,7 @@ pub fn status(t: &Thread) -> Status {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn needs_me(t: &Thread) -> bool {
-    ((t.asked || t.outdated) || ((t.commander && t.framed) && (t.raised == Attention::Commander))) || assessing(t)
+    ((t.asked || t.outdated) || ((t.commander && t.framed) && (t.raised == Attention::Commander))) || t.assessing
 }
 
 /// What needs the viewer without a question: a stale question that must be asked again,
@@ -1011,6 +1039,8 @@ impl crate::test_lean::Case for Turn {
 impl crate::test_lean::Case for Next {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
+            "Hold" => Self::Hold,
+            "Queue" => Self::Queue,
             "Assess" => Self::Assess,
             "Resume" => Self::Resume,
             "Work" => Self::Work,
@@ -1021,6 +1051,8 @@ impl crate::test_lean::Case for Next {
     }
     fn show(&self) -> serde_json::Value {
         match self {
+            Self::Hold => serde_json::json!(["Hold"]),
+            Self::Queue => serde_json::json!(["Queue"]),
             Self::Assess => serde_json::json!(["Assess"]),
             Self::Resume => serde_json::json!(["Resume"]),
             Self::Work => serde_json::json!(["Work"]),
@@ -1094,10 +1126,10 @@ impl crate::test_lean::Case for Status {
 #[rustfmt::skip]
 impl crate::test_lean::Case for Thread {
     fn read(value: &serde_json::Value) -> Self {
-        Self { asked: crate::test_lean::Case::read(&value[0]), consumer: crate::test_lean::Case::read(&value[1]), undecided: crate::test_lean::Case::read(&value[2]), outdated: crate::test_lean::Case::read(&value[3]), framed: crate::test_lean::Case::read(&value[4]), current: crate::test_lean::Case::read(&value[5]), raised: crate::test_lean::Case::read(&value[6]), published: crate::test_lean::Case::read(&value[7]), verified: crate::test_lean::Case::read(&value[8]), phase: crate::test_lean::Case::read(&value[9]), owned: crate::test_lean::Case::read(&value[10]), commander: crate::test_lean::Case::read(&value[11]), pending: crate::test_lean::Case::read(&value[12]) }
+        Self { asked: crate::test_lean::Case::read(&value[0]), assessing: crate::test_lean::Case::read(&value[1]), outdated: crate::test_lean::Case::read(&value[2]), framed: crate::test_lean::Case::read(&value[3]), current: crate::test_lean::Case::read(&value[4]), raised: crate::test_lean::Case::read(&value[5]), published: crate::test_lean::Case::read(&value[6]), verified: crate::test_lean::Case::read(&value[7]), phase: crate::test_lean::Case::read(&value[8]), owned: crate::test_lean::Case::read(&value[9]), commander: crate::test_lean::Case::read(&value[10]), pending: crate::test_lean::Case::read(&value[11]) }
     }
     fn show(&self) -> serde_json::Value {
-        serde_json::json!([crate::test_lean::Case::show(&self.asked), crate::test_lean::Case::show(&self.consumer), crate::test_lean::Case::show(&self.undecided), crate::test_lean::Case::show(&self.outdated), crate::test_lean::Case::show(&self.framed), crate::test_lean::Case::show(&self.current), crate::test_lean::Case::show(&self.raised), crate::test_lean::Case::show(&self.published), crate::test_lean::Case::show(&self.verified), crate::test_lean::Case::show(&self.phase), crate::test_lean::Case::show(&self.owned), crate::test_lean::Case::show(&self.commander), crate::test_lean::Case::show(&self.pending)])
+        serde_json::json!([crate::test_lean::Case::show(&self.asked), crate::test_lean::Case::show(&self.assessing), crate::test_lean::Case::show(&self.outdated), crate::test_lean::Case::show(&self.framed), crate::test_lean::Case::show(&self.current), crate::test_lean::Case::show(&self.raised), crate::test_lean::Case::show(&self.published), crate::test_lean::Case::show(&self.verified), crate::test_lean::Case::show(&self.phase), crate::test_lean::Case::show(&self.owned), crate::test_lean::Case::show(&self.commander), crate::test_lean::Case::show(&self.pending)])
     }
 }
 
@@ -1177,8 +1209,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "untouched" => untouched(Case::read(&args[0]), &<Vec<Phase>>::read(&args[1])).show(),
         "settled" => settled(Case::read(&args[0]), Case::read(&args[1])).show(),
         "wait_role" => wait_role(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "queue_step" => queue_step(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "pulse_turn" => pulse_turn(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "turn_next" => turn_next(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "turn_next" => turn_next(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "turn_since" => turn_since(Case::read(&args[0]), Case::read(&args[1])).show(),
         "reopened_at" => reopened_at(Case::read(&args[0]), Case::read(&args[1])).show(),
         "pulse_before" => pulse_before(Case::read(&args[0]), Case::read(&args[1])).show(),
@@ -1190,7 +1223,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "dates_acceptance" => dates_acceptance(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "wiki_outstanding" => wiki_outstanding(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "needs_new_proposal" => needs_new_proposal(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "assessing" => assessing(&<Thread>::read(&args[0])).show(),
+        "assessing" => assessing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "status" => status(&<Thread>::read(&args[0])).show(),
         "needs_me" => needs_me(&<Thread>::read(&args[0])).show(),
         "also_needs_me" => also_needs_me(&<Thread>::read(&args[0])).show(),

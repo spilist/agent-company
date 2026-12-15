@@ -214,6 +214,13 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
                 for turn in g["pulse"]["turns"].as_array().into_iter().flatten() {
                     sessions.extend(text(&turn["who"]));
                 }
+                for answer in g["pulse"]["pending_answers"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    sessions.extend(text(&answer["who"]));
+                }
                 sessions.extend(text(&g["pulse"]["last"]["by"]));
             }
             row

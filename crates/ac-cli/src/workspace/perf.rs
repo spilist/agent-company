@@ -92,7 +92,7 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-fn installed_rev(store: &Path) -> Option<String> {
+pub(super) fn installed_rev(store: &Path) -> Option<String> {
     let text = fs::read_to_string(store.join("runtime/current/revision")).ok()?;
     let rev = text.trim().to_string();
     if rev.is_empty() { None } else { Some(rev) }
@@ -436,10 +436,11 @@ pub struct Installed {
     pub confirmed: bool,
 }
 
-pub(crate) fn installed(store: &Path, status: &Perf) -> Option<Installed> {
-    let rev = installed_rev(store)?;
-    Some(Installed {
-        confirmed: status.rev.as_deref() == Some(rev.as_str()),
+pub(super) fn projection(store: &Path) -> (Perf, Option<Installed>) {
+    let perf = status(store);
+    let installed = installed_rev(store).map(|rev| Installed {
+        confirmed: perf.rev.as_deref() == Some(rev.as_str()),
         rev,
-    })
+    });
+    (perf, installed)
 }

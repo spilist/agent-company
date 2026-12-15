@@ -7,7 +7,7 @@ export interface Placed { goal: Goal; work: Work; place: Exclude<Place, 'none'>;
 /** A product as the company board draws it: whole while something is open there, otherwise one line. */
 export interface Product {
   slug: string; line: boolean; open: Goal[]; closing: Goal[]; running: Placed[]; accepted: Placed[];
-  owners: { who: string; count: number }[]; conversations: number;
+  held: number; queued: number; owners: { who: string; count: number }[]; conversations: number;
 }
 
 // The first read of a phone carries goals without their work; a conversation then stays with its board.
@@ -55,14 +55,17 @@ export function products(data: Workspace): Product[] {
     // The server emits one wait per task. Only the viewer's own row can overlap yours.
     const counts = new Map<string | null, number>();
     if (yours.size) counts.set(data.actor, yours.size);
+    let queued = 0, held = 0;
     for (const wait of data.waiting ?? []) {
       if (productOfWait(data, wait) !== slug) continue;
+      if (wait.kind === 'work' && wait.held) { held++; continue; }
+      if (wait.kind === 'work' && wait.queued) { queued++; continue; }
       if (!additionalWait(wait.session === data.actor, wait.thread !== null && yours.has(wait.thread))) continue;
       counts.set(wait.session, (counts.get(wait.session) ?? 0) + 1);
     }
     const owners = Array.from(counts, ([session, count]) => ({ who: productActor(data, session), count }));
     return {
-      slug, line: productLine(own.length > 0, running.length > 0, owners.length > 0),
+      slug, held, queued, line: productLine(own.length > 0, running.length > 0, owners.length + held + queued > 0),
       open: own.filter(g => !g.closed), closing: own.filter(g => g.closed), running, accepted, owners,
       conversations: [...homes.values()].filter(home => home === slug).length,
     };
