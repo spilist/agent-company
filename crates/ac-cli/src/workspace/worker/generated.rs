@@ -1,4 +1,5 @@
 // Generated from journal/spec/Worker.lean.
+use crate::journal::generated::Phase;
 /// Trust is granted only by recorded consent for this machine and agent. A pre-existing entry
 /// is never owned by ac, and revocation removes only an entry ac previously added.
 #[rustfmt::skip]
@@ -111,19 +112,37 @@ pub fn restart_key(attempt: bool, routed: bool, before: u64, current: u64, same_
     (((attempt && routed) && (before < current)) && (current == before.checked_add(1).expect("a number past a u64"))) && same_generation
 }
 
-/// A restart is overtaken when main moved its report's task back to ready in the same work
-/// generation. A wait (waiting or uncertain) needs a later revision; ready after a wait already
-/// implies one, so the comparison only guards bad data. A repair of a delivered, committed report
-/// is overtaken at the same revision too: there only a reject reached ready
-/// (`reported_to_ready_at_the_same_revision_is_a_reject`), and a later revision is a revise,
-/// including one made by the attempt's own assignment, which the receipt check excludes.
+/// Work can only restart through a new claim once it leaves the live phases.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn overtaken(repair: bool, paused: bool, delivered: bool, committed: bool, before: u64, current: u64, same_generation: bool) -> bool {
-    same_generation && (if repair {
-        (delivered && committed) && (before <= current)
+pub fn idle(x: Phase) -> bool {
+    match x {
+        Phase::Ready => true,
+        Phase::Cancelled => true,
+        Phase::Accepted => true,
+        _ => false,
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn committed_delivery(delivered: bool, committed: bool) -> bool {
+    delivered && committed
+}
+
+/// In the same generation, a repair can also end by rejection without a revision.
+/// A paused task can be cancelled without first returning to ready.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn overtaken(phase: Phase, repair: bool, paused: bool, shipped: bool, before: u64, current: u64, same_generation: bool) -> bool {
+    ((same_generation && idle(phase)) && (before <= current)) && (if repair {
+        shipped
     } else {
-        paused && (before < current)
+        paused && (match phase {
+            Phase::Cancelled => true,
+            Phase::Ready => before < current,
+            _ => false,
+        })
     })
 }
 
@@ -410,6 +429,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "landing_full" => landing_full(Case::read(&args[0])).show(),
         "seat_act" => seat_act(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "restart_key" => restart_key(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "idle" => idle(Case::read(&args[0])).show(),
+        "committed_delivery" => committed_delivery(Case::read(&args[0]), Case::read(&args[1])).show(),
         "overtaken" => overtaken(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "restart_evidence" => restart_evidence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),

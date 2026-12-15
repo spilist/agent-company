@@ -1,6 +1,6 @@
 import Lean
 import Translate
-import Contract
+import Emit
 
 namespace AcWorker
 
@@ -120,36 +120,48 @@ structure Facts where
 def restartKey (attempt routed : Bool) (before current : Nat) (sameGeneration : Bool) : Bool :=
   attempt && routed && before < current && current == before + 1 && sameGeneration
 
-/-- A restart is overtaken when main moved its report's task back to ready in the same work
-    generation. A wait (waiting or uncertain) needs a later revision; ready after a wait already
-    implies one, so the comparison only guards bad data. A repair of a delivered, committed report
-    is overtaken at the same revision too: there only a reject reached ready
-    (`reported_to_ready_at_the_same_revision_is_a_reject`), and a later revision is a revise,
-    including one made by the attempt's own assignment, which the receipt check excludes. -/
-def overtaken (repair paused delivered committed : Bool) (before current : Nat)
-    (sameGeneration : Bool) : Bool :=
-  sameGeneration &&
-    (if repair then delivered && committed && before ≤ current else paused && before < current)
+open AcJournal (Phase)
 
-theorem a_rejected_repair_is_overtaken (n : Nat) : overtaken true false true true n n true = true := by
-  simp [overtaken]
-
-theorem a_rejected_wait_needs_a_revision (n : Nat) (p : Bool) :
-    overtaken false p false false n n true = false := by
-  simp [overtaken]
-
-theorem a_repair_needs_a_delivered_committed_report (p d c : Bool) (b n : Nat)
-    (missing : d = false ∨ c = false) : overtaken true p d c b n true = false := by
-  rcases missing with h | h <;> simp [overtaken, h]
-
-theorem a_new_generation_is_never_overtaken (r p d c : Bool) (b n : Nat) :
-    overtaken r p d c b n false = false := by
-  simp [overtaken]
-
-/-- Phases from which no report is pending: work restarts only through a claim. -/
-def idle : AcJournal.Phase → Bool
+/-- Work can only restart through a new claim once it leaves the live phases. -/
+def idle : Phase → Bool
   | .ready | .cancelled | .accepted => true
   | _ => false
+
+def committedDelivery (delivered committed : Bool) : Bool := delivered && committed
+
+/-- In the same generation, a repair can also end by rejection without a revision.
+A paused task can be cancelled without first returning to ready. -/
+def overtaken (phase : Phase) (repair paused shipped : Bool) (before current : Nat)
+    (sameGeneration : Bool) : Bool :=
+  sameGeneration && idle phase && before ≤ current &&
+    (if repair then shipped else
+      paused && (match phase with
+        | .cancelled => true
+        | .ready => decide (before < current)
+        | _ => false))
+
+theorem a_rejected_repair_is_overtaken (n : Nat) :
+    overtaken .ready true false true n n true = true := by simp [overtaken, idle]
+
+theorem a_rejected_wait_needs_a_revision (n : Nat) (p : Bool) :
+    overtaken .ready false p false n n true = false := by simp [overtaken, idle]
+
+theorem a_repair_needs_a_delivered_committed_report (phase : Phase) (p d c : Bool) (b n : Nat)
+    (missing : d = false ∨ c = false) : overtaken phase true p (committedDelivery d c) b n true = false := by
+  rcases missing with h | h <;> simp [overtaken, committedDelivery, h]
+
+theorem a_new_generation_is_never_overtaken (phase : Phase) (r p d : Bool) (b n : Nat) :
+    overtaken phase r p d b n false = false := by simp [overtaken]
+
+theorem live_work_is_never_overtaken (phase : Phase) (r p d same : Bool) (b n : Nat)
+    (live : idle phase = false) : overtaken phase r p d b n same = false := by
+  simp [overtaken, live]
+
+theorem closing_work_displaces_its_pending_restart (n : Nat) :
+    overtaken .cancelled false true false n n true = true ∧
+    overtaken .cancelled true false true n n true = true ∧
+    overtaken .accepted true false true n n true = true := by
+  simp [overtaken, idle]
 
 /-- Leaving reported for ready without a new revision is exactly the consumer's reject. -/
 theorem reported_to_ready_at_the_same_revision_is_a_reject (s next : AcJournal.State)
@@ -328,6 +340,8 @@ rust_module rules where
   emit_fn seatAct
   emit_type Facts
   emit_fn restartKey
+  emit_fn idle
+  emit_fn committedDelivery
   emit_fn overtaken
   emit_fn restartEvidence
   emit_fn displaced
@@ -341,6 +355,6 @@ rust_module rules where
   emit_fn Standing.act
   emit_fn Standing.says
 
-def rustSource : String := "// Generated from journal/spec/Worker.lean.\n" ++ rules.rust
+def rustSource : String := "// Generated from journal/spec/Worker.lean.\n" ++ "use crate::journal::generated::Phase;\n" ++ rules.rust
 
 end AcWorker

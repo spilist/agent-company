@@ -26,6 +26,8 @@ fn a_repair_with_changes_another_session_or_a_commit_on_no_branch_keeps_its_slot
 }
 
 enum Repair {
+    Accepted,
+    Cancelled,
     Rejected,
     Revised,
     Reported,
@@ -147,6 +149,30 @@ fn rejected_repair(case: Repair) {
         assert!(!closed());
         return;
     }
+    if matches!(case, Repair::Accepted | Repair::Cancelled) {
+        if matches!(case, Repair::Accepted) {
+            w.apply("accept", "commander", json!({"operation":"assess","task":TASK,"expected":w.basis(),"report":"ws-old-report","verdict":"accept","summary":"Verified","evidence":[{"reference":"fixture","observation":"Counterexample: work missing.\nRuled out by comparing the reported tree."}]}));
+        } else {
+            w.apply("cancel", "commander", json!({"operation":"cancel","task":TASK,"expected":w.basis(),"reason":"No longer needed"}));
+        }
+        let before = w.basis();
+        // Registration and grant commit before assignment discovers the settled task.
+        let refused = run();
+        assert!(!refused.status.success());
+        assert!(live(&w));
+        assert!(!closed());
+        let observed = run();
+        assert!(observed.status.success(), "{}", String::from_utf8_lossy(&observed.stderr));
+        assert!(closed());
+        stand.set(vec![]);
+        assert!(run().status.success());
+        assert!(!live(&w));
+        assert!(!w.credential(name).exists());
+        assert_eq!(w.basis(), before);
+        let state: Value = serde_json::from_slice(&fs::read(root.join("slots/state.json")).unwrap()).unwrap();
+        assert_eq!(state["slots"][0].get("holder"), Some(&Value::Null));
+        return;
+    }
     reject(&w);
     let refused = run();
     assert!(!refused.status.success());
@@ -198,4 +224,14 @@ fn rejected_repair(case: Repair) {
     assert_eq!(stand.posts(200).last().unwrap()["text"], "x");
     stand.set(vec![]);
     super::revised_wait::released(&mut w, &stand, &root, shell, &agent, name, &revised, intent);
+}
+
+#[test]
+fn finished_repair_accepted() {
+    rejected_repair(Repair::Accepted);
+}
+
+#[test]
+fn finished_repair_cancelled() {
+    rejected_repair(Repair::Cancelled);
 }

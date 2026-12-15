@@ -66,7 +66,8 @@ impl Restart<'_> {
         let Some(entry) = named(tasks, "id", &record["task"]) else {
             return Ok(false);
         };
-        if record["seat_start"] != false || entry["state"]["phase"] != "ready" || facts.registered {
+        let phase = serde_json::from_value(entry["state"]["phase"].clone())?;
+        if record["seat_start"] != false || !generated::idle(phase) || facts.registered {
             return Ok(false);
         }
         let Some(session) = named(&view["sessions"], "id", &json!(name)) else {
@@ -115,8 +116,10 @@ impl Restart<'_> {
                             && r["result"]["revoked_at"] == grant["revoked_at"]
                     })));
         let repair = trigger == resume::repair_key(task, report);
-        let ready = entry["current_sortie"].is_null()
-            && entry["latest_report"].is_null()
+        // Acceptance retains the original report. Cancellation and revision clear ownership.
+        let retained = entry["latest_report"] == report && entry["state"]["phase"] == "accepted";
+        let cleared = entry["current_sortie"].is_null() && entry["latest_report"].is_null();
+        let displaced = (retained || cleared)
             && entry["reports"]
                 .as_array()
                 .and_then(|rs| rs.last())
@@ -131,10 +134,13 @@ impl Restart<'_> {
                                 let same = generation(basis).is_some()
                                     && generation(basis) == generation(state);
                                 generated::overtaken(
+                                    phase,
                                     repair,
                                     r["outcome"] == "waiting" || r["outcome"] == "uncertain",
-                                    r["outcome"] == "delivered",
-                                    r["commit"].is_string(),
+                                    generated::committed_delivery(
+                                        r["outcome"] == "delivered",
+                                        r["commit"].is_string(),
+                                    ),
                                     before,
                                     current,
                                     same,
@@ -180,7 +186,7 @@ impl Restart<'_> {
         // A tree Git cannot read proves nothing and keeps the slot.
         let referenced = tree.is_dir() && slots::unreferenced(&tree).is_ok_and(|loose| !loose);
         let proven =
-            generated::restart_evidence(exact, ready, keyless, unowned, same_pane, referenced);
+            generated::restart_evidence(exact, displaced, keyless, unowned, same_pane, referenced);
         Ok(generated::displaced(facts, proven))
     }
 }

@@ -47,3 +47,9 @@ A repair still owed, a claim by another session after the reject, a committed ow
 Comparing a repair as a wait, requiring a later revision, dropping the assignment receipt check or the branch check, and ignoring uncertain waits each fail these tests.
 The production slot that showed the defect is not observed here; it is expected to release through its own pass after installation.
 Independent review is warranted because closing a pane or revoking a grant on an ambiguous observation can interrupt work.
+
+A consumer can also accept a delivered result or cancel the task after the restart registered and before assignment.
+The assignment fence then refuses the operation, while the old recovery path required a ready task.
+In both cases the next pass kept attempting an impossible assignment.
+The two finished_repair cases in revised_repair.rs follow the refusal through close, grant revocation and the actual slot inventory.
+The Lean idle rule covers these phases and the generation proof excludes a later claim.
