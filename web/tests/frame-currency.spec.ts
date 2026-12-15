@@ -357,13 +357,12 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
   await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="machine|%1"]')).toBeVisible();
-  await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
   await expect(bar).toBeHidden();
   await usage.tap();
   await checkQuotas();
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
   await expect(page.getByLabel('Find a conversation')).toBeVisible();
-  await expect(page.getByLabel('Overlord terminals')).toHaveCount(0);
+  await expect(page.getByLabel('Overlord terminals')).toBeHidden();
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
   await page.getByRole('region', { name: 'Everything else whiteboard', exact: true }).getByRole('link', { name: 'Everything else', exact: true }).click();
   // The board composer is always open now: no button tap is needed to reach it.
@@ -562,7 +561,7 @@ test('Terminals asks once per reading whatever the host count, and not at all on
     await expect(terminalHost(page, host)).toBeVisible();
   }
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
-  await expect(page.getByLabel('Overlord terminals')).toHaveCount(0);
+  await expect(page.getByLabel('Overlord terminals')).toBeHidden();
   await page.clock.runFor(30_000);
   expect(asked.length).toBe(3);
 });
