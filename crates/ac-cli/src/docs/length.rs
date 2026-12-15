@@ -22,6 +22,7 @@ pub fn check(root: &Path, base_flag: Option<&str>) -> io::Result<Vec<Report>> {
         let name = path.to_string_lossy();
         let ext = path.extension().and_then(|v| v.to_str()).unwrap_or("");
         let generated = path.file_name().is_some_and(|v| v == "generated.rs")
+            || crate::journal::generated::OUTPUTS.contains(&name.as_ref())
             || (ext == "tla" && name.contains("/spec/generated/"));
         let category = if generated {
             Some(4)
