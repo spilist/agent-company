@@ -391,18 +391,6 @@ theorem a_named_report_binds_exactly_with_an_existing_same_work_report
     (found sameWork : Bool) :
     reportBound true found sameWork = (found && sameWork) := by simp [reportBound]
 
-/-- Offered to an idle worker with a free slot exactly when ready, untaken, unheld, no predecessor. -/
-def offerable (idle free ready taken held predecessor : Bool) : Bool :=
-  idle && free && ready && !taken && !held && !predecessor
-theorem an_offer_needs_all_six (idle free ready taken held predecessor : Bool) :
-    offerable idle free ready taken held predecessor = true ↔
-      idle = true ∧ free = true ∧ ready = true ∧ taken = false ∧ held = false ∧ predecessor = false := by
-  cases idle <;> cases free <;> cases ready <;> cases taken <;> cases held <;> cases predecessor <;> decide
-/-- Idle seconds since the latest finished or waiting report; never negative. -/
-def idleSeconds (reportAt now : Nat) : Nat := now - reportAt
-theorem idle_seconds_never_exceeds_now (reportAt now : Nat) : idleSeconds reportAt now ≤ now := by
-  unfold idleSeconds; exact Nat.sub_le now reportAt
-
 rust_module rules where
   emit_foreign Raised as Attention
   emit_foreign Level as Level
@@ -455,6 +443,10 @@ rust_module rules where
   emit_fn latestKnown
   emit_fn pulseShown
   emit_fn datesAcceptance
+  emit_type WaitHolder
+  emit_fn waitHolder
+  emit_type WaitEnd
+  emit_fn waitEnd
   emit_type Status
   emit_type Thread
   emit_fn wikiOutstanding

@@ -297,7 +297,11 @@ pub(super) fn snapshot(
         &repositories,
         &retro_threads,
     );
-    let stats = super::stats::project(&journal, &super::worker::seat::never_took(root));
+    let stats = super::stats::project(
+        &journal,
+        &super::worker::seat::never_took(root),
+        &super::stats::asked(&tx, &every, asked)?,
+    );
     let seat = {
         let status = super::worker::seat::status(root, &tx);
         super::types::SeatStatus {
