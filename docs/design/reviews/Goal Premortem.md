@@ -26,7 +26,7 @@ It cannot establish deployment or product effect.
 
 The first check targets reports awaiting judgment for at least three hours, even when another task progressed.
 Two samples at least three hours apart with the same ready task, revision and generation give main one pickup check in `checks`.
-An open question pauses the check. Main checks the machine's eligibility and slot holds before intervening.
+An open question pauses the check, and so does a thread hold, which keeps the work out of the pool. Main checks the machine's eligibility and slot holds before intervening.
 A take, revision or later generation retires the old notice before delivery. No machine is selected by this check.
 A running sortie seen without a report in samples at least three hours apart gets one progress check in `checks`.
 Main verifies progress with the owner against the original. The elapsed time alone cannot establish a stall.
