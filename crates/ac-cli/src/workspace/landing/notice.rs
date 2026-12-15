@@ -7,6 +7,7 @@ use crate::{
 };
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use std::cell::OnceCell;
 
 fn key(work: &Work, check: &Value) -> String {
     let identity = json!([work.task, work.report, check["head"], check["base"]]);
@@ -17,7 +18,7 @@ fn key(work: &Work, check: &Value) -> String {
 }
 
 /// Main as the primary checkout last fetched it.
-pub(super) fn main_ref() -> Result<String> {
+fn main_ref() -> Result<String> {
     let main = line(
         &serial::checkout()?,
         &["rev-parse", "--verify", "refs/remotes/origin/main"],
@@ -28,26 +29,38 @@ pub(super) fn main_ref() -> Result<String> {
     Ok(main)
 }
 
-pub(super) fn current_base(check: &Value) -> Result<bool> {
-    Ok(check["base"].as_str().is_some_and(super::oid) && check["base"] == main_ref()?)
+pub(super) type Main = OnceCell<std::result::Result<String, String>>;
+
+pub(super) fn fetched(cache: &Main) -> Result<&str> {
+    cache
+        .get_or_init(|| main_ref().map_err(|e| e.to_string()))
+        .as_deref()
+        .map_err(|error| format!("Fetched main unreadable, decision kept waiting. {error}").into())
 }
 
-fn current(check: &Value, view: &Value, work: &Work) -> Result<bool> {
+pub(super) fn current(check: &Value, view: &Value, work: &Work, main: &Main) -> Result<bool> {
     let receipt = Receipt {
         evidence: check["review"].clone(),
     };
     Ok(check["ready"] == false
         && check["head"].as_str().is_some_and(super::oid)
         && receipt.verdict(view, &work.task, &work.report).0 == "pass"
-        && current_base(check)?)
+        && check["base"].as_str().is_some_and(super::oid)
+        && check["base"].as_str() == Some(fetched(main)?))
 }
 
-pub(super) fn tell(db: &Connection, view: &Value, work: &Work, check: &Value) -> Result<()> {
+pub(super) fn tell(
+    db: &Connection,
+    view: &Value,
+    work: &Work,
+    check: &Value,
+    main: &Main,
+) -> Result<()> {
     let id = key(work, check);
     if !db
         .prepare("SELECT 1 FROM workspace_comments WHERE id=?1")?
         .exists([&id])?
-        && current(check, view, work)?
+        && current(check, view, work, main)?
     {
         let text = format!(
             "Installation decision required for {} report {}. Review passed for integration {} on base {}. Check the evidence and record the separate installation choice per docs/Landing.md (Who decides).",
@@ -80,6 +93,7 @@ pub(in crate::workspace) fn refresh(db: &Connection, threads: &[Thread]) -> Resu
     )?;
     let mut rows = pending.query([])?;
     let mut view = None;
+    let base = OnceCell::new();
     while let Some(row) = rows.next()? {
         let id: String = row.get(0)?;
         let task: Value = serde_json::from_str(row.get_ref(1)?.as_str()?)?;
@@ -110,7 +124,7 @@ pub(in crate::workspace) fn refresh(db: &Connection, threads: &[Thread]) -> Resu
             );
         }
         let view = view.as_ref().unwrap();
-        if current(&check, view, &work).unwrap_or(false)
+        if current(&check, view, &work, &base).unwrap_or(false)
             && manual::installation(
                 view,
                 &work.task,
