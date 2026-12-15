@@ -79,7 +79,8 @@ fn stale_claims_never_substitute_a_task_even_on_the_same_host() {
     let mut stale = nominate(discover("fixture"),a);
     stale["survey"]["checked_at"] = json!(1);
     assert_eq!(answer(&w,"fixture",stale)["current"],false);
-    assert_eq!(claim(b)["task"], SECOND);
+    let reserved = claim(b);
+    assert_eq!(reserved["task"], SECOND);
     assert_eq!(claim(a)["reason"], "stale");
     assert_eq!(list()["task"], SECOND);
     let peer = Peer::new(&w);
@@ -87,10 +88,14 @@ fn stale_claims_never_substitute_a_task_even_on_the_same_host() {
     assert_eq!(answer(&w,"other",nominate(discover("other"),a))["reason"], "stale");
     let held = answer(&w,"other",discover("other"));
     assert_eq!(held["reason"],"held");
-    assert_eq!(held["held"][0],json!({"task":TASK,"owner":"local-worker","phase":"held","host":"local"}));
+    let holdings = |phase: &str| json!([
+        {"task":TASK,"owner":"local-worker","phase":phase,"host":"local"},
+        {"task":SECOND,"owner":reserved["name"],"phase":"reserved","host":"fixture"}
+    ]);
+    assert_eq!(held["held"], holdings("held"));
     let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
     db.execute("INSERT INTO seat_starts(name,task,started_at,state) VALUES('local-worker',?1,1,'confirmed')",[TASK]).unwrap();
-    assert_eq!(answer(&w,"other",discover("other"))["held"][0]["phase"],"started");
+    assert_eq!(answer(&w,"other",discover("other"))["held"], holdings("started"));
     assert_eq!(ledger(&w).len(),1);
 }
 

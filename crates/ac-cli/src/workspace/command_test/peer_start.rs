@@ -140,7 +140,11 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let (winner, other, won) = if acts[0] == "reserved" { ("peer-b", "peer-c", b) } else { ("peer-c", "peer-b", c) };
     assert_eq!(won["task"], TASK);
     assert_eq!(answer(&w, other, claim(other))["reason"], "stale");
-    let phase = || answer(&w, other, discover(other))["held"][0]["phase"].clone();
+    let phase = || {
+        let reply = answer(&w, other, discover(other));
+        assert_eq!(reply["held"].as_array().unwrap().len(), 1, "{reply}");
+        reply["held"][0]["phase"].clone()
+    };
     assert_eq!(phase(), "reserved");
     let name = won["name"].as_str().unwrap().to_owned();
     assert_eq!(answer(&w, other, discover(other))["act"], "idle", "the loser asks again and stays idle");

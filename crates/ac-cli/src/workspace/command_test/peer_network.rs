@@ -5,8 +5,13 @@ pub(super) fn command(peer: &Peer, w: &Workspace) -> Vec<String> {
     let mut command = offers::command(w, &peer.root);
     if peer.root.join("change-path").exists() {
         command.splice(0..0, [
-            "/bin/sh".into(), "-c".into(), r#""$@" && : > "$0""#.into(),
+            "/bin/sh".into(), "-ec".into(), r#"
+change=$1
+shift
+"$@"
+if test -s "$change"; then : > "$change"; else : > "$0"; fi"#.into(),
             peer.store.join("network-hold").display().to_string(),
+            peer.root.join("change-path").display().to_string(),
         ]);
     }
     command
@@ -36,7 +41,8 @@ fn restriction_during_reserve_and_replay_then_one_start() {
     fs::remove_file(&hold).unwrap();
     assert_eq!(peer.step(&w)["act"], "network_hold");
     assert_eq!(ledger(&w).len(), 1, "restriction during discovery must prevent nomination");
-    assert_eq!(claim("fixture")["task"], SECOND);
+    // Allow discovery, then restrict on the fresh nomination and its replay.
+    fs::write(&change, "skip one reply").unwrap();
     for _ in 0..2 {
         fs::remove_file(&hold).unwrap();
         let tick = peer.step(&w);

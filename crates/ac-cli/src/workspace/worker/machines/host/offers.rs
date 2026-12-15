@@ -60,9 +60,13 @@ impl Controller<'_> {
             .into_iter()
             .flatten()
         {
+            // The board also projects starts. Their exact phases are already in rows.
+            if matches!(hold["kind"].as_str(), Some("slot" | "peer")) {
+                continue;
+            }
             rows.push(
                 json!({"task":hold["task"],"goal":hold["goal"],"owner":hold["by"],
-                "phase":"held","reason":if hold["report"]=="" {"hold"} else {"waiting"}}),
+                "phase":"held","reason":hold["kind"]}),
             );
         }
         Ok(rows)
