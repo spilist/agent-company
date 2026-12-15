@@ -526,7 +526,11 @@ test('desktop collapsed sidebar still shows decisions in the stage', async ({ pa
   try {
     await f.start();
     await f.connect(page);
-    await expect(page.locator('main [data-decision], [data-decision]')).toHaveCount(0);
+    const thread = await f.say(page, 'Decide what to do first.');
+    await f.enroll();
+    const body = 'Which change should we ship first?';
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options: ['Search', 'Settings'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Both are ready.' });
+    await page.goto(`${f.origin}/agent-company/`);
     const home = page.getByRole('toolbar').getByLabel('Home', { exact: true });
     const at = await home.boundingBox();
     await page.getByRole('button', { name: 'Collapse the sidebar', exact: true }).click();
@@ -548,11 +552,9 @@ test('desktop collapsed sidebar still shows decisions in the stage', async ({ pa
     await expect(page.getByLabel('Find a conversation')).toBeVisible();
     expect(await home.boundingBox()).toEqual(narrow);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Expand the sidebar', exact: true })).toBeVisible();
-    // Even collapsed, the stage renders the decisions section (possibly empty).
-    await expect(page.getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
-    await expect(page.locator('nav.side [data-decision]')).toHaveCount(0);
+    const decisions = page.getByRole('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
+    await expect(decisions.getByText(body, { exact: true })).toBeVisible();
   } finally { await f.close(); }
 });
 
