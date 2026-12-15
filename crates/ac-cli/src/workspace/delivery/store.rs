@@ -82,6 +82,7 @@ fn pending_for(db: &Connection, session: Option<&str>, every: &[Thread]) -> Resu
     rules(db)?;
     prior::refresh(db)?;
     crate::workspace::landing::notice::refresh(db, every)?;
+    crate::workspace::schedule::premortem::refresh(db, every)?;
     let mut pending = vec![];
     let main = super::super::lifecycle::main_session(db)?;
     let mut unread = db.prepare(&format!(

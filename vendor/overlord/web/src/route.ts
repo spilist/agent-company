@@ -109,8 +109,23 @@ export function listUnderTerminal(wide: boolean, board: BoardLink | null, detail
   return !wide && !board?.returns && !detail;
 }
 
-/** Pushes or replaces browser history when the URL actually changes. */
+/** `/embed/t/<host>/<pane>`: one terminal shown inside a board page's frame (`OVERLORD_BOARD`). */
+export const isEmbedded = (pathname: string): boolean => pathname.startsWith('/embed/t/');
+
+/** The address of a terminal inside the embedded screen, or `null` for any other page, which it never shows. */
+export function embeddedUrl(url: string): string | null {
+  return url.startsWith('/t/') ? '/embed' + url : null;
+}
+
+/** Pushes or replaces browser history when the URL actually changes. Inside a board's frame it only
+ *  replaces and stays on its terminal, so the board's back button is never spent inside the frame. */
 export function syncHistory(url: string, state: Record<string, unknown>, replace = false): void {
+  if (isEmbedded(location.pathname)) {
+    const inside = embeddedUrl(url);
+    if (inside === null) return;
+    url = inside;
+    replace = true;
+  }
   if (location.pathname + location.search === url) return;
   if (replace) history.replaceState(state, '', url);
   else history.pushState(state, '', url);
@@ -130,7 +145,7 @@ export function parseFilePage(pathname: string): string | null {
 
 /** Parses `/t/<host>/<paneId>` back into a host name and tmux pane ID (e.g. `%0`). */
 export function parseRoute(pathname: string): TerminalRoute | null {
-  const match = /^\/t\/([^/]+)\/([^/]+)\/?$/.exec(pathname);
+  const match = /^(?:\/embed)?\/t\/([^/]+)\/([^/]+)\/?$/.exec(pathname);
   if (!match) return null;
   try {
     const host = decodeURIComponent(match[1]!);

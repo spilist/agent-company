@@ -377,3 +377,6 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         _ => return None,
     })
 }
+
+#[rustfmt::skip]
+pub const OUTPUTS: &[&str] = &["crates/ac-cli/src/journal/generated.rs","crates/ac-cli/src/workspace/source_inventory/generated.rs","crates/ac-cli/src/workspace/generated.rs","crates/ac-cli/src/workspace/promise_generated.rs","crates/ac-cli/src/workspace/provider/generated.rs","crates/ac-cli/src/workspace/board/generated.rs","crates/ac-cli/src/workspace/repositories/generated.rs","web/src/repository.generated.ts","web/src/input-status.generated.ts","web/src/board.generated.ts","crates/ac-cli/src/workspace/wiki/generated.rs","crates/ac-cli/src/workspace/delivery/generated.rs","crates/ac-cli/src/workspace/worker/generated.rs","crates/ac-cli/src/workspace/landing/generated.rs","crates/ac-cli/src/workspace/worker/rotation_generated.rs","crates/ac-cli/src/workspace/drafts/generated.rs","web/src/compose.generated.ts","crates/ac-cli/src/journal/spec/generated/ReceiptRules.tla","crates/ac-cli/src/journal/spec/generated/PublicationRules.tla","crates/ac-cli/src/journal/spec/generated/JournalRules.tla"];
