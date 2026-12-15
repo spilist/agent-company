@@ -44,8 +44,25 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
         }
         ("unit-gh", args) if args.contains(&"POST") => {
             let req: Value = serde_json::from_reader(io::stdin().lock()).unwrap();
-            assert_eq!(req["head"], branch);
-            assert_eq!(req["base"], "main");
+            let prompt =
+                include_str!("../crates/ac-cli/src/workspace/landing/pr-friction.txt").trim();
+            for guidance in [
+                "friction",
+                "reproduc",
+                "private",
+                "task",
+                "once",
+                "docs/Landing.md",
+            ] {
+                assert!(prompt.contains(guidance), "{guidance}");
+            }
+            assert_eq!(
+                req,
+                serde_json::json!({
+                    "title":"Integrate report report-1", "head":branch, "base":"main",
+                    "body":format!("Automated integration of report report-1 at {commit}.\n\n{prompt}")
+                })
+            );
             writeln!(super::append(&created), "POST").unwrap();
             exit(1);
         }
