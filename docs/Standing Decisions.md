@@ -25,7 +25,7 @@ Main adds a line whenever it answers the same question for a second worker.
 
 ## Product choices
 
-- Overlord screens are reached by a same-tab link, never drawn inside a post-it; diffs are viewed in Overlord, and ac does not run `git diff`.
+- Overlord's terminal opens inside the board as Overlord's own embedded screen in a frame of its origin, which only the configured board may frame; its other screens are reached by a same-tab link and are never drawn inside a post-it; diffs are viewed in Overlord, and ac does not run `git diff`.
 - File reading in ac is commander only, read-only, inside registered checkouts, opened component by component without following links, and rendered as text or sanitized Markdown.
 - Conditions are small squares only: filled when met, empty when not, red when the commander must act; no diamonds and no n/m counts.
 - No information is drawn twice on one screen; a summary that repeats the lines beside it is removed.

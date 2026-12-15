@@ -100,7 +100,7 @@ Migrate the existing watch loops, cron jobs, hooks, and services with explicit o
 ## Terminal integration
 
 Reuse the incoming terminal and mobile keyboard implementation when available.
-That implementation is overlord, and the page links to it instead of drawing a terminal, as the [adoption design](<design/Overlord Adoption.md#page>) describes.
+That implementation is overlord: the page frames overlord's own screen for one terminal at overlord's origin instead of drawing a terminal, as the [adoption design](<design/Overlord Adoption.md#page>) describes.
 Keep terminal sessions connected to their goals and conversations without blocking the earlier company work.
 The [original board proposal](<design/End Picture.md#original-board-proposal>) records the earlier sequence for joining the board and terminal.
 The product's [areas](Areas.yaml) name its five lasting concerns and what good means in each; their [design](<design/Areas.md>) records the borders and what the legacy learned, and the page does not draw them yet.

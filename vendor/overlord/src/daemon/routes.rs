@@ -9,7 +9,7 @@ use tiny_http::{Method, Request, Response};
 use super::Http;
 use super::assets::{GHOSTTY_EXT, GHOSTTY_JS, is_font_alias, serve_static, serve_web_asset};
 use super::http_util::{
-    Resp, add_cors_headers, add_header, add_security_headers, err, header, json_resp, query, with_headers,
+    Resp, add_cors_headers, add_header, add_security_headers, err, header, is_embed, json_resp, query, with_headers,
     with_mutation,
 };
 use super::scan::{Session, requested_panes, session_json};
@@ -252,7 +252,8 @@ impl Http {
         } else {
             let immutable = resp.status_code().0 == 200
                 && (path.starts_with("/assets/") || is_font_alias(path) || matches!(path, GHOSTTY_JS | GHOSTTY_EXT));
-            add_security_headers(&mut resp, immutable);
+            let ancestor = self.board_origin.as_deref().filter(|_| is_embed(path));
+            add_security_headers(&mut resp, immutable, ancestor);
         }
         resp
     }
@@ -291,6 +292,9 @@ impl Http {
     }
 
     fn route_get(&self, path: &str, url: &str, navigating: bool) -> Resp {
+        if is_embed(path) && self.board_origin.is_none() {
+            return err(404, "no board is configured to show this terminal");
+        }
         if let Some(resp) = serve_web_asset(path).or_else(|| serve_static(path)) {
             return resp;
         }

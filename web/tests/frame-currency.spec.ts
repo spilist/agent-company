@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { resolve } from 'node:path';
 import type { Frame, Thread, Workspace } from '../src/workspace.ts';
+import { serveEmbed } from './workspace-fixture.ts';
 
 const before = '2026-12-06T02:43:06.856Z';
 const framed = '2026-12-06T02:43:37.576Z';
@@ -444,7 +445,9 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByLabel('Terminals', { exact: true }).click();
   await page.route('https://overlord.test/**', route => route.fulfill({ body: 'Terminal' }));
   await page.locator('[data-tree-id="machine|%1"]').click();
-  await expect(page).toHaveURL(`https://overlord.test/t/machine/1?from=${encodeURIComponent(from.origin + from.pathname)}`);
+  // The pane opens inside the board; the board's own address stays.
+  await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('src', 'https://overlord.test/embed/t/machine/1');
+  await expect(page).toHaveURL(from.href);
   await context.close();
 });
 
@@ -515,28 +518,32 @@ for (const width of [390, 1280]) test(`every Overlord host opens its own pane an
   await page.screenshot({ path: info.outputPath(`terminals-${width}-far-unavailable.png`) });
 });
 
-test('the same pane number on two hosts opens each host and returns, with no credential sent', async ({ page }) => {
+test('the same pane number on two hosts opens each host inside the board and returns, with no credential sent', async ({ page }) => {
   await openTerminals(page, 390, () => [{ name: 'here', sessions: [terminalPane('codex')] }, { name: 'far', sessions: [terminalPane('claude')] }]);
   const from = new URL(page.url());
-  const sent: (string | undefined)[] = [];
-  await page.route('https://overlord.test/**', route => { sent.push(route.request().headers()['authorization']); return route.fulfill({ body: `<a href="${from.href}">Board</a>`, contentType: 'text/html' }); });
+  const asked = await serveEmbed(page, from.origin);
   for (const host of ['far', 'here']) {
     await page.getByLabel('Overlord terminals').locator(`[data-tree-id="${host}|%1"]`).click();
-    await expect(page).toHaveURL(`https://overlord.test/t/${host}/1?from=${encodeURIComponent(from.origin + from.pathname)}`);
-    await page.getByRole('link', { name: 'Board' }).click();
+    await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('src', `https://overlord.test/embed/t/${host}/1`);
+    await expect(page.frameLocator('.terminal-panel iframe').getByText(`Pane ${host} 1`)).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Terminal', exact: true }).getByRole('heading')).toContainText(host);
+    await expect(page).toHaveURL(from.href);
+    await page.goBack();
+    await expect(page.locator('.terminal-panel')).toHaveCount(0);
     await expect(page).toHaveURL(from.href);
     await showTerminals(page, 390);
   }
-  expect(sent).toEqual([undefined, undefined]);
+  const frames = asked.filter(a => a.path.startsWith('/embed/'));
+  expect(frames.map(a => a.path)).toEqual(['/embed/t/far/1', '/embed/t/here/1']);
+  expect(frames.map(a => a.authorization)).toEqual([undefined, undefined]);
 });
 
-test('a list request cancelled by leaving for a terminal shows no outage', async ({ page }) => {
+test('a cancelled list request shows no outage', async ({ page }) => {
   let cancel = false;
   const asked = await openTerminals(page, 390, () => (cancel ? (cancel = false, 'abort') : [{ name: 'here', sessions: [terminalPane('codex')] }]));
   const list = page.getByLabel('Overlord terminals');
   await expect(list.locator('[data-tree-id="here|%1"]')).toBeVisible();
-  await page.route('https://overlord.test/**', route => route.abort('aborted'));
-  await list.locator('[data-tree-id="here|%1"]').click({ noWaitAfter: true });
+  // Safari cancels a request in flight when the page starts to leave, as an Open in Overlord link does.
   cancel = true;
   await page.clock.runFor(5000);
   await expect.poll(() => cancel).toBe(false);

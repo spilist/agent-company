@@ -165,7 +165,8 @@ The 99 `.json` and `.log` files on a dot-path open only when `OVERLORD_FILE_ROOT
 
 The ac page keeps conversations, boards, conditions and each conversation's delivery line: waiting with overlord's state word, sent, or seen.
 Each session gains a link `https://HOST.TAILNET.ts.net:7377/t/<host>/<pane number>`; ac draws no terminal.
-The commander uses two origins, ac on 443 and overlord on 7377, with links only; this is settled, because overlord's origin can type into agents and ac's page renders text agents wrote.
+The commander uses two origins, ac on 443 and overlord on 7377; this is settled, because overlord's origin can type into agents and ac's page renders text agents wrote.
+The board frames overlord's screen for one terminal, `/embed/t/HOST/PANE`, which overlord lets only `OVERLORD_BOARD`'s origin frame, while its other pages keep refusing frames and ac's page still holds no overlord authority ([the terminal inside the page](<../../web/Workspace.md#the-terminal-inside-the-page>)).
 
 ### Order of work
 
