@@ -1,14 +1,19 @@
 //! A worker inventory is a reading on one host. No profile, command, account or URL leaves it.
-use super::{Result, overlord, rotation, rotation_generated as rules, seat};
+use super::{
+    Result, overlord, rotation,
+    rotation_generated::{self as rules, Mobility},
+    seat,
+};
 use crate::{journal::Journal, storage, workspace::types::Session};
 use ac_agents::{account::Binding, worker::WORKERS};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     path::Path,
-    time::{Duration, UNIX_EPOCH},
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 
+mod facts;
 mod history;
 pub(super) mod host;
 pub(super) mod network;
@@ -49,6 +54,9 @@ pub(super) struct Survey {
     host: String,
     checked_at: u64,
     agents: BTreeMap<String, Reading>,
+    /// What the host read about itself, with its own time; absent from older peers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    machine: Option<facts::Facts>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -143,6 +151,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
     }
     Ok((
         Survey {
+            machine: Some(facts::observe(&roster.local, now())),
             host: roster.local,
             checked_at,
             agents,
@@ -157,16 +166,49 @@ pub(crate) fn start(root: &Path, base: Option<&str>) {
     };
     let root = root.to_owned();
     std::thread::spawn(move || {
+        let mut last = None;
         loop {
-            if let Ok(survey) = survey(&base)
-                && let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&root)
-                && serde_json::to_writer(&mut tmp, &survey).is_ok()
-            {
-                let _ = tmp.persist(root.join(LOCAL));
+            let due = last.as_ref().is_none_or(|(_, at): &(Local, Instant)| {
+                rules::refresh_due(at.elapsed().as_secs())
+            });
+            let fresh = due.then(|| survey(&base).ok()).flatten();
+            let mut after = 300;
+            if let Some(next) = step(&mut last, fresh, |host| facts::observe(host, now())) {
+                after = next;
+                if let Some((reading, _)) = &last
+                    && let Ok(mut tmp) = tempfile::NamedTempFile::new_in(&root)
+                    && serde_json::to_writer(&mut tmp, reading).is_ok()
+                {
+                    let _ = tmp.persist(root.join(LOCAL));
+                }
             }
-            std::thread::sleep(Duration::from_secs(300));
+            std::thread::sleep(Duration::from_secs(after));
         }
     });
+}
+
+type Local = (Survey, Vec<String>);
+
+/// One pass of the controller's own reading. The survey asks Overlord and every CLI, so it keeps
+/// its own cadence: a FRESH one replaces everything. Otherwise only the host's own facts are read
+/// again by OBSERVE, keeping the survey's time and CLI readings. Returns the seconds until the
+/// next pass when there is a reading to store, and nothing before the first survey succeeded.
+fn step(
+    last: &mut Option<(Local, Instant)>,
+    fresh: Option<Local>,
+    observe: impl FnOnce(&str) -> facts::Facts,
+) -> Option<u64> {
+    match (fresh, &mut *last) {
+        (Some(fresh), _) => *last = Some((fresh, Instant::now())),
+        (None, Some(((s, _), _))) => s.machine = Some(observe(&s.host)),
+        (None, None) => return None,
+    }
+    let ((survey, _), _) = last.as_ref()?;
+    let mobility = survey
+        .machine
+        .as_ref()
+        .map_or(Mobility::Unknown, |m| m.mobility);
+    Some(rules::observe_after(mobility))
 }
 
 fn load<T: serde::de::DeserializeOwned>(root: &Path, file: &str) -> Option<T> {
@@ -183,7 +225,16 @@ pub(crate) struct Machine {
     local: bool,
     checked_at: Option<u64>,
     fresh: bool,
+    /// What the host read about itself; `fresh` judges its own `observed_at`.
+    facts: Option<Observed>,
     agents: Vec<Agent>,
+}
+
+#[derive(Debug, Serialize)]
+struct Observed {
+    #[serde(flatten)]
+    facts: facts::Facts,
+    fresh: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -307,6 +358,9 @@ pub(crate) fn tag(root: &Path) -> String {
                         )
                     })
                     .collect::<Vec<_>>(),
+                s.machine
+                    .as_ref()
+                    .is_some_and(|m| rules::reading_fresh(m.observed_at, time, None)),
             )
         })
         .collect();
@@ -346,6 +400,13 @@ pub(crate) fn project(
             let local = i == 0;
             let checked_at = survey.as_ref().map(|s| s.checked_at);
             let fresh = checked_at.is_some_and(|t| rules::reading_fresh(t, time, None));
+            let facts = survey
+                .as_ref()
+                .and_then(|s| s.machine.clone())
+                .map(|facts| Observed {
+                    fresh: rules::reading_fresh(facts.observed_at, time, None),
+                    facts,
+                });
             let agents = WORKERS
                 .iter()
                 .map(|spec| {
@@ -392,6 +453,7 @@ pub(crate) fn project(
                 local,
                 checked_at,
                 fresh,
+                facts,
                 agents,
             }
         })

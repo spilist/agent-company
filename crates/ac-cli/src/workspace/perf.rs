@@ -92,7 +92,7 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-fn installed_rev(store: &Path) -> Option<String> {
+pub(super) fn installed_rev(store: &Path) -> Option<String> {
     let text = fs::read_to_string(store.join("runtime/current/revision")).ok()?;
     let rev = text.trim().to_string();
     if rev.is_empty() { None } else { Some(rev) }
@@ -426,3 +426,21 @@ pub(crate) fn status(store: &Path) -> Perf {
 }
 #[cfg(test)]
 mod tests;
+
+/// The installed build of this store as the home states it beside accepted work: its revision, and
+/// whether `status` confirmed it with a measured sample of that same build and no pending attempt.
+/// Acceptance of a task never implies that its commit is in this build.
+#[derive(Debug, Serialize)]
+pub struct Installed {
+    pub rev: String,
+    pub confirmed: bool,
+}
+
+pub(super) fn projection(store: &Path) -> (Perf, Option<Installed>) {
+    let perf = status(store);
+    let installed = installed_rev(store).map(|rev| Installed {
+        confirmed: perf.rev.as_deref() == Some(rev.as_str()),
+        rev,
+    });
+    (perf, installed)
+}

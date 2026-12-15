@@ -14,6 +14,11 @@ use std::{
     time::Duration,
 };
 
+/// Only progress for the current report counts. A repair retires that report too.
+pub(in crate::workspace) fn pending(status: Option<&str>) -> bool {
+    matches!(status, None | Some("active"))
+}
+
 /// Bind the built-in GitHub provider to one registered local repository. Its adapter separately
 /// checks the checkout's actual fetch/push origin before performing GitHub writes.
 pub(super) fn builtin_scope(db: &Connection, provider: &Path) -> Result<Option<String>> {
@@ -137,17 +142,14 @@ fn tick(
             if serial && !serial::eligible(&tx, item)? {
                 continue;
             }
-            let status: Option<(String, String)> = tx
+            let status: Option<String> = tx
                 .query_row(
-                    "SELECT report,status FROM landing_progress WHERE task=?1",
-                    [id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    "SELECT status FROM landing_progress WHERE task=?1 AND report=?2",
+                    [id, report],
+                    |r| r.get(0),
                 )
                 .optional()?;
-            if status
-                .as_ref()
-                .is_some_and(|(last, state)| last == report && state != "active")
-            {
+            if !pending(status.as_deref()) {
                 continue;
             }
             candidates.push((
