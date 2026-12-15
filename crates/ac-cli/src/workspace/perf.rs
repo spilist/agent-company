@@ -426,3 +426,20 @@ pub(crate) fn status(store: &Path) -> Perf {
 }
 #[cfg(test)]
 mod tests;
+
+/// The installed build of this store as the home states it beside accepted work: its revision, and
+/// whether `status` confirmed it with a measured sample of that same build and no pending attempt.
+/// Acceptance of a task never implies that its commit is in this build.
+#[derive(Debug, Serialize)]
+pub struct Installed {
+    pub rev: String,
+    pub confirmed: bool,
+}
+
+pub(crate) fn installed(store: &Path, status: &Perf) -> Option<Installed> {
+    let rev = installed_rev(store)?;
+    Some(Installed {
+        confirmed: status.rev.as_deref() == Some(rev.as_str()),
+        rev,
+    })
+}

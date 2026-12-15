@@ -246,6 +246,7 @@ pub(super) fn snapshot(
         asked,
         super::repositories::placement::current(&tx)?,
     );
+    super::board::pulse(&mut goals, &every, &journal, &tx)?;
     let decisions = super::board::decisions(&journal, &every, asked);
     let mut conditions = standing(&tx, root)?;
     super::duty::attach(&tx, &mut conditions)?;
@@ -283,6 +284,7 @@ pub(super) fn snapshot(
         threads,
         &super::board::Sources {
             actor: viewer,
+            goals: &goals,
             journal: &journal,
             frames: &frames,
             interpretations: &interpretations,
@@ -348,6 +350,7 @@ pub(super) fn snapshot(
         super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?;
     let counts = super::push::devices::counts_readonly(root);
     let perf = super::perf::status(root);
+    let installed = super::perf::installed(root, &perf);
     Ok(View {
         history,
         schema: "ac.workspace.v3",
@@ -384,6 +387,7 @@ pub(super) fn snapshot(
         push_decisions: counts.map(|(_, enabled)| enabled),
         push_delivery: super::push::delivery_status(&tx, None).ok(),
         perf,
+        installed,
     })
 }
 
