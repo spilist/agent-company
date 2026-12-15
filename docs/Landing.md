@@ -169,7 +169,9 @@ The queue knows main only from the primary checkout's last fetch, so a move made
 An unreadable fetched main keeps every such wait and appears in the logged holds.
 A ready report goes first.
 An explicit installation choice for the latest report with a current review and base gets one recheck before new reports.
-Within each group the supervisor picks the report with the fewest attempts, breaking ties by delivery order.
+Within each group a new or replacement report joins in journal order.
+A claim moves that report behind all current waiters and ahead of later arrivals.
+Resuming a publication after restart keeps its position. Reports without a saved position start at their original delivery.
 Claiming the recheck consumes the saved decision snapshot.
 The supervisor repeats verification, review and approval checks under the installation fence.
 Watch the task conversation and the journal for the integrated PR number and head.
