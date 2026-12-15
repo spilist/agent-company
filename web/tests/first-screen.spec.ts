@@ -547,7 +547,7 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     const source = f.show().comments[0].source;
     const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'Goals read their progress', intent: 'Progress is visible.', source, reason: 'Interpret the request.' })).result.object as string;
     const quiet = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'A goal with no result yet', intent: 'Nothing accepted.', source, reason: 'Interpret the request.' })).result.object as string;
-    const work = async (mission: string, title: string) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission, mission_revision: 1, title, requirements: '1. It holds.', consumer: 'fixture-claude', session: null })).result.object as string;
+    const work = async (mission: string, title: string) => (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission, mission_revision: 1, title, requirements: '1. It holds.', consumer: 'fixture-codex', session: null })).result.object as string;
     const long = 'A task title that names the screen, the width, the tap and the evidence in so many words that it must wrap on a phone without pushing anything sideways '.repeat(2).trim();
     const judged = await work(goal, long);
     const take = await f.apply('fixture-codex', { operation: 'take', task: judged, expected: f.thread(judged).basis.task!.expected });
