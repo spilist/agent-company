@@ -34,7 +34,7 @@
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
-  let first = $state<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void } | undefined;
+  let first = $state<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void } | undefined, carried: { actor: string; thread: string; id: string } | undefined; // carried: the decision open in place on the first view, continued in its conversation when the board replaces the view
   let fullDecisions = $state<ReturnType<typeof Decisions>>();
   const shown = $derived<First | Workspace | null>(data ?? first);
   let receipt = $state(false), restoring = $state(false);
@@ -47,7 +47,6 @@
   let loaded = $state(false);
   let error = $state('');
   let connectionError = $state('');
-  /** A board read is asked for or recovering and has not failed: a decision tapped now opens once the board arrives instead of in place, where the board would drop it. */ const upgrading = $derived((asked || restoring) && !connectionError);
   let tag = '';
   let reading = $state<{ thread: string; id: string }>();
   let selected = $state('');
@@ -215,7 +214,7 @@
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
         if (answer.actor !== first?.actor) { ++connection; queued = undefined; receipt = false; pending = null; written = []; failures = {}; }
-        firstTag = response.headers.get('ETag') ?? ''; first = answer; connected = true; needsLogin = false; connectionError = ''; return;
+        firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
       const snapshot = answer, current = drafted === draftEpoch; tag = keepsTag(current) ? response.headers.get('ETag') ?? '' : '';
@@ -230,7 +229,7 @@
       }
       if (!data) release.restore(v => view = v);
       restoring = false; data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
-      if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); }
+      const kept = carried; carried = undefined; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards') void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
       if (controller.signal.aborted) return; if (cause instanceof TypeError && !answered && connected && !missed) { missed = true; return; }
       connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
@@ -312,7 +311,7 @@
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
     dismissPanel(); terminals.leave(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
-  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void) { if (data) return action?.(); if (!first) return; asked = true; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
+  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void) { if (data) return action?.(); if (!first) return; asked = true; if (action) { queued = { actor: first.actor, run: action }; carried = undefined; } if (landing && !landing.length) landing = null; void refresh(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
   $effect(() => { if ((wide || view !== 'boards') && first && !data) need(); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
@@ -357,7 +356,7 @@
     loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
-    const back = () => { if (terminals.popped()) return; queued = undefined; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
+    const back = () => { if (terminals.popped()) return; queued = carried = undefined; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
     return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
@@ -409,8 +408,8 @@
       {#if view !== 'links' && !zoomedBoard}
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
       {/if}
-      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button></p>
-        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={upgrading ? undefined : readOnly} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
+      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => { carried = undefined; need(); }}>Open goals and conversations</button></p>
+        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => carried = on && first ? { actor: first.actor, thread: question.thread, id: question.id } : carried?.id === question.id ? undefined : carried} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
       {:else if view === 'links'}
         <Links {data} {root} {endpoint} {token} zoom={zoomTo} />
       {:else}

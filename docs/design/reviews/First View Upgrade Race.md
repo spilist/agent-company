@@ -26,14 +26,22 @@ The correct behaviour: given a decision on the first view, when it is tapped at 
 
 ## Repair
 
-While the board is being read, the first view's decisions are drawn without `grounds`, so the link goes through the existing queued open, which runs once the board arrives for the same identity.
-The first version keyed this on `asked` alone; the shipment reviews found that a recovery read after a lost receipt or kept text never sets `asked`, and that a failed read kept `asked` true and stopped grounds opening in place.
-The rule is now `upgrading`: asked for or recovering, and not failed; going back also cancels a queued open.
-With it, the test passed 48 of 48 runs.
-The widened-screen test in [decisions.spec.ts](../../../web/tests/decisions.spec.ts) now holds the phone's board read, taps **Open goals and conversations** and then the decision, and expects the conversation once the read is released; it failed 4 of 4 without the repair and passed 8 of 8 with it.
-A second step sends from the first view, loses the receipt, holds the recovery read that follows, taps during it and expects the same; it failed 4 of 4 with the `asked` rule and passes with `upgrading`.
-Text kept on the device at connect sets `asked` too and draws no first view until the board arrives, so it needs no rule of its own.
-No test fails a board read to show that grounds open in place again afterwards.
+Two earlier versions chose, at the tap, between opening in place and queuing the conversation for the board.
+The first keyed it on `asked` and still lost a tap during a recovery read after a lost receipt, which never sets `asked`.
+The second, asked for or recovering and not failed, still lost a card opened in place after a failed read once the automatic retry brought the board, and a recovery notice could stay with no read running.
+Each shipment review found the next path, because any choice made at the tap is undone by a board that arrives later for a reason the tap cannot see.
+
+The repair now carries the reading instead of choosing.
+The first view's decisions always open in place, and the page remembers the decision open there, `carried`, through the `follow` callback of `Decisions`.
+When the board arrives with no other queued action, for the same identity and on the boards view, the conversation opens at that question.
+Closing the card, Back, **Open goals and conversations** or any other gated action drops it.
+A first view read again clears the recovery notice, since such an answer is drawn only when nothing needs recovering.
+
+The widened-screen test in [decisions.spec.ts](../../../web/tests/decisions.spec.ts) holds the phone's board read in three cases and taps the decision during each: after **Open goals and conversations**, during the recovery read after a lost receipt, and after a failed board read before the retry lands.
+Each expects the conversation once the read is released, and the lost-receipt case also expects the request stored once.
+With the carry removed, the first case failed 4 of 4; with it, 8 of 8 passed, and `first-screen.spec.ts:124` passed 48 of 48.
+Text kept on the device at connect draws no first view until the board arrives, so it has no card to tap.
+No test presses Back with a decision carried, or drives the stuck recovery notice.
 The [workspace contract](<../../../crates/ac-cli/src/workspace/Workspace Contract.md>) and the [page guide](<../../../web/Workspace.md>) say so.
 
 ## Detection gap
@@ -43,7 +51,7 @@ A check that waits on one element as a proxy for a read hides a race as soon as 
 
 ## Siblings
 
-- Same layer, diagnostic only: the first view's `GoalPulses` **Conditions** toggle also lives in a component the board replaces, so a toggle made during the board read is likely dropped the same way.
+- Same layer, diagnostic only: the first view's `GoalPulses` **Conditions** toggle also lives in a component the board replaces, so a toggle made before the board arrives is likely dropped the same way; the carry here covers decisions only.
   Not run.
   follow-up: main, when goal progress on the first view is next changed.
 - Abstraction up, intentional boundary: the request field is drawn once outside both branches, so text typed during the swap stays.

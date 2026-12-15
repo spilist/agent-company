@@ -458,10 +458,30 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await kept.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
     resume();
     await expect(kept.locator(`[data-decision-target="${id}"]`).first()).toContainText('Which scope is reserved?');
-    const retry = kept.getByRole('button', { name: 'Retry saved submission', exact: true });
-    await retry.tap();
-    await expect(retry).toHaveCount(0);
+    await kept.getByRole('button', { name: 'Retry saved submission', exact: true }).tap();
+    await expect.poll(() => f.show().comments.filter(c => c.body === 'A request whose receipt is lost').length).toBe(1);
     await apart.close();
+    // And so does one opened in place after a failed board read, once a later read brings the board.
+    const third = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const failed = await third.newPage();
+    await login(failed, f);
+    await expect(failed.locator(`[data-decision="${id}"]`)).toBeVisible();
+    let later: () => void = () => {};
+    const after = new Promise<void>(resolve => { later = resolve; });
+    let boards = 0;
+    await failed.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] !== 'board') return route.continue();
+      if (++boards === 1) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      await after;
+      await route.continue();
+    });
+    await failed.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
+    await expect(failed.getByRole('status').filter({ hasText: 'The full board could not be read' })).toBeVisible();
+    await failed.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
+    await expect(failed.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^Close/ })).toBeVisible();
+    later();
+    await expect(failed.locator(`[data-decision-target="${id}"]`).first()).toContainText('Which scope is reserved?');
+    await third.close();
 
     // A refused key clears the first view; another identity then sees only its own decisions.
     const other = await phone.newPage();
