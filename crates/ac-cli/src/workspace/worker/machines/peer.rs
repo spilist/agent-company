@@ -364,9 +364,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         }
         (generated::Act::Release, ..) => {
             let cwd = record["cwd"].as_str().unwrap_or_default();
-            if let Some((live, program)) =
-                reclaim::live_in_slot(base, cwd, &tree.display().to_string())?
-            {
+            if let Some((live, program)) = reclaim::live_in_slot(base, cwd, &tree)? {
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
