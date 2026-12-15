@@ -384,7 +384,7 @@ for (const width of [390, 1280]) {
       await expect(details).toContainText('Observed');
       await shot(page, info, `machine-facts-${width}`);
       await open('desk');
-      await expect(details).toContainText('Stays in place · Runs this workspace');
+      await expect(details).toContainText('Stays in place · Runs this workspace (observed)');
       await open('guest');
       await expect(details).toContainText('Mobility unknown · Declaration ignored (other host or unreadable)');
       await expect(details).toContainText('Stale, observed');

@@ -55,7 +55,7 @@
   });
 
   // What the host read about itself. Moving comes from its battery or chassis, never from power or
-  // a declared role; the role is only what a person declared on that host.
+  // a role. Running this workspace is observed here; serving is only what a person declared there.
   const moves = { portable: 'Can move', fixed: 'Stays in place', unknown: 'Mobility unknown' };
   function about(m: Machine): string[] {
     const f = m.facts;
@@ -63,7 +63,7 @@
     const power = f.power === 'ac' ? (f.charging ? 'On AC, charging' : 'On AC') : f.power === 'battery' ? 'On battery' : '';
     const role = f.intent === 'ignored' ? 'Declaration ignored (other host or unreadable)'
       : f.server === true ? 'Server (declared)' : f.server === false ? 'Not a server (declared)' : '';
-    return [moves[f.mobility], power, role, m.local ? 'Runs this workspace' : ''].filter(Boolean);
+    return [moves[f.mobility], power, role, m.local ? 'Runs this workspace (observed)' : ''].filter(Boolean);
   }
 
   function status(a: Agent): [string, string] {

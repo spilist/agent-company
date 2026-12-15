@@ -57,27 +57,19 @@ theorem a_battery_server_still_moves (chassis : Mobility) :
 theorem an_unknown_chassis_without_a_battery_stays_unknown :
     observedMobility false .unknown = .unknown := rfl
 
-/-- Seconds until this machine reads itself again. A held machine looks again soon, so a recovered
-path is decided again without a person, and a portable one because it may have moved; any other
-reads itself with the survey. `held` is the peer's own network verdict, never a stored reading. -/
-def observeAfter (m : Mobility) (held : Bool) : Nat :=
-  if held then 60
-  else match m with
-    | .portable => 60
-    | _ => 300
+/-- Seconds until this machine reads itself again: a portable one within a minute, because it may
+have moved or changed power since; any other with the survey. The peer's network verdict joins
+these inputs when its path is connected. -/
+def observeAfter (m : Mobility) : Nat :=
+  match m with
+  | .portable => 60
+  | _ => 300
 
-theorem a_held_machine_looks_again_within_a_minute (m : Mobility) :
-    observeAfter m true = 60 := by
-  cases m <;> rfl
+theorem a_portable_machine_looks_again_within_a_minute : observeAfter .portable = 60 := rfl
 
 theorem a_staying_machine_reads_itself_with_the_survey (m : Mobility) (stays : m ≠ .portable) :
-    refreshDue (observeAfter m false) = true := by
+    refreshDue (observeAfter m) = true := by
   cases m <;> simp_all [observeAfter, refreshDue]
-
-theorem recovery_returns_to_the_survey_cadence :
-    observeAfter .fixed true = 60 ∧ observeAfter .fixed false = 300 ∧
-      observeAfter .unknown true = 60 ∧ observeAfter .unknown false = 300 := by
-  decide
 
 /-- A candidate is eligible only if the operator enabled it, quota is known positive,
 and the observed login and launcher capability match. -/

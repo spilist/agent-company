@@ -279,19 +279,15 @@ pub fn observed_mobility(battery: bool, chassis: Mobility) -> Mobility {
     }
 }
 
-/// Seconds until this machine reads itself again. A held machine looks again soon, so a recovered
-/// path is decided again without a person, and a portable one because it may have moved; any other
-/// reads itself with the survey. `held` is the peer's own network verdict, never a stored reading.
+/// Seconds until this machine reads itself again: a portable one within a minute, because it may
+/// have moved or changed power since; any other with the survey. The peer's network verdict joins
+/// these inputs when its path is connected.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn observe_after(m: Mobility, held: bool) -> u64 {
-    if held {
-        60
-    } else {
-        match m {
-            Mobility::Portable => 60,
-            _ => 300,
-        }
+pub fn observe_after(m: Mobility) -> u64 {
+    match m {
+        Mobility::Portable => 60,
+        _ => 300,
     }
 }
 
@@ -439,7 +435,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "finish" => finish(&<Walk>::read(&args[0])).show(),
         "choose" => choose(&<Option<String>>::read(&args[0]), &<Vec<Candidate>>::read(&args[1])).show(),
         "observed_mobility" => observed_mobility(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "observe_after" => observe_after(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "observe_after" => observe_after(Case::read(&args[0])).show(),
         _ => return None,
     })
 }

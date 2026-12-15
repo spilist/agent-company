@@ -363,10 +363,13 @@ Only these enumerated values leave the host: no model, serial, battery, interfac
 `server` is what the operator declared once in `~/.config/agent-company/machine.json` (or `AC_MACHINE`) as `{"host": ROSTER_NAME, "server": true}`.
 The declaration applies only when `host` matches the host's own roster name, so a copied home directory passes nothing on; otherwise `intent` reads `ignored`.
 ac never writes that file, and a restart or a later reading keeps it.
-The role is display only in this version.
-Between surveys the controller reads only its own facts again after `observeAfter` seconds: sixty while held or portable, otherwise with the five-minute survey, which keeps its own `checked_at` and CLI readings.
-This version takes no network verdict, so `held` stays false and nothing here admits or holds work.
-Machines shows the facts under a machine heading, with **Runs this workspace** on the local machine and the observation time, marked stale when it expired.
+The declared role is display only in this version.
+The role a host finds out itself is its execution context: the local column runs this workspace and the others are its peers.
+Neither context means server use, a fixed machine or an allowed network path.
+Between surveys the controller reads only its own facts again after `observeAfter` seconds: sixty when portable, otherwise with the five-minute survey, which keeps its own `checked_at` and CLI readings.
+Each reading carries the time it was taken; a restart or an import never renews it.
+Nothing here admits or holds work; the network verdict joins `observeAfter` when the peer start path takes these facts.
+Machines shows the facts under a machine heading with the observation time, marked stale when it expired, and separates **Runs this workspace (observed)** from **Server (declared)**.
 Older peers omit `machine`; an older controller refuses a survey that carries it, so upgrade the controller before its peers.
 
 ### Peer readings

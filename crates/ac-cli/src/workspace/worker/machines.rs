@@ -189,8 +189,7 @@ pub(crate) fn start(root: &Path, base: Option<&str>) {
                     .machine
                     .as_ref()
                     .map_or(Mobility::Unknown, |m| m.mobility);
-                // `held` is the peer's own network verdict, which the start loop does not take yet.
-                after = rules::observe_after(mobility, false);
+                after = rules::observe_after(mobility);
             }
             std::thread::sleep(Duration::from_secs(after));
         }
