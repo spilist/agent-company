@@ -40,6 +40,7 @@ pub(in crate::workspace::landing) fn decision_for(
 
 pub(in crate::workspace::landing) struct Installation {
     pub clear: bool,
+    pub approved: bool,
     pub needs_main: bool,
     wait: Option<Value>,
 }
@@ -185,6 +186,7 @@ pub(in crate::workspace::landing) fn installation(
     Ok(Installation {
         wait: wait
             .map(|q| json!({"question":q["id"],"respondent":q["respondent"],"answer":q["answer"]})),
+        approved: generated::install_decision(commander, held || unsettled, main) == Some(true),
         clear: generated::install_clear(
             pending, screen, requested, held, unsettled, commander, main,
         ),

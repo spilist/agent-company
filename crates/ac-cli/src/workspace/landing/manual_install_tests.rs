@@ -9,7 +9,7 @@ fn install() -> String {
 }
 
 /// Append one main decision after `approve`'s commander answer (sequence 1).
-fn main_approves(view: &mut Value, report: &str) {
+pub(super) fn main_approves(view: &mut Value, report: &str) {
     view["questions"].as_array_mut().unwrap().push(json!({
         "id":"mq","thread":"task","actor":"main","respondent":"main","state":"answered",
         "basis":{"task":{"report":report}},"options":[install(),"Hold"],"answer":"mq-answer",

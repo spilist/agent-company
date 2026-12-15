@@ -114,16 +114,15 @@ fn tick(
     }
     let mut candidates = Vec::new();
     {
-        let mut rows = tx.prepare("SELECT document FROM tasks")?;
+        let mut rows = tx.prepare(
+            "SELECT document FROM tasks WHERE json_extract(document,'$.state.phase')='reported'",
+        )?;
         for row in rows.query_map([], |r| r.get::<_, String>(0))? {
             let task: Value = serde_json::from_str(&row?)?;
             if scope
                 .as_ref()
                 .is_some_and(|slug| task_repository(&tx, &task).ok().as_ref() != Some(slug))
             {
-                continue;
-            }
-            if task["state"]["phase"] != "reported" {
                 continue;
             }
             let (Some(id), Some(report)) = (task["id"].as_str(), task["latest_report"].as_str())
@@ -216,19 +215,20 @@ fn tick(
                 })
                 .collect(),
         );
-        let holds = checks::select(&tx, &mut candidates, held || installing, |work, check| {
-            if check["ready"] != false {
-                return false;
-            }
-            match pass.waiting(Some(&tx), root, &actor, work, check) {
-                Ok(waiting) => waiting,
-                Err(error) => {
-                    pass.reasons
-                        .push(format!("Queue report {} held. {error}", work.report));
-                    true
-                }
-            }
-        })?;
+        let holds =
+            checks::select(
+                &tx,
+                &mut candidates,
+                held || installing,
+                |work, check| match pass.priority(Some(&tx), root, &actor, work, check) {
+                    Ok(rank) => rank,
+                    Err(error) => {
+                        pass.reasons
+                            .push(format!("Queue report {} held. {error}", work.report));
+                        None
+                    }
+                },
+            )?;
         pass.reasons.extend(holds);
     }
     tx.commit()?;

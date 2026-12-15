@@ -441,4 +441,4 @@ pub(super) fn check_merged(gh: &GitHub, pending: &Path) -> Result<Value> {
 
 #[cfg(test)]
 #[path = "manual_tests.rs"]
-mod tests;
+pub(super) mod tests;
