@@ -496,12 +496,18 @@ A tick follows every worker the peer started, then reserves:
   The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
   OpenCode also includes the current owned sortie and up to two recent limit notice IDs.
   The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
-- Then, with a free slot, it sends `reserve` with its survey, mapped repositories and free slot count.
-  The controller decides over all of the host's open reservations with `peerReserve` and `peerOccupies` in [Rotation.lean](../../journal/spec/Rotation.lean): a reservation not yet registered is replayed; a registered worker that has not reported its task makes the host busy; a worker that reported only retires, so it keeps its peer slot but no longer the host.
+- With a free slot it sends `discover` with its survey and free slot count.
+  A free host sees the common seat order with task, goal and repository IDs, task basis, route and seat versions and the last attempt number.
+  Current slots and open peer reservations identify the owner and distinguish reserved, started before take, taken, reported while retiring and held without a readable task.
+  Thread holds and waiting reports carry identifiers and a hold category only. Task bodies, old reports, logs and the controller's workspace snapshot stay on the controller.
+  The peer uses `peerPick` to skip missing checkouts and tasks still held locally, then nominates one row with `reserve` and its mapped repository.
+  An idle tick needs one exchange and a fresh start needs two. Empty, held, backoff, exhausted, manually routed, disabled, landing and unmapped work can be distinguished in the reply.
+  The controller decides over all of the host's open reservations with `peerReserve` and `peerOccupies` in [Rotation.lean](../../journal/spec/Rotation.lean): discovery replays a reservation awaiting registration, and a competing nomination returns stale; a registered worker that has not reported its task makes the host busy; a worker that reported only retires, so it keeps its peer slot but no longer the host.
   Whether a worker reported is the fact `worker-facts` gives the peer, read from the same journal row.
   A replayed reservation naming a worker the peer already holds a slot for opens no second window; [PeerHost](../../journal/spec/PeerHost.tla) shows that without this check one reservation runs two windows, and that ignoring an unreported worker runs two working workers on one host.
   So a host runs at most one working worker, plus retiring ones within the slots the peer reports free.
-  An older controller still answers `busy` for any open reservation, so a reported worker frees its host only once the controller runs this version; upgrade the controller first.
+  Deploy the controller before updating peer timers. A legacy undirected reserve and discovery on an old controller both fail closed. Registration and finish keep their existing requests.
+  The controller rebuilds the nominated row under the same locks, rejecting changes, exhausted attempts or intervening starts without substituting another task.
   Under the controller's seat and launch locks, `reserve` applies the seat switch, the landing backlog and the seat candidate rule, requires a current survey with at least one fit CLI under the central skip list and a mapped repository (`peerStart` in [Rotation.lean](../../journal/spec/Rotation.lean)), takes a numbered name as a restart does and records the reservation in the `peer_starts` table of `worker-resume.sqlite`.
 - The peer chooses the CLI with its own rotation cursor and login check and the controller's skip list, so OpenCode and every other recognized CLI take their turn, then claims a slot and opens the window as a local start does.
 - When Overlord reports the session, `register` applies `peerRegister`: it registers the session, grants work on the task, assigns its conversation, mints the key and returns it, and the peer writes it where the prompt says.
@@ -512,7 +518,7 @@ A tick follows every worker the peer started, then reserves:
 
 Every starter on the controller, the seat loop, the resume supervisor, a hand start and `pull`, treats an open reservation as a held slot.
 A host holds at most one reservation that is not registered, and asking again returns it.
-A missing answer changes nothing on the peer, which sends the same request on the next tick.
+A missing answer changes nothing on the peer, which discovers again on the next tick.
 The controller never releases a reservation because of time or silence; the [model](../../journal/spec/PeerStart.tla) shows that dropping one on silence, letting another host finish it, not fencing it, or letting two ticks of one peer open windows for the same reply can run two CLIs for one task.
 The seat reason names a task held by a peer, with the worker, host and time.
 Only after confirming that the peer's CLI stopped may main release the reservation by sending that host's finish on the controller:
@@ -522,6 +528,7 @@ echo '{"op":"finish","name":"NAME","gone":true}' | ac worker pull STORE ENDPOINT
 ```
 
 The survey and pane facts are the peer's trusted input, without independent attestation.
+The [offer tests](../command_test/peer_offers.rs) check transfer size, local choice and stale nominations.
 The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release, and a reported OpenCode worker held on an unreadable input while the peer starts, registers and follows the next worker and later releases the held one, and a reported OpenCode worker whose exit Overlord refuses, held with nothing typed until a person quits it and released on the next clean tick whether or not main took its conversation back.
 Operation on physical peers remains for main to qualify.
 

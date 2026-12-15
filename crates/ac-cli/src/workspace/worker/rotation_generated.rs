@@ -38,17 +38,46 @@ pub enum PeerReserve {
     Replay,
     Busy,
     Fresh,
+    Stale,
 }
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_reserve(any_reserved: bool, any_occupying: bool) -> PeerReserve {
+pub fn peer_reserve(any_reserved: bool, any_occupying: bool, nominated: bool) -> PeerReserve {
     if any_reserved {
-        PeerReserve::Replay
+        if nominated {
+            PeerReserve::Stale
+        } else {
+            PeerReserve::Replay
+        }
     } else if any_occupying {
         PeerReserve::Busy
     } else {
         PeerReserve::Fresh
+    }
+}
+
+/// Scan the shared order until a checkout is present and no local slot holds the task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeerPick {
+    Empty,
+    Unmapped,
+    Held,
+    Select,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_pick(present: bool, mapped: bool, held: bool) -> PeerPick {
+    if !present {
+        PeerPick::Empty
+    } else if !mapped {
+        PeerPick::Unmapped
+    } else if held {
+        PeerPick::Held
+    } else {
+        PeerPick::Select
     }
 }
 
@@ -265,6 +294,7 @@ impl crate::test_lean::Case for PeerReserve {
             "Replay" => Self::Replay,
             "Busy" => Self::Busy,
             "Fresh" => Self::Fresh,
+            "Stale" => Self::Stale,
             other => panic!("{other}"),
         }
     }
@@ -273,6 +303,29 @@ impl crate::test_lean::Case for PeerReserve {
             Self::Replay => serde_json::json!(["Replay"]),
             Self::Busy => serde_json::json!(["Busy"]),
             Self::Fresh => serde_json::json!(["Fresh"]),
+            Self::Stale => serde_json::json!(["Stale"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for PeerPick {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Empty" => Self::Empty,
+            "Unmapped" => Self::Unmapped,
+            "Held" => Self::Held,
+            "Select" => Self::Select,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Empty => serde_json::json!(["Empty"]),
+            Self::Unmapped => serde_json::json!(["Unmapped"]),
+            Self::Held => serde_json::json!(["Held"]),
+            Self::Select => serde_json::json!(["Select"]),
         }
     }
 }
@@ -361,7 +414,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "peer_candidate" => peer_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "peer_start" => peer_start(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "peer_occupies" => peer_occupies(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "peer_reserve" => peer_reserve(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "peer_reserve" => peer_reserve(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "peer_pick" => peer_pick(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_register" => peer_register(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_finish" => peer_finish(Case::read(&args[0]), Case::read(&args[1])).show(),
         "attributed" => attributed(&<Delivery>::read(&args[0])).show(),

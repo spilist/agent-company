@@ -60,6 +60,7 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
     assert_eq!(ledger(&w).len(), 1, "nothing was reserved past the peer's slots");
     // With a free slot, B is reserved and started beside the held A.
     peer.capacity.set("5");
+    assert_eq!(answer(&w, "fixture", discover("fixture"))["held"][0]["phase"], "reported");
     let next = peer.step(&w);
     let held = entry(&next, &a);
     assert_eq!((held["act"].clone(), held["standing"].clone(), held["reported"].clone()), (json!("wait"), json!("finishing"), json!(true)), "the hold stays visible: {next}");
