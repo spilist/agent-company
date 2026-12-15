@@ -16,3 +16,9 @@ State relevant reversibility, persistent data or external effects, and the owner
 
 Give the evidence for the consumer outcome and any material limits; include recovery steps when the change needs them.
 Bind checks and review to the candidate revision; distinguish unavailable observation from a passing result and technical acceptance from human acceptance.
+
+## PR friction
+
+What slowed this PR down, and how can someone reproduce it?
+Leave the answer once on the private task as `ac:friction:<cause> <step and evidence>` (see `docs/Landing.md`).
+Keep personal data, configuration, logs and internal text out of this PR.
