@@ -14,8 +14,7 @@ import Promise
 import Lean
 open AcJournal Lean
 
-def artifacts : List (String × String) := [
-  ("crates/ac-cli/src/journal/generated.rs", rustSource),
+def outputs : List (String × String) := [
   ("crates/ac-cli/src/workspace/source_inventory/generated.rs", AcSourceOrigin.rustSource),
   ("crates/ac-cli/src/workspace/generated.rs", AcWorkspace.rustSource),
   ("crates/ac-cli/src/workspace/promise_generated.rs", AcPromise.rustSource),
@@ -35,6 +34,11 @@ def artifacts : List (String × String) := [
   ("crates/ac-cli/src/journal/spec/generated/ReceiptRules.tla", AcCompose.tlaSource),
   ("crates/ac-cli/src/journal/spec/generated/PublicationRules.tla", AcPublication.tlaSource),
   ("crates/ac-cli/src/journal/spec/generated/JournalRules.tla", tlaSource)]
+
+def artifacts : List (String × String) :=
+  let path := "crates/ac-cli/src/journal/generated.rs"
+  let paths := (toJson (path :: outputs.map Prod.fst)).compress
+  (path, rustSource ++ "\n#[rustfmt::skip]\npub const OUTPUTS: &[&str] = &" ++ paths ++ ";\n") :: outputs
 
 def main (args : List String) : IO UInt32 := do
   match args with

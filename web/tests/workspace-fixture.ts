@@ -1,5 +1,5 @@
 import type { Journal } from '../src/journal.ts';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request } from '@playwright/test';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -18,6 +18,55 @@ async function freeOrigin() {
   if (!address || typeof address === 'string') throw new Error('No test port');
   await new Promise<void>((done, reject) => socket.close(error => error ? reject(error) : done()));
   return `http://127.0.0.1:${address.port}`;
+}
+
+export interface StateRead {
+  view: string;
+  status: number;
+  bytes: number;
+  startedOrder: number;
+  completedOrder: number | null;
+  settled: boolean;
+  failed: boolean;
+}
+
+/** Every state read from request start, in start order, with what crossed the wire and when it completed. */
+export function recordState(page: Page) {
+  const reads: StateRead[] = [];
+  const pending = new Map<Request, StateRead>();
+  let order = 0;
+  page.on('request', request => {
+    if (!request.url().endsWith('/api/state')) return;
+    const read: StateRead = { view: request.headers()['ac-view'] ?? 'full', status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false };
+    pending.set(request, read);
+    reads.push(read);
+  });
+  page.on('response', response => {
+    const read = pending.get(response.request());
+    if (read) read.status = response.status();
+  });
+  page.on('requestfinished', request => {
+    const read = pending.get(request);
+    if (!read) return;
+    pending.delete(request);
+    read.completedOrder = ++order;
+    void request.sizes().then(sizes => {
+      read.bytes = sizes.responseBodySize + sizes.responseHeadersSize;
+    }).catch(() => {
+      read.failed = true;
+      read.status = 0;
+    }).finally(() => { read.settled = true; });
+  });
+  page.on('requestfailed', request => {
+    const read = pending.get(request);
+    if (!read) return;
+    pending.delete(request);
+    read.completedOrder = ++order;
+    read.failed = true;
+    read.status = 0;
+    read.settled = true;
+  });
+  return reads;
 }
 
 export class Fixture {
@@ -163,6 +212,10 @@ export class Fixture {
     if (!response.ok) throw new Error(JSON.stringify(await response.json()));
     return await response.json();
   }
+  /** Waits for the background receiver write that follows input owed to fixture-codex; it changes the state's ETag once. */
+  async receiverRecorded() {
+    await expect.poll(() => this.show().delivery.receivers.some(r => r.session === 'fixture-codex' && r.receiver === 'unconfigured')).toBe(true);
+  }
   async enroll() {
     await this.apply('commander', { operation: 'commission', role: 'main', sessions: ['fixture-codex','fixture-claude'], scope: { kind: 'company' }, capabilities: ['create','work','manage','assess','publish'], source: this.show().comments[0].source, reason: 'Fixture standing responsibility; not a real provider or human acceptance.' });
     const commission = this.show().commissions[0];
@@ -171,4 +224,23 @@ export class Fixture {
   async frame(thread: string, title = 'First use, without the friction') {
     return this.apply('fixture-codex', { operation: 'frame', thread, basis: this.thread(thread).basis, title, summary: 'Own the installation journey and keep responding to new cases.', next: 'Inspect the real caller and verify the cause.', attention: 'owner', links: [], evidence: [] });
   }
+}
+
+/** Each changed view needs a complete response. Polls can revalidate only that same view. */
+export async function expectState(reads: StateRead[], ...views: string[]) {
+  let settled: StateRead[] = [];
+  await expect.poll(() => {
+    settled = [...reads];
+    return settled.length >= views.length && settled.every(r => r.settled);
+  }).toBe(true);
+  const received: string[] = [];
+  for (const read of settled) {
+    expect(read.failed).toBe(false);
+    if (read.status === 304) expect(read.view).toBe(received.at(-1));
+    else {
+      expect(read.status).toBe(200);
+      received.push(read.view);
+    }
+  }
+  expect(received).toEqual(views);
 }
