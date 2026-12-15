@@ -4,6 +4,7 @@ fn revised_wait_releases_the_keyless_restart_for_the_next_seat() {
     revised_wait(Recovery::Normal);
     revised_wait(Recovery::Revoked);
     revised_wait(Recovery::Twice);
+    revised_wait(Recovery::Uncertain);
 }
 
 #[test]
@@ -24,13 +25,14 @@ enum Recovery {
     Claimed,
     Returned,
     Revised,
+    Uncertain,
 }
 fn revised_wait(case: Recovery) {
     use crate::delegation::administration::administer;
     use std::fs;
     let (mut w, stand, root) = fixture();
     let picked = prepare(&w, &root, &project(&root, "First"), "Resume");
-    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":false}));
+    w.apply("old-wait", "old-worker", json!({"operation":"wait","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],"reason":"Need answer","resume_when":"Main replies","uncertain":matches!(case, Recovery::Uncertain)}));
     w.apply("back", STARTER, json!({"operation":"return_thread","thread":TASK,"generation":w.show()["threads"][0]["generation"],"session":"old-worker"}));
     w.apply(
         "answer",
@@ -61,7 +63,7 @@ fn revised_wait(case: Recovery) {
     w.start();
     let tree = cwd.join("tree");
     fs::write(tree.join(".worker/.ac/agent"), "123").unwrap();
-    let agent = |id| {
+    let agent = |id: &str| {
         pane(
             "%5",
             "codex",
@@ -198,6 +200,27 @@ fn revised_wait(case: Recovery) {
             .success()
         );
     }
+    released(&mut w, &stand, &root, shell, &agent, name, &revised, intent);
+}
+
+/// The displaced attempt's release revokes its grant and frees the slot, so one other worker
+/// started by the seat loop in that slot takes the latest requirements.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn released(
+    w: &mut Workspace,
+    stand: &Overlord,
+    root: &Path,
+    shell: Value,
+    agent: &dyn Fn(&str) -> Value,
+    name: &str,
+    revised: &Value,
+    intent: &str,
+) {
+    use std::fs;
+    let grant = format!("{name}-grant");
+    let run = || super::worker_ended_test::pass_raw(w, name);
+    let cwd = root.join("slots/1");
+    let tree = cwd.join("tree");
     assert!(run().status.success());
     assert!(
         w.show()["grants"]
@@ -207,7 +230,7 @@ fn revised_wait(case: Recovery) {
             .any(|g| g["id"] == grant && g["revoked_at"].is_string())
     );
     assert!(!run().status.success(), "the old claim is gone");
-    assert_eq!(w.basis(), revised);
+    assert_eq!(&w.basis(), revised);
     assert!(
         w.show()["threads"]
             .as_array()

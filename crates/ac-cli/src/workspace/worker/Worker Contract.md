@@ -171,10 +171,11 @@ The order is register, grant, assign, then the credential file, so a worker that
 A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
 The same starter must repeat that `pass`, because the stored register and grant requests name it.
 
-If a revision overtakes a waiting restart, the next pass can close the exact keyless startup pane and later revoke its task grant and release its clean slot.
+If main overtakes a restart before it is assigned, the next pass can close the exact keyless startup pane and later revoke its task grant and release its clean slot.
+A waiting or uncertain wait is overtaken by a later revision; a repair of a delivered, committed report is overtaken by main's reject alone at the same revision, or by any later revision.
 The [reproduction](<../../../../../docs/design/reviews/Displaced Restart.md>) covers the order of events.
-The reservation must still match the name, wait and trigger, the task must be ready at a later revision of the same work generation with no report or claim since the wait, and the registration and sole work grant must belong to this launch.
-A successful assignment receipt, a conversation or sortie belonging to the worker, local changes, a credential or uncertain pane identity prevents this recovery.
+The reservation must still match the name, report and trigger, the task must be ready in the same work generation with no report or claim since, and the registration and sole work grant must belong to this launch.
+A successful assignment receipt, a conversation or sortie belonging to the worker, local changes, a slot commit on no branch, a credential or uncertain pane identity prevents this recovery.
 Each pass checks again before acting, including after a lost revoke reply, without writing an exit file, returning a conversation or revising the task.
 A restart credential also requires the current assignment generation and task basis to match the committed restart.
 
