@@ -158,7 +158,7 @@ An explicit subject takes precedence. Otherwise a distinct page title in the que
 An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.
 **Read grounds** opens the conversation at the full question with its Markdown grounds, static evidence page and up to eight images expanded when present.
 A question without grounds uses **Open decision**.
-Before a phone loads the full board, either one opens the question in place; if the full board then arrives, for any reason, the conversation opens at that question, unless you closed it, went back or chose something else meanwhile.
+Before a phone loads the full board, either one opens the question in place; if the full board then arrives, for any reason, the conversation opens at that question, unless you closed it, went back, searched, wrote, sent or chose something else meanwhile.
 A choice sends the optional opinion with the answer. **Comment** sends text for main to review. **Note only** leaves the question open and excludes the note from answer recognition.
 A choice or **Answer ↗** closes the question and removes it from the list.
 If the question changes before submission, the conversation shows its current state.

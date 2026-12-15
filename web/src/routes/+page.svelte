@@ -34,7 +34,7 @@
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
-  let first = $state<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void } | undefined, carried: { actor: string; thread: string; id: string } | undefined; // carried: the decision open in place on the first view, continued in its conversation when the board replaces the view
+  let first = $state<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void } | undefined, carried: { actor: string; thread: string; id: string }[] = []; // carried: decisions open in place on the first view, the last continued in its conversation when the board replaces the view; any other choice drops them
   let fullDecisions = $state<ReturnType<typeof Decisions>>();
   const shown = $derived<First | Workspace | null>(data ?? first);
   let receipt = $state(false), restoring = $state(false);
@@ -144,7 +144,7 @@
     writes: new Map(), posted: id => !!data?.comments.some(c => c.id === id),
     get outgoing() { return outgoing; }, get failures() { return failures; },
     get items() { return unsent; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
-    write: (command, id = crypto.randomUUID(), posting) => settle(async () => {
+    write: (command, id = crypto.randomUUID(), posting) => settle(async () => { carried = [];
       if (posting) departing = [{ key: id, command }];
       const kept = await draft(id, 0, command);
       if (kept) written = [...written.filter(w => w.id !== id), kept];
@@ -172,7 +172,7 @@
     message => error = message, (message, reread) => { reason = message; if (reread) void refresh(); });
   // One send for everything written, in the order written, after every open edit is saved; an edit that cannot be saved stops the send, and its input says so. A refused message stays written and the rest still leave.
   async function sendAll(prepare?: () => Promise<boolean>) {
-    if (sending || blocked) return;
+    if (sending || blocked) return; carried = [];
     const epoch = connection;
     const from = boardPage();
     sending = true;
@@ -213,7 +213,7 @@
         if (isFirst(answer) && (answer.written || needsRecovery(answer))) restoring = true;
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
-        if (answer.actor !== first?.actor) { ++connection; queued = undefined; receipt = false; pending = null; written = []; failures = {}; }
+        if (answer.actor !== first?.actor) { ++connection; queued = undefined; carried = []; receipt = false; pending = null; written = []; failures = {}; }
         firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
@@ -229,13 +229,13 @@
       }
       if (!data) release.restore(v => view = v);
       restoring = false; data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
-      const kept = carried; carried = undefined; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards') void tick().then(() => open(kept.thread, kept.id));
+      const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards') void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
       if (controller.signal.aborted) return; if (cause instanceof TypeError && !answered && connected && !missed) { missed = true; return; }
       connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
     } finally { // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
       refreshing = false; if (refreshAfterCommit) void refresh(); else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(); }
-    if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; asked = false; if (!await identify() && !token) needsLogin = true; }
+    if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; carried = []; asked = false; if (!await identify() && !token) needsLogin = true; }
   }
   async function identify(): Promise<boolean> {
     try {
@@ -311,9 +311,9 @@
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
     dismissPanel(); terminals.leave(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
-  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void) { if (data) return action?.(); if (!first) return; asked = true; if (action) { queued = { actor: first.actor, run: action }; carried = undefined; } if (landing && !landing.length) landing = null; void refresh(); }
+  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void, keep = false) { if (data) return action?.(); if (!first) return; asked = true; if (!keep) carried = []; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
-  $effect(() => { if ((wide || view !== 'boards') && first && !data) need(); });
+  $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
   let inlinePanel = $state<RailPanel>();
   $effect(() => { if ((inlinePanel === 'Tokens' && !shown?.overlord) || (inlinePanel === 'Machines' && !shown?.seat?.machines)) inlinePanel = undefined; });
@@ -356,7 +356,7 @@
     loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
-    const back = () => { if (terminals.popped()) return; queued = carried = undefined; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
+    const back = () => { if (terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
     return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
@@ -408,8 +408,8 @@
       {#if view !== 'links' && !zoomedBoard}
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
       {/if}
-      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => { carried = undefined; need(); }}>Open goals and conversations</button></p>
-        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => carried = on && first ? { actor: first.actor, thread: question.thread, id: question.id } : carried?.id === question.id ? undefined : carried} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
+      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button></p>
+        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
       {:else if view === 'links'}
         <Links {data} {root} {endpoint} {token} zoom={zoomTo} />
       {:else}

@@ -458,8 +458,10 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await kept.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
     resume();
     await expect(kept.locator(`[data-decision-target="${id}"]`).first()).toContainText('Which scope is reserved?');
+    const replayed = kept.waitForResponse(response => response.url().endsWith('/api/commands') && response.request().method() === 'POST');
     await kept.getByRole('button', { name: 'Retry saved submission', exact: true }).tap();
-    await expect.poll(() => f.show().comments.filter(c => c.body === 'A request whose receipt is lost').length).toBe(1);
+    expect((await replayed).ok()).toBe(true);
+    expect(f.show().comments.filter(c => c.body === 'A request whose receipt is lost').length).toBe(1);
     await apart.close();
     // And so does one opened in place after a failed board read, once a later read brings the board.
     const third = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -482,6 +484,24 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     later();
     await expect(failed.locator(`[data-decision-target="${id}"]`).first()).toContainText('Which scope is reserved?');
     await third.close();
+    // A search started after reading in place is what the board then shows; the decision stays behind.
+    const fourth = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const searching = await fourth.newPage();
+    await login(searching, f);
+    await searching.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
+    await expect(searching.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^Close/ })).toBeVisible();
+    let found: () => void = () => {};
+    const listed = new Promise<void>(resolve => { found = resolve; });
+    await searching.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] === 'board') await listed;
+      await route.continue();
+    });
+    await searching.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await searching.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('first use');
+    found();
+    await expect(searching.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link').first()).toContainText('Make first use work');
+    await expect(searching).toHaveURL(`${f.origin}/agent-company/`);
+    await fourth.close();
 
     // A refused key clears the first view; another identity then sees only its own decisions.
     const other = await phone.newPage();

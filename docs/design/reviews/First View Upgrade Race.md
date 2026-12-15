@@ -32,16 +32,18 @@ The second, asked for or recovering and not failed, still lost a card opened in 
 Each shipment review found the next path, because any choice made at the tap is undone by a board that arrives later for a reason the tap cannot see.
 
 The repair now carries the reading instead of choosing.
-The first view's decisions always open in place, and the page remembers the decision open there, `carried`, through the `follow` callback of `Decisions`.
-When the board arrives with no other queued action, for the same identity and on the boards view, the conversation opens at that question.
-Closing the card, Back, **Open goals and conversations** or any other gated action drops it.
+The first view's decisions always open in place, and the page remembers the decisions open there, `carried`, through the `follow` callback of `Decisions`; reading one also drops an action queued earlier, so the latest choice wins.
+When the board arrives with no queued action, for the same identity and on the boards view, the conversation opens at the last of them.
+The next review round found the opposite wrong result: a carried open still firing after the reader moved on, through search, Write or Send, an identity change, or the earlier queued action.
+So `need()` now drops the carry for every caller except the wide screen's own read on the boards view, and closing the card, Back, writing, sending, an identity change and a refused key drop it too.
 A first view read again clears the recovery notice, since such an answer is drawn only when nothing needs recovering.
 
 The widened-screen test in [decisions.spec.ts](../../../web/tests/decisions.spec.ts) holds the phone's board read in three cases and taps the decision during each: after **Open goals and conversations**, during the recovery read after a lost receipt, and after a failed board read before the retry lands.
-Each expects the conversation once the read is released, and the lost-receipt case also expects the request stored once.
+Each expects the conversation once the read is released, and the lost-receipt case also expects the replayed request answered and stored once.
+A fourth case reads a decision in place, searches in the menu while the board read is held, and expects the search results with the address still at the root; with `need()` keeping the carry it failed 4 of 4.
 With the carry removed, the first case failed 4 of 4; with it, 8 of 8 passed, and `first-screen.spec.ts:124` passed 48 of 48.
 Text kept on the device at connect draws no first view until the board arrives, so it has no card to tap.
-No test presses Back with a decision carried, or drives the stuck recovery notice.
+No test presses Back, writes, sends or changes identity with a decision carried, opens two cards, or drives the stuck recovery notice.
 The [workspace contract](<../../../crates/ac-cli/src/workspace/Workspace Contract.md>) and the [page guide](<../../../web/Workspace.md>) say so.
 
 ## Detection gap
