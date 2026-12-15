@@ -452,13 +452,17 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     let credential = w.credential("worker-a");
     let saved = credential.with_extension("saved");
     std::fs::rename(&credential, &saved).unwrap();
+    let read = || json!({"tool_name":"Read"});
+    warned(&w, "PreToolUse", read(), "credential is unavailable");
+    quiet(&w, "PreToolUse", read(), "same outage");
     warned(&w, "Stop", json!({}), "credential is unavailable");
-    warned(
-        &w,
-        "PreToolUse",
-        json!({"tool_name":"Read"}),
-        "credential is unavailable",
-    );
+    std::fs::write(&credential, "invalid").unwrap();
+    warned(&w, "PreToolUse", read(), "HTTP 401");
+    std::fs::rename(&saved, &credential).unwrap();
+    let recovered: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
+    assert_eq!(recovered["decision"], "block");
+    std::fs::rename(&credential, &saved).unwrap();
+    warned(&w, "PreToolUse", read(), "credential is unavailable");
     std::fs::rename(saved, credential).unwrap();
 }
 
