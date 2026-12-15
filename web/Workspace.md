@@ -534,6 +534,7 @@ A whiteboard's address is `/agent-company/BOARD` and a conversation's is `/agent
 Selecting a whiteboard or conversation changes the address, so reload, a sent link and the browser's back keep the place, and back climbs one level at a time.
 A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows level 0 with a not-found notice.
 The Agent Company favicon gains a red dot while a decision waits.
+On the company board the request field groups attachment, Write and Send. The Decisions section below owns device enrollment.
 At company level, [decision alerts](src/DecisionPush.svelte) show the commander retrying and unconfirmed deliveries across the workspace.
 Before the first decision, the page shows when no device is enabled or the count is unknown. Supported browsers offer enrollment to an unregistered device without prompting for permission until the commander taps.
 While a decision waits, the page shows historical losses separately and checks this browser’s enrollment even when another device is enabled.
