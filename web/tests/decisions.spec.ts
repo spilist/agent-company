@@ -341,10 +341,8 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     const decisions = touch.getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const card = decisions.locator(`[data-decision="${id}"]`);
     await expect(card).toBeVisible();
-    await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toBeVisible();
-    // Nothing is drawn as if it were the whole board: no goals, no new request, no conversations.
-    for (const name of ['Everything else whiteboard', 'Goals']) await expect(touch.getByRole('region', { name, exact: true })).toHaveCount(0);
-    await expect(touch.getByRole('form', { name: 'New request composer', exact: true })).toHaveCount(0);
+    await expect(touch.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible();
+    await expect(touch.getByRole('form', { name: 'New request composer', exact: true })).toBeInViewport({ ratio: 1 });
     await expect(touch).toHaveTitle('(1) Agent Company');
     await touch.screenshot({ path: info.outputPath('first-390x844.png') });
 
@@ -389,7 +387,6 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     reads.length = 0;
     await touch.goto(`${f.origin}/agent-company/`);
     await expect(touch.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-    await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toHaveCount(0);
     await expectState(reads, 'first', 'board');
   } finally { await phone.close(); await f.close(); }
 });
@@ -422,7 +419,6 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await touch.setViewportSize({ width: 1280, height: 800 });
     hold();
     await expect(touch.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-    await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toHaveCount(0);
     await expect.poll(() => reads.map(read => read.view).slice(0, 2)).toEqual(['first', 'board']);
     await touch.close();
 
@@ -472,7 +468,7 @@ test('searching conversations or text kept by a composer on this phone reads the
     await page.goto('about:blank');
     const reads = recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible();
     await expectState(reads, 'first');
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await expect(page.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
@@ -492,7 +488,6 @@ test('searching conversations or text kept by a composer on this phone reads the
     reads.length = 0;
     await page.goto(`${f.origin}/agent-company/`);
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-    await expect(page.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toHaveCount(0);
     await expectState(reads, 'first', 'board');
     const draftBoard = reads.findIndex(read => read.view === 'board');
     expect(reads[0]!.completedOrder, 'the first view completed before the full board started').not.toBeNull();
@@ -535,7 +530,7 @@ test('a decision card reads its wait, a long repository and its goal on one row 
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();
       await login(page, f);
-      if (width <= 390) await expect(page.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toBeVisible();
+      if (width <= 390) await expect(page.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible();
       await expect(cards(page)).toHaveCount(3);
       const card = (id: string) => region(page).locator(`[data-decision="${id}"]`);
       await expect(card(mending).locator('.facts b')).toContainText('Redoing with');
