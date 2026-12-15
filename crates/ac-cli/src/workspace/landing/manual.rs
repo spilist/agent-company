@@ -227,9 +227,13 @@ pub(super) fn submit(
         tree: &tested.tree,
     };
     let git = pending.parent().ok_or("No hold directory")?;
+    let read_review = |pull: &Value| match integration {
+        Some(i) => super::absence::collect(gh, git, i.work, number, head, base),
+        None => receipt(gh, number, head, pull),
+    };
     if integration.is_some() && screens::missing(git, &pair, screen)? {
         verify(gh, base, None, &red)?;
-        receipt(gh, number, head, &pr)?;
+        read_review(&pr)?;
         if let Err(error) = screens::prepare(git, number, &pair) {
             return Ok(
                 json!({"terminal_hold":format!("Screen comparison for {} failed. {error}", pair.merge)}),
@@ -239,13 +243,11 @@ pub(super) fn submit(
     }
     let screens = screens::read(git, &pair, screen)?;
     verify(gh, base, None, &red)?;
-    let first_review = receipt(gh, number, head, &pr)?;
+    let first_review = read_review(&pr)?;
     let latest = pull(gh, number, head)?;
     let mergeable = latest["mergeable"] == true;
     let same_base = latest["base"]["sha"] == base;
-    let refreshed = same_base
-        .then(|| receipt(gh, number, head, &latest))
-        .transpose()?;
+    let refreshed = same_base.then(|| read_review(&latest)).transpose()?;
     let view = state()?;
     let current = report(&view, task)?;
     let clear = decision_for(&view, task, current, &screens, requested, head)?;
