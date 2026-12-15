@@ -276,8 +276,18 @@ fn length_without_git_falls_back_to_500() {
         String::from_utf8_lossy(&output.stdout)
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("generated: 1002 lines"));
-    fs::write(dir.path().join("fake_generated.rs"), "x\n".repeat(501)).unwrap();
-    assert_eq!(run().status.code(), Some(1));
+    for path in ["fake_generated.rs", "web/src/fake.generated.ts"] {
+        let file = dir.path().join(path);
+        fs::write(&file, "x\n".repeat(501)).unwrap();
+        let output = run();
+        assert_eq!(output.status.code(), Some(1));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains(&format!("{path} [file.length]")),
+            "{stdout}"
+        );
+        fs::remove_file(file).unwrap();
+    }
 }
 
 #[test]
