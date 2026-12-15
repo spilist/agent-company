@@ -37,7 +37,7 @@ async function checkStack(page: Page, atlas = false) {
     const errors: string[] = [];
     if (Math.abs(root.getBoundingClientRect().right - root.parentElement!.getBoundingClientRect().right) > 1) errors.push('unused space outside the stack');
     if (style.backgroundColor !== canvas) errors.push('stage background');
-    const peers = root.querySelectorAll('.composer, .composer .text, .composer .row, .board-section, .section-title, [data-decision], [data-goal], .waiting .row, [data-owed], .also, .changed');
+    const peers = root.querySelectorAll('.composer, .board-section, .section-title, [data-decision], [data-goal], .waiting .row, [data-owed], .also, .changed');
     for (const el of peers) {
       const rect = el.getBoundingClientRect();
       if (Math.abs(rect.left - left) > 1 || Math.abs(rect.right - right) > 1) errors.push(`${el.className} edges ${rect.left}–${rect.right}, expected ${left}–${right}`);

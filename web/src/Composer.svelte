@@ -320,15 +320,15 @@
   {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}><span>×</span></button></span>{/each}</div>{/if}
   <div class="row">
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images" onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />
-    <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{uploading ? '…' : '+'}</span></button>
+    <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{#if uploading}…{:else}{#if thread}+{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>{/if}{/if}</span></button>
     {#if keyboardOpen}<HideKeyboard onclick={toggleKeyboard} />{/if}
     <button class="write action" type="button" aria-label="Write" aria-describedby={hint + "-write"} disabled={!ready}
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e, () => void write())}>
-      <span aria-hidden="true">✎</span><span id={hint + "-write"} class="tip" role="tooltip">{writeHint}</span>
+      <span aria-hidden="true">{#if thread}✎{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5l5 5M4 20l4-1L20 7a2 2 0 0 0-4-4L4 15z"/></svg>{/if}</span><span id={hint + "-write"} class="tip" role="tooltip">{writeHint}</span>
     </button>
     <button class="send action" type="submit" aria-label={sendLabel} aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || uploading || !loaded || !total}
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e)}>
-      <span aria-hidden="true">➤{#if total > 1}<sup>{total}</sup>{/if}</span><span id={hint + "-send"} class="tip" role="tooltip">{sendHint}</span>
+      <span aria-hidden="true">{#if thread}➤{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>{/if}{#if total > 1}<sup>{total}</sup>{/if}</span><span id={hint + "-send"} class="tip" role="tooltip">{sendHint}</span>
     </button>
   </div>
   {#if unkept}<p class="problem" role="status">{unkept}</p>{/if}
@@ -341,6 +341,27 @@
 <style>
   .composer { position: relative; z-index: 3; padding: var(--g3) var(--g5); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
   :global(.board-stack) > .composer { padding: 0; border: 0; }
+  :global(.board-stack) > .composer:not(.board-keyboard) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-l);
+    padding: var(--g1);
+    gap: var(--g1);
+  }
+  :global(.board-stack) > .composer:not(.board-keyboard):focus-within { border-color: var(--accent-strong); }
+  :global(.board-stack) > .composer:not(.board-keyboard) > :not(.text, .row) { grid-column: 1 / -1; }
+  :global(.board-stack) > .composer:not(.board-keyboard) > .thumbs { order: 1; }
+  :global(.board-stack) > .composer:not(.board-keyboard) .text { padding-inline: var(--g2) 0; border: 0; background: transparent; }
+  :global(.board-stack) > .composer .row { gap: var(--g0); }
+  :global(.board-stack) > .composer .row button { padding: 0; }
+  :global(.board-stack) > .composer .row button:not(:hover, .send) { background: transparent; }
+  :global(.board-stack) > .composer .send { box-shadow: none; border-radius: 50%; background: var(--fg); color: var(--bg); }
+  :global(.board-stack) > .composer .send:disabled { background: var(--surface); color: var(--dim); opacity: 1; }
+  :global(.board-stack) > .composer .send:disabled svg { opacity: var(--off); }
+  :global(.board-stack) > .composer:not(.board-keyboard):has(.text:focus-visible) { outline: 2px solid var(--accent-strong); }
+  :global(.board-stack) > .composer:not(.board-keyboard) .text:focus-visible { outline: 0; }
+  .row svg { vertical-align: middle; }
   /* What is written scrolls above the input, so a long written message never pushes the input out of view. */
   .kept-list { display: grid; gap: var(--g2); max-height: min(190px, calc(var(--app-height, 100dvh) * .22)); overflow-y: auto; overscroll-behavior: contain; }
   .kept-list.editing { max-height: min(520px, calc(var(--app-height, 100dvh) * .7)); }
