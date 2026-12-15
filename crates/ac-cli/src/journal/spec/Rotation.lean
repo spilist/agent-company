@@ -228,23 +228,71 @@ theorem a_reported_worker_only_retires : peerOccupies true true = false := rfl
 lost reply never opens a second reservation; any other occupying row makes the host busy; only a
 host whose open rows all retire may get a fresh reservation. -/
 inductive PeerReserve where
-  | replay | busy | fresh
+  | replay | busy | fresh | stale
   deriving Repr, DecidableEq
 
-def peerReserve (anyReserved anyOccupying : Bool) : PeerReserve :=
-  if anyReserved then .replay
+def peerReserve (anyReserved anyOccupying nominated : Bool) : PeerReserve :=
+  if anyReserved then (if nominated then .stale else .replay)
   else if anyOccupying then .busy
   else .fresh
 
-theorem a_reserved_row_is_always_replayed (anyOccupying : Bool) :
-    peerReserve true anyOccupying = .replay := by simp [peerReserve]
+theorem discovery_recovers_a_reserved_row (occupied : Bool) :
+    peerReserve true occupied false = .replay := rfl
 
-theorem a_fresh_reservation_needs_no_occupying_row (anyReserved anyOccupying : Bool) :
-    peerReserve anyReserved anyOccupying = .fresh → anyReserved = false ∧ anyOccupying = false := by
-  cases anyReserved <;> cases anyOccupying <;> simp [peerReserve]
+theorem a_nomination_never_replays (reserved occupied : Bool) :
+    peerReserve reserved occupied true ≠ .replay := by
+  cases reserved <;> cases occupied <;> decide
+
+theorem a_fresh_reservation_needs_no_occupying_row (reserved occupied nominated : Bool) :
+    peerReserve reserved occupied nominated = .fresh → reserved = false ∧ occupied = false := by
+  cases reserved <;> cases occupied <;> cases nominated <;> decide
 
 theorem retiring_workers_never_block_a_fresh_reservation :
-    peerReserve false (peerOccupies true true) = .fresh := rfl
+    peerReserve false (peerOccupies true true) true = .fresh := rfl
+
+/-- A slot alone cannot attest a start. Journal evidence takes precedence over launch records. -/
+def peerPhase (reported taken reserved confirmed : Bool) : String :=
+  if reported then "reported"
+  else if taken then "taken"
+  else if reserved then "reserved"
+  else if confirmed then "started"
+  else "held"
+
+theorem started_requires_confirmation (reported taken reserved confirmed : Bool) :
+    peerPhase reported taken reserved confirmed = "started" → confirmed = true := by
+  cases reported <;> cases taken <;> cases reserved <;> cases confirmed <;> decide
+
+/-- Explain a closed gate before task-specific waits. A retry deadline is actionable
+even when other tasks require manual pickup. Each input describes the whole snapshot. -/
+def peerIdle (enabled landing free backoff held exhausted manual : Bool) : String :=
+  if !enabled then "disabled"
+  else if landing then "landing"
+  else if !free then "full"
+  else if backoff then "backoff"
+  else if held then "held"
+  else if exhausted then "exhausted"
+  else if manual then "manual"
+  else "empty"
+
+theorem backoff_precedes_manual (held exhausted : Bool) :
+    peerIdle true false true true held exhausted true = "backoff" := rfl
+
+/-- Scan the shared order until a checkout is present and no local slot holds the task. -/
+inductive PeerPick where
+  | unmapped | held | select
+  deriving Repr, DecidableEq
+
+def peerPick (mapped held priorHold : Bool) : PeerPick :=
+  if mapped && !held then .select
+  else if priorHold || (mapped && held) then .held
+  else .unmapped
+
+theorem pick_requires_local_fit (mapped held priorHold : Bool) :
+    peerPick mapped held priorHold = .select ↔ mapped = true ∧ held = false := by
+  cases mapped <;> cases held <;> cases priorHold <;> decide
+
+theorem a_later_missing_checkout_keeps_the_hold (held : Bool) :
+    peerPick false held true = .held := by cases held <;> decide
 
 /-- What the controller does with a reserved peer's registration. A registration that already
 happened is replayed before any gate, so a lost reply never strands a started worker. -/
@@ -287,6 +335,10 @@ rust_module rules where
   emit_fn peerOccupies
   emit_type PeerReserve "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerReserve
+  emit_fn peerPhase
+  emit_fn peerIdle
+  emit_type PeerPick "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerPick
   emit_type PeerRegister "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerRegister
   emit_fn peerFinish

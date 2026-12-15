@@ -116,53 +116,34 @@ fn refused(w: &Workspace, name: &str, request: Value) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-fn reserve(host: &str) -> Value {
-    let at = time();
-    json!({"op":"reserve","free_slots":1,"repositories":["ac"],"survey":{"host":host,"checked_at":at,
-        "agents":{"codex":{"profile":"recognized","observer":true,"configured":true,
-        "quota":{"updated_at":at,"positive":true,"reset_at":null}}}}})
-}
-
-fn ledger(w: &Workspace) -> Vec<(String, String, String)> {
-    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    let mut statement = db
-        .prepare("SELECT name,host,state FROM peer_starts ORDER BY reserved_at,name")
-        .unwrap();
-    statement
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap()
-}
-
-fn thread(view: &Value, task: &str) -> Value {
-    view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()
-        .clone()
-}
+#[path = "peer_offers.rs"]
+mod offers;
+use offers::{discover, ledger, nominate, thread};
 
 #[test]
 fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let w = controller(&["peer-b", "peer-c"], &[]);
-    assert_eq!(answer(&w, "peer-b", reserve("peer-b"))["act"], "idle", "the switch is off");
+    assert_eq!(answer(&w, "peer-b", discover("peer-b"))["act"], "idle", "the switch is off");
     switch(&w, "on", true, &[], 0);
-    refused(&w, "peer-b", reserve("peer-c"));
-    refused(&w, "peer-x", reserve("peer-x"));
+    refused(&w, "peer-b", discover("peer-c"));
+    refused(&w, "peer-x", discover("peer-x"));
     // Both answer at once for the one ready task; the controller seat lock serializes them.
-    let (b, c) = (host(&w, "peer-b", &reserve("peer-b")), host(&w, "peer-c", &reserve("peer-c")));
+    let list = answer(&w, "peer-b", discover("peer-b"));
+    assert_eq!(list, answer(&w, "peer-c", discover("peer-c")));
+    let claim = |host| nominate(discover(host), &list["offers"][0]);
+    let (b, c) = (host(&w, "peer-b", &claim("peer-b")), host(&w, "peer-c", &claim("peer-c")));
     let (b, c) = (success(b.wait_with_output().unwrap()), success(c.wait_with_output().unwrap()));
     let acts = [b["act"].as_str().unwrap(), c["act"].as_str().unwrap()];
     assert!(acts == ["reserved", "idle"] || acts == ["idle", "reserved"], "{b} {c}");
     let (winner, other, won) = if acts[0] == "reserved" { ("peer-b", "peer-c", b) } else { ("peer-c", "peer-b", c) };
     assert_eq!(won["task"], TASK);
+    assert_eq!(answer(&w, other, claim(other))["reason"], "stale");
+    let phase = || answer(&w, other, discover(other))["held"][0]["phase"].clone();
+    assert_eq!(phase(), "reserved");
     let name = won["name"].as_str().unwrap().to_owned();
-    assert_eq!(answer(&w, other, reserve(other))["act"], "idle", "the loser asks again and stays idle");
+    assert_eq!(answer(&w, other, discover(other))["act"], "idle", "the loser asks again and stays idle");
     // A lost reply is recovered by asking again: the same reservation comes back.
-    assert_eq!(answer(&w, winner, reserve(winner))["name"], name);
+    assert_eq!(answer(&w, winner, discover(winner))["name"], name);
     // Nothing on the controller can start the reserved task.
     let hand = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["worker", "start"])
@@ -185,6 +166,7 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     switch(&w, "unskip", true, &[], 2);
     let first = answer(&w, winner, register("codex"));
     assert_eq!(first["act"], "registered");
+    assert_eq!(phase(), "started");
     let key = first["key"].as_str().unwrap();
     assert!(key.starts_with(&format!("{name}:")));
     switch(&w, "off", false, &[], 3);
@@ -199,6 +181,7 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert_eq!(observed(&w, &name, "ws-absent-task"), absent, "an absent task gives false facts");
     w.apply("old-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     assert_eq!(fact("taken"), true);
+    assert_eq!(phase(), "taken");
     // Main takes the conversation back to itself; a late replay does not take it again.
     let mine = thread(&view, TASK);
     w.apply("back", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":mine["generation"],"session":name}));
@@ -234,11 +217,15 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let small = get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1;
     let whole = get(&w, &mine, "state", "").1.len();
     w.apply("second", "commander", json!({"operation":"open","title":"Other work","body":"Busy.","requirements":"Reports.","consumer":"commander","session":null}));
+    let summary = || answer(&w, other, discover(other));
+    let before_bulk = summary();
     let chunk = "가".repeat(20_000);
     for n in 0..40 {
         w.apply(&format!("bulk-{n}"), "commander", json!({"operation":"comment","thread":SECOND,"body":chunk}));
     }
     assert_eq!(get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1, small, "the same bytes");
+    assert_eq!(summary(), before_bulk, "discovery omits unrelated history");
+    eprintln!("discovery bytes before and after bulk {}", before_bulk.to_string().len());
     let (plain, packed) = (get(&w, &mine, "state", "").1.len(), get(&w, &mine, "state", "gzip").1.len());
     eprintln!("peer observation bytes: worker-facts {}; state before bulk {whole}, after bulk {plain} plain, {packed} gzip", small.len());
     assert!(small.len() * 100 <= packed && whole < plain, "{} {packed} {whole} {plain}", small.len());
@@ -317,7 +304,7 @@ impl Peer {
             .arg(&w.endpoint)
             .arg("%1")
             .arg("--")
-            .args(host_command(w, "fixture"))
+            .args(offers::command(w, &self.root))
             .env("AC_OVERLORD", fs::read_to_string(w.directory.path().join("overlord")).unwrap())
             .env("AC_SLOTS", self.root.join("slots"))
             .env("AC_SLOT_COUNT", self.capacity.get())
