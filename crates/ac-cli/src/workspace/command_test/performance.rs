@@ -342,6 +342,8 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
         let event = |id: &str, ms, recovered| json!({"id":id,"rev":"installed","at":row["at"],"ms":ms,"baseline":baseline,"recovered":recovered});
         let pending = json!([event(&opening, 900, false), event(&recovery, 300, true)]);
         row["state"] = json!({"paused":false,"active":null,"pending":pending});
+        // The state rides on the latest sample's row, here the recovery.
+        (row["id"], row["rev"]) = (json!(recovery), json!("installed"));
         fs::write(&series, format!("{row}\n")).unwrap();
     }
     let error = install(&w, 850, "missing-task");

@@ -297,6 +297,19 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     let unread = format!("SELECT COUNT(*) {UNREAD}");
     assert_eq!(opened(&unread, &["t1", "worker-a"], &["table", "index"]), 0);
     assert_eq!(opened(super::prior::COLLECT, &[], &["table"]), 1);
+    // One cursor can still be searched once per message, so attempts must drive their branch.
+    let collect: Vec<String> = db
+        .prepare(&format!("EXPLAIN QUERY PLAN {}", super::prior::COLLECT))
+        .unwrap()
+        .query_map([], |row| row.get(3))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert!(collect.iter().any(|line| line == "SCAN d"), "{collect:?}");
+    assert!(
+        !collect.iter().any(|line| line.starts_with("SEARCH d ")),
+        "{collect:?}"
+    );
 }
 
 #[test]

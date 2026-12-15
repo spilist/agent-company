@@ -85,7 +85,8 @@ Both runs left the single unread commander message pending.
 Its three-second bound later failed under machine load at 3.101 seconds with the query unchanged.
 Reintroducing the per-message search through the route index passed the plan shape check and took 14.75 seconds against that bound.
 The cursor count rejects that search without timing, so the fixture now keeps one consistent and six contradictory attempts and no clock.
-A per-message query issued from Rust or a registered function, or a refresh moved into the per-thread loop, is outside the count; the installed state-build measurement remains the backstop.
+The plan test also requires that attempts drive their collection branch with one scan, so searching that one cursor per message fails.
+A per-message query issued from Rust or a registered function, or a refresh moved into the per-thread loop, is outside these checks; the installed state-build measurement remains the backstop.
 
 ## Older journals
 
