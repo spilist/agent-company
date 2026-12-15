@@ -1,4 +1,36 @@
 // Generated from journal/spec/Rotation.lean.
+/// Each automatic start boundary takes a new reading. Only macOS requires native path facts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeerNetwork {
+    Manual,
+    Unreadable,
+    Unavailable,
+    Expensive,
+    Constrained,
+    Allow,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_network(restricted: bool, native: bool, observed: bool, satisfied: bool, expensive: bool, constrained: bool) -> PeerNetwork {
+    if restricted {
+        PeerNetwork::Manual
+    } else if !native {
+        PeerNetwork::Allow
+    } else if !observed {
+        PeerNetwork::Unreadable
+    } else if !satisfied {
+        PeerNetwork::Unavailable
+    } else if expensive {
+        PeerNetwork::Expensive
+    } else if constrained {
+        PeerNetwork::Constrained
+    } else {
+        PeerNetwork::Allow
+    }
+}
+
 /// Peer offers are point-in-time observations, never a lease on assigned work.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -259,6 +291,32 @@ pub fn choose(last: &Option<String>, candidates: &[Candidate]) -> Option<String>
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for PeerNetwork {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Manual" => Self::Manual,
+            "Unreadable" => Self::Unreadable,
+            "Unavailable" => Self::Unavailable,
+            "Expensive" => Self::Expensive,
+            "Constrained" => Self::Constrained,
+            "Allow" => Self::Allow,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Manual => serde_json::json!(["Manual"]),
+            Self::Unreadable => serde_json::json!(["Unreadable"]),
+            Self::Unavailable => serde_json::json!(["Unavailable"]),
+            Self::Expensive => serde_json::json!(["Expensive"]),
+            Self::Constrained => serde_json::json!(["Constrained"]),
+            Self::Allow => serde_json::json!(["Allow"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for PeerReserve {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -357,6 +415,7 @@ impl crate::test_lean::Case for Walk {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "peer_network" => peer_network(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "offer_current" => offer_current(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_candidate" => peer_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "peer_start" => peer_start(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
