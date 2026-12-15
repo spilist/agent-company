@@ -16,13 +16,20 @@ fn key(work: &Work, check: &Value) -> String {
     )
 }
 
+/// Main as the primary checkout last fetched it.
+pub(super) fn main_ref() -> Result<String> {
+    let main = line(
+        &serial::checkout()?,
+        &["rev-parse", "--verify", "refs/remotes/origin/main"],
+    )?;
+    if !super::oid(&main) {
+        return Err("Fetched main is not a commit".into());
+    }
+    Ok(main)
+}
+
 pub(super) fn current_base(check: &Value) -> Result<bool> {
-    Ok(check["base"].as_str().is_some_and(super::oid)
-        && check["base"]
-            == line(
-                &serial::checkout()?,
-                &["rev-parse", "--verify", "refs/remotes/origin/main"],
-            )?)
+    Ok(check["base"].as_str().is_some_and(super::oid) && check["base"] == main_ref()?)
 }
 
 fn current(check: &Value, view: &Value, work: &Work) -> Result<bool> {
