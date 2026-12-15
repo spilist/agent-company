@@ -228,11 +228,9 @@ fn exercise_queue(close_first: bool) {
             "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]);
         save("comments", comments.clone());
         let name = ["decision-a", "decision-b", "first", "second", "third"][position];
-        let task = format!("ws-{name}-task");
-        let task = task.as_str();
+        let task: &str = &format!("ws-{name}-task");
 
-        let current = format!("ws-{name}-report");
-        let current = current.as_str();
+        let current: &str = &format!("ws-{name}-report");
         let clock = (turn == 4).then(|| {
             for channel in ["comments", "reviews", "inline"] {
                 save(channel, json!([]));

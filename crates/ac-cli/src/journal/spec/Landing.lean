@@ -1,3 +1,4 @@
+import Landing.Review
 import Lean
 import Translate
 
@@ -20,21 +21,6 @@ def ciSuccess (current : Bool) (ci : Option String) : Bool := current && ci == s
 
 /-- Main must be green on its original push attempt, including the aggregate job. -/
 def originalPush (attempt jobAttempt : Nat) : Bool := attempt == 1 && jobAttempt == 1
-
-/-- Scan newest first. A stale or malformed decision supersedes earlier passes. -/
-def reviewSlot (sameTask sameReport wasMain : Bool) : Bool :=
-  sameTask && sameReport && wasMain
-
-def reviewCurrent (original sameReceipt internal passing distinctRefs : Bool) : Bool :=
-  original && sameReceipt && (!(internal && passing) || distinctRefs)
-
-theorem review_requires_exact_evidence (original same internal passing refs : Bool)
-    (h : reviewCurrent original same internal passing refs = true) : original = true ∧ same = true := by
-  exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1)
-
-theorem internal_pass_requires_refs (original same refs : Bool)
-    (h : reviewCurrent original same true true refs = true) : refs = true := by
-  simpa [reviewCurrent] using (Bool.and_eq_true_iff.mp h).2
 
 def blocksLanding (related superseded unanswered current mending : Bool) : Bool :=
   related && !superseded && unanswered && (current || mending)
@@ -211,21 +197,6 @@ def reviewPassed (review : Option String) : Bool := review == some "pass"
 def rerunAllowed (attempts : Nat) : Bool := attempts < 1
 def conflictResumeAllowed (rounds : Nat) : Bool := rounds < 3
 def reviewAllowed (rounds : Nat) : Bool := rounds < 2
-def continueSilence (sameRevision utcOrdered tickOrdered : Bool) : Bool :=
-  sameRevision && utcOrdered && tickOrdered
-
-/-- Alternative review opens after twenty minutes of empty results on the same revision. -/
-def alternativeReview (sameRevision allEmpty : Bool) (elapsedMillis : Nat) : Bool :=
-  sameRevision && allEmpty && elapsedMillis >= 1200000
-
-theorem alternative_review_requires_empty_wait (sameRevision allEmpty : Bool) (elapsedMillis : Nat)
-    (h : alternativeReview sameRevision allEmpty elapsedMillis = true) :
-    sameRevision = true ∧ allEmpty = true ∧ elapsedMillis >= 1200000 := by
-  simpa [alternativeReview, and_assoc] using h
-
-theorem alternative_review_opens_at_twenty_minutes :
-    alternativeReview true true 1200000 = true := by decide
-
 
 structure Facts where
   present : Bool
