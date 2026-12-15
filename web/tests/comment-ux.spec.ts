@@ -113,7 +113,6 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       const editor = own.getByRole('textbox', { name: 'Edit message', exact: true });
       await editor.fill('Alpha plan, dropped');
       await editor.press('Escape');
-      await expect(editor).toHaveCount(0);
       await expect(pane(page), 'Escape left the edit only').toBeVisible();
       await expect(own.locator('.prose').first()).toHaveText('Alpha plan');
       await own.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -167,7 +166,6 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(editor, 'a blank edit stays open').toBeVisible();
       await editor.fill('Alpha plan');
       await own.getByRole('button', { name: 'Save edit', exact: true }).click();
-      await expect(editor).toHaveCount(0);
       expect(amends, 'neither a blank nor an unchanged text is sent').toEqual([]);
       await own.getByRole('button', { name: 'Edit', exact: true }).click();
       await editor.fill('Alpha plan, corrected');

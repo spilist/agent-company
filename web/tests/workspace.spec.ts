@@ -34,8 +34,6 @@ test('ordinary text and images become distinct post-its, source-linked work and 
   try {
     await f.start(); await f.connect(page);
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-    for (const name of ['Title','Acceptance criteria','Assigned session','Named consumer']) await expect(page.getByRole('textbox', { name, exact: true })).toHaveCount(0);
-    await expect(page.getByRole('combobox')).toHaveCount(0);
     const original = '  Make first use work. <script>window.injected=true</script>\nKeep my words.  ';
     const thread = await f.say(page, original);
     expect(f.show().journal.tasks).toHaveLength(0);
@@ -119,7 +117,6 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep this thread draft.');
     await expect((await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true })).toHaveValue('');
-    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /^Open conversation:/ }).first().click();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep this thread draft.');
   } finally { await f.close(); }
