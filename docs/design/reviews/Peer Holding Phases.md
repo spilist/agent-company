@@ -1,5 +1,5 @@
 A peer that lost a nomination saw the same owner and task twice, first as reserved and then as held.
-A discovery reply should describe each start once while preserving independent reasons for a pause.
+A [discovery reply](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-starts>) should describe each start once while preserving independent reasons for a pause.
 
 ## Diagnosis
 
