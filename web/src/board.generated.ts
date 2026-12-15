@@ -20,6 +20,11 @@ const additional = [[true, true], [true, false]] as const;
 export function additionalWait(viewer: boolean, countedThread: boolean): boolean {
   return additional[viewer ? 1 : 0][countedThread ? 1 : 0];
 }
+/** Whether a product card draws its waits and accepted rows: not while one of its own open goals is drawn below with its pulse. */
+const detailed = [true, false] as const;
+export function productDetail(ownOpenGoal: boolean): boolean {
+  return detailed[ownOpenGoal ? 1 : 0];
+}
 /** Whether a product is one line, by [own goal in the overview][work running][decision or wait]. */
 const lines = [[[true, false], [false, false]], [[false, false], [false, false]]] as const;
 export function productLine(goal: boolean, working: boolean, waiting: boolean): boolean {

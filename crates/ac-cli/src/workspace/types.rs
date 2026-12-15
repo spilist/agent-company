@@ -429,6 +429,8 @@ pub struct View {
     pub push_delivery: Option<serde_json::Value>,
     /// Installed state-build timing (one metric, live board only).
     pub perf: super::perf::Perf,
+    /// The installed build, stated apart from acceptance.
+    pub installed: Option<super::perf::Installed>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

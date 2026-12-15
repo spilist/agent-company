@@ -318,11 +318,13 @@ Each goal's `work` lists its tasks with the `judge`, the consumer named to asses
 A task holds the completion conditions that share one judge and one piece of work, so the lines inside its requirements have no state of their own; `work` adds a task when a judge or a state differs, and adding one to a closed goal opens it again.
 A goal is `untouched` while all its work is ready and none is undecided, and the page then shows only its line; accepted work is counted and not listed unless it is undecided.
 `standing` is `Your decision` when such a question is the viewer's to answer; otherwise it is the phase's words, `Awaiting judgement` for reported work, after `Undecided` when any such question is open.
+For an eligible ac report in the managed queue with no open question, `queueStep` supplies the next check in `standing` and marks `queued` until installation or a repair request retires that report.
+The goal pulse carries the same check as `step` with `next` set to `queue`. The session remains the judge. While queued, being the judge alone does not make the conversation need the viewer. The base comparison uses the installed revision and conveys no merge authority.
 The page folds closed goals into one count except those with undecided work, which stay listed.
 Nothing stops a holder of management authority from revising or cancelling work whose judge is the commander, so such work shows as dropped instead of vanishing.
 The [board](board/waiting.rs) projects `waiting` once for the page and the text view.
 [Board work](../journal/spec/Board/Work.lean) selects a reported task's judge or the assigned session of a conditional wait for an open goal outside Decisions.
-The projection joins the visible conversations to their tasks by ID, keeps a missing assignment explicit and suppresses a second row for a conversation already represented.
+The projection joins visible conversations to their tasks by ID and keeps missing assignments explicit. The first read carries each goal’s latest accepted result and up to four of its oldest turns. Where that goal is visible, Waiting omits rows already shown there (`pulsed`).
 The brief's `waiting_tasks` retains its journal phase meaning.
 
 Each question carries its `state` for the viewer: `answered`, `superseded`, `mending`, `stale`, `waiting` or `yours`, where `mending` means the respondent asked for a redo and holds the question out of `decisions`.

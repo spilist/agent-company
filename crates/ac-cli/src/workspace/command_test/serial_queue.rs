@@ -264,6 +264,7 @@ fn exercise_queue(close_first: bool) {
             );
             assert_eq!(branches().lines().count(), turn + 1);
             assert!(!helpers::notified(&w, task, &head), "still waiting for CI");
+            helpers::check_wait(&w.show(), task, "Check publication", true);
             // Fail each read once with Verify still active. A subsequent observation of
             // the same run proves the holder resumed before anybody else could publish.
             for prefix in [
@@ -485,10 +486,11 @@ fn exercise_queue(close_first: bool) {
     );
     assert!(!repo.join("manual").exists());
     let view = w.show();
+    helpers::check_wait(&view, "ws-first-task", "Awaiting judgement", false);
+    helpers::check_repair(&w);
+    let comments = view["comments"].as_array().unwrap();
     assert!(
-        !view["comments"]
-            .as_array()
-            .unwrap()
+        !comments
             .iter()
             .any(|c| c["id"].as_str().unwrap().starts_with("repair-"))
     );
