@@ -8,7 +8,6 @@ use std::{
     path::Path,
     process::exit,
 };
-
 fn append(path: &Path) -> fs::File {
     fs::OpenOptions::new()
         .create(true)
@@ -16,7 +15,6 @@ fn append(path: &Path) -> fs::File {
         .open(path)
         .unwrap()
 }
-
 fn record_request(dir: &Path, name: &str) -> ! {
     let path = dir.join(name);
     let pending = path.with_extension("pending");
@@ -28,7 +26,6 @@ fn record_request(dir: &Path, name: &str) -> ! {
     fs::rename(pending, path).unwrap();
     exit(1);
 }
-
 fn github(dir: &Path, args: &[&str]) {
     let [
         "api",
@@ -53,6 +50,9 @@ fn github(dir: &Path, args: &[&str]) {
         exit(1);
     }
     let key = match (*method, path, rest) {
+        ("GET", "pulls/7/reviews?per_page=1", []) if !queue => "reviews",
+        ("GET", "pulls/7/comments?per_page=1", []) if !queue => "inline",
+        ("GET", "pulls/7/comments?per_page=1" | "pulls/7/reviews?per_page=1", []) => "comments",
         ("GET", query, []) if queue && query.starts_with("pulls?") => {
             let branch = query
                 .split_once("%3A")

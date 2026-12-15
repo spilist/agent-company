@@ -267,6 +267,13 @@ pub fn review_allowed(rounds: u64) -> bool {
     rounds < 2
 }
 
+/// Alternative review opens after twenty minutes of empty results on the same revision.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn alternative_review(same_revision: bool, all_empty: bool, elapsed_millis: u64) -> bool {
+    (same_revision && all_empty) && (elapsed_millis >= 1200000)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
     pub present: bool,
@@ -550,6 +557,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "rerun_allowed" => rerun_allowed(Case::read(&args[0])).show(),
         "conflict_resume_allowed" => conflict_resume_allowed(Case::read(&args[0])).show(),
         "review_allowed" => review_allowed(Case::read(&args[0])).show(),
+        "alternative_review" => alternative_review(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), &<Option<String>>::read(&args[6])).show(),
         "sha_action" => sha_action(&<ShaFacts>::read(&args[0])).show(),
         "action" => action(&<Facts>::read(&args[0])).show(),

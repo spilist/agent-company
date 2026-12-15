@@ -155,7 +155,7 @@ Check that the PR head has current main and the report commit as parents.
 The queue sends main a report notice for the integration.
 [Record the review decision](#review-decision) on that head and base.
 Check the Verify tree stamp against the integration tree.
-For web inputs the queue fetches the PR merge after green Verify and a complete Ready review.
+For web inputs the queue fetches the PR merge after green Verify and either a Ready review or the [queue silence interval](#queue-silence-interval).
 It checks the merge ID, parents and tree before using the same comparison as `worker screens`.
 The next pass checks Verify and review again and validates the saved evidence.
 With identical stills and a clear routine report, the queue continues through installation on its own.
@@ -311,14 +311,34 @@ Resolve conflicts, run `cargo xtask generate` if needed and repeat verification 
 When only review was missing and the exact commit is unchanged, recover the review on the original PR and report its evidence.
 For changed work use a fresh PR and report, then main closes the superseded PR after confirming the replacement contains the work.
 
+## Queue silence interval
+
+Only the serial AC queue can request internal review after twenty minutes of observed external silence.
+After Verify, the controller samples issue comments, pull reviews and inline comments.
+All three must be empty at the start and on each recheck. A failed discussion read or any entry clears the sample.
+A complete external review takes its usual path. Other entries keep the queue waiting.
+The controller uses monotonic time on the same Linux boot for the same repository, task, report, source commit, PR, head and base.
+It keeps the first sample under `.git/ac-review-wait-*`. Losing the sample starts the interval again.
+The timer starts at observation, regardless of PR age. It never authorizes a merge.
+
+When the notice says “Internal review required after external silence”, save its exact evidence as below.
+Check all three GitHub channels and obtain two independent reviews of that integration, including the diff against the named base.
+Read both, check their scope, resolve every finding and retain each result under a distinct reference.
+Main attests to their independence and contents. The controller checks the two references for presence and distinctness after trimming.
+For this pass only, replace the inner jq object below with
+`{review:.,verdict:$verdict,internal_passes:[$first,$second]}` and supply `--arg first "$FIRST" --arg second "$SECOND"`.
+Use the ordinary blocker or unknown record if needed.
+Review checks run again before merge and installation. A late entry invalidates the silence receipt.
+Keep the separate installation decision and screen checks. Manual land and worker review still require the external review.
+
 ## Review decision
 
 Main judges the external review independently of the worker and any installation approval.
 For a manual PR use the report receipt. For the queue use the receipt in the main notice for the integration.
 Save that exact JSON evidence object as `review.json` outside the checkout.
-Read the linked review and all later issue comments, checking authors, edit times, each finding and whether the evidence answers it.
+For an external review, read the linked review and all later issue comments, checking authors, edit times, each finding and whether the evidence answers it.
 Independently check the diff against the task requirements, tests and worker evidence on that revision.
-For ac, compare `"$AC" worker review "$PR" "$head"` with the saved object before and after reading.
+For an external review on ac, compare `"$AC" worker review "$PR" "$head"` with the saved object before and after reading.
 If anything differs, start again from the new evidence.
 Never attach a previous judgment to newly collected evidence.
 Choose `pass` only if every blocking concern is resolved, `blocker` for unresolved findings and `unknown` for uncertainty.
@@ -481,7 +501,7 @@ The successful tree recording step must also name this PR, the event's base and 
 If either check fails or the run predates this step format, follow **Repair after release** and push a new head incorporating current main for fresh CI, review and report.
 Rerunning an old event cannot establish a new base.
 After refreshing the PR, land reads the discussion again and then refreshes the workspace to check the report and latest decision together.
-Both readings must be complete Ready reviews by the recognized account for the tested head and base.
+Both readings must be complete Ready reviews by the recognized account for the tested head and base, except for the [queue silence interval](#queue-silence-interval).
 Both live receipts must agree exactly with the evidence main judged.
 A change to the PR, head, base, review identity, body or any subsequent issue comment requires a new decision.
 For manual submission the worker report must also contain the exact receipt.
