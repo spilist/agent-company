@@ -115,17 +115,16 @@ impl Controller<'_> {
         let held = resume::held_all(self.root)?;
         let mut offers = Vec::new();
         let pulled = policy(self.root)?;
-        let mut reason = "empty";
+        let (mut backoff, mut exhausted, mut manual) = (false, false, false);
         for task in candidates {
             if nomination.is_some_and(|(c, _)| c["task"] != task) {
                 continue;
             }
             if pulled.tasks.contains_key(&task) {
-                reason = "manual";
+                manual = true;
                 continue;
             }
             if resume::already_held(&held, &task, true) {
-                reason = "held";
                 continue;
             }
             let thread =
@@ -134,11 +133,11 @@ impl Controller<'_> {
                 named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
             let basis = entry["latest_report"].as_str().unwrap_or_default();
             if !resume::due(self.root, &task, basis, TRIGGER)? {
-                reason = "backoff";
+                backoff = true;
                 continue;
             }
             let Some((last, _)) = resume::next_attempt(&db, &task, basis, TRIGGER)? else {
-                reason = "exhausted";
+                exhausted = true;
                 continue;
             };
             let slug = repository(&self.view, &json!(task))?;
@@ -204,17 +203,15 @@ impl Controller<'_> {
         if generated::seat_act(self.settings.enabled, landing, free > 0, !offers.is_empty())
             != generated::SeatAct::Start
         {
-            let why = if !self.settings.enabled {
-                "disabled"
-            } else if landing {
-                "landing"
-            } else if free == 0 {
-                "full"
-            } else if reason == "empty" && !holdings.is_empty() {
-                "held"
-            } else {
-                reason
-            };
+            let why = rules::peer_idle(
+                self.settings.enabled,
+                landing,
+                free > 0,
+                backoff,
+                !holdings.is_empty(),
+                exhausted,
+                manual,
+            );
             return Ok(json!({"act":"idle","reason":why,"held":holdings}));
         }
         Ok(json!({"act":"offers","offers":offers,"held":holdings}))

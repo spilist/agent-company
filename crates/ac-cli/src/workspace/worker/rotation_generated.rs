@@ -84,6 +84,43 @@ pub fn peer_phase(reported: bool, taken: bool, reserved: bool, confirmed: bool) 
     }
 }
 
+/// Explain a closed gate before task-specific waits. A retry deadline is actionable
+/// even when other tasks require manual pickup. Each input describes the whole snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeerIdle {
+    Disabled,
+    Landing,
+    Full,
+    Backoff,
+    Held,
+    Exhausted,
+    Manual,
+    Empty,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_idle(enabled: bool, landing: bool, free: bool, backoff: bool, held: bool, exhausted: bool, manual: bool) -> PeerIdle {
+    if !enabled {
+        PeerIdle::Disabled
+    } else if landing {
+        PeerIdle::Landing
+    } else if !free {
+        PeerIdle::Full
+    } else if backoff {
+        PeerIdle::Backoff
+    } else if held {
+        PeerIdle::Held
+    } else if exhausted {
+        PeerIdle::Exhausted
+    } else if manual {
+        PeerIdle::Manual
+    } else {
+        PeerIdle::Empty
+    }
+}
+
 /// Scan the shared order until a checkout is present and no local slot holds the task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -361,6 +398,36 @@ impl crate::test_lean::Case for PeerPhase {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for PeerIdle {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Disabled" => Self::Disabled,
+            "Landing" => Self::Landing,
+            "Full" => Self::Full,
+            "Backoff" => Self::Backoff,
+            "Held" => Self::Held,
+            "Exhausted" => Self::Exhausted,
+            "Manual" => Self::Manual,
+            "Empty" => Self::Empty,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Disabled => serde_json::json!(["Disabled"]),
+            Self::Landing => serde_json::json!(["Landing"]),
+            Self::Full => serde_json::json!(["Full"]),
+            Self::Backoff => serde_json::json!(["Backoff"]),
+            Self::Held => serde_json::json!(["Held"]),
+            Self::Exhausted => serde_json::json!(["Exhausted"]),
+            Self::Manual => serde_json::json!(["Manual"]),
+            Self::Empty => serde_json::json!(["Empty"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for PeerPick {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -467,6 +534,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "peer_occupies" => peer_occupies(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_reserve" => peer_reserve(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_phase" => peer_phase(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "peer_idle" => peer_idle(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "peer_pick" => peer_pick(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_register" => peer_register(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_finish" => peer_finish(Case::read(&args[0]), Case::read(&args[1])).show(),

@@ -146,3 +146,19 @@ fn empty_discovery_excludes_closed_work() {
     assert_eq!(empty,json!({"act":"idle","reason":"empty","held":[]}));
     eprintln!("empty response bytes {}",empty.to_string().len());
 }
+
+#[test]
+fn a_retry_deadline_is_visible_on_either_side_of_a_manual_task() {
+    let w = controller(&["fixture"], &["second"]);
+    switch(&w, "on", true, &[], 0);
+    let list = || answer(&w,"fixture",discover("fixture"));
+    assert_eq!(list()["offers"].as_array().unwrap().len(),2);
+    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    for (manual, retry) in [(TASK, SECOND), (SECOND, TASK)] {
+        let policy = json!({"sessions":{},"tasks":{(manual):{"expected":w.basis_for(manual),"capabilities":[]}}});
+        fs::write(w.store.join("worker-pull.json"),policy.to_string()).unwrap();
+        db.execute("DELETE FROM retry_after",[]).unwrap();
+        db.execute("INSERT INTO retry_after(task,report,trigger,deadline,failures) VALUES(?1,'','peer',unixepoch('now')+120,1)",[retry]).unwrap();
+        assert_eq!(list()["reason"],"backoff");
+    }
+}
