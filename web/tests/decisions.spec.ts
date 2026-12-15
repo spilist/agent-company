@@ -503,10 +503,13 @@ test('a decision card reads its wait, a long repository and its goal on one row 
   test.setTimeout(120000);
   const f = new Fixture();
   const slug = 'installation-observations-review';
+  // A peer product whose name differs only at the end.
+  const twin = 'installation-observations-mobile';
   const long = 'First use works without my help on the second machine';
   try {
     await f.start();
     await f.apply('commander', { operation: 'repository', slug, remote: null, reason: 'A goal of another repository.' });
+    await f.apply('commander', { operation: 'repository', slug: twin, remote: null, reason: 'A peer product.' });
     const setup = await browser.newPage();
     await f.connect(setup);
     const first = await f.say(setup, 'Make first use work without my help.');
@@ -514,13 +517,14 @@ test('a decision card reads its wait, a long repository and its goal on one row 
     await f.enroll(); await f.frame(first);
     const source = f.show().comments[0].source;
     const ask = async (thread: string, body: string) => (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options: ['Installation only', 'Whole first use'], respondent: 'commander', affects: [], supersedes: null })).key as string;
-    const goalTask = async (title: string) => {
-      const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, repository: slug, title, intent: 'Own installation failures.', source, reason: 'Interpret the original request' })).result.object as string;
-      const task = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal, mission_revision: 1, repository: slug, title: `Observe ${title}`, requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
+    const goalTask = async (title: string, repository = slug) => {
+      const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, repository, title, intent: 'Own installation failures.', source, reason: 'Interpret the original request' })).result.object as string;
+      const task = (await f.apply('fixture-codex', { operation: 'work', thread: first, basis: f.thread(first).basis, mission: goal, mission_revision: 1, repository, title: `Observe ${title}`, requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' })).result.object as string;
       return { goal, task };
     };
     const short = await goalTask('First use works');
     const plain = await ask(short.task, 'Which scope is reserved for this observation?');
+    const peer = await ask((await goalTask('First use works', twin)).task, 'Which scope is reserved for this observation?');
     const redone = await goalTask(long);
     const mending = await ask(redone.task, 'Keep the old installer log until the repair lands?');
     await f.apply('commander', { operation: 'request_mend', thread: redone.task, question: mending, reason: 'Say which log.' });
@@ -533,13 +537,15 @@ test('a decision card reads its wait, a long repository and its goal on one row 
       const page = await context.newPage();
       await login(page, f);
       if (width <= 390) await expect(page.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toBeVisible();
-      await expect(cards(page)).toHaveCount(3);
+      await expect(cards(page)).toHaveCount(4);
       const card = (id: string) => region(page).locator(`[data-decision="${id}"]`);
       await expect(card(mending).locator('.facts b')).toContainText('Redoing with');
       await expect(card(replacing).locator('.facts')).toContainText('This question replaces an earlier decision.');
       const repository = card(plain).getByRole('link', { name: slug, exact: true });
       const named = card(plain).getByRole('link', { name: 'First use works', exact: true });
       await expect(repository).toHaveAttribute('href', `/agent-company/${slug}`);
+      const other = card(peer).getByRole('link', { name: twin, exact: true });
+      await expect(other).toHaveAttribute('href', `/agent-company/${twin}`);
       await expect(named).toHaveAttribute('href', `/agent-company/${slug}/mission:${short.goal}`);
       await expect(card(mending).getByRole('link', { name: long, exact: true })).toHaveAttribute('href', `/agent-company/${slug}/mission:${redone.goal}`);
       await expect(card(replacing).getByRole('link', { name: 'Main', exact: true })).toBeVisible();
@@ -555,9 +561,16 @@ test('a decision card reads its wait, a long repository and its goal on one row 
         const labels = [...row.querySelectorAll('.label')].filter(label => getComputedStyle(label).position !== 'absolute').map(label => label.getBoundingClientRect().height < 1.8 * parseFloat(getComputedStyle(label).fontSize));
         return { lines, labels, height: Math.round(Math.max(...boxes.map(box => box.bottom)) - Math.min(...boxes.map(box => box.top))), spare, overflow: row.scrollWidth - row.clientWidth };
       }));
-      const links = await card(plain).locator('.facts a').evaluateAll(all => all.map(link => { const r = link.getBoundingClientRect(); return { name: link.textContent, title: link.getAttribute('title'), width: Math.round(r.width), height: Math.round(r.height), clipped: link.scrollWidth > link.clientWidth, ellipsis: getComputedStyle(link).textOverflow === 'ellipsis' }; }));
+      // A name may clip on the link or on any box inside it; wherever it clips, it ends in an ellipsis.
+      const links = await card(plain).locator('.facts a').evaluateAll(all => all.map(link => { const r = link.getBoundingClientRect(); const cut = [link, ...link.querySelectorAll('*')].find(box => box.scrollWidth > box.clientWidth); return { name: link.textContent, title: link.getAttribute('title'), width: Math.round(r.width), height: Math.round(r.height), clipped: !!cut, ellipsis: !!cut && getComputedStyle(cut).textOverflow === 'ellipsis' }; }));
       const sideways = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       console.log(JSON.stringify({ width, height, rows, links, sideways }));
+      // The two products' links, as drawn: links of one size on the same pixel grid that draw the same pixels cannot be told apart before a tap.
+      const [mine, theirs] = await Promise.all([repository, other].map(async link => (await link.boundingBox())!));
+      if (mine.width === theirs.width && mine.height === theirs.height) {
+        expect.soft(Number.isInteger(mine.x - theirs.x) && Number.isInteger(mine.y - theirs.y), `${width}: both product links on one pixel grid`).toBe(true);
+        expect.soft((await repository.screenshot()).equals(await other.screenshot()), `${width}: two products read apart before a tap`).toBe(false);
+      }
       await page.evaluate(() => scrollTo(0, 0));
       await region(page).screenshot({ path: info.outputPath(`decisions-${width}x${height}.png`) });
       await card(replacing).screenshot({ path: info.outputPath(`replacing-${width}x${height}.png`) });
