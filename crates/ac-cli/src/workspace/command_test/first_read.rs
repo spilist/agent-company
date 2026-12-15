@@ -171,7 +171,15 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     let make = |key: &str, title: &str| {
         let mut command = work(&w, &main, &mission);
         command["title"] = json!(title);
-        command["consumer"] = json!("worker-a");
+        // Keep this worker fixed when main-routed conversations move.
+        if key == "w-running" {
+            command["session"] = json!("worker-a");
+        }
+        command["consumer"] = if key == "w-reported" {
+            json!("worker-b")
+        } else {
+            json!("worker-a")
+        };
         w.apply(key, "worker-a", command)["result"]["object"]
             .as_str()
             .unwrap()
@@ -257,7 +265,7 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
             judged["who"].clone(),
             judged["next"].clone()
         ),
-        (json!("judge"), json!("worker-a"), json!("assess"))
+        (json!("judge"), json!("worker-b"), json!("assess"))
     );
     assert_eq!(
         judged["since"],
@@ -265,7 +273,7 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     );
     assert_eq!(
         (judged["main"].clone(), judged["former"].clone()),
-        (json!(true), json!(false))
+        (json!(false), json!(false))
     );
     let held = at(&waiting).unwrap();
     assert_eq!(
@@ -278,6 +286,7 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
     );
     assert_eq!(held["who"], thread(&w, &waiting)["session"]);
     let worked = at(&running).unwrap();
+    assert_eq!(worked["main"], true);
     assert_eq!(
         (worked["next"].clone(), worked["dated_by"].clone()),
         (json!("work"), json!("sortie"))
@@ -325,16 +334,19 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
         .build()
         .into();
     let key = fs::read_to_string(w.credential("commander")).unwrap();
-    let body = agent
-        .get(format!("{}/api/state", w.endpoint))
-        .header("authorization", format!("Bearer {}", key.trim()))
-        .header("accept-encoding", "identity")
-        .header("ac-view", "first")
-        .call()
-        .unwrap()
-        .body_mut()
-        .read_to_string()
-        .unwrap();
+    let read_first = || {
+        agent
+            .get(format!("{}/api/state", w.endpoint))
+            .header("authorization", format!("Bearer {}", key.trim()))
+            .header("accept-encoding", "identity")
+            .header("ac-view", "first")
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_to_string()
+            .unwrap()
+    };
+    let body = read_first();
     let first: Value = serde_json::from_str(&body).unwrap();
     let row = first["goals"]
         .as_array()
@@ -362,27 +374,55 @@ fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_
         .collect();
     assert!(sessions.contains(&json!("worker-a")), "{sessions:?}");
 
-    // Once the main commission is revoked, its sessions are former mains.
-    w.apply(
-        "revoke",
-        "commander",
-        json!({"operation":"revoke_commission","commission":"commission","reason":"Rotate main"}),
-    );
-    let after = w.show();
-    let judged = after["goals"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|g| g["mission"] == mission)
-        .unwrap()["pulse"]["turns"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["task"] == reported)
-        .unwrap()
-        .clone();
-    assert_eq!(
-        (judged["main"].clone(), judged["former"].clone()),
-        (json!(false), json!(true))
-    );
+    let check = |a, b| {
+        let board = w.show();
+        let first: Value = serde_json::from_str(&read_first()).unwrap();
+        let turns = |view: &Value| {
+            view["goals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|g| g["mission"] == mission)
+                .unwrap()["pulse"]["turns"]
+                .clone()
+        };
+        let current = turns(&board);
+        assert_eq!(turns(&first), current);
+        let flags = |id: &str| {
+            let t = current
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["task"] == id)
+                .unwrap();
+            (t["main"].as_bool().unwrap(), t["former"].as_bool().unwrap())
+        };
+        assert_eq!(flags(&running), a);
+        assert_eq!(flags(&reported), b);
+    };
+    let revoke = |id: &str| {
+        w.apply(
+            &format!("revoke-{id}"),
+            "commander",
+            json!({"operation":"revoke_commission","commission":id,"reason":"Rotate main"}),
+        );
+    };
+    let current = (true, false);
+    let former = (false, true);
+    let never = (false, false);
+    revoke("commission");
+    check(former, never);
+    commission_main(&w, "unbound");
+    revoke("unbound");
+    check(former, never);
+
+    commission_main(&w, "rotation");
+    for (generation, session) in ["worker-a", "worker-b"].into_iter().enumerate() {
+        let mut bind = binding(generation as u64, session);
+        bind["commission"] = json!("rotation");
+        w.apply(&format!("rotate-{session}"), session, bind);
+    }
+    check(former, current);
+    revoke("rotation");
+    check(former, former);
 }

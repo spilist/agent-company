@@ -246,7 +246,7 @@ pub(super) fn snapshot(
         asked,
         super::repositories::placement::current(&tx)?,
     );
-    super::board::pulse(&mut goals, &every, &journal, &super::lifecycle::all(&tx)?);
+    super::board::pulse(&mut goals, &every, &journal, &tx)?;
     let decisions = super::board::decisions(&journal, &every, asked);
     let mut conditions = standing(&tx, root)?;
     super::duty::attach(&tx, &mut conditions)?;

@@ -5,7 +5,7 @@ use super::{
 use crate::journal::{Journal, generated::Phase, types::Verdict};
 use crate::workspace::{
     task_time::timestamp,
-    types::{CommissionView, Target, Thread},
+    types::{Target, Thread},
 };
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -97,26 +97,24 @@ pub fn waiting(
 /// Fills each goal's pulse, and each task's `since` and `why`, for every viewer alike: whose turn
 /// each task is (Lean `pulseTurn`, who by `turnWho`), what comes next (`turnNext`), the record that
 /// dates the turn (`turnSince`, `reopenedAt`), oldest first (`pulseBefore`) up to `pulseShown`,
-/// and the goal's first acceptance in `acceptedRank` order. A session that held the main commission
-/// and is not among the current mains is a former main (`formerMain`).
+/// and the goal’s first acceptance. Only an actual binding establishes a main tenure.
 pub fn pulse(
     goals: &mut [Goal],
     threads: &[Thread],
     journal: &Journal,
-    commissions: &[CommissionView],
-) {
-    let (mut held, mut live) = (HashSet::new(), HashSet::new());
-    for c in commissions.iter().filter(|c| c.commission.role == "main") {
-        let sessions = c
-            .commission
-            .sessions
-            .iter()
-            .chain(c.session.iter())
-            .cloned();
-        if c.revoked_at.is_none() {
-            live.extend(sessions.clone());
+    db: &rusqlite::Connection,
+) -> crate::workspace::Result<()> {
+    crate::workspace::delivery::main_history::ensure(db)?;
+    let mut held = HashSet::new();
+    let mut live = None;
+    let mut stmt = db.prepare("SELECT session, moves FROM main_binds")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let session: String = row.get(0)?;
+        if row.get::<_, i64>(1)? == 0 {
+            live = Some(session.clone());
         }
-        held.extend(sessions);
+        held.insert(session);
     }
     let by_task: HashMap<_, _> = threads
         .iter()
@@ -208,10 +206,10 @@ pub fn pulse(
                 repository: work.repository.clone(),
                 thread: thread.map(|t| t.id.clone()),
                 turn,
-                main: who.as_ref().is_some_and(|w| live.contains(w)),
-                former: who
-                    .as_ref()
-                    .is_some_and(|w| generated::former_main(held.contains(w), live.contains(w))),
+                main: who.as_ref().is_some_and(|w| live.as_ref() == Some(w)),
+                former: who.as_ref().is_some_and(|w| {
+                    generated::former_main(held.contains(w), live.as_ref() == Some(w))
+                }),
                 who,
                 next,
                 why: work.why.clone(),
@@ -241,4 +239,5 @@ pub fn pulse(
             more,
         };
     }
+    Ok(())
 }
