@@ -2,10 +2,12 @@ use super::{Result, operations, types::*, wiki};
 use crate::{journal, storage};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use std::{collections::HashMap, fs, path::Path};
+use std::{fs, path::Path};
 
 mod history;
+mod seat_view;
 pub(super) use history::journal as read_journal;
+pub(super) use seat_view::seat_view;
 
 #[derive(Debug)]
 pub struct ReceiptUncertain(pub(crate) String);
@@ -178,11 +180,7 @@ pub(super) fn snapshot(
         load_session(&tx, id)?;
     }
     let mut journal = history::journal(&tx, root)?;
-    let sessions: Vec<Session> = journal::store::query(
-        &tx,
-        "SELECT document FROM workspace_sessions ORDER BY id",
-        [],
-    )?;
+    let sessions = sessions(&tx)?;
     let every = super::threads::all(&tx)?;
     let threads: Vec<_> = every
         .iter()
@@ -312,15 +310,8 @@ pub(super) fn snapshot(
             reason: status.reason,
         }
     };
-    let mut hold_details = HashMap::new();
-    for thread in &threads {
-        if let Some(id) = super::threads::own_task(&thread.thread)
-            && let Some(detail) = super::threads::hold_detail(&tx, &thread.thread.id)?
-        {
-            hold_details.insert(id.to_owned(), detail);
-        }
-    }
-    let idle_offer = super::idle_offer::project(&journal, &threads, &goals, &hold_details);
+    let idle_offer =
+        super::idle_offer::project(&tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
     let links = super::links::all(&boards, &wiki, &repositories);
     let main_brief =
         super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?;
@@ -479,4 +470,12 @@ pub(super) fn comments_for(tx: &Connection, ids: &[&str]) -> Result<Vec<Comment>
         });
     }
     Ok(comments)
+}
+
+fn sessions(tx: &Connection) -> Result<Vec<Session>> {
+    journal::store::query(
+        tx,
+        "SELECT document FROM workspace_sessions ORDER BY id",
+        [],
+    )
 }

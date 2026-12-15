@@ -64,9 +64,9 @@ pub(in crate::workspace) fn question(
     })
 }
 
-pub(in crate::workspace) fn questions(
+pub(in crate::workspace) fn questions<C>(
     db: &Connection,
-    threads: &[Thread],
+    threads: &[Thread<C>],
     viewer: Option<&str>,
 ) -> Result<Vec<QuestionView>> {
     let ids = db
