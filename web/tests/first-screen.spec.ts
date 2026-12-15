@@ -49,6 +49,9 @@ async function checkStack(page: Page, atlas = false) {
       }
       if (paint.backgroundImage !== 'none') errors.push(`${el.className} background image`);
     }
+    // The request controls share the input's line inside one field instead of a separate row of scattered buttons.
+    const text = root.querySelector('.composer:not(.board-keyboard) .text'), row = root.querySelector('.composer:not(.board-keyboard) .row');
+    if (text && row && row.getBoundingClientRect().top >= text.getBoundingClientRect().bottom) errors.push('request controls below the input');
     return { width: right - left, overflow: root.scrollWidth - root.clientWidth, errors };
   });
   if (page.viewportSize()!.width >= 1280) expect(layout.width).toBeGreaterThan(720);

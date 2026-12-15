@@ -353,7 +353,9 @@
   :global(.board-stack) > .composer:not(.board-keyboard) > :not(.text, .row) { grid-column: 1 / -1; }
   :global(.board-stack) > .composer:not(.board-keyboard) > .thumbs { order: 1; }
   :global(.board-stack) > .composer:not(.board-keyboard) .text { padding-inline: var(--g2) 0; border: 0; background: transparent; }
-  :global(.board-stack) > .composer .row { gap: var(--g0); }
+  :global(.board-stack) > .composer .row { gap: var(--g0); align-items: end; }
+  /* The controls share the first line with the input, so their hints open below them, inside the page. */
+  :global(.board-stack) > .composer:not(.board-keyboard) .tip { bottom: auto; top: calc(100% + 6px); }
   /* Every control of the row, Hide keyboard included, is a square icon; with the keyboard open they stay together at the end. */
   :global(.board-stack) > .composer .row > :global(button) { padding: 0; min-height: var(--tap); }
   :global(.board-stack) > .composer .row > :global(button:not(.send)) { background: transparent; }
