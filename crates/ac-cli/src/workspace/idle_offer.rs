@@ -7,11 +7,13 @@
 //! `offerable` rule holds with an idle worker and a free slot: ready, untaken, unheld
 //! and with no open predecessor question. ac has no task dependency field, so an
 //! incomplete predecessor is an open question on the task. Held work is a waiting
-//! report or a thread hold; its grounds and releaser come from the report or the
-//! hold record and offering never clears it. A slot count is not in the journal;
+//! report, a thread hold, or ready work a new start would refuse (`kind` `slot`, `peer` or
+//! `unread`, read once with the goal rows from the slot and peer ledgers); its grounds and
+//! releaser come from the report, the hold record or that start hold, and offering never
+//! clears it. A slot count is not in the journal;
 //! `ac workspace look` reads it locally and shows no number without a source.
 
-use super::board::{ThreadView, generated};
+use super::board::{Goal, ThreadView, generated};
 use super::task_time;
 use super::types::{QuestionView, Target};
 use crate::journal::generated::Phase;
@@ -36,6 +38,8 @@ pub struct GoalOffer {
 
 #[derive(Serialize)]
 pub struct HeldWork {
+    /// `waiting`, `hold`, `slot`, `peer` or `unread`.
+    pub kind: &'static str,
     pub task: String,
     pub title: String,
     pub goal: String,
@@ -127,8 +131,14 @@ pub fn project(
     journal: &Journal,
     threads: &[ThreadView],
     questions: &[QuestionView],
+    board: &[Goal],
     holds: &HashMap<String, (String, String)>,
 ) -> IdleOffer {
+    let starts: HashMap<&str, _> = board
+        .iter()
+        .flat_map(|goal| &goal.work)
+        .filter_map(|work| Some((work.task.as_str(), work.start.as_ref()?)))
+        .collect();
     let mut held_seconds: HashMap<&str, u64> = HashMap::new();
     let mut thread_task: HashMap<String, String> = HashMap::new();
     for thread in threads {
@@ -167,6 +177,7 @@ pub fn project(
                 && report.outcome == Outcome::Waiting
             {
                 held.push(HeldWork {
+                    kind: "waiting",
                     task: task.id.clone(),
                     title: title_of(task),
                     goal: task.mission.clone(),
@@ -185,6 +196,7 @@ pub fn project(
                     .cloned()
                     .unwrap_or_else(|| ("기록 없음".to_owned(), "기록 없음".to_owned()));
                 held.push(HeldWork {
+                    kind: "hold",
                     task: task.id.clone(),
                     title: title_of(task),
                     goal: task.mission.clone(),
@@ -195,6 +207,19 @@ pub fn project(
                 });
                 continue;
             }
+            if let Some(start) = starts.get(task.id.as_str()) {
+                held.push(HeldWork {
+                    kind: start.kind,
+                    task: task.id.clone(),
+                    title: title_of(task),
+                    goal: task.mission.clone(),
+                    grounds: start.grounds.clone(),
+                    by: start.by.clone(),
+                    resume_when: Some(start.next.clone()),
+                    report: String::new(),
+                });
+            }
+            let held_flag = held_flag || starts.contains_key(task.id.as_str());
             let predecessor = open_question(questions, task, &thread_task);
             let ready = task.state.phase == Phase::Ready;
             if generated::offerable(idle, true, ready, taken, held_flag, predecessor) {
