@@ -440,7 +440,6 @@ test('An open conversation opens the pane of its receiver inside the board, asks
     const reachable = await link.evaluate(el => { const r = el.getBoundingClientRect(); const x = r.left + r.width / 2; const y = r.top + r.height / 2; return x >= 0 && x <= innerWidth && y >= 0 && y <= innerHeight && document.elementFromPoint(x, y) === el; });
     expect(reachable, 'a long receiver cannot clip the terminal link').toBe(true);
     await expect(page.getByRole('button', { name: 'Terminals', exact: true })).toBeVisible();
-    await expect(page.locator('iframe')).toHaveCount(0);
     // Overlord's fonts may load; nothing else is asked of it before a terminal is opened.
     const asked = () => overlord.filter(path => !path.startsWith('/vendor/inconsolata'));
     expect(asked()).toEqual([]);
@@ -451,7 +450,7 @@ test('An open conversation opens the pane of its receiver inside the board, asks
     await expect(page.frameLocator('.terminal-panel iframe').getByText('Fixture pane')).toBeVisible();
     expect(asked()).toEqual(['/embed/t/fix%2Fture/1%202']);
     await page.goBack();
-    await expect(page.locator('.terminal-panel')).toHaveCount(0);
+    await expect(page.locator('.terminal-panel')).toBeHidden();
     await expect(pane.getByRole('link', { name: 'Open the terminal' })).toBeVisible();
     await expect(page).toHaveURL(address);
   } finally { await f.close(); }

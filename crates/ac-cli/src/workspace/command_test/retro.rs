@@ -75,6 +75,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "사령관 결정",
         "열린 약속",
         "레거시에서 옮긴 것",
+        "일일 테스트 검토",
     ] {
         assert!(body.contains(section), "{body}");
     }
@@ -86,6 +87,8 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "{body}"
     );
     assert!(body.contains("열린 목표"), "{body}");
+    // No daily mutation run reported a test review, so the retro says it was not observed.
+    assert!(body.contains("관측되지 않았습니다"), "{body}");
     for unwanted in ["주기", "다음 회고", "정해주세요", "제안합니다"] {
         assert!(!body.contains(unwanted), "{body}");
     }

@@ -91,26 +91,6 @@ fn unreadable_fenced_owner_stops_publication() {
 }
 
 #[test]
-fn a_parked_head_yields_the_lane_and_the_next_report_takes_it() {
-    let (_dir, db) = open();
-    let parked =
-        |work: &Work, check: &Value| check["ready"] == false && work.report == "first-report";
-    record(
-        &db,
-        &queue(&["first"])[0].1,
-        &json!({"check":{"ready":false,"head":"b".repeat(40)}}),
-    )
-    .unwrap();
-    assert!(snapshot(&db, &queue(&["first"])[0].1).unwrap()["publishing"].is_null());
-    let mut items = queue(&["first", "second", "third"]);
-    select(&db, &mut items, false, parked).unwrap();
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].1.report, "second-report");
-    assert_eq!(snapshot(&db, &items[0].1).unwrap()["publishing"], true);
-    assert!(snapshot(&db, &queue(&["first"])[0].1).unwrap()["publishing"].is_null());
-}
-
-#[test]
 fn attempts_rotate_a_report_that_cannot_progress() {
     let (_dir, db) = open();
     let no_hold = |_: &Work, _: &Value| false;

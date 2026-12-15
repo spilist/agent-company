@@ -177,8 +177,8 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, body)
     };
-    // The server writes its journal on its own clock too, so each change is checked against a
-    // tag read and confirmed stable just before it.
+    // Only the slot, worker record and peer ledger may change during these comparisons.
+    let _journal = w.hold_revision();
     let settled = || {
         let (_, tag, _) = read("none");
         assert_eq!(read(&tag).0, 304);
