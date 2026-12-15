@@ -67,6 +67,34 @@ pub struct GoalWork {
     pub undecided: bool,
     /// The task's numbered completion conditions, each drawn as one square.
     pub conditions: Vec<GoalCondition>,
+    /// Why ready work is not offered although the journal keeps it ready (Lean `workLabel`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<StartHold>,
+}
+
+/// A ready task a new start would refuse: the holder `resume::already_held` finds in the slot or
+/// peer ledgers, or ledgers that could not be read. Every reader shows the same grounds and next action.
+#[derive(Debug, Serialize)]
+pub struct StartHold {
+    /// `slot`, `peer` or `unread`.
+    pub kind: &'static str,
+    pub by: String,
+    #[serde(skip)]
+    pub who: String,
+    pub grounds: String,
+    pub next: String,
+}
+
+impl StartHold {
+    pub fn unread(error: &str) -> Self {
+        Self {
+            kind: "unread",
+            by: "기록 없음".to_owned(),
+            who: String::new(),
+            grounds: format!("start holdings unread: {error}"),
+            next: "read the slot and peer ledgers again".to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]

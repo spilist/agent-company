@@ -378,14 +378,14 @@ fn tick(
         set_reason(store, &why);
         return Ok(Some(Duration::from_secs(2)));
     }
-    let held_now =
-        resume::held_all(store).map_err(|error| fail(store, "read held slots", error))?;
+    let holdings =
+        super::holdings::locked(store).map_err(|error| fail(store, "read held slots", error))?;
     let mut problems = Vec::new();
     let mut reasoned = false;
     for task_id in &list {
-        if resume::already_held(&held_now, task_id, true) {
-            if !reasoned && let Some(why) = super::machines::host::held_reason(store, task_id) {
-                set_reason(store, &why);
+        if let Some(hold) = holdings.of(task_id) {
+            if !reasoned {
+                set_reason(store, &hold.grounds);
                 reasoned = true;
             }
             continue;

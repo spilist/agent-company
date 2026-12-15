@@ -39,6 +39,9 @@ impl Workspace {
             self.endpoint = format!("http://{address}/agent-company");
             let mut server = Command::new(env!("CARGO_BIN_EXE_ac"));
             server.env("AC_COMMANDER_LOGIN", "commander@fixture.test");
+            // A board reads the controller's slot record; a fixture never reads the machine's
+            // own, nor the slots a peer fixture keeps under `slots`. Seat fixtures set their own.
+            server.env("AC_SLOTS", self.directory.path().join("controller-slots"));
             if !self.directory.path().join("root-proxy").exists() {
                 use std::os::unix::fs::MetadataExt;
                 let uid = std::fs::metadata(self.directory.path()).unwrap().uid();

@@ -316,6 +316,10 @@ pub(crate) fn tag(root: &Path) -> String {
             validity,
             seat::checked_version(root),
             history::inputs(root),
+            // A board names start holds and the seat's reason; each save replaces the slot
+            // record, so its stamp changes with every claim and release.
+            crate::slots::stamp(),
+            seat::read_state(root, "reason"),
         ))
         .unwrap_or_default(),
     )

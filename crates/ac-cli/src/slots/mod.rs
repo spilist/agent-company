@@ -156,17 +156,7 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
     fs::create_dir_all(root)?;
     let lock = fs::File::create(root.join("lock"))?;
     lock.lock()?;
-    let record = root.join("state.json");
-    let mut state: State = match fs::read(&record) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
-            format!(
-                "{} is damaged ({error}). Moving it aside frees every slot, so the next claim resets each tree and earlier tokens work again: do it only after every holder has committed its work, and have holders claim again.",
-                record.display()
-            )
-        })?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => State::default(),
-        Err(error) => return Err(error.into()),
-    };
+    let mut state = load(root)?;
     let count = count()?;
     if state.slots.len() < count {
         state.slots.resize_with(count, Slot::default);
@@ -426,42 +416,51 @@ pub(crate) fn list() -> Result<Value> {
     fs::create_dir_all(&root)?;
     let lock = fs::File::create(root.join("lock"))?;
     lock.lock()?;
+    read(&root)
+}
+
+/// The slots as last saved, for a board read: it neither waits for a claim preparing its
+/// tree nor creates anything, and `save` replaces the record whole, so it reads one state.
+pub(crate) fn peek() -> Result<Value> {
+    read(&root()?)
+}
+
+/// The slot record's size and time of its last save, for a board's validator.
+pub(crate) fn stamp() -> Option<(u64, Option<std::time::SystemTime>)> {
+    let meta = fs::metadata(root().ok()?.join("state.json")).ok()?;
+    Some((meta.len(), meta.modified().ok()))
+}
+
+/// The slot record as starters read it: a missing record holds nothing.
+fn load(root: &Path) -> Result<State> {
     let record = root.join("state.json");
-    let count = count()?;
-    let state: State = match fs::read(&record) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
+    match fs::read(&record) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).map_err(|error| {
             format!(
                 "{} is damaged ({error}). Moving it aside frees every slot, so the next claim resets each tree and earlier tokens work again: do it only after every holder has committed its work, and have holders claim again.",
                 record.display()
             )
-        })?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => State::default(),
-        Err(error) => return Err(error.into()),
-    };
-    let slots: Vec<_> = state
-        .slots
-        .iter()
-        .zip(1..)
-        .map(|(slot, number): (_, usize)| {
-            let holder = slot.holder.as_ref();
+        })?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(State::default()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn read(root: &Path) -> Result<Value> {
+    let state = load(root)?;
+    let slots: Vec<_> = (0..state.slots.len().max(count()?))
+        .map(|index| {
+            let number = index + 1;
+            let slot = state.slots.get(index);
+            let holder = slot.and_then(|slot| slot.holder.as_ref());
             json!({
                 "slot": number,
                 "owner": holder.map(|holder| &holder.owner),
-                "token": holder.map(|_| format!("{number}.{}", slot.generation)),
+                "token": slot.filter(|_| holder.is_some()).map(|slot| format!("{number}.{}", slot.generation)),
                 "tree": root.join(number.to_string()).join("tree"),
             })
         })
         .collect();
-    let mut slots = slots;
-    while slots.len() < count {
-        let number = slots.len() + 1;
-        slots.push(json!({
-            "slot": number,
-            "owner": null,
-            "token": null,
-            "tree": root.join(number.to_string()).join("tree"),
-        }));
-    }
     Ok(json!({"slots": slots}))
 }
 
