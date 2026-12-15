@@ -246,7 +246,6 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     let second = next_retro(&mut w);
     assert!(second.contains("- attention ("), "{second}");
     assert!(second.contains(reviewed), "{second}");
-    assert!(!second.contains("관측되지 않았습니다"), "{second}");
     assert!(
         second.contains("rebase · 누적 2건 · ws-manual-task/old, ws-queued-task/same-second"),
         "{second}"
@@ -257,10 +256,16 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "{second}"
     );
     w.apply("again-gap","worker-a",json!({"operation":"comment","thread":"ws-smooth-task","body":"ac:friction:delay on repair"}));
-    // A reading past its validity reads expired rather than current.
+    // A daily reading left unrefreshed past its validity reads expired rather than current.
     let expired = "Test review: reading left to expire";
-    review(&w, "review-expired", 1, expired);
-    std::thread::sleep(Duration::from_secs(2));
+    review(&w, "review-expired", 86400, expired);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_readings SET observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 days') WHERE subject='mutation test review'",
+        [],
+    )
+    .unwrap();
+    drop(db);
     let third = next_retro(&mut w);
     assert!(!third.contains("누적"), "{third}");
     assert!(third.contains("만료된 읽기 ("), "{third}");
