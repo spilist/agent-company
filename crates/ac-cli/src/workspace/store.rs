@@ -212,6 +212,7 @@ pub(super) fn snapshot(
         &every,
         asked,
         super::repositories::placement::current(&tx)?,
+        super::worker::holdings::starts(root, &journal),
     );
     let decisions = super::board::decisions(&journal, &every, asked);
     let mut conditions = standing(&tx, root)?;
@@ -309,7 +310,8 @@ pub(super) fn snapshot(
             hold_details.insert(id.clone(), detail);
         }
     }
-    let idle_offer = super::idle_offer::project(&journal, &threads, &questions, &hold_details);
+    let idle_offer =
+        super::idle_offer::project(&journal, &threads, &questions, &goals, &hold_details);
     let links = super::links::all(&boards, &wiki, &repositories);
     let main_brief =
         super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?;

@@ -26,11 +26,21 @@ def phaseLabel : Phase → String
   | .reported => "Needs consumer assessment" | .accepted => "Complete" | .cancelled => "Cancelled"
 
 /-- The words a goal's work is listed with. A question the viewer must answer replaces them, and
-another unsettled question comes before them; reported work awaits its judge. -/
-def workLabel (yours asked : Bool) (phase : Phase) : String :=
+another unsettled question comes before them; reported work awaits its judge. Ready work stays
+ready in the journal, but a new start refuses it while an earlier start still holds it in the slot
+or peer ledgers (`resume::already_held`), or when those ledgers were not read, so it is not
+offered for pickup. -/
+def workLabel (yours asked held unread : Bool) (phase : Phase) : String :=
   if yours then "Your decision"
   else (if asked then "Undecided · " else "") ++
-    (if phase == .reported then "Awaiting judgement" else phaseLabel phase)
+    (if phase == .reported then "Awaiting judgement"
+     else if phase == .ready && unread then "Start holdings unread"
+     else if phase == .ready && held then "Held by an earlier start"
+     else phaseLabel phase)
+
+theorem only_free_ready_work_reads_as_ready_for_pickup (held unread : Bool) :
+    workLabel false false held unread .ready = "Ready for pickup" ↔ held = false ∧ unread = false := by
+  cases held <;> cases unread <;> decide
 
 /-- Where one task of a goal stands in the goal overview: accepted by its consumer, reported
 and awaiting its judge, cancelled, or still remaining. Reported and cancelled work is never
