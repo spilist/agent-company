@@ -1,6 +1,6 @@
-//! A waiting restart overtaken by revisions between launch and assignment.
+//! A waiting or repair restart overtaken by main's reject or revision between launch and assignment.
 use super::{Result, credentials, generated, named, overlord, resume};
-use crate::storage;
+use crate::{slots, storage};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -44,6 +44,7 @@ impl Restart<'_> {
 
     pub fn displaced(
         &self,
+        tree: &Path,
         view: &Value,
         facts: &generated::Facts,
         panes: &[overlord::Pane],
@@ -66,7 +67,8 @@ impl Restart<'_> {
         let Some(entry) = named(tasks, "id", &record["task"]) else {
             return Ok(false);
         };
-        if record["seat_start"] != false || entry["state"]["phase"] != "ready" || facts.registered {
+        let phase = serde_json::from_value(entry["state"]["phase"].clone())?;
+        if record["seat_start"] != false || !generated::idle(phase) || facts.registered {
             return Ok(false);
         }
         let Some(session) = named(&view["sessions"], "id", &json!(name)) else {
@@ -114,23 +116,36 @@ impl Restart<'_> {
                             && r["result"]["grant"] == grant_id
                             && r["result"]["revoked_at"] == grant["revoked_at"]
                     })));
-        let ready = entry["current_sortie"].is_null()
-            && entry["latest_report"].is_null()
+        let repair = trigger == resume::repair_key(task, report);
+        // Acceptance retains the original report. Cancellation and revision clear ownership.
+        let retained = entry["latest_report"] == report && entry["state"]["phase"] == "accepted";
+        let cleared = entry["current_sortie"].is_null() && entry["latest_report"].is_null();
+        let displaced = (retained || cleared)
             && entry["reports"]
                 .as_array()
                 .and_then(|rs| rs.last())
                 .is_some_and(|r| {
                     let (basis, state) = (&r["basis"], &entry["state"]);
                     r["id"] == report
-                        && r["outcome"] == "waiting"
                         && basis["revision"]
                             .as_u64()
                             .zip(state["revision"].as_u64())
-                            .is_some_and(|(waited, current)| {
+                            .is_some_and(|(before, current)| {
                                 let generation = |v: &Value| v["generation"].as_u64();
                                 let same = generation(basis).is_some()
                                     && generation(basis) == generation(state);
-                                generated::overtaken(waited, current, same)
+                                generated::overtaken(
+                                    phase,
+                                    repair,
+                                    r["outcome"] == "waiting" || r["outcome"] == "uncertain",
+                                    generated::committed_delivery(
+                                        r["outcome"] == "delivered",
+                                        r["commit"].is_string(),
+                                    ),
+                                    before,
+                                    current,
+                                    same,
+                                )
                             })
                 });
         let unowned = named(&view["threads"], "id", &record["task"])
@@ -151,13 +166,13 @@ impl Restart<'_> {
             });
         let path = credentials::path(store, Some(name))?;
         let keyless = matches!(fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
-        let tree =
-            Path::new(record["cwd"].as_str().ok_or("Missing worker directory")?).join("tree");
+        let cwd = record["cwd"].as_str().ok_or("Missing worker directory")?;
+        if !super::window::launch_dir(tree, cwd) {
+            return Ok(false);
+        }
         let same_pane = panes
             .iter()
-            .filter(|p| {
-                p.pane == record["pane"] || p.cwd == record["cwd"] || Path::new(&p.cwd) == tree
-            })
+            .filter(|p| p.pane == record["pane"] || super::window::launch_dir(tree, &p.cwd))
             .all(|p| {
                 !facts.gone
                     && p.pane == record["pane"]
@@ -169,7 +184,10 @@ impl Restart<'_> {
                             && json!(p.session_id) == session["provider_session"]
                     })
             });
-        let proven = generated::restart_evidence(exact, ready, keyless, unowned, same_pane);
+        // A tree Git cannot read proves nothing and keeps the slot.
+        let referenced = tree.is_dir() && slots::unreferenced(tree).is_ok_and(|loose| !loose);
+        let proven =
+            generated::restart_evidence(exact, displaced, keyless, unowned, same_pane, referenced);
         Ok(generated::displaced(facts, proven))
     }
 }

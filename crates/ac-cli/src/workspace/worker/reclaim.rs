@@ -361,7 +361,7 @@ pub(super) fn held(name: &str) -> Result<(String, PathBuf, PathBuf, Value)> {
     let mut all = slots["slots"].as_array().into_iter().flatten();
     let slot = all.find(|slot| slot["owner"] == name);
     let slot = slot.ok_or_else(|| format!("No work slot is held for worker {name}"))?;
-    let tree = PathBuf::from(slot["tree"].as_str().unwrap_or_default());
+    let tree = Path::new(slot["tree"].as_str().ok_or("Missing slot checkout")?).canonicalize()?;
     let files = super::window::control(&tree)?;
     let record = serde_json::from_slice(&fs::read(files.join("worker.json"))?)?;
     let token = slot["token"].as_str().unwrap_or_default();
@@ -448,11 +448,11 @@ pub(super) fn clear_exit_refusals(
 pub(super) fn live_in_slot(
     base: &str,
     record_cwd: &str,
-    tree_display: &str,
+    tree: &Path,
 ) -> Result<Option<(String, String)>> {
     let sessions = super::overlord::sessions(base)?;
     let live = sessions.into_iter().find(|pane| {
-        (pane.cwd == record_cwd || pane.cwd == tree_display)
+        (pane.cwd == record_cwd || super::window::launch_dir(tree, &pane.cwd))
             && pane.agent != "shell"
             && !pane.state_approx
     });

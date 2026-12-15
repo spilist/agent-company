@@ -171,10 +171,13 @@ The order is register, grant, assign, then the credential file, so a worker that
 A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
 The same starter must repeat that `pass`, because the stored register and grant requests name it.
 
-If a revision overtakes a waiting restart, the next pass can close the exact keyless startup pane and later revoke its task grant and release its clean slot.
+If main overtakes a restart before assignment, a busy agent keeps its pane. An idle one receives only a guarded exit request for its exact session. A draft or an unreadable input blocks the request.
+The pass reserves the exit request in the slot before sending. Only an explicit refusal clears the reservation. A lost reply or interrupted send requires a pane check.
+Only after enter records the child’s exit can a pass close the remaining shell or, once the pane is gone, revoke the grant and release the clean slot.
+A delivered repair can be overtaken by rejection or acceptance. Cancellation and a later revision also displace an unassigned repair or paused restart.
 The [reproduction](<../../../../../docs/design/reviews/Displaced Restart.md>) covers the order of events.
-The reservation must still match the name, wait and trigger, the task must be ready at a later revision of the same work generation with no report or claim since the wait, and the registration and sole work grant must belong to this launch.
-A successful assignment receipt, a conversation or sortie belonging to the worker, local changes, a credential or uncertain pane identity prevents this recovery.
+The reservation must still match the name, report and trigger. The task must be ready, accepted or cancelled in the same work generation with no newer report or claim. Acceptance keeps the original report. The registration and sole work grant must belong to this launch.
+A successful assignment receipt, a conversation or sortie belonging to the worker, local changes, a slot commit unreachable from any Git ref, a credential or uncertain pane identity prevents this recovery.
 Each pass checks again before acting, including after a lost revoke reply, without writing an exit file, returning a conversation or revising the task.
 A restart credential also requires the current assignment generation and task basis to match the committed restart.
 
