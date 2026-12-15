@@ -9,6 +9,7 @@ Idle workers and empty slots should offer the next independent work without re-s
 The legacy runtime picked a seat's next work in `seats/next-work.mjs` (`freeWork`): a row was eligible when it was open, had holder `-`, had no open sub-issues and did not start with hold; the seat saw up to eight rotated candidates while its held items were not offered again. That file was read and not run.
 In ac, [journal phases and thread holds](<../../crates/ac-cli/src/journal/Journal Contract.md>) are the equivalents: a task is ready, running, waiting, reported, accepted or cancelled, and `hold` keeps automated input waiting in a conversation.
 Slots are local worktrees (`ac slot list`); a released slot is empty and a held slot is never taken.
+A start of a task is refused while a local slot or an open peer reservation still holds it (`resume::already_held` over `resume::held_all`); the journal keeps that task ready, so the offer reads the same ledgers to stay out of its way.
 
 ## Comparison
 
@@ -30,11 +31,14 @@ That is the change; a smaller variant that listed candidates in `show` without t
 | A task is offered exactly when an idle worker and a free slot exist, it is ready, untaken, unheld and has no open predecessor question | Lean | | Process test: idle worker gets the candidate, held diagnosis is not offered |
 | Idle seconds never go negative and are counted from the latest finished or waiting report | Lean | | Process test with fixed timestamps |
 | Journal and thread document parsing (phases, hold records, question answers) into the projection inputs | Handwritten | Lean proves the selection rule from declared facts; SQLite and JSON parsing are outside the model | Markdown boundary test in the workspace domain |
+| Ready work a start still holds, or whose slot and peer ledgers could not be read, is held work and reads as such on the goal (`workLabel`, `offerable`'s held input) | Lean | | Process test: an earlier start's slot and a peer registration hold two tasks, an independent task stays a candidate, both return after release and unread ledgers offer nothing |
+| Which slot or reservation holds a task, and its grounds and next action (`resume::holder`, `Holdings::of`) | Handwritten | It matches ledger rows by session name or recorded task; the seat loop records the same grounds | The seat test reads the same grounds as its reason |
 
 ## Recommendation
 
 Project `idle_offer` from the journal, threads and questions like `stats`, expose it in `show`, and print the same facts from `ac workspace look` with the local slot count.
 ac has no task dependency field, so an incomplete predecessor is an open question or a waiting phase on the task; that is recorded here and in the projection, not invented.
+The board reads the slot record as last saved without waiting for a claim, the peer ledger once, and each held slot's worker record; held work names its kind (`waiting`, `hold`, `slot`, `peer` or `unread`), holder, grounds and next action, and the goal row carries the same hold; a thread hold on the task's own conversation is listed first with its own grounds, and the goal row, its pulse and the three-hour check then point to that recorded wait; otherwise the goal row names the start. Times in the grounds are UTC and say so. The slot record's stamp, the peer ledger counts and the seat reason are part of the conditional read, so a release or a finished reservation ends a 304.
 The assumption most likely to change the choice is slot location: slots are per machine, so a slot count is only true for the machine running `look` and is reported with its source.
 
 ## Acceptance

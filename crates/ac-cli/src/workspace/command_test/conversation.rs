@@ -6,7 +6,7 @@ use std::{fs, os::unix::fs::PermissionsExt};
 mod conversation_helpers;
 #[path = "handoff.rs"]
 mod handoff;
-use conversation_helpers::{create_mission, upload_image};
+use conversation_helpers::{commission_main, create_mission, upload_image};
 #[path = "decisions.rs"]
 mod decisions;
 #[path = "first_read.rs"]
@@ -23,6 +23,8 @@ mod mcp;
 mod one_question;
 #[path = "partition_tests.rs"]
 mod partition_tests;
+#[path = "premortem.rs"]
+mod premortem;
 #[path = "promise_tests.rs"]
 mod promise_tests;
 #[path = "push_delivery.rs"]
@@ -31,9 +33,11 @@ mod push_delivery;
 mod push_events;
 #[path = "question_premise.rs"]
 mod question_premise;
+#[path = "wait_answer.rs"]
+mod wait_answer;
 pub(super) fn start(w: &Workspace) -> String {
     let thread=w.apply("intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Own this product's first-use journey, including the next eligible case. These two enrolled sessions may replace main within the same scope.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
-    w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":w.show()["comments"][0]["source"],"reason":"Bounded fixture standing responsibility"}));
+    commission_main(w, "commission");
     w.apply("bind-a", "worker-a", binding(0, "worker-a"));
     thread
 }
@@ -318,9 +322,14 @@ fn the_board_reads_currency_goals_standing_and_questions_from_the_journal_for_it
     w.apply("frame", "worker-a", frame(&w, &main));
     assert_eq!(current(&w, &main), json!({"frame":"frame","current":true}));
     assert_eq!(thread(&w, &main)["status"]["state"], "awaiting");
+    let mut goals = w.show()["goals"].clone();
+    // The pulse names the ready task as waiting for pickup since its revision; its time is the store's.
+    let since = goals[0]["work"][0]["since"].take();
+    assert_eq!(goals[0]["pulse"]["turns"][0]["since"], since);
+    goals[0]["pulse"]["turns"][0]["since"] = Value::Null;
     assert_eq!(
-        w.show()["goals"],
-        json!([{"mission":mission,"repository":"ac","title":"First use works","closed":false,"met":0,"dropped":0,"untouched":true,"work":[{"task":task,"repository":"ac","title":"Repair the observed journey","judge":"worker-b","phase":"ready","label":"Ready for pickup","standing":"Ready for pickup","undecided":false,"conditions":[{"text":"Repair the observed journey","square":"unmet"}]}]}])
+        goals,
+        json!([{"mission":mission,"repository":"ac","title":"First use works","closed":false,"met":0,"dropped":0,"untouched":true,"pulse":{"met":0,"total":1,"latest_known":true,"last":null,"more":0,"turns":[{"task":task,"title":"Repair the observed journey","repository":"ac","thread":task,"turn":"pickup","who":null,"main":false,"former":false,"next":"take","why":null,"since":null,"dated_by":"reopened"}]},"work":[{"task":task,"repository":"ac","title":"Repair the observed journey","judge":"worker-b","phase":"ready","label":"Ready for pickup","standing":"Ready for pickup","undecided":false,"since":null,"conditions":[{"text":"Repair the observed journey","square":"unmet"}]}]}])
     );
     w.apply(
         "more",

@@ -8,6 +8,9 @@ A new holder sees these in the conversation without receiving them again as fres
 Explicit session assignments retain per-session delivery, including the independent route for a worker and an answer to main on that worker's conversation.
 A new comment, an amendment without a matching receipt and input posted during a vacancy remain eligible under the usual rules.
 
+A [parked installation request](<../../../../../docs/design/reviews/Installation Notice.md>) follows the main-only report notice route.
+Each pending scan and claim checks the active report, integration, observed base, saved review and current installation choice before including it.
+
 Automatic delivery skips an unchanged duty post when the matching occurrence has ended and the author matches [duty accounting](../duty/mod.rs).
 It also skips a controller verdict when the original take on that task recorded the rejection at the post’s workspace timestamp and the task is currently accepted or cancelled.
 Reopening the task restores ordinary selection. Missing evidence, amendments and requests for replies keep ordinary selection too.

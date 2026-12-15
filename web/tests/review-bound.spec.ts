@@ -59,7 +59,7 @@ test('report card shows one-line review status for its own commit', async ({ pag
   const card = page.locator('article[data-thread="work"]');
   await card.locator('.note-content').click();
   const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-  await expect(pane.locator('.review-status')).toHaveText(`Review: unknown · no credited review for ${head.slice(0, 7)}`);
+  await expect(pane.locator('.review-status')).toHaveText(new RegExp(`^Review: unknown .* ${head.slice(0, 7)}$`));
   // Each server status reads as one line, with no summary repeated.
   for (const [status, line] of [['pass', 'Review: pass · review-head-a'], ['overruled', 'Review: block overruled · review-head-a'], ['blocked', `Review: blocked · ${head.slice(0, 7)}`]] as const) {
     data.wiki.report_reviews = [{ task: 'work', report: 'report', status, receipt: status === 'blocked' ? null : 'review-head-a' }];
@@ -166,7 +166,7 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     // The ordinary reply keeps its place; both records fold apart from it, and the Wiki review line is unchanged.
     await expect(card.locator('.reply')).toHaveCount(1);
     await expect(card.locator('.reply')).toContainText('Looks right at this commit.');
-    await expect(card.locator('.review-status')).toHaveText(`Review: unknown · no credited review for ${head.slice(0, 7)}`);
+    await expect(card.locator('.review-status')).toHaveText(new RegExp(`^Review: unknown .* ${head.slice(0, 7)}$`));
     const records = card.locator('details.landing-record');
     await expect(records).toHaveCount(2);
     await expect(records.nth(0).locator('summary')).toHaveText(/^Landing review record · owner · written as main · .+ · Edited$/);

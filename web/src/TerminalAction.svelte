@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { isLandingRecord, terminalLink, type Thread, type Workspace } from './workspace.ts';
+  import { terminals } from './terminal.svelte.ts';
   let { data, thread, here, root, token, disabled }: { data: Workspace; thread: Thread; here: string; root: string; token: string; disabled: boolean } = $props();
   const receiver = $derived(terminalLink(data, thread, here));
+  const shown = $derived(data.panes?.[thread.id]);
   let opening = $state(false);
   let uncertain = $state(false);
   let openingError = $state('');
@@ -26,11 +28,11 @@
       if (!response.ok) throw new Error('unavailable');
       const result = await response.json();
       if (result.status !== 'opened' || typeof result.host !== 'string' || !result.host || typeof result.pane !== 'string' || !/^%[0-9]+$/.test(result.pane)) throw new Error('uncertain');
-      // A closed or replaced conversation must not redirect the user when a late answer arrives.
+      // A closed or replaced conversation must not open a terminal when a late answer arrives.
       if (!active) return;
       localStorage.removeItem(storageKey);
       uncertain = false;
-      location.href = `${data.overlord}/t/${encodeURIComponent(result.host)}/${encodeURIComponent(result.pane.slice(1))}?from=${encodeURIComponent(here)}`;
+      terminals.open({ host: result.host, pane: result.pane, label: 'Temporary terminal' });
     } catch { uncertain = true; } finally { opening = false; }
   }
   let error = $state('');
@@ -55,12 +57,12 @@
   }
 </script>
 {#if receiver}
-  <a class="terminal" aria-label="Open the terminal" title="Open the receiver’s terminal" href={receiver}>Terminal</a>
+  <a class="terminal" aria-label="Open the terminal" title="Open the receiver’s terminal" href={receiver} onclick={e => { if (shown && !(e.metaKey || e.ctrlKey || e.shiftKey)) { e.preventDefault(); terminals.open({ host: shown.host, pane: shown.pane, label: '' }); } }}>Terminal</a>
 {:else if data.actor === 'commander' && data.overlord}
   <button class="terminal" aria-label="Open terminal" title="Open a temporary terminal on this machine" onclick={openTerminal} aria-busy={opening} disabled={disabled || opening}>{opening ? 'Opening…' : 'Terminal'}</button>
 {/if}
 {#if command}<div class="command"><span>Terminal command</span><code>{command}</code><button onclick={copy}>{copiedCommand === command ? 'Copied' : 'Copy'}</button></div>{/if}
-{#if uncertain}<p role="alert">A window may have opened. <a href={data.overlord}>Check Overlord</a> before opening another.</p>{/if}
+{#if uncertain}<p role="alert">A window may have opened. <button type="button" onclick={() => terminals.list()}>Check Terminals</button> before opening another.</p>{/if}
 {#if openingError}<p role="alert">{openingError}</p>{/if}
 {#if error && errorCommand === command}<p role="alert">{error}</p>{/if}
 <style>

@@ -6,14 +6,15 @@
 //! time minus that report's time. A task is a candidate exactly when the Lean
 //! `offerable` rule holds with an idle worker and a free slot: ready, untaken, unheld
 //! and with no open predecessor question. ac has no task dependency field, so an
-//! incomplete predecessor is an open question on the task. Held work is a waiting
-//! report or a thread hold; its grounds and releaser come from the report or the
-//! hold record and offering never clears it. A slot count is not in the journal;
+//! incomplete predecessor includes stale questions awaiting replacement on the board. Held work is a waiting
+//! report, a thread hold, or ready work a new start would refuse (`kind` `slot`, `peer` or
+//! `unread`, read once with the goal rows from the slot and peer ledgers); its grounds and
+//! releaser come from the report, the hold record or that start hold, and offering never
+//! clears it. A slot count is not in the journal;
 //! `ac workspace look` reads it locally and shows no number without a source.
 
-use super::board::{ThreadView, generated};
+use super::board::{Goal, ThreadView, generated};
 use super::task_time;
-use super::types::{QuestionView, Target};
 use crate::journal::generated::Phase;
 use crate::journal::types::{Journal, Outcome, Task};
 use serde::Serialize;
@@ -36,6 +37,8 @@ pub struct GoalOffer {
 
 #[derive(Serialize)]
 pub struct HeldWork {
+    /// `waiting`, `hold`, `slot`, `peer` or `unread`.
+    pub kind: &'static str,
     pub task: String,
     pub title: String,
     pub goal: String,
@@ -67,24 +70,6 @@ fn latest_report(task: &Task) -> Option<&crate::journal::types::Report> {
     let mut reports: Vec<_> = task.reports.iter().collect();
     reports.sort_by(|a, b| a.recorded_at.cmp(&b.recorded_at));
     reports.last().copied()
-}
-
-fn open_question(
-    questions: &[QuestionView],
-    task: &Task,
-    thread_task: &HashMap<String, String>,
-) -> bool {
-    questions.iter().any(|q| {
-        q.answer.is_none()
-            && q.current
-            && (thread_task
-                .get(&q.question.thread)
-                .is_some_and(|id| id == &task.id)
-                || q.question
-                    .affects
-                    .iter()
-                    .any(|t| matches!(t, Target::Task { id } if id == &task.id)))
-    })
 }
 
 /// Idle since: the latest delivered or waiting report of a reported or waiting
@@ -126,15 +111,24 @@ fn idle_since(journal: &Journal, mission: &str) -> Option<(String, Option<u64>)>
 pub fn project(
     journal: &Journal,
     threads: &[ThreadView],
-    questions: &[QuestionView],
+    board: &[Goal],
     holds: &HashMap<String, (String, String)>,
 ) -> IdleOffer {
+    let starts: HashMap<&str, _> = board
+        .iter()
+        .flat_map(|goal| &goal.work)
+        .filter_map(|work| Some((work.task.as_str(), work.start.as_ref()?)))
+        .collect();
     let mut held_seconds: HashMap<&str, u64> = HashMap::new();
-    let mut thread_task: HashMap<String, String> = HashMap::new();
+    let available: std::collections::HashSet<_> = board
+        .iter()
+        .flat_map(|g| &g.work)
+        .filter(|w| !w.undecided)
+        .map(|w| w.task.as_str())
+        .collect();
     for thread in threads {
-        if let Target::Task { id } = &thread.thread.target {
-            held_seconds.insert(id.as_str(), thread.thread.hold_seconds);
-            thread_task.insert(thread.thread.id.clone(), id.clone());
+        if let Some(id) = super::threads::own_task(&thread.thread) {
+            held_seconds.insert(id, thread.thread.hold_seconds);
         }
     }
     let mut goals: Vec<GoalOffer> = Vec::new();
@@ -167,6 +161,7 @@ pub fn project(
                 && report.outcome == Outcome::Waiting
             {
                 held.push(HeldWork {
+                    kind: "waiting",
                     task: task.id.clone(),
                     title: title_of(task),
                     goal: task.mission.clone(),
@@ -185,6 +180,7 @@ pub fn project(
                     .cloned()
                     .unwrap_or_else(|| ("기록 없음".to_owned(), "기록 없음".to_owned()));
                 held.push(HeldWork {
+                    kind: "hold",
                     task: task.id.clone(),
                     title: title_of(task),
                     goal: task.mission.clone(),
@@ -195,7 +191,20 @@ pub fn project(
                 });
                 continue;
             }
-            let predecessor = open_question(questions, task, &thread_task);
+            if let Some(start) = starts.get(task.id.as_str()) {
+                held.push(HeldWork {
+                    kind: start.kind,
+                    task: task.id.clone(),
+                    title: title_of(task),
+                    goal: task.mission.clone(),
+                    grounds: start.grounds.clone(),
+                    by: start.by.clone(),
+                    resume_when: Some(start.next.clone()),
+                    report: String::new(),
+                });
+            }
+            let held_flag = held_flag || starts.contains_key(task.id.as_str());
+            let predecessor = !available.contains(task.id.as_str());
             let ready = task.state.phase == Phase::Ready;
             if generated::offerable(idle, true, ready, taken, held_flag, predecessor) {
                 candidates.push(Candidate {

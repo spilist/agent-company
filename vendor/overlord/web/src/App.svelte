@@ -7,7 +7,8 @@
   import SettingsModal from './SettingsModal.svelte';
   import VoiceComposer from './VoiceComposer.svelte';
   import { treeOrder, loopNeighbor, selectionDirection } from './tree-order';
-  import { filePagePath, parseDrawerQuery, parseFilePage, parseFileQuery, parseRoute, syncHistory, terminalPath, boardLink, listUnderTerminal, type BoardLink, type DrawerRoute, type FileRoute } from './route';
+  import { filePagePath, parseDrawerQuery, parseFilePage, parseFileQuery, parseRoute, syncHistory, terminalPath, boardLink, listUnderTerminal, isEmbedded, type BoardLink, type DrawerRoute, type FileRoute } from './route';
+  import { framedPane, tellBoard } from './embed';
   import FilePage from './FilePage.svelte';
   import { mergeVisiblePages, touchWarmPanes } from './warm-panes';
   import { attachSplitHandle, clampSideWidth, DEFAULT_SIDE_WIDTH, loadSideWidth, RAIL_SIDE_WIDTH, saveSideWidth, sidebarMode } from './split-pane';
@@ -33,6 +34,9 @@
   const metricsNow = $derived(Math.floor(now / 5000) * 5000);
   const quotaNow = $derived(Math.floor(now / 30_000) * 30_000);
   let stopped = false;
+  // Inside a board's frame this page shows one terminal: no list, no other panes, no history of its own.
+  const embed = isEmbedded(location.pathname);
+  let peersLoaded = $state(false), told = '';
   let filePage = $state.raw<{ url: string; name: string; file: FileRoute } | null>(null), routeFile = $state<FileRoute | null>(null), routeDrawer = $state<DrawerRoute | null>(null); const paneFiles = new Map<string, FileRoute>(), savedFile = (h: string, p: string): FileRoute | null => paneFiles.get(h + '|' + p) ?? null;
   let settings = $state<AppSettings>(loadLocalSettings()), settingsOpen = $state(false), syncNote = $state('');
   let voiceOpen = $state(false), voiceRef = $state<VoiceComposer>(), voiceLastSent = $state<Record<string, string>>({});
@@ -226,6 +230,14 @@
     }
   }
   const connectionNotice = (h: Host): string => hostConnectionNotice(h, tailnet[h.name], lastOkAt.get(h.name));
+  // The board learns which pane the frame really shows, and only when that changes.
+  $effect(() => {
+    if (!embed || !peersLoaded) return;
+    const route = parseRoute(location.pathname), host = route ? hosts.find((h) => h.name === route.host) : undefined;
+    const message = framedPane(route, host && { name: host.name, online: isHostOnline(host), failed: isHostFailed(host), sessions: hostData[host.name]?.sessions, reason: connectionNotice(host) });
+    const key = JSON.stringify(message);
+    if (message && key !== told) { told = key; tellBoard(configuredBoard(), message); }
+  });
   let moving = $state(false), moveError = $state(''), moveErrorTimer: ReturnType<typeof setTimeout> | undefined;
   let creation = $state<{ host: Host; kind: 'window' | 'pane'; basis: Session | null } | null>(null);
   function requestCreate(peer: Peer, kind: 'window' | 'pane', basis: Session | null): void {
@@ -373,6 +385,7 @@
     }
   }
   function back(): void {
+    if (embed) { tellBoard(configuredBoard(), { state: 'back' }); return; }
     routeFile = null; routeDrawer = null;
     const goList = (): void => { select(null); syncHistory('/', { list: true }, true); };
     if (record(history.state ?? {})['detail'] !== true) { goList(); return; }
@@ -415,7 +428,7 @@
       if (!pushBase) { routeFile = null; routeDrawer = null; select(null); }
       return;
     }
-    if (pushBase && listUnderTerminal(wide, board, record(history.state ?? {})['detail'] === true)) {
+    if (pushBase && !embed && listUnderTerminal(wide, board, record(history.state ?? {})['detail'] === true)) {
       const fullUrl = location.pathname + location.search;
       history.replaceState({ list: true }, '', '/');
       history.pushState({ detail: true, host: found.name, pane: route.pane }, '', fullUrl);
@@ -427,7 +440,7 @@
     select({ host: found, pane: route.pane });
   }
   onMount(() => {
-    offerAcPushEnrollment();
+    if (!embed) offerAcPushEnrollment();
     const ctrl = new AbortController();
     const { signal } = ctrl;
     const media = matchMedia('(min-width: 900px)');
@@ -453,7 +466,7 @@
     };
     const keydown = (e: KeyboardEvent): void => {
       const editing = e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement;
-      if (!e.defaultPrevented && e.key === 'Escape' && selected && !editing && !hasOpenModal()) back();
+      if (!embed && !e.defaultPrevented && e.key === 'Escape' && selected && !editing && !hasOpenModal()) back();
     };
     document.addEventListener('visibilitychange', visibility, { signal });
     document.addEventListener('keydown', keydown, { signal });
@@ -476,6 +489,7 @@
         if (!stopped && synced.updatedAt > settings.updatedAt) settings = synced;
       });
       applyRoute(true);
+      if (embed) { tellBoard(configuredBoard(), { state: 'booted' }); peersLoaded = true; }
       void publishQuotaCache(); wake();
     })();
     return () => {
@@ -487,7 +501,7 @@
 </script>
 
 <svelte:head><title>{unread ? `(${unread}) Overlord` : 'Overlord'}</title></svelte:head>
-<div id="workspace">
+<div id="workspace" class:embedded={embed}>
 <div id="listpane" data-side={sideMode} class:mobile-rail={mobileRailActive} bind:this={listpane} inert={selected !== null && !wide && !mobileRailActive}>
   <div class="sbar"></div>
   {#if sideMode === 'full'}
@@ -561,7 +575,7 @@
     rotationOffset={isTurning && turn ? (same(target, turn.from) ? turn.offset : turn.direction * turn.width + turn.offset) : undefined}
     preview={!isCurrent && (isTurning || isSliding)} parked={!isCurrent && !isTurning && !isSliding} sliding={isSliding} slideOffset={isSliding && swipe && !swipe.committed ? swipe.direction * swipe.width + swipe.offset : 0} slideDragging={turn!==null||isSliding && swipe?.dragging === true}
     onswipe={(offset,width,dragging) => { previewSwipe(target,offset,width,dragging); }} onarrived={() => { arrived(target); }}
-    canPrevious={isCurrent && navigationIndex >= 0 && navigation.length > 1} canNext={isCurrent && navigationIndex >= 0 && navigation.length > 1} {registerClose}
+    canPrevious={!embed && isCurrent && navigationIndex >= 0 && navigation.length > 1} canNext={!embed && isCurrent && navigationIndex >= 0 && navigation.length > 1} {registerClose}
     vkbOpen={vkbVisible && VkbComponent !== null} {vkbControl}
     onvkbcontrol={(next) => { vkbControl = next; }} onvkbopen={() => { vkbOpen = true; }} onvkbsuppress={(suppressed) => { vkbSuppressed = suppressed; }} onvkbflush={flushVkb} {registerVkb}
     termFontSize={typo.termFontSize} termLineHeight={typo.termLineHeight}

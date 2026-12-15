@@ -81,11 +81,7 @@ pub(super) fn review_comment(
 ) -> Result<()> {
     if let Some(text) = observed["review_request"].as_str() {
         let key = format!("review-needed-{}", storage::digest(text.as_bytes()));
-        let notice = task_comment(key, "controller", work, text.into());
-        let at: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
-            r.get(0)
-        })?;
-        operations::append_notice(db, &notice, &work.task, text, "report_notice", &at)?;
+        notice(db, work, key, text)?;
     }
     let detail = observed["review_detail"].as_str().unwrap_or("");
     if detail.is_empty() {
@@ -251,4 +247,13 @@ pub(super) fn retry_body(
         "보고 {}의 실행 {}에서 시험 실패: {}. 재실행하지 않았습니다. 이전 커밋: {}",
         work.report, run, jobs, work.commit
     )
+}
+
+pub(super) fn notice(db: &Connection, work: &Work, key: String, text: &str) -> Result<()> {
+    let notice = task_comment(key, "controller", work, text.into());
+    let at: String = db.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
+        r.get(0)
+    })?;
+    operations::append_notice(db, &notice, &work.task, text, "report_notice", &at)?;
+    Ok(())
 }
