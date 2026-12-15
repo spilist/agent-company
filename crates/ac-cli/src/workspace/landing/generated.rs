@@ -162,6 +162,16 @@ pub fn needs_main_install(pending: bool, screen: bool, requested: bool, held: bo
     ((((!pending && (screen || requested)) && !held) && !unsettled) && commander.is_none()) && main.is_none()
 }
 
+/// A parked decision waits only on the base it was integrated on. When main has moved past it,
+/// it may re-enter the lane if its only blocker is main's missing choice and no other report already
+/// waits for main's choice on the current base. A moved base is known only from local Git; an unknown
+/// base keeps the wait. Re-entry builds a new integration, so no earlier approval applies to it.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_parked(clear: bool, needs_main: bool, moved: bool, other_awaiting: bool) -> bool {
+    !clear && !((needs_main && moved) && !other_awaiting)
+}
+
 /// Only a question for the commander may replace one asked of the commander, open or answered,
 /// so another actor cannot clear a pending or held decision by asking again.
 #[rustfmt::skip]
@@ -203,12 +213,25 @@ pub fn serial_turn(owner: bool, reservations: u64) -> bool {
     (reservations == 1) && owner
 }
 
+/// A current explicit choice buys one preflight, never readiness.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_priority(ready: bool, clear: bool, approved: bool, current: bool) -> u64 {
+    if ready {
+        2
+    } else if (clear && approved) && current {
+        1
+    } else {
+        0
+    }
+}
+
 /// Scan in delivery order after the reservation and any in-flight publication.
 /// A candidate must improve strictly on the current choice to displace it.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn serial_prefer(parked: bool, empty: bool, ready: bool, prior_ready: bool, attempts: u64, prior: u64) -> bool {
-    !parked && ((empty || (ready && !prior_ready)) || ((ready == prior_ready) && (attempts < prior)))
+pub fn serial_prefer(parked: bool, empty: bool, priority: u64, previous: u64, attempts: u64, prior: u64) -> bool {
+    !parked && ((empty || (previous < priority)) || ((priority == previous) && (attempts < prior)))
 }
 
 /// A finished attempt or a hold without outstanding work gives up priority.
@@ -547,12 +570,14 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "install_decision" => install_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "install_clear" => install_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "needs_main_install" => needs_main_install(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "serial_parked" => serial_parked(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "displaces_commander" => displaces_commander(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "manual_clear" => manual_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "review_replay" => review_replay(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "serial_entry" => serial_entry(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
         "serial_load" => serial_load(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "serial_turn" => serial_turn(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "serial_priority" => serial_priority(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "serial_prefer" => serial_prefer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "serial_release" => serial_release(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "main_red" => main_red(&<Option<String>>::read(&args[0])).show(),

@@ -1,4 +1,5 @@
 // Generated from journal/spec/Worker.lean.
+use crate::journal::generated::Phase;
 /// Trust is granted only by recorded consent for this machine and agent. A pre-existing entry
 /// is never owned by ac, and revocation removes only an entry ac previously added.
 #[rustfmt::skip]
@@ -111,21 +112,49 @@ pub fn restart_key(attempt: bool, routed: bool, before: u64, current: u64, same_
     (((attempt && routed) && (before < current)) && (current == before.checked_add(1).expect("a number past a u64"))) && same_generation
 }
 
-/// A wait is overtaken by any later revision while no claim has started another generation.
-/// Ready after a wait already implies a later revision; the comparison only guards bad data.
+/// Work can only restart through a new claim once it leaves the live phases.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn overtaken(waited: u64, current: u64, same_generation: bool) -> bool {
-    same_generation && (waited < current)
+pub fn idle(x: Phase) -> bool {
+    match x {
+        Phase::Ready => true,
+        Phase::Cancelled => true,
+        Phase::Accepted => true,
+        _ => false,
+    }
 }
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn restart_evidence(exact: bool, ready: bool, keyless: bool, unowned: bool, same_pane: bool) -> bool {
-    (((exact && ready) && keyless) && unowned) && same_pane
+pub fn committed_delivery(delivered: bool, committed: bool) -> bool {
+    delivered && committed
 }
 
-/// Only a proven, displaced restart can stand as marked without an exit file.
+/// In the same generation, a repair can also end by rejection without a revision.
+/// A paused task can be cancelled without first returning to ready.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn overtaken(phase: Phase, repair: bool, paused: bool, shipped: bool, before: u64, current: u64, same_generation: bool) -> bool {
+    ((same_generation && idle(phase)) && (before <= current)) && (if repair {
+        shipped
+    } else {
+        paused && (match phase {
+            Phase::Cancelled => true,
+            Phase::Ready => before < current,
+            _ => false,
+        })
+    })
+}
+
+/// `referenced`: a Git ref reaches the slot's HEAD, so releasing the slot cannot strand the
+/// checked-out commit after the pane was closed and the grant revoked.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn restart_evidence(exact: bool, ready: bool, keyless: bool, unowned: bool, same_pane: bool, referenced: bool) -> bool {
+    ((((exact && ready) && keyless) && unowned) && same_pane) && referenced
+}
+
+/// The original registration can outlive its assignment opportunity.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn displaced(f: &Facts, proven: bool) -> bool {
@@ -157,6 +186,7 @@ pub enum Standing {
     Quit,
     Stalled,
     Working,
+    ExitPending,
 }
 
 /// An unmarked reported worker needs a recorded exit even while assigned.
@@ -212,6 +242,27 @@ pub fn stand(f: &Facts) -> Standing {
         Standing::Quit
     } else if f.rested {
         Standing::Stalled
+    } else {
+        Standing::Working
+    }
+}
+
+/// Losing an assignment says nothing about a draft in the running CLI.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn restart_standing(gone: bool, exited: bool, rested: bool, pending: bool) -> Standing {
+    if exited {
+        if gone {
+            Standing::Released
+        } else {
+            Standing::Ended
+        }
+    } else if pending {
+        Standing::ExitPending
+    } else if gone {
+        Standing::Vanished
+    } else if rested {
+        Standing::Finished
     } else {
         Standing::Working
     }
@@ -282,8 +333,9 @@ pub fn standing_says(x: Standing) -> String {
         Standing::Unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same".to_owned(),
         Standing::Finished => "Typing the exit text: the work is reported or nothing was taken".to_owned(),
         Standing::Finishing => "Waiting: the work is reported and the agent is still in its turn".to_owned(),
+        Standing::ExitPending => "Look: exit reserved, child exit unconfirmed. Check the worker before acting.".to_owned(),
         Standing::Quit => "Look: the agent exited without a report".to_owned(),
-        Standing::Stalled => "Look: the agent rests with taken work unreported".to_owned(),
+        Standing::Stalled => "Look: CLI state is idle and taken work has no report".to_owned(),
         Standing::Working => "Waiting: the agent is working".to_owned(),
     }
 }
@@ -336,6 +388,7 @@ impl crate::test_lean::Case for Standing {
             "Quit" => Self::Quit,
             "Stalled" => Self::Stalled,
             "Working" => Self::Working,
+            "ExitPending" => Self::ExitPending,
             other => panic!("{other}"),
         }
     }
@@ -355,6 +408,7 @@ impl crate::test_lean::Case for Standing {
             Self::Quit => serde_json::json!(["Quit"]),
             Self::Stalled => serde_json::json!(["Stalled"]),
             Self::Working => serde_json::json!(["Working"]),
+            Self::ExitPending => serde_json::json!(["ExitPending"]),
         }
     }
 }
@@ -400,11 +454,14 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "landing_full" => landing_full(Case::read(&args[0])).show(),
         "seat_act" => seat_act(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "restart_key" => restart_key(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
-        "overtaken" => overtaken(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "restart_evidence" => restart_evidence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "idle" => idle(Case::read(&args[0])).show(),
+        "committed_delivery" => committed_delivery(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "overtaken" => overtaken(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "restart_evidence" => restart_evidence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
+        "restart_standing" => restart_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "limit_alert" => limit_alert(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "limit_notice" => limit_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "limit_episode" => limit_episode(&<String>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2])).show(),

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { framedPane, tellBoard, type FramedHost } from '../web/src/embed';
+import type { Session } from '../web/src/protocol';
 import {
   filePagePath,
   fileSearch,
@@ -8,6 +10,9 @@ import {
   parseFileQuery,
   parseRoute,
   terminalPath,
+  embeddedUrl,
+  isEmbedded,
+  syncHistory,
 } from '../web/src/route';
 import { fileQuery } from '../web/src/files';
 import { mergeVisiblePages, touchWarmPanes } from '../web/src/warm-panes';
@@ -181,4 +186,99 @@ test('a file page names a host and no terminal, and asks the host by absolute pa
   });
   assert.equal(fileQuery('', '/srv/evidence/x.json', true), '/api/file?path=%2Fsrv%2Fevidence%2Fx.json&meta=1');
   assert.equal(fileQuery('%3', 'a b.md'), '/api/file?pane=%253&path=a%20b.md');
+});
+
+const session = (pane: string, target: string, agent: string) => ({ pane, target, agent }) as Session;
+const host = (over: Partial<FramedHost> = {}): FramedHost => ({
+  name: 'mac',
+  online: true,
+  failed: false,
+  sessions: [session('%1', 'work:0.0', 'claude')],
+  reason: '',
+  ...over,
+});
+
+test('the embedded screen routes to its own terminal only', () => {
+  assert.equal(isEmbedded('/embed/t/mac/1'), true);
+  assert.equal(isEmbedded('/t/mac/1'), false);
+  assert.equal(isEmbedded('/embed'), false);
+  assert.deepEqual(parseRoute('/embed/t/mac/1'), { host: 'mac', pane: '%1' });
+  assert.equal(parseRoute('/embedded/t/mac/1'), null);
+  assert.equal(embeddedUrl('/t/mac/1?file=%2Ftmp%2Fx'), '/embed/t/mac/1?file=%2Ftmp%2Fx');
+  assert.equal(embeddedUrl('/'), null);
+  assert.equal(embeddedUrl('/f/mac?file=x'), null);
+});
+
+test('inside a frame history is only replaced and never leaves the terminal', () => {
+  const calls: [string, string][] = [];
+  const g = globalThis as unknown as Record<string, unknown>;
+  const saved = { location: g['location'], history: g['history'] };
+  g['location'] = { pathname: '/embed/t/mac/1', search: '' };
+  g['history'] = {
+    pushState: (_: unknown, __: string, url: string) => calls.push(['push', url]),
+    replaceState: (_: unknown, __: string, url: string) => calls.push(['replace', url]),
+  };
+  try {
+    syncHistory('/t/mac/1?file=%2Ftmp%2Fx', { detail: true });
+    syncHistory('/t/mac/1?drawer=files', { detail: true }, false);
+    syncHistory('/', { list: true });
+    syncHistory('/f/mac?file=x', { file: true });
+    assert.deepEqual(calls, [
+      ['replace', '/embed/t/mac/1?file=%2Ftmp%2Fx'],
+      ['replace', '/embed/t/mac/1?drawer=files'],
+    ]);
+    g['location'] = { pathname: '/t/mac/1', search: '' };
+    syncHistory('/t/mac/2', { detail: true });
+    assert.deepEqual(calls.at(-1), ['push', '/t/mac/2']);
+  } finally {
+    g['location'] = saved.location;
+    g['history'] = saved.history;
+  }
+});
+
+test('the board is told the pane the frame really shows', () => {
+  const route = parseRoute('/embed/t/mac/1');
+  assert.deepEqual(framedPane(route, host()), {
+    state: 'ready',
+    host: 'mac',
+    pane: '%1',
+    target: 'work:0.0',
+    agent: 'claude',
+  });
+  // A host whose list lacks the pane, a host nobody knows and a bad address are all missing.
+  assert.deepEqual(framedPane(parseRoute('/embed/t/mac/9'), host()), { state: 'missing', host: 'mac', pane: '%9' });
+  assert.deepEqual(framedPane(route, undefined), { state: 'missing', host: 'mac', pane: '%1' });
+  assert.deepEqual(framedPane(null, host()), { state: 'missing', host: '', pane: '' });
+  // Before the host answers nothing is claimed; after repeated misses it is unreachable, with Overlord's own reason.
+  assert.equal(framedPane(route, host({ online: false, sessions: undefined })), null);
+  assert.equal(framedPane(route, host({ online: false })), null);
+  assert.deepEqual(framedPane(route, host({ online: false, failed: true, reason: 'mac: asleep/offline' })), {
+    state: 'unreachable',
+    host: 'mac',
+    pane: '%1',
+    reason: 'mac: asleep/offline',
+  });
+});
+
+test('the board is told only at its own origin, and only from inside its frame', () => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const saved = g['window'];
+  const sent: [unknown, string][] = [];
+  const parent = { postMessage: (message: unknown, origin: string) => sent.push([message, origin]) };
+  try {
+    g['window'] = { parent };
+    tellBoard('https://board.example/agent-company/', { state: 'back' });
+    assert.deepEqual(sent, [[{ overlord: 'terminal', state: 'back' }, 'https://board.example']]);
+    // No board, or a board that is not an address, tells nobody.
+    tellBoard('', { state: 'booted' });
+    tellBoard('board.example', { state: 'booted' });
+    // A page that is not framed has no board to tell.
+    const top: Record<string, unknown> = {};
+    top['parent'] = top;
+    g['window'] = top;
+    tellBoard('https://board.example/', { state: 'booted' });
+    assert.equal(sent.length, 1);
+  } finally {
+    g['window'] = saved;
+  }
 });

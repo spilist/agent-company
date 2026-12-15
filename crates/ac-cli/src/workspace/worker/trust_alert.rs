@@ -72,7 +72,7 @@ fn trust_question_impl(
         Err(error) => {
             // A 4xx is an authoritative refusal. Only discard a refused request after a fresh
             // read proves its basis changed; uncertain outcomes keep their exact key and body.
-            if rebase && error.to_string().starts_with("Workspace request rejected:") {
+            if rebase && error.is::<client::Refused>() {
                 let fresh = client::json_call(endpoint, starter, "state", None)?;
                 let current = named(&fresh["threads"], "id", &record["task"])
                     .ok_or("The task has no conversation")?;

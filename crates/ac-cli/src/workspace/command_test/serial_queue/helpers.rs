@@ -18,15 +18,23 @@ pub(super) fn wait(root: &Path, phase: &str, check: impl Fn() -> bool) {
     }
 }
 
+/// A conversation that is no task's own; the same request replays the same thread.
+pub(super) fn elsewhere(w: &Workspace) -> String {
+    let opened = w.apply("elsewhere", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}));
+    opened["result"]["thread"].as_str().unwrap().to_owned()
+}
+
+/// Another conversation's question holds the task it affects, before merge and before install.
 pub(super) fn pause(w: &Workspace, task: &str, key: &str, main: &str) {
+    let thread = elsewhere(w);
     let basis = w.show()["threads"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["id"] == task)
+        .find(|t| t["id"] == thread.as_str())
         .unwrap()["basis"]
         .clone();
-    w.apply(key, main, json!({"operation":"question","thread":task,"basis":basis,"body":"Install now?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+    w.apply(key, main, json!({"operation":"question","thread":thread,"basis":basis,"body":"Install now?","options":[],"respondent":"commander","affects":[{"kind":"task","id":task}],"supersedes":null}));
 }
 
 pub(super) fn handoff_while_waiting(
@@ -91,7 +99,7 @@ pub(super) fn handoff_while_waiting(
     assert!(!root.join("sent").exists());
     // A bad parked record must hold only its own report.
     assert_eq!(db.execute("UPDATE landing_checks SET snapshot=json_remove(snapshot,'$.head') WHERE report='ws-decision-a-report'", []).unwrap(),1);
-    w.apply("clear-merge", "commander", json!({"operation":"withdraw_question","thread":task,"question":"pause-merge","reason":"Settled"}));
+    w.apply("clear-merge", "commander", json!({"operation":"withdraw_question","thread":elsewhere(w),"question":"pause-merge","reason":"Settled"}));
     // The damaged parked record is reported without stopping the next report.
     wait(root, "damaged parked record", || {
         fs::read_to_string(&log)
@@ -197,7 +205,14 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
     fs::rename(root.join("green"), root.join("ci")).unwrap();
 }
 
-pub(super) fn parked(w: &mut Workspace, root: &Path, turn: usize, task: &str, head: &str) {
+pub(super) fn parked(
+    w: &mut Workspace,
+    root: &Path,
+    count: usize,
+    deliver: bool,
+    task: &str,
+    head: &str,
+) {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     wait(root, "decision parked", || {
         db.query_row(
@@ -206,10 +221,10 @@ pub(super) fn parked(w: &mut Workspace, root: &Path, turn: usize, task: &str, he
             |row| row.get::<_, i64>(0),
         )
         .unwrap()
-            == turn as i64 + 1
+            == count as i64
     });
-    wait(root, "installation notice", || notified(w, task));
-    if turn == 1 {
+    wait(root, "installation notice", || notified(w, task, head));
+    if deliver {
         receive(w, root, &db, task, head);
     }
 }
@@ -217,6 +232,15 @@ pub(super) fn parked(w: &mut Workspace, root: &Path, turn: usize, task: &str, he
 fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str, head: &str) {
     use super::super::{Overlord, pane};
     w.stop();
+    // Use the same parked report for the board and the next scheduled observation.
+    assert_eq!(
+        db.execute(
+            "UPDATE workspace_schedules SET next_due_at=1 WHERE device='goal-premortem'",
+            []
+        )
+        .unwrap(),
+        1
+    );
     // Earlier report and review notices have already been read by main.
     db.execute("INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment)
         SELECT 'worker-b',id,recorded_at,0 FROM workspace_comments WHERE id NOT GLOB 'install-needed-*'", []).unwrap();
@@ -225,6 +249,34 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
     stand.draft("in progress");
     w.start();
     wait(root, "draft protected", || !stand.posts(409).is_empty());
+    wait(root, "goal sample while parked", || {
+        db.prepare("SELECT 1 FROM workspace_schedule_runs WHERE device='goal-premortem' AND due_at=1 AND finished_at IS NOT NULL").unwrap().exists([]).unwrap()
+    });
+    let view = w.show();
+    let row = view["waiting"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["task"] == task)
+        .unwrap();
+    let sample = &view["schedules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["device"] == "goal-premortem")
+        .unwrap()["premortem"];
+    let report = &sample["goals"][row["mission"].as_str().unwrap()]["open"][task]["report"];
+    let observed = &sample["reports"][report.as_str().unwrap()];
+    assert_eq!(row["queued"], true);
+    assert_eq!(observed["landing"]["head"], head);
+    assert!(
+        observed["next"]
+            .as_str()
+            .unwrap()
+            .starts_with(row["standing"].as_str().unwrap()),
+        "{observed} vs {row}, open {:?}",
+        sample["goals"][row["mission"].as_str().unwrap()]["open"][task]
+    );
     stand.set(vec![]);
     let first = &stand.posts(409)[0];
     assert_eq!(first["expect_idle"], true);
@@ -251,7 +303,10 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
     let repo = root.join("builtin-checkout");
     let origin = "refs/remotes/origin/main";
     let base = run(&repo, &["rev-parse", origin]);
-    run(&repo, &["update-ref", origin, head]);
+    // An unrelated main, not a descendant: a moved base would instead let decision-a re-enter.
+    let tree = run(&repo, &["rev-parse", &format!("{head}^{{tree}}")]);
+    let unrelated = run(&repo, &["commit-tree", &tree, "-m", "unrelated"]);
+    run(&repo, &["update-ref", origin, &unrelated]);
     assert_eq!(pending(w), 0, "a changed base retires both delayed notices");
     run(&repo, &["update-ref", origin, &base]);
     assert_eq!(pending(w), 2);
@@ -318,12 +373,82 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
     stand.set(vec![]);
 }
 
-pub(super) fn notified(w: &Workspace, task: &str) -> bool {
-    w.show()["comments"]
+pub(super) fn notified(w: &Workspace, task: &str, head: &str) -> bool {
+    w.show()["comments"].as_array().unwrap().iter().any(|c| {
+        c["thread"] == task
+            && c["id"].as_str().unwrap().starts_with("install-needed-")
+            && c["body"].as_str().unwrap().contains(head)
+    })
+}
+
+/// Main's review interpretation. A report judged once before is judged again for its exact head.
+pub(super) fn judge(w: &Workspace, task: &str, report: &str, head: &str, again: bool) {
+    if !again {
+        return super::super::decide(w, task, report, "worker-b", "pass");
+    }
+    let review: Value = super::super::until("main decision notice for the head", || {
+        w.show()["comments"].as_array()?.iter().find_map(|c| {
+            let body = c["body"].as_str()?;
+            if c["thread"] != task
+                || !c["id"].as_str()?.starts_with("review-needed-")
+                || !body.contains(head)
+            {
+                return None;
+            }
+            serde_json::from_str(body.split_once("docs/Landing.md for ")?.1).ok()
+        })
+    });
+    w.apply(
+        &format!("judge-{report}-{head}"),
+        "worker-b",
+        json!({"operation":"comment","landing_review":true,"thread":task,"report":report,
+        "body":json!({"review":review,"verdict":"pass"}).to_string()}),
+    );
+}
+
+pub(super) fn check_wait(view: &Value, task: &str, standing: &str, queued: bool) {
+    let row = view["waiting"]
         .as_array()
         .unwrap()
         .iter()
-        .any(|c| c["thread"] == task && c["id"].as_str().unwrap().starts_with("install-needed-"))
+        .find(|r| r["task"] == task)
+        .unwrap();
+    assert_eq!(row["session"], "commander");
+    let thread = view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap();
+    assert_eq!(thread["status"]["needs_me"], !queued);
+    assert_eq!(row["queued"] == true, queued);
+    assert_eq!(row["standing"], standing);
+    let goal = view["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["mission"] == row["mission"])
+        .unwrap();
+    let turn = &goal["pulse"]["turns"][0];
+    assert_eq!(turn["task"], task);
+    assert_eq!(turn["who"], row["session"]);
+    assert_eq!(turn["next"], if queued { "queue" } else { "assess" });
+    if queued {
+        assert_eq!(turn["step"], row["standing"]);
+    }
+}
+
+pub(super) fn check_repair(w: &Workspace) {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE landing_progress SET status='retry' WHERE task='ws-first-task'",
+            []
+        )
+        .unwrap(),
+        1
+    );
+    check_wait(&w.show(), "ws-first-task", "Awaiting judgement", false);
 }
 
 pub(super) fn elapsed(
@@ -363,7 +488,8 @@ pub(super) fn notice(w: &Workspace, task: &str, prior: &Value) -> Value {
     })
 }
 
-pub(super) fn judge(w: &Workspace, task: &str, report: &str, prior: &Value) {
+/// Main's judgment after the queue silence interval, then again after late inline feedback.
+pub(super) fn judge_silence(w: &Workspace, task: &str, report: &str, prior: &Value) {
     let review = notice(w, task, prior);
     let mut body = json!({"review":review,"verdict":"pass"});
     if prior.is_null() {

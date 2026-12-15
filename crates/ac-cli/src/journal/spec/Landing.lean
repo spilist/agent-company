@@ -79,6 +79,13 @@ settled it, or it belongs to an older report and was withdrawn. A stale question
 def commanderUnsettled (forCommander related answered settled thisReport outstanding : Bool) : Bool :=
   forCommander && related && !answered && !settled && (thisReport || outstanding)
 
+/-- A question outside this task and its affects list cannot hold the task.
+It can still be the successor settling a different question. -/
+theorem unrelated_question_cannot_hold (s u c m f a settled outstanding : Bool) :
+    blocksLanding false s u c m = false ∧
+    commanderUnsettled f false a settled false outstanding = false := by
+  simp [blocksLanding, commanderUnsettled]
+
 /-- A replacement carries a commander question only when it is also for the commander and, for an
 installation question, asks the same report's exact install option again. Anything else, including
 another head, leaves the original in force. -/
@@ -263,26 +270,65 @@ theorem serial_repair_requires_finding (held proven installed conflict blocker o
   simp only [serialAction] at h
   split at h <;> grind
 
+/-- A parked decision waits only on the base it was integrated on. When main has moved past it,
+it may re-enter the lane if its only blocker is main's missing choice and no other report already
+waits for main's choice on the current base. A moved base is known only from local Git; an unknown
+base keeps the wait. Re-entry builds a new integration, so no earlier approval applies to it. -/
+def serialParked (clear needsMain moved otherAwaiting : Bool) : Bool :=
+  !clear && !(needsMain && moved && !otherAwaiting)
+
+theorem serial_reentry_exactly (clear needsMain moved other : Bool) :
+    serialParked clear needsMain moved other = false ↔
+      clear = true ∨ (needsMain = true ∧ moved = true ∧ other = false) := by
+  cases clear <;> simp [serialParked, and_assoc]
+
+theorem reentry_preserves_every_recorded_hold (p s r h u : Bool) (c m : Option Bool)
+    (moved other : Bool)
+    (free : serialParked false (needsMainInstall p s r h u c m) moved other = false) :
+    p = false ∧ h = false ∧ u = false ∧ c = none ∧ m = none ∧ moved = true ∧ other = false := by
+  cases hn : needsMainInstall p s r h u c m
+  · simp [serialParked, hn] at free
+  · obtain ⟨-, rfl, rfl, rfl, rfl, rfl⟩ := notice_requires_missing_choice p s r h u c m hn
+    simp [serialParked, hn] at free
+    exact ⟨rfl, rfl, rfl, rfl, rfl, free.1, free.2⟩
+
+/-- A current explicit choice buys one preflight, never readiness. -/
+def serialPriority (ready clear approved current : Bool) : Nat :=
+  if ready then 2 else if clear && approved && current then 1 else 0
+
+theorem recheck_requires_current_answer (c a v : Bool) :
+    serialPriority false c a v = 1 ↔ c && a && v := by
+  cases c <;> cases a <;> cases v <;> decide
+
 /-- Scan in delivery order after the reservation and any in-flight publication.
 A candidate must improve strictly on the current choice to displace it. -/
-def serialPrefer (parked empty ready priorReady : Bool) (attempts prior : Nat) : Bool :=
-  !parked && (empty || (ready && !priorReady) || (ready == priorReady && attempts < prior))
+def serialPrefer (parked empty : Bool) (priority previous attempts prior : Nat) : Bool :=
+  !parked && (empty || previous < priority || (priority == previous && attempts < prior))
 
-theorem parked_never_selected (empty ready priorReady : Bool) (a b : Nat) :
-    serialPrefer true empty ready priorReady a b = false := by
-  simp [serialPrefer]
+theorem parked_never_selected (empty : Bool) (p q a b : Nat) :
+    serialPrefer true empty p q a b = false := by simp [serialPrefer]
 
-theorem ready_takes_precedence (a b : Nat) :
-    serialPrefer false false true false a b = true := by
-  simp [serialPrefer]
+theorem higher_priority_wins_both_orders (p q a b : Nat) (h : q < p) :
+    serialPrefer false false p q a b = true ∧
+    serialPrefer false false q p b a = false := by
+  simp [serialPrefer, h, Nat.not_lt.mpr (Nat.le_of_lt h), Nat.ne_of_lt h]
 
-theorem equal_priority_preserves_order (ready : Bool) (a b : Nat) :
-    serialPrefer false false ready ready a b = true ↔ a < b := by
-  cases ready <;> simp [serialPrefer]
+theorem ready_then_answer_then_fresh (a b : Nat) :
+    let ready := serialPriority true false false false
+    let answer := serialPriority false true true true
+    let fresh := serialPriority false false false false
+    serialPrefer false false ready answer a b = true ∧
+    serialPrefer false false answer ready b a = false ∧
+    serialPrefer false false answer fresh b 0 = true ∧
+    serialPrefer false false fresh answer 0 b = false := by
+  simp [serialPriority, serialPrefer]
+
+theorem equal_priority_preserves_order (p a b : Nat) :
+    serialPrefer false false p p a b = true ↔ a < b := by simp [serialPrefer]
 
 theorem fresh_displaces_failed (tried : Nat) (h : 0 < tried) :
-    serialPrefer false false false false 0 tried = true :=
-  (equal_priority_preserves_order false 0 tried).mpr h
+    serialPrefer false false 0 0 0 tried = true :=
+  (equal_priority_preserves_order 0 0 tried).mpr h
 
 /-- A finished attempt or a hold without outstanding work gives up priority.
 A saved decision replaces the snapshot separately. -/
@@ -441,12 +487,14 @@ rust_module rules where
   emit_fn installDecision
   emit_fn installClear
   emit_fn needsMainInstall
+  emit_fn serialParked
   emit_fn displacesCommander
   emit_fn manualClear
   emit_fn reviewReplay
   emit_fn serialEntry
   emit_fn serialLoad
   emit_fn serialTurn
+  emit_fn serialPriority
   emit_fn serialPrefer
   emit_fn serialRelease
   emit_fn mainRed

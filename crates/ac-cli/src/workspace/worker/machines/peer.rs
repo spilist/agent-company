@@ -1,7 +1,7 @@
 //! One tick on a peer: follow the worker this machine started, or reserve one ready task from
 //! the controller and start a CLI for it. Every act that needs workspace authority goes to the
 //! controller through COMMAND; the peer keeps only the started worker's own key.
-use super::{Result, overlord, rotation, seat, survey};
+use super::{Result, network, overlord, rotation, seat, survey};
 use crate::{
     slots,
     workspace::{
@@ -101,11 +101,15 @@ fn launch(
         .ok_or_else(|| format!("This machine has no checkout for repository {slug}"))?;
     let skip: Vec<String> = serde_json::from_value(reply["skip"].clone())?;
     let selected = rotation::select_with(store, base, &|| Ok(skip.clone()))?;
-    let mut record = json!({"task":task,"agent":selected.agent,"peer":true});
+    let mut record = json!({"task":task,"agent":selected.agent,"peer":true,"peer_store":store});
     record["account_binding"] = serde_json::to_value(&selected.binding)?;
     selected.record(&mut record);
     let key = key_path(store, &name)?;
-    let (record, _) = window(
+    if let Some(hold) = network::hold(store) {
+        return Ok(hold);
+    }
+    use super::super::window::Window;
+    let record = match window(
         [&name, &task, endpoint, target],
         base,
         (&checkout, "HEAD"),
@@ -113,8 +117,12 @@ fn launch(
         &tail,
         record,
         None,
-    )?;
-    Ok(record)
+    )? {
+        Window::Held(hold) => return Ok(hold),
+        Window::Started(record, _) => record,
+    };
+    Ok(json!({"act":"started","name":name,"task":record["task"],
+        "agent":record["agent"],"pane":record["pane"]}))
 }
 
 /// Releases the slot only after the controller confirmed the finish.
@@ -290,11 +298,19 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
     }
     match (act, pane_id, certain) {
         (generated::Act::Register, _, Some(session)) => {
+            if let Some(mut hold) = network::hold(store) {
+                hold["name"] = json!(name);
+                return Ok(hold);
+            }
             let reply = ask(
                 command,
                 &json!({"op":"register","name":name,"agent":agent_name,"provider_session":session}),
             )?;
             if reply["act"] == "registered" {
+                if let Some(mut hold) = network::hold(store) {
+                    hold["name"] = json!(name);
+                    return Ok(hold);
+                }
                 keep(store, name, reply["key"].as_str().unwrap_or_default())?;
             } else if dirty {
                 act = generated::Act::Look;
@@ -348,9 +364,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         }
         (generated::Act::Release, ..) => {
             let cwd = record["cwd"].as_str().unwrap_or_default();
-            if let Some((live, program)) =
-                reclaim::live_in_slot(base, cwd, &tree.display().to_string())?
-            {
+            if let Some((live, program)) = reclaim::live_in_slot(base, cwd, &tree)? {
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
@@ -425,6 +439,9 @@ fn start(
     if free == 0 {
         return Ok(json!({"act":"idle","free_slots":0}));
     }
+    if let Some(hold) = network::hold(store) {
+        return Ok(hold);
+    }
     let (survey, _) = survey(base)?;
     let mapped: Vec<String> = repositories::checkouts()
         .into_iter()
@@ -452,9 +469,12 @@ fn start(
         return Ok(json!({"act":"look","name":name,"task":task,
             "says":format!("Look: this peer still holds a slot for task {task}; {name} is not started")}));
     }
+    // A slow or replayed reservation is never evidence of the current path.
+    if let Some(hold) = network::hold(store) {
+        return Ok(hold);
+    }
     match launch(store, [endpoint, target, base], &reply) {
-        Ok(record) => Ok(json!({"act":"started","name":name,"task":record["task"],
-            "agent":record["agent"],"pane":record["pane"]})),
+        Ok(answer) => Ok(answer),
         Err(failure) => {
             // Only a start that holds no slot gives its reservation back; an uncertain window
             // keeps the slot, and the next tick follows it.

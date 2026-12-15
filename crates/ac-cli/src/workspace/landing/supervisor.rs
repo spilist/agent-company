@@ -14,6 +14,11 @@ use std::{
     time::Duration,
 };
 
+/// Only progress for the current report counts. A repair retires that report too.
+pub(in crate::workspace) fn pending(status: Option<&str>) -> bool {
+    matches!(status, None | Some("active"))
+}
+
 /// Bind the built-in GitHub provider to one registered local repository. Its adapter separately
 /// checks the checkout's actual fetch/push origin before performing GitHub writes.
 pub(super) fn builtin_scope(db: &Connection, provider: &Path) -> Result<Option<String>> {
@@ -109,16 +114,15 @@ fn tick(
     }
     let mut candidates = Vec::new();
     {
-        let mut rows = tx.prepare("SELECT document FROM tasks")?;
+        let mut rows = tx.prepare(
+            "SELECT document FROM tasks WHERE json_extract(document,'$.state.phase')='reported'",
+        )?;
         for row in rows.query_map([], |r| r.get::<_, String>(0))? {
             let task: Value = serde_json::from_str(&row?)?;
             if scope
                 .as_ref()
                 .is_some_and(|slug| task_repository(&tx, &task).ok().as_ref() != Some(slug))
             {
-                continue;
-            }
-            if task["state"]["phase"] != "reported" {
                 continue;
             }
             let (Some(id), Some(report)) = (task["id"].as_str(), task["latest_report"].as_str())
@@ -138,17 +142,14 @@ fn tick(
             if serial && !serial::eligible(&tx, item)? {
                 continue;
             }
-            let status: Option<(String, String)> = tx
+            let status: Option<String> = tx
                 .query_row(
-                    "SELECT report,status FROM landing_progress WHERE task=?1",
-                    [id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    "SELECT status FROM landing_progress WHERE task=?1 AND report=?2",
+                    [id, report],
+                    |r| r.get(0),
                 )
                 .optional()?;
-            if status
-                .as_ref()
-                .is_some_and(|(last, state)| last == report && state != "active")
-            {
+            if !pending(status.as_deref()) {
                 continue;
             }
             candidates.push((
@@ -203,19 +204,31 @@ fn tick(
         let held = checkout.join(super::manual::PENDING).try_exists()?;
         let installing = root.join("landing-install.json").try_exists()?;
         checks::recover(&tx, &candidates, held, installing)?;
-        let holds = checks::select(&tx, &mut candidates, held || installing, |work, check| {
-            if check["ready"] != false {
-                return false;
-            }
-            match pass.waiting(Some(&tx), root, &actor, work, check) {
-                Ok(waiting) => waiting,
-                Err(error) => {
-                    pass.reasons
-                        .push(format!("Queue report {} held. {error}", work.report));
-                    true
-                }
-            }
-        })?;
+        // An unreadable saved check is held by selection; for the bound it counts as awaiting.
+        pass.survey(
+            candidates
+                .iter()
+                .map(|(_, work)| {
+                    let check = checks::snapshot(&tx, work)
+                        .unwrap_or_else(|_| serde_json::json!({"ready": false}));
+                    (work.clone(), check)
+                })
+                .collect(),
+        );
+        let holds =
+            checks::select(
+                &tx,
+                &mut candidates,
+                held || installing,
+                |work, check| match pass.priority(Some(&tx), root, &actor, work, check) {
+                    Ok(rank) => rank,
+                    Err(error) => {
+                        pass.reasons
+                            .push(format!("Queue report {} held. {error}", work.report));
+                        None
+                    }
+                },
+            )?;
         pass.reasons.extend(holds);
     }
     tx.commit()?;

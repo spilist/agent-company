@@ -1,5 +1,6 @@
 import Lean
 import Translate
+import Emit
 
 namespace AcWorker
 
@@ -119,15 +120,88 @@ structure Facts where
 def restartKey (attempt routed : Bool) (before current : Nat) (sameGeneration : Bool) : Bool :=
   attempt && routed && before < current && current == before + 1 && sameGeneration
 
-/-- A wait is overtaken by any later revision while no claim has started another generation.
-    Ready after a wait already implies a later revision; the comparison only guards bad data. -/
-def overtaken (waited current : Nat) (sameGeneration : Bool) : Bool :=
-  sameGeneration && waited < current
+open AcJournal (Phase)
 
-def restartEvidence (exact ready keyless unowned samePane : Bool) : Bool :=
-  exact && ready && keyless && unowned && samePane
+/-- Work can only restart through a new claim once it leaves the live phases. -/
+def idle : Phase → Bool
+  | .ready | .cancelled | .accepted => true
+  | _ => false
 
-/-- Only a proven, displaced restart can stand as marked without an exit file. -/
+def committedDelivery (delivered committed : Bool) : Bool := delivered && committed
+
+/-- In the same generation, a repair can also end by rejection without a revision.
+A paused task can be cancelled without first returning to ready. -/
+def overtaken (phase : Phase) (repair paused shipped : Bool) (before current : Nat)
+    (sameGeneration : Bool) : Bool :=
+  sameGeneration && idle phase && before ≤ current &&
+    (if repair then shipped else
+      paused && (match phase with
+        | .cancelled => true
+        | .ready => decide (before < current)
+        | _ => false))
+
+theorem a_rejected_repair_is_overtaken (n : Nat) :
+    overtaken .ready true false true n n true = true := by simp [overtaken, idle]
+
+theorem a_rejected_wait_needs_a_revision (n : Nat) (p : Bool) :
+    overtaken .ready false p false n n true = false := by simp [overtaken, idle]
+
+theorem a_repair_needs_a_delivered_committed_report (phase : Phase) (p d c : Bool) (b n : Nat)
+    (missing : d = false ∨ c = false) : overtaken phase true p (committedDelivery d c) b n true = false := by
+  rcases missing with h | h <;> simp [overtaken, committedDelivery, h]
+
+theorem a_new_generation_is_never_overtaken (phase : Phase) (r p d : Bool) (b n : Nat) :
+    overtaken phase r p d b n false = false := by simp [overtaken]
+
+theorem live_work_is_never_overtaken (phase : Phase) (r p d same : Bool) (b n : Nat)
+    (live : idle phase = false) : overtaken phase r p d b n same = false := by
+  simp [overtaken, live]
+
+theorem closing_work_displaces_its_pending_restart (n : Nat) :
+    overtaken .cancelled false true false n n true = true ∧
+    overtaken .cancelled true false true n n true = true ∧
+    overtaken .accepted true false true n n true = true := by
+  simp [overtaken, idle]
+
+/-- Leaving reported for ready without a new revision is exactly the consumer's reject. -/
+theorem reported_to_ready_at_the_same_revision_is_a_reject (s next : AcJournal.State)
+    (i : AcJournal.Input) (h : AcJournal.step s i = some next) (from_reported : s.phase = .reported)
+    (to_ready : next.phase = .ready) (same : next.revision = s.revision) : i.action = .reject := by
+  cases s with
+  | mk phase revision generation =>
+    cases next with
+    | mk nphase nrevision ngeneration =>
+      simp only at from_reported to_ready same
+      subst from_reported to_ready same
+      cases a : i.action <;>
+        simp_all [AcJournal.step, AcJournal.allowed, AcJournal.advance, AcJournal.bump,
+          AcJournal.Action.rule] <;>
+        split at h <;> simp_all <;> omega
+
+/-- One step that keeps the generation leaves an idle task idle: only a claim, which starts another
+    generation, resumes work. With the assignment fence, which accepts a restart only while its
+    report is latest and the task waits or is reported, this keeps an overtaken attempt from being
+    assigned at that step. -/
+theorem idle_stays_idle_within_a_generation (s next : AcJournal.State) (i : AcJournal.Input)
+    (h : AcJournal.step s i = some next) (rest : idle s.phase = true)
+    (same : next.generation = s.generation) : idle next.phase = true := by
+  cases s with
+  | mk phase revision generation =>
+    cases next with
+    | mk nphase nrevision ngeneration =>
+      simp only at rest same ⊢
+      subst same
+      cases a : i.action <;> cases phase <;> cases nphase <;>
+        simp_all [idle, AcJournal.step, AcJournal.allowed, AcJournal.advance, AcJournal.bump,
+          AcJournal.Action.rule] <;>
+        split at h <;> simp_all <;> omega
+
+/-- `referenced`: a Git ref reaches the slot's HEAD, so releasing the slot cannot strand the
+    checked-out commit after the pane was closed and the grant revoked. -/
+def restartEvidence (exact ready keyless unowned samePane referenced : Bool) : Bool :=
+  exact && ready && keyless && unowned && samePane && referenced
+
+/-- The original registration can outlive its assignment opportunity. -/
 def displaced (f : Facts) (proven : Bool) : Bool :=
   proven && !f.marked && !f.dirty && !f.taken && !f.assigned &&
     (f.gone || (f.matching && (f.certain || f.exited)))
@@ -142,7 +216,7 @@ theorem no_trust_alert_without_a_detected_dialog (f : Facts) (child : Bool) :
 /-- Where a session stands. -/
 inductive Standing where
   | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished
-  | finishing | quit | stalled | working
+  | finishing | quit | stalled | working | exitPending
   deriving Repr, DecidableEq
 
 /-- An unmarked reported worker needs a recorded exit even while assigned.
@@ -179,6 +253,19 @@ def Standing.act : Standing → Act
   | .working => .wait
   | _ => .look
 
+/-- Losing an assignment says nothing about a draft in the running CLI. -/
+def restartStanding (gone exited rested pending : Bool) : Standing :=
+  if exited then (if gone then .released else .ended)
+  else if pending then .exitPending
+  else if gone then .vanished
+  else if rested then .finished else .working
+
+theorem restart_cleanup_needs_exit (gone exited rested pending : Bool) :
+    let act := (restartStanding gone exited rested pending).act
+    ((act = .close ∨ act = .release) ↔ exited = true) ∧
+    (act = .exit ↔ gone = false ∧ exited = false ∧ rested = true ∧ pending = false) := by
+  cases gone <;> cases exited <;> cases rested <;> cases pending <;> decide
+
 def Standing.says : Standing → String
   | .released => "Ended: the pane is gone and the slot is released"
   | .leftWork => "Look: the session ended and its slot holds uncommitted work"
@@ -191,8 +278,9 @@ def Standing.says : Standing → String
   | .unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same"
   | .finished => "Typing the exit text: the work is reported or nothing was taken"
   | .finishing => "Waiting: the work is reported and the agent is still in its turn"
+  | .exitPending => "Look: exit reserved, child exit unconfirmed. Check the worker before acting."
   | .quit => "Look: the agent exited without a report"
-  | .stalled => "Look: the agent rests with taken work unreported"
+  | .stalled => "Look: CLI state is idle and taken work has no report"
   | .working => "Waiting: the agent is working"
 
 local macro "facts" : tactic => `(tactic| (intro f; unfold stand; grind [Standing.act]))
@@ -266,12 +354,15 @@ rust_module rules where
   emit_fn seatAct
   emit_type Facts
   emit_fn restartKey
+  emit_fn idle
+  emit_fn committedDelivery
   emit_fn overtaken
   emit_fn restartEvidence
   emit_fn displaced
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand
+  emit_fn restartStanding
   emit_fn limitAlert
   emit_fn limitNotice
   emit_fn limitEpisode
@@ -279,6 +370,6 @@ rust_module rules where
   emit_fn Standing.act
   emit_fn Standing.says
 
-def rustSource : String := "// Generated from journal/spec/Worker.lean.\n" ++ rules.rust
+def rustSource : String := "// Generated from journal/spec/Worker.lean.\n" ++ "use crate::journal::generated::Phase;\n" ++ rules.rust
 
 end AcWorker

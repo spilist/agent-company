@@ -193,6 +193,9 @@ impl super::Stand {
 }
 
 impl Overlord {
+    pub(crate) fn on_create(&self, change: impl FnOnce() + Send + 'static) {
+        self.0.lock().unwrap().on_create = Some(Box::new(change));
+    }
     pub(crate) fn quota_exhausted(&self, exhausted: bool) {
         self.0.lock().unwrap().quota_exhausted = exhausted;
     }

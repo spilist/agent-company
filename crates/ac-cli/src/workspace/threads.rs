@@ -283,6 +283,21 @@ pub fn hold(
     Ok(record)
 }
 
+/// The task whose own conversation this is. A thread hold there keeps ready work out of pickup
+/// for the pool, the seat, the goal rows and the three-hour check alike.
+pub fn own_task(thread: &Thread) -> Option<&str> {
+    match &thread.target {
+        Target::Task { id } if *id == thread.id => Some(id),
+        _ => None,
+    }
+}
+
+pub fn task_held(threads: &[Thread], task: &str) -> bool {
+    threads
+        .iter()
+        .any(|t| own_task(t) == Some(task) && t.hold_seconds > 0)
+}
+
 pub fn held(db: &Connection, thread: &str) -> Result<u64> {
     use rusqlite::OptionalExtension;
     let seconds: Option<i64> = db

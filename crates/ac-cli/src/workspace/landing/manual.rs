@@ -147,6 +147,7 @@ pub(super) fn report<'a>(view: &'a Value, task: &str) -> Result<&'a Value> {
 
 #[path = "manual_decision.rs"]
 mod decision;
+pub(in crate::workspace) use decision::report_wait;
 pub(super) use decision::{decision_for, installation};
 
 #[cfg(test)]
@@ -442,4 +443,4 @@ pub(super) fn check_merged(gh: &GitHub, pending: &Path) -> Result<Value> {
 
 #[cfg(test)]
 #[path = "manual_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -156,7 +156,11 @@ pub fn focused(domain: &str) -> Result {
         pins::tlc()?;
         domain_models(domain)?;
     }
-    build()
+    DOMAINS
+        .iter()
+        .copied()
+        .filter(|other| *other != domain)
+        .try_for_each(lake)
 }
 
 pub fn group(name: &str) -> Result {
