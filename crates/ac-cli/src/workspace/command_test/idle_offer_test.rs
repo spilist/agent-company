@@ -177,8 +177,13 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, body)
     };
-    let (_, before, _) = read("none");
-    assert_eq!(read(&before).0, 304);
+    // The server writes its journal on its own clock too, so each change is checked against a
+    // tag read and confirmed stable just before it.
+    let settled = || {
+        let (_, tag, _) = read("none");
+        assert_eq!(read(&tag).0, 304);
+        tag
+    };
     // An earlier start of the first task keeps a slot on the controller, as `ac slot` records it.
     let root = w.directory.path();
     let project = root.join("project");
@@ -223,6 +228,7 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         );
         serde_json::from_slice(&output.stdout).unwrap()
     };
+    let before = settled();
     let claimed = slot(&["claim", project.to_str().unwrap(), &owner]);
     let tree = std::path::Path::new(claimed["tree"].as_str().unwrap());
     std::fs::create_dir_all(tree.join(".worker")).unwrap();
@@ -242,8 +248,7 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         )
         .unwrap();
     // The ledgers are outside the journal; the conditional read still sees them change.
-    let (status, held_tag, _) = read(&before);
-    assert_eq!(status, 200);
+    assert_eq!(read(&before).0, 200);
     let since = "2026-12-14 23:49:43 UTC";
     let slot_grounds = format!("slot_held {in_slot}: {owner} in slot 1 since {since}");
     let peer_grounds = format!("peer_held {on_peer}: {peer} on peer-host since {since}");
@@ -319,33 +324,38 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
     assert_eq!(work(&view, &free)["standing"], "Ready for pickup");
     assert!(work(&view, &free).get("start").is_none());
     assert!(held(&view, &free).is_none());
-    assert_eq!(read(&held_tag).0, 304);
     // A start rewrites its worker record without a journal write; the conditional read sees it.
+    let held_tag = settled();
     std::fs::write(
         tree.join(".worker/worker.json"),
         json!({"task":in_slot,"started":1_797_292_184}).to_string(),
     )
     .unwrap();
-    let (status, held_tag, _) = read(&held_tag);
     assert_eq!(
-        status, 200,
+        read(&held_tag).0,
+        200,
         "a rewritten worker record ends the conditional read"
     );
     // The peer's reservation finishes and the slot is released: each task returns to pickup.
+    let held_tag = settled();
     ledger
         .execute(
             "UPDATE peer_starts SET state='finished' WHERE name=?1",
             [&peer],
         )
         .unwrap();
-    let (status, peer_tag, _) = read(&held_tag);
     assert_eq!(
-        status, 200,
+        read(&held_tag).0,
+        200,
         "a finished reservation ends the conditional read"
     );
+    let peer_tag = settled();
     slot(&["release", claimed["token"].as_str().unwrap(), "--discard"]);
-    let (status, _, _) = read(&peer_tag);
-    assert_eq!(status, 200, "a released slot ends the conditional read");
+    assert_eq!(
+        read(&peer_tag).0,
+        200,
+        "a released slot ends the conditional read"
+    );
     let view = w.show();
     let mut back = candidates(&view);
     back.sort_by_key(|v| v.as_str().unwrap().to_owned());
