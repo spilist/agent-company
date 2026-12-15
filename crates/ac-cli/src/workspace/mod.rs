@@ -13,7 +13,7 @@ mod credentials;
 mod delivery;
 mod describe;
 mod drafts;
-mod duty;
+pub(crate) mod duty;
 mod evidence;
 mod generated;
 

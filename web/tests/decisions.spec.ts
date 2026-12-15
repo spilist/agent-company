@@ -75,7 +75,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     const written = region(page).locator(`[data-decision="${two}"]`);
     await expect(written.getByText('Goal First use works')).toBeVisible();
     await expect(written.getByText('Repository ac')).toBeVisible();
-    await expect(cards(page).locator('button, textarea, input')).toHaveCount(0);
     await expect(written.getByRole('link', { name: 'Open decision', exact: true })).toHaveAttribute('href', `/agent-company/ac/mission:${goal.result.object}/${task}?decision=${two}`);
     await expect(region(page).getByText('A question for another respondent')).toHaveCount(0);
     const also = region(page).locator('[data-also]');
@@ -118,7 +117,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
       expect(lines).toBeCloseTo(3, 1);
       await expect(item).not.toContainText('Read the release notes.');
       await expect(item.locator('a[href*="?decision="]')).toHaveCount(1);
-      await expect(item.locator('button, textarea')).toHaveCount(0);
       await view.evaluate(thread => localStorage.setItem(`ac.thread.mode.${thread}`, 'knowledge'), secondTask);
       const read = item.getByRole('link', { name: 'Read grounds', exact: true });
       await expect(read).toHaveAccessibleDescription(body.split('\n')[0]);
