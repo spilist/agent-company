@@ -137,6 +137,14 @@ fn pmset_reads_power_and_battery_without_keeping_its_identifiers() {
     );
     let held = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=4653155)\t80%; AC attached; not charging present: true\n";
     assert_eq!(pmset(held).charging, Some(false));
+    for (first, second) in [(held, charging), (charging, held)] {
+        let next = second
+            .lines()
+            .nth(1)
+            .unwrap()
+            .replace("Battery-0", "Battery-1");
+        assert_eq!(pmset(&format!("{first}{next}")).charging, Some(true));
+    }
     let unplugged = "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4653155)\t64%; discharging; 3:10 remaining present: true\n";
     let read = facts(pmset(unplugged), (Intent::Absent, None), 0);
     assert_eq!(
@@ -174,4 +182,24 @@ fn a_declaration_applies_only_to_the_host_it_names() {
     );
     fs::write(&path, r#"{"host":"laptop","mobility":"fixed"}"#).unwrap();
     assert_eq!(declared(Some(&path), "laptop"), (Intent::Ignored, None));
+}
+
+#[test]
+fn charging_reflects_all_internal_batteries_in_either_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    supply(root, "AC", &[("type", "Mains"), ("online", "1")]);
+    for (first, second, expected) in [
+        ("Unknown", "Unknown", None),
+        ("Unknown", "Full", Some(false)),
+        ("Full", "Charging", Some(true)),
+        ("Charging", "Full", Some(true)),
+    ] {
+        for (name, status) in [("BAT0", first), ("BAT1", second)] {
+            supply(root, name, &[("type", "Battery"), ("status", status)]);
+        }
+        let hardware = linux(root);
+        assert_eq!(hardware.power, Some(Power::Ac));
+        assert_eq!(hardware.charging, expected, "{first}, {second}");
+    }
 }

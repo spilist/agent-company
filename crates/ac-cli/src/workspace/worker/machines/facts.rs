@@ -76,6 +76,14 @@ struct Hardware {
     charging: Option<bool>,
 }
 
+impl Hardware {
+    fn observe_battery(&mut self, charging: Option<bool>) {
+        self.battery = true;
+        // None < known idle < charging. One full battery cannot hide another charging.
+        self.charging = self.charging.max(charging);
+    }
+}
+
 /// SMBIOS chassis types: portable (8-11, 14, 30-32) or fixed (3-7, 13, 15-17, 23-25, 28, 29).
 /// Others, such as 1 "Other" on a virtual machine, say nothing about moving.
 fn chassis(code: &str) -> Mobility {
@@ -108,16 +116,13 @@ fn linux(root: &Path) -> Hardware {
             if read(&supply.join("scope")).as_deref() == Some("Device") {
                 continue;
             }
-            hardware.battery = true;
-            match read(&supply.join("status")).as_deref() {
-                Some("Charging") => hardware.charging = Some(true),
-                Some("Discharging") => {
-                    discharging = true;
-                    hardware.charging = Some(false);
-                }
-                Some("Full" | "Not charging") => hardware.charging = Some(false),
-                _ => {}
-            }
+            let status = read(&supply.join("status"));
+            discharging |= status.as_deref() == Some("Discharging");
+            hardware.observe_battery(match status.as_deref() {
+                Some("Charging") => Some(true),
+                Some("Discharging" | "Full" | "Not charging") => Some(false),
+                _ => None,
+            });
         } else if read(&supply.join("online")).as_deref() == Some("1") {
             online = true;
         }
@@ -145,21 +150,20 @@ fn pmset(output: &str) -> Hardware {
     } else {
         None
     };
-    let battery = lines.find(|l| l.contains("InternalBattery"));
-    let charging = battery.and_then(|l| {
-        let state = l.split(';').nth(1)?.trim();
-        match state {
-            "charging" | "finishing charge" => Some(true),
-            "discharging" | "charged" | "AC attached" | "not charging" => Some(false),
-            _ => None,
-        }
-    });
-    Hardware {
-        battery: battery.is_some(),
+    let mut hardware = Hardware {
+        battery: false,
         chassis: Mobility::Unknown,
         power,
-        charging,
+        charging: None,
+    };
+    for line in lines.filter(|line| line.contains("InternalBattery")) {
+        hardware.observe_battery(match line.split(';').nth(1).map(str::trim) {
+            Some("charging" | "finishing charge") => Some(true),
+            Some("discharging" | "charged" | "AC attached" | "not charging") => Some(false),
+            _ => None,
+        });
     }
+    hardware
 }
 
 fn hardware() -> Hardware {

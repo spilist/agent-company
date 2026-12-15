@@ -357,7 +357,7 @@ A free slot, an enabled controller and actual work still have to be observed sep
 
 Each survey also carries `machine`: what the host read about itself at `observed_at`, which the board judges with the same twenty-minute rule as the check.
 `mobility` is `portable` when the host has its own battery and otherwise follows its SMBIOS chassis code (a data table in [facts.rs](machines/facts.rs), since the translator samples a rule at no more than twelve numbers); a virtual machine's "Other" chassis, a missing table or a Mac without a battery stays `unknown`, never `fixed`.
-`power` (`ac` or `battery`) and `charging` come from Linux `power_supply` or one `pmset -g batt` on macOS; a peripheral's battery is ignored.
+`power` (`ac` or `battery`) and `charging` come from Linux `power_supply` or one `pmset -g batt` on macOS. Peripheral batteries are ignored. Any charging internal battery makes charging true. A known state with none charging gives false. Without a known state it stays unknown.
 Neither power nor a declared role is an input to mobility, so a MacBook charging on AC that is declared a server still reads `portable` ([Rotation.lean](../../journal/spec/Rotation.lean) `observedMobility`).
 Only these enumerated values leave the host: no model, serial, battery, interface or network name and no command output.
 `server` is what the operator declared once in `machine.json` beside the worker configuration (`~/.config/agent-company/machine.json`, or beside `AC_WORKER_AGENTS`) as `{"host": ROSTER_NAME, "server": true}`.
