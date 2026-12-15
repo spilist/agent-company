@@ -355,7 +355,8 @@
   :global(.board-stack) > .composer:not(.board-keyboard) .text { padding-inline: var(--g2) 0; border: 0; background: transparent; }
   :global(.board-stack) > .composer .row { gap: var(--g0); }
   :global(.board-stack) > .composer .row button { padding: 0; }
-  :global(.board-stack) > .composer .row button:not(:hover, .send) { background: transparent; }
+  :global(.board-stack) > .composer .row button:not(.send) { background: transparent; }
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { :global(.board-stack) > .composer .row button:not(.send):hover { background: var(--surface-hi); } }
   :global(.board-stack) > .composer .send { box-shadow: none; border-radius: 50%; background: var(--fg); color: var(--bg); }
   :global(.board-stack) > .composer .send:disabled { background: var(--surface); color: var(--dim); opacity: 1; }
   :global(.board-stack) > .composer .send:disabled svg { opacity: var(--off); }
