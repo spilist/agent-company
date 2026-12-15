@@ -25,6 +25,12 @@ fn retro_body(view: &serde_json::Value) -> &str {
         .unwrap()
 }
 
+/// Reports the daily mutation run's test review as its observe request does.
+fn review(w: &Workspace, key: &str, valid: u64, summary: &str) {
+    w.apply(key,"worker-a",json!({"operation":"observe","valid_seconds":valid,"readings":[
+        {"subject":"mutation test review","level":"attention","summary":summary}]}));
+}
+
 fn next_retro(w: &mut Workspace) -> String {
     let first = w.show()["retro"]["latest"]["id"].clone();
     w.stop();
@@ -234,7 +240,13 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     )
     .unwrap();
     drop(db);
+    // A reported test review is repeated as read, not as "not observed".
+    let reviewed = "Test review: 1 test file changed since the reviewed commit";
+    review(&w, "review-read", 86400, reviewed);
     let second = next_retro(&mut w);
+    assert!(second.contains("- attention ("), "{second}");
+    assert!(second.contains(reviewed), "{second}");
+    assert!(!second.contains("관측되지 않았습니다"), "{second}");
     assert!(
         second.contains("rebase · 누적 2건 · ws-manual-task/old, ws-queued-task/same-second"),
         "{second}"
@@ -245,8 +257,14 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "{second}"
     );
     w.apply("again-gap","worker-a",json!({"operation":"comment","thread":"ws-smooth-task","body":"ac:friction:delay on repair"}));
+    // A reading past its validity reads expired rather than current.
+    let expired = "Test review: reading left to expire";
+    review(&w, "review-expired", 1, expired);
+    std::thread::sleep(Duration::from_secs(2));
     let third = next_retro(&mut w);
     assert!(!third.contains("누적"), "{third}");
+    assert!(third.contains("만료된 읽기 ("), "{third}");
+    assert!(third.contains(expired), "{third}");
 }
 
 #[test]
