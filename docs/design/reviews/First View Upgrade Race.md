@@ -37,17 +37,20 @@ When the board arrives with no queued action, for the same identity and on the b
 The next review round found the opposite wrong result: a carried open still firing after the reader moved on, through search, Write or Send, an identity change, or the earlier queued action.
 So `need()` now drops the carry for every caller except the wide screen's own read on the boards view, and closing the card, Back, writing, sending, an identity change and a refused key drop it too.
 The round after found the paths that never call `need()`: Home, opening the menu, Terminals, panels and a goal's conditions.
-Listing clear sites one by one kept missing some, so any click or tap outside the carried cards now drops them, through one capture listener on the window, and the board's arrival never opens the conversation over an open menu, panel, terminal or settings.
-Closing a card also drops an answer it queued.
+Listing clear sites one by one kept missing some, so one capture listener on the window now decides by where a click lands.
+A control outside every decision drops the carry and an answer queued from a card; a notice such as Reconnect and a tap on blank space do not count; a click in an open, carried decision makes it the last; a click in another decision leaves the carry, and `follow` adds it.
+The first form of the listener dropped a decision still open when a second one was opened, so it is keyed by the card under the click.
+The board's arrival also never opens the conversation over an open menu on a phone, a panel, a terminal or settings.
 A first view read again clears the recovery notice, since such an answer is drawn only when nothing needs recovering.
 
 The widened-screen test in [decisions.spec.ts](../../../web/tests/decisions.spec.ts) holds the phone's board read in three cases and taps the decision during each: after **Open goals and conversations**, during the recovery read after a lost receipt, and after a failed board read before the retry lands.
 Each expects the conversation once the read is released, and the lost-receipt case also expects the replayed request answered and stored once.
 A fourth case reads a decision in place, searches in the menu while the board read is held, and expects the search results with the address still at the root; with `need()` keeping the carry it failed 4 of 4.
-A fifth reads a decision in place after a failed read, opens the menu without searching, lets the retried board read land, and expects the menu's search field and the root address; without the click rule and the arrival guard it failed 4 of 4.
+A fifth reads a decision in place after a failed read, goes Home, lets the retried board read land, waits until the board is drawn and two frames have passed, and expects the root address; only the click rule covers Home, and without the listener it failed 4 of 4.
+A sixth opens two decisions, closes the second and expects the first's conversation when the held board read lands; the first form of the listener failed it 4 of 4.
 With the carry removed, the first case failed 4 of 4; with it, 8 of 8 passed, and `first-screen.spec.ts:124` passed 48 of 48.
 Text kept on the device at connect draws no first view until the board arrives, so it has no card to tap.
-No test presses Back, writes, sends or changes identity with a decision carried, opens two cards, queues an action before reading or closes a card after Answer, checks that widening keeps the carry, or drives the stuck recovery notice.
+No test presses Back, writes, sends, taps Reconnect or changes identity with a decision carried, queues an action before reading, answers and then moves elsewhere, checks that widening keeps the carry, or drives the stuck recovery notice.
 The [workspace contract](<../../../crates/ac-cli/src/workspace/Workspace Contract.md>) and the [page guide](<../../../web/Workspace.md>) say so.
 
 ## Detection gap

@@ -502,7 +502,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await expect(searching.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link').first()).toContainText('Make first use work');
     await expect(searching).toHaveURL(`${f.origin}/agent-company/`);
     await fourth.close();
-    // Opening the menu after reading in place is kept when a retried board read lands meanwhile.
+    // Going Home after reading in place is kept when a retried board read lands meanwhile.
     const fifth = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     const browsing = await fifth.newPage();
     await login(browsing, f);
@@ -519,13 +519,34 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await expect(browsing.getByRole('status').filter({ hasText: 'The full board could not be read' })).toBeVisible();
     await browsing.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
     await expect(browsing.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^Close/ })).toBeVisible();
-    await browsing.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
-    const landed = browsing.waitForResponse(response => response.url().endsWith('/api/state') && response.request().headers()['ac-view'] === 'board' && response.ok());
+    await browsing.getByRole('button', { name: 'Home', exact: true }).first().tap();
     retried();
-    await landed;
-    await expect(browsing.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
+    await expect(browsing.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
+    await browsing.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     await expect(browsing).toHaveURL(`${f.origin}/agent-company/`);
     await fifth.close();
+    // With two decisions read in place, closing the second keeps the first.
+    const second = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Check the second machine too', session: 'fixture-codex' })).result.thread as string;
+    const next = (await f.apply('fixture-codex', { operation: 'question', thread: second, basis: f.thread(second).basis, body: 'Which machine goes first?', options: ['North', 'South'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+    const sixth = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const both = await sixth.newPage();
+    await login(both, f);
+    await expect(both.locator(`[data-decision="${next}"]`)).toBeVisible();
+    let arrive: () => void = () => {};
+    const opening = new Promise<void>(resolve => { arrive = resolve; });
+    await both.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] === 'board') await opening;
+      await route.continue();
+    });
+    await both.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
+    const link = (decision: string, name: RegExp) => both.locator(`[data-decision="${decision}"]`).getByRole('link', { name });
+    await link(id, /^(Read grounds|Open decision)/).tap();
+    await link(next, /^(Read grounds|Open decision)/).tap();
+    await link(next, /^Close/).tap();
+    await expect(link(id, /^Close/)).toBeVisible();
+    arrive();
+    await expect(both.locator(`[data-decision-target="${id}"]`).first()).toContainText('Which scope is reserved?');
+    await sixth.close();
 
     // A refused key clears the first view; another identity then sees only its own decisions.
     const other = await phone.newPage();
