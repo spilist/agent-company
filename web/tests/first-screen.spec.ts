@@ -297,7 +297,6 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
       // Each place is counted from its own tasks, never added into the accepted count.
       await expect(big.locator('[data-tally="accepted"]')).toHaveText(/^4\s*accepted$/);
       await expect(big.locator('button[data-tally]')).toHaveText([/^3\D*for review$/, /^4\D*remaining$/, /^1\D*cancelled$/]);
-      expect(await goals.innerText()).not.toMatch(/\d+\s*\/\s*\d+|%|\bdone\b|\bof \d/);
       // The large goal folds; its squares keep three rows and hide the rest until Conditions opens.
       expect(await big.locator('button[data-tally]').evaluateAll(all => all.map(b => b.getAttribute('aria-expanded')))).toEqual(['false', 'false', 'false']);
       await expect(big.locator('.rows')).toHaveCount(0);

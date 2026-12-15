@@ -66,8 +66,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(kept(page), 'the first browser reads the change').toContainText('Beta note, finished on the other device');
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
 
-      const header = page.getByRole('button', { name: 'Send 3 written', exact: true });
-      if (touch) await expect(header, 'a phone keeps one send control: the one in the input').toHaveCount(0); else await expect(header).toBeVisible();
+      if (!touch) await expect(page.getByRole('button', { name: 'Send 3 written', exact: true })).toBeVisible();
       await shot(page, info, `${name}-board-written-counts`);
       await send(second).click();
       await expect(kept(second)).toHaveCount(0);

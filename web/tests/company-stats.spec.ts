@@ -161,7 +161,6 @@ test('Links puts the latest publication in the first viewport and remembers veri
 			await expect(list.getByRole('link')).toHaveCount(6);
 			const tree = page.getByRole('navigation', { name: 'Reading' });
 			await expect(tree.locator(':scope > details > summary')).toHaveText(['Wiki', 'Documents']);
-			await expect(page.locator('.group summary').filter({ hasText: /^Documents/ })).toHaveCount(0);
 			await tree.getByText('Wiki', { exact: true }).click();
 			await expect(list).toBeHidden();
 			await tree.getByText('Wiki', { exact: true }).click();

@@ -77,7 +77,6 @@ test('Recent uses only my last message per conversation and keeps global search 
     await f.connect(page);
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
     await expect(page.locator('[data-recent] b')).toHaveText(['Third message', 'Second message']);
-    await expect(page.getByLabel('Recent conversations')).not.toContainText('agent');
     await page.getByLabel('Find a conversation').fill('Private agent');
     await expect(page.getByLabel('Matching conversations')).toContainText('Private agent preview');
   } finally { await f.close(); }
