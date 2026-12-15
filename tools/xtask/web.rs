@@ -73,6 +73,11 @@ pub fn checks() -> Result {
     })?;
     super::phase("Web lint and check", || {
         npm("web", &["run", "lint"])?;
+        // svelte-check --tsgo does not prune outputs of deleted components outside --incremental.
+        match fs::remove_dir_all("web/.svelte-kit/.svelte-check") {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
         npm("web", &["run", "check"])
     })
 }
