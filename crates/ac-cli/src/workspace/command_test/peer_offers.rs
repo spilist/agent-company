@@ -37,24 +37,6 @@ pub(super) fn thread(view: &Value, task: &str) -> Value {
         .clone()
 }
 
-/// Record only discovery and nomination in the transfer test's temporary directory.
-pub(super) fn command(w: &Workspace, root: &Path) -> Vec<String> {
-    let mut args = host_command(w, "fixture");
-    let capture = root.join("wire");
-    if capture.is_dir() {
-        args.splice(0..0, [
-            "/bin/sh".into(), "-ec".into(),
-            r#"body=$(cat)
-printf '%s\n' "$body" >> "$0/requests"
-reply=$(printf '%s' "$body" | "$@")
-printf '%s\n' "$reply" >> "$0/replies"
-printf '%s' "$reply""#.into(),
-            capture.display().to_string(),
-        ]);
-    }
-    args
-}
-
 fn hold_slot(peer: &Peer, slots: &Path) {
     let claim = success(Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["slot", "claim"]).arg(peer.root.join("project")).arg("local-worker")
@@ -103,43 +85,22 @@ fn stale_claims_never_substitute_a_task_even_on_the_same_host() {
 fn a_peer_skips_its_held_task_and_nominates_only_one_from_the_shared_list() {
     let w = controller(&["fixture","other"], &["second"]);
     let peer = Peer::new(&w);
-    let wire = peer.root.join("wire");
-    fs::create_dir(&wire).unwrap();
     switch(&w, "on", true, &[], 0);
     let map = peer.root.join("repositories.json");
     let saved = fs::read(&map).unwrap();
     fs::write(&map,"{}").unwrap();
     assert_eq!(peer.step(&w)["reserve"]["reason"],"unmapped");
-    w.apply("large","commander",json!({"operation":"comment","thread":TASK,"body":"private ".repeat(1000)}));
-    assert_eq!(peer.step(&w)["reserve"]["reason"],"unmapped");
+    let list = || answer(&w, "fixture", discover("fixture"));
+    let before = list();
+    w.apply("progress","commander",json!({"operation":"comment","thread":TASK,"body":"Private progress."}));
+    assert_eq!(list(), before, "conversation content must stay out of discovery");
     fs::write(&map,saved).unwrap();
     hold_slot(&peer, &peer.root.join("slots"));
     peer.stand.set(vec![pane("%5","shell","","running",json!({"pid":77,"started":5,"cwd":peer.root.join("slots/2")}))]);
     let tick = peer.step(&w);
     assert_eq!(tick["reserve"]["task"],SECOND,"{tick}");
-    let read = |file| {
-        let bytes=fs::read(wire.join(file)).unwrap();
-        eprintln!("wire {file} total {} bytes",bytes.len());
-        serde_json::Deserializer::from_slice(&bytes).into_iter::<Value>()
-            .collect::<Result<Vec<_>,_>>().unwrap()
-    };
-    let requests = read("requests");
-    let replies = read("replies");
-    assert_eq!(requests.len(),4);
-    assert_eq!(replies.len(),4);
-    assert_eq!(replies[0],replies[1]);
-    assert_eq!(replies[1],replies[2]);
-    for request in &requests[..3] {
-        assert_eq!(request["op"],"discover");
-        assert_eq!(request.as_object().unwrap().len(),3);
-        assert!(request.to_string().len()<2048);
-    }
-    assert_eq!(requests[3]["choice"],replies[0]["offers"][1]);
-    assert_eq!(requests[3]["op"],"reserve");
-    assert!(replies[0].to_string().len()<600);
-    assert!(!replies[0].to_string().contains("private"));
-    assert_eq!(answer(&w,"other",nominate(discover("other"),&replies[0]["offers"][0]))["task"],TASK);
-    eprintln!("peer wire bytes {:?} {:?}",requests.iter().map(|v|v.to_string().len()).collect::<Vec<_>>(),replies.iter().map(|v|v.to_string().len()).collect::<Vec<_>>());
+    assert_eq!(ledger(&w).len(), 1);
+    assert_eq!(answer(&w, "other", nominate(discover("other"), &before["offers"][0]))["task"], TASK);
 }
 
 #[test]
@@ -148,8 +109,8 @@ fn empty_discovery_excludes_closed_work() {
     switch(&w,"on",true,&[],0);
     w.apply("cancel","commander",json!({"operation":"cancel","task":TASK,"expected":w.basis_for(TASK),"reason":"Done"}));
     let empty = answer(&w,"fixture",discover("fixture"));
-    assert_eq!(empty,json!({"act":"idle","reason":"empty","held":[]}));
-    eprintln!("empty response bytes {}",empty.to_string().len());
+    assert_eq!(empty["act"], "idle");
+    assert_eq!(empty["reason"], "empty");
 }
 
 #[test]

@@ -2,7 +2,7 @@
 use super::*;
 
 pub(super) fn command(peer: &Peer, w: &Workspace) -> Vec<String> {
-    let mut command = offers::command(w, &peer.root);
+    let mut command = host_command(w, "fixture");
     if peer.root.join("change-path").exists() {
         command.splice(0..0, [
             "/bin/sh".into(), "-ec".into(), r#"
