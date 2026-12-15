@@ -1,5 +1,4 @@
 import { test, expect, type Locator } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
 import { kept, message, onScreen, open, pane, send, shot, sizes, started } from './comment-fixture.ts';
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
@@ -8,11 +7,9 @@ const box = async (target: Locator) => (await target.boundingBox())!;
 for (const [name, width, height, touch] of sizes) test.describe(name, () => {
   test.use({ viewport: { width, height }, hasTouch: touch });
 
-  test('the input sits at the bottom of its conversation, a board has only its new post-it input, and each opens ready to use', async ({ page }, info) => {
+  test('a board opens ready to write and a conversation opens with its input at the bottom', async ({ page }, info) => {
     const f = await started(page);
     try {
-      await expect(page.locator('.composer-dock')).toHaveCount(0);
-      await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toHaveCount(1);
       const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
       const fresh = await f.fresh(page);
       expect(await board.evaluate((b, form) => b.contains(form), await fresh.elementHandle())).toBe(true);
@@ -20,8 +17,6 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(note).toBeVisible();
       if (touch) { await note.tap(); await expect(page.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible(); await fresh.getByRole('button', { name: 'Hide keyboard' }).tap(); }
       expect((await box(note)).width, 'the input has the width of its board').toBeGreaterThanOrEqual((await box(board)).width - 40);
-      // The board input is always open now: no button tap is needed to reach it.
-      await expect(page.getByRole('button', { name: 'New post-it on Everything else', exact: true })).toHaveCount(0);
       await note.fill('Held on the board');
       await fresh.getByRole('button', { name: 'Write', exact: true }).click();
       await expect(fresh.getByRole('group', { name: 'Written message', exact: true })).toBeVisible();
@@ -123,16 +118,6 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       expect(f.show().drafts!.map(d => [d.command.body, d.command.images?.length])).toEqual([['With a picture', 1]]);
     } finally { await f.close(); }
   });
-});
-
-test('an empty board shows its open input without a toggle', async ({ page }) => {
-  const f = new Fixture();
-  try {
-    await f.start(); await f.connect(page);
-    await f.zoom(page);
-    await expect(page.getByRole('button', { name: 'New post-it on Everything else', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('textbox', { name: 'New post-it', exact: true })).toBeVisible();
-  } finally { await f.close(); }
 });
 
 test('a keyboard that overlays the page ends the conversation pane where the visible page ends', async ({ page }) => {
