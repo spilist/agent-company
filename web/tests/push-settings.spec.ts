@@ -173,7 +173,8 @@ test('level 0 offers enrollment before the first decision and preserves existing
       Object.defineProperty(navigator, 'standalone', { value: !!sessionStorage.getItem('standalone') });
     });
     await f.connect(page);
-    const area = page.locator('main.workspace');
+    // Enrollment belongs to the Decisions section, not to the request field's attachment controls.
+    const area = page.locator('main.workspace').getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const button = area.getByRole('button', { name: 'Enable decision alerts on this device' });
     await expect(area).toContainText('No device has decision alerts enabled');
     await expect(area).toContainText('Add this page to your Home Screen');
