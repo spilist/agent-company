@@ -39,7 +39,7 @@ async function checkStack(page: Page, atlas = false) {
     const errors: string[] = [];
     if (Math.abs(root.getBoundingClientRect().right - root.parentElement!.getBoundingClientRect().right) > 1) errors.push('unused space outside the stack');
     if (style.backgroundColor !== canvas) errors.push('stage background');
-    const peers = root.querySelectorAll('.composer, .composer .text, .composer .row, .board-section, .section-title, [data-decision], [data-goal], .waiting .row, [data-owed], .also, .changed');
+    const peers = root.querySelectorAll('.composer, .board-section, .section-title, [data-decision], [data-goal], .waiting .row, [data-owed], .also, .changed');
     for (const el of peers) {
       const rect = el.getBoundingClientRect();
       if (Math.abs(rect.left - left) > 1 || Math.abs(rect.right - right) > 1) errors.push(`${el.className} edges ${rect.left}–${rect.right}, expected ${left}–${right}`);
@@ -51,6 +51,9 @@ async function checkStack(page: Page, atlas = false) {
       }
       if (paint.backgroundImage !== 'none') errors.push(`${el.className} background image`);
     }
+    // The request controls share the input's line inside one field instead of a separate row of scattered buttons.
+    const text = root.querySelector('.composer:not(.board-keyboard) .text'), row = root.querySelector('.composer:not(.board-keyboard) .row');
+    if (text && row && row.getBoundingClientRect().top >= text.getBoundingClientRect().bottom) errors.push('request controls below the input');
     return { width: right - left, overflow: root.scrollWidth - root.clientWidth, errors };
   });
   if (page.viewportSize()!.width >= 1280) expect(layout.width).toBeGreaterThan(720);
