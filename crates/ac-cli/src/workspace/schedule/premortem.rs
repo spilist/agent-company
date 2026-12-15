@@ -39,7 +39,7 @@ fn pause(
     pickup: bool,
 ) -> Result<Option<Value>> {
     // The pool's thread hold on ready work (`idle_offer`) pauses its pickup check alike.
-    if pickup && threads.iter().any(|t| t.id == task && t.hold_seconds > 0) {
+    if pickup && threads::task_held(threads, task) {
         let (reason, by) = threads::hold_detail(db, task)?.unwrap_or_default();
         return Ok(Some(json!({"hold":reason,"by":by})));
     }

@@ -110,7 +110,11 @@ impl super::GoalWork {
         }
     }
 
+    /// A recorded hold on ready work comes before an earlier start, as the pool lists it.
     pub(in crate::workspace) fn step(&self) -> Option<&str> {
+        if self.held && self.phase == Phase::Ready {
+            return Some(&self.standing);
+        }
         if !self.undecided
             && let Some(start) = &self.start
         {

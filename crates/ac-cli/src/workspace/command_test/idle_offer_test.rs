@@ -205,7 +205,7 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         (response.status().as_u16(), tag, body)
     };
     // Only the slot, worker record and peer ledger may change during these comparisons.
-    let _journal = w.hold_revision();
+    let journal = w.hold_revision();
     let settled = || {
         let (_, tag, _) = read("none");
         assert_eq!(read(&tag).0, 304);
@@ -353,6 +353,34 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
     assert_eq!(work(&view, &free)["standing"], "Ready for pickup");
     assert!(work(&view, &free).get("start").is_none());
     assert!(held(&view, &free).is_none());
+    let turn = |view: &Value, task: &str| {
+        view["goals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|goal| goal["pulse"]["turns"].as_array().unwrap())
+            .find(|turn| turn["task"] == task)
+            .unwrap()
+            .clone()
+    };
+    let hold = |thread: &str, seconds: u64| json!({"operation":"hold","thread":thread,"seconds":seconds,"reason":"Wait for the gate"});
+    // Holds are journal writes; the comparisons below resume without any.
+    drop(journal);
+    // A hold on the task's own conversation wins over the earlier start on every reader.
+    w.apply("hold-slot", "commander", hold(&in_slot, 60));
+    let both = w.show();
+    let wait = "Respect the recorded wait and check its release";
+    assert_eq!(turn(&both, &in_slot)["step"], wait);
+    assert_eq!(held(&both, &in_slot).unwrap()["kind"], "hold");
+    w.apply("release-slot", "commander", hold(&in_slot, 0));
+    // A hold on another conversation about the task holds nothing, on the pool as on the home.
+    let side = w.apply("side", "commander", json!({"operation":"discuss","target":{"kind":"task","id":free},"body":"Aside.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
+    w.apply("hold-side", "commander", hold(&side, 60));
+    let aside = w.show();
+    assert_eq!(candidates(&aside), vec![json!(free)]);
+    assert_eq!(turn(&aside, &free)["next"], "take");
+    w.apply("release-side", "commander", hold(&side, 0));
+    let _journal = w.hold_revision();
     // A start rewrites its worker record without a journal write; the conditional read sees it.
     let held_tag = settled();
     std::fs::write(

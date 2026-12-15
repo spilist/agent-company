@@ -458,11 +458,9 @@ pub fn goals(
                         since: None,
                         why: None,
                     };
-                    let hold = threads
-                        .iter()
-                        .any(|t| t.id == task.id && t.hold_seconds > 0);
                     row.apply_hold(
-                        task.state.phase == crate::journal::generated::Phase::Ready && hold,
+                        task.state.phase == crate::journal::generated::Phase::Ready
+                            && super::threads::task_held(threads, &task.id),
                     );
                     row
                 })

@@ -15,7 +15,6 @@
 
 use super::board::{Goal, ThreadView, generated};
 use super::task_time;
-use super::types::Target;
 use crate::journal::generated::Phase;
 use crate::journal::types::{Journal, Outcome, Task};
 use serde::Serialize;
@@ -128,8 +127,8 @@ pub fn project(
         .map(|w| w.task.as_str())
         .collect();
     for thread in threads {
-        if let Target::Task { id } = &thread.thread.target {
-            held_seconds.insert(id.as_str(), thread.thread.hold_seconds);
+        if let Some(id) = super::threads::own_task(&thread.thread) {
+            held_seconds.insert(id, thread.thread.hold_seconds);
         }
     }
     let mut goals: Vec<GoalOffer> = Vec::new();

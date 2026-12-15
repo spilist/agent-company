@@ -310,10 +310,10 @@ pub(super) fn snapshot(
     };
     let mut hold_details = HashMap::new();
     for thread in &threads {
-        if let super::types::Target::Task { id } = &thread.thread.target
+        if let Some(id) = super::threads::own_task(&thread.thread)
             && let Some(detail) = super::threads::hold_detail(&tx, &thread.thread.id)?
         {
-            hold_details.insert(id.clone(), detail);
+            hold_details.insert(id.to_owned(), detail);
         }
     }
     let idle_offer = super::idle_offer::project(&journal, &threads, &goals, &hold_details);
