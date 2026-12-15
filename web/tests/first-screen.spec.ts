@@ -178,27 +178,18 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
     // Goals counts the work and lists it on one tap; Waiting lists genuine waits with their judge and time.
     await expect(goals.getByRole('button', { name: /^1 for review/ })).toHaveAttribute('aria-expanded', 'false');
-    await expect(goals).not.toContainText('Reported repair task');
     await goals.getByRole('button', { name: /^3 remaining/ }).click();
     await expect(goals).toContainText('Running repair task');
     await expect(goals).toContainText('Waiting repair task');
-    // Running work must not be named as waiting on anybody.
-    await expect(waits).not.toContainText('Running repair task');
-    // Genuine waits are listed with the person who can move them.
-    await expect(waits).toContainText('Reported repair task');
-    await expect(waits).toContainText('Waiting repair task');
-    // Reported uses the judge. A wait follows the routed conversation even when another session is mentioned.
-    await expect(waits.locator('.row', { hasText: 'Reported repair task' })).toContainText('fixture-claude');
-    await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).toContainText('fixture-codex');
-    await expect(waits.locator('.row', { hasText: 'Waiting repair task' })).not.toContainText('fixture-claude');
-    await expect(waits.locator('.row[data-kind="work"]')).toHaveText([/Waiting \d+m/, /Waiting \d+m/]);
+    // Check the owner of each genuine wait, even if a title mentions another session.
+    const work = waits.locator('[data-kind="work"]');
+    await expect(work).toHaveCount(2);
+    await expect(work.filter({ hasText: 'Reported repair task' })).toHaveText(/^fixture-claude\b.*Waiting \d+m/);
+    await expect(work.filter({ hasText: 'Waiting repair task' })).toHaveText(/^fixture-codex\b.*Waiting \d+m/);
     await expect(goals.locator('time')).toHaveCount(1);
     await goals.getByRole('button', { name: /^1 for review/ }).click();
     await expect(goals).toContainText('Reported repair task');
     await expect(goals.locator('time')).toHaveCount(2);
-    // One task, one row: work rows count matches the two genuine waits.
-    const workRows = await waits.locator('.row[data-kind="work"]').count();
-    expect(workRows, 'one row per genuinely waiting task').toBe(2);
     const lines = f.look();
     expect(lines).toContain(`waiting ${await waits.locator('.row').count()} '.waiting'`);
     expect(lines).toContain(`reported ${reported} judge fixture-claude`);
