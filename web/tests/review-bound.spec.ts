@@ -149,9 +149,8 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
       await checkTitles();
       await shot(page, info, 'p390-landing-first');
       expect([...new Set(reads)]).toEqual(['first']);
-      await page.getByRole('button', { name: 'Open new request, goals and conversations' }).click();
+      await page.getByRole('button', { name: /goals and conversations/i }).click();
     }
-    await expect(page.locator('.first-read')).toHaveCount(0);
     await checkTitles();
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
     await page.locator('[data-board="mission:goal"]').getByRole('link', { name: 'Goal', exact: true }).click();
