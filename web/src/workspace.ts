@@ -19,7 +19,15 @@ export type Capability = 'create' | 'work' | 'manage' | 'assess' | 'publish';
 export interface Grant { id: string; issuer: string; session: string; scope: { kind: 'company' } | { kind: 'target'; key: string }; capabilities: Capability[]; source: Source; reason: string; recorded_at: string; revoked_at: string | null; revocation_reason: string | null }
 export interface Commission { id: string; role: 'main'; sessions: string[]; scope: Grant['scope']; capabilities: Capability[]; source: Source; reason: string; generation: number; session: string | null; revoked_at: string | null; revocation_reason: string | null }
 export interface Frame { id: string; thread: string; actor: string; basis: KnowledgeBasis; title: string; summary: string; next: string; attention: 'owner' | 'main' | 'commander' | 'none'; links: Target[]; evidence: { reference: string; observation: string }[]; recorded_at: string }
-export interface Goal { mission: string; repository: string; title: string; closed: boolean; met: number; dropped: number; untouched: boolean; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; undecided: boolean; conditions: { text: string; square: Square }[] }[] }
+/** A goal's pulse as the server derives it (Lean `pulseTurn`, `turnNext`, `turnSince`, `acceptedBefore`, `pulseShown`): accepted of all uncancelled tasks, a linked accepted result and, oldest first, whose turn each unfinished task is. */
+export interface Pulse {
+  met: number; total: number; more: number; latest_known: boolean;
+  last: { task: string; title: string; thread: string | null; at: string | null; by: string | null } | null;
+  turns: { task: string; title: string; repository: string; thread: string | null; turn: 'judge' | 'worker' | 'pickup'; who: string | null; main: boolean; former: boolean; next: 'assess' | 'resume' | 'work' | 'take'; why: string | null; since: string | null; dated_by: 'report' | 'sortie' | 'reopened' }[];
+}
+export interface Goal { mission: string; repository: string; title: string; closed: boolean; met: number; dropped: number; untouched: boolean; pulse?: Pulse; work: { task: string; repository: string; title: string; judge: string; phase: string; label: string; standing: string; undecided: boolean; conditions: { text: string; square: Square }[]; accepted?: { at: string; by: string }; since?: string; why?: string }[] }
+/** The installed build of this store, stated apart from acceptance; `confirmed` when its measured start matches it. */
+export interface Installed { rev: string; confirmed: boolean }
 export type Square = 'met' | 'unmet' | 'undecided' | 'dropped';
 /** A whiteboard of level 0 as the server draws it: its key is its address, and each conversation is on exactly one. */
 export interface Whiteboard { key: string; kind: 'goal' | 'area' | 'other'; repository: string | null; title: string; threads: string[]; goals: string[]; readings: string[] }
@@ -60,7 +68,7 @@ export interface Machine {
 }
 export type BoardWait =
   | { kind: 'needs'; thread: string; session: string | null }
-  | { kind: 'work'; thread: string | null; session: string | null; mission: string; task: string; title: string; phase: 'reported' | 'waiting'; standing: string };
+  | { kind: 'work'; thread: string | null; session: string | null; mission: string; task: string; title: string; phase: 'reported' | 'waiting'; standing: string; since?: string | null; why?: string | null; pulsed?: boolean };
 interface InstallSample {
   rev: string; at: number; ms: number; local_ms?: number;
   ci?: { pr: number; run: number; queue_seconds: number; run_seconds: number };
@@ -77,6 +85,7 @@ export interface Workspace {
   schema: 'ac.workspace.v3'; actor: string; files?: string | null; overlord?: string | null; panes?: Record<string, { host: string; pane: string }>; journal: BoardJournal; sessions: Session[]; grants: Grant[]; commissions: Commission[]; frames: Frame[]; questions: Question[]; decisions?: Decision[]; interpretations: Interpretation[];
   stats?: Stats;
   perf?: { history?: InstallSample[]; level: 'ok' | 'attention' | 'unknown'; summary: string; rev: string | null; ms: number | null; prev_ms: number | null; ratio: number | null; stale: boolean };
+  installed?: Installed | null;
   schedules?: Schedule[];
   threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[]; owed: OwedWiki[]; decisions_made: DecisionMade[]; report_reviews?: ReportReview[] };
   terminal_openings?: TerminalOpening[];
@@ -98,9 +107,11 @@ export interface Workspace {
 and so does the first read of a phone, which carries nothing else. */
 export interface Listing {
   actor: string; overlord?: string | null;
-  sessions: Pick<Session, 'id' | 'label'>[];
+  sessions: Pick<Session, 'id' | 'label' | 'engine'>[];
   questions: Question[]; decisions?: Decision[]; threads: Thread[];
-  goals: Pick<Goal, 'mission' | 'repository' | 'title' | 'closed'>[];
+  /** Every goal by name; a goal still on the goal overview also carries its pulse. */
+  goals: (Pick<Goal, 'mission' | 'repository' | 'title' | 'closed'> & { pulse?: Pulse })[];
+  installed?: Installed | null;
   boards: Workspace['boards']; repositories: Repository[];
   frames: Pick<Frame, 'id' | 'title'>[];
   comments: Pick<Comment, 'thread' | 'body'>[];
@@ -262,4 +273,10 @@ export const targetOf = (board: Whiteboard): Target | null => board.kind === 'go
 export function boardOf(data: Workspace, key: string): Board | undefined {
   const found = data.boards.list.find(b => b.key === key); const target = found && targetOf(found);
   return found && target ? { key, target, title: found.title, threads: found.threads.flatMap(id => data.threads.filter(t => t.id === id)) } : undefined;
+}
+/** How long ago a recorded time was, in whole minutes, hours and days, never negative. */
+export function elapsed(since: string, now: number): string {
+  const minutes = Math.max(0, Math.floor((now - Date.parse(since)) / 60000));
+  const [days, hours] = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24];
+  return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
 }

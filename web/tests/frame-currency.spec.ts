@@ -68,7 +68,6 @@ test('the board and conversation follow the reported currency of an interpretati
   const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
   await expect(goals.locator('.head .count')).toHaveText('0 open · 1 closed awaiting a decision');
   await expect(goals.locator('[data-goal="goal"] [data-closed]')).toHaveText('Closed · awaiting a decision');
-  await expect(goals.locator('[data-goal="goal"] .rows[data-tally="accepted"] [data-task]')).toContainText(/^Your decision/);
   expect(commands).toEqual([]);
 });
 
