@@ -66,7 +66,7 @@
         {#if question.state === 'mending'}<b role="status">Redoing with {actorName(data, question.actor)}{thread.status.state === 'question_stale' ? ' · Premise changed' : ''}</b>{/if}
         {#if question.supersedes}<span class="replaces">This question replaces an earlier decision.</span>{/if}
         <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {waited(since)}</time>
-        {#if home && !repository}<span class="name"><span class="label">Repository</span> <a class="product" aria-label={home} href={repositoryAddress(root, home)} title={home} onclick={e => inside(e, () => enter?.(home))}><span>{home.slice(0, 3)}</span><span><bdi dir="ltr">{home.slice(3)}</bdi></span></a></span>{/if}
+        {#if home && !repository}<span class="name"><span class="label">Repository</span> <a class="product" aria-label={home} href={repositoryAddress(root, home)} title={home} onclick={e => inside(e, () => enter?.(home))}><span>{home.slice(0, 7)}</span><span><bdi dir="ltr">{home.slice(7)}</bdi></span></a></span>{/if}
         <span class="name"><span class="label">{goal ? 'Goal' : 'Board'}</span> <a href={addressOf(data, root, keyOfTarget(data, board))} title={goal?.title ?? parentTitle(data, thread.target)} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span>
       </p>
     </article>
@@ -99,8 +99,10 @@
     .facts .name { position: relative; min-width: 0; display: flex; align-items: center; gap: var(--g2); }
     .facts .label { flex: none; white-space: nowrap; }
     .facts a { display: block; min-width: 0; line-height: var(--tap); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .facts .product { display: flex; }
-    .product span + span { direction: rtl; overflow: hidden; text-overflow: ellipsis; }
+    /* When the name cannot fit, give each end the full width of the same touch target. */
+    .facts .product { display: flex; flex-wrap: wrap; align-content: center; min-height: var(--tap); line-height: calc(var(--tap) / 2); }
+    .product span { overflow: hidden; text-overflow: ellipsis; }
+    .product span + span { direction: rtl; }
     .also { padding-top: var(--g6); padding-bottom: var(--g6); }
   }
   @media (max-width: 650px) {
