@@ -222,3 +222,64 @@ fn five_report_ordering_experiment_counts_publications_and_wait() {
     assert_eq!(items.len(), 1);
     assert!(matches!(items[0].1.report.as_str(), "third-report"));
 }
+
+fn status(clear: bool, needs_main: bool, reviewed: bool, base: Base) -> Status {
+    Status {
+        clear,
+        needs_main,
+        reviewed,
+        base,
+    }
+}
+
+/// The truth table is `serialParked` in Landing.lean. Only the adapter around it is local:
+/// the pre-upgrade preflight, the Base mapping and the bound over the other reports.
+#[test]
+fn the_adapter_keeps_preflight_unknown_bases_and_the_bound() {
+    // A pre-upgrade check without a receipt resumes preflight once, only on the current base.
+    assert!(!status(false, true, false, Base::Current).parked(true));
+    assert!(status(false, true, false, Base::Unknown).parked(false));
+    assert!(status(false, true, true, Base::Unknown).parked(false));
+    let awaiting = ["first-report".to_owned()];
+    // Without a survey, or with another report awaiting, nothing re-enters.
+    assert!(other_awaiting(None, "second-report"));
+    assert!(other_awaiting(Some(&awaiting), "second-report"));
+    // The awaiting report itself does not block its own re-entry.
+    assert!(!other_awaiting(Some(&awaiting), "first-report"));
+    assert!(!other_awaiting(Some(&[]), "second-report"));
+    // A check that cannot be read counts as awaiting; a cleared or held one does not.
+    let reports = ["broken", "held", "waiting"].map(|n| format!("{n}-report"));
+    let statuses: [std::result::Result<Option<Status>, ()>; 3] = [
+        Err(()),
+        Ok(Some(status(false, false, true, Base::Unknown))),
+        Ok(Some(status(false, true, true, Base::Current))),
+    ];
+    let found = awaiting_of(reports.iter().zip(statuses));
+    assert_eq!(found, ["broken-report", "waiting-report"]);
+}
+
+#[test]
+fn only_local_history_that_descends_from_the_base_counts_as_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path();
+    let git = |args: &[&str]| crate::slots::line(repo, args).unwrap();
+    git(&["init", "-qb", "main"]);
+    git(&["config", "user.name", "Worker"]);
+    git(&["config", "user.email", concat!("worker@", "example.test")]);
+    let commit = |name: &str| {
+        std::fs::write(repo.join(name), name).unwrap();
+        git(&["add", name]);
+        git(&["commit", "-qm", name]);
+        git(&["rev-parse", "HEAD"])
+    };
+    let parked = commit("parked");
+    let main = commit("merged");
+    git(&["switch", "-qc", "rewound", &parked]);
+    let elsewhere = commit("elsewhere");
+    assert_eq!(relation(repo, &parked, &parked), Base::Current);
+    assert_eq!(relation(repo, &parked, &main), Base::Moved);
+    // A rewound or replaced main, or an unknown object, is not evidence of a move.
+    assert_eq!(relation(repo, &main, &parked), Base::Unknown);
+    assert_eq!(relation(repo, &main, &elsewhere), Base::Unknown);
+    assert_eq!(relation(repo, &"0".repeat(40), &main), Base::Unknown);
+}

@@ -1,4 +1,5 @@
 //! Review snapshots schedule work. They never authorize a merge.
+use super::stale::{Base, Status, awaiting_of, other_awaiting, relation};
 use super::{Result, Work, generated, manual, serial};
 use crate::{
     storage,
@@ -6,7 +7,11 @@ use crate::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use std::{cell::OnceCell, path::Path};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::HashMap,
+    path::Path,
+};
 
 pub(in crate::workspace) fn prepare(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY, snapshot TEXT NOT NULL) STRICT;
@@ -182,10 +187,86 @@ fn in_transaction(db: &Connection, root: &Path, actor: &str) -> Result<Value> {
 #[derive(Default)]
 pub(super) struct Pass {
     view: OnceCell<std::result::Result<Value, String>>,
+    main: OnceCell<std::result::Result<String, String>>,
+    bases: RefCell<HashMap<String, Base>>,
+    /// The candidates' saved checks. Without them every other report is assumed to await.
+    parked: OnceCell<Vec<(Work, Value)>>,
+    /// Reports awaiting main's choice on the current base, read once and only when needed.
+    awaiting: OnceCell<Vec<String>>,
     pub reasons: Vec<String>,
 }
 
 impl Pass {
+    /// An unreadable fetched main is reported, and the wait is kept.
+    fn base(&self, check: &Value) -> Result<Base> {
+        let Some(base) = check["base"].as_str().filter(|b| super::oid(b)) else {
+            return Ok(Base::Unknown);
+        };
+        let main = self
+            .main
+            .get_or_init(|| super::notice::main_ref().map_err(|e| e.to_string()))
+            .as_ref()
+            .map_err(|error| format!("Fetched main unreadable, decision kept waiting. {error}"))?;
+        if base == main {
+            return Ok(Base::Current);
+        }
+        let mut bases = self.bases.borrow_mut();
+        if let Some(known) = bases.get(base) {
+            return Ok(*known);
+        }
+        let known = relation(&serial::checkout()?, base, main);
+        bases.insert(base.to_owned(), known);
+        Ok(known)
+    }
+
+    /// None when the check no longer belongs to the task's latest report.
+    fn status(&self, view: &Value, work: &Work, check: &Value) -> Result<Option<Status>> {
+        let report = manual::report(view, &work.task)?;
+        if report["id"] != work.report {
+            return Ok(None);
+        }
+        let choice = manual::installation(
+            view,
+            &work.task,
+            report,
+            &check["screens"],
+            serial::mode(report).as_deref() == Some("decision"),
+            check["head"].as_str().ok_or("Missing decision head")?,
+        )?;
+        // Only a missing main choice can depend on the base; nothing else reads main.
+        let base = if !choice.clear && choice.needs_main {
+            self.base(check)?
+        } else {
+            Base::Unknown
+        };
+        Ok(Some(Status {
+            clear: choice.clear,
+            needs_main: choice.needs_main,
+            reviewed: check.get("review").is_some(),
+            base,
+        }))
+    }
+
+    /// Keep the candidates' saved checks so the first stale check can bound re-entry.
+    pub fn survey(&self, parked: Vec<(Work, Value)>) {
+        let _ = self.parked.set(parked);
+    }
+
+    /// Reports awaiting main's choice on the current base. A check that cannot be read counts as
+    /// awaiting, so an unknown never lets a second report re-enter.
+    fn awaiting(&self, view: &Value) -> Option<&[String]> {
+        let parked = self.parked.get()?;
+        let awaiting = self.awaiting.get_or_init(|| {
+            awaiting_of(
+                parked
+                    .iter()
+                    .filter(|(_, check)| check["ready"] == false)
+                    .map(|(work, check)| (&work.report, self.status(view, work, check))),
+            )
+        });
+        Some(awaiting)
+    }
+
     pub fn waiting(
         &self,
         db: Option<&Connection>,
@@ -208,28 +289,21 @@ impl Pass {
             })
             .as_ref()
             .map_err(String::as_str)?;
-        let report = manual::report(view, &work.task)?;
-        if report["id"] != work.report {
+        let Some(status) = self.status(view, work, check)? else {
             return Ok(false);
+        };
+        // Only a stale check that could re-enter needs to know about the others.
+        let other = status.base != Base::Moved || other_awaiting(self.awaiting(view), &work.report);
+        let parked = status.parked(other);
+        if parked
+            && status.needs_main
+            && status.reviewed
+            && status.base == Base::Current
+            && let Some(db) = db
+        {
+            super::notice::tell(db, view, work, check)?;
         }
-        let choice = manual::installation(
-            view,
-            &work.task,
-            report,
-            &check["screens"],
-            serial::mode(report).as_deref() == Some("decision"),
-            check["head"].as_str().ok_or("Missing decision head")?,
-        )?;
-        if choice.needs_main {
-            // A pre-upgrade check lacks the verified receipt. Resume preflight once.
-            if check.get("review").is_none() {
-                return Ok(!super::notice::current_base(check)?);
-            }
-            if let Some(db) = db {
-                super::notice::tell(db, view, work, check)?;
-            }
-        }
-        Ok(!choice.clear)
+        Ok(parked)
     }
 }
 
