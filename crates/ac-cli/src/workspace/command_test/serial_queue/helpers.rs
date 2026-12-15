@@ -113,6 +113,7 @@ pub(super) fn twice(root: &Path, marker: &str) {
 pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let captures = repo.join(".git/ac-screens");
+    let held = [1, 2, 3, 4].map(|i| i.to_string().repeat(40));
     let unsent = || {
         assert!(!repo.join(".git/ac-landing-pending").exists());
         assert!(!root.join("sent").exists());
@@ -120,6 +121,12 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
     wait(root, "wrong trial", || log().contains("differ from Verify"));
     unsent();
     assert!(!captures.exists() && !root.join("failed-builds").exists());
+    // Four comparisons are waiting for a decision. Their evidence holds no slot, so the fifth
+    // comparison below still starts.
+    for name in &held {
+        fs::create_dir_all(captures.join(name)).unwrap();
+        fs::write(captures.join(name).join("screens.json"), name).unwrap();
+    }
     run(
         repo,
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
@@ -170,7 +177,14 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
         log()
     );
     assert_eq!(log().matches("Screen browser failed").count(), 1);
-    assert_eq!(fs::read_dir(&captures).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(&captures).unwrap().count(), 5);
+    assert!(captures.join(merged).join("screens.json").is_file());
+    for name in &held {
+        assert_eq!(
+            fs::read(captures.join(name).join("screens.json")).unwrap(),
+            name.as_bytes()
+        );
+    }
     let slots: Value =
         serde_json::from_slice(&fs::read(root.join("builtin-slots/state.json")).unwrap()).unwrap();
     assert!(
