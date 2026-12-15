@@ -12,6 +12,7 @@ pub(super) fn every(
 ) {
     std::thread::spawn(move || {
         let mut rest: Option<(_, SystemTime, Option<SystemTime>)> = None;
+        let mut last_error = None;
         loop {
             let (revision, now) = (storage::revision(&store).ok(), SystemTime::now());
             if revision.is_none()
@@ -20,9 +21,16 @@ pub(super) fn every(
                 })
             {
                 rest = match pass(&store) {
-                    Ok(wait) => wait.map(|wait| (revision, now, now.checked_add(wait))),
+                    Ok(wait) => {
+                        last_error = None;
+                        wait.map(|wait| (revision, now, now.checked_add(wait)))
+                    }
                     Err(error) => {
-                        eprintln!("Agent Company could not {work}: {error}");
+                        let message = error.to_string();
+                        if last_error.as_ref() != Some(&message) {
+                            eprintln!("Agent Company could not {work}: {message}");
+                            last_error = Some(message);
+                        }
                         None
                     }
                 };

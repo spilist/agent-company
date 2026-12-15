@@ -41,11 +41,11 @@
   }
 </script>
 
-{#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
 <section class="decisions board-section" aria-label="Decisions waiting for you">
   <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
     {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => expanded = !expanded)}>History</button>{/if}
   </p>
+  {#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
   {#if expanded && archive}
     <DecisionHistory data={archive} {root} {repository} {navigate} />
   {/if}
@@ -80,6 +80,7 @@
   .head { gap: 0 var(--g3); align-items: center; }
   .past { margin: calc(-1 * var(--g3)) 0 calc(-1 * var(--g3)) auto; min-height: var(--tap); padding: 0; border: 0; background: transparent; text-decoration: underline; }
   .none { color: var(--dim); }
+  @media (max-width: 500px) { .none { order: 1; flex-basis: 100%; } }
   .decision { border-left: 6px solid var(--need); display: grid; gap: var(--g3); }
   .ask { margin: 0; font-size: var(--fs-read); line-height: 1.5; color: var(--fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .ask.whole { display: block; -webkit-line-clamp: none; line-clamp: none; overflow: visible; }

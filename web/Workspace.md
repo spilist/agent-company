@@ -300,7 +300,14 @@ The commander changes the limit in the company panel (gear button) or with `{\"k
 ## Daily retro
 
 The daily retro appears first on the Everything else board. It summarizes the window's accepted work, waiting reports and commander answers, all open promises and available goal capacity. Legacy activity is estimated from task names until a migration ledger exists.
-Main uses this record to choose the next work. A scheduled retro leaves earlier decisions alone and requires no reply.
+For each [PR friction cause](../docs/Landing.md#pr-friction) first recorded on a task since the previous retro body, the retro lists the cumulative distinct tasks and their first comment IDs.
+The first retro uses its stated time window. Later retros follow comment order so that delays and observations within the same second cannot skip or repeat a cause.
+A later observation supersedes an explicit smooth run. Silence leaves the outcome unknown.
+When a cause reaches two tasks, main checks the cited reproductions and records one change, its owner, baseline and next comparable task on that retro.
+When that task reports, main adds the owner’s result to the same conversation with the task and evidence IDs, cost before and after, and whether friction recurred. Keep an unobserved result open.
+When the cause is a redundant check, link the existing test review and its result instead of collecting checks again.
+
+Main uses this record to choose the next work. A scheduled retro leaves earlier decisions alone and requires no commander reply.
 The commander changes the schedule in the company panel (gear button) or with `{\"key\": \"set-retro\", \"command\": {\"operation\": \"retro\", \"hour\": 9, \"minute\": 0, \"period_hours\": 24, \"reason\": \"…\"}}`; the hour is 0 to 23(KST), the minute 0 to 59 and the period 1 to 168 hours, and a reason is required. This is the only operation that changes the schedule.
 `ac workspace show` carries the schedule and the boldest retro under `retro`.
 
@@ -527,6 +534,7 @@ A whiteboard's address is `/agent-company/BOARD` and a conversation's is `/agent
 Selecting a whiteboard or conversation changes the address, so reload, a sent link and the browser's back keep the place, and back climbs one level at a time.
 A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows level 0 with a not-found notice.
 The Agent Company favicon gains a red dot while a decision waits.
+On the company board the request field groups attachment, Write and Send. The Decisions section below owns device enrollment.
 At company level, [decision alerts](src/DecisionPush.svelte) show the commander retrying and unconfirmed deliveries across the workspace.
 Before the first decision, the page shows when no device is enabled or the count is unknown. Supported browsers offer enrollment to an unregistered device without prompting for permission until the commander taps.
 While a decision waits, the page shows historical losses separately and checks this browser’s enrollment even when another device is enabled.

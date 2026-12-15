@@ -174,7 +174,7 @@ pub(crate) fn uncommitted(tree: &Path) -> Result<String> {
     line(tree, &["status", "--porcelain", "--untracked-files=normal"])
 }
 
-fn unreferenced(tree: &Path) -> Result<bool> {
+pub(crate) fn unreferenced(tree: &Path) -> Result<bool> {
     Ok(git(tree, &["for-each-ref", "--count=1", "--contains", "HEAD"])?.is_empty())
 }
 const UNFINISHED: [&str; 6] = [
