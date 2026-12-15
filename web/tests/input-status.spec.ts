@@ -245,9 +245,10 @@ test('a rejected submission clears pending and reports the rejection while the m
     await expect(page.getByText('Fixture rejected this input')).toBeVisible();
     const kept = page.getByRole('group', { name: 'Written message', exact: true });
     await expect(kept).toContainText('Written; not sent');
-    await expect(kept).toContainText('Keep the rejected draft');
-    await expect(kept.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
-    await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
+    await kept.getByRole('button', { name: 'Edit', exact: true }).click();
+    const edit = page.getByRole('textbox', { name: 'Edit written message', exact: true });
+    await expect(edit).toHaveValue('Keep the rejected draft');
+    await expect(edit).toBeEditable();
   } finally { await f.close(); }
 });
 

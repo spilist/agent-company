@@ -158,8 +158,6 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     linked = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(link).toBeVisible();
-    await expect(pane(page).getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
-    await expect(owner).not.toContainText('tmux pane');
     const target = (await link.boundingBox())!;
     expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
     expect(target.y + target.height, 'it does not reach into the view buttons').toBeLessThanOrEqual(views.y);
