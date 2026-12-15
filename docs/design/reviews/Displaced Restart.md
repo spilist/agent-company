@@ -40,11 +40,11 @@ The assignment fence refused the stale repair, and the waiting-only proof never 
 Its theorems show that leaving reported for ready at the same revision is exactly a reject, and that a step keeping the generation leaves an idle task idle.
 The second is proved for one step; together with the handwritten assignment fence, which needs the restart's report to be latest, it is why an overtaken attempt is not assigned.
 Both cases release the same way, so a reject at the same revision is recognised from the revision alone, without reading assessments.
-A slot whose checked-out commit is on no branch is never released this way, because releasing would strand the commit after the pane closed.
+A slot whose checked-out commit is unreachable from any Git ref is never released this way, because releasing would strand the commit after the pane closed.
 Run `cargo xtask rust-test --test workspace-command revised_repair`.
 The real supervisor starts the repair for a failed check; after a reject alone or a reject and a revision, a pass closes the pane, a later one revokes the grant and releases the slot, and one other seat worker takes the latest requirements.
-A repair still owed, a claim by another session after the reject, a committed own assignment, local changes, another provider session, an unconfirmed pane and a commit on no branch each keep the slot.
-Comparing a repair as a wait, requiring a later revision, dropping the assignment receipt check or the branch check, and ignoring uncertain waits each fail these tests.
+A repair still owed, a claim by another session after the reject, a committed own assignment, local changes, another provider session, an unconfirmed pane and a commit unreachable from any Git ref each keep the slot.
+Comparing a repair as a wait, requiring a later revision, dropping the assignment receipt check or the Git reachability check, and ignoring uncertain waits each fail these tests.
 The production slot that showed the defect is not observed here; it is expected to release through its own pass after installation.
 Independent review is warranted because closing a pane or revoking a grant on an ambiguous observation can interrupt work.
 
@@ -57,4 +57,4 @@ The Lean idle rule covers these phases and the generation proof excludes a later
 A restart can run in the checkout itself (Claude) or its parent (Codex).
 Deriving the checkout by appending `tree` to the working directory made a retained Claude commit look unreachable and repeated the refused assignment.
 Both observations now use the checkout from the slot claim and require the recorded directory to match one of the two launch locations.
-The accepted repair case replays a Claude launch record, while cancellation still exercises the parent directory.
+The accepted repair case replays a Claude launch record, with a second pane in the parent. Cancellation exercises a Codex launch under a symlinked slot root.

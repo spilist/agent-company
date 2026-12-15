@@ -167,15 +167,13 @@ impl Restart<'_> {
         let path = credentials::path(store, Some(name))?;
         let keyless = matches!(fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
         // Claude starts inside the checkout, Codex in its parent. Only the held slot owns the path.
-        let cwd = Path::new(record["cwd"].as_str().ok_or("Missing worker directory")?);
-        if cwd != tree && tree.parent() != Some(cwd) {
+        let cwd = record["cwd"].as_str().ok_or("Missing worker directory")?;
+        if !super::window::launch_dir(tree, cwd) {
             return Ok(false);
         }
         let same_pane = panes
             .iter()
-            .filter(|p| {
-                p.pane == record["pane"] || p.cwd == record["cwd"] || Path::new(&p.cwd) == tree
-            })
+            .filter(|p| p.pane == record["pane"] || super::window::launch_dir(tree, &p.cwd))
             .all(|p| {
                 !facts.gone
                     && p.pane == record["pane"]

@@ -82,7 +82,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         let current = overlord::sessions(&base)?;
         if !restart.displaced(&tree, &now, &facts, &current)?
             || (!facts.gone && !current.iter().any(|p| here(&p)))
-            || !matches!(held(name)?, (ref claim, _, _, ref current) if claim == &token && current == &record)
+            || !matches!(held(name)?, (ref claim, ref checkout, _, ref current) if checkout == &tree && claim == &token && current == &record)
             || !slots::uncommitted(&tree)?.is_empty()
         {
             return Err("Restart evidence changed; keeping the slot".into());
@@ -271,7 +271,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             let live = super::reclaim::live_in_slot(
                 &base,
                 record["cwd"].as_str().unwrap_or_default(),
-                &tree.display().to_string(),
+                &tree,
             )?;
             if let Some((pane_id, agent_name)) = live {
                 let _ = super::reclaim::show_live_agent(

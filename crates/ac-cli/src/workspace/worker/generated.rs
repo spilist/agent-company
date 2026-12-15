@@ -146,7 +146,7 @@ pub fn overtaken(phase: Phase, repair: bool, paused: bool, shipped: bool, before
     })
 }
 
-/// `referenced`: the slot's HEAD is on some branch, so releasing the slot cannot strand the
+/// `referenced`: a Git ref reaches the slot's HEAD, so releasing the slot cannot strand the
 /// checked-out commit after the pane was closed and the grant revoked.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]

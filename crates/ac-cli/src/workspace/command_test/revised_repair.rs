@@ -70,7 +70,18 @@ fn rejected_repair(case: Repair) {
     let base = "b".repeat(40);
     let state = json!({"exists":true,"head":commit,"base":base,"conflict":false,"tested_head":commit,"tested_base":base,"tested_merge":"c".repeat(40),"ci":"failure"});
     fs::write(root.join("landing-state"), state.to_string()).unwrap();
-    let cwd = root.join("slots/1");
+    let mut slots = root.join("slots");
+    if matches!(case, Repair::Cancelled) {
+        let real = root.join("real-slots");
+        if slots.exists() {
+            fs::rename(&slots, &real).unwrap();
+        } else {
+            fs::create_dir(&real).unwrap();
+        }
+        std::os::unix::fs::symlink(&real, &slots).unwrap();
+        slots = real;
+    }
+    let cwd = slots.join("1");
     let shell = pane(
         "%5",
         "shell",
@@ -172,6 +183,15 @@ fn rejected_repair(case: Repair) {
         assert!(!refused.status.success());
         assert!(live(&w));
         assert!(!closed());
+        if matches!(case, Repair::Accepted) {
+            let mut other = agent("other");
+            other["pane"] = json!("%9");
+            other["cwd"] = json!(tree.parent().unwrap());
+            stand.set(vec![agent("native"), other]);
+            let _ = run();
+            assert!(!closed(), "another worker still occupies the slot parent");
+            stand.set(vec![agent("native")]);
+        }
         let observed = run();
         assert!(observed.status.success(), "{}", String::from_utf8_lossy(&observed.stderr));
         assert!(closed());

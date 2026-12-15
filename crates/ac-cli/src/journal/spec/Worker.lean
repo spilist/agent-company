@@ -196,7 +196,7 @@ theorem idle_stays_idle_within_a_generation (s next : AcJournal.State) (i : AcJo
           AcJournal.Action.rule] <;>
         split at h <;> simp_all <;> omega
 
-/-- `referenced`: the slot's HEAD is on some branch, so releasing the slot cannot strand the
+/-- `referenced`: a Git ref reaches the slot's HEAD, so releasing the slot cannot strand the
     checked-out commit after the pane was closed and the grant revoked. -/
 def restartEvidence (exact ready keyless unowned samePane referenced : Bool) : Bool :=
   exact && ready && keyless && unowned && samePane && referenced
