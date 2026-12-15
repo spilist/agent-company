@@ -250,6 +250,30 @@ theorem serial_repair_requires_finding (held proven installed conflict blocker o
   simp only [serialAction] at h
   split at h <;> grind
 
+/-- A parked decision waits only on the base it was integrated on. When main has moved past it,
+it may re-enter the lane if its only blocker is main's missing choice and no other report already
+waits for main's choice on the current base. A moved base is known only from local Git; an unknown
+base keeps the wait. Re-entry builds a new integration, so no earlier approval applies to it. -/
+def serialParked (clear needsMain moved otherAwaiting : Bool) : Bool :=
+  !clear && !(needsMain && moved && !otherAwaiting)
+
+theorem serial_reentry_exactly (clear needsMain moved other : Bool) :
+    serialParked clear needsMain moved other = false ↔
+      clear = true ∨ (needsMain = true ∧ moved = true ∧ other = false) := by
+  cases clear <;> simp [serialParked, and_assoc]
+
+/-- A report re-enters only without a pending question, a commander hold or unsettled
+question, and without any recorded commander or main choice. -/
+theorem reentry_preserves_every_recorded_hold (p s r h u : Bool) (c m : Option Bool)
+    (moved other : Bool)
+    (free : serialParked false (needsMainInstall p s r h u c m) moved other = false) :
+    p = false ∧ h = false ∧ u = false ∧ c = none ∧ m = none ∧ moved = true ∧ other = false := by
+  cases hn : needsMainInstall p s r h u c m
+  · simp [serialParked, hn] at free
+  · obtain ⟨-, rfl, rfl, rfl, rfl, rfl⟩ := notice_requires_missing_choice p s r h u c m hn
+    simp [serialParked, hn] at free
+    exact ⟨rfl, rfl, rfl, rfl, rfl, free.1, free.2⟩
+
 /-- Scan in delivery order after the reservation and any in-flight publication.
 A candidate must improve strictly on the current choice to displace it. -/
 def serialPrefer (parked empty ready priorReady : Bool) (attempts prior : Nat) : Bool :=
@@ -428,6 +452,7 @@ rust_module rules where
   emit_fn installDecision
   emit_fn installClear
   emit_fn needsMainInstall
+  emit_fn serialParked
   emit_fn displacesCommander
   emit_fn manualClear
   emit_fn reviewReplay

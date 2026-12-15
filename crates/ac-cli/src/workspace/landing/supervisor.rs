@@ -205,6 +205,17 @@ fn tick(
         let held = checkout.join(super::manual::PENDING).try_exists()?;
         let installing = root.join("landing-install.json").try_exists()?;
         checks::recover(&tx, &candidates, held, installing)?;
+        // An unreadable saved check is held by selection; for the bound it counts as awaiting.
+        pass.survey(
+            candidates
+                .iter()
+                .map(|(_, work)| {
+                    let check = checks::snapshot(&tx, work)
+                        .unwrap_or_else(|_| serde_json::json!({"ready": false}));
+                    (work.clone(), check)
+                })
+                .collect(),
+        );
         let holds = checks::select(&tx, &mut candidates, held || installing, |work, check| {
             if check["ready"] != false {
                 return false;
