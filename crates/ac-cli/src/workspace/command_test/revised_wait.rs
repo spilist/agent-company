@@ -177,8 +177,9 @@ fn revised_wait(case: Recovery) {
         assert!(stand.posts(200).iter().all(|p| p["text"] != "x"));
         return;
     }
+    fs::write(tree.join(".worker/.ac/status"), "0").unwrap();
+    stand.set(vec![shell.clone()]);
     assert!(run().status.success());
-
     assert_eq!(stand.posts(200).last().unwrap()["text"], "x");
     stand.set(vec![]);
     if matches!(case, Recovery::Twice) {

@@ -201,7 +201,7 @@ theorem idle_stays_idle_within_a_generation (s next : AcJournal.State) (i : AcJo
 def restartEvidence (exact ready keyless unowned samePane referenced : Bool) : Bool :=
   exact && ready && keyless && unowned && samePane && referenced
 
-/-- Only a proven, displaced restart can stand as marked without an exit file. -/
+/-- The original registration can outlive its assignment opportunity. -/
 def displaced (f : Facts) (proven : Bool) : Bool :=
   proven && !f.marked && !f.dirty && !f.taken && !f.assigned &&
     (f.gone || (f.matching && (f.certain || f.exited)))
@@ -252,6 +252,17 @@ def Standing.act : Standing → Act
   | .finishing => .wait
   | .working => .wait
   | _ => .look
+
+/-- Losing an assignment says nothing about a draft in the running CLI. -/
+def restartStanding (gone exited rested : Bool) : Standing :=
+  if gone then (if exited then .released else .vanished)
+  else if exited then .ended
+  else if rested then .finished else .working
+
+theorem restart_cleanup_needs_exit (gone exited rested : Bool) :
+    let act := (restartStanding gone exited rested).act
+    (act = .close ∨ act = .release) ↔ exited = true := by
+  cases gone <;> cases exited <;> cases rested <;> decide
 
 def Standing.says : Standing → String
   | .released => "Ended: the pane is gone and the slot is released"
@@ -348,6 +359,7 @@ rust_module rules where
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand
+  emit_fn restartStanding
   emit_fn limitAlert
   emit_fn limitNotice
   emit_fn limitEpisode

@@ -171,7 +171,8 @@ The order is register, grant, assign, then the credential file, so a worker that
 A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
 The same starter must repeat that `pass`, because the stored register and grant requests name it.
 
-If main overtakes a restart before it is assigned, the next pass can close the exact keyless startup pane and later revoke its task grant and release its clean slot.
+If main overtakes a restart before assignment, a busy agent keeps its pane. An idle one receives only a guarded exit request for its exact session. A draft or an unreadable input blocks the request.
+Only after enter records the child’s exit can a pass close the remaining shell or, once the pane is gone, revoke the grant and release the clean slot.
 A delivered repair can be overtaken by rejection or acceptance. Cancellation and a later revision also displace an unassigned repair or paused restart.
 The [reproduction](<../../../../../docs/design/reviews/Displaced Restart.md>) covers the order of events.
 The reservation must still match the name, report and trigger. The task must be ready, accepted or cancelled in the same work generation with no newer report or claim. Acceptance keeps the original report. The registration and sole work grant must belong to this launch.

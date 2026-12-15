@@ -89,10 +89,11 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         }
         Ok(())
     };
-    let standing = super::generated::stand(&Facts {
-        marked: marked || displaced,
-        ..facts
-    });
+    let standing = if displaced {
+        super::generated::restart_standing(facts.gone, facts.exited, facts.rested)
+    } else {
+        super::generated::stand(&facts)
+    };
     let mut act = super::generated::standing_act(standing);
     let mut says = super::generated::standing_says(standing);
     let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {
@@ -222,6 +223,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             credentials::key(store, Some(name))?;
         }
         (Act::Exit, Some(pane), _) => {
+            if displaced {
+                recheck()?;
+            }
             let agent = record["agent"].as_str().unwrap_or_default();
             let worker = ac_agents::worker::worker(agent).ok_or("AGENT is not a known agent")?;
             let exit = worker.exit;
@@ -246,7 +250,10 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             };
             if !refused {
                 super::reclaim::clear_exit_refusals(&files, endpoint, starter, name, acting, &view);
-                fs::write(files.join("exit"), "")?;
+                // A displaced restart waits for enter's child status even after a guarded send.
+                if !displaced {
+                    fs::write(files.join("exit"), "")?;
+                }
             } else {
                 let reason = refusal.unwrap_or_else(|| "exit not typed".to_owned());
                 if super::reclaim::record_exit_refusal(

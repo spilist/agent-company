@@ -17,7 +17,11 @@ The task had returned to ready and the grant existed without a credential.
 
 ## Observation and limits
 
-Only a proven displaced attempt can substitute for the exit mark on that pass.
+A displaced registration can still have an active turn or an unsent draft.
+In the accepted repair fixture, the previous implementation closed the busy Claude pane.
+The Lean theorem `restart_cleanup_needs_exit` covers all combinations of pane presence, child exit and rest.
+The process fixture checks the remaining boundary. Overlord refuses the session-bound exit on a draft.
+Even a successful request followed by an empty pane listing keeps the grant until the child status arrives.
 The process fixture observes the close command and exercises recovery from committed requests whose replies are unavailable to the next pass.
 It observes a replacement starting in the same slot, receiving its key and taking the revised requirements.
 Further revisions before or after the close still release the slot, and the replacement takes the latest requirements.
@@ -42,7 +46,7 @@ The second is proved for one step; together with the handwritten assignment fenc
 Both cases release the same way, so a reject at the same revision is recognised from the revision alone, without reading assessments.
 A slot whose checked-out commit is unreachable from any Git ref is never released this way, because releasing would strand the commit after the pane closed.
 Run `cargo xtask rust-test --test workspace-command revised_repair`.
-The real supervisor starts the repair for a failed check; after a reject alone or a reject and a revision, a pass closes the pane, a later one revokes the grant and releases the slot, and one other seat worker takes the latest requirements.
+The real supervisor starts the repair for a failed check; after a reject alone or a reject and a revision, a pass closes the shell after the child exits, a later one revokes the grant and releases the slot, and one other seat worker takes the latest requirements.
 A repair still owed, a claim by another session after the reject, a committed own assignment, local changes, another provider session, an unconfirmed pane and a commit unreachable from any Git ref each keep the slot.
 Comparing a repair as a wait, requiring a later revision, dropping the assignment receipt check or the Git reachability check, and ignoring uncertain waits each fail these tests.
 The production slot that showed the defect is not observed here; it is expected to release through its own pass after installation.
@@ -51,7 +55,7 @@ Independent review is warranted because closing a pane or revoking a grant on an
 A consumer can also accept a delivered result or cancel the task after the restart registered and before assignment.
 The assignment fence then refuses the operation, while the old recovery path required a ready task.
 In both cases the next pass kept attempting an impossible assignment.
-The two finished_repair cases in revised_repair.rs follow the refusal through close, grant revocation and the actual slot inventory.
+The two finished_repair cases in revised_repair.rs follow the refusal through a guarded exit, grant revocation and the actual slot inventory.
 The Lean idle rule covers these phases and the generation proof excludes a later claim.
 
 A restart can run in the checkout itself (Claude) or its parent (Codex).

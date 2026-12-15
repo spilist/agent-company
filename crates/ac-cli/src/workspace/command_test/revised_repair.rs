@@ -192,10 +192,27 @@ fn rejected_repair(case: Repair) {
             assert!(!closed(), "another worker still occupies the slot parent");
             stand.set(vec![agent("native")]);
         }
-        let observed = run();
-        assert!(observed.status.success(), "{}", String::from_utf8_lossy(&observed.stderr));
-        assert!(closed());
+        // The registration is obsolete, but an exact live pane can still contain a draft.
+        assert!(run().status.success());
+        assert!(!closed(), "the agent is still working");
+        let mut idle = agent("native");
+        idle["state"] = json!("idle");
+        idle["task"]["finished_at"] = json!(1);
+        stand.set(vec![idle]);
+        stand.answers(Some((409, "agent input is not clear")));
+        let _ = run();
+        let denied = stand.posts(409);
+        assert_eq!(denied.last().unwrap()["expect_session_id"], "native");
+        assert_eq!(denied.last().unwrap()["expect_idle"], true);
+        assert!(!closed() && live(&w) && !tree.join(".worker/.ac/exit").exists());
+        stand.answers(None);
+        assert!(run().status.success());
+        assert_eq!(stand.posts(200).last().unwrap()["expect_idle"], true);
+        assert!(!closed());
         stand.set(vec![]);
+        assert!(!run().status.success(), "a missing listing is not an exit");
+        assert!(live(&w));
+        fs::write(tree.join(".worker/.ac/status"), "0").unwrap();
         assert!(run().status.success());
         assert!(!live(&w));
         assert!(!w.credential(name).exists());
@@ -251,6 +268,8 @@ fn rejected_repair(case: Repair) {
         stand.set(vec![agent("native")]);
     }
     let revised = w.basis();
+    fs::write(tree.join(".worker/.ac/status"), "0").unwrap();
+    stand.set(vec![shell.clone()]);
     assert!(run().status.success());
     assert_eq!(stand.posts(200).last().unwrap()["text"], "x");
     stand.set(vec![]);

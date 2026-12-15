@@ -154,7 +154,7 @@ pub fn restart_evidence(exact: bool, ready: bool, keyless: bool, unowned: bool, 
     ((((exact && ready) && keyless) && unowned) && same_pane) && referenced
 }
 
-/// Only a proven, displaced restart can stand as marked without an exit file.
+/// The original registration can outlive its assignment opportunity.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn displaced(f: &Facts, proven: bool) -> bool {
@@ -241,6 +241,25 @@ pub fn stand(f: &Facts) -> Standing {
         Standing::Quit
     } else if f.rested {
         Standing::Stalled
+    } else {
+        Standing::Working
+    }
+}
+
+/// Losing an assignment says nothing about a draft in the running CLI.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn restart_standing(gone: bool, exited: bool, rested: bool) -> Standing {
+    if gone {
+        if exited {
+            Standing::Released
+        } else {
+            Standing::Vanished
+        }
+    } else if exited {
+        Standing::Ended
+    } else if rested {
+        Standing::Finished
     } else {
         Standing::Working
     }
@@ -436,6 +455,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
+        "restart_standing" => restart_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "limit_alert" => limit_alert(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "limit_notice" => limit_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "limit_episode" => limit_episode(&<String>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2])).show(),
