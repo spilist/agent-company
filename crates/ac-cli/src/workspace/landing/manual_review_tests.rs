@@ -270,3 +270,113 @@ fn queue_requires_approval_for_this_integration_even_without_pixel_changes() {
             .contains("Merge tree differs")
     );
 }
+
+#[test]
+fn silence_requires_two_internal_passes_and_a_fresh_main_judgment() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fake(dir);
+    let gh = GitHub {
+        repository: REPO,
+        executable: &dir.join("gh"),
+    };
+    let work = crate::workspace::landing::Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: TRIAL.into(),
+    };
+    let candidate = Integration {
+        final_check: false,
+        work: &work,
+        head: HEAD,
+        base: BASE,
+        tree: TREE,
+    };
+    let mut view = workspace();
+    view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
+    approve(&mut view);
+    let run = |v: &Value| {
+        submit(
+            &gh,
+            &dir.join("hold"),
+            "task",
+            7,
+            true,
+            Source::Queue(&candidate),
+            || Ok(v.clone()),
+        )
+    };
+    for name in ["comments", "reviews", "inline"] {
+        store(dir, name, json!([]));
+    }
+    let clock = dir.join(format!(
+        "ac-review-wait-{}",
+        crate::storage::digest(b"task")
+    ));
+    assert!(review_pending(&*run(&view).unwrap_err()));
+    let mut start: Value = serde_json::from_slice(&fs::read(&clock).unwrap()).unwrap();
+    start["since"] = json!(1000);
+    start["tick"] = json!(start["tick"].as_i64().unwrap() - 1_200_000_000_000_i64);
+    fs::write(&clock, start.to_string()).unwrap();
+    let evidence = crate::workspace::landing::absence::collect(&gh, dir, &work, 7, HEAD, BASE)
+        .unwrap()
+        .evidence;
+    for passes in [json!(null), json!(["one", " one "]), json!(["one", "two"])] {
+        view["comments"][1]["body"] =
+            json!(json!({"verdict":"pass","review":evidence,"internal_passes":passes}).to_string());
+        let actual = run(&view).unwrap();
+        if passes == json!(["one", "two"]) {
+            assert_eq!(actual["ready"], true, "{actual}");
+        } else {
+            assert!(
+                actual["review_request"]
+                    .as_str()
+                    .unwrap()
+                    .contains("internal_passes")
+            );
+        }
+    }
+    // A later interval after a reset can start at the same UTC millisecond.
+    let mut restarted = start.clone();
+    restarted["tick"] = json!(start["tick"].as_i64().unwrap() + 1);
+    fs::write(&clock, restarted.to_string()).unwrap();
+    let actual = run(&view).unwrap();
+    assert!(actual["review_request"].is_string(), "{actual}");
+    for channel in ["reviews", "inline", "comments"] {
+        fs::write(&clock, start.to_string()).unwrap();
+        store(
+            dir,
+            channel,
+            json!([{"id":12,"user":{"login":"spilist"},"body":"Review in progress"}]),
+        );
+        assert!(review_pending(&*run(&view).unwrap_err()));
+        assert!(!clock.exists());
+        store(dir, channel, json!([]));
+        assert!(review_pending(&*run(&view).unwrap_err()));
+    }
+    for channel in ["comments", "reviews", "inline"] {
+        fs::write(&clock, start.to_string()).unwrap();
+        store(dir, channel, json!(null));
+        assert!(!review_pending(&*run(&view).unwrap_err()));
+        assert!(!clock.exists());
+        store(dir, channel, json!([]));
+    }
+    for index in 0..8 {
+        let mut other = start.clone();
+        other["revision"][index] = json!("replaced");
+        fs::write(&clock, other.to_string()).unwrap();
+        assert!(review_pending(&*run(&view).unwrap_err()));
+    }
+    store(
+        dir,
+        "comments",
+        json!([{"id":13,"user":{"login":"spilist"},"body":ready_review("Blocker arrived")}]),
+    );
+    assert!(
+        run(&view).unwrap()["review_request"]
+            .as_str()
+            .unwrap()
+            .contains("issuecomment-13")
+    );
+    assert!(!dir.join("sent").exists());
+}

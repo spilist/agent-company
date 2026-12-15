@@ -190,3 +190,19 @@ The three cases now share the red-main observation loop and its deadline, then c
 A missing notice still fails the test.
 The changed-head cases have no required review notice and keep their separate negative check.
 The serial queue fixture already waits for the pending review and checks the published branches.
+
+## Repeated clock readings
+
+The [silence interval](../../Landing.md#queue-silence-interval) needs a fresh main decision after every reset.
+The first implementation timed the wait with the monotonic clock but identified its start in the receipt by UTC milliseconds alone.
+A reset followed by clock rollback could give a later interval the same timestamp on the same boot.
+The [collector](../../../crates/ac-cli/src/workspace/landing/absence.rs) then produced identical evidence, so the [verdict check](../../../crates/ac-cli/src/workspace/landing/external.rs) accepted the old decision.
+
+To reproduce, keep the task, PR, revision, boot and UTC start fixed and replace the saved monotonic start with a different elapsed sample.
+Before the fix, the [submission fixture](../../../crates/ac-cli/src/workspace/landing/manual_review_tests.rs) returned `ready=true`.
+The existing forward clock jump test covered duration alone.
+The receipt now includes the monotonic start in its digest, so the same submission requests review.
+The merge and installation checks share the collector.
+Manual submission uses the external discussion identity and has no timer.
+The [serial fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) also injects an inline comment between merge and installation and checks that installation waits for a new judgment.
+These tests use local doubles and simulated samples.

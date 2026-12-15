@@ -84,11 +84,17 @@ pub(super) fn snapshot(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Decision {
+    internal_passes: Option<[String; 2]>,
     review: crate::journal::Evidence,
     verdict: String,
 }
 
 impl Receipt {
+    fn internal(&self) -> bool {
+        self.evidence["observation"]
+            .as_str()
+            .is_some_and(|s| s.starts_with(super::absence::LABEL))
+    }
     pub fn matches(&self, row: &Value) -> bool {
         self.evidence == *row
     }
@@ -106,9 +112,15 @@ impl Receipt {
         });
         let choice = latest.and_then(|c| {
             let decision: Decision = serde_json::from_str(c["body"].as_str()?).ok()?;
+            let distinct = decision.internal_passes.is_some_and(|[a, b]| {
+                !a.trim().is_empty() && !b.trim().is_empty() && a.trim() != b.trim()
+            });
             generated::review_current(
                 c["amended"].is_null(),
                 self.matches(&serde_json::to_value(decision.review).ok()?),
+                self.internal(),
+                decision.verdict == "pass",
+                distinct,
             )
             .then_some(decision.verdict)
         });
@@ -126,6 +138,11 @@ impl Receipt {
         } else {
             // The notice key hashes this detail. A restored discussion needs a new
             // notice after an intervening decision, but repeated polls replay it.
+            let instruction = if self.internal() {
+                "Read two independent internal reviews of this integration. For pass include their distinct references as internal_passes per docs/Landing.md for"
+            } else {
+                "Read the review and replies, then record pass/blocker/unknown per docs/Landing.md for"
+            };
             let since = latest
                 .and_then(|c| c["sequence"].as_u64())
                 .map(|n| format!(" after review record {n}"))
@@ -133,7 +150,7 @@ impl Receipt {
             (
                 "unknown".into(),
                 format!(
-                    "Main review required for {task} report {report}{since}. Read the review and replies, then record pass/blocker/unknown per docs/Landing.md for {evidence}"
+                    "Main review required for {task} report {report}{since}. {instruction} {evidence}"
                 ),
             )
         }

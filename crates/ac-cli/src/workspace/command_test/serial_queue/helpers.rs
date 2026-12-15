@@ -1,5 +1,8 @@
 use super::{Workspace, run};
+#[path = "silence.rs"]
+mod silence;
 use serde_json::{Value, json};
+pub(super) use silence::{elapsed, judge_silence, notice};
 use std::{
     fs,
     path::Path,
