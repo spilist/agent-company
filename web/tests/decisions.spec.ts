@@ -502,6 +502,30 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await expect(searching.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link').first()).toContainText('Make first use work');
     await expect(searching).toHaveURL(`${f.origin}/agent-company/`);
     await fourth.close();
+    // Opening the menu after reading in place is kept when a retried board read lands meanwhile.
+    const fifth = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const browsing = await fifth.newPage();
+    await login(browsing, f);
+    let retried: () => void = () => {};
+    const retry = new Promise<void>(resolve => { retried = resolve; });
+    let tries = 0;
+    await browsing.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] !== 'board') return route.continue();
+      if (++tries === 1) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      await retry;
+      await route.continue();
+    });
+    await browsing.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
+    await expect(browsing.getByRole('status').filter({ hasText: 'The full board could not be read' })).toBeVisible();
+    await browsing.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
+    await expect(browsing.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^Close/ })).toBeVisible();
+    await browsing.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    const landed = browsing.waitForResponse(response => response.url().endsWith('/api/state') && response.request().headers()['ac-view'] === 'board' && response.ok());
+    retried();
+    await landed;
+    await expect(browsing.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
+    await expect(browsing).toHaveURL(`${f.origin}/agent-company/`);
+    await fifth.close();
 
     // A refused key clears the first view; another identity then sees only its own decisions.
     const other = await phone.newPage();
