@@ -5,12 +5,15 @@ import Delivery.Hold
 
 namespace AcDelivery
 
-/-- OpenCode has no guarded composer observation. Its worker must explicitly read
-selected task input before a report, even during a provisional send. -/
-def needsReadReceipt (engine : String) : Bool := engine == "opencode"
+/-- Of the selected task messages, OpenCode must read all. Other workers must
+read main and commander texts posted or corrected during this sortie. -/
+def needsReadReceipt (engine actor : String) (main : Bool) (taken written : Nat) : Bool :=
+  engine == "opencode" || ((main || actor == "commander") && taken < written)
 
-theorem only_opencode_requires_a_read_receipt (engine : String) :
-    needsReadReceipt engine = true ↔ engine = "opencode" := by simp [needsReadReceipt]
+theorem read_receipt_exactly (engine actor : String) (main : Bool) (taken written : Nat) :
+    needsReadReceipt engine actor main taken written = true ↔
+      engine = "opencode" ∨ ((main = true ∨ actor = "commander") ∧ taken < written) := by
+  simp [needsReadReceipt]
 
 /-- A debt gate may block only while the advertised escape command is available. -/
 def debtGate (owed escape : Bool) : Bool := owed && escape

@@ -1,5 +1,4 @@
 use super::{Connection, Result, generated, main_history, ws_generated};
-use rusqlite::OptionalExtension;
 
 // A provisional send counts for delivery, never for a worker read.
 macro_rules! selected {
@@ -59,28 +58,52 @@ const UNCONFIRMED: &str = selected!(
 );
 
 /// Check in the report transaction so an intervening post or edit forces another read.
-pub(in crate::workspace) fn check_report(db: &Connection, task: &str, session: &str) -> Result<()> {
+pub(in crate::workspace) fn check_report(
+    db: &Connection,
+    task: &str,
+    session: &str,
+    sortie: &str,
+) -> Result<()> {
     let engine = super::store::load_session(db, session)?.engine;
-    if !generated::needs_read_receipt(&engine) {
-        return Ok(());
-    }
+    // Only the request log orders takes, posts and edits together. Neither the
+    // per-table sequences nor timestamps can distinguish all three events.
+    let taken = u64::try_from(db.query_row(
+        "SELECT sequence FROM workspace_requests WHERE key=?1",
+        [sortie.strip_prefix("ws-").unwrap_or(sortie)],
+        |r| r.get::<_, i64>(0),
+    )?)?;
     rules(db)?;
     super::prior::refresh(db)?;
     let mut missing = db.prepare(&format!(
-        "SELECT c.id {UNCONFIRMED} ORDER BY c.sequence LIMIT 1"
+        "SELECT c.id,c.actor,c.main_author,COALESCE((
+            SELECT sequence FROM workspace_requests WHERE key=COALESCE(
+                (SELECT id FROM workspace_amendments WHERE sequence=c.latest),c.id)
+        ),0) {UNCONFIRMED} ORDER BY c.sequence"
     ))?;
     let mut assigned = db.prepare(
         "SELECT id FROM workspace_threads WHERE session=?1
         AND json_extract(target,'$.kind')='task' AND json_extract(target,'$.id')=?2 ORDER BY rowid",
     )?;
+    let mut unread = Vec::new();
     for thread in assigned.query_map([session, task], |r| r.get::<_, String>(0))? {
         let thread = thread?;
-        if let Some(id) = missing
-            .query_row([thread.as_str(), session], |row| row.get::<_, String>(0))
-            .optional()?
-        {
-            return Err(format!("Before reporting, read message {id} on {thread} with ac workspace show and acknowledge the digest you read as {session}. Then retry the report.").into());
+        let mut rows = missing.query([thread.as_str(), session])?;
+        while let Some(row) = rows.next()? {
+            let actor: String = row.get(1)?;
+            let written = u64::try_from(row.get::<_, i64>(3)?)?;
+            if generated::needs_read_receipt(&engine, &actor, row.get(2)?, taken, written) {
+                unread.push(format!("{} on {thread}", row.get::<_, String>(0)?));
+            }
         }
+    }
+    if !unread.is_empty() {
+        return Err(format!(
+            "Before reporting, read {} in one fresh ac workspace show ENDPOINT KEY. \
+             Apply corrections and recheck affected work. As {session}, use ac workspace apply \
+             ENDPOINT KEY FILE for each acknowledge request with a fresh key, thread, comment id \
+             and digest (amended.digest or source.snapshot) from that reading, then retry the report.",
+            unread.join(", ")
+        ).into());
     }
     Ok(())
 }
