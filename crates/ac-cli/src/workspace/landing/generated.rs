@@ -226,12 +226,18 @@ pub fn serial_priority(ready: bool, clear: bool, approved: bool, current: bool) 
     }
 }
 
-/// Scan in delivery order after the reservation and any in-flight publication.
-/// A candidate must improve strictly on the current choice to displace it.
+/// Deliveries use journal sequence and turn zero. A claim follows all deliveries
+/// through the current sequence and breaks ties by durable claim order.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn serial_prefer(parked: bool, empty: bool, priority: u64, previous: u64, attempts: u64, prior: u64) -> bool {
-    !parked && ((empty || (previous < priority)) || ((priority == previous) && (attempts < prior)))
+pub fn serial_earlier(seq: u64, turn: u64, other: u64, prior: u64) -> bool {
+    (seq < other) || ((seq == other) && (turn < prior))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_prefer(parked: bool, empty: bool, priority: u64, previous: u64, earlier: bool) -> bool {
+    !parked && ((empty || (previous < priority)) || ((priority == previous) && earlier))
 }
 
 /// A finished attempt or a hold without outstanding work gives up priority.
@@ -565,7 +571,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "serial_load" => serial_load(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "serial_turn" => serial_turn(Case::read(&args[0]), Case::read(&args[1])).show(),
         "serial_priority" => serial_priority(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "serial_prefer" => serial_prefer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "serial_earlier" => serial_earlier(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "serial_prefer" => serial_prefer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "serial_release" => serial_release(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "main_red" => main_red(&<Option<String>>::read(&args[0])).show(),
         "infra_failure" => infra_failure(&<Option<String>>::read(&args[0])).show(),
