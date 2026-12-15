@@ -10,6 +10,12 @@ use std::{
 
 const CONTROL: &str = ".ac";
 
+/// Launch adapters use the canonical checkout or its parent. Both belong to the slot.
+pub(super) fn launch_dir(tree: &Path, cwd: &str) -> bool {
+    let dir = Path::new(cwd);
+    dir == tree || tree.parent() == Some(dir)
+}
+
 /// A worker already running during upgrade keeps its original control directory.
 pub(super) fn control(tree: &Path) -> std::io::Result<PathBuf> {
     let work = tree.join(".worker");
@@ -74,6 +80,11 @@ pub(super) fn prompt_tail(
     prompt
 }
 
+pub(super) enum Window {
+    Started(Value, PathBuf),
+    Held(Value),
+}
+
 /// Claims a slot labelled NAME, writes the prompt and record, asks overlord for a window beside
 /// TARGET and types the enter line. With `seat`, keeps that store's start ledger in step.
 pub(super) fn window(
@@ -84,7 +95,7 @@ pub(super) fn window(
     tail: &str,
     mut record: Value,
     seat: Option<&Path>,
-) -> std::result::Result<(Value, PathBuf), StartFailure> {
+) -> std::result::Result<Window, StartFailure> {
     let forget = || {
         if let Some(store) = seat {
             seat::forget_requested(store, name);
@@ -127,15 +138,22 @@ pub(super) fn window(
     let (begun, _) = begin(&record, &tree, &files).map_err(StartFailure::held)?;
     let cwd = begun.cwd.to_string_lossy();
     let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
+    let release_slot = || {
+        slots::release(claim["token"].as_str().unwrap_or_default(), false)
+            .map_err(StartFailure::held)
+    };
     save(&record).map_err(StartFailure::held)?;
     let release = |error: String| {
-        slots::release(claim["token"].as_str().unwrap_or_default(), false)
-            .map_err(StartFailure::held)?;
+        release_slot()?;
         forget();
         Err(StartFailure {
             message: format!("No window was created; the slot is released: {error}"),
         })
     };
+    if let Some(hold) = super::machines::network::before_start(&record)? {
+        release_slot()?;
+        return Ok(Window::Held(hold));
+    }
     let pane = match overlord::create(base, &request, target, &cwd) {
         Ok(pane) => pane,
         Err(overlord::CreateError::Down(error)) => return release(error.to_string()),
@@ -177,6 +195,11 @@ pub(super) fn window(
         "exec '{}' worker enter {name}",
         ac.to_string().replace('\'', "'\\''")
     );
+    if let Some(hold) = super::machines::network::before_start(&record)? {
+        // The shell exists. Let the ordinary identity-checked close and release finish it.
+        fs::write(files.join("exit"), "network hold").map_err(StartFailure::held)?;
+        return Ok(Window::Held(hold));
+    }
     if let Some(refusal) =
         overlord::keys(base, &pane, None, &request, &line).map_err(StartFailure::held)?
     {
@@ -184,5 +207,5 @@ pub(super) fn window(
             "The enter line was not typed: {refusal}"
         )));
     }
-    Ok((record, files))
+    Ok(Window::Started(record, files))
 }

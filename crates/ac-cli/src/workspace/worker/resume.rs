@@ -1,5 +1,5 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
-use super::{Result, client, generated, pass, start, sweep};
+use super::{Result, client, generated, holdings, pass, start, sweep};
 use crate::{slots, storage};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
@@ -10,28 +10,15 @@ use std::{
 };
 
 pub(crate) fn held() -> Result<Vec<(String, Option<String>)>> {
-    let list = slots::list()?;
-    let mut found = Vec::new();
-    for slot in list["slots"].as_array().into_iter().flatten() {
-        let (Some(owner), Some(tree)) = (slot["owner"].as_str(), slot["tree"].as_str()) else {
-            continue;
-        };
-        let record = fs::read(super::window::control(Path::new(tree))?.join("worker.json"));
-        let task = record
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .and_then(|record| record["task"].as_str().map(str::to_owned));
-        found.push((owner.to_owned(), task));
-    }
-    Ok(found)
+    Ok(holdings::slot_holders(&slots::list()?)?
+        .into_iter()
+        .map(|slot| (slot.owner, slot.task))
+        .collect())
 }
 
 /// Local slots and open peer reservations: every starter on the controller must see both.
 pub(crate) fn held_all(store: &Path) -> Result<Vec<(String, Option<String>)>> {
-    let mut all = held()?;
-    let peers = super::machines::host::open(store)?;
-    all.extend(peers.into_iter().map(|row| (row.name, Some(row.task))));
-    Ok(all)
+    Ok(holdings::locked(store)?.into_held())
 }
 
 pub(crate) fn prefix(task: &str) -> String {
@@ -46,10 +33,22 @@ pub(super) fn serialize_launches(store: &Path) -> Result<fs::File> {
 
 /// Include a partially recorded automatic start when looking for a collision.
 pub(super) fn already_held(held: &[(String, Option<String>)], task: &str, automatic: bool) -> bool {
+    holder(held, task, automatic).is_some()
+}
+
+/// The first holder `already_held` finds: a session named for the task, or one whose record
+/// names it.
+pub(crate) fn holder<'a>(
+    held: &'a [(String, Option<String>)],
+    task: &str,
+    automatic: bool,
+) -> Option<&'a str> {
     let prefix = prefix(task);
-    held.iter().any(|(owner, held_task)| {
-        owner.starts_with(&prefix) || (automatic && held_task.as_deref() == Some(task))
-    })
+    held.iter()
+        .find(|(owner, held_task)| {
+            owner.starts_with(&prefix) || (automatic && held_task.as_deref() == Some(task))
+        })
+        .map(|(owner, _)| owner.as_str())
 }
 
 pub(super) fn launch_lock(store: &Path, task: &str, automatic: bool) -> Result<fs::File> {

@@ -146,15 +146,6 @@ pub(super) fn evidence(store: &Path) -> Option<Vec<PeerStart>> {
 }
 
 /// The seat reason for a task a peer holds: the worker, host and reservation time.
-pub(in crate::workspace::worker) fn held_reason(store: &Path, task: &str) -> Option<String> {
-    let peer = open(store).ok()?.into_iter().find(|r| r.task == task)?;
-    let since = resume::until_text(peer.reserved_at);
-    Some(format!(
-        "peer_held {task}: {} on {} since {since}",
-        peer.name, peer.host
-    ))
-}
-
 fn named_row(db: &Connection, name: &str) -> Result<Option<Reservation>> {
     Ok(db
         .query_row(&format!("{COLUMNS} WHERE name=?1"), [name], read)

@@ -1,9 +1,14 @@
 //! Review snapshots schedule work. They never authorize a merge.
+use super::evidence::{decision_view, in_transaction};
+use super::stale::{Base, Status, awaiting_of, other_awaiting, relation};
 use super::{Result, Work, generated, manual, serial};
-use crate::workspace::store;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
-use std::{cell::OnceCell, path::Path};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::HashMap,
+    path::Path,
+};
 
 pub(in crate::workspace) fn prepare(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY, snapshot TEXT NOT NULL) STRICT;
@@ -135,33 +140,43 @@ pub(super) fn record(db: &Connection, work: &Work, facts: &Value) -> Result<()> 
 #[derive(Default)]
 pub(super) struct Pass {
     view: OnceCell<std::result::Result<Value, String>>,
+    main: super::notice::Main,
+    bases: RefCell<HashMap<String, Base>>,
+    /// The candidates' saved checks. Without them every other report is assumed to await.
+    parked: OnceCell<Vec<(Work, Value)>>,
+    /// Reports awaiting main's choice on the current base, read once and only when needed.
+    awaiting: OnceCell<Vec<String>>,
     pub reasons: Vec<String>,
 }
 
+fn default_rank(check: &Value) -> u64 {
+    generated::serial_priority(check["ready"] == true, false, false, false)
+}
+
 impl Pass {
-    pub fn waiting(
-        &self,
-        db: Option<&Connection>,
-        root: &Path,
-        actor: &str,
-        work: &Work,
-        check: &Value,
-    ) -> Result<bool> {
-        if check["ready"] != false {
-            return Ok(false);
+    /// An unreadable fetched main is reported, and the wait is kept.
+    fn base(&self, check: &Value) -> Result<Base> {
+        let Some(base) = check["base"].as_str().filter(|b| super::oid(b)) else {
+            return Ok(Base::Unknown);
+        };
+        let main = super::notice::fetched(&self.main)?;
+        if base == main {
+            return Ok(Base::Current);
         }
-        let view = self
-            .view
-            .get_or_init(|| {
-                store::show(root, None, Some(actor))
-                    .and_then(|view| Ok(serde_json::to_value(view)?))
-                    .map_err(|error| error.to_string())
-            })
-            .as_ref()
-            .map_err(String::as_str)?;
+        let mut bases = self.bases.borrow_mut();
+        if let Some(known) = bases.get(base) {
+            return Ok(*known);
+        }
+        let known = relation(&serial::checkout()?, base, main);
+        bases.insert(base.to_owned(), known);
+        Ok(known)
+    }
+
+    /// None when the check no longer belongs to the task's latest report.
+    fn status(&self, view: &Value, work: &Work, check: &Value) -> Result<Option<Status>> {
         let report = manual::report(view, &work.task)?;
         if report["id"] != work.report {
-            return Ok(false);
+            return Ok(None);
         }
         let choice = manual::installation(
             view,
@@ -171,16 +186,91 @@ impl Pass {
             serial::mode(report).as_deref() == Some("decision"),
             check["head"].as_str().ok_or("Missing decision head")?,
         )?;
-        if choice.needs_main {
-            // A pre-upgrade check lacks the verified receipt. Resume preflight once.
-            if check.get("review").is_none() {
-                return Ok(!super::notice::current_base(check)?);
-            }
-            if let Some(db) = db {
-                super::notice::tell(db, view, work, check)?;
-            }
+        // Only a missing main choice needs an ancestry check.
+        let base = if !choice.clear && choice.needs_main {
+            self.base(check)?
+        } else {
+            Base::Unknown
+        };
+        Ok(Some(Status {
+            clear: choice.clear,
+            approved: choice.approved,
+            needs_main: choice.needs_main,
+            reviewed: check.get("review").is_some(),
+            base,
+        }))
+    }
+
+    /// Keep the candidates' saved checks so the first stale check can bound re-entry.
+    pub fn survey(&self, parked: Vec<(Work, Value)>) {
+        let _ = self.parked.set(parked);
+    }
+
+    /// Reports awaiting main's choice on the current base. A check that cannot be read counts as
+    /// awaiting, so an unknown never lets a second report re-enter.
+    fn awaiting(&self, view: &Value) -> Option<&[String]> {
+        let parked = self.parked.get()?;
+        let awaiting = self.awaiting.get_or_init(|| {
+            awaiting_of(
+                parked
+                    .iter()
+                    .filter(|(_, check)| check["ready"] == false)
+                    .map(|(work, check)| (&work.report, self.status(view, work, check))),
+            )
+        });
+        Some(awaiting)
+    }
+
+    /// None keeps the check parked. A rank grants only a new publication attempt.
+    pub fn priority(
+        &self,
+        db: Option<&Connection>,
+        root: &Path,
+        actor: &str,
+        work: &Work,
+        check: &Value,
+    ) -> Result<Option<u64>> {
+        let ordinary = Some(default_rank(check));
+        if check["ready"] != false {
+            return Ok(ordinary);
         }
-        Ok(!choice.clear)
+        let view = self
+            .view
+            .get_or_init(|| {
+                match db {
+                    Some(db) => in_transaction(db, root, actor),
+                    None => decision_view(root, actor),
+                }
+                .map_err(|error| error.to_string())
+            })
+            .as_ref()
+            .map_err(String::as_str)?;
+        let Some(status) = self.status(view, work, check)? else {
+            return Ok(ordinary);
+        };
+        // Only a stale check that could re-enter needs to know about the others.
+        let other = status.base != Base::Moved || other_awaiting(self.awaiting(view), &work.report);
+        let parked = status.parked(other);
+        if parked
+            && status.needs_main
+            && status.reviewed
+            && status.base == Base::Current
+            && let Some(db) = db
+        {
+            super::notice::tell(db, view, work, check, &self.main)?;
+        }
+        if parked {
+            return Ok(None);
+        }
+        let current = status.clear
+            && status.approved
+            && super::notice::current(check, view, work, &self.main)?;
+        Ok(Some(generated::serial_priority(
+            false,
+            status.clear,
+            status.approved,
+            current,
+        )))
     }
 }
 
@@ -228,14 +318,13 @@ pub(super) fn recover(
 /// Choose the one report that may publish next.
 ///
 /// A fence owner keeps its lane through installation. Otherwise the recorded publication lane is
-/// resumed, a parked report yields it, and a ready report is chosen before a first attempt. Every
-/// other candidate waits for its turn, ordered by attempts and then delivery time, so a report
-/// that cannot progress does not starve later ones.
+/// resumed, a parked report yields it, and a ready report precedes a current answer.
+/// Claim consumes an answer's snapshot, so failures rotate by attempts and delivery order.
 pub(super) fn select(
     db: &Connection,
     candidates: &mut Vec<(String, Work)>,
     guarded: bool,
-    mut parked: impl FnMut(&Work, &Value) -> bool,
+    mut priority: impl FnMut(&Work, &Value) -> Option<u64>,
 ) -> Result<Vec<String>> {
     let mut holds = Vec::new();
     let owners: Vec<(String, String)> = {
@@ -283,7 +372,7 @@ pub(super) fn select(
             .position(|(_, work)| &work.report == report)
         {
             let check = snapshot(db, &candidates[position].1)?;
-            if check["ready"] == false && parked(&candidates[position].1, &check) {
+            if check["ready"] == false && priority(&candidates[position].1, &check).is_none() {
                 yield_lane(db, &candidates[position].1)?;
             } else {
                 let chosen = candidates.remove(position);
@@ -307,7 +396,7 @@ pub(super) fn select(
         }
     }
     let mut choice = None;
-    let (mut prior_ready, mut prior_attempts) = (false, 0);
+    let (mut prior_rank, mut prior_attempts) = (0, 0);
     for (index, (_, work)) in candidates.iter().enumerate() {
         // Only a candidate's own decode error is local. Storage failures and the
         // fenced owner above must still stop publication.
@@ -322,19 +411,19 @@ pub(super) fn select(
             }
             Err(error) => return Err(error),
         };
-        let waiting = check["ready"] == false && parked(work, &check);
-        let ready = check["ready"] == true;
+        let priority = priority(work, &check);
+        let rank = priority.unwrap_or_default();
         let count = attempts(db, work)?;
         if generated::serial_prefer(
-            waiting,
+            priority.is_none(),
             choice.is_none(),
-            ready,
-            prior_ready,
+            rank,
+            prior_rank,
             count,
             prior_attempts,
         ) {
             choice = Some(index);
-            (prior_ready, prior_attempts) = (ready, count);
+            (prior_rank, prior_attempts) = (rank, count);
         }
     }
     let Some(index) = choice else {

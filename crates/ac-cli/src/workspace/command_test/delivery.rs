@@ -30,6 +30,7 @@ struct Stand {
     draft: String,
     screen: String,
     quota_exhausted: bool,
+    on_create: Option<Box<dyn FnOnce() + Send>>,
     quota: Option<Box<dyn Fn() -> Option<Value> + Send>>,
     extensions: Vec<Value>,
     posts: Vec<(bool, u16, Value)>,
@@ -139,15 +140,14 @@ impl Overlord {
                 return;
             }
             let root = sent["cwd"].as_str().unwrap();
-            let record = [
-                format!("{root}/tree/.worker/.ac/worker.json"),
-                format!("{root}/.worker/.ac/worker.json"),
-            ]
-            .into_iter()
-            .find_map(|path| std::fs::read_to_string(path).ok());
-            stand
-                .posts
-                .push((true, 201, json!({"sent":sent,"record":record})));
+            if let Some(change) = stand.on_create.take() {
+                change();
+            }
+            let record = ["tree/", ""].into_iter().find_map(|prefix| {
+                std::fs::read_to_string(format!("{root}/{prefix}.worker/.ac/worker.json")).ok()
+            });
+            let created = json!({"sent":sent,"record":record});
+            stand.posts.push((true, 201, created));
             (200, json!({"pane":"%5"}))
         } else {
             assert!(head.starts_with("post /api/keys "), "{head}");

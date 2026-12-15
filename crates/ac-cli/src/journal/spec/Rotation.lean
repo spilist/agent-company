@@ -39,6 +39,38 @@ theorem skipped_never_enabled (configured : Bool) :
 theorem refresh_every_five_minutes :
     refreshDue 299 = false ∧ refreshDue 300 = true := by decide
 
+/-- Whether a machine can carry itself to another network. Power is no input: a laptop on its
+charger still moves. Neither is a declared server role, which says how the machine is used. -/
+inductive Mobility where
+  | portable | fixed | unknown
+  deriving Repr, DecidableEq
+
+/-- What the hardware says: a machine with its own battery moves whatever its chassis claims, and
+without one the chassis decides; a virtual machine's "Other" chassis stays unknown, never fixed. -/
+def observedMobility (battery : Bool) (chassis : Mobility) : Mobility :=
+  if battery then .portable else chassis
+
+theorem a_battery_server_still_moves (chassis : Mobility) :
+    observedMobility true chassis = .portable := by
+  cases chassis <;> rfl
+
+theorem an_unknown_chassis_without_a_battery_stays_unknown :
+    observedMobility false .unknown = .unknown := rfl
+
+/-- Seconds until this machine reads itself again: a portable one within a minute, because it may
+have moved or changed power since; any other with the survey. The peer's network verdict joins
+these inputs when its path is connected. -/
+def observeAfter (m : Mobility) : Nat :=
+  match m with
+  | .portable => 60
+  | _ => 300
+
+theorem a_portable_machine_looks_again_within_a_minute : observeAfter .portable = 60 := rfl
+
+theorem a_staying_machine_reads_itself_with_the_survey (m : Mobility) (stays : m ≠ .portable) :
+    refreshDue (observeAfter m) = true := by
+  cases m <;> simp_all [observeAfter, refreshDue]
+
 /-- A candidate is eligible only if the operator enabled it, quota is known positive,
 and the observed login and launcher capability match. -/
 def eligible (enabled quota login : Bool) : Bool := enabled && quota && login
@@ -328,7 +360,28 @@ theorem a_live_pane_never_finishes (owned : Bool) : peerFinish owned false = fal
 theorem another_host_never_finishes (gone : Bool) : peerFinish false gone = false := by
   simp [peerFinish]
 
+/-- Each automatic start boundary takes a new reading. Only macOS requires native path facts. -/
+inductive PeerNetwork where
+  | manual | unreadable | unavailable | expensive | constrained | allow
+  deriving Repr, DecidableEq
+
+def peerNetwork (restricted native observed satisfied expensive constrained : Bool) : PeerNetwork :=
+  if restricted then .manual
+  else if !native then .allow
+  else if !observed then .unreadable
+  else if !satisfied then .unavailable
+  else if expensive then .expensive
+  else if constrained then .constrained
+  else .allow
+
+theorem native_admission (r o s e c : Bool) :
+    peerNetwork r true o s e c = .allow ↔
+      r = false ∧ o = true ∧ s = true ∧ e = false ∧ c = false := by
+  cases r <;> cases o <;> cases s <;> cases e <;> cases c <;> decide
+
 rust_module rules where
+  emit_type PeerNetwork "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerNetwork
   emit_fn offerCurrent
   emit_fn peerCandidate
   emit_fn peerStart
@@ -362,6 +415,9 @@ rust_module rules where
   emit_type Walk
   emit_fn finish
   emit_fn choose
+  emit_type Mobility "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn observedMobility
+  emit_fn observeAfter
 
 def rustSource : String := "// Generated from journal/spec/Rotation.lean.\n" ++ rules.rust
 end AcRotation
