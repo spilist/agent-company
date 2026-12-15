@@ -5,14 +5,6 @@ use std::os::unix::fs::symlink;
 fn service_path(root: &Path, os: &str) -> String {
     let bin = root.join("bin");
     let installer = root.join("package/scripts/install.sh");
-    fs::copy(
-        concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../vendor/overlord/scripts/install.sh"
-        ),
-        &installer,
-    )
-    .unwrap();
     let dirs = format!(
         "{}/cli & tools%v:{}/runtime",
         root.display(),
@@ -89,6 +81,15 @@ fn installed_path_and_failed_upgrade_reach_the_machine_survey() {
     ] {
         fs::create_dir(root.join(dir)).unwrap();
     }
+    // A concurrent fork can retain a writable descriptor on a freshly copied executable.
+    symlink(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../vendor/overlord/scripts/install.sh"
+        ),
+        root.join("package/scripts/install.sh"),
+    )
+    .unwrap();
     for program in ["bin/uname", "bin/tailscale", "cli & tools%v/codex"] {
         fixture_link(&root.join(program));
     }
