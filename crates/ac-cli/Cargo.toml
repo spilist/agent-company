@@ -67,4 +67,4 @@ png = "0.18.1"
 workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-networkframework = "=0.15.0"
+macstate-sys = "=0.0.11"

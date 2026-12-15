@@ -11,19 +11,12 @@ struct Reading {
 
 #[cfg(target_os = "macos")]
 fn observe() -> Option<Reading> {
-    use networkframework::{PathStatus, start_path_monitor};
-    use std::{sync::mpsc, time::Duration};
-
-    let (tx, rx) = mpsc::sync_channel(1);
-    let monitor = start_path_monitor(move |_| {
-        let _ = tx.try_send(());
-    });
-    rx.recv_timeout(Duration::from_secs(3)).ok()?;
-    let path = monitor.current_path()?;
+    use macstate_sys::nwpath::{PathStatus, snapshot};
+    let path = snapshot(std::time::Duration::from_secs(3))?;
     Some(Reading {
-        satisfied: path.status() == PathStatus::Satisfied,
-        expensive: path.is_expensive(),
-        constrained: path.is_constrained(),
+        satisfied: path.status == PathStatus::Satisfied,
+        expensive: path.expensive,
+        constrained: path.constrained,
     })
 }
 
