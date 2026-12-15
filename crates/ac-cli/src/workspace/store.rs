@@ -238,7 +238,6 @@ pub(super) fn snapshot(
         Some(history::read(
             &tx,
             session,
-            &every,
             &threads,
             &interpretations,
             &mut comments,

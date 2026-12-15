@@ -11,13 +11,12 @@ use std::collections::HashMap;
 pub(super) fn read(
     tx: &Connection,
     session: Option<&str>,
-    every: &[Thread],
     threads: &[Thread],
     interpretations: &[Value],
     comments: &mut [Comment],
 ) -> Result<History> {
     acknowledgements(tx, comments)?;
-    let mut owed_replies = workspace::owed::project(tx, every)?;
+    let mut owed_replies = workspace::owed::all(tx)?;
     owed_replies.retain(|reply| session.is_none_or(|s| s == reply.session));
     let promises = workspace::promises::project(tx, threads)?;
     let message_outcomes = workspace::promises::outcomes(tx, threads)?;
