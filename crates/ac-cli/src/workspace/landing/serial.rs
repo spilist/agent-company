@@ -6,7 +6,7 @@ use super::{
     manual::{self, Integration, PENDING, REPO},
     oid,
 };
-use crate::{slots::line, storage, workspace::store};
+use crate::{slots::line, storage};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::{
@@ -181,7 +181,7 @@ fn publish(
         Err(error) => return Err(error),
     };
     let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
-    let state = || Ok(serde_json::to_value(store::show(root, None, Some(actor))?)?);
+    let state = || super::checks::decision_view(root, actor);
     let view = state()?;
     let current = manual::report(&view, &work.task)?;
     let requested = mode(current).as_deref() == Some("decision");
@@ -286,7 +286,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
         head,
         hold["base"].as_str().ok_or("Missing reserved base")?,
     )?;
-    let view = serde_json::to_value(store::show(root, None, Some(actor))?)?;
+    let view = super::checks::decision_view(root, actor)?;
     let report = manual::report(&view, &work.task)?;
     if report["id"] != work.report {
         return Err("Installation report changed".into());

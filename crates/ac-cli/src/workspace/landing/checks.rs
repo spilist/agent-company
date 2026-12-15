@@ -1,6 +1,9 @@
 //! Review snapshots schedule work. They never authorize a merge.
 use super::{Result, Work, generated, manual, serial};
-use crate::workspace::store;
+use crate::{
+    storage,
+    workspace::{conversation, lifecycle, store, threads},
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::{cell::OnceCell, path::Path};
@@ -132,6 +135,37 @@ pub(super) fn record(db: &Connection, work: &Work, facts: &Value) -> Result<()> 
     Ok(())
 }
 
+// Reuse the selecting transaction when present. A final check always opens a
+// fresh snapshot. Keep every question, including ones affecting another task.
+pub(super) fn decision_view(root: &Path, actor: &str) -> Result<Value> {
+    let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let tx = db.transaction()?;
+    in_transaction(&tx, root, actor)
+}
+
+fn in_transaction(db: &Connection, root: &Path, actor: &str) -> Result<Value> {
+    let version: u32 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if version != crate::journal::store::SCHEMA_VERSION {
+        return Err("Workspace journal schema does not match this server".into());
+    }
+    let mut threads = threads::all(db)?;
+    // A question in another conversation can still hold this report. Answers,
+    // later commander comments and review records are read on the task itself.
+    let questions = conversation::questions(db, &threads, Some(actor))?;
+    let mut journal = store::read_journal(db, root)?;
+    journal
+        .tasks
+        .retain(|t| t.state.phase == crate::journal::generated::Phase::Reported);
+    threads.retain(|thread| journal.tasks.iter().any(|t| t.id == thread.id));
+    Ok(serde_json::json!({
+        "actor": actor,
+        "main_brief": {"main_session": lifecycle::main_session(db)?},
+        "journal": {"tasks": journal.tasks, "missions": journal.missions},
+        "threads": threads, "questions": questions,
+        "comments": store::read_comments(db, &threads)?,
+    }))
+}
+
 #[derive(Default)]
 pub(super) struct Pass {
     view: OnceCell<std::result::Result<Value, String>>,
@@ -153,9 +187,11 @@ impl Pass {
         let view = self
             .view
             .get_or_init(|| {
-                store::show(root, None, Some(actor))
-                    .and_then(|view| Ok(serde_json::to_value(view)?))
-                    .map_err(|error| error.to_string())
+                match db {
+                    Some(db) => in_transaction(db, root, actor),
+                    None => decision_view(root, actor),
+                }
+                .map_err(|error| error.to_string())
             })
             .as_ref()
             .map_err(String::as_str)?;
