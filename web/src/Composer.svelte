@@ -160,6 +160,7 @@
   let keeping = $state<Held | null>(null);
   let unkept = $state('');
   let input: HTMLInputElement;
+  const conversationDraft = $derived(Boolean(thread));
   const key = $derived(outbox.actor === 'commander' ? `ac.compose.${context}` : `ac.compose.actor.${outbox.actor}.${context}`);
   const previewed = (id: string) => outbox.outgoing.some(item => item.id === id);
   const mine = $derived(outbox.items.filter(item => contextOf(item.command) === context));
@@ -228,7 +229,7 @@
       else localStorage.setItem(storage, record);
       if (unchanged) initial.original = record;
     };
-    if (!thread || empty || keeping !== previousKeep) flushDraft();
+    if (!conversationDraft || empty || keeping !== previousKeep) flushDraft();
     else saveTimer ??= setTimeout(flushDraft, 180);
     previousKeep = keeping;
   });
