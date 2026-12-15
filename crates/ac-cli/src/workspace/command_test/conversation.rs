@@ -6,7 +6,7 @@ use std::{fs, os::unix::fs::PermissionsExt};
 mod conversation_helpers;
 #[path = "handoff.rs"]
 mod handoff;
-use conversation_helpers::{create_mission, upload_image};
+use conversation_helpers::{commission_main, create_mission, upload_image};
 #[path = "decisions.rs"]
 mod decisions;
 #[path = "first_read.rs"]
@@ -40,9 +40,6 @@ pub(super) fn start(w: &Workspace) -> String {
     commission_main(w, "commission");
     w.apply("bind-a", "worker-a", binding(0, "worker-a"));
     thread
-}
-fn commission_main(w: &Workspace, id: &str) {
-    w.apply(id,"commander",json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":w.show()["comments"][0]["source"],"reason":"Bounded fixture standing responsibility"}));
 }
 pub(super) fn binding(generation: u64, session: &str) -> Value {
     json!({"operation":"bind","commission":"commission","generation":generation,"session":session,"reason":"Reconstruct outstanding responsibilities within the enrolled set","evidence":[{"reference":"fixture provider enrollment","observation":"The named session is registered and the expected generation was read."}]})
