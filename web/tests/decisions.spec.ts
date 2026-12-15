@@ -424,6 +424,22 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await expect.poll(() => reads.map(read => read.view).slice(0, 2)).toEqual(['first', 'board']);
     await touch.close();
 
+    // A decision tapped while the full board is still on its way opens once the board arrives instead of being dropped.
+    const tapped = await phone.newPage();
+    let pass: () => void = () => {};
+    const board = new Promise<void>(resolve => { pass = resolve; });
+    await tapped.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] === 'board') await board;
+      await route.continue();
+    });
+    await login(tapped, f);
+    await tapped.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
+    await expect(tapped.getByRole('status').filter({ hasText: 'Loading the full board…' })).toBeVisible();
+    await tapped.locator(`[data-decision="${id}"] .grounds`).tap();
+    pass();
+    await expect(tapped.locator(`[data-decision-target="${id}"]`).first()).toContainText('Which scope is reserved?');
+    await tapped.close();
+
     // A refused key clears the first view; another identity then sees only its own decisions.
     const other = await phone.newPage();
     await login(other, f);
