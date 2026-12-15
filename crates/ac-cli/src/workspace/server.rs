@@ -289,12 +289,15 @@ fn script_hashes(assets: &Path) -> std::io::Result<String> {
 }
 
 fn policy(overlord: &Option<(String, String)>, hashes: &str) -> String {
-    let fonts = match overlord {
-        Some((_, page)) if !page.is_empty() => format!("font-src 'self' {page}; "),
+    // Overlord's page may lend its fonts and show its embedded terminal in a frame; nothing else is loaded from it.
+    let overlord = match overlord {
+        Some((_, page)) if !page.is_empty() => {
+            format!("font-src 'self' {page}; frame-src {page}; ")
+        }
         _ => String::new(),
     };
     format!(
-        "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {fonts}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+        "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {overlord}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
     )
 }
 
