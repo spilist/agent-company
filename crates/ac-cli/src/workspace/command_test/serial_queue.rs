@@ -226,18 +226,9 @@ fn exercise_queue(close_first: bool) {
         green(&base);
         let mut comments = json!([{"id":12,"user":{"login":"spilist"},
             "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]);
-        save("comments", comments.clone());
         let name = ["decision-a", "decision-b", "first", "second", "third"][position];
-        let task = format!("ws-{name}-task");
-        let task = task.as_str();
-
-        let current = [
-            "ws-decision-a-report",
-            "ws-decision-b-report",
-            "ws-first-report",
-            "ws-second-report",
-            "ws-third-report",
-        ][position];
+        let task: &str = &format!("ws-{name}-task");
+        let current: &str = &format!("ws-{name}-report");
         if turn == 2 {
             // An earlier review names another head: the receipt waits until the new one arrives.
             save(
@@ -245,17 +236,35 @@ fn exercise_queue(close_first: bool) {
                 json!([{"id":12,"user":{"login":"spilist"},
                 "body":"Independent review · Ready\nReviewed head: 0000000000000000000000000000000000000000\nBase: 0000000000000000000000000000000000000000\n\nNo blockers."}]),
             );
-            // A run in flight keeps the lane: no second integration may be published meanwhile.
+        } else {
+            save("comments", comments.clone());
+        }
+        let running = |status: &str| {
             save(
                 "ci",
                 json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":head,
-                "status":"in_progress","conclusion":null,"pull_requests":[pr]}]}),
+                "status":status,"conclusion":null,"pull_requests":[pr]}]}),
             );
-            wait(&root, "CI in flight", || {
-                fs::read_to_string(root.join("server.stderr"))
-                    .unwrap_or_default()
-                    .contains("status in_progress")
-            });
+        };
+        let pending = || {
+            fs::read_to_string(root.join("server.stderr"))
+                .unwrap_or_default()
+                .lines()
+                .filter(|line| line.contains(&head) && line.contains("status in_progress"))
+                .count()
+        };
+        let mut prior = None;
+        if matches!(turn, 0 | 2) {
+            if turn == 0 {
+                // Verify keeps the lane even after main approves the current discussion.
+                running("queued");
+                let early = helpers::review(&w, task, &head, None);
+                helpers::judge(&w, task, current, "early", &early);
+                prior = Some(early);
+            }
+            let before = pending();
+            running("in_progress");
+            wait(&root, "CI in flight", || pending() > before);
             assert_eq!(
                 lane(),
                 vec![current.to_owned()],
@@ -265,6 +274,18 @@ fn exercise_queue(close_first: bool) {
             assert_eq!(branches().lines().count(), turn + 1);
             assert!(!helpers::notified(&w, task, &head), "still waiting for CI");
             helpers::check_wait(&w.show(), task, "Check publication", true);
+        }
+        let reply = |updated: &mut Value| {
+            updated
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":13,"user":{"login":"worker"},"body":"Follow-up evidence"}));
+            save("comments", updated.clone());
+        };
+        if turn == 0 {
+            reply(&mut comments);
+        }
+        if turn == 2 {
             // Fail each read once with Verify still active. A subsequent observation of
             // the same run proves the holder resumed before anybody else could publish.
             for prefix in [
@@ -272,12 +293,6 @@ fn exercise_queue(close_first: bool) {
                 "pulls/7",
                 "pulls?",
             ] {
-                let pending = || {
-                    fs::read_to_string(root.join("server.stderr"))
-                        .unwrap_or_default()
-                        .matches("status in_progress")
-                        .count()
-                };
                 let before = pending();
                 fs::write(root.join("staging"), prefix).unwrap();
                 fs::rename(root.join("staging"), root.join("fail-read")).unwrap();
@@ -345,18 +360,14 @@ fn exercise_queue(close_first: bool) {
         if index == 1 {
             web_trial(&root, &repo, &merged);
         }
+        let review = helpers::review(&w, task, &head, prior.as_ref());
         if turn <= 2 {
-            // External review has arrived, but main has yet to interpret it.
-            wait(&root, "main review pending", || {
-                w.show()["comments"].as_array().unwrap().iter().any(|c| {
-                    c["thread"] == task && c["id"].as_str().unwrap().starts_with("review-needed-")
-                })
-            });
             assert_eq!(lane(), vec![current.to_owned()]);
             assert_eq!(branches().lines().count(), turn + 1);
+            assert!(!root.join("sent").exists());
         }
         assert!(!helpers::notified(&w, task, &head), "undecided");
-        helpers::judge(&w, task, current, &head, turn == 5);
+        helpers::judge(&w, task, current, &head, &review);
         if position < 2 {
             // Turn 5 parks decision-a again on the new base; decision-b's hold keeps it unpublished.
             helpers::parked(&mut w, &root, turn.min(1) + 1, turn == 1, task, &head);
@@ -383,11 +394,7 @@ fn exercise_queue(close_first: bool) {
             assert_eq!(screens["photos"].as_array().unwrap().len(), 12);
         }
         if turn == 6 {
-            comments
-                .as_array_mut()
-                .unwrap()
-                .push(json!({"id":13,"user":{"login":"worker"},"body":"Follow-up evidence"}));
-            save("comments", comments.clone());
+            reply(&mut comments);
         }
         wait(&root, "old push held", || {
             fs::read_to_string(root.join("server.stderr"))
@@ -405,18 +412,7 @@ fn exercise_queue(close_first: bool) {
             let reason = "Installation decision no longer clear";
             let original = fs::read(&hold).unwrap();
             let prior = &serde_json::from_slice::<Value>(&original).unwrap()["review"];
-            let evidence: Value = super::until("updated discussion notice", || {
-                w.show()["comments"].as_array()?.iter().find_map(|c| {
-                    if c["thread"] != task || !c["id"].as_str()?.starts_with("review-needed-") {
-                        return None;
-                    }
-                    let current: Value = serde_json::from_str(
-                        c["body"].as_str()?.split_once("docs/Landing.md for ")?.1,
-                    )
-                    .ok()?;
-                    (&current != prior).then_some(current)
-                })
-            });
+            let evidence = helpers::review(&w, task, &head, Some(prior));
             assert!(!w.store.join("landing-install.json").exists());
             assert_eq!(fs::read(&hold).unwrap(), original);
             let decide = |key: &str, verdict: &str| {
