@@ -405,7 +405,6 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
     let conditions = serde_json::to_string(&standing(&tx, root)?)?;
     let count = serde_json::to_string(&super::duty::count(&tx)?)?;
     let overdue = super::promises::overdue_tag(&tx)?;
-    let schedules = serde_json::to_string(&super::schedule::project(&tx)?)?;
     let perf = serde_json::to_string(&super::perf::status(root))?;
     let machines = super::worker::machines::tag(root);
     let devices = super::push::devices::counts_readonly(root);
@@ -429,12 +428,13 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
                 .ok())
         })
         .collect::<Result<_>>()?;
+    // Schedules and their samples change only with this journal revision.
     let revision = storage::revision(root).map_or_else(
         |_| format!("{:?}", std::time::SystemTime::now()),
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
             .as_bytes(),
     ))
 }
