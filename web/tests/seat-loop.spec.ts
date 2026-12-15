@@ -353,4 +353,42 @@ for (const width of [390, 1280]) {
       await expect(desk).toBeFocused();
     } finally { await f.close(); await page.close(); }
   });
+
+  test(`Machines shows what each host read about itself at ${width}px`, async ({ browser }, info) => {
+    const page = await browser.newPage(screen);
+    const f = new Fixture();
+    try {
+      await f.start();
+      const now = Date.now();
+      const ready = { profile: 'recognized', observer: true, configured: true, quota: { positive: true, updated_at: now, reset_at: null } };
+      const fixed = { observed_at: now, mobility: 'fixed', intent: 'absent' };
+      // The laptop is declared a server and is charging on AC; it still moves. The guest's chassis says nothing.
+      const laptop = { observed_at: now, mobility: 'portable', power: 'ac', charging: true, intent: 'applied', server: true };
+      const guest = { observed_at: now - 3_600_000, mobility: 'unknown', intent: 'ignored' };
+      writeFileSync(join(f.store, 'worker-local.json'), JSON.stringify([{ host: 'desk', checked_at: now, agents: { codex: ready }, machine: fixed }, ['laptop', 'guest']]));
+      writeFileSync(join(f.store, 'worker-peers.json'), JSON.stringify({
+        laptop: { host: 'laptop', checked_at: now, agents: { codex: ready }, machine: laptop },
+        guest: { host: 'guest', checked_at: now, agents: { codex: ready }, machine: guest },
+      }));
+      await f.connect(page);
+      await page.getByRole('button', { name: 'Machines', exact: true }).click();
+      const panel = page.locator('.machines');
+      const details = page.getByRole('region', { name: 'Machine details' });
+      const open = async (host: string) => {
+        const heading = panel.getByRole('button', { name: new RegExp(`^${host} Checked`) });
+        if (width === 390) await heading.tap();
+        else await heading.click();
+      };
+      await open('laptop');
+      await expect(details).toContainText('Can move · On AC, charging · Server (declared)');
+      await expect(details).toContainText('Observed');
+      await shot(page, info, `machine-facts-${width}`);
+      await open('desk');
+      await expect(details).toContainText('Stays in place · Runs this workspace');
+      await open('guest');
+      await expect(details).toContainText('Mobility unknown · Declaration ignored (other host or unreadable)');
+      await expect(details).toContainText('Stale, observed');
+      expect(await panel.locator('button').evaluateAll(buttons => buttons.every(el => el.scrollWidth <= el.clientWidth))).toBe(true);
+    } finally { await f.close(); await page.close(); }
+  });
 }

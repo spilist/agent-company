@@ -39,6 +39,46 @@ theorem skipped_never_enabled (configured : Bool) :
 theorem refresh_every_five_minutes :
     refreshDue 299 = false ∧ refreshDue 300 = true := by decide
 
+/-- Whether a machine can carry itself to another network. Power is no input: a laptop on its
+charger still moves. Neither is a declared server role, which says how the machine is used. -/
+inductive Mobility where
+  | portable | fixed | unknown
+  deriving Repr, DecidableEq
+
+/-- What the hardware says: a machine with its own battery moves whatever its chassis claims, and
+without one the chassis decides; a virtual machine's "Other" chassis stays unknown, never fixed. -/
+def observedMobility (battery : Bool) (chassis : Mobility) : Mobility :=
+  if battery then .portable else chassis
+
+theorem a_battery_server_still_moves (chassis : Mobility) :
+    observedMobility true chassis = .portable := by
+  cases chassis <;> rfl
+
+theorem an_unknown_chassis_without_a_battery_stays_unknown :
+    observedMobility false .unknown = .unknown := rfl
+
+/-- Seconds until this machine reads itself again. A held machine looks again soon, so a recovered
+path is decided again without a person, and a portable one because it may have moved; any other
+reads itself with the survey. `held` is the peer's own network verdict, never a stored reading. -/
+def observeAfter (m : Mobility) (held : Bool) : Nat :=
+  if held then 60
+  else match m with
+    | .portable => 60
+    | _ => 300
+
+theorem a_held_machine_looks_again_within_a_minute (m : Mobility) :
+    observeAfter m true = 60 := by
+  cases m <;> rfl
+
+theorem a_staying_machine_reads_itself_with_the_survey (m : Mobility) (stays : m ≠ .portable) :
+    refreshDue (observeAfter m false) = true := by
+  cases m <;> simp_all [observeAfter, refreshDue]
+
+theorem recovery_returns_to_the_survey_cadence :
+    observeAfter .fixed true = 60 ∧ observeAfter .fixed false = 300 ∧
+      observeAfter .unknown true = 60 ∧ observeAfter .unknown false = 300 := by
+  decide
+
 /-- A candidate is eligible only if the operator enabled it, quota is known positive,
 and the observed login and launcher capability match. -/
 def eligible (enabled quota login : Bool) : Bool := enabled && quota && login
@@ -310,6 +350,9 @@ rust_module rules where
   emit_type Walk
   emit_fn finish
   emit_fn choose
+  emit_type Mobility "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn observedMobility
+  emit_fn observeAfter
 
 def rustSource : String := "// Generated from journal/spec/Rotation.lean.\n" ++ rules.rust
 end AcRotation
