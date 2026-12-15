@@ -44,6 +44,7 @@ impl Restart<'_> {
 
     pub fn displaced(
         &self,
+        tree: &Path,
         view: &Value,
         facts: &generated::Facts,
         panes: &[overlord::Pane],
@@ -165,8 +166,11 @@ impl Restart<'_> {
             });
         let path = credentials::path(store, Some(name))?;
         let keyless = matches!(fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
-        let tree =
-            Path::new(record["cwd"].as_str().ok_or("Missing worker directory")?).join("tree");
+        // Claude starts inside the checkout, Codex in its parent. Only the held slot owns the path.
+        let cwd = Path::new(record["cwd"].as_str().ok_or("Missing worker directory")?);
+        if cwd != tree && tree.parent() != Some(cwd) {
+            return Ok(false);
+        }
         let same_pane = panes
             .iter()
             .filter(|p| {
@@ -184,7 +188,7 @@ impl Restart<'_> {
                     })
             });
         // A tree Git cannot read proves nothing and keeps the slot.
-        let referenced = tree.is_dir() && slots::unreferenced(&tree).is_ok_and(|loose| !loose);
+        let referenced = tree.is_dir() && slots::unreferenced(tree).is_ok_and(|loose| !loose);
         let proven =
             generated::restart_evidence(exact, displaced, keyless, unowned, same_pane, referenced);
         Ok(generated::displaced(facts, proven))

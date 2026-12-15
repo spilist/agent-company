@@ -93,10 +93,21 @@ fn rejected_repair(case: Repair) {
     let tree = cwd.join("tree");
     assert_eq!(out(&tree, &["rev-parse", "HEAD"]), commit);
     fs::write(tree.join(".worker/.ac/agent"), "123").unwrap();
+    // Replay a Claude registration from its native working directory. Codex starts one level up.
+    let (engine, cwd) = if matches!(case, Repair::Accepted) {
+        let path = tree.join(".worker/.ac/worker.json");
+        let mut launch: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        launch["agent"] = json!("claude");
+        launch["cwd"] = json!(tree);
+        fs::write(path, launch.to_string()).unwrap();
+        ("claude", tree.clone())
+    } else {
+        ("codex", cwd)
+    };
     let agent = |id: &str| {
         pane(
             "%5",
-            "codex",
+            engine,
             id,
             "running",
             json!({"pid":123,"started":6,"cwd":cwd,"task":{"finished_at":null}}),

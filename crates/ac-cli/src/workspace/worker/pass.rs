@@ -76,11 +76,11 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         record: &record,
         starter: acting,
     };
-    let displaced = restart.displaced(&view, &facts, &panes)?;
+    let displaced = restart.displaced(&tree, &view, &facts, &panes)?;
     let recheck = || -> Result<()> {
         let now = client::json_call(endpoint, starter, "state", None)?;
         let current = overlord::sessions(&base)?;
-        if !restart.displaced(&now, &facts, &current)?
+        if !restart.displaced(&tree, &now, &facts, &current)?
             || (!facts.gone && !current.iter().any(|p| here(&p)))
             || !matches!(held(name)?, (ref claim, _, _, ref current) if claim == &token && current == &record)
             || !slots::uncommitted(&tree)?.is_empty()

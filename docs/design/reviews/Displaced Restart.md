@@ -53,3 +53,8 @@ The assignment fence then refuses the operation, while the old recovery path req
 In both cases the next pass kept attempting an impossible assignment.
 The two finished_repair cases in revised_repair.rs follow the refusal through close, grant revocation and the actual slot inventory.
 The Lean idle rule covers these phases and the generation proof excludes a later claim.
+
+A restart can run in the checkout itself (Claude) or its parent (Codex).
+Deriving the checkout by appending `tree` to the working directory made a retained Claude commit look unreachable and repeated the refused assignment.
+Both observations now use the checkout from the slot claim and require the recorded directory to match one of the two launch locations.
+The accepted repair case replays a Claude launch record, while cancellation still exercises the parent directory.
