@@ -9,6 +9,16 @@ mod questions;
 mod recognition;
 pub(super) use questions::{question, questions};
 
+pub(super) fn latest_question(db: &Connection, thread: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence DESC LIMIT 1",
+            [thread],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {
         Command::Frame { thread, basis, .. }
@@ -177,10 +187,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("Question evidence page must contain at most 262144 bytes".into());
             }
             super::images::content(db, &image_ids)?;
-            let last: Option<String> = db.query_row(
-                "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence DESC LIMIT 1",
-                [thread], |r| r.get(0)
-            ).optional()?;
+            let last = latest_question(db, thread)?;
             let mut replaces = None;
             if let Some(id) = last {
                 let existing = question(db, &id, None)?;
