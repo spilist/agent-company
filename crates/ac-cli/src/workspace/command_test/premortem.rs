@@ -469,8 +469,17 @@ fn premortem_checks_unclaimed_work_once_and_retires_it_on_take() {
     let (key, check) = checks.iter().next().expect("unclaimed work");
     assert!(check["next"].as_str().unwrap().contains("pickup"));
     assert_eq!(main_pending(&w), before + 1);
+    // A thread hold keeps the work out of the pool, so its pickup check pauses until release.
+    let hold = |seconds| json!({"operation":"hold","thread":task,"seconds":seconds,"reason":"Wait for the gate"});
+    w.apply("hold-ready", "worker-a", hold(60));
+    assert_eq!(main_pending(&w), before);
+    let held = sample(&mut w, 3);
+    assert_eq!(held["checks"][key]["pause"]["hold"], "Wait for the gate");
+    assert_eq!(held["checks"][key]["notice"], check["notice"]);
+    w.apply("release-ready", "worker-a", hold(0));
+    assert_eq!(main_pending(&w), before + 1);
     w.apply("ask-peer", "worker-a", question(&w, &task, "worker-b"));
-    let paused = sample(&mut w, 3);
+    let paused = sample(&mut w, 4);
     assert_eq!(paused["checks"][key]["pause"]["respondent"], "worker-b");
     assert_eq!(paused["checks"][key]["notice"], check["notice"]);
     assert_eq!(main_pending(&w), before);
@@ -478,10 +487,10 @@ fn premortem_checks_unclaimed_work_once_and_retires_it_on_take() {
     assert_eq!(main_pending(&w), before + 1);
     w.apply("change","worker-a",json!({"operation":"revise","task":task,"expected":w.basis_for(&task),"title":"Revised","requirements":"Observe the real request.","consumer":"worker-b","reason":"New scope"}));
     assert_eq!(main_pending(&w), before);
-    assert_eq!(sample(&mut w, 4)["checks"], json!({}));
-    age_sample(&db, 4);
+    assert_eq!(sample(&mut w, 5)["checks"], json!({}));
+    age_sample(&db, 5);
     super::super::idle_offer_test::register_peer(&w, "prior-worker", &task);
-    let changed = sample(&mut w, 5);
+    let changed = sample(&mut w, 6);
     let checks = changed["checks"].as_object().unwrap();
     let next = &checks.values().next().unwrap()["next"];
     assert!(next.as_str().unwrap().contains("prior-worker"));

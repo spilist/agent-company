@@ -111,6 +111,20 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
     let held_free = held_list.iter().find(|item| item["task"] == free).unwrap();
     assert_eq!(held_free["grounds"], "Wait for the gate");
     assert_eq!(held_free["by"], "commander");
+    // The home pulse reads the same hold: no one is told to take the held work.
+    let board = w.show();
+    let turn = board["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|goal| goal["pulse"]["turns"].as_array().unwrap())
+        .find(|turn| turn["task"] == free)
+        .unwrap();
+    assert_eq!(turn["next"], "hold");
+    assert_eq!(
+        turn["step"],
+        "Respect the recorded wait and check its release"
+    );
     // The held diagnosis stays held: offering did not clear it and it is not a candidate.
     let held_phase = w.show()["journal"]["tasks"]
         .as_array()

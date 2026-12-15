@@ -36,7 +36,13 @@ fn pause(
     questions: &[QuestionView],
     task: &str,
     report: &str,
+    pickup: bool,
 ) -> Result<Option<Value>> {
+    // The pool's thread hold on ready work (`idle_offer`) pauses its pickup check alike.
+    if pickup && threads.iter().any(|t| t.id == task && t.hold_seconds > 0) {
+        let (reason, by) = threads::hold_detail(db, task)?.unwrap_or_default();
+        return Ok(Some(json!({"hold":reason,"by":by})));
+    }
     landing::manual::report_wait(questions, task, report, || {
         let selected = threads
             .iter()
@@ -113,6 +119,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                     &questions,
                     &task.id,
                     task.latest_report.as_deref().ok_or("Missing report")?,
+                    false,
                 )?
             } else {
                 None
@@ -179,7 +186,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 .optional()?;
             let told = author.as_deref() == Some("controller");
             let paused = if report.is_empty() {
-                pause(db, &threads, &questions, &task.id, report)?
+                pause(db, &threads, &questions, &task.id, report, ready)?
             } else {
                 report_pause
             };
@@ -351,6 +358,7 @@ pub(in crate::workspace) fn refresh(
             questions.as_deref().unwrap_or_default(),
             task,
             report,
+            view[bucket][event]["pickup"] == true,
         )?
         .is_none()
         {

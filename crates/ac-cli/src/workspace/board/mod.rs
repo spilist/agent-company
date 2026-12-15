@@ -432,7 +432,7 @@ pub fn goals(
                     if let Some(hold) = start.as_ref().filter(|hold| !hold.who.is_empty()) {
                         standing = format!("{standing} · {}", hold.who);
                     }
-                    GoalWork {
+                    let mut row = GoalWork {
                         repository: repository::repository_of(
                             &task.repository,
                             &mission.repository,
@@ -457,7 +457,14 @@ pub fn goals(
                         accepted: None,
                         since: None,
                         why: None,
-                    }
+                    };
+                    let hold = threads
+                        .iter()
+                        .any(|t| t.id == task.id && t.hold_seconds > 0);
+                    row.apply_hold(
+                        task.state.phase == crate::journal::generated::Phase::Ready && hold,
+                    );
+                    row
                 })
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();

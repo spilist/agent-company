@@ -101,8 +101,9 @@ pub fn waiting(
 }
 
 impl super::GoalWork {
+    /// A recorded wait on a report, or a thread hold on ready work as the pool reads it.
     pub(in crate::workspace) fn apply_hold(&mut self, paused: bool) {
-        if self.phase == Phase::Reported && !self.undecided && paused {
+        if matches!(self.phase, Phase::Reported | Phase::Ready) && !self.undecided && paused {
             self.held = true;
             self.standing =
                 crate::workspace::schedule::generated::follow_up(true, false, false, "");
