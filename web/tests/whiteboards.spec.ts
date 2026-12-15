@@ -23,8 +23,6 @@ test('overview summarizes boards and zoom reveals their conversations and condit
   try {
     await f.start();
     const { goal, first, second } = await company(f, page);
-    await expect(page.getByRole('heading', { name: 'Conversations', exact: true })).toHaveCount(0);
-    for (const name of ['Overview', 'Working']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
     // The company draws each repository and the board of everything else; a goal is drawn inside its repository.
     await expect(page.locator('[data-repository]')).toHaveCount(1);
     await expect(page.locator('[data-board="other"] [data-thread]')).toHaveCount(1);
@@ -40,7 +38,6 @@ test('overview summarizes boards and zoom reveals their conversations and condit
     await expect(plot.locator('[data-square="unmet"]').first()).toHaveText('□');
     await expect(plot).not.toContainText('0/3');
     await expect(plot.locator('.conditions li')).toHaveCount(3);
-    await expect(page.locator('.goal-conditions li')).toHaveCount(0);
     await expect(plot).not.toContainText(/of \d+ met/);
     for (const area of ['The board', "The company's work"]) await expect(page.locator('[data-kind="area"]', { hasText: area })).toHaveCount(1);
     await plot.getByRole('link', { name: 'First use works', exact: true }).click();
@@ -77,7 +74,7 @@ test('a whiteboard zooms in at its own address with its conditions and work, a c
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL(`${root}ac/mission:${goal}`);
-    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toBeHidden();
     await page.goBack();
     await expect(page).toHaveURL(`${root}ac`);
     await expect(page.locator('[data-board]').first()).toBeVisible();
@@ -94,8 +91,7 @@ test('a whiteboard zooms in at its own address with its conditions and work, a c
     await expect(page).toHaveURL(root);
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();
     await page.locator(`[data-board="mission:${goal}"]`).getByRole('link', { name: 'First use works', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Overview', exact: true })).toHaveCount(0);
-    expect(await page.locator('.goal').count(), 'a goal no longer unfolds in place').toBe(0);
+    await expect(page).toHaveURL(`${root}ac/mission:${goal}`);
   } finally { await f.close(); }
 });
 

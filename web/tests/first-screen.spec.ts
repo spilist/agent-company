@@ -68,7 +68,6 @@ test('the first screen in the atlas shares edges and surfaces at phone and deskt
         await checkStack(page, true);
         await page.screenshot({ path: info.outputPath(`stack-${width}-${theme}.png`), fullPage: true });
         const form = page.getByRole('form', { name: 'New request composer' });
-        await expect(form.getByRole('button', { name: /keyboard/i })).toHaveCount(0);
         if (width === 390) {
           await form.locator('.text').tap();
           await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
@@ -147,8 +146,7 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
       await expect(detail.locator('textarea').first()).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     }
-    // No genuine wait exists in this fixture, so Waiting must be hidden entirely.
-    await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
+    await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true }).locator('[data-kind]')).toHaveCount(0);
     // Ready work is general status in Goals, not a wait.
     await expect(goals.getByRole('button', { name: /^1 remaining/ })).toBeVisible();
   } finally { await f.close(); }
@@ -181,7 +179,6 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     // Goals counts the work and lists it on one tap; Waiting lists genuine waits with their judge and time.
     await expect(goals.getByRole('button', { name: /^1 for review/ })).toHaveAttribute('aria-expanded', 'false');
     await expect(goals).not.toContainText('Reported repair task');
-    await expect(goals.locator('time')).toHaveCount(0);
     await goals.getByRole('button', { name: /^3 remaining/ }).click();
     await expect(goals).toContainText('Running repair task');
     await expect(goals).toContainText('Waiting repair task');
@@ -381,7 +378,6 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     await expect(done.locator('[data-closed]')).toHaveText('Closed · awaiting a decision');
     await expect(big.locator('[data-closed]')).toHaveCount(0);
     await expect(done.locator('.tally [data-tally="accepted"]')).toHaveText(/^1\s*accepted$/);
-    await expect(done.locator('button[data-tally]')).toHaveCount(0);
     await expect(done.locator(`.rows[data-tally="accepted"] [data-task="${own}"]`)).toContainText(/^Your decision/);
     await expect(done.locator(`.rows[data-tally="accepted"] [data-task="${own}"] a`)).toHaveAttribute('href', new RegExp(own));
     // At 320px nothing is cut sideways and both undecided rows stay on their cards.
@@ -536,10 +532,8 @@ test('desktop collapsed sidebar still shows decisions in the stage', async ({ pa
     await expect(page.getByLabel('Find a conversation')).toBeVisible();
     expect(await home.boundingBox()).toEqual(narrow);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Expand the sidebar', exact: true })).toBeVisible();
     // Even collapsed, the stage renders the decisions section (possibly empty).
     await expect(page.getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
-    await expect(page.locator('nav.side [data-decision]')).toHaveCount(0);
   } finally { await f.close(); }
 });

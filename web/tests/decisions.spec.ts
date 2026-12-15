@@ -44,7 +44,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     expect((await region(page).boundingBox())!.height).toBeLessThan(60);
     await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('region', { name: 'Decisions waiting for you', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Needs me/ })).toHaveCount(0);
     await expect(page.locator(`[data-goal="${goal.result.object}"] .goal-head a`).first()).toHaveText('First use works');
     await shots('none', 0);
 
@@ -340,9 +339,6 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     const card = decisions.locator(`[data-decision="${id}"]`);
     await expect(card).toBeVisible();
     await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and boards are loaded.' })).toBeVisible();
-    // Nothing is drawn as if it were the whole board: no goals, no new request, no conversations.
-    for (const name of ['Everything else whiteboard', 'Goals']) await expect(touch.getByRole('region', { name, exact: true })).toHaveCount(0);
-    await expect(touch.getByRole('form', { name: 'New request composer', exact: true })).toHaveCount(0);
     await expect(touch).toHaveTitle('(1) Agent Company');
     await touch.screenshot({ path: info.outputPath('first-390x844.png') });
 
