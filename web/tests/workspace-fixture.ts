@@ -154,7 +154,7 @@ export class Fixture {
   /** Opens the full board; a phone at the root first shows only its decisions and boards. */
   async whole(page: Page) {
     const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
-    const rest = page.getByRole('button', { name: 'Open new request, goals and conversations', exact: true });
+    const rest = page.getByRole('button', { name: 'Open goals and conversations', exact: true });
     await expect(board.or(rest)).toBeVisible();
     if (await rest.isVisible()) await rest.click();
     await expect(board).toBeVisible();
