@@ -332,9 +332,17 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
         .unwrap()
         .to_owned();
     let series = prepare(&mut w);
+    let [opening, recovery] = ["a", "b"].map(|digit| digit.repeat(32));
     if backlog {
-        install(&w, 850, &origin);
-        install(&w, 175, &origin);
+        // A valid incident and its recovery await delivery, as two upgrades would leave them.
+        // Fixed measurements keep the recovery below 1.5x the baseline under any machine load.
+        let mut row = latest(&series);
+        let baseline =
+            json!({"origin":origin,"id":opening,"rev":"previous","ms":300,"at":row["at"]});
+        let event = |id: &str, ms, recovered| json!({"id":id,"rev":"installed","at":row["at"],"ms":ms,"baseline":baseline,"recovered":recovered});
+        let pending = json!([event(&opening, 900, false), event(&recovery, 300, true)]);
+        row["state"] = json!({"paused":false,"active":null,"pending":pending});
+        fs::write(&series, format!("{row}\n")).unwrap();
     }
     let error = install(&w, 850, "missing-task");
     assert!(error.contains("Invalid AC_PERF_ORIGIN"), "{error}");
@@ -384,16 +392,16 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
             .any(|t| t["reference"] == format!("ac:thread:{origin}") && t["id"] == expected)
     );
     if backlog {
-        let prior = invalid["state"]["pending"][0]["id"].as_str().unwrap();
-        let task = format!("ws-state-build-{prior}");
-        assert!(tasks.iter().any(|t| t["id"] == task));
+        let task = format!("ws-state-build-{opening}");
         assert!(
-            view["comments"]
-                .as_array()
-                .unwrap()
+            tasks
                 .iter()
-                .any(|c| c["thread"] == task
-                    && c["body"].as_str().unwrap().contains("Recovery measurement"))
+                .any(|t| t["id"] == task && t["reference"] == format!("ac:thread:{origin}"))
         );
+        let recovered = view["comments"].as_array().unwrap().iter().filter(|c| {
+            let body = c["body"].as_str().unwrap();
+            c["thread"] == task && body.contains("Recovery measurement") && body.contains(&recovery)
+        });
+        assert_eq!(recovered.count(), 1);
     }
 }

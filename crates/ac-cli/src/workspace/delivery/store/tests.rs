@@ -252,17 +252,51 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     );
     assert!(
         plan.iter()
-            .any(|line| line.starts_with("SEARCH p USING PRIMARY KEY")),
+            .any(|line| line.starts_with("SEARCH p USING PRIMARY KEY (comment=")),
         "{plan:?}"
     );
     assert!(
         !plan.iter().any(|line| line.starts_with("SCAN ")
             && matches!(
                 line.split_whitespace().nth(1),
-                Some("r" | "a" | "d" | "workspace_requests")
+                Some("r" | "a" | "p" | "workspace_requests")
             )),
         "{plan:?}"
     );
+    // The 17129801 regression searched delivery documents per message through a route index
+    // that cannot narrow a dense conversation, a plan shape the checks above accept. Count the
+    // compiled cursors instead: attempts are read by the one collection per scan, and the
+    // selection reads only its keyed result.
+    let roots: Vec<(i64, String)> = db
+        .prepare("SELECT rootpage,type FROM sqlite_schema WHERE tbl_name='workspace_deliveries'")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let opened = |sql: &str, params: &[&str], kinds: &[&str]| {
+        let mut explain = db.prepare(&format!("EXPLAIN {sql}")).unwrap();
+        let ops = explain.query_map(rusqlite::params_from_iter(params), |r| {
+            Ok((
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        });
+        ops.unwrap()
+            .map(Result::unwrap)
+            .filter(|(op, root, schema)| {
+                matches!(op.as_str(), "OpenRead" | "ReopenIdx")
+                    && *schema == 0
+                    && roots
+                        .iter()
+                        .any(|(r, k)| r == root && kinds.contains(&k.as_str()))
+            })
+            .count()
+    };
+    let unread = format!("SELECT COUNT(*) {UNREAD}");
+    assert_eq!(opened(&unread, &["t1", "worker-a"], &["table", "index"]), 0);
+    assert_eq!(opened(super::prior::COLLECT, &[], &["table"]), 1);
 }
 
 #[test]

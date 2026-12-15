@@ -9,4 +9,4 @@ An opening uses its origin and a recovery uses its baseline ID as the [publicati
 Substituting the recovery sample ID broke the ownership assertion even with the correct origin.
 Keeping the completed queue paused hid its head.
 The installation fixture still checks actual publication and replay after main rotation.
-Its separate invalid-origin backlog case also depends on a short lock hold and remains a timing risk.
+Its separate invalid-origin backlog case now stores the earlier opening and recovery as fixed measurements, as [Performance Origin Recovery](<Performance Origin Recovery.md>) records, so no hold there must stay short.
