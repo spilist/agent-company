@@ -498,10 +498,10 @@ A tick follows every worker the peer started, then reserves:
   The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
 - With a free slot it sends `discover` with its survey and free slot count.
   A free host sees the common seat order with task, goal and repository IDs, task basis, route and seat versions and the last attempt number.
-  Current slots and open peer reservations identify the owner and distinguish reserved, started before take, taken, reported while retiring and held without a readable task.
+  Current slots and open peer reservations identify the owner and distinguish reserved, started before take, taken, reported while retiring and held without a confirmed start.
   Thread holds and waiting reports carry identifiers and a hold category only. Task bodies, old reports, logs and the controller's workspace snapshot stay on the controller.
   The peer uses `peerPick` to skip missing checkouts and tasks still held locally, then nominates one row with `reserve` and its mapped repository.
-  An idle tick needs one exchange and a fresh start needs two. Empty, held, backoff, exhausted, manually routed, disabled, landing and unmapped work can be distinguished in the reply.
+  Discovery takes one exchange. A nomination adds one exchange even if a stale survey or a competing start leaves the peer idle. Empty, held, backoff, exhausted, manually routed, disabled, landing and unmapped work can be distinguished in the reply.
   The controller decides over all of the host's open reservations with `peerReserve` and `peerOccupies` in [Rotation.lean](../../journal/spec/Rotation.lean): discovery replays a reservation awaiting registration, and a competing nomination returns stale; a registered worker that has not reported its task makes the host busy; a worker that reported only retires, so it keeps its peer slot but no longer the host.
   Whether a worker reported is the fact `worker-facts` gives the peer, read from the same journal row.
   A replayed reservation naming a worker the peer already holds a slot for opens no second window; [PeerHost](../../journal/spec/PeerHost.tla) shows that without this check one reservation runs two windows, and that ignoring an unreported worker runs two working workers on one host.

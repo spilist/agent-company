@@ -87,7 +87,10 @@ fn stale_claims_never_substitute_a_task_even_on_the_same_host() {
     assert_eq!(answer(&w,"other",nominate(discover("other"),a))["reason"], "stale");
     let held = answer(&w,"other",discover("other"));
     assert_eq!(held["reason"],"held");
-    assert_eq!(held["held"][0],json!({"task":TASK,"owner":"local-worker","phase":"started","host":"local"}));
+    assert_eq!(held["held"][0],json!({"task":TASK,"owner":"local-worker","phase":"held","host":"local"}));
+    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    db.execute("INSERT INTO seat_starts(name,task,started_at,state) VALUES('local-worker',?1,1,'confirmed')",[TASK]).unwrap();
+    assert_eq!(answer(&w,"other",discover("other"))["held"][0]["phase"],"started");
     assert_eq!(ledger(&w).len(),1);
 }
 

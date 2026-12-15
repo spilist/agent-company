@@ -57,6 +57,33 @@ pub fn peer_reserve(any_reserved: bool, any_occupying: bool, nominated: bool) ->
     }
 }
 
+/// A slot alone cannot attest a start. Journal evidence takes precedence over launch records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeerPhase {
+    Reported,
+    Taken,
+    Reserved,
+    Started,
+    Held,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_phase(reported: bool, taken: bool, reserved: bool, confirmed: bool) -> PeerPhase {
+    if reported {
+        PeerPhase::Reported
+    } else if taken {
+        PeerPhase::Taken
+    } else if reserved {
+        PeerPhase::Reserved
+    } else if confirmed {
+        PeerPhase::Started
+    } else {
+        PeerPhase::Held
+    }
+}
+
 /// Scan the shared order until a checkout is present and no local slot holds the task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -310,6 +337,30 @@ impl crate::test_lean::Case for PeerReserve {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for PeerPhase {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Reported" => Self::Reported,
+            "Taken" => Self::Taken,
+            "Reserved" => Self::Reserved,
+            "Started" => Self::Started,
+            "Held" => Self::Held,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Reported => serde_json::json!(["Reported"]),
+            Self::Taken => serde_json::json!(["Taken"]),
+            Self::Reserved => serde_json::json!(["Reserved"]),
+            Self::Started => serde_json::json!(["Started"]),
+            Self::Held => serde_json::json!(["Held"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for PeerPick {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -415,6 +466,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "peer_start" => peer_start(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "peer_occupies" => peer_occupies(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_reserve" => peer_reserve(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "peer_phase" => peer_phase(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "peer_pick" => peer_pick(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_register" => peer_register(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_finish" => peer_finish(Case::read(&args[0]), Case::read(&args[1])).show(),

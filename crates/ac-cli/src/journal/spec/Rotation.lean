@@ -250,6 +250,22 @@ theorem a_fresh_reservation_needs_no_occupying_row (reserved occupied nominated 
 theorem retiring_workers_never_block_a_fresh_reservation :
     peerReserve false (peerOccupies true true) true = .fresh := rfl
 
+/-- A slot alone cannot attest a start. Journal evidence takes precedence over launch records. -/
+inductive PeerPhase where
+  | reported | taken | reserved | started | held
+  deriving Repr, DecidableEq
+
+def peerPhase (reported taken reserved confirmed : Bool) : PeerPhase :=
+  if reported then .reported
+  else if taken then .taken
+  else if reserved then .reserved
+  else if confirmed then .started
+  else .held
+
+theorem started_requires_confirmation (reported taken reserved confirmed : Bool) :
+    peerPhase reported taken reserved confirmed = .started → confirmed = true := by
+  cases reported <;> cases taken <;> cases reserved <;> cases confirmed <;> decide
+
 /-- Scan the shared order until a checkout is present and no local slot holds the task. -/
 inductive PeerPick where
   | empty | unmapped | held | select
@@ -306,6 +322,8 @@ rust_module rules where
   emit_fn peerOccupies
   emit_type PeerReserve "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerReserve
+  emit_type PeerPhase "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerPhase
   emit_type PeerPick "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerPick
   emit_type PeerRegister "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"

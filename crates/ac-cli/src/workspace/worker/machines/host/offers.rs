@@ -28,25 +28,31 @@ impl Controller<'_> {
         )
     }
 
-    fn holdings(&self, held: &[(String, Option<String>)], peers: &[Reservation]) -> Vec<Value> {
+    fn holdings(
+        &self,
+        db: &Connection,
+        held: &[(String, Option<String>)],
+        peers: &[Reservation],
+    ) -> Result<Vec<Value>> {
         let mut rows = Vec::new();
         for (name, task) in held {
             let row = peers.iter().find(|r| r.name == *name);
             let entry = task
                 .as_ref()
                 .and_then(|id| named(&self.view["journal"]["tasks"], "id", &json!(id)));
-            let phase =
-                if entry.is_some_and(|t| named(&t["reports"], "actor", &json!(name)).is_some()) {
-                    "reported"
-                } else if entry.is_some_and(|t| outcome::active(t, name).is_some()) {
-                    "taken"
-                } else if row.is_some_and(|r| r.state == "reserved") {
-                    "reserved"
-                } else if task.is_some() {
-                    "started"
-                } else {
-                    "held"
-                };
+            let confirmed = match row {
+                Some(peer) => peer.state == "registered",
+                None => db.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM seat_starts WHERE name=?1 AND task=?2 AND state='confirmed')",
+                    params![name,task], |r| r.get(0)
+                )?,
+            };
+            let phase = rules::peer_phase(
+                entry.is_some_and(|t| named(&t["reports"], "actor", &json!(name)).is_some()),
+                entry.is_some_and(|t| outcome::active(t, name).is_some()),
+                row.is_some_and(|r| r.state == "reserved"),
+                confirmed,
+            );
             rows.push(json!({"task":task,"owner":name,"host":row.map(|r|r.host.as_str()).unwrap_or("local"),"phase":phase}));
         }
         for hold in self.view["idle_offer"]["held"]
@@ -59,7 +65,7 @@ impl Controller<'_> {
                 "phase":"held","reason":if hold["report"]=="" {"hold"} else {"waiting"}}),
             );
         }
-        rows
+        Ok(rows)
     }
 
     pub(super) fn reserve(
@@ -194,7 +200,7 @@ impl Controller<'_> {
         if nomination.is_some() {
             return Ok(json!({"act":"idle","reason":"stale"}));
         }
-        let holdings = self.holdings(&held, &peers);
+        let holdings = self.holdings(&db, &held, &peers)?;
         if generated::seat_act(self.settings.enabled, landing, free > 0, !offers.is_empty())
             != generated::SeatAct::Start
         {
