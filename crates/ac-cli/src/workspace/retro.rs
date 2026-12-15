@@ -1,3 +1,5 @@
+mod friction;
+
 use super::{
     Result,
     board::generated::retro_due,
@@ -423,11 +425,15 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         r.overdue
     );
     let body = format!(
-        "회고 {start} ~ {end} (UTC)\n{summary}\n{}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
+        "회고 {start} ~ {end} (UTC)\n{summary}\n{}\n{}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
         section("끝난 일", &r.completed),
         section("막힌 일", &r.blocked),
         section("사령관 결정", &r.decisions),
         section("열린 약속", &r.promises),
+        section(
+            "PR 마찰 (미기록은 미확인) · 반복 원인 하나의 담당자와 다음 작업 결과를 답글로 남기세요",
+            &friction::lines(&tx, &start, &end)?
+        ),
         test_review(&tx)?,
     );
     tx.execute(
