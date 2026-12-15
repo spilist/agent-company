@@ -515,7 +515,7 @@ The snapshot names it as `main_conversation`, and a [hold](<delivery/Delivery Co
 The comment says what the condition reads at that moment, that it is an observation and not an instruction, and then the check's summary line quoted as data.
 Its request key is `duty-occurrence-`, the occurrence's number, a hyphen and the author's name, so a retry, a restarted reporter and a restarted controller replay one stored request and never post twice.
 Request keys that begin with `duty-` are reserved: the controller refuses one unless it is the actor's own post key, and Lean proves that an actor may use its own, cannot use another author's, the controller's included, and is not restricted outside the prefix.
-A refused post is not retried by that process, and an occurrence with no conversation to go to stays on the board.
+An occurrence without a destination stays on the board. The HTTP status determines refusal. A continuous reporter drops a refused post and keeps an uncertain post with its original key and body even when the response text says “rejected”.
 
 For an outage only the controller can speak.
 It writes one comment per outage into main's conversation as `controller`, an identity no session can register and no credential carries, in the transaction that finds the outage or the first later one in which main has a conversation.
