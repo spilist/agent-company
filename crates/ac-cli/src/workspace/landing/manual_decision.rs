@@ -36,6 +36,22 @@ pub(in crate::workspace::landing) fn decision_for(
     requested: bool,
     head: &str,
 ) -> Result<bool> {
+    Ok(installation(view, task, report, screens, requested, head)?.clear)
+}
+
+pub(in crate::workspace::landing) struct Installation {
+    pub clear: bool,
+    pub needs_main: bool,
+}
+
+pub(in crate::workspace::landing) fn installation(
+    view: &Value,
+    task: &str,
+    report: &Value,
+    screens: &Value,
+    requested: bool,
+    head: &str,
+) -> Result<Installation> {
     let target = json!({"kind":"task","id":task});
     let comments = rows(view, "comments")?;
     let comment = |id: &Value| {
@@ -138,13 +154,14 @@ pub(in crate::workspace::landing) fn decision_for(
             shown && answer.is_some_and(|c| c["body"] == expected.as_str()),
         );
     }
-    Ok(generated::install_clear(
-        pending,
-        screens::changed(screens).unwrap_or(false),
-        requested,
-        held == Some(false),
-        unsettled,
-        commander,
-        main,
-    ))
+    let screen = screens::changed(screens).unwrap_or(false);
+    let held = held == Some(false);
+    Ok(Installation {
+        clear: generated::install_clear(
+            pending, screen, requested, held, unsettled, commander, main,
+        ),
+        needs_main: generated::needs_main_install(
+            pending, screen, requested, held, unsettled, commander, main,
+        ),
+    })
 }
