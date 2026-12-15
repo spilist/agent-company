@@ -17,6 +17,7 @@ pub(super) enum Base {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Status {
     pub clear: bool,
+    pub approved: bool,
     pub needs_main: bool,
     /// The check carries the verified review receipt of a current version.
     pub reviewed: bool,

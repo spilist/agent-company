@@ -262,8 +262,6 @@ theorem serial_reentry_exactly (clear needsMain moved other : Bool) :
       clear = true ∨ (needsMain = true ∧ moved = true ∧ other = false) := by
   cases clear <;> simp [serialParked, and_assoc]
 
-/-- A report re-enters only without a pending question, a commander hold or unsettled
-question, and without any recorded commander or main choice. -/
 theorem reentry_preserves_every_recorded_hold (p s r h u : Bool) (c m : Option Bool)
     (moved other : Bool)
     (free : serialParked false (needsMainInstall p s r h u c m) moved other = false) :
@@ -274,26 +272,43 @@ theorem reentry_preserves_every_recorded_hold (p s r h u : Bool) (c m : Option B
     simp [serialParked, hn] at free
     exact ⟨rfl, rfl, rfl, rfl, rfl, free.1, free.2⟩
 
+/-- A current explicit choice buys one preflight, never readiness. -/
+def serialPriority (ready clear approved current : Bool) : Nat :=
+  if ready then 2 else if clear && approved && current then 1 else 0
+
+theorem recheck_requires_current_answer (c a v : Bool) :
+    serialPriority false c a v = 1 ↔ c && a && v := by
+  cases c <;> cases a <;> cases v <;> decide
+
 /-- Scan in delivery order after the reservation and any in-flight publication.
 A candidate must improve strictly on the current choice to displace it. -/
-def serialPrefer (parked empty ready priorReady : Bool) (attempts prior : Nat) : Bool :=
-  !parked && (empty || (ready && !priorReady) || (ready == priorReady && attempts < prior))
+def serialPrefer (parked empty : Bool) (priority previous attempts prior : Nat) : Bool :=
+  !parked && (empty || previous < priority || (priority == previous && attempts < prior))
 
-theorem parked_never_selected (empty ready priorReady : Bool) (a b : Nat) :
-    serialPrefer true empty ready priorReady a b = false := by
-  simp [serialPrefer]
+theorem parked_never_selected (empty : Bool) (p q a b : Nat) :
+    serialPrefer true empty p q a b = false := by simp [serialPrefer]
 
-theorem ready_takes_precedence (a b : Nat) :
-    serialPrefer false false true false a b = true := by
-  simp [serialPrefer]
+theorem higher_priority_wins_both_orders (p q a b : Nat) (h : q < p) :
+    serialPrefer false false p q a b = true ∧
+    serialPrefer false false q p b a = false := by
+  simp [serialPrefer, h, Nat.not_lt.mpr (Nat.le_of_lt h), Nat.ne_of_lt h]
 
-theorem equal_priority_preserves_order (ready : Bool) (a b : Nat) :
-    serialPrefer false false ready ready a b = true ↔ a < b := by
-  cases ready <;> simp [serialPrefer]
+theorem ready_then_answer_then_fresh (a b : Nat) :
+    let ready := serialPriority true false false false
+    let answer := serialPriority false true true true
+    let fresh := serialPriority false false false false
+    serialPrefer false false ready answer a b = true ∧
+    serialPrefer false false answer ready b a = false ∧
+    serialPrefer false false answer fresh b 0 = true ∧
+    serialPrefer false false fresh answer 0 b = false := by
+  simp [serialPriority, serialPrefer]
+
+theorem equal_priority_preserves_order (p a b : Nat) :
+    serialPrefer false false p p a b = true ↔ a < b := by simp [serialPrefer]
 
 theorem fresh_displaces_failed (tried : Nat) (h : 0 < tried) :
-    serialPrefer false false false false 0 tried = true :=
-  (equal_priority_preserves_order false 0 tried).mpr h
+    serialPrefer false false 0 0 0 tried = true :=
+  (equal_priority_preserves_order 0 0 tried).mpr h
 
 /-- A finished attempt or a hold without outstanding work gives up priority.
 A saved decision replaces the snapshot separately. -/
@@ -459,6 +474,7 @@ rust_module rules where
   emit_fn serialEntry
   emit_fn serialLoad
   emit_fn serialTurn
+  emit_fn serialPriority
   emit_fn serialPrefer
   emit_fn serialRelease
   emit_fn mainRed
