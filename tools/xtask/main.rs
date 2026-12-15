@@ -247,11 +247,9 @@ fn focused(domain: &str) -> Result {
         return Err("Expected a domain such as slots or workspace/duty".into());
     }
     formal::focused(domain)?;
-    rust_tests(
-        &["--lib", &format!("{}::", domain.replace('/', "::"))],
-        false,
-    )?;
-    rust_tests(&["--lib", "every_translated_rule"], false)?;
+    // libtest selects the union, including translation checks already in the domain.
+    let filter = format!("{}::", domain.replace('/', "::"));
+    rust_tests(&["--lib", "--", &filter, "every_translated_rule"], false)?;
     let test = format!("{domain}-command");
     if fs::read_to_string("crates/ac-cli/Cargo.toml")?
         .lines()
