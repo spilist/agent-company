@@ -53,7 +53,7 @@ def captureRoom (entries : Nat) : Bool := entries < 4
 def capturedTree (expected actual : Option String) : Bool :=
   expected.isNone || expected == actual
 
-def screenPath (web markdown : Bool) : Bool := web && !markdown
+def screenPath (web markdown workspaceTest : Bool) : Bool := web && !markdown && !workspaceTest
 
 def screensReady (web : Bool) (changed : Option Bool) : Bool :=
   !web || changed.isSome
