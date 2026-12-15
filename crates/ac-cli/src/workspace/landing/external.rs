@@ -100,15 +100,15 @@ impl Receipt {
         });
         let choice = latest.and_then(|c| {
             let decision: Decision = serde_json::from_str(c["body"].as_str()?).ok()?;
-            if self.internal() && decision.verdict == "pass" {
-                let [a, b] = decision.internal_passes?;
-                if a.trim().is_empty() || b.trim().is_empty() || a.trim() == b.trim() {
-                    return None;
-                }
-            }
+            let distinct = decision.internal_passes.is_some_and(|[a, b]| {
+                !a.trim().is_empty() && !b.trim().is_empty() && a.trim() != b.trim()
+            });
             generated::review_current(
                 c["amended"].is_null(),
                 self.matches(&serde_json::to_value(decision.review).ok()?),
+                self.internal(),
+                decision.verdict == "pass",
+                distinct,
             )
             .then_some(decision.verdict)
         });

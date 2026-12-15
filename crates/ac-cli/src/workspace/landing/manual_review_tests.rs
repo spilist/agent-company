@@ -311,6 +311,12 @@ fn silence_requires_two_internal_passes_and_a_fresh_main_judgment() {
             );
         }
     }
+    // A later interval after a reset can start at the same UTC millisecond.
+    let mut restarted = start.clone();
+    restarted["tick"] = json!(start["tick"].as_i64().unwrap() + 1);
+    fs::write(&clock, restarted.to_string()).unwrap();
+    let actual = run(&view).unwrap();
+    assert!(actual["review_request"].is_string(), "{actual}");
     for channel in ["reviews", "inline", "comments"] {
         fs::write(&clock, start.to_string()).unwrap();
         store(
@@ -323,10 +329,19 @@ fn silence_requires_two_internal_passes_and_a_fresh_main_judgment() {
         store(dir, channel, json!([]));
         assert!(review_pending(&*run(&view).unwrap_err()));
     }
-    fs::write(&clock, start.to_string()).unwrap();
-    store(dir, "inline", json!(null));
-    assert!(!review_pending(&*run(&view).unwrap_err()));
-    assert!(!clock.exists());
+    for channel in ["comments", "reviews", "inline"] {
+        fs::write(&clock, start.to_string()).unwrap();
+        store(dir, channel, json!(null));
+        assert!(!review_pending(&*run(&view).unwrap_err()));
+        assert!(!clock.exists());
+        store(dir, channel, json!([]));
+    }
+    for index in 0..8 {
+        let mut other = start.clone();
+        other["revision"][index] = json!("replaced");
+        fs::write(&clock, other.to_string()).unwrap();
+        assert!(review_pending(&*run(&view).unwrap_err()));
+    }
     store(
         dir,
         "comments",

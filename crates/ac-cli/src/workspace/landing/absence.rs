@@ -62,11 +62,11 @@ pub(super) fn collect(
     let utc = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())?;
     let tick = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     let tick = i64::try_from(std::time::Duration::try_from(tick)?.as_nanos())?;
-    let since = observe(&path, &revision, &previous, empty, utc, tick)?;
+    let (since, start) = observe(&path, &revision, &previous, empty, utc, tick)?;
     Ok(Receipt {
         evidence: json!({
             "reference":format!("https://github.com/{}/pull/{number}",gh.repository),
-            "observation":format!("{LABEL}. Head {head}, base {base}, empty since {since} ms UTC, scope {}", digest(revision.to_string().as_bytes()))
+            "observation":format!("{LABEL}. Head {head}, base {base}, empty since {since} ms UTC, scope {}", digest(json!([revision, start]).to_string().as_bytes()))
         }),
     })
 }
@@ -89,12 +89,12 @@ fn observe(
     empty: bool,
     utc: u64,
     tick: i64,
-) -> Result<u64> {
+) -> Result<(u64, i64)> {
     let same = previous["revision"] == *revision;
     let (since, start) = previous["since"]
         .as_u64()
         .zip(previous["tick"].as_i64())
-        .filter(|&(s, t)| same && s <= utc && t <= tick)
+        .filter(|&(s, t)| generated::continue_silence(same, s <= utc, t <= tick))
         .unwrap_or((utc, tick));
     let elapsed = tick.abs_diff(start) / 1_000_000;
     if empty {
@@ -106,7 +106,7 @@ fn observe(
     if !generated::alternative_review(same, empty, elapsed) {
         return Err(ReviewPending.into());
     }
-    Ok(since)
+    Ok((since, start))
 }
 
 #[test]
@@ -119,7 +119,7 @@ fn a_wall_clock_jump_cannot_shorten_the_wait() {
     let saved = take(&path).unwrap();
     assert_eq!(
         observe(&path, &first, &saved, true, 1_200_002, 1_200_000_000_000).unwrap(),
-        1
+        (1, 0)
     );
     let saved = take(&path).unwrap();
     assert!(
