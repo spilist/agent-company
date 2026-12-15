@@ -200,6 +200,7 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
         &[
             ("src/a.rs", Some(&format!("{paid}{again}"))),
             ("src/gone.rs", None),
+            ("spec/Delivery-AckLatest.cfg", Some("INVARIANT HeldWasGiven\n")),
             ("src/pay.rs", Some("fn pay() { }\n")),
             (
                 "src/pay_test/helpers.rs",

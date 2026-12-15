@@ -32,7 +32,11 @@ fn holds_tests(dir: &Path, sides: &[(&str, bool)], path: &str) -> Result<bool, S
     if path.starts_with("vendor/") {
         return Ok(false);
     }
-    if path.split('/').any(|part| part.contains("test")) || path.ends_with("_cases.rs") {
+    if path
+        .split(['/', '_', '-', '.'])
+        .any(|part| matches!(part, "test" | "tests" | "testing"))
+        || path.ends_with("_cases.rs")
+    {
         return Ok(true);
     }
     if !path.ends_with(".rs") {
