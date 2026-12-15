@@ -5,8 +5,8 @@
   import { productOfThread } from './products.ts';
   import { onMount, type Snippet } from 'svelte';
   import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
-  // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation.
-  let { archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds }: { archive?: Workspace; loadHistory?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
+  // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation; `follow` hears each open and close.
+  let { archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
   let expanded = $state(false);
   export function showHistory() { expanded = true; }
   let opened = $state<string[]>([]);
@@ -42,7 +42,7 @@
 </script>
 
 <section class="decisions board-section" aria-label="Decisions waiting for you">
-  <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
+  <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
     {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => expanded = !expanded)}>History</button>{/if}
   </p>
   {#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
@@ -59,7 +59,7 @@
       <p class="ask" class:whole><span id={`preview-${question.id}`}>{excerpt}</span>{question.body.slice(excerpt.length)}</p>
       <DecisionSubject {root} {data} {question} />
       <a class="grounds" {href} aria-describedby={`preview-${question.id}`} aria-expanded={grounds ? whole : undefined} onclick={e => grounds
-        ? inside(e, () => { opened = whole ? opened.filter(id => id !== question.id) : [...opened, question.id]; })
+        ? inside(e, () => { const was = whole; opened = was ? opened.filter(id => id !== question.id) : [...opened, question.id]; follow?.(question, !was); })
         : navigate(e, href, question)}>{whole ? 'Close' : hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">{grounds ? (whole ? '▴' : '▾') : '↗'}</span></a>
       {#if whole}{@render grounds!(question)}{/if}
       <p class="facts">
