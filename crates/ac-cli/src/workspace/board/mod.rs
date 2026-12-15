@@ -1,6 +1,7 @@
 pub(super) mod generated;
 mod waiting;
-pub use waiting::{Wait, waiting};
+pub(super) use waiting::queue_steps;
+pub use waiting::{Wait, pulse, waiting};
 mod view;
 pub use view::*;
 
@@ -208,6 +209,7 @@ fn interpretation(
 }
 
 pub struct Sources<'a> {
+    pub goals: &'a [Goal],
     pub actor: Option<&'a str>,
     pub journal: &'a Journal,
     pub frames: &'a [Frame],
@@ -231,6 +233,12 @@ pub fn threads(
         .interpretations
         .iter()
         .filter_map(|i| Some((i["thread"].as_str()?.into(), i["object"].as_str()?.into())))
+        .collect();
+    let by_task: HashMap<_, _> = sources
+        .goals
+        .iter()
+        .flat_map(|g| &g.work)
+        .map(|w| (&w.task, w))
         .collect();
     let journal = works(sources.journal);
     let decided: Vec<String> = deciding(sources.journal, &threads, sources.questions)
@@ -264,10 +272,13 @@ pub fn threads(
                 .publications
                 .iter()
                 .find(|p| p.publication.thread == thread.id && p.head);
+            let work = task.and_then(|t| by_task.get(&t.id));
             let facts = generated::Thread {
                 asked: decided.contains(&thread.id),
-                consumer: task
-                    .is_some_and(|t| sources.actor == Some(t.requirements().consumer.as_str())),
+                assessing: work.is_some_and(|w| {
+                    let mine = sources.actor == Some(w.judge.as_str());
+                    generated::assessing(mine, w.undecided, w.held, w.queued, w.phase)
+                }),
                 outdated: sources.questions.iter().any(|q| {
                     (q.state == Asking::Stale || (q.state == Asking::Mending && !q.current))
                         && q.question.thread == thread.id
@@ -425,7 +436,12 @@ pub fn goals(
                         phase: task.state.phase,
                         label: generated::phase_label(task.state.phase),
                         standing: generated::work_label(asked(true), undecided, task.state.phase),
+                        queued: false,
+                        held: false,
                         undecided,
+                        accepted: None,
+                        since: None,
+                        why: None,
                     }
                 })
                 .collect();
@@ -441,6 +457,7 @@ pub fn goals(
                 dropped: generated::dropped(&phases),
                 untouched: generated::untouched(work.iter().any(|w| w.undecided), &phases),
                 work,
+                pulse: Pulse::default(),
             }
         })
         .collect()

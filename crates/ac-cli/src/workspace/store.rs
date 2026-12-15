@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, fs, path::Path};
 
 mod history;
+pub(super) use history::journal as read_journal;
 
 #[derive(Debug)]
 pub struct ReceiptUncertain(pub(crate) String);
@@ -170,47 +171,7 @@ pub(super) fn snapshot(
     if let Some(id) = session {
         load_session(&tx, id)?;
     }
-    let mut journal = journal::store::show_in(&tx, root, None)?;
-    for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
-        revision.amended = super::amendments::later(&tx, &revision.source)?;
-    }
-    // No gate table enriches nothing; other read failures fail the show.
-    let mut gates = HashMap::new();
-    let has_table = tx
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'workspace_report_gates'")?
-        .exists([])?;
-    if has_table {
-        let mut stmt =
-            tx.prepare("SELECT report,status,observation FROM workspace_report_gates")?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })?;
-        for row in rows {
-            let (report, status, observation) = row?;
-            gates.insert(report, (status, observation));
-        }
-    }
-    for task in &mut journal.tasks {
-        for report in &mut task.reports {
-            if let Some((status, observation)) = gates.get(&report.id) {
-                report.gate = Some(journal::Gate {
-                    status: match status.as_str() {
-                        "pass" => journal::GateStatus::Pass,
-                        "fail" => journal::GateStatus::Fail,
-                        "not_run" => journal::GateStatus::NotRun,
-                        other => {
-                            return Err(format!("Unknown stored gate status {other}").into());
-                        }
-                    },
-                    observation: observation.clone(),
-                });
-            }
-        }
-    }
+    let mut journal = history::journal(&tx, root)?;
     let sessions: Vec<Session> = journal::store::query(
         &tx,
         "SELECT document FROM workspace_sessions ORDER BY id",
@@ -246,6 +207,11 @@ pub(super) fn snapshot(
         asked,
         super::repositories::placement::current(&tx)?,
     );
+    let (perf, installed) = super::perf::projection(root);
+    let rev = installed.as_ref().map(|i| i.rev.as_str());
+    super::board::pulse(
+        rev, &questions, &comments, &mut goals, &every, &journal, &tx,
+    )?;
     let decisions = super::board::decisions(&journal, &every, asked);
     let mut conditions = standing(&tx, root)?;
     super::duty::attach(&tx, &mut conditions)?;
@@ -283,6 +249,7 @@ pub(super) fn snapshot(
         threads,
         &super::board::Sources {
             actor: viewer,
+            goals: &goals,
             journal: &journal,
             frames: &frames,
             interpretations: &interpretations,
@@ -342,12 +309,11 @@ pub(super) fn snapshot(
             hold_details.insert(id.clone(), detail);
         }
     }
-    let idle_offer = super::idle_offer::project(&journal, &threads, &questions, &hold_details);
+    let idle_offer = super::idle_offer::project(&journal, &threads, &goals, &hold_details);
     let links = super::links::all(&boards, &wiki, &repositories);
     let main_brief =
         super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?;
     let counts = super::push::devices::counts_readonly(root);
-    let perf = super::perf::status(root);
     Ok(View {
         history,
         schema: "ac.workspace.v3",
@@ -384,6 +350,7 @@ pub(super) fn snapshot(
         push_decisions: counts.map(|(_, enabled)| enabled),
         push_delivery: super::push::delivery_status(&tx, None).ok(),
         perf,
+        installed,
     })
 }
 
@@ -406,7 +373,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
     let count = serde_json::to_string(&super::duty::count(&tx)?)?;
     let overdue = super::promises::overdue_tag(&tx)?;
     let schedules = serde_json::to_string(&super::schedule::project(&tx)?)?;
-    let perf = serde_json::to_string(&super::perf::status(root))?;
+    let perf = serde_json::to_string(&super::perf::projection(root))?;
     let machines = super::worker::machines::tag(root);
     let devices = super::push::devices::counts_readonly(root);
     let checkouts = super::repositories::checkouts();

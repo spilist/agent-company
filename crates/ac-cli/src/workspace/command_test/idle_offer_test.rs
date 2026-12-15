@@ -72,7 +72,20 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
         "worker-a",
         json!({"operation":"report","task":"ws-request-task","expected":expected(&w, "ws-request-task"),"sortie":picked["result"]["key"],"summary":"Delivered.","evidence":[{"reference":"test","observation":"Observed."}]}),
     );
-    let offer = w.show()["idle_offer"].clone();
+    // A revision makes a question stale, but the predecessor still needs a new decision.
+    let blocked = add_work(&w, &main, &mission, "Revised candidate");
+    let view = w.show();
+    let basis = &view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == blocked)
+        .unwrap()["basis"];
+    w.apply("before-revision","commander",json!({"operation":"question","thread":blocked,"basis":basis,"body":"Which scope?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+    w.apply("new-scope","commander",json!({"operation":"revise","task":blocked,"expected":expected(&w,&blocked),"title":"New scope","requirements":"Check the revised scope.","consumer":"commander","reason":"New evidence"}));
+    let view = w.show();
+    assert_eq!(view["questions"][0]["state"], "stale");
+    let offer = view["idle_offer"].clone();
     let goals = offer["goals"].as_array().unwrap();
     assert_eq!(goals.len(), 1);
     let candidates = goals[0]["candidates"].as_array().unwrap();

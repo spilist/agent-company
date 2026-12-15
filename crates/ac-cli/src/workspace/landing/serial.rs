@@ -27,11 +27,19 @@ pub(in crate::workspace) fn enabled() -> bool {
 }
 
 pub(super) fn mode(report: &Value) -> Option<String> {
-    let mut rows = report["evidence"]
-        .as_array()?
-        .iter()
-        .filter(|r| r["reference"] == "ac:queue");
-    let mode = rows.next()?["observation"].as_str()?;
+    queue_mode(
+        report["evidence"]
+            .as_array()?
+            .iter()
+            .map(|r| (r["reference"].as_str(), r["observation"].as_str())),
+    )
+}
+
+pub(in crate::workspace) fn queue_mode<'a>(
+    evidence: impl Iterator<Item = (Option<&'a str>, Option<&'a str>)>,
+) -> Option<String> {
+    let mut rows = evidence.filter(|r| r.0 == Some("ac:queue"));
+    let mode = rows.next()?.1?;
     rows.next().is_none().then(|| mode.to_owned())
 }
 

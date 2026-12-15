@@ -6,14 +6,14 @@
 //! time minus that report's time. A task is a candidate exactly when the Lean
 //! `offerable` rule holds with an idle worker and a free slot: ready, untaken, unheld
 //! and with no open predecessor question. ac has no task dependency field, so an
-//! incomplete predecessor is an open question on the task. Held work is a waiting
+//! incomplete predecessor includes stale questions awaiting replacement on the board. Held work is a waiting
 //! report or a thread hold; its grounds and releaser come from the report or the
 //! hold record and offering never clears it. A slot count is not in the journal;
 //! `ac workspace look` reads it locally and shows no number without a source.
 
-use super::board::{ThreadView, generated};
+use super::board::{Goal, ThreadView, generated};
 use super::task_time;
-use super::types::{QuestionView, Target};
+use super::types::Target;
 use crate::journal::generated::Phase;
 use crate::journal::types::{Journal, Outcome, Task};
 use serde::Serialize;
@@ -69,24 +69,6 @@ fn latest_report(task: &Task) -> Option<&crate::journal::types::Report> {
     reports.last().copied()
 }
 
-fn open_question(
-    questions: &[QuestionView],
-    task: &Task,
-    thread_task: &HashMap<String, String>,
-) -> bool {
-    questions.iter().any(|q| {
-        q.answer.is_none()
-            && q.current
-            && (thread_task
-                .get(&q.question.thread)
-                .is_some_and(|id| id == &task.id)
-                || q.question
-                    .affects
-                    .iter()
-                    .any(|t| matches!(t, Target::Task { id } if id == &task.id)))
-    })
-}
-
 /// Idle since: the latest delivered or waiting report of a reported or waiting
 /// task in this mission, as the observer's snapshot time minus that report.
 fn idle_since(journal: &Journal, mission: &str) -> Option<(String, Option<u64>)> {
@@ -126,15 +108,19 @@ fn idle_since(journal: &Journal, mission: &str) -> Option<(String, Option<u64>)>
 pub fn project(
     journal: &Journal,
     threads: &[ThreadView],
-    questions: &[QuestionView],
+    board: &[Goal],
     holds: &HashMap<String, (String, String)>,
 ) -> IdleOffer {
     let mut held_seconds: HashMap<&str, u64> = HashMap::new();
-    let mut thread_task: HashMap<String, String> = HashMap::new();
+    let available: std::collections::HashSet<_> = board
+        .iter()
+        .flat_map(|g| &g.work)
+        .filter(|w| !w.undecided)
+        .map(|w| w.task.as_str())
+        .collect();
     for thread in threads {
         if let Target::Task { id } = &thread.thread.target {
             held_seconds.insert(id.as_str(), thread.thread.hold_seconds);
-            thread_task.insert(thread.thread.id.clone(), id.clone());
         }
     }
     let mut goals: Vec<GoalOffer> = Vec::new();
@@ -195,7 +181,7 @@ pub fn project(
                 });
                 continue;
             }
-            let predecessor = open_question(questions, task, &thread_task);
+            let predecessor = !available.contains(task.id.as_str());
             let ready = task.state.phase == Phase::Ready;
             if generated::offerable(idle, true, ready, taken, held_flag, predecessor) {
                 candidates.push(Candidate {
