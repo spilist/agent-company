@@ -11,6 +11,7 @@ use std::{
 
 mod history;
 pub(super) mod host;
+mod network;
 pub(super) mod peer;
 pub(super) mod pull;
 pub(super) use history::registered;
