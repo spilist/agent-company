@@ -1,4 +1,5 @@
 //! The reply and source history of the workspace snapshot.
+use crate::journal;
 use crate::workspace::{
     self, Result,
     types::{Comment, History, Thread},
@@ -55,4 +56,53 @@ fn acknowledgements(db: &Connection, comments: &mut [Comment]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Both the viewer and the scheduled check need amendments and report gates from this transaction.
+pub(in crate::workspace) fn journal(
+    tx: &Connection,
+    root: &std::path::Path,
+) -> Result<journal::Journal> {
+    let mut journal = journal::store::show_in(tx, root, None)?;
+    for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
+        revision.amended = workspace::amendments::later(tx, &revision.source)?;
+    }
+    // No gate table enriches nothing; other read failures fail the show.
+    let mut gates = HashMap::new();
+    let has_table = tx
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'workspace_report_gates'")?
+        .exists([])?;
+    if has_table {
+        let mut stmt =
+            tx.prepare("SELECT report,status,observation FROM workspace_report_gates")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (report, status, observation) = row?;
+            gates.insert(report, (status, observation));
+        }
+    }
+    for task in &mut journal.tasks {
+        for report in &mut task.reports {
+            if let Some((status, observation)) = gates.get(&report.id) {
+                report.gate = Some(journal::Gate {
+                    status: match status.as_str() {
+                        "pass" => journal::GateStatus::Pass,
+                        "fail" => journal::GateStatus::Fail,
+                        "not_run" => journal::GateStatus::NotRun,
+                        other => {
+                            return Err(format!("Unknown stored gate status {other}").into());
+                        }
+                    },
+                    observation: observation.clone(),
+                });
+            }
+        }
+    }
+    Ok(journal)
 }

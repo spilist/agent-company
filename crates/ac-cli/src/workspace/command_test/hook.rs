@@ -378,12 +378,28 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     let pending = unrouted.join("agent-company/pending");
     std::fs::create_dir_all(&pending).unwrap();
     std::fs::copy(&marker, pending.join(OWN)).unwrap();
-    for (event, input) in [
-        ("PreToolUse", json!({"tool_name":"Read"})),
-        ("Stop", json!({})),
-    ] {
-        check_warning(hook_in(&w, event, input, &unrouted), "reply route");
-    }
+    let check = |reason| {
+        for (event, input) in [
+            ("PreToolUse", json!({"tool_name":"Read"})),
+            ("Stop", json!({})),
+        ] {
+            check_warning(hook_in(&w, event, input, &unrouted), reason);
+        }
+    };
+    check("reply route");
+    // The running controller recreates its own files. Only change the isolated marker.
+    let missing = unrouted.join("missing");
+    let alternate = format!("{}\n{}\nmain\n", w.endpoint, missing.display());
+    std::fs::write(pending.join(OWN), &alternate).unwrap();
+    check("credential is unavailable");
+    let read = || hook_in(&w, "PreToolUse", json!({"tool_name":"Read"}), &unrouted);
+    assert_eq!(said(read()), "", "same outage");
+    std::fs::write(&missing, "invalid").unwrap();
+    check_warning(read(), "HTTP 401");
+    std::fs::copy(&marker, pending.join(OWN)).unwrap();
+    check_warning(read(), "reply route");
+    std::fs::write(pending.join(OWN), alternate).unwrap();
+    check_warning(read(), "HTTP 401");
     let denied: Value = serde_json::from_str(&said(hook(
         &w,
         "PreToolUse",
@@ -449,21 +465,6 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         blocked["decision"], "block",
         "post immediately followed by Stop"
     );
-    let credential = w.credential("worker-a");
-    let saved = credential.with_extension("saved");
-    std::fs::rename(&credential, &saved).unwrap();
-    let read = || json!({"tool_name":"Read"});
-    warned(&w, "PreToolUse", read(), "credential is unavailable");
-    quiet(&w, "PreToolUse", read(), "same outage");
-    warned(&w, "Stop", json!({}), "credential is unavailable");
-    std::fs::write(&credential, "invalid").unwrap();
-    warned(&w, "PreToolUse", read(), "HTTP 401");
-    std::fs::rename(&saved, &credential).unwrap();
-    let recovered: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
-    assert_eq!(recovered["decision"], "block");
-    std::fs::rename(&credential, &saved).unwrap();
-    warned(&w, "PreToolUse", read(), "credential is unavailable");
-    std::fs::rename(saved, credential).unwrap();
 }
 
 #[path = "peer_request.rs"]

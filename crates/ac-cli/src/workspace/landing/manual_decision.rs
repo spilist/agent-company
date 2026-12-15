@@ -1,13 +1,12 @@
-//! The installation decision read from `workspace show`; the rules are in Landing.lean.
+//! The installation decision read from the landing decision view; the rules are in Landing.lean.
 use super::{Result, generated, rows, screens};
 use serde_json::{Value, json};
 
 /// Whether the commander's linked answer to `q` chose exactly `option`, directly or by recognition.
-fn commander_chose(view: &Value, task: &str, q: &Value, option: &str) -> Result<bool> {
-    Ok(q["state"] == "answered"
-        && rows(view, "comments")?.iter().any(|c| {
-            c["thread"] == task
-                && c["actor"] == "commander"
+fn commander_chose(comments: &[&Value], q: &Value, option: &str) -> bool {
+    q["state"] == "answered"
+        && comments.iter().any(|c| {
+            c["actor"] == "commander"
                 && c["id"] == q["answer"]
                 && (if q["recognition"].is_null() {
                     c["body"] == option
@@ -17,7 +16,7 @@ fn commander_chose(view: &Value, task: &str, q: &Value, option: &str) -> Result<
                         && c["source"]["snapshot"].is_string()
                         && c["source"]["snapshot"] == q["recognition"]["digest"]
                 })
-        }))
+        })
 }
 
 /// The install option a question offers, `Install <commit>`, if any.
@@ -41,7 +40,9 @@ pub(in crate::workspace::landing) fn decision_for(
 
 pub(in crate::workspace::landing) struct Installation {
     pub clear: bool,
+    pub approved: bool,
     pub needs_main: bool,
+    wait: Option<Value>,
 }
 
 pub(in crate::workspace::landing) fn installation(
@@ -53,13 +54,15 @@ pub(in crate::workspace::landing) fn installation(
     head: &str,
 ) -> Result<Installation> {
     let target = json!({"kind":"task","id":task});
-    let comments = rows(view, "comments")?;
-    let comment = |id: &Value| {
-        comments
-            .iter()
-            .find(|c| c["thread"] == task && c["id"] == *id)
-    };
+    let comments: Vec<_> = rows(view, "comments")?
+        .iter()
+        .filter(|c| c["thread"] == task)
+        .collect();
+    let comment = |id: &Value| comments.iter().find(|c| c["id"] == *id);
     let questions = rows(view, "questions")?;
+    let mut reservation = None;
+    let mut commander_answer = None;
+    let mut main_answer = None;
     let mut pending = false;
     let mut unsettled = false;
     let mut held = None;
@@ -69,6 +72,9 @@ pub(in crate::workspace::landing) fn installation(
     for q in questions {
         let direct = q["thread"] == task;
         let related = direct || rows(q, "affects")?.contains(&target);
+        if !related {
+            continue;
+        }
         let superseded = !q["superseded_by"].is_null();
         let for_commander = q["respondent"] == "commander";
         pending |= generated::blocks_landing(
@@ -93,26 +99,37 @@ pub(in crate::workspace::landing) fn installation(
                         && n["basis"]["task"]["report"] == q["basis"]["task"]["report"],
                 )
             });
-        unsettled |= generated::commander_unsettled(
+        if generated::commander_unsettled(
             for_commander,
             related,
             !q["answer"].is_null(),
             settled,
             same,
             q["withdrawal"].is_null() || q["state"] == "mending",
-        );
+        ) {
+            unsettled = true;
+            reservation = Some(q);
+        }
         let offered = if direct { install_option(q)? } else { None };
         if let Some(option) = offered {
+            if for_commander && !q["answer"].is_null() {
+                commander_answer = Some(q);
+            }
             held = generated::latest_decision(
                 held,
                 true,
                 false,
                 for_commander && !q["answer"].is_null(),
                 true,
-                commander_chose(view, task, q, option)?,
+                commander_chose(&comments, q, option),
             );
         }
         let offers = same && offered == Some(expected.as_str());
+        // AcLanding.ineligible_question_keeps_earlier. Cross-thread holds and
+        // older commander decisions above still apply to this task.
+        if !offers || superseded {
+            continue;
+        }
         let shown = screens::illustrated(screens, q);
         // An open or stale install question still counts as not approved, unless the commander withdrew it.
         commander = generated::latest_decision(
@@ -121,7 +138,7 @@ pub(in crate::workspace::landing) fn installation(
             superseded,
             for_commander && q["withdrawal"]["actor"] != "commander",
             offers,
-            shown && commander_chose(view, task, q, &expected)?,
+            shown && commander_chose(&comments, q, &expected),
         );
         let asked = comment(&q["id"]);
         let answer = comment(&q["answer"]).filter(|c| {
@@ -131,9 +148,7 @@ pub(in crate::workspace::landing) fn installation(
             .and_then(|a| a["sequence"].as_i64())
             .is_some_and(|at| {
                 !comments.iter().any(|c| {
-                    c["thread"] == task
-                        && c["actor"] == "commander"
-                        && c["sequence"].as_i64().is_none_or(|n| n > at)
+                    c["actor"] == "commander" && c["sequence"].as_i64().is_none_or(|n| n > at)
                 })
             });
         let eligible = !for_commander
@@ -145,6 +160,9 @@ pub(in crate::workspace::landing) fn installation(
                 q["grounds"].as_str().is_some_and(|g| !g.trim().is_empty()),
                 quiet,
             );
+        if eligible && offers && !superseded {
+            main_answer = Some(q);
+        }
         main = generated::latest_decision(
             main,
             same,
@@ -156,7 +174,19 @@ pub(in crate::workspace::landing) fn installation(
     }
     let screen = screens::changed(screens).unwrap_or(false);
     let held = held == Some(false);
+    let wait = reservation.or_else(|| {
+        if held {
+            commander_answer
+        } else if generated::install_decision(commander, false, main) == Some(false) {
+            main_answer.filter(|q| comment(&q["answer"]).is_some_and(|c| c["body"] == "Hold"))
+        } else {
+            None
+        }
+    });
     Ok(Installation {
+        wait: wait
+            .map(|q| json!({"question":q["id"],"respondent":q["respondent"],"answer":q["answer"]})),
+        approved: generated::install_decision(commander, held || unsettled, main) == Some(true),
         clear: generated::install_clear(
             pending, screen, requested, held, unsettled, commander, main,
         ),
@@ -164,4 +194,49 @@ pub(in crate::workspace::landing) fn installation(
             pending, screen, requested, held, unsettled, commander, main,
         ),
     })
+}
+
+/// Use the most recent installation offer only to locate explicit waits.
+/// This observation grants no installation authority.
+pub(in crate::workspace) fn report_wait(
+    questions: &[crate::workspace::types::QuestionView],
+    task: &str,
+    report: &str,
+    comments: impl FnOnce() -> Result<Value>,
+) -> Result<Option<Value>> {
+    use crate::workspace::types::Target;
+    let relevant: Vec<_> = questions
+        .iter()
+        .filter(|v| {
+            v.question.thread == task
+                || v.question
+                    .affects
+                    .iter()
+                    .any(|t| matches!(t,Target::Task{id} if id==task))
+        })
+        .collect();
+    if relevant.is_empty() {
+        return Ok(None);
+    }
+    if let Some(open) = relevant
+        .iter()
+        .find(|v| crate::workspace::board::generated::unsettled(v.state))
+    {
+        return Ok(Some(
+            json!({"question":open.question.id, "respondent":open.question.respondent, "answer":null,"state":open.state}),
+        ));
+    }
+    let snapshot = json!({"questions":relevant, "comments":comments()?});
+    let view = &snapshot;
+    let mut head = "";
+    for q in rows(view, "questions")?.iter().rev() {
+        if q["thread"] == task
+            && q["basis"]["task"]["report"] == report
+            && let Some(option) = install_option(q)?
+        {
+            head = &option["Install ".len()..];
+            break;
+        }
+    }
+    Ok(installation(view, task, &json!({"id":report}), &Value::Null, false, head)?.wait)
 }

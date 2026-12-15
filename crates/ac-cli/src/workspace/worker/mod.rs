@@ -62,6 +62,7 @@ mod exit_summary;
 mod free_check;
 mod fresh;
 pub mod generated;
+pub(super) mod holdings;
 mod launch;
 mod lost_restart;
 mod lost_seat;
@@ -219,7 +220,7 @@ fn start(
     let tail = prompt_tail(&view, task, &slug, checkpoint);
     let seat = is_seat.then_some(store.as_path());
     let key = store.join(format!("credentials/{name}.key"));
-    let (mut record, files) = window(
+    let window::Window::Started(mut record, files) = window(
         [name, task, endpoint, target],
         &base,
         (&checkout, commit),
@@ -227,7 +228,10 @@ fn start(
         &tail,
         record,
         seat,
-    )?;
+    )?
+    else {
+        return Err("Unexpected network hold for local worker".into());
+    };
     let pane = record["pane"].as_str().unwrap_or_default().to_owned();
     let cwd = record["cwd"].as_str().unwrap_or_default().to_owned();
     // Watch the bounded startup interval as well as later passes. A slow launch remains unknown
@@ -322,6 +326,10 @@ fn enter(name: &str) -> Result<()> {
                 pair.entry_config(&binding, record["go_fallback"] == true, snapshot.as_ref());
             command.env("OPENCODE_CONFIG_CONTENT", config.to_string());
         }
+    }
+    if let Some(hold) = machines::network::before_start(&record)? {
+        fs::write(files.join("exit"), hold.to_string())?;
+        return Err(format!("Worker not started: {hold}").into());
     }
     let status = match command.spawn() {
         Ok(mut child) => {

@@ -1,4 +1,4 @@
-//! How `decision_for` reads install decisions out of `workspace show`. The rules themselves are
+//! How `decision_for` reads install decisions out of the landing decision view. The rules themselves are
 //! proved in Landing.lean; these cases cover only the JSON each rule input comes from.
 use super::*;
 
@@ -9,7 +9,7 @@ fn install() -> String {
 }
 
 /// Append one main decision after `approve`'s commander answer (sequence 1).
-fn main_approves(view: &mut Value, report: &str) {
+pub(super) fn main_approves(view: &mut Value, report: &str) {
     view["questions"].as_array_mut().unwrap().push(json!({
         "id":"mq","thread":"task","actor":"main","respondent":"main","state":"answered",
         "basis":{"task":{"report":report}},"options":[install(),"Hold"],"answer":"mq-answer",

@@ -2,6 +2,18 @@ use super::{Result, types::ClientRequest};
 use serde_json::Value;
 use std::{fs, path::Path, time::Duration};
 
+/// Only a refusal permits abandoning a pending request. Response text is diagnostic.
+#[derive(Debug)]
+pub(super) struct Refused(String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Workspace request rejected: {}", self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
 /// Every response is read whole, so each has a finite bound after decoding.
 /// Only the full snapshot may exceed the general one; image, vault and request-body limits are separate.
 const RESPONSE_LIMIT: u64 = 16 << 20;
@@ -168,20 +180,16 @@ fn send(
             .and_then(Value::as_str)
             .map(str::to_owned)
             .unwrap_or_else(|| String::from_utf8_lossy(&bytes).trim().to_string());
-        return Err(format!(
-            "Workspace {}: {}",
-            if status.as_u16() >= 500 {
-                "outcome uncertain"
-            } else {
-                "request rejected"
-            },
-            if detail.is_empty() {
-                "Unexpected HTTP response".to_owned()
-            } else {
-                detail
-            }
-        )
-        .into());
+        let detail = if detail.is_empty() {
+            "Unexpected HTTP response".to_owned()
+        } else {
+            detail
+        };
+        return Err(if status.as_u16() >= 500 {
+            format!("Workspace outcome uncertain: {detail}").into()
+        } else {
+            Refused(detail).into()
+        });
     }
     match parsed {
         Ok(value) => Ok(value),
