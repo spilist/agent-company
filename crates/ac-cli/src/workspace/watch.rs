@@ -1,6 +1,6 @@
 use super::{
     Result,
-    client::json_call,
+    client::{Refused, json_call},
     duty::generated::{self as duty, Telling},
 };
 use serde_json::{Value, json};
@@ -249,7 +249,7 @@ pub fn run(args: &[&str]) -> Result<()> {
                 }
                 // A report lost to an unreachable or uncertain controller is sent again next
                 // round, since the set replaces itself; a refused one would be refused forever.
-                Err(error) if !once && !error.to_string().contains("rejected") => {
+                Err(error) if !once && !error.is::<Refused>() => {
                     eprintln!("Agent Company watch could not report: {error}");
                 }
                 Err(error) => return Err(error),
@@ -263,7 +263,7 @@ pub fn run(args: &[&str]) -> Result<()> {
                 }
                 Err(error) => {
                     eprintln!("Agent Company watch could not post occurrence {key}: {error}");
-                    if error.to_string().contains("rejected") {
+                    if error.is::<Refused>() {
                         owed.remove(&key);
                         refused.insert(key);
                     }
