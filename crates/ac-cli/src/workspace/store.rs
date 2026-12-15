@@ -214,6 +214,11 @@ pub(super) fn snapshot(
         super::repositories::placement::current(&tx)?,
         super::worker::holdings::starts(root, &journal),
     );
+    let (perf, installed) = super::perf::projection(root);
+    let rev = installed.as_ref().map(|i| i.rev.as_str());
+    super::board::pulse(
+        rev, &questions, &comments, &mut goals, &every, &journal, &tx,
+    )?;
     let decisions = super::board::decisions(&journal, &every, asked);
     let mut conditions = standing(&tx, root)?;
     super::duty::attach(&tx, &mut conditions)?;
@@ -251,6 +256,7 @@ pub(super) fn snapshot(
         threads,
         &super::board::Sources {
             actor: viewer,
+            goals: &goals,
             journal: &journal,
             frames: &frames,
             interpretations: &interpretations,
@@ -310,13 +316,11 @@ pub(super) fn snapshot(
             hold_details.insert(id.clone(), detail);
         }
     }
-    let idle_offer =
-        super::idle_offer::project(&journal, &threads, &questions, &goals, &hold_details);
+    let idle_offer = super::idle_offer::project(&journal, &threads, &goals, &hold_details);
     let links = super::links::all(&boards, &wiki, &repositories);
     let main_brief =
         super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?;
     let counts = super::push::devices::counts_readonly(root);
-    let perf = super::perf::status(root);
     Ok(View {
         history,
         schema: "ac.workspace.v3",
@@ -353,6 +357,7 @@ pub(super) fn snapshot(
         push_decisions: counts.map(|(_, enabled)| enabled),
         push_delivery: super::push::delivery_status(&tx, None).ok(),
         perf,
+        installed,
     })
 }
 
@@ -375,7 +380,7 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
     let count = serde_json::to_string(&super::duty::count(&tx)?)?;
     let overdue = super::promises::overdue_tag(&tx)?;
     let schedules = serde_json::to_string(&super::schedule::project(&tx)?)?;
-    let perf = serde_json::to_string(&super::perf::status(root))?;
+    let perf = serde_json::to_string(&super::perf::projection(root))?;
     let machines = super::worker::machines::tag(root);
     let devices = super::push::devices::counts_readonly(root);
     let checkouts = super::repositories::checkouts();

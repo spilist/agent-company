@@ -225,6 +225,15 @@ pub(super) fn parked(w: &mut Workspace, root: &Path, turn: usize, task: &str, he
 fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str, head: &str) {
     use super::super::{Overlord, pane};
     w.stop();
+    // Use the same parked report for the board and the next scheduled observation.
+    assert_eq!(
+        db.execute(
+            "UPDATE workspace_schedules SET next_due_at=1 WHERE device='goal-premortem'",
+            []
+        )
+        .unwrap(),
+        1
+    );
     // Earlier report and review notices have already been read by main.
     db.execute("INSERT OR IGNORE INTO workspace_acknowledgements(session,comment,recorded_at,amendment)
         SELECT 'worker-b',id,recorded_at,0 FROM workspace_comments WHERE id NOT GLOB 'install-needed-*'", []).unwrap();
@@ -233,6 +242,34 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
     stand.draft("in progress");
     w.start();
     wait(root, "draft protected", || !stand.posts(409).is_empty());
+    wait(root, "goal sample while parked", || {
+        db.prepare("SELECT 1 FROM workspace_schedule_runs WHERE device='goal-premortem' AND due_at=1 AND finished_at IS NOT NULL").unwrap().exists([]).unwrap()
+    });
+    let view = w.show();
+    let row = view["waiting"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["task"] == task)
+        .unwrap();
+    let sample = &view["schedules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["device"] == "goal-premortem")
+        .unwrap()["premortem"];
+    let report = &sample["goals"][row["mission"].as_str().unwrap()]["open"][task]["report"];
+    let observed = &sample["reports"][report.as_str().unwrap()];
+    assert_eq!(row["queued"], true);
+    assert_eq!(observed["landing"]["head"], head);
+    assert!(
+        observed["next"]
+            .as_str()
+            .unwrap()
+            .starts_with(row["standing"].as_str().unwrap()),
+        "{observed} vs {row}, open {:?}",
+        sample["goals"][row["mission"].as_str().unwrap()]["open"][task]
+    );
     stand.set(vec![]);
     let first = &stand.posts(409)[0];
     assert_eq!(first["expect_idle"], true);
@@ -332,4 +369,49 @@ pub(super) fn notified(w: &Workspace, task: &str) -> bool {
         .unwrap()
         .iter()
         .any(|c| c["thread"] == task && c["id"].as_str().unwrap().starts_with("install-needed-"))
+}
+
+pub(super) fn check_wait(view: &Value, task: &str, standing: &str, queued: bool) {
+    let row = view["waiting"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["task"] == task)
+        .unwrap();
+    assert_eq!(row["session"], "commander");
+    let thread = view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == task)
+        .unwrap();
+    assert_eq!(thread["status"]["needs_me"], !queued);
+    assert_eq!(row["queued"] == true, queued);
+    assert_eq!(row["standing"], standing);
+    let goal = view["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["mission"] == row["mission"])
+        .unwrap();
+    let turn = &goal["pulse"]["turns"][0];
+    assert_eq!(turn["task"], task);
+    assert_eq!(turn["who"], row["session"]);
+    assert_eq!(turn["next"], if queued { "queue" } else { "assess" });
+    if queued {
+        assert_eq!(turn["step"], row["standing"]);
+    }
+}
+
+pub(super) fn check_repair(w: &Workspace) {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE landing_progress SET status='retry' WHERE task='ws-first-task'",
+            []
+        )
+        .unwrap(),
+        1
+    );
+    check_wait(&w.show(), "ws-first-task", "Awaiting judgement", false);
 }

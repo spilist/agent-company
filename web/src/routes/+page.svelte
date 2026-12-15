@@ -19,7 +19,7 @@
   import QuestionCard from '../QuestionCard.svelte';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
-  import Goals from '../Goals.svelte';
+  import Goals from '../Goals.svelte'; import GoalPulses from '../GoalPulses.svelte';
   import Waiting from '../Waiting.svelte';
   import Links from '../Links.svelte';
   import Releases from '../Releases.svelte';
@@ -409,8 +409,8 @@
     <div hidden={needsLogin} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || !!inlinePanel} class:withPanel={!!inlinePanel}>
     {#key sideKey}<Sidebar whole={() => need()} disclosure={!wide && !menu ? { active: inlinePanel, toggle: togglePanel } : undefined} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
-      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : 'Only decisions and boards are loaded.'} <button type="button" disabled={asked} onclick={() => need()}>Open new request, goals and conversations</button></p>
-        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} />
+      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : 'Only decisions and goals are loaded.'} <button type="button" disabled={asked} onclick={() => need()}>Open new request, goals and conversations</button></p>
+        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
       {:else if view === 'links'}
         <Links {data} {root} zoom={zoomTo} />
       {:else}
@@ -420,9 +420,9 @@
         {#if !zoomedBoard}
           <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
           <Decisions bind:this={fullDecisions} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
-          {#if repository && data.actor === 'commander'}{#key repository.slug}<Releases {repository} sessions={data.sessions} {send} disabled={blocked} />{/key}{:else if !repo}<Products {data} {root} {open} zoom={zoomTo} {enter} />{/if}
           <Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
+          {#if repository && data.actor === 'commander'}{#key repository.slug}<Releases {repository} sessions={data.sessions} {send} disabled={blocked} />{/key}{:else if !repo}<Products {data} {root} {open} zoom={zoomTo} {enter} />{/if}
           <Retro {data} {open} />
           {#if !main?.session}<p class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
           {#if data.wip.full}<p class="main-wait" role="status">WIP limit reached · Close a goal or raise the limit in settings.</p>{/if}

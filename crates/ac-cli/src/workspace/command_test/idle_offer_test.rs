@@ -72,7 +72,20 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
         "worker-a",
         json!({"operation":"report","task":"ws-request-task","expected":expected(&w, "ws-request-task"),"sortie":picked["result"]["key"],"summary":"Delivered.","evidence":[{"reference":"test","observation":"Observed."}]}),
     );
-    let offer = w.show()["idle_offer"].clone();
+    // A revision makes a question stale, but the predecessor still needs a new decision.
+    let blocked = add_work(&w, &main, &mission, "Revised candidate");
+    let view = w.show();
+    let basis = &view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == blocked)
+        .unwrap()["basis"];
+    w.apply("before-revision","commander",json!({"operation":"question","thread":blocked,"basis":basis,"body":"Which scope?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+    w.apply("new-scope","commander",json!({"operation":"revise","task":blocked,"expected":expected(&w,&blocked),"title":"New scope","requirements":"Check the revised scope.","consumer":"commander","reason":"New evidence"}));
+    let view = w.show();
+    assert_eq!(view["questions"][0]["state"], "stale");
+    let offer = view["idle_offer"].clone();
     let goals = offer["goals"].as_array().unwrap();
     assert_eq!(goals.len(), 1);
     let candidates = goals[0]["candidates"].as_array().unwrap();
@@ -177,8 +190,8 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         let body = response.body_mut().read_to_vec().unwrap();
         (response.status().as_u16(), tag, body)
     };
-    // The server writes its journal on its own clock too, so each change is checked against a
-    // tag read and confirmed stable just before it.
+    // Only the slot, worker record and peer ledger may change during these comparisons.
+    let _journal = w.hold_revision();
     let settled = || {
         let (_, tag, _) = read("none");
         assert_eq!(read(&tag).0, 304);
@@ -239,14 +252,7 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
     .unwrap();
     // A peer registered for the second task, in the controller's peer ledger.
     let peer = format!("{}3", prefix(&on_peer));
-    let ledger = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    ledger.execute_batch("CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;").unwrap();
-    ledger
-        .execute(
-            "INSERT INTO peer_starts VALUES(?1,?2,'peer-host','{}',1,1797292183,'codex','registered')",
-            [&peer, &on_peer],
-        )
-        .unwrap();
+    let ledger = register_peer(&w, &peer, &on_peer);
     // The ledgers are outside the journal; the conditional read still sees them change.
     assert_eq!(read(&before).0, 200);
     let since = "2026-12-14 23:49:43 UTC";
@@ -314,6 +320,15 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
             row["start"],
             json!({"kind":kind,"by":by,"grounds":grounds,"next":next})
         );
+        let turn = view["goals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|goal| goal["pulse"]["turns"].as_array().unwrap())
+            .find(|turn| turn["task"] == *task)
+            .unwrap();
+        assert_eq!(turn["next"], "hold");
+        assert_eq!(turn["step"], next);
         let pool = held(&view, task).unwrap();
         assert_eq!(pool["kind"], kind);
         assert_eq!(pool["by"], *by);
@@ -385,4 +400,16 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
     }
     std::fs::write(&record, kept).unwrap();
     assert_eq!(candidates(&w.show()).len(), 3);
+}
+
+pub(super) fn register_peer(w: &Workspace, peer: &str, task: &str) -> rusqlite::Connection {
+    let ledger = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
+    ledger.execute_batch("CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;").unwrap();
+    ledger
+        .execute(
+            "INSERT INTO peer_starts VALUES(?1,?2,'peer-host','{}',1,1797292183,'codex','registered')",
+            [peer, task],
+        )
+        .unwrap();
+    ledger
 }

@@ -143,8 +143,54 @@ theorem starts_stay_within_finished (events : List Event) (r : Record)
   | nil => exact kept
   | cons head tail ih => exact ih _ (a_step_keeps_starts_within_finished r head kept)
 
+def period : Nat := 10800
+
+/-- A pickup or progress check continues only within its original phase and identity. -/
+def sameObservation (samePhase sameEvent : Bool) : Bool := samePhase && sameEvent
+
+theorem changed_event_starts_over (samePhase : Bool) :
+    sameObservation samePhase false = false := by simp [sameObservation]
+
+/-- A progress check or report stays outstanding through a hold, delivery or receipt. -/
+def risk (age : Nat) (paused told routed : Bool) : String :=
+  if paused then "paused"
+  else if age < period then "watching"
+  else if told then "outstanding"
+  else if routed then "notify"
+  else "awaiting route"
+
+def includeGoal (closed previouslyOpen : Bool) : Bool :=
+  !closed || previouslyOpen
+
+def departure (assessed : Bool) : String :=
+  if assessed then "assessed" else "no longer current"
+
+theorem no_repeat (age : Nat) (paused routed : Bool) :
+    risk age paused true routed ≠ "notify" := by
+  unfold risk
+  split <;> simp_all
+  split <;> decide
+
+theorem old_report_reaches_main (age : Nat) (old : period ≤ age) :
+    risk age false false true = "notify" := by
+  simp [risk, Nat.not_lt.mpr old]
+
+-- These are directions for a person. The queue still owns every landing decision.
+def followUp (paused ready running : Bool) (step : String) : String :=
+  if paused then "Respect the recorded wait and check its release"
+  else if ready && step == "" then "Main to check pickup eligibility, available machines and slot holds before intervening"
+  else if running then "Main to check progress with the owner against the original and verify consumer effect. This does not establish a stall"
+  else if step == "" then "Main to verify scope, installation and judge handoff"
+  else step
+
+theorem waits_override_queue (ready running : Bool) (step : String) :
+    followUp true ready running step = followUp true false false "" := by rfl
+
+theorem unpaused_report_or_pickup_keeps_board_step (ready : Bool) (step : String) (present : step ≠ "") :
+    followUp false ready false step = step := by simp [followUp, present]
+
 def readable : String :=
-  "A periodic device is due once the clock reaches its next due time. A due device starts only when no run for it is dangling; a dangling run is uncertain and never refires. A finished run advances the next due by the stored interval. A duplicate record of the same due names the same run key and creates no second run. A restarted controller keeps the stored record, so a missed due fires once when no run is dangling or stays uncertain when one is. A schedule run writes to the store and the index only and posts no per-run message to main.\n"
+  "A periodic device is due once the clock reaches its next due time. A due device starts only when no run for it is dangling; a dangling run is uncertain and never refires. A finished run advances the next due by the stored interval. A duplicate record of the same due names the same run key and creates no second run. A restarted controller keeps the stored record, so a missed due fires once when no run is dangling or stays uncertain when one is. The goal premortem samples accepted work every three hours. An unpaused report waiting at least three hours gets one notice to main. The same unclaimed revision and generation or running sortie observed at least three hours apart gets one progress check unless paused. Posting is not assessment.\n"
 
 def rustSource : String := ""
 
