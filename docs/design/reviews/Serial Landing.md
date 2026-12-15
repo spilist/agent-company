@@ -57,6 +57,13 @@ Candidates rotate by publication claims, not elapsed passes, and a task's count 
 The [five-report experiment](../../../crates/ac-cli/src/workspace/landing/checks_tests.rs) applies the selection code to five routine reports.
 Each publishes once. Publishing every remaining report after each merge would require 5 + 4 + 3 + 2 + 1 = 15 integrations.
 These counts describe a model. Wall-clock savings depend on how long each integration waits.
+
+Four reports waiting on an old base gave three outcomes in a separate SQLite experiment.
+Leaving all four parked produced no merges. Reopening every stale decision produced ten publications for four merges. Reopening one at a time took four publications for those same merges.
+The experiment supplied its own approvals and advanced main after every merge. Its counts depend on that order.
+The [Lean rule](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serial_reentry_exactly` covers every combination of clearance, a missing main choice, a moved base and another pending choice.
+The model checks interleavings and rejects unbounded re-entry, a permanent stale wait and reused approval. The Git fixture still checks the actual publication order and branch count.
+
 The [server fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) covers a different case.
 Two decisions remain open, a third report lands, and the fourth fails its screen comparison.
 The fifth can then land before the fourth gets a new head. That extra publication lets other work proceed.

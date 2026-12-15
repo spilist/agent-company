@@ -257,19 +257,10 @@ base keeps the wait. Re-entry builds a new integration, so no earlier approval a
 def serialParked (clear needsMain moved otherAwaiting : Bool) : Bool :=
   !clear && !(needsMain && moved && !otherAwaiting)
 
-theorem a_clear_decision_never_parks (n m o : Bool) : serialParked true n m o = false := by
-  simp [serialParked]
-
-theorem an_unmoved_or_unknown_base_keeps_the_wait (n o : Bool) :
-    serialParked false n false o = true := by
-  simp [serialParked]
-
-theorem another_awaited_choice_keeps_the_wait (n m : Bool) :
-    serialParked false n m true = true := by
-  simp [serialParked]
-
-theorem a_moved_base_frees_a_missing_main_choice : serialParked false true true false = false := by
-  rfl
+theorem serial_reentry_exactly (clear needsMain moved other : Bool) :
+    serialParked clear needsMain moved other = false ↔
+      clear = true ∨ (needsMain = true ∧ moved = true ∧ other = false) := by
+  cases clear <;> simp [serialParked, and_assoc]
 
 /-- A report re-enters only without a pending question, a commander hold or unsettled
 question, and without any recorded commander or main choice. -/
