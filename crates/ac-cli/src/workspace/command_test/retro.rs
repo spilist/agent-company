@@ -27,8 +27,12 @@ fn retro_body(view: &serde_json::Value) -> &str {
 
 /// Reports the daily mutation run's test review as its observe request does.
 fn review(w: &Workspace, key: &str, valid: u64, summary: &str) {
-    w.apply(key,"worker-a",json!({"operation":"observe","valid_seconds":valid,"readings":[
-        {"subject":"mutation test review","level":"attention","summary":summary}]}));
+    w.apply(
+        key,
+        "worker-a",
+        json!({"operation":"observe","valid_seconds":valid,"readings":[
+        {"subject":"mutation test review","level":"attention","summary":summary}]}),
+    );
 }
 
 fn next_retro(w: &mut Workspace) -> String {
