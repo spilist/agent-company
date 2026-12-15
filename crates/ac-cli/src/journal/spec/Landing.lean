@@ -74,6 +74,13 @@ settled it, or it belongs to an older report and was withdrawn. A stale question
 def commanderUnsettled (forCommander related answered settled thisReport outstanding : Bool) : Bool :=
   forCommander && related && !answered && !settled && (thisReport || outstanding)
 
+/-- A question outside this task and its affects list cannot hold the task.
+It can still be the successor settling a different question. -/
+theorem unrelated_question_cannot_hold (s u c m f a settled outstanding : Bool) :
+    blocksLanding false s u c m = false ∧
+    commanderUnsettled f false a settled false outstanding = false := by
+  simp [blocksLanding, commanderUnsettled]
+
 /-- A replacement carries a commander question only when it is also for the commander and, for an
 installation question, asks the same report's exact install option again. Anything else, including
 another head, leaves the original in force. -/
