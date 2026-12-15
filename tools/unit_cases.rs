@@ -46,16 +46,7 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
             let req: Value = serde_json::from_reader(io::stdin().lock()).unwrap();
             let prompt =
                 include_str!("../crates/ac-cli/src/workspace/landing/pr-friction.txt").trim();
-            for guidance in [
-                "friction",
-                "reproduc",
-                "private",
-                "task",
-                "once",
-                "docs/Landing.md",
-            ] {
-                assert!(prompt.contains(guidance), "{guidance}");
-            }
+            assert!(prompt.contains("docs/Landing.md"), "{prompt}");
             assert_eq!(
                 req,
                 serde_json::json!({

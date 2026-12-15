@@ -50,6 +50,10 @@ These disposable timings can be removed without affecting verification or instal
 
 ## Isolated tests
 
+Use temporary probes to reproduce an incident while fixing it. Before handoff, remove them and keep only checks that catch a distinct failure of a lasting user outcome.
+Exercise the action and its result. A different layout or an extra control should be free to work. Keep checks for concrete harm such as lost drafts, duplicate sends or unauthorized changes.
+Record one-off reproductions and measurements in the review evidence.
+
 Linux verification needs Bubblewrap and strace at their standard paths under `/usr/bin`, with permission to create unprivileged user and network namespaces and trace child processes.
 Run `cargo xtask isolation-test` to check these prerequisites and the refusal of deliberate access to disposable operator files, clients and sockets.
 A missing prerequisite stops verification. On macOS, `cargo xtask verify` stops at the platform check before running tests. Run the full gate on a Linux host.

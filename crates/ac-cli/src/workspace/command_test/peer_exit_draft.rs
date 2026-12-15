@@ -34,7 +34,10 @@ fn check_quit(returned: bool) {
     w.apply("take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     peer.stand.set(vec![opencode("idle")]);
     let unreported: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
-    assert_eq!(entry(&unreported, &name)["says"], "Look: CLI state is idle and taken work has no report", "{unreported}");
+    let before = entry(&unreported, &name);
+    assert_eq!(before["standing"], "stalled", "{before}");
+    assert_eq!(before["act"], "look", "{before}");
+    assert!(before["says"].as_str().is_some_and(|s| !s.trim().is_empty()), "{before}");
     assert_eq!(peer.stand.posts(409).len(), 0, "nothing is asked to be typed before the report");
     let view = w.show();
     let original = view["comments"].as_array().unwrap().iter().find(|c| c["thread"] == TASK).unwrap().clone();

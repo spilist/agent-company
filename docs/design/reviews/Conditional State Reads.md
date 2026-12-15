@@ -38,3 +38,16 @@ The test compares validators and wire formats without assuming byte-identical sn
 
 The lock leaves time, external files and pane observations live.
 Tests of changing panes and terminal openings intentionally exercise those changes.
+
+## Pickup holds
+
+The [pickup test](../../../crates/ac-cli/src/workspace/command_test/idle_offer_test.rs) received 200 while checking an unchanged tag for 304.
+An independent SQLite connection committing a probe row between the two reads reproduced that result before any slot operation.
+The original run did not identify the writer.
+A journal change after the baseline can also make the next 200 pass even if the server misses the external change.
+
+The test now calls the same revision hold after setup and before its first baseline.
+With a zero busy timeout the probe writer returned `SQLITE_BUSY` in all four comparisons.
+Each baseline returned 304, and claiming a slot with a peer reservation, rewriting the worker record, finishing the reservation and releasing the slot each produced 200.
+The probe was temporary.
+The slot files and peer ledger stay writable throughout the comparison.

@@ -1,6 +1,8 @@
 pub(crate) mod public;
 mod sources;
-pub(crate) use generated::{mutation_failed, mutation_succeeded, publish_mutation};
+pub(crate) use generated::{
+    mutation_failed, mutation_succeeded, publish_mutation, test_review_advances, test_review_clear,
+};
 mod generated;
 mod length;
 pub mod relations;
