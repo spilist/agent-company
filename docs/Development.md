@@ -127,7 +127,7 @@ See the [WebKit observations](<design/reviews/Phone Find Focus.md>) for the limi
 
 ## Looking at the installed build
 
-After `./install.sh` (land), main photographs the installed build before the commander sees it:
+When the [installation check](Landing.md#install-the-held-merge) calls for broad visual coverage, main can photograph the installed build with this command.
 
 ```sh
 ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
