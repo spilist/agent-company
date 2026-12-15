@@ -125,7 +125,7 @@ impl GitHub<'_> {
         let Ok(receipt) = super::external::collect(self, number, head, base) else {
             return Ok((("unknown".into(), "외부 검토 없음".into()), None));
         };
-        let view = super::checks::task_comments(root, &work.task)?;
+        let view = super::evidence::task_comments(root, &work.task)?;
         let decision = receipt.verdict(&view, &work.task, &work.report);
         let request = (decision.0 == "unknown").then(|| decision.1.clone());
         Ok((decision, request))

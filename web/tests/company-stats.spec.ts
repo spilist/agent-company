@@ -47,6 +47,8 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 			{ rev: '0123456789', at: at - 3600, ms: 150 },
 			{ rev: '89abcdef12', at, ms: 310, local_ms: 92000, ci: { pr: 79, run: 48340547906, queue_seconds: 0, run_seconds: 419 } },
 		].map(row => JSON.stringify(row)).join('\n'));
+		const views: string[] = [];
+		page.on('request', request => { if (request.url().endsWith('/api/state')) views.push(request.headers()['ac-view'] ?? ''); });
 		await page.goto(f.origin + '/agent-company/');
 		const index = await openIndex(page);
 		const table = index.getByRole('table', { name: 'Recent installs' });
@@ -58,8 +60,18 @@ async function checkIndex(browser: Browser, width: number, height: number, name:
 		await index.getByRole('region', { name: 'Install timings' }).screenshot({ path: join(shots, `installs-${name}.png`) });
 		await expect(index).toContainText('Workers per task');
 		await expect(index).toContainText('2 tasks · 3 workers · 1 reported · 1 waiting · 0 uncertain · 1 without report · 0 wasted · partial completion unknown · 1 waits with a next worker');
-		await expect(index).toContainText('Waiting for main');
-		await expect(index).toContainText(waiting);
+		// The fixture's wait ends when the task is made ready and the next worker takes it: one resumed wait,
+		// no question was asked, so nobody is named, and main is never credited without a record.
+		await expect(index).not.toContainText('Waiting for main');
+		await expect(index.getByRole('heading', { name: 'Waits, last 7 days', exact: true })).toBeVisible();
+		await expect(index).toContainText(/1 resumed · \d+s · 0 still open · 0 ended without a worker · 0s/);
+		await expect(index).toContainText(/On the commander 0s · on main 0s · released, awaiting the next start \d+s · no record says who \d+s/);
+		const waits = index.locator('details.task').filter({ hasText: '1 wait, longest first, times in UTC' });
+		await waits.locator('summary').click();
+		await expect(waits.locator('.item')).toContainText(waiting);
+		await expect(waits.locator('.item')).toContainText('next worker');
+		// Links reads the statistics again by themselves, so a quiet store still moves them with the clock.
+		expect(views).toContain('stats');
 		await expect(index).toContainText('no token record');
 		await expect(index).toContainText('CI per pull request');
 		await expect(index).toContainText('PR #129');
@@ -92,6 +104,37 @@ test('company index shows worker statistics from journal records at 1280px', asy
 
 test('company index shows worker statistics from journal records at 390px', async ({ browser }) => {
 	await checkIndex(browser, 390, 664, '390');
+});
+
+test('Links draws the later of the board and the stats view observations', async ({ page }) => {
+	const { f } = await buildFixture(page);
+	try {
+		const board = f.show().stats!;
+		const week = board.week!;
+		const at = (offset: number) => new Date(Date.parse(week.to) + offset).toISOString();
+		let answer = { ...board, week: { ...week, to: at(-60000), resumed: { count: 9, seconds: 9 } } };
+		// Like the server, the mock keeps one tag per answer and answers 304 while the page names it.
+		let served = 0, unchanged = 0;
+		await page.route('**/api/state', route => {
+			const headers = route.request().headers();
+			if (headers['ac-view'] !== 'stats') return route.continue();
+			served++;
+			const etag = `"${answer.week!.to}"`;
+			if (headers['if-none-match'] === etag) { unchanged++; return route.fulfill({ status: 304, headers: { etag } }); }
+			return route.fulfill({ json: { stats: answer }, headers: { etag } });
+		});
+		await page.goto(f.origin + '/agent-company/');
+		const index = await openIndex(page);
+		// An older observation from the stats view never replaces the board's.
+		// Reads go one at a time, so a second request means the first answer was already applied.
+		await expect.poll(() => served).toBeGreaterThan(1);
+		await expect(index).toContainText(/1 resumed · \d+s/);
+		await expect(index).not.toContainText('9 resumed');
+		await expect.poll(() => unchanged).toBeGreaterThan(0);
+		answer = { ...board, week: { ...week, to: at(3600000), resumed: { count: 7, seconds: 7 } } };
+		await expect(index).toContainText('7 resumed · 7s');
+		await expect(index).toContainText(`to ${at(3600000).slice(0, 16).replace('T', ' ')} UTC`);
+	} finally { await f.close(); }
 });
 
 test.use({ locale: 'ko-KR' });

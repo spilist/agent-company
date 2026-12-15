@@ -394,3 +394,14 @@ fn only_the_requested_pull_request_can_trigger_repair() {
     let error = verify(&gh, BASE, None, &red).err().unwrap();
     assert!(ci_facts(&*error).is_none(), "{error}");
 }
+
+pub(in crate::workspace::landing) fn parked_choice(answered: bool) -> (Value, Value) {
+    let mut view = workspace();
+    let evidence = &mut view["journal"]["tasks"][0]["reports"][0]["evidence"];
+    let check = json!({"ready":false,"review":evidence[0],"head":HEAD,"base":BASE});
+    *evidence = json!([{"reference":"ac:queue","observation":"routine"}]);
+    if answered {
+        install_tests::main_approves(&mut view, "report");
+    }
+    (view, check)
+}
