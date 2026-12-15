@@ -169,8 +169,9 @@ A new question replaces the open one in that conversation.
 The earlier message shows who replaced it, and a withdrawn question shows who withdrew it and why.
 When the withdrawn question is the last message, the post-it previews the withdrawal reason.
 The waiting time compares the device's clock with the time the question was recorded, so a device clock that runs ahead shows a longer wait.
-A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it; the count beside **Decisions** counts the cards alone.
-With no question waiting the head reads **No decision is waiting for you.**
+A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it.
+The **Decisions** heading counts question cards when present. Otherwise it counts conversations needing the reader, or says **No decision is waiting for you.** when both lists are empty.
+A task's own conversation uses its current title unless a frame names it. A separate discussion of that task can still take its title from its first message.
 The server lists the decisions and marks those conversations; the page draws that list and filters nothing itself.
 Completed and cancelled tasks retain their outcome when no conversation receiver is assigned; the post-it footer shows routing separately.
 An inline question accepts a choice or written response only against its current subject and intended respondent.

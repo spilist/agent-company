@@ -236,11 +236,11 @@ export function targetKey(target: Target): string { return target.kind === 'main
 export function threadTitle(data: Listing, thread: Thread): string {
   const frame = frameOf(data, thread);
   if (frame) return frame.title;
+  if (thread.target.kind === 'task' && thread.target.id === thread.id) return parentTitle(data, thread.target);
   const first = data.comments.find(c => c.thread === thread.id);
   if (first?.body) return first.body.trim().replace(/\s+/g, ' ').slice(0, 95);
   const target = thread.target;
-  if (target.kind === 'task') return data.journal.tasks.find(t => t.id === target.id)?.revisions.at(-1)?.title ?? target.id;
-  if (target.kind === 'mission') return parentTitle(data, target);
+  if (target.kind === 'task' || target.kind === 'mission') return parentTitle(data, target);
   if (target.kind === 'session') return data.sessions.find(s => s.id === target.id)?.label ?? target.id;
   return target.kind === 'main' ? 'Main role' : target.id;
 }
