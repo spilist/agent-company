@@ -14,6 +14,7 @@ use std::{
     time::Duration,
 };
 
+pub(super) const STATE: &str = "state?seat=true";
 pub(crate) const TRIGGER: &str = "seat";
 
 pub(crate) fn agents_path() -> Result<PathBuf> {
@@ -367,7 +368,7 @@ fn tick(
         set_reason(store, &idle.reason());
         return Ok(Some(Duration::from_secs(2)));
     }
-    let view = client::json_call(endpoint, &key, "state", None)
+    let view = client::json_call(endpoint, &key, STATE, None)
         .map_err(|error| fail(store, "read state", error))?;
     *checked = Some(seat_settings.version);
     let (mut list, landing) = available(&view, &main, &db)?;

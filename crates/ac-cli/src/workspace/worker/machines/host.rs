@@ -450,11 +450,16 @@ pub(in crate::workspace::worker) fn serve(
     let main = lifecycle::main_session(&db)?.ok_or("No current main")?;
     let key = seat::seat_credential(root, key, &main)
         .ok_or("Use the current main credential on the controller")?;
+    // Only selection reads the narrow board. Registration and recovery need full authority records.
+    let route = match &request {
+        Request::Register { .. } | Request::Trust { .. } | Request::Finish { .. } => "state",
+        _ => seat::STATE,
+    };
     let controller = Controller {
         root,
         endpoint,
         host,
-        view: client::json_call(endpoint, &key, "state", None)?,
+        view: client::json_call(endpoint, &key, route, None)?,
         settings: seat_settings::settings(&db)?,
         key,
         main,
