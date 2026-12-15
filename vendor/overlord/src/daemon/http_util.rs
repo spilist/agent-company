@@ -150,14 +150,25 @@ pub(super) fn configured_board() -> Option<String> {
     board(&std::env::var("OVERLORD_BOARD").unwrap_or_default())
 }
 
-pub(super) fn add_security_headers(resp: &mut Resp, immutable: bool) {
+/// `/embed/t/<host>/<pane>`: the one terminal screen a board page may frame.
+pub(super) fn is_embed(path: &str) -> bool {
+    path.starts_with("/embed/t/")
+}
+
+/// `ancestor` is the board's origin for the embedded terminal screen, and `None` everywhere else.
+pub(super) fn add_security_headers(resp: &mut Resp, immutable: bool, ancestor: Option<&str>) {
     let cc = if immutable {
         "public, max-age=31536000, immutable"
     } else {
         "no-store"
     };
     add_header(resp, "Cache-Control", cc);
-    // The dashboard types into agents: it must never run inside another site's frame.
-    add_header(resp, "X-Frame-Options", "DENY");
-    add_header(resp, "Content-Security-Policy", "frame-ancestors 'none'");
+    if let Some(board) = ancestor {
+        // Only the configured board may frame this screen; it shows one pane and links nowhere else.
+        add_header(resp, "Content-Security-Policy", &format!("frame-ancestors {board}"));
+    } else {
+        // The dashboard types into agents: it must never run inside another site's frame.
+        add_header(resp, "X-Frame-Options", "DENY");
+        add_header(resp, "Content-Security-Policy", "frame-ancestors 'none'");
+    }
 }

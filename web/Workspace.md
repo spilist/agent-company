@@ -465,10 +465,10 @@ Diff is in overlord: the file explorer here is commander-only and draws only its
 
 ## Open a receiver's terminal
 
-With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows **Terminal**, a link to `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, where `ADDRESS` is the conversation's own address.
-If the receiver has no unique pane, the commander can use that spot to request a temporary terminal on this machine.
-A command to copy and warnings about an uncertain opening still appear below the controls.
-A stored path opens in the same tab with the same `from`, and **Terminals** in the header opens overlord's page with the current address as `from`.
+With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows **Terminal**, which opens that pane inside this page as below; its address is still `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS`, where `ADDRESS` is the conversation's own address, for a new tab.
+If the receiver has no unique pane, the commander can use that spot to request a temporary terminal on this machine, which opens inside this page once Overlord has made it.
+A command to copy and warnings about an uncertain opening still appear below the controls; the warning's **Check Terminals** opens the Terminals list.
+A stored path opens in the same tab with the same `from`.
 Overlord started with `OVERLORD_BOARD` set to this page's address shows an item that returns to `from`, and on a phone its back returns in one press.
 The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes only when a conversation's chosen pane does, and the page only draws it.
 A page opened after a pause, or a phone tab returning from the background, therefore shows the link a few seconds later, and a pane that closed keeps its link for up to about five seconds.
@@ -478,7 +478,20 @@ The page asks overlord nothing itself. When both settings are present, **Termina
 While the list is open and the page is visible, the browser asks the authenticated ac endpoint `/api/sidebar` once, then again five seconds after each answer, whatever the number of hosts; only the commander credential may read it.
 The controller reads each host's sessions at the same moment with its own two-second limit and sends no ac credential to any of them, so a slow or absent host delays the answer by at most that limit and hides no other host.
 A host that answered with no panes shows **no panes**; a host with no answer shows **unavailable**, and one that answered before keeps its last panes dimmed under **unavailable** once it has missed three readings in a row, as in Overlord.
-Selecting a pane opens `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, so the same pane number on two hosts opens each host's own pane; terminal input is not integrated into this shell.
+Selecting a pane opens it inside this page.
+
+### The terminal inside the page
+
+A chosen pane is drawn over the stage in a frame of Overlord's own screen for one terminal, `AC_OVERLORD_PAGE/embed/t/HOST/PANE`: its live screen, toolbar and HTML keyboard are Overlord's, and every key goes from that frame to Overlord directly.
+This page holds no Overlord credential, sends it nothing and reads nothing from the frame but what the frame says it shows; the page's policy allows frames from `AC_OVERLORD_PAGE` alone, and Overlord allows only `OVERLORD_BOARD`'s origin to frame that screen, while its dashboard, terminal and file pages still refuse every frame.
+The bar above the frame names the host and the window as Overlord's own list names them, then the pane number, so `%1` on two hosts never reads alike; once the frame reports its pane, the bar shows what Overlord says it shows, and a frame showing another pane reads as gone.
+On a phone the frame covers the whole page; on a desktop the sidebar stays, and choosing another pane takes the first one's place. Going to a board or another conversation closes the pane, and back then returns to where it was opened. Voice input is not offered to the frame, since a browser grants the microphone to this page's origin; use it in Overlord's own page.
+Close, Escape outside the frame, Overlord's own back button inside it, or one press of the browser's back returns to what was on the page, the open conversation with its unsent draft and its scroll as they were; the frame keeps no history of its own, and Close ends its live stream.
+A pane that is no longer open, or a host that stops answering, is said in the bar's notice; a frame that never starts within eight seconds reads "The terminal did not open here" with **Retry** and **Open in Overlord**, Overlord's own page in the same tab.
+That happens when Overlord does not answer, is older than this page, or was started with a different `OVERLORD_BOARD` origin than the one the commander opens, so check after installing: `curl -sI "$AC_OVERLORD_PAGE/embed/t/HOST/1"` must show `Content-Security-Policy: frame-ancestors` with that exact origin.
+Install Overlord before ac: an older ac never opens the frame, and an older Overlord answers the frame with a refusal, which the notice above names.
+Overlord in the frame keeps its own browser storage, which a browser may keep apart from the full dashboard's, so its font size and keyboard choices can start at their defaults there.
+
 Opening another page cancels a request in flight at once on Safari while the old page is still shown, so a single network failure of the workspace observation waits for the next observation, three seconds later, before the page reads as disconnected.
 
 Tap the text field on a phone to open Overlord's HTML keyboard.
