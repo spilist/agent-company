@@ -228,16 +228,8 @@ fn exercise_queue(close_first: bool) {
             "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]);
         save("comments", comments.clone());
         let name = ["decision-a", "decision-b", "first", "second", "third"][position];
-        let task = format!("ws-{name}-task");
-        let task = task.as_str();
-
-        let current = [
-            "ws-decision-a-report",
-            "ws-decision-b-report",
-            "ws-first-report",
-            "ws-second-report",
-            "ws-third-report",
-        ][position];
+        let task: &str = &format!("ws-{name}-task");
+        let current: &str = &format!("ws-{name}-report");
         if turn == 2 {
             // An earlier review names another head: the receipt waits until the new one arrives.
             save(
@@ -245,17 +237,28 @@ fn exercise_queue(close_first: bool) {
                 json!([{"id":12,"user":{"login":"spilist"},
                 "body":"Independent review · Ready\nReviewed head: 0000000000000000000000000000000000000000\nBase: 0000000000000000000000000000000000000000\n\nNo blockers."}]),
             );
+        }
+        if matches!(turn, 0 | 2) {
             // A run in flight keeps the lane: no second integration may be published meanwhile.
             save(
                 "ci",
                 json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":head,
                 "status":"in_progress","conclusion":null,"pull_requests":[pr]}]}),
             );
-            wait(&root, "CI in flight", || {
+        }
+        if turn == 0 {
+            // Main can review the integration while Verify still owns the lane.
+            helpers::judge(&w, task, current, &head, false);
+            assert_eq!(lane(), vec![current.to_owned()]);
+        }
+        if turn == 2 {
+            let pending = || {
                 fs::read_to_string(root.join("server.stderr"))
                     .unwrap_or_default()
-                    .contains("status in_progress")
-            });
+                    .matches("status in_progress")
+                    .count()
+            };
+            wait(&root, "CI in flight", || pending() > 0);
             assert_eq!(
                 lane(),
                 vec![current.to_owned()],
@@ -272,12 +275,6 @@ fn exercise_queue(close_first: bool) {
                 "pulls/7",
                 "pulls?",
             ] {
-                let pending = || {
-                    fs::read_to_string(root.join("server.stderr"))
-                        .unwrap_or_default()
-                        .matches("status in_progress")
-                        .count()
-                };
                 let before = pending();
                 fs::write(root.join("staging"), prefix).unwrap();
                 fs::rename(root.join("staging"), root.join("fail-read")).unwrap();
@@ -345,7 +342,7 @@ fn exercise_queue(close_first: bool) {
         if index == 1 {
             web_trial(&root, &repo, &merged);
         }
-        if turn <= 2 {
+        if matches!(turn, 1 | 2) {
             // External review has arrived, but main has yet to interpret it.
             wait(&root, "main review pending", || {
                 w.show()["comments"].as_array().unwrap().iter().any(|c| {
@@ -356,7 +353,9 @@ fn exercise_queue(close_first: bool) {
             assert_eq!(branches().lines().count(), turn + 1);
         }
         assert!(!helpers::notified(&w, task, &head), "undecided");
-        helpers::judge(&w, task, current, &head, turn == 5);
+        if turn != 0 {
+            helpers::judge(&w, task, current, &head, turn == 5);
+        }
         if position < 2 {
             // Turn 5 parks decision-a again on the new base; decision-b's hold keeps it unpublished.
             helpers::parked(&mut w, &root, turn.min(1) + 1, turn == 1, task, &head);

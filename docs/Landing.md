@@ -158,6 +158,8 @@ journalctl --user -u agent-company-workspace.service -f
 ```
 
 The supervisor publishes and checks one integration at a time against the current base.
+During Verify, main can read and judge a complete external review while the integration keeps its turn.
+The queue checks the changed files and the current review again after Verify succeeds. A new reply invalidates the earlier judgment.
 A report waiting on a decision or repair yields the publication lane to the next report; a run, merge or installation in flight keeps it.
 A pending decision waits on the base its integration was built on, and other reports are checked while it waits.
 Once main is known to have moved past that base, a report whose only blocker is main's missing choice is integrated again on the current base, and no earlier approval carries over to it.
