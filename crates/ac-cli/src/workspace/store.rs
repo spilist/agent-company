@@ -422,21 +422,29 @@ pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
 }
 
 pub(super) fn read_comments(tx: &Connection, threads: &[Thread]) -> Result<Vec<Comment>> {
+    comments_for(
+        tx,
+        &threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+    )
+}
+
+pub(super) fn comments_for(tx: &Connection, ids: &[&str]) -> Result<Vec<Comment>> {
+    // Order narrow sequence numbers before loading message bodies and attachments.
     let mut comments = Vec::new();
     let mut statement = tx.prepare(&format!(
         "WITH latest AS (SELECT comment, MAX(sequence) AS seq FROM workspace_amendments GROUP BY comment)
          SELECT {},
                 c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit
          FROM workspace_comments c LEFT JOIN latest ON latest.comment=c.id
-         LEFT JOIN workspace_amendments a ON a.sequence=latest.seq ORDER BY c.sequence",
+         LEFT JOIN workspace_amendments a ON a.sequence=latest.seq
+         WHERE c.sequence IN (SELECT sequence FROM workspace_comments
+                              WHERE thread IN (SELECT t.id FROM json_each(?1) j JOIN workspace_threads t ON t.id=j.value))
+         ORDER BY c.sequence",
         super::amendments::FIELDS,
     ))?;
-    let mut rows = statement.query([])?;
+    let mut rows = statement.query([serde_json::to_string(ids)?])?;
     while let Some(row) = rows.next()? {
         let thread = row.get_ref("thread")?.as_str()?;
-        if !threads.iter().any(|t| t.id == thread) {
-            continue;
-        }
         let source: crate::conversations::Event =
             serde_json::from_str(row.get_ref("source")?.as_str()?)?;
         let amended = super::amendments::read(row)?;

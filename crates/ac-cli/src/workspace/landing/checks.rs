@@ -149,9 +149,7 @@ pub(super) fn task_comments(root: &Path, task: &str) -> Result<Value> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     store::schema(&tx)?;
-    let mut threads = threads::all(&tx)?;
-    threads.retain(|thread| thread.id == task);
-    Ok(serde_json::json!({"comments": store::read_comments(&tx, &threads)?}))
+    Ok(serde_json::json!({"comments": store::comments_for(&tx, &[task])?}))
 }
 
 fn in_transaction(db: &Connection, root: &Path, actor: &str) -> Result<Value> {
