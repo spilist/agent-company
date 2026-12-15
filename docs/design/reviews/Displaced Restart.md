@@ -63,3 +63,23 @@ A restart can run in the checkout itself (Claude) or its parent (Codex).
 Deriving the checkout by appending `tree` to the working directory made a retained Claude commit look unreachable and repeated the refused assignment.
 Both observations now use the checkout from the slot claim and require the recorded directory to match one of the two launch locations.
 The accepted repair case replays a Claude launch record, with a second pane in the parent. Cancellation exercises a Codex launch under a symlinked slot root.
+
+## Observing a landing hold
+
+The landing regression test could fail before the enabled seat loop made its first decision.
+In an isolated run, delaying the enabled tick in `worker/seat.rs` by six seconds reproduced the missing reason at the five-second read in `command_test/seat_holds.rs`.
+That explains how the assertion can fail without a bad scheduling decision.
+The cause of the original delay is unknown.
+
+The switch acknowledges activation before the loop reads the board and stores a reason.
+The fixture checks that the reason starts empty, then uses `delivery::until` to read the first observable decision.
+Every sample checks the simulated Overlord's cumulative terminal creations, and the observed reason must name landing.
+Waiting for a particular reason could hide a wrong decision because the store keeps only the latest one.
+Polling cannot recover a reason overwritten between samples.
+
+With the same delay the revised test passed.
+Temporarily recording a wrong reason one second before the landing reason failed the reason assertion.
+With two ready reports and a runnable fixture repository and account, the controller created a terminal and the zero-start assertion failed.
+The adjacent full-slot test also uses timed reads, but its key replacement must distinguish a new decision from an existing one.
+The idle-loop tests exercise changes across multiple decisions.
+Neither is evidence of the original delay.
