@@ -2,11 +2,16 @@
 use super::*;
 
 pub(super) fn command(peer: &Peer, w: &Workspace) -> Vec<String> {
-    let mut command = host_command(w, "fixture");
+    let mut command = offers::command(w, &peer.root);
     if peer.root.join("change-path").exists() {
         command.splice(0..0, [
-            "/bin/sh".into(), "-c".into(), r#""$@" && : > "$0""#.into(),
+            "/bin/sh".into(), "-ec".into(), r#"
+change=$1
+shift
+"$@"
+if test -s "$change"; then : > "$change"; else : > "$0"; fi"#.into(),
             peer.store.join("network-hold").display().to_string(),
+            peer.root.join("change-path").display().to_string(),
         ]);
     }
     command
@@ -27,8 +32,17 @@ fn restriction_during_reserve_and_replay_then_one_start() {
     assert_eq!(blocked["act"], "network_hold", "{blocked}");
     assert_eq!(blocked["reserve"]["reason"], "manual");
     assert!(blocked["reserve"]["resume"].is_string());
-    assert_eq!(answer(&w, "other", reserve("other"))["task"], TASK);
+    let claim = |host| {
+        let list = answer(&w, host, discover(host));
+        answer(&w, host, nominate(discover(host), &list["offers"][0]))
+    };
+    assert_eq!(claim("other")["task"], TASK);
     fs::write(&change, "").unwrap();
+    fs::remove_file(&hold).unwrap();
+    assert_eq!(peer.step(&w)["act"], "network_hold");
+    assert_eq!(ledger(&w).len(), 1, "restriction during discovery must prevent nomination");
+    // Allow discovery, then restrict on the fresh nomination and its replay.
+    fs::write(&change, "skip one reply").unwrap();
     for _ in 0..2 {
         fs::remove_file(&hold).unwrap();
         let tick = peer.step(&w);
