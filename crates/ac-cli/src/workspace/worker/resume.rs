@@ -74,6 +74,34 @@ fn attempts_db(store: &Path) -> Result<rusqlite::Connection> {
     Ok(db)
 }
 
+pub(super) fn next_attempt(
+    db: &rusqlite::Connection,
+    task: &str,
+    report: &str,
+    trigger: &str,
+) -> Result<Option<(u64, u64)>> {
+    let previous: Option<(String, String, String, i64)> = db
+        .query_row(
+            "SELECT report,trigger,last,count FROM attempts WHERE task=?1",
+            [task],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    let same = previous
+        .as_ref()
+        .is_some_and(|(r, t, _, _)| r == report && t == trigger);
+    let count = u64::try_from(previous.as_ref().map_or(0, |(_, _, _, count)| *count))?;
+    if !generated::retry_allowed(same, count) {
+        return Ok(None);
+    }
+    let last = previous
+        .as_ref()
+        .map(|(_, _, last, _)| last.parse::<u64>())
+        .transpose()?
+        .unwrap_or(0);
+    Ok(Some((last, if same { count + 1 } else { 1 })))
+}
+
 pub(crate) fn due(store: &Path, task: &str, report: &str, trigger: &str) -> Result<bool> {
     let db = attempts_db(store)?;
     let row: Option<(i64, i64)> = db.query_row("SELECT deadline,unixepoch('now') FROM retry_after WHERE task=?1 AND report=?2 AND trigger=?3", params![task,report,trigger], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
@@ -158,25 +186,9 @@ pub(crate) fn reserve(
 ) -> Result<Option<String>> {
     let mut db = attempts_db(store)?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let previous: Option<(String, String, String, i64)> = tx
-        .query_row(
-            "SELECT report,trigger,last,count FROM attempts WHERE task=?1",
-            [task],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()?;
-    let same = previous
-        .as_ref()
-        .is_some_and(|(r, t, _, _)| r == report && t == trigger);
-    let count = u64::try_from(previous.as_ref().map_or(0, |(_, _, _, count)| *count))?;
-    if !generated::retry_allowed(same, count) {
+    let Some((last, next_count)) = next_attempt(&tx, task, report, trigger)? else {
         return Ok(None);
-    }
-    let last = previous
-        .as_ref()
-        .map(|(_, _, last, _)| last.parse::<u64>())
-        .transpose()?
-        .unwrap_or(0);
+    };
     let prefix = prefix(task);
     let registered = sessions
         .as_array()
@@ -194,7 +206,6 @@ pub(crate) fn reserve(
         .max(registered)
         .checked_add(1)
         .ok_or("Worker attempt numbers exhausted")?;
-    let next_count = if same { count + 1 } else { 1 };
     tx.execute("INSERT INTO attempts(task,report,trigger,last,count) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(task) DO UPDATE SET report=excluded.report,trigger=excluded.trigger,last=excluded.last,count=excluded.count", params![task,report,trigger,number.to_string(),i64::try_from(next_count)?])?;
     tx.commit()?;
     Ok(Some(format!("{prefix}{number}")))
