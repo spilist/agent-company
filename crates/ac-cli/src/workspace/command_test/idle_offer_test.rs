@@ -244,7 +244,7 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
     // The ledgers are outside the journal; the conditional read still sees them change.
     let (status, held_tag, _) = read(&before);
     assert_eq!(status, 200);
-    let since = "2026-12-14 23:49:43";
+    let since = "2026-12-14 23:49:43 UTC";
     let slot_grounds = format!("slot_held {in_slot}: {owner} in slot 1 since {since}");
     let peer_grounds = format!("peer_held {on_peer}: {peer} on peer-host since {since}");
     let view = w.show();
@@ -320,6 +320,17 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
     assert!(work(&view, &free).get("start").is_none());
     assert!(held(&view, &free).is_none());
     assert_eq!(read(&held_tag).0, 304);
+    // A start rewrites its worker record without a journal write; the conditional read sees it.
+    std::fs::write(
+        tree.join(".worker/worker.json"),
+        json!({"task":in_slot,"started":1_797_292_184}).to_string(),
+    )
+    .unwrap();
+    let (status, held_tag, _) = read(&held_tag);
+    assert_eq!(
+        status, 200,
+        "a rewritten worker record ends the conditional read"
+    );
     // The peer's reservation finishes and the slot is released: each task returns to pickup.
     ledger
         .execute(

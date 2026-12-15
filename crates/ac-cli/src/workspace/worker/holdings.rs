@@ -43,6 +43,25 @@ pub(super) fn locked(store: &Path) -> Result<Holdings> {
     Holdings::read(store, slot_holders(&slots::list()?)?)
 }
 
+/// What a board's validator reads of the slots: the record, whose generations only grow, and each
+/// held slot's worker record, which names its task and start time.
+pub(super) fn tag() -> (Option<String>, Vec<Option<String>>) {
+    let digest = |bytes: Vec<u8>| crate::storage::digest(&bytes);
+    let records = slots::peek().map_or_else(
+        |_| Vec::new(),
+        |list| {
+            let held = list["slots"].as_array().into_iter().flatten();
+            held.filter_map(|slot| slot["owner"].as_str().and(slot["tree"].as_str()))
+                .map(|tree| {
+                    let control = window::control(Path::new(tree)).ok()?;
+                    fs::read(control.join("worker.json")).ok().map(digest)
+                })
+                .collect()
+        },
+    );
+    (slots::stamp().map(digest), records)
+}
+
 /// Why each ready task is not offered, read once for a board from the slot record as last
 /// saved, so it never waits for a claim preparing its tree: the hold a new start would find, or,
 /// when the ledgers cannot be read, that each is unread.
@@ -95,7 +114,7 @@ impl Holdings {
         let owner = resume::holder(&self.held, task, true)?;
         let since = |at: Option<i64>| {
             at.map_or(String::new(), |at| {
-                format!(" since {}", resume::until_text(at))
+                format!(" since {} UTC", resume::until_text(at))
             })
         };
         let (kind, who, next) = match self.peers.iter().find(|row| row.name == owner) {

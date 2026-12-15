@@ -92,7 +92,8 @@ impl StartHold {
             by: "기록 없음".to_owned(),
             who: String::new(),
             grounds: format!("start holdings unread: {error}"),
-            next: "read the slot and peer ledgers again".to_owned(),
+            next: "the next read retries; if it persists, main checks ac slot list and the peer ledger"
+                .to_owned(),
         }
     }
 }

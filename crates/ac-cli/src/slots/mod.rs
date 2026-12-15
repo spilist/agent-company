@@ -425,10 +425,9 @@ pub(crate) fn peek() -> Result<Value> {
     read(&root()?)
 }
 
-/// The slot record's size and time of its last save, for a board's validator.
-pub(crate) fn stamp() -> Option<(u64, Option<std::time::SystemTime>)> {
-    let meta = fs::metadata(root().ok()?.join("state.json")).ok()?;
-    Some((meta.len(), meta.modified().ok()))
+/// The slot record as last saved, for a board's validator: each claim raises a generation in it.
+pub(crate) fn stamp() -> Option<Vec<u8>> {
+    fs::read(root().ok()?.join("state.json")).ok()
 }
 
 /// The slot record as starters read it: a missing record holds nothing.
