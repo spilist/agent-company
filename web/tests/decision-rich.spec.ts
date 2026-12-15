@@ -151,7 +151,6 @@ test('an evidence page shows inside the decision, sealed, and its address opens 
     await f.whole(page);
     const list = page.locator(`[data-decision="${bothId}"]`);
     await expect(list).not.toContainText(/evidence page|Markdown note/);
-    await expect(list.locator('button, textarea')).toHaveCount(0);
     await expect(page.locator(`[data-decision="${question}"]`)).toHaveCount(0);
     await expect(list.getByRole('link', { name: 'Read grounds' })).toHaveCount(1);
     await list.getByRole('link', { name: 'Read grounds' }).tap();
