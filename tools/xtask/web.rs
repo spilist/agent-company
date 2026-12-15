@@ -73,6 +73,15 @@ pub fn checks() -> Result {
     })?;
     super::phase("Web lint and check", || {
         npm("web", &["run", "lint"])?;
+        // tsgo includes every generated component, even ones from a previous slot checkout.
+        let kit = Path::new("web/.svelte-kit");
+        if kit.is_symlink() {
+            return Err("Expected a local web/.svelte-kit directory".into());
+        }
+        match fs::remove_dir_all(kit.join(".svelte-check")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
         npm("web", &["run", "check"])
     })
 }
