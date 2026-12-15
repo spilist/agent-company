@@ -161,7 +161,8 @@
           {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => a.label)}
           {#if missing.length}<p>Missing from PATH · {missing.join(', ')}</p>{/if}
         {/if}
-        {#if !agent && host.facts}<p class:stale={!host.facts.fresh}>{about(host).join(' · ')}</p>{/if}
+        {#if !agent && host.facts}<p class:stale={!host.facts.fresh}>{about(host).join(' · ')}</p>
+        {:else if !agent && host.checked_at != null}<p class="stale">Host facts not reported</p>{/if}
         <div class="meta">
           {#if agent}{pickup[agent.pickup]}{:else}{host.local ? 'Local' : 'Peer'}{/if}
           {#if host.checked_at != null}<div>Checked {stamp(host.checked_at)}</div>{/if}

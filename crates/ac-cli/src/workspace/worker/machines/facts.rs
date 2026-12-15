@@ -35,8 +35,9 @@ pub(in crate::workspace::worker) struct Facts {
     pub server: Option<bool>,
 }
 
-/// The one file an operator writes, `~/.config/agent-company/machine.json`, naming the host it is
-/// for. Observation reads it and never writes it, so a restart or a new reading keeps it.
+/// The one file an operator writes, `machine.json` beside the worker configuration (by default in
+/// `~/.config/agent-company/`), naming the host it is for. Observation reads it and never writes
+/// it, so a restart or a new reading keeps it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Declaration {
@@ -45,12 +46,10 @@ struct Declaration {
     server: Option<bool>,
 }
 
-pub(in crate::workspace::worker) fn declaration_path() -> Option<std::path::PathBuf> {
-    if let Some(path) = std::env::var_os("AC_MACHINE").filter(|v| !v.is_empty()) {
-        return Some(path.into());
-    }
-    let home = std::env::var_os("HOME")?;
-    Some(Path::new(&home).join(".config/agent-company/machine.json"))
+/// Beside `worker-agents.json`, so a configuration moved by `AC_WORKER_AGENTS` moves it too.
+fn declaration_path() -> Option<std::path::PathBuf> {
+    let agents = super::seat::agents_path().ok()?;
+    Some(agents.parent()?.join("machine.json"))
 }
 
 fn declared(path: Option<&Path>, host: &str) -> (Intent, Option<bool>) {
@@ -133,7 +132,8 @@ fn linux(root: &Path) -> Hardware {
     hardware
 }
 
-/// Parses `pmset -g batt`. A Mac without an internal battery is a desktop.
+/// Parses `pmset -g batt`. Without an internal battery the chassis stays unknown: a Mac desktop and
+/// a macOS virtual machine read alike, and only a battery says the machine moves.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn pmset(output: &str) -> Hardware {
     let mut lines = output.lines();
@@ -156,11 +156,7 @@ fn pmset(output: &str) -> Hardware {
     });
     Hardware {
         battery: battery.is_some(),
-        chassis: if power.is_some() {
-            Mobility::Fixed
-        } else {
-            Mobility::Unknown
-        },
+        chassis: Mobility::Unknown,
         power,
         charging,
     }

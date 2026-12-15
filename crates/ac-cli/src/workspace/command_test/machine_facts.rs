@@ -20,8 +20,9 @@ fn machines(w: &Workspace) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// `ac worker survey` as an operator runs it on a peer, with that peer's own declaration file.
-fn survey(w: &Workspace, declaration: &std::path::Path) -> Value {
+/// `ac worker survey` as an operator runs it on a peer, with that peer's own worker configuration
+/// in CONFIG, where its declaration sits beside `agents.json`.
+fn survey(w: &Workspace, config: &std::path::Path) -> Value {
     let root = w.directory.path();
     success(
         Command::new(env!("CARGO_BIN_EXE_ac"))
@@ -30,8 +31,7 @@ fn survey(w: &Workspace, declaration: &std::path::Path) -> Value {
                 "AC_OVERLORD",
                 fs::read_to_string(root.join("overlord")).unwrap(),
             )
-            .env("AC_MACHINE", declaration)
-            .env("AC_WORKER_AGENTS", root.join("agents.json"))
+            .env("AC_WORKER_AGENTS", config.join("agents.json"))
             .output()
             .unwrap(),
     )
@@ -82,7 +82,7 @@ fn machine_facts_survive_restart_reach_the_team_and_pass_nothing_to_a_new_host()
     assert!(now() - facts["observed_at"].as_u64().unwrap() < 120_000);
     assert!(machines(&w).iter().all(|m| m["host"] != "old-host"));
     // The service and the operator's survey read the same hardware the same way.
-    let own = survey(&w, &declaration)["machine"].clone();
+    let own = survey(&w, &root)["machine"].clone();
     for field in ["mobility", "power", "charging", "intent", "server"] {
         assert_eq!(own[field], facts[field], "{field}");
     }
@@ -109,16 +109,18 @@ fn machine_facts_survive_restart_reach_the_team_and_pass_nothing_to_a_new_host()
     )
     .unwrap();
     fs::write(root.join("overlord"), "").unwrap();
-    let peer_declaration = root.join("peer-machine.json");
+    let peer_config = root.join("peer");
+    fs::create_dir_all(&peer_config).unwrap();
+    fs::write(peer_config.join("agents.json"), "[]").unwrap();
     fs::write(
-        &peer_declaration,
+        peer_config.join("machine.json"),
         json!({"host":"another-host","server":true}).to_string(),
     )
     .unwrap();
     w.stop();
     let peer = {
         let stand = Overlord::start(&w, vec![]);
-        let reading = survey(&w, &peer_declaration);
+        let reading = survey(&w, &peer_config);
         drop(stand);
         reading
     };

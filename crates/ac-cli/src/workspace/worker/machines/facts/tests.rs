@@ -130,7 +130,7 @@ fn pmset_reads_power_and_battery_without_keeping_its_identifiers() {
         pmset(charging),
         Hardware {
             battery: true,
-            chassis: Mobility::Fixed,
+            chassis: Mobility::Unknown,
             power: Some(Power::Ac),
             charging: Some(true)
         }
@@ -143,10 +143,11 @@ fn pmset_reads_power_and_battery_without_keeping_its_identifiers() {
         (read.mobility, read.power, read.charging),
         (Mobility::Portable, Some(Power::Battery), Some(false))
     );
+    // A Mac desktop and a macOS virtual machine read alike, so no battery says nothing.
     let desktop = "Now drawing from 'AC Power'\n";
     assert_eq!(
         facts(pmset(desktop), (Intent::Absent, None), 0).mobility,
-        Mobility::Fixed
+        Mobility::Unknown
     );
     assert_eq!(
         facts(pmset(""), (Intent::Absent, None), 0).mobility,
