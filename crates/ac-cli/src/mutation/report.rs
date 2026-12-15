@@ -19,6 +19,7 @@ pub(super) fn publish(
     mut summary: Value,
     data: &Value,
     survivors: &[String],
+    review: Value,
 ) -> Result<bool> {
     let mut allowed = BTreeSet::new();
     let mut invalid = false;
@@ -79,8 +80,9 @@ pub(super) fn publish(
                 }
             ),
         ),
+        review,
     ];
-    for name in survivors.iter().take(47) {
+    for name in survivors.iter().take(46) {
         readings.push(reading(
             &format!("mutant survivor: {name}"),
             true,
@@ -92,7 +94,7 @@ pub(super) fn publish(
             .into(),
         ));
     }
-    if survivors.len() > 47 {
+    if survivors.len() > 46 {
         readings.truncate(49);
         readings.push(reading(
             "mutation survivors overflow",
