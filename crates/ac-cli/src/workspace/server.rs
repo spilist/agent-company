@@ -409,7 +409,15 @@ pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'st
     tokio::task::spawn_blocking(move || {
         action().map(Json).map_err(|e| {
             (
-                if e.downcast_ref::<store::ReceiptUncertain>().is_some() {
+                if e.is::<store::ReceiptUncertain>()
+                    || matches!(
+                        e.downcast_ref::<rusqlite::Error>()
+                            .and_then(rusqlite::Error::sqlite_error_code),
+                        Some(
+                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                        )
+                    )
+                {
                     StatusCode::SERVICE_UNAVAILABLE
                 } else {
                     StatusCode::CONFLICT
