@@ -32,7 +32,7 @@ test('a requested terminal command is visible and copyable on a phone', async ({
   } finally { await f.close(); }
 });
 
-test('opening on a phone warns on a lost response and navigates in the same tab after a new request', async ({ page }) => {
+test('opening on a phone warns on a lost response, points to Terminals, and opens the terminal inside the page after a new request', async ({ page }) => {
   const f = new Fixture();
   try {
     await f.start();
@@ -52,18 +52,20 @@ test('opening on a phone warns on a lost response and navigates in the same tab 
       if (calls === 1) await route.abort();
       else await route.fulfill({ json: { key: request.key, status: 'opened', host: 'local', pane: '%42' } });
     });
-    await page.route('**/t/local/42?*', route => route.fulfill({ contentType: 'text/html', body: '<title>Terminal</title>' }));
     await f.connect(page); await f.zoom(page, 'Everything else', thread);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     await expect(pane.getByText('This machine only')).toHaveCount(0);
     await expect(pane.locator('code').filter({ hasText: 'aws sso login' })).toBeVisible();
     await pane.getByRole('button', { name: 'Open terminal' }).click();
     await expect(pane.getByRole('alert')).toContainText('A window may have opened');
+    await pane.getByRole('button', { name: 'Check Terminals', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Terminals', exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByRole('alert')).toContainText('A window may have opened');
     await page.getByRole('button', { name: 'Open terminal' }).click();
-    await expect(page).toHaveURL(/\/t\/local\/42\?from=/);
+    await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('src', `${f.origin}/embed/t/local/42`);
+    await expect(page.getByRole('region', { name: 'Terminal', exact: true }).getByRole('heading')).toContainText('Temporary terminal');
     expect(keys).toHaveLength(2); expect(keys[0]).not.toBe(keys[1]);
-    expect(decodeURIComponent(new URL(page.url()).searchParams.get('from')!)).toContain(thread);
+    expect(page.url()).toContain(thread);
   } finally { await f.close(); }
 });

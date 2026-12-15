@@ -161,7 +161,7 @@ Generated freshness is checked there once per formal domain.
 A spec lists its rules under `rust_module`, and the [translator](../crates/ac-cli/spec/Translate.lean) emits their Rust from the Lean definitions; it is not proved, so one test per spec, `every_translated_rule_matches_its_lean_definition_on_every_sample`, compares every translated rule with its definition over samples the spec's `cases` command enumerates.
 A new rule is added to that list, not typed into an emitter, and needs no test of its own.
 The translator has an arm only for what a converted rule uses, so a rule that needs another construct adds its arm in the same change.
-`cargo xtask test DOMAIN` rebuilds every spec and runs that comparison along with the domain's own tests.
+`cargo xtask test DOMAIN` builds each spec once and runs the union of the domain’s unit tests and all translation comparisons in one `cargo test --lib` invocation.
 The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
 
@@ -180,7 +180,7 @@ A design lists every decision, transition or selection it introduces or changes 
 Adding a handwritten decision, transition or selection requires the design to state why a model cannot hold it and which test remains; handwritten tests cover only the boundaries proofs cannot reach.
 A design also names the smaller alternative that was tried or considered and why it was dropped.
 Use `.agents/skills/critique/SKILL.md` at consequential design, specification and shipment boundaries.
-Keep the exact reviewed subject, independent context, delivered verdict, unread scope and parent disposition with the owning decision or PR.
+Keep the exact reviewed subject, independent context, delivered verdict, unread scope and parent disposition with the owning decision or PR; a worker keeps them as review records on its task, which the report card reads for the reported commit.
 Recheck the candidate revision immediately before merging; review of an earlier proposal is not approval of changed content.
 This is the current operational review protocol; it does not claim GitHub branch protection or a trusted automatic review-attestation service.
 

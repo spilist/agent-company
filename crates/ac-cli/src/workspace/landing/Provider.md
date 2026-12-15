@@ -3,6 +3,8 @@ With the built-in GitHub provider and `spilist/agent-company`, the [supervisor](
 Only explicit queue reports enter it.
 It uses the external Ready review on the integration, the manual Verify and screen gates and the primary checkout with a detached installer.
 On a main handoff the supervisor recovers an existing review only when its author was main at write time and the exact request and authenticated receipt agree.
+A verified integration waiting solely for a missing main installation choice produces one main-only report notice for the task, report, head and base.
+The [installation notice investigation](<../../../../../docs/design/reviews/Installation Notice.md>) records the evidence required at selection and delivery.
 The [handoff test](<../../../../../docs/design/reviews/Landing Review Replay.md>) checks duplicate comments and fence release during an open decision.
 The [queue review](<../../../../../docs/design/reviews/Serial Landing.md>) covers ordering and recovery.
 

@@ -129,6 +129,17 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     }
     let local = format!("http://{address}/agent-company");
     refresh_markers(&state.root, &local)?;
+    let perf_endpoint = local.clone();
+    let mut idle_series = None;
+    every(
+        2,
+        state.root.clone(),
+        "deliver installation evidence",
+        move |store| {
+            super::perf::tick(store, &perf_endpoint, &mut idle_series)?;
+            Ok(None) // An install appends to a file without changing the journal revision.
+        },
+    );
     super::worker::machines::start(&state.root, overlord.as_deref());
     clock::delivery(&state.root, overlord, local);
     push::start(state.clone());
@@ -278,12 +289,15 @@ fn script_hashes(assets: &Path) -> std::io::Result<String> {
 }
 
 fn policy(overlord: &Option<(String, String)>, hashes: &str) -> String {
-    let fonts = match overlord {
-        Some((_, page)) if !page.is_empty() => format!("font-src 'self' {page}; "),
+    // Overlord's page may lend its fonts and show its embedded terminal in a frame; nothing else is loaded from it.
+    let overlord = match overlord {
+        Some((_, page)) if !page.is_empty() => {
+            format!("font-src 'self' {page}; frame-src {page}; ")
+        }
         _ => String::new(),
     };
     format!(
-        "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {fonts}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+        "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {overlord}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
     )
 }
 
@@ -395,7 +409,15 @@ pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'st
     tokio::task::spawn_blocking(move || {
         action().map(Json).map_err(|e| {
             (
-                if e.downcast_ref::<store::ReceiptUncertain>().is_some() {
+                if e.is::<store::ReceiptUncertain>()
+                    || matches!(
+                        e.downcast_ref::<rusqlite::Error>()
+                            .and_then(rusqlite::Error::sqlite_error_code),
+                        Some(
+                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                        )
+                    )
+                {
                     StatusCode::SERVICE_UNAVAILABLE
                 } else {
                     StatusCode::CONFLICT

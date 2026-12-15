@@ -476,3 +476,6 @@ fn handoff_after_attempt(status: u16) {
             .any(|o| o["comment"] == "during-vacancy" && o["session"] == "worker-a")
     );
 }
+
+#[path = "delivery_retired.rs"]
+mod delivery_retired;

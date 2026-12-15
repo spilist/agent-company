@@ -52,6 +52,22 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         assigned,
         alive,
     };
+    if record["agent"] == "opencode" {
+        let registered = named(&view["sessions"], "id", &json!(name))
+            .filter(|s| s["engine"] == record["agent"])
+            .and_then(|s| s["provider_session"].as_str());
+        super::outcome::Check {
+            record: &record,
+            agent,
+            facts: &facts,
+            registered,
+            sortie: task
+                .and_then(|t| super::outcome::active(t, name))
+                .unwrap_or(&Value::Null),
+            comments: &view["comments"],
+        }
+        .sync(endpoint, &credentials::path(store, Some(name))?)?;
+    }
     let acting = fs::read_to_string(starter)?;
     let acting = acting.split_once(':').map(|(session, _)| session);
     let restart = super::lost_restart::Restart {
@@ -60,23 +76,30 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         record: &record,
         starter: acting,
     };
-    let displaced = restart.displaced(&view, &facts, &panes)?;
+    let displaced = restart.displaced(&tree, &view, &facts, &panes)?;
     let recheck = || -> Result<()> {
         let now = client::json_call(endpoint, starter, "state", None)?;
         let current = overlord::sessions(&base)?;
-        if !restart.displaced(&now, &facts, &current)?
+        if !restart.displaced(&tree, &now, &facts, &current)?
             || (!facts.gone && !current.iter().any(|p| here(&p)))
-            || !matches!(held(name)?, (ref claim, _, _, ref current) if claim == &token && current == &record)
+            || !matches!(held(name)?, (ref claim, ref checkout, _, ref current) if checkout == &tree && claim == &token && current == &record)
             || !slots::uncommitted(&tree)?.is_empty()
         {
             return Err("Restart evidence changed; keeping the slot".into());
         }
         Ok(())
     };
-    let standing = super::generated::stand(&Facts {
-        marked: marked || displaced,
-        ..facts
-    });
+    let pending = files.join("restart-exit");
+    let standing = if displaced {
+        super::generated::restart_standing(
+            facts.gone,
+            facts.exited,
+            facts.rested,
+            pending.try_exists()?,
+        )
+    } else {
+        super::generated::stand(&facts)
+    };
     let mut act = super::generated::standing_act(standing);
     let mut says = super::generated::standing_says(standing);
     let send = |by: &Path, key: &str, acting: Option<&str>, command: Value| {
@@ -206,6 +229,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             credentials::key(store, Some(name))?;
         }
         (Act::Exit, Some(pane), _) => {
+            if displaced {
+                recheck()?;
+            }
             let agent = record["agent"].as_str().unwrap_or_default();
             let worker = ac_agents::worker::worker(agent).ok_or("AGENT is not a known agent")?;
             let exit = worker.exit;
@@ -215,6 +241,10 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             let refused = match (&status, session) {
                 (None, Some(session)) => {
                     let request = format!("{id}-exit");
+                    // A lost reply may have sent the input. Only a definite refusal allows retry.
+                    if displaced {
+                        fs::File::create_new(&pending)?.sync_all()?;
+                    }
                     let refused = if worker.exit_key {
                         overlord::exit_key(&base, pane, session, &request, exit)?
                     } else {
@@ -222,6 +252,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     };
                     typed = json!(refused.as_deref().unwrap_or(exit));
                     if let Some(reason) = refused {
+                        if displaced {
+                            fs::remove_file(&pending)?;
+                        }
                         refusal = Some(reason);
                     }
                     refusal.is_some()
@@ -230,7 +263,10 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             };
             if !refused {
                 super::reclaim::clear_exit_refusals(&files, endpoint, starter, name, acting, &view);
-                fs::write(files.join("exit"), "")?;
+                // A displaced restart waits for enter's child status even after a guarded send.
+                if !displaced {
+                    fs::write(files.join("exit"), "")?;
+                }
             } else {
                 let reason = refusal.unwrap_or_else(|| "exit not typed".to_owned());
                 if super::reclaim::record_exit_refusal(
@@ -255,7 +291,7 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             let live = super::reclaim::live_in_slot(
                 &base,
                 record["cwd"].as_str().unwrap_or_default(),
-                &tree.display().to_string(),
+                &tree,
             )?;
             if let Some((pane_id, agent_name)) = live {
                 let _ = super::reclaim::show_live_agent(

@@ -194,6 +194,24 @@ test('a refused Write precedes Korean input typed meanwhile, including after a r
   } finally { await f.close(); }
 });
 
+test('an unreadable held draft stays intact when reopened without editing', async ({ page }) => {
+  const f = await started(page);
+  try {
+    const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
+    for (const [heldImages, images] of [[{}, []], [[], 'bad']]) {
+      const raw = JSON.stringify({ keeping: { id: 'orphan', body: 'held', images: heldImages }, body: 'draft', images });
+      await page.evaluate(({ storage, raw }) => localStorage.setItem(storage, raw), { storage, raw });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await open(page, 'Alpha plan');
+        await expect(pane(page).getByRole('alert')).toContainText('The saved draft is unreadable');
+        await expect(message(page)).toHaveValue('');
+        await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+        expect(await page.evaluate(key => localStorage.getItem(key), storage)).toBe(raw);
+      }
+    }
+  } finally { await f.close(); }
+});
+
 test('a typing burst shares one draft save and leaving the conversation flushes the next one', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -226,8 +244,55 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
     await expect(field).toHaveValue('aaaaaaㅎ');
     await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
     expect(await writes.jsonValue()).toEqual(['aaaaaa', 'aaaaaaㅎ']);
-    await open(page, 'Alpha plan');
-    await expect(field).toHaveValue('aaaaaaㅎ');
+    // A second tab saves a newer draft between this mount's read and its first effect.
+    const storage = 'ac.compose.thread.' + f.show().comments[0].thread;
+    for (const interrupted of [false, true]) {
+      if (interrupted) await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+      await page.evaluate(({ storage, interrupted }) => {
+        if (interrupted) localStorage.setItem(storage, JSON.stringify({ keeping: { id: 'orphan', body: 'aaaaaaㅎ', images: [] }, body: '', images: [] }));
+        const get = Storage.prototype.getItem;
+        Storage.prototype.getItem = function(name) {
+          const result = get.call(this, name);
+          if (name === storage) {
+            Storage.prototype.getItem = get;
+            localStorage.setItem(name, JSON.stringify({ body: 'Another tab', images: [] }));
+          }
+          return result;
+        };
+      }, { storage, interrupted });
+      await open(page, 'Alpha plan');
+      await expect(field).toHaveValue('aaaaaaㅎ');
+      await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+      await open(page, 'Alpha plan');
+      await expect(field).toHaveValue('Another tab');
+    }
+    // The closed editor's Write is still in flight when the conversation is reopened; it settles after another tab saves, or alone.
+    let response = Promise.withResolvers<boolean>();
+    await page.route('**/api/drafts/**', async route => {
+      if (await response.promise) await route.continue();
+      else await route.fulfill({ status: 503, json: { error: 'The store is busy.' } });
+    });
+    const newer = JSON.stringify({ body: 'Newer tab', images: [] });
+    for (const [text, replaced, accepted] of [['Another tab', true, true], ['Second write', false, true], ['Refused alone', false, false], ['Refused after', true, false]] as const) {
+      response = Promise.withResolvers<boolean>();
+      await field.fill(text);
+      await pane(page).getByRole('button', { name: 'Write', exact: true }).tap();
+      await expect(field).toHaveValue('');
+      await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+      await open(page, 'Alpha plan');
+      await expect(pane(page)).toContainText(text);
+      if (replaced) await page.evaluate(([storage, newer]) => localStorage.setItem(storage, newer), [storage, newer]);
+      response.resolve(accepted);
+      await expect(pane(page).getByRole('group', { name: 'Message being written', exact: true })).toHaveCount(0);
+      if (accepted) await expect(kept(page).filter({ hasText: text })).toHaveCount(1);
+      else await expect(field).toHaveValue(text);
+      const stored = replaced ? newer : accepted ? null : JSON.stringify({ body: text, images: [] });
+      await expect.poll(() => page.evaluate(storage => localStorage.getItem(storage), storage)).toBe(stored);
+      await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+      await open(page, 'Alpha plan');
+      await expect(field).toHaveValue(replaced ? 'Newer tab' : accepted ? '' : text);
+    }
+    expect(f.show().drafts!.map(d => d.command.body)).toEqual(['Another tab', 'Second write']);
     expect(errors).toEqual([]);
   } finally { await f.close(); }
 });

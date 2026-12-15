@@ -45,6 +45,7 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         .header("authorization", format!("Bearer {}", key.trim()))
         .send_json(json!({"thread":main,"digest":thread(&w,&main)["coverage"]["digest"],"revision":0,"done":true})).unwrap();
     assert_eq!(folded.status().as_u16(), 200);
+    let journal = w.hold_revision();
     let (_, board_tag, board) = state("commander", "board", "none");
     let (status, first_tag, bytes) = state("commander", "first", "none");
     assert_eq!(status, 200);
@@ -119,7 +120,7 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     }
     assert_eq!(
         first["goals"][0],
-        json!({"mission":mission,"repository":"ac","title":board["goals"][0]["title"],"closed":false})
+        json!({"mission":mission,"repository":"ac","title":board["goals"][0]["title"],"closed":false,"pulse":board["goals"][0]["pulse"]})
     );
     assert_eq!(first["journal"]["tasks"][0]["id"], task);
     assert_eq!(
@@ -129,12 +130,7 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     // The board's 304 never answers the first read, and the first read's own tag does.
     assert_eq!(state("commander", "first", &board_tag).0, 200);
     assert_eq!(state("commander", "board", &first_tag).0, 200);
-    // Background passes may change the store between two reads; a fresh tag answers 304 when none did.
-    let unchanged = (0..5).any(|_| {
-        let (_, tag, _) = state("commander", "first", "none");
-        state("commander", "first", &tag).0 == 304
-    });
-    assert!(unchanged);
+    assert_eq!(state("commander", "first", &first_tag).0, 304);
 
     // Decisions span sessions, while their rows follow the requested session.
     let (status, selected_tag, selected) =
@@ -159,4 +155,274 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     );
     assert_eq!(theirs["written"], 0);
     assert_eq!(theirs["questions"].as_array().unwrap().len(), 1);
+    journal.execute_batch("ROLLBACK").unwrap();
+}
+
+#[test]
+fn a_goal_pulse_names_each_turn_oldest_first_with_its_record_and_the_first_read_carries_only_that()
+{
+    let w = Workspace::new();
+    let main = start(&w);
+    let long_title = "A goal title long enough to wrap twice on a phone ".repeat(4);
+    let mission = w.apply("goal", "worker-a", interpret(&w, &main))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let make = |key: &str, title: &str| {
+        let mut command = work(&w, &main, &mission);
+        command["title"] = json!(title);
+        // Keep this worker fixed when main-routed conversations move.
+        if key == "w-running" {
+            command["session"] = json!("worker-a");
+        }
+        command["consumer"] = if key == "w-reported" {
+            json!("worker-b")
+        } else {
+            json!("worker-a")
+        };
+        w.apply(key, "worker-a", command)["result"]["object"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let expected = |task: &str| thread(&w, task)["basis"]["task"]["expected"].clone();
+    let take = |key: &str, task: &str| {
+        w.apply(
+            key,
+            "worker-a",
+            json!({"operation":"take","task":task,"expected":expected(task)}),
+        )["result"]["key"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let report = |key: &str, task: &str| {
+        let sortie = take(&format!("{key}-take"), task);
+        w.apply(key, "worker-a", json!({"operation":"report","task":task,"expected":expected(task),"sortie":sortie,"summary":"A report body the first read never carries.","evidence":[{"reference":"fixture","observation":"An evidence line the first read never carries."}]}))["result"]["key"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let assess = |key: &str, task: &str, report: &str, verdict: &str| {
+        w.apply(key, "worker-a", json!({"operation":"assess","task":task,"expected":expected(task),"report":report,"verdict":verdict,"summary":"Judged.","evidence":[{"reference":"fixture","observation":"Counterexample: nothing delivered.\nRuled out by reading the result."}]}));
+    };
+    let reported = make("w-reported", &long_title);
+    report("r-reported", &reported);
+    let waiting = make("w-waiting", "Waiting on a condition");
+    let sortie = take("t-waiting", &waiting);
+    let resume = "The other service publishes a new reading. ".repeat(8);
+    w.apply("wait", "worker-a", json!({"operation":"wait","task":waiting,"expected":expected(&waiting),"sortie":sortie,"reason":"Needs a reading.","resume_when":resume,"uncertain":false,"commit":null}));
+    let running = make("w-running", "Running");
+    take("t-running", &running);
+    let rejected = make("w-rejected", "Rejected and back for pickup");
+    let rejected_report = report("r-rejected", &rejected);
+    assess("a-rejected", &rejected, &rejected_report, "reject");
+    let fresh = make("w-fresh", "Never taken");
+    let done = make("w-done", "Accepted result");
+    let done_report = report("r-done", &done);
+    assess("a-done", &done, &done_report, "accept");
+
+    let board = w.show();
+    let goal = board["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["mission"] == mission)
+        .unwrap()
+        .clone();
+    let pulse = &goal["pulse"];
+    // Accepted of all uncancelled work, and the latest accepted result with its judge.
+    assert_eq!(
+        (pulse["met"].clone(), pulse["total"].clone()),
+        (json!(1), json!(6))
+    );
+    assert_eq!(pulse["last"]["task"], done);
+    assert_eq!(pulse["last"]["by"], "worker-a");
+    let task = |id: &str| {
+        board["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        pulse["last"]["at"],
+        task(&done)["assessments"][0]["recorded_at"]
+    );
+    // Five unfinished tasks, the oldest four shown and the rest counted (Lean `pulseShown`).
+    let turns = pulse["turns"].as_array().unwrap();
+    assert_eq!(turns.len(), 4);
+    assert_eq!(pulse["more"], 1);
+    let since: Vec<_> = turns.iter().map(|t| t["since"].as_str().unwrap()).collect();
+    assert!(since.windows(2).all(|p| p[0] <= p[1]), "{since:?}");
+    let at = |id: &str| turns.iter().find(|t| t["task"] == id).cloned();
+    let judged = at(&reported).unwrap();
+    assert_eq!(
+        (
+            judged["turn"].clone(),
+            judged["who"].clone(),
+            judged["next"].clone()
+        ),
+        (json!("judge"), json!("worker-b"), json!("assess"))
+    );
+    assert_eq!(
+        judged["since"],
+        task(&reported)["reports"][0]["recorded_at"]
+    );
+    assert_eq!(
+        (judged["main"].clone(), judged["former"].clone()),
+        (json!(false), json!(false))
+    );
+    let held = at(&waiting).unwrap();
+    assert_eq!(
+        (
+            held["turn"].clone(),
+            held["next"].clone(),
+            held["why"].clone()
+        ),
+        (json!("worker"), json!("resume"), json!(resume))
+    );
+    assert_eq!(held["who"], thread(&w, &waiting)["session"]);
+    let worked = at(&running).unwrap();
+    assert_eq!(worked["main"], true);
+    assert_eq!(
+        (worked["next"].clone(), worked["dated_by"].clone()),
+        (json!("work"), json!("sortie"))
+    );
+    assert_eq!(worked["since"], task(&running)["sorties"][0]["recorded_at"]);
+    // Rejected work went back to pickup at its rejection, which is later than its last revision.
+    let back = at(&rejected).unwrap();
+    assert_eq!(
+        (
+            back["turn"].clone(),
+            back["who"].clone(),
+            back["dated_by"].clone()
+        ),
+        (json!("pickup"), Value::Null, json!("reopened"))
+    );
+    assert_eq!(
+        back["since"],
+        task(&rejected)["assessments"][0]["recorded_at"]
+    );
+    assert!(back["since"].as_str() > task(&rejected)["revisions"][0]["recorded_at"].as_str());
+    assert!(
+        at(&fresh).is_none(),
+        "the newest turn is the one counted beyond the cap"
+    );
+    // A wait row the pulse draws says so; the full board keeps the condition and the time.
+    let wait = board["waiting"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["task"] == waiting)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (
+            wait["pulsed"].clone(),
+            wait["why"].clone(),
+            wait["since"].clone()
+        ),
+        (json!(true), json!(resume), held["since"].clone())
+    );
+
+    // The first read carries the same pulse and nothing of the reports behind it.
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let key = fs::read_to_string(w.credential("commander")).unwrap();
+    let read_first = || {
+        agent
+            .get(format!("{}/api/state", w.endpoint))
+            .header("authorization", format!("Bearer {}", key.trim()))
+            .header("accept-encoding", "identity")
+            .header("ac-view", "first")
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_to_string()
+            .unwrap()
+    };
+    let body = read_first();
+    let first: Value = serde_json::from_str(&body).unwrap();
+    let row = first["goals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["mission"] == mission)
+        .unwrap();
+    assert_eq!(row["pulse"], *pulse);
+    assert!(row.get("work").is_none());
+    for absent in [
+        "A report body the first read never carries.",
+        "An evidence line the first read never carries.",
+    ] {
+        assert!(!body.contains(absent), "{absent}");
+    }
+    // A goal's pulse is bounded by its shown turns and their fields, even with long titles and conditions.
+    let bytes = serde_json::to_string(row).unwrap().len();
+    assert!(bytes < 4096, "{bytes}");
+    // Sessions named by the pulse are carried for their labels.
+    let sessions: Vec<_> = first["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].clone())
+        .collect();
+    assert!(sessions.contains(&json!("worker-a")), "{sessions:?}");
+
+    let check = |a, b| {
+        let board = w.show();
+        let first: Value = serde_json::from_str(&read_first()).unwrap();
+        let turns = |view: &Value| {
+            view["goals"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|g| g["mission"] == mission)
+                .unwrap()["pulse"]["turns"]
+                .clone()
+        };
+        let current = turns(&board);
+        assert_eq!(turns(&first), current);
+        let flags = |id: &str| {
+            let t = current
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|t| t["task"] == id)
+                .unwrap();
+            (t["main"].as_bool().unwrap(), t["former"].as_bool().unwrap())
+        };
+        assert_eq!(flags(&running), a);
+        assert_eq!(flags(&reported), b);
+    };
+    let revoke = |id: &str| {
+        w.apply(
+            &format!("revoke-{id}"),
+            "commander",
+            json!({"operation":"revoke_commission","commission":id,"reason":"Rotate main"}),
+        );
+    };
+    let current = (true, false);
+    let former = (false, true);
+    let never = (false, false);
+    revoke("commission");
+    check(former, never);
+    commission_main(&w, "unbound");
+    revoke("unbound");
+    check(former, never);
+
+    commission_main(&w, "rotation");
+    for (generation, session) in ["worker-a", "worker-b"].into_iter().enumerate() {
+        let mut bind = binding(generation as u64, session);
+        bind["commission"] = json!("rotation");
+        w.apply(&format!("rotate-{session}"), session, bind);
+    }
+    check(former, current);
+    revoke("rotation");
+    check(former, former);
 }

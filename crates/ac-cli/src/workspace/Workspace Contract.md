@@ -30,6 +30,23 @@ Both controller startup and administrative mutation refuse while another writer 
 `admin-apply STORE REQUEST.json` accepts an explicit actor and labels its receipt `local_administration`; it is not delegated workflow evidence.
 `admin-show STORE` remains a read-only local observation.
 `ac workspace upgrade` times one `show()` after the units come back and appends `{rev, at, ms, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock; the lock file is never unlinked); `show()` and the level-0 text board carry one `perf` line (current, previous, ratio) at attention above 1.5x the previous install (legacy `bin/perf_metrics.py:18`), unknown on first, missing, stale (48h), unreadable series or a latest revision other than the installed one; the ETag includes that `perf` status; a measurement failure is printed and never fails the install.
+Each new install has a random attempt ID. The latest row also carries the active regression baseline and undelivered work or comment evidence across pruning.
+A controller clock sends the first regression as authenticated work under the performance origin task’s mission, using the bound main as consumer and routing to the main role.
+Set `AC_PERF_ORIGIN` to an existing task ID in the settings file passed to `ac workspace upgrade`.
+The value follows systemd EnvironmentFile quoting and escapes; the upgrade reads it as data and never executes or expands the settings file.
+The task must have a source conversation targeting that same task. Invalid settings are reported and measurements are retained without opening work. A persistent slowdown retains its comparison baseline so a corrected setting can create work on the next measured install. An unreadable database is reported separately from an invalid setting.
+When validation is temporarily unavailable, the controller retries the saved measurements in order after the database recovers, without requiring another installation. Later measurements wait behind earlier validation failures.
+The validation backlog has the same 500-sample bound as performance history. Beyond that bound measurements remain subject to the normal history retention, but some incident transitions cannot be reconstructed: the board reports a persistent unknown with the first omitted sample ID and time, and new incident classification stops. The retained prefix can still be delivered, but it does not establish complete incident delivery. The marker is not cleared automatically.
+For reconciliation, if delivery is paused by an unset or invalid origin, main first configures a valid origin and performs a successful install to resume the retained queue. Main then prevents new upgrades and waits for any running upgrade to finish. With the controller still running, the operator inspects retained evidence, reconciles the missing period and any still-active incident (including its recovery), and confirms retained pending events have drained. Main then stops the controller, rechecks the frozen series for pending events and its active incident, archives `evidence/perf-series.jsonl` intact under a distinct evidence name, and moves it out of the live series path. If the recheck differs, resume reconciliation before archiving. Restarting the controller and performing a successful install begins a new baseline. The archived series and existing journal incidents remain evidence; this reset does not claim that omitted incidents were delivered.
+Each successful sample with an absent or blank setting pauses delivery, new work and repeated delay comments while keeping the normal performance display.
+A measured recovery still closes the active series and queues one comment so a later slowdown can open separate work.
+A configured sample resumes the queue. Changing the setting affects only new incidents. Each incident keeps the origin captured with its first slow sample.
+If an undelivered opening has no valid origin and no receipt, the controller logs and retires that incident and its dependent comments while retaining measurements. Before classifying a later measurement or retry, the same receipt and origin check applies to the active opening even behind older queued events. Retirement preserves its comparison baseline for correction and leaves earlier incidents intact. A committed opening keeps its task and receives follow-up comments; lookup failures never establish invalidity.
+After main rotation the role follows the new main. Changing the named consumer requires an explicit task revision.
+An unavailable configured task, main, credentials or authority leaves the effect pending and logs a controller error.
+After a lost reply the clock checks the committed request key before rebuilding any request against a new conversation basis.
+Later measurements compare with the incident’s original baseline for follow-up comments, even when adjacent installs have the same slow time.
+A measurement within the threshold ends that series of comments. It supplies historical evidence only. The consumer still verifies and assesses the work.
 The most recent twelve samples appear newest first in `perf.history`, even when no sample represents the current install.
 Local verification time comes from a successful local run on the same tree, when recorded in the installation checkout.
 The optional CI observation comes from the verified pull request when the installed revision has the verified tree and the exact reserved base and head as its two parents.
@@ -105,7 +122,7 @@ A technical consumer may assess its own implementation when explicitly authorize
 Only actual human input establishes human acceptance; access to the commander credential is not evidence that a human supplied a particular judgment.
 
 Registered participants can contribute messages, proposals and independent-review records without authority to adopt decisions.
-Only publication authority permits parent finding dispositions and knowledge adoption.
+Publication authority or authorship of the proposal a review was delivered on permits parent finding dispositions; only publication authority permits knowledge adoption.
 Prepared publications persist the original grant; recovery rechecks that same grant, so a replacement grant does not authorize the old pending effect.
 Revocation prevents future effects without rewriting completed history.
 
@@ -221,6 +238,14 @@ A scheduled report creates no question or decision push and preserves earlier qu
 The period check is translated from `retroDue`. Process tests exercise KST timing, collection and two periods around an explicit decision.
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
 A `take` that follows a `reject` delivers the latest reject in its result with current requirements and as a `controller` comment in the same transaction; a reject whose requirements differ is marked for the older revision, and `worker start` appends the same summary to its prompt.
+A [worker limit](<worker/Worker Contract.md#opencode-worker-limits>) uses the optional typed `worker_limit` field on `wait`.
+This observation requires the same work grant and the currently assigned OpenCode session, its provider identity, running sortie, current basis and episode key.
+It requires `uncertain: true`, empty reason and resume text and no commit.
+The controller constructs the notice from typed fields and commits it with the receipt without changing the journal.
+The supervisor observes the provider locally, so the controller relies on the worker for that evidence.
+Older controllers reject the unknown field.
+Without it the ordinary journal wait still applies.
+
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.
 `revise` names the new consumer as well as requirements and rationale.
 `assign` checks route generation; task routing additionally requires its journal basis and reopens the task to fence the previous sortie.
@@ -231,12 +256,15 @@ All prior requirements, reports and assessments remain readable.
 The workspace client reads a snapshot of at most 64 MiB and any other response through it of at most 16 MiB, after decoding; a larger snapshot is refused as too large, while a write whose receipt is too large leaves its outcome unknown.
 One read transaction builds the complete thread list once. A session inbox shows its assigned threads and filters `owed_replies` by receiver. Main retains its peer requests even when another session owns the thread. Delivery selection, main instructions, main waiting deliveries and board decisions use the complete list. Open work and waiting tasks follow the visible journal.
 No thread list or prepared unread query survives the read. A later request observes changes in assignment, acknowledgements and amendments.
-`GET /api/state` carries an `ETag` and answers `304` without the snapshot when `If-None-Match` names it; the tag changes with any stored change, a reading turning stale, an occurrence leaving the seven-day count, a published file's or an area catalogue's size or modification time, the reader, the selected session, the requested view and a controller restart.
+`GET /api/state` carries an `ETag` and answers `304` without the snapshot when `If-None-Match` names it; except for `AC-View: stats` below, the tag changes with any stored change, a reading turning stale, an occurrence leaving the seven-day count, a published file's or an area catalogue's size or modification time, the reader, the selected session, the requested view and a controller restart.
 The web board requests `AC-View: board` to omit audit entries and read only mission IDs and revision titles from the journal alongside complete tasks. Without that header the full journal remains available.
+The statistics in the board change with time as well as with the store: an open wait grows and a closed one leaves the seven-day window. While Links is shown the page also requests `AC-View: stats`, which answers only `{stats}` read from the journal, the conversations, their questions and the seat record. Its tag is the controller start, the reader and the current sixty-second interval (`AC_STATS_REFRESH_SECONDS` overrides it for tests). Within one interval it answers `304` without reading the store; the board's tag still carries every stored change, and the page draws whichever statistics were observed later.
 A phone opened at the company's root first requests `AC-View: first`: the viewer's decisions, the boards and only the rows they name, cut from the board view of the same read, with `view: "first"` and the count of the viewer's drafts in `written`.
 The rows are the questions of each decision with what it replaced and what replaced it, the conversations of the decisions, those needing the viewer and those of the machines' last work, task and mission titles, goal titles and states, and the sessions, frame titles, first messages and published page titles that name them.
 The page keeps this view apart from the board and draws only decisions, their grounds read in place and the menu from it. Writing, conversations, goals and any other address read the board; [Compose.lean](../journal/spec/Compose.lean) decides when the first view is read and that a late one never replaces the board.
 The existing compression layer negotiates zstd or gzip for the snapshot.
+The CLI requests gzip on snapshot reads, including session views, and also accepts a plain response.
+The [peer read check](<../../../../docs/design/reviews/Peer Snapshot Reads.md>) covers the worker’s first read before take and the decoded size bound.
 The uncompressed and compressed responses share a tag and answer a matching conditional request with `304`.
 A `304` carries `Vary: AC-View`, and a reader whose only `Accept-Encoding` is `identity;q=0` is answered `406`.
 A store in write-ahead mode keeps no change counter, so the controller then answers every poll in full and skips no pass.
@@ -255,7 +283,7 @@ Its `kind` is `work` when a `work` interpretation names the task, `commander_ope
 `later` lists, under `task_threads`, commander messages on every conversation about the task after its opening and an opening amended after creation, commander messages after the covered last message of the source conversation with unknown relevance, those covered messages amended strictly after the work's `recorded_at` (equal times stay in the scope as `work_sources` takes them), a referenced conversation's current commander messages, and `terminal`: the count of the opener's captured inputs since the task opened, of unknown authorship, with `read`, the two arguments of `ac conversations inputs` (the provider session and the cursor) that page them, while the caller keeps that verb fixed. `read` is offered only when each passes whole as one process argument: a provider ID that is empty, holds a NUL byte or exceeds 4096 bytes, or a negative cursor, gives `read_unavailable` instead, and the counts and every other field stand. When the covered last message is not visible, what followed is `unknown`.
 The opener is the actor of the `work` interpretation when one names the task, never that conversation's current route, which is whoever holds the task now; for an `open` it is the first registered commenter on the task's conversation, else that conversation's route. Every outcome has one shape: an opener without a provider session, an unrecorded opening time or an unreadable input store leaves only `nearest_captured_input` and `later.terminal` `unknown` with a `cause`, and `work_source` is the entry the `origin` verdict was judged on, null for an `open`.
 Each conversation carries its `status`: a `state`, a `label`, whether it `needs_me` and whether it `also_needs_me`, which is needing the reader without holding a question for them.
-`decisions` lists the questions that wait for the reader, each with its `question`, its `thread` and the `goal` it belongs to: the mission its conversation is about, or the mission of the task it is about, and otherwise null.
+`decisions` lists the questions that wait for the reader, each with its `question`, its `thread` and the `goal` it belongs to: the mission its conversation is about, or the mission of the task it is about, and otherwise null, and its `repository`: the one the task runs in for a question about a task, otherwise that of its goal, so a decision stands with the product its work runs in as the task does.
 A question is listed exactly while it is unanswered, not superseded, current (subject unchanged, see above), asked of the reader and not in the conversation of cancelled work, in the order the questions were asked, so the one that has waited longest is first.
 A conversation holds a decision when one of the listed questions is in it, and its `needs_me` and `status` read that.
 A conversation with a stale question reads `question_stale` with `needs_me` true and is listed beside the decisions as `also_needs_me` to main only.
@@ -290,11 +318,13 @@ Each goal's `work` lists its tasks with the `judge`, the consumer named to asses
 A task holds the completion conditions that share one judge and one piece of work, so the lines inside its requirements have no state of their own; `work` adds a task when a judge or a state differs, and adding one to a closed goal opens it again.
 A goal is `untouched` while all its work is ready and none is undecided, and the page then shows only its line; accepted work is counted and not listed unless it is undecided.
 `standing` is `Your decision` when such a question is the viewer's to answer; otherwise it is the phase's words, `Awaiting judgement` for reported work, after `Undecided` when any such question is open.
+For an eligible ac report in the managed queue with no open question, `queueStep` supplies the next check in `standing` and marks `queued` until installation or a repair request retires that report.
+The goal pulse carries the same check as `step` with `next` set to `queue`. The session remains the judge. While queued, being the judge alone does not make the conversation need the viewer. The base comparison uses the installed revision and conveys no merge authority.
 The page folds closed goals into one count except those with undecided work, which stay listed.
 Nothing stops a holder of management authority from revising or cancelling work whose judge is the commander, so such work shows as dropped instead of vanishing.
 The [board](board/waiting.rs) projects `waiting` once for the page and the text view.
 [Board work](../journal/spec/Board/Work.lean) selects a reported task's judge or the assigned session of a conditional wait for an open goal outside Decisions.
-The projection joins the visible conversations to their tasks by ID, keeps a missing assignment explicit and suppresses a second row for a conversation already represented.
+The projection joins visible conversations to their tasks by ID and keeps missing assignments explicit. The first read carries each goal’s latest accepted result and up to four of its oldest turns. Where that goal is visible, Waiting omits rows already shown there (`pulsed`).
 The brief's `waiting_tasks` retains its journal phase meaning.
 
 Each question carries its `state` for the viewer: `answered`, `superseded`, `mending`, `stale`, `waiting` or `yours`, where `mending` means the respondent asked for a redo and holds the question out of `decisions`.
@@ -440,6 +470,19 @@ The checks are trusted host configuration run with the reporter's own privileges
 Its [process tests](command_test.rs) cover replacement of a set, an unchanged `since`, silence turning readings unknown, refusal of the commander and of malformed reports, the mapping of exit statuses, a summary cut at the limit and a helper left holding a check's output; a unit test covers a late, a future and an unreadable report time.
 
 `retract` removes the reporting identity's named subjects and nothing else: at most fifty distinct one-line subjects like a report, each removed in the same transaction, while every other reading keeps its `since`, `observed_at` and time settings. It needs a registered identity like `observe`, and a subject that is not reported removes nothing, so a retry is harmless. A retracted reading ends its occurrence in the same settling pass, and removing every row of a silent reporter ends its outage the same way, without the reporter having to come back. Unlike `observe` it never refreshes the rows it keeps, so a reporter that went quiet stays shown as quiet. Schema stays 26: no table changed, so an older build opens a store with retracts. An older build that does not know `retract` refuses the request, so the clearing waits until the store's server is upgraded; swap binaries atomically.
+
+`end_reporter` ends a reporter that stopped, on the word of a registered session holding `manage` for the whole workspace, because a stopped reporter can no longer retract its own readings and nobody may report in its name.
+It names the `reporter`, the `report_sequence` and `observed_at` copied together from one of its conditions in `show`, and a one-line `reason` that says who decided and where.
+The sequence is the latest committed `observe` request number for that reporter, including reports saved before upgrade.
+Even identical reports in one millisecond have distinct numbers. Replaying a request or retracting some subjects leaves the remaining subjects on the same report.
+In one transaction the controller requires a matching sequence, at least one reading and the given time on every reading. Missing evidence or a mismatch leaves everything unchanged.
+It then removes only that reporter's readings and settles the reporter as absent. This ends its open occurrences and outage before any further post about them. Other sources keep even identically named subjects.
+Nothing is inferred from age, name or summary: a reporter that is silent and not named keeps its readings, its outage and its post.
+The ending does not settle before it removes, so a silence that passed its stated time after the controller last looked begins no outage and leaves no record beyond the request; an outage already recorded ends whether or not main was told of it, and nothing more is posted.
+The receipt lists the removed subjects and the occurrences the ending closed; the reporter's own reports and the ending stay in the request record, which nothing prunes, and the ended outage stays counted and is kept under the rule for ended occurrences, since the ending prunes nothing.
+A later report from that reporter is a new report and stands as any other.
+A refused ending is not stored, so the same key retried after a new report is refused again, while a stored ending replays its receipt and removes nothing more.
+The request names no conversation, so only a company-scoped `manage` grant or commission passes. Schema stays 26; an older server refuses the operation, so an ending waits until the store's server is upgraded.
 Until a worker's rows are retracted they follow the ordinary rule above and stay listed as `unknown` once their validity passes; rows from before this rule are cleared by their reporter's manual empty observe. A worker row is only eligible for the sweep once it ends with its emitting claim's stamp; a stamp-less row is never swept in either direction of the upgrade.
 
 ### Occurrences
@@ -475,7 +518,7 @@ The snapshot names it as `main_conversation`, and a [hold](<delivery/Delivery Co
 The comment says what the condition reads at that moment, that it is an observation and not an instruction, and then the check's summary line quoted as data.
 Its request key is `duty-occurrence-`, the occurrence's number, a hyphen and the author's name, so a retry, a restarted reporter and a restarted controller replay one stored request and never post twice.
 Request keys that begin with `duty-` are reserved: the controller refuses one unless it is the actor's own post key, and Lean proves that an actor may use its own, cannot use another author's, the controller's included, and is not restricted outside the prefix.
-A refused post is not retried by that process, and an occurrence with no conversation to go to stays on the board.
+An occurrence without a destination stays on the board. The HTTP status determines refusal. A continuous reporter drops a refused post and keeps an uncertain post with its original key and body even when the response text says “rejected”.
 
 For an outage only the controller can speak.
 It writes one comment per outage into main's conversation as `controller`, an identity no session can register and no credential carries, in the transaction that finds the outage or the first later one in which main has a conversation.
@@ -496,6 +539,7 @@ In this model the request key alone carries the once-only checks: a reporter tha
 [Outage.tla](duty/spec/Outage.tla) checks one reporter that goes quiet, returns and settles, with the controller's clock before or after the return and every step taken from the generated table.
 There is one post per outage, none for silence that ended before the stated time, every silence that lasted is seen and told once the reporter is back, a new outage needs the one before it to have ended with the reporter settled, and nothing stays open once the controller has seen the reporter back and settled.
 There `brief_begins`, an outage for any silence, `unkeyed`, a post whenever an outage is open, `return_first`, a returning report stored before the silence is settled, `unsettled_ends`, a return that ends the outage at once, and `never_ends` each fail one of the five; the model assumes that main has a conversation.
+The same model lets main read the sequence of the reporter's last report and end it later, with returns and reports in between: an ending never removes a report newer than the one it named and leaves no outage open, and `unversioned`, an ending that ignores the named sequence, fails the first, and `end_unsettled`, an ending that removes the readings without settling, fails the second.
 
 The interval between rounds may be one second.
 That is safe because a round reports only when a level or summary changed, the validity must still cover two rounds and ten seconds for each check, and checks run one after another, so a short interval adds runs of the checks and no stored requests.
@@ -511,6 +555,7 @@ The occurrence, outage, owner, telling, placement and label rules are translated
 They cover an owned condition that posts once across restarts of both processes and again after settled fine, with the summary after the observation sentence; one that flaps through unknown; one that flaps to fine inside the settle time; one naming main as owner that stays on the board by default; one opting in that reaches main's pane once across restarts; one with nowhere to go and a named owner without a conversation; a stopped reporter; and pruning by age and by rank with a summary and a subject that carry hidden characters.
 One test sends reports directly, because the controller is what acts: brief silence tells nobody, lasting silence is told once in the conversation the commander wrote to last although another session wrote elsewhere, a foreign session is refused the controller's and another reporter's key, back and down again inside the settle time is one outage, and a key already held leaves the next outage recorded and untold.
 Another shows that silence does not count toward a condition's unknown time.
+[A third](command_test/reporter_end.rs) ends one silent reporter by the sequence and time of its last report beside a reporter with the same subjects and a silent one nobody named, then a second whose outage main was already told: the ending is refused without company `manage`, for another time, for a reporter with no readings and for a reason of two lines; it leaves the other reporters' rows and outages as they were, posts nothing about the ended outage when main's conversation appears later while the others are told once, ends the told outage without another post, and after a later report from the ended reporter a replay of the ending removes nothing and a new ending with the old sequence is refused even when both reports have the same time, also after a restarted controller.
 
 ## Upgrade
 

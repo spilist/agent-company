@@ -4,6 +4,7 @@
   import { isHostFailed, isHostOnline } from '../../vendor/overlord/web/src/host-state';
   import { parseSessions, type Session, type Peer } from '../../vendor/overlord/web/src/protocol';
   import type { Machine } from './workspace.ts';
+  import { terminals } from './terminal.svelte.ts';
   let { endpoint, token, page, machines = [] }: { machines?: Machine[]; endpoint: string; token: string; page: string } = $props();
   // Overlord's own reading of a host: its last answered panes stay, and it fails after repeated misses, not one.
   type Host = { peer: Peer; sessions: Session[] | null; connected: boolean; fails: number; error: string | null };
@@ -50,11 +51,15 @@
     void refresh();
     return () => { stopped = true; clearTimeout(timer); document.removeEventListener('visibilitychange', visible); };
   });
-  function open(peer: Peer, pane: string) { location.href = `${page}/t/${encodeURIComponent(peer.name)}/${encodeURIComponent(pane.replace(/^%/, ''))}?from=${encodeURIComponent(location.origin + location.pathname)}`; }
+  // The pane opens inside this page, named as the list names it, so the same number on two hosts stays apart.
+  function open(peer: Peer, pane: string) {
+    const row = rows.find(r => r.h.name === peer.name && r.s.pane === pane)?.s;
+    terminals.open({ host: peer.name, pane, label: row ? [row.target, row.agent].filter(Boolean).join(' · ') : '' });
+  }
 </script>
 <section aria-label="Overlord terminals">
   {#if error && !hosts.length}<p role="status">{error}</p>{/if}
-  {#if peers.length}<PaneTree {rows} {peers} knownHosts={known} onlineHosts={online} now={Date.now()} selected="" busy={false} readonly={true} onopen={open} onmove={async () => false} oncreate={() => {}}>
+  {#if peers.length}<PaneTree {rows} {peers} knownHosts={known} onlineHosts={online} now={Date.now()} selected={terminals.current ? terminals.current.host + terminals.current.pane : ''} busy={false} readonly={true} onopen={open} onmove={async () => false} oncreate={() => {}}>
     {#snippet machineStats(peer: Peer)}{@const label = status(peer.name)}{#if label}<span class="summary" title={label}>{label}</span>{/if}{/snippet}
   </PaneTree>{/if}
 </section>

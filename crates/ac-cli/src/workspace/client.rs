@@ -2,16 +2,47 @@ use super::{Result, types::ClientRequest};
 use serde_json::Value;
 use std::{fs, path::Path, time::Duration};
 
+/// Only a refusal permits abandoning a pending request. Response text is diagnostic.
+#[derive(Debug)]
+pub(super) struct Refused(String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Workspace request rejected: {}", self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
 /// Every response is read whole, so each has a finite bound after decoding.
 /// Only the full snapshot may exceed the general one; image, vault and request-body limits are separate.
 const RESPONSE_LIMIT: u64 = 16 << 20;
 const STATE_LIMIT: u64 = 64 << 20;
 
-fn limit(route: &str) -> u64 {
-    match route.split_once('?').map_or(route, |(path, _)| path) {
-        "state" => STATE_LIMIT,
-        _ => RESPONSE_LIMIT,
+// Keep gzip local to snapshot reads. Enabling it across ureq also changes raw wire readers.
+fn snapshot(
+    response: &mut ureq::http::Response<ureq::Body>,
+) -> std::result::Result<Vec<u8>, ureq::Error> {
+    use std::io::Read;
+    if response
+        .headers()
+        .get("content-encoding")
+        .is_none_or(|v| !v.as_bytes().eq_ignore_ascii_case(b"gzip"))
+    {
+        return response
+            .body_mut()
+            .with_config()
+            .limit(STATE_LIMIT)
+            .read_to_vec();
     }
+    let mut bytes = Vec::new();
+    flate2::read::MultiGzDecoder::new(response.body_mut().as_reader())
+        .take(STATE_LIMIT + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > STATE_LIMIT {
+        return Err(ureq::Error::BodyExceedsLimit(STATE_LIMIT));
+    }
+    Ok(bytes)
 }
 
 pub fn call(
@@ -62,7 +93,7 @@ fn acting_call_timed(
     seconds: u64,
 ) -> Result<Value> {
     let (agent, url, authorization) = connection(endpoint, credential, route, seconds)?;
-    send(agent, url, authorization, acting, request, limit(route))
+    send(agent, url, authorization, acting, request, route)
 }
 
 // Check the same bytes that go on the wire, even if the file changes between calls.
@@ -80,7 +111,7 @@ pub(super) fn session_call(
         .filter(|id| !super::generated::reserved(id))
         .ok_or("MCP requires a session credential")?;
     crate::journal::store::validate_key(session)?;
-    send(agent, url, authorization, None, request, limit(route))
+    send(agent, url, authorization, None, request, route)
 }
 
 fn send(
@@ -89,16 +120,22 @@ fn send(
     authorization: String,
     acting: Option<&Path>,
     request: Option<&Value>,
-    limit: u64,
+    route: &str,
 ) -> Result<Value> {
     let acting = acting.map(fs::read_to_string).transpose()?;
     let acting = acting.as_deref().map_or("", str::trim);
+    let state = request.is_none() && route.split('?').next() == Some("state");
     let response = match request {
         Some(request) => agent
             .post(&url)
             .header("authorization", &authorization)
             .header("acting-authorization", acting)
             .send_json(request),
+        None if state => agent
+            .get(&url)
+            .header("authorization", &authorization)
+            .header("accept-encoding", "gzip")
+            .call(),
         None => agent
             .get(&url)
             .header("authorization", &authorization)
@@ -112,12 +149,16 @@ fn send(
     let status = response.status();
     // Plain-text 422 is a refusal, not an uncertain outcome.
     // Too large is certain and repeats on retry; only a write leaves its outcome unknown.
-    let bytes = response
-        .body_mut()
-        .with_config()
-        .limit(limit)
-        .read_to_vec()
-        .map_err(|error| match (error, request) {
+    let body = if state {
+        snapshot(&mut response)
+    } else {
+        response
+            .body_mut()
+            .with_config()
+            .limit(RESPONSE_LIMIT)
+            .read_to_vec()
+    };
+    let bytes = body.map_err(|error| match (error, request) {
             (ureq::Error::BodyExceedsLimit(limit), None) => {
                 format!("Workspace response exceeds the {} MiB limit for this read", limit >> 20)
             }
@@ -125,6 +166,8 @@ fn send(
                 "Workspace response exceeds the {} MiB limit; outcome unknown, inspect show before retrying",
                 limit >> 20
             ),
+            (ureq::Error::Timeout(_), None) if state => "Workspace snapshot timed out while reading the response body".to_owned(),
+            (_, None) if state => "Workspace snapshot body could not be read or decoded".to_owned(),
             _ => "Workspace response could not be read; outcome unknown, retry the identical request"
                 .to_owned(),
         })?;
@@ -137,20 +180,16 @@ fn send(
             .and_then(Value::as_str)
             .map(str::to_owned)
             .unwrap_or_else(|| String::from_utf8_lossy(&bytes).trim().to_string());
-        return Err(format!(
-            "Workspace {}: {}",
-            if status.as_u16() >= 500 {
-                "outcome uncertain"
-            } else {
-                "request rejected"
-            },
-            if detail.is_empty() {
-                "Unexpected HTTP response".to_owned()
-            } else {
-                detail
-            }
-        )
-        .into());
+        let detail = if detail.is_empty() {
+            "Unexpected HTTP response".to_owned()
+        } else {
+            detail
+        };
+        return Err(if status.as_u16() >= 500 {
+            format!("Workspace outcome uncertain: {detail}").into()
+        } else {
+            Refused(detail).into()
+        });
     }
     match parsed {
         Ok(value) => Ok(value),

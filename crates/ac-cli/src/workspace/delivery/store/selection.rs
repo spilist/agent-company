@@ -1,7 +1,7 @@
 use super::{Connection, Result, generated, main_history, ws_generated};
 use rusqlite::OptionalExtension;
 
-// Only the receipt differs. A provisional send counts for delivery, never for a worker read.
+// A provisional send counts for delivery, never for a worker read.
 macro_rules! selected {
     ($missing:literal) => {
         concat!(r#"
@@ -32,8 +32,24 @@ AND incoming(c.route_role IS 'main' AND c.receiver IS ?2,c.main_author,
     };
 }
 
+// Reverse the verdict key for an indexed lookup, then verify the complete key,
+// task and workspace timestamp. A later take can reuse an older post.
 pub(super) const UNREAD: &str = selected!(
-    "outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)"
+    r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)
+AND (c.actor<>'controller' OR c.id NOT GLOB 'install-needed-*' OR EXISTS(SELECT 1 FROM live_installs i WHERE i.id=c.id))
+AND (c.actor<>'controller' OR c.id NOT GLOB 'premortem-*' OR EXISTS(SELECT 1 FROM live_premortems p WHERE p.id=c.id))
+AND NOT retire_notice(c.latest<>0,
+    EXISTS(SELECT 1 FROM workspace_requests r WHERE r.key=c.id AND json_extract(r.request,'$.command.request_reply')=1),
+    EXISTS(SELECT 1 FROM ended_posts e WHERE e.id=c.id),
+    CASE WHEN c.actor='controller' THEN (
+        SELECT t.document -> '$.state.phase' FROM workspace_requests r JOIN tasks t ON t.id=c.thread
+        WHERE r.key=substr(c.id,1+length('ws-'),length(c.id)-length('ws-')-length('-verdict'))
+          AND c.id='ws-'||r.key||'-verdict'
+          AND json_extract(r.request,'$.command.operation')='take'
+          AND json_extract(r.request,'$.command.task')=c.thread
+          AND json_extract(r.receipt,'$.recorded_at')=c.recorded_at
+          AND json_extract(r.receipt,'$.result.verdict.verdict')='reject'
+    ) END)"#
 );
 
 const UNCONFIRMED: &str = selected!(
@@ -73,6 +89,31 @@ pub(in crate::workspace) fn check_report(db: &Connection, task: &str, session: &
 pub(super) fn rules(db: &Connection) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
     #[rustfmt::skip] db.create_scalar_function("incoming",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::incoming(c.get(0)?,c.get(1)?,c.get(2)?)))?;
+    // Use the same occurrence key and author as duty accounting. This view stays live
+    // even when a clock tick ends an occurrence without appending a request.
+    db.execute_batch(&format!(
+        "CREATE TEMP VIEW IF NOT EXISTS ended_posts AS SELECT c.id {} WHERE o.ended_at IS NOT NULL",
+        crate::workspace::duty::TOLD
+    ))?;
+    db.create_scalar_function(
+        "retire_notice",
+        4,
+        FunctionFlags::SQLITE_DETERMINISTIC,
+        |c| {
+            let phase = c.get::<Option<String>>(3)?;
+            let finished = phase
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .is_some_and(crate::workspace::board::generated::finished);
+            Ok(generated::retire_notice(
+                c.get(0)?,
+                c.get(1)?,
+                c.get(2)?,
+                phase.is_some(),
+                finished,
+            ))
+        },
+    )?;
     let held = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
     #[rustfmt::skip] db.create_scalar_function("session_actor",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(ws_generated::session_actor(&c.get::<String>(0)?,c.get::<bool>(1)?)))?;
     #[rustfmt::skip] db.create_scalar_function("worker_authored",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::worker_authored(c.get::<bool>(0)?,c.get::<bool>(1)?,&c.get::<String>(2)?)))?;
