@@ -47,6 +47,7 @@ The [document contract](<../../crates/ac-cli/src/docs/Document Contract.md>) emi
 The checker compares the working tree against the merge-base of HEAD and origin/main (otherwise HEAD, with a printed `HEAD fallback` warning; with no git base it fails closed to 500 with a printed `size facts unavailable` line), counts a missing base blob as 0, follows one rename via `git diff --name-status --find-renames`, and rejects an unknown `--base` revision.
 `vendor/` files are counted in totals but not length-enforced because that tree is a git-subtree import from corca-ai/overlord at `d8f061b7c9eaa2a7b6661e9861706ee28953f0e4` (`vendor/overlord/AC-INTEGRATION.md`).
 Rust and rust-test totals classify whole files by whether their path contains `test`; generated files are reported separately.
+The checker also uses the [journal generator’s output paths](../../crates/ac-cli/src/journal/spec/Main.lean) for Rust and TypeScript files with other names. A similar filename alone grants no new exemption. Generated freshness checks the files against their Lean definitions.
 Lean and TLA+ totals exclude generated files, docs counts repository Markdown, and web counts TypeScript and Svelte under `web/src`.
 The docs CI job checks out with `fetch-depth: 0` so the merge-base exists there; this is a CI change and lands as a pull request held for a green run.
 Shrinking needs no bookkeeping: a shorter file passes and its before-to-after row shows the shrink.

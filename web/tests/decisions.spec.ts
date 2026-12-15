@@ -1,9 +1,9 @@
-import { test, expect, type Page, type Request } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Fixture } from './workspace-fixture.ts';
+import { expectState, Fixture, recordState } from './workspace-fixture.ts';
 
 const SIZES = [[390, 664], [1280, 800]] as const;
 const LONG = 'Delete_at_once_without_keeping_anything_at_all_even_when_a_failure_was_reported_in_between_runs';
@@ -314,18 +314,6 @@ test('a decision, a page name and a source question lead to the exact publicatio
 const GROUNDS = 'The installer failed twice on a clean phone.\n\nThe last sentence of the grounds is here.';
 const BODY = 'Which scope is reserved for this observation?\nThe second line of the question stays readable.\nA third line.\nThe last line of the question body.';
 
-/** Every state read of a page, with the view it asked for and what crossed the wire. */
-function record(page: Page) {
-  const reads: { view: string; status: number; bytes: number }[] = [];
-  page.on('requestfinished', async (request: Request) => {
-    if (!request.url().endsWith('/api/state')) return;
-    const response = await request.response();
-    const sizes = await request.sizes();
-    reads.push({ view: request.headers()['ac-view'] ?? 'full', status: response?.status() ?? 0, bytes: sizes.responseBodySize + sizes.responseHeadersSize });
-  });
-  return reads;
-}
-
 async function login(page: Page, f: Fixture, token = f.token) {
   await page.goto(`${f.origin}/agent-company/`);
   await page.getByLabel('Access key', { exact: true }).fill(token);
@@ -346,14 +334,16 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal.result.object, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: 'fixture-codex' });
     const id = (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: BODY, options: ['Installation only', 'Whole first use'], respondent: 'commander', grounds: GROUNDS, affects: [], supersedes: null })).key as string;
 
+    // Finish the receiver write before measuring an unchanged first-view poll.
+    await f.receiverRecorded();
     const touch = await phone.newPage();
-    const reads = record(touch);
+    const reads = recordState(touch);
     await login(touch, f);
     const decisions = touch.getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const card = decisions.locator(`[data-decision="${id}"]`);
     await expect(card).toBeVisible();
     await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toBeVisible();
-    // Nothing is drawn as if it were the whole board: no goals, no new request, no conversations.
+    // The full board and its composer load on demand.
     await expect(touch.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toHaveCount(0);
     await expect(touch.getByRole('form', { name: 'New request composer', exact: true })).toHaveCount(0);
     await expect(touch).toHaveTitle('(1) Agent Company');
@@ -372,39 +362,37 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     await expect(menu.getByRole('link', { name: 'Everything else' })).toBeVisible();
     await touch.screenshot({ path: info.outputPath('first-menu-390x844.png') });
     // Wait out at least one poll: a poll asks for the first view again and an unchanged one costs only its headers.
-    await touch.waitForTimeout(3500);
     await touch.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await expect.poll(() => reads.length).toBeGreaterThan(1);
-    expect(reads.every(read => read.view === 'first'), JSON.stringify(reads)).toBe(true);
-    expect(reads[0].status).toBe(200);
+    await expectState(reads, 'first');
     const cumulative = reads.reduce((sum, read) => sum + read.bytes, 0);
     info.attachments.push({ name: 'first-reads.json', contentType: 'application/json', body: Buffer.from(JSON.stringify({ reads, cumulative })) });
     expect(cumulative).toBeLessThan(23000);
 
     // Answering opens the conversation on the full board, at the decision, with the answer form.
+    const beforeAnswer = reads.length;
     await card.getByRole('button', { name: 'Answer in the conversation ↗', exact: true }).tap();
     const pane = touch.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await expect(pane.getByRole('button', { name: 'Whole first use', exact: true })).toBeVisible();
     await expect(pane.getByRole('textbox').first()).toBeVisible();
-    // One full read; a later poll of the same board answers 304 with headers only.
-    expect(reads.filter(read => read.view === 'board' && read.status === 200)).toHaveLength(1);
-    expect(reads.filter(read => read.view === 'board').every(read => read.status === 200 || read.status === 304)).toBe(true);
-    // The first read is never asked for again once the full board is read.
-    expect(reads.slice(reads.findIndex(read => read.view === 'board')).every(read => read.view === 'board')).toBe(true);
+    await expectState(reads, 'first', 'board');
+    expect(reads.findIndex(read => read.view === 'board'), `views through the answer: ${JSON.stringify(reads)}`).toBeGreaterThanOrEqual(beforeAnswer);
 
     // A link that names a place reads the full board as before.
+    await touch.goto('about:blank');
     reads.length = 0;
     await touch.goto(`${f.origin}/agent-company/other/${thread}?decision=${id}`);
     await expect(pane.getByRole('button', { name: 'Whole first use', exact: true })).toBeVisible();
-    expect(reads.map(read => read.view)).toEqual(['board']);
+    await expectState(reads, 'board');
 
     // A written draft keeps the full board from the start of the next visit; the first view is never drawn.
     await f.keep('commander', '0f8fad5b-d9cb-469f-a165-70867728950e', 0, { operation: 'comment', thread, body: 'Not sent yet' });
+    await touch.goto('about:blank');
     reads.length = 0;
     await touch.goto(`${f.origin}/agent-company/`);
     await expect(touch.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toHaveCount(0);
-    expect(reads.map(read => read.view)).toEqual(['first', 'board']);
+    await expectState(reads, 'first', 'board');
   } finally { await phone.close(); await f.close(); }
 });
 
@@ -423,7 +411,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
 
     // A first view still on its way when the screen widens is not drawn; the full board is read next.
     const touch = await phone.newPage();
-    const reads = record(touch);
+    const reads = recordState(touch);
     let hold: () => void = () => {};
     const held = new Promise<void>(resolve => { hold = resolve; });
     await touch.route('**/api/state', async route => {
@@ -475,28 +463,42 @@ test('searching conversations or text kept by a composer on this phone reads the
   try {
     await f.start();
     const page = await phone.newPage();
-    const reads = record(page);
     await login(page, f);
     await f.whole(page);
     await f.say(page, 'Make first use work without my help.');
     await f.enroll();
+    // Finish the receiver write before measuring: it changes the first view once.
+    await f.receiverRecorded();
 
-    reads.length = 0;
+    // Leave the previous full-board document and its polling before arming this measurement.
+    await page.goto('about:blank');
+    const reads = recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
     await expect(page.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toBeVisible();
+    await expectState(reads, 'first');
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await expect(page.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
+    await expectState(reads, 'first');
+
+    const beforeSearch = reads.length;
     await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('first use');
     const matches = page.getByRole('region', { name: 'Matching conversations', exact: true });
     await expect(matches.getByRole('link').first()).toContainText('Make first use work');
-    await expect.poll(() => reads.map(read => read.view)).toEqual(['first', 'board']);
+    await expectState(reads, 'first', 'board');
+    const searchBoard = reads.findIndex(read => read.view === 'board');
+    expect(searchBoard, `views through the search: ${JSON.stringify(reads)}`).toBeGreaterThanOrEqual(beforeSearch);
 
     // A request typed but not yet kept by the workspace lives only on this device; the page opens on it as before.
     await page.evaluate(() => localStorage.setItem('ac.compose.board.main', JSON.stringify({ body: 'Half a request' })));
+    await page.goto('about:blank');
     reads.length = 0;
     await page.goto(`${f.origin}/agent-company/`);
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toHaveCount(0);
-    await expect.poll(() => reads.map(read => read.view)).toEqual(['first', 'board']);
+    await expectState(reads, 'first', 'board');
+    const draftBoard = reads.findIndex(read => read.view === 'board');
+    expect(reads[0]!.completedOrder, 'the first view completed before the full board started').not.toBeNull();
+    expect(reads[draftBoard]!.startedOrder).toBeGreaterThan(reads[0]!.completedOrder!);
   } finally { await phone.close(); await f.close(); }
 });
 

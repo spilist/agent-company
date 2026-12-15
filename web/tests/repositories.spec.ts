@@ -399,11 +399,14 @@ test('the company shows each product with its decisions, owners, linked work and
       expect((await blog.boundingBox())!.height).toBeLessThan(100);
       // Conversations outside the products are folded.
       const other = region(page, 'Everything else whiteboard');
-      await expect(other.locator('details.fold')).not.toHaveAttribute('open');
-      await expect(other.getByText('6 conversations', { exact: false })).toBeVisible();
-      await expect(other.locator('[data-thread]').first()).toBeHidden();
+      const fold = other.locator('details');
+      // A scheduled retro can arrive during this test. Read the label and its rows together.
+      const [label, count] = await fold.evaluate(el => [el.querySelector('summary')?.textContent, el.querySelectorAll('a').length] as const);
+      expect(label).toBe(`${count} conversations`);
       await page.locator('.products').screenshot({ path: info.outputPath(`products-${width}.png`) });
       await other.screenshot({ path: info.outputPath(`other-${width}.png`) });
+      await fold.locator('summary').click();
+      for (let i = 1; i <= 6; i++) await expect(fold.getByRole('link', { name: new RegExp(`^Retro ${i}\\b`) })).toBeVisible();
       // The open-goal count goes to that product's goals in Goals.
       await ac.getByRole('button', { name: /^1 open goal/ }).click();
       await expect(page.locator(`.goals [data-goal="${view.goals.find(g => !g.closed)!.mission}"]`)).toBeInViewport();

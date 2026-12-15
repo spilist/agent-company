@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type Page } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { expectState, Fixture, recordState } from './workspace-fixture.ts';
 
 async function company(f: Fixture, page: Page) {
   await f.connect(page);
@@ -262,18 +262,22 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     const ownReport = await report(own);
 
     // The phone's first read stays light: no full board request, yet each goal's pulse is there.
-    // Leave the earlier full board first, so its last poll is not counted as this page's read.
+    // Leave the previous full-board document and its polling before arming this measurement.
     await page.goto('about:blank');
-    const views: string[] = [];
-    page.on('request', r => { if (r.url().endsWith('/api/state')) views.push(r.headers()['ac-view'] ?? ''); });
+    const views = recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
     const rest = page.getByRole('button', { name: 'Open new request, goals and conversations', exact: true });
     await expect(rest).toBeVisible();
     const early = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     await expect(early.locator(`[data-goal="${large}"] [data-last]`)).toContainText(/^4 of 11 accepted · last accepted \d+m ago by You — Accepted part \d ↗$/);
     await expect(early.locator(`[data-goal="${small}"] [data-turn="${own}"]`)).toContainText('You · to assess the report');
-    expect(views.every(v => v === 'first'), `views before the tap: ${views.join(',')}`).toBe(true);
+    await expectState(views, 'first');
+    const beforeTap = views.length;
     await rest.click();
+    await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
+    await expectState(views, 'first', 'board');
+    const firstBoard = views.findIndex(v => v.view === 'board');
+    expect(firstBoard, `views through the tap: ${JSON.stringify(views)}`).toBeGreaterThanOrEqual(beforeTap);
 
     const pages = [page, await desk.newPage()];
     await pages[1]!.goto(`${f.origin}/agent-company/`);
@@ -557,17 +561,17 @@ test('a goal pulse reads the same at 390 first read and 1280, names a former mai
     await f.apply('commander', { operation: 'revoke_commission', commission: f.show().commissions[0].id, reason: 'Rotate main.' });
 
     // Phone, first read: no full board is asked for, and each goal's pulse is already there.
-    const views: string[] = [];
-    page.on('request', r => { if (r.url().endsWith('/api/state')) views.push(r.headers()['ac-view'] ?? ''); });
+    await page.goto('about:blank');
+    const views = recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.getByRole('button', { name: 'Open new request, goals and conversations', exact: true })).toBeVisible();
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     const row = goals.locator(`[data-turn="${judged}"]`);
+    await expect(row).toBeInViewport();
     await expect(row).toHaveAttribute('data-former', 'true');
     await expect(row).toContainText(`(former main) · to assess the report · ${long} · reported`);
     await expect(goals.locator(`[data-goal="${goal}"] [data-last]`)).toHaveText('0 of 1 accepted · No accepted result yet');
     await expect(goals.locator(`[data-goal="${quiet}"] [data-turn="${fresh}"]`)).toContainText('Nobody yet · not taken yet · Nobody has taken this · ready for pickup');
-    expect(views.every(v => v === 'first'), views.join(',')).toBe(true);
+    await expectState(views, 'first');
     // The long title wraps inside the phone width.
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     const phoneText = (await row.innerText()).replace(/\d+m/g, 'N');

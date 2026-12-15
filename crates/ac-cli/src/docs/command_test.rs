@@ -261,7 +261,33 @@ fn length_without_git_falls_back_to_500() {
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stdout).contains("size facts unavailable"));
     fs::write(&source, "x\n".repeat(500)).unwrap();
-    assert!(run().status.success());
+    for path in [
+        "crates/ac-cli/src/workspace/worker/rotation_generated.rs",
+        "web/src/board.generated.ts",
+    ] {
+        let file = dir.path().join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "x\n".repeat(501)).unwrap();
+    }
+    let output = run();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("generated: 1002 lines"));
+    for path in ["fake_generated.rs", "web/src/fake.generated.ts"] {
+        let file = dir.path().join(path);
+        fs::write(&file, "x\n".repeat(501)).unwrap();
+        let output = run();
+        assert_eq!(output.status.code(), Some(1));
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains(&format!("{path} [file.length]")),
+            "{stdout}"
+        );
+        fs::remove_file(file).unwrap();
+    }
 }
 
 #[test]
