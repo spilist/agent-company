@@ -1,4 +1,4 @@
-Phone users need to distinguish the repository links on otherwise identical decision cards before tapping.
+Phone users need to distinguish the repository links on otherwise identical [decision cards](<Decisions First.md>) before tapping.
 
 ## What the phone showed
 
