@@ -225,7 +225,12 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 let previous = before
                     .as_u64()
                     .map_or_else(|| "unknown".into(), |n| n.to_string());
-                let observation = if ready {
+                let observation = if let Some(start) = work.start.as_ref().filter(|_| ready) {
+                    format!(
+                        "is ready but held by an earlier start ({}) since the {since} sample",
+                        start.grounds
+                    )
+                } else if ready {
                     format!("is still ready without a take since the {since} sample")
                 } else if report.is_empty() {
                     format!(

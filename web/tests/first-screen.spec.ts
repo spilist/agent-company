@@ -131,6 +131,19 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
     await expect(goals.locator('[data-square]')).not.toHaveCount(0);
     // The ready task is on the goal's pulse with no tap: nobody has taken it yet.
     await expect(goals.locator('[data-turn]', { hasText: 'Observe the journey' })).toContainText('Nobody yet · not taken yet');
+    // A thread hold keeps the ready task out of the pool, so the pulse names the hold and asks nobody to take it.
+    const ready = f.show().goals.flatMap(g => g.pulse?.turns ?? []).find(t => t.title === 'Observe the journey')!.task;
+    await f.apply('fixture-codex', { operation: 'hold', thread: ready, seconds: 60, reason: 'Wait for the gate' });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${f.origin}/agent-company/`);
+      const row = goals.locator(`[data-turn="${ready}"]`);
+      await expect(row).toContainText(/^On hold · Respect the recorded wait and check its release · Observe the journey · unclaimed for/);
+      await expect(row).not.toContainText('not taken yet');
+    }
+    await f.apply('fixture-codex', { operation: 'hold', thread: ready, seconds: 0, reason: 'The gate passed' });
+    await page.goto(`${f.origin}/agent-company/`);
+    await expect(goals.locator(`[data-turn="${ready}"]`)).toContainText('Nobody yet · not taken yet');
     // A question makes a decision card; Waiting must not repeat it.
     const thread = f.show().threads[0].id;
     await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: 'Which action first?\n\n- Review the installation log\n- Check the path\n- Keep evidence\n- Contact the owner', options: ['Observe', 'Repair'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Grounds for the choice.' });

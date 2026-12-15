@@ -497,6 +497,19 @@ fn premortem_checks_unclaimed_work_once_and_retires_it_on_take() {
     assert_eq!(next, &w.show()["idle_offer"]["held"][0]["resume_when"]);
     assert!(changed["checks"][key].is_null());
     assert_eq!(main_pending(&w), before + 1);
+    // The notice tells a held pickup from unclaimed work.
+    let show = w.show();
+    let notice = show["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rfind(|c| c["id"].as_str().unwrap().starts_with("premortem-"))
+        .unwrap();
+    let body = notice["body"].as_str().unwrap();
+    assert!(
+        body.contains("is ready but held by an earlier start (peer_held"),
+        "{body}"
+    );
     w.apply(
         "begin",
         "worker-a",
