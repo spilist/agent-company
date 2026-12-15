@@ -10,6 +10,12 @@ use std::{
 
 const CONTROL: &str = ".ac";
 
+/// Launch adapters use the canonical checkout or its parent. Both belong to the slot.
+pub(super) fn launch_dir(tree: &Path, cwd: &str) -> bool {
+    let dir = Path::new(cwd);
+    dir == tree || tree.parent() == Some(dir)
+}
+
 /// A worker already running during upgrade keeps its original control directory.
 pub(super) fn control(tree: &Path) -> std::io::Result<PathBuf> {
     let work = tree.join(".worker");
