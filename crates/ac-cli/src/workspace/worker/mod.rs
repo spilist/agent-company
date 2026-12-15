@@ -62,6 +62,7 @@ mod exit_summary;
 mod free_check;
 mod fresh;
 pub mod generated;
+pub(super) mod holdings;
 mod launch;
 mod lost_restart;
 mod lost_seat;

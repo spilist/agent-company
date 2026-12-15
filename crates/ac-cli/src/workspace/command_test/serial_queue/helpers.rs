@@ -18,15 +18,23 @@ pub(super) fn wait(root: &Path, phase: &str, check: impl Fn() -> bool) {
     }
 }
 
+/// A conversation that is no task's own; the same request replays the same thread.
+pub(super) fn elsewhere(w: &Workspace) -> String {
+    let opened = w.apply("elsewhere", "commander", json!({"operation":"discuss","target":{"kind":"main"},"body":"A separate matter","session":null}));
+    opened["result"]["thread"].as_str().unwrap().to_owned()
+}
+
+/// Another conversation's question holds the task it affects, before merge and before install.
 pub(super) fn pause(w: &Workspace, task: &str, key: &str, main: &str) {
+    let thread = elsewhere(w);
     let basis = w.show()["threads"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|t| t["id"] == task)
+        .find(|t| t["id"] == thread.as_str())
         .unwrap()["basis"]
         .clone();
-    w.apply(key, main, json!({"operation":"question","thread":task,"basis":basis,"body":"Install now?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
+    w.apply(key, main, json!({"operation":"question","thread":thread,"basis":basis,"body":"Install now?","options":[],"respondent":"commander","affects":[{"kind":"task","id":task}],"supersedes":null}));
 }
 
 pub(super) fn handoff_while_waiting(
@@ -91,7 +99,7 @@ pub(super) fn handoff_while_waiting(
     assert!(!root.join("sent").exists());
     // A bad parked record must hold only its own report.
     assert_eq!(db.execute("UPDATE landing_checks SET snapshot=json_remove(snapshot,'$.head') WHERE report='ws-decision-a-report'", []).unwrap(),1);
-    w.apply("clear-merge", "commander", json!({"operation":"withdraw_question","thread":task,"question":"pause-merge","reason":"Settled"}));
+    w.apply("clear-merge", "commander", json!({"operation":"withdraw_question","thread":elsewhere(w),"question":"pause-merge","reason":"Settled"}));
     // The damaged parked record is reported without stopping the next report.
     wait(root, "damaged parked record", || {
         fs::read_to_string(&log)

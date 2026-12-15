@@ -430,7 +430,7 @@ fn exercise_queue(close_first: bool) {
             twice(&root, "polls");
             assert!(!w.store.join("landing-install.json").exists() && hold.exists());
             decide("late-block", "blocker");
-            w.apply("clear-install", "commander", json!({"operation":"withdraw_question","thread":task,"question":"pause-install","reason":"Settled"}));
+            w.apply("clear-install", "commander", json!({"operation":"withdraw_question","thread":helpers::elsewhere(&w),"question":"pause-install","reason":"Settled"}));
             wait(&root, "late main blocker", || {
                 log().contains("Installation review held")
             });

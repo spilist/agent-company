@@ -1,5 +1,5 @@
 import type { Journal } from '../src/journal.ts';
-import { expect, type Page, type Request } from '@playwright/test';
+import { expect, type Page, type Request, type Route } from '@playwright/test';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -77,6 +77,8 @@ export class Fixture {
   server: ChildProcess | null = null;
   serial = 0;
   commanderLogin: string | undefined;
+  /** Overlord's daemon and page for the server; without them the server never reads Overlord and frames nothing. */
+  overlord: { base: string; page: string } | undefined;
   async start() {
     this.directory = await mkdtemp(join(tmpdir(), 'ac-workspace-browser-'));
     this.store = join(this.directory, 'store');
@@ -107,7 +109,7 @@ export class Fixture {
     return file;
   }
   async serve() {
-    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AC_OVERLORD: '', AC_REPOSITORIES: this.repositories(), XDG_RUNTIME_DIR: this.directory, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
+    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AC_OVERLORD: this.overlord?.base ?? '', AC_OVERLORD_PAGE: this.overlord?.page ?? '', AC_REPOSITORIES: this.repositories(), XDG_RUNTIME_DIR: this.directory, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
     await new Promise<void>((done, reject) => {
       let output = '';
       const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${output}`)), 10000);
@@ -243,4 +245,38 @@ export async function expectState(reads: StateRead[], ...views: string[]) {
     }
   }
   expect(received).toEqual(views);
+}
+
+export const OVERLORD = 'https://overlord.test';
+export type Answer = 'ready' | 'missing' | 'wrong' | 'silent';
+/** A pane as Overlord lists it, named by its host's own session and window. */
+export const listed = (pane: string, target: string, agent: string) => ({ pane, target, agent, cwd: '/work/project', state: 'idle', pending_questions: 0 });
+
+/**
+ * A stand-in for Overlord's embedded terminal screen at another origin: it tells the board what it shows,
+ * echoes each key it receives into its own output, and asks the board to close on its back button.
+ */
+export function fakeEmbed(url: string, board: string, answer: (host: string, pane: string) => Answer) {
+  const [, , , host, pane] = new URL(url).pathname.split('/').map(decodeURIComponent);
+  const said = answer(host, '%' + pane);
+  const script = `const host=${JSON.stringify(host)}, pane=${JSON.stringify('%' + pane)}, board=${JSON.stringify(board)}, answer=${JSON.stringify(said)};
+const tell = m => parent.postMessage({ overlord: 'terminal', ...m }, board);
+if (answer !== 'silent') tell({ state: 'booted' });
+if (answer === 'ready') tell({ state: 'ready', host, pane, target: host === 'south' ? 'south-work:1.0' : 'work:0.0', agent: host === 'south' ? 'codex' : 'claude' });
+if (answer === 'wrong') tell({ state: 'ready', host: 'elsewhere', pane, target: 'other:2.0', agent: 'codex' });
+if (answer === 'missing') tell({ state: 'missing', host, pane });
+document.getElementById('keys').addEventListener('input', e => { document.getElementById('out').textContent += host + ' ' + pane + ' got ' + e.data + '\\n'; });
+document.getElementById('back').addEventListener('click', () => tell({ state: 'back' }));`;
+  return `<!doctype html><meta charset="utf-8"><title>Fake Overlord</title><p>Pane ${host} ${pane}</p><label>Keys <input id="keys" autocomplete="off"></label><pre id="out"></pre><button id="back">Back to the board</button><script>${script}</script>`;
+}
+
+/** Serves the fake embedded screen and records every address Overlord's origin was asked for, with its credential header. */
+export async function serveEmbed(page: Page, board: string, answer: (host: string, pane: string) => Answer = () => 'ready') {
+  const asked: { path: string; authorization: string | undefined }[] = [];
+  await page.route(`${OVERLORD}/**`, (route: Route) => {
+    const request = route.request();
+    asked.push({ path: new URL(request.url()).pathname, authorization: request.headers()['authorization'] });
+    return route.fulfill({ contentType: 'text/html', body: fakeEmbed(request.url(), board, answer) });
+  });
+  return asked;
 }

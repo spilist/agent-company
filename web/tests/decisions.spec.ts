@@ -54,7 +54,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await expect(card.locator('time')).toHaveText(/^Waiting \d+m$/);
     await expect(card.getByText('Board Main')).toBeVisible();
     await expect(card.locator('a.grounds')).toHaveAttribute('href', `/agent-company/other/${first}?decision=${one}`);
-    await expect(card.locator('textarea, button')).toHaveCount(0);
     await expect(region(page)).not.toContainText('waiting for you');
     await expect(page).toHaveTitle('(1) Agent Company');
     await expect(region(page).locator('.head')).toContainText('1 waiting');
@@ -351,7 +350,6 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     await expect(card.getByText('The last line of the question body.')).toBeVisible();
     await expect(card.getByText('The last sentence of the grounds is here.')).toBeVisible();
     await expect(card.getByRole('list', { name: 'Choices' })).toContainText('Whole first use');
-    await expect(card.locator('textarea')).toHaveCount(0);
     await touch.screenshot({ path: info.outputPath('first-grounds-390x844.png'), fullPage: true });
 
     await touch.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();

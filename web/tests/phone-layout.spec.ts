@@ -1,6 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { started, open, pane, message, send, kept, shot, longBoard } from './comment-fixture.ts';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, OVERLORD, listed, serveEmbed, type Answer } from './workspace-fixture.ts';
 
 test('the rail shows only the buttons of its own width', async ({ browser }) => {
   for (const [width, shown, absent] of [[390, 'Boards and decisions', 'Collapse the sidebar'], [1280, 'Collapse the sidebar', 'Boards and decisions']] as const) {
@@ -505,4 +505,141 @@ for (const width of [390, 1280]) test(`Back restores a document activated withou
     await expect(guide).toBeInViewport();
     await expect(guide).toBeFocused();
   } finally { await context.close(); await f.close(); }
+});
+
+test.describe('terminal inside the page', () => {
+  test.use({ hasTouch: true });
+
+  /** A conversation long enough to scroll, an Overlord with the same pane number on two hosts, and its fake embedded screen. */
+  async function setup(page: Page, width: number, answer?: (host: string, pane: string) => Answer) {
+    const f = new Fixture();
+    f.overlord = { base: 'http://127.0.0.1:9', page: OVERLORD };
+    await f.start();
+    const thread = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Check the login on both machines', session: 'fixture-codex' })).result.thread as string;
+    await f.apply('fixture-codex', { operation: 'comment', thread, body: 'Earlier discussion.\n'.repeat(80) });
+    await page.setViewportSize({ width, height: 844 });
+    await page.route('**/api/state*', async route => {
+      const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
+      await route.fulfill({ response, json: { ...await response.json(), overlord: OVERLORD }, headers: { ...response.headers(), etag: '' } });
+    });
+    await page.route('**/api/sidebar', route => route.fulfill({ json: { hosts: [{ name: 'north', sessions: [listed('%1', 'work:0.0', 'claude')] }, { name: 'south', sessions: [listed('%1', 'south-work:1.0', 'codex')] }] } }));
+    const asked = await serveEmbed(page, f.origin, answer);
+    await f.connect(page);
+    await f.zoom(page, 'Everything else', thread);
+    return { f, thread, asked };
+  }
+
+  async function choose(page: Page, width: number, host: string) {
+    if (width < 900) await page.getByRole('button', { name: 'Boards and decisions' }).click();
+    const list = page.getByLabel('Overlord terminals');
+    if (!await list.isVisible()) await page.getByRole('button', { name: 'Terminals', exact: true }).click();
+    const row = list.locator(`[data-tree-id="${host}|%1"]`);
+    if (width < 900) await row.tap(); else await row.click();
+  }
+
+  const panel = (page: Page) => page.getByRole('region', { name: 'Terminal', exact: true });
+  const frame = (page: Page) => page.frameLocator('.terminal-panel iframe');
+  const scroller = (page: Page) => pane(page).locator('.pane-body');
+
+  for (const width of [390, 1280]) test(`Terminals opens the chosen host's pane inside AC, takes a key there and returns to the conversation at ${width}px`, async ({ page }, info) => {
+    const { f, thread, asked } = await setup(page, width);
+    try {
+      const address = page.url();
+      expect(address).toContain(thread);
+      await message(page).fill('A draft that must survive');
+      await scroller(page).evaluate(el => { el.scrollTop = 400; });
+      const scrolled = await scroller(page).evaluate(el => el.scrollTop);
+      expect(scrolled).toBeGreaterThan(0);
+      const depth = await page.evaluate(() => history.length);
+
+      await choose(page, width, 'south');
+      await expect(page).toHaveURL(address);
+      await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('src', `${OVERLORD}/embed/t/south/1`);
+      // The bar names what Overlord itself says the frame shows, so south's %1 cannot pass for north's.
+      await expect(panel(page).getByRole('heading')).toHaveText(/south\s+south-work:1\.0 · codex\s*%1/);
+      await expect(panel(page).getByRole('button', { name: 'Close', exact: true })).toBeInViewport({ ratio: 1 });
+      const box = (await page.locator('.terminal-panel iframe').boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(width < 900 ? width - 1 : 600);
+      const keys = frame(page).getByLabel('Keys');
+      if (width < 900) await keys.tap(); else await keys.click();
+      await keys.pressSequentially('k');
+      await expect(frame(page).locator('#out')).toHaveText('south %1 got k');
+      await page.screenshot({ path: info.outputPath(`terminal-${width}.png`) });
+
+      if (width >= 900) {
+        // Picking another pane while one is open swaps it in place, so one step back still returns.
+        await choose(page, width, 'north');
+        await expect(panel(page).getByRole('heading')).toHaveText(/north\s+work:0\.0 · claude\s*%1/);
+        await expect(page.locator('.terminal-panel iframe')).toHaveCount(1);
+        await panel(page).getByRole('button', { name: 'Close', exact: true }).click();
+      } else {
+        // Overlord's own back inside the frame returns as one browser back does.
+        await frame(page).getByRole('button', { name: 'Back to the board' }).tap();
+      }
+      await expect(panel(page)).toHaveCount(0);
+      await expect(page).toHaveURL(address);
+      expect(await page.evaluate(() => history.length)).toBe(depth + 1);
+      await expect(message(page)).toHaveValue('A draft that must survive');
+      expect(await scroller(page).evaluate(el => el.scrollTop)).toBe(scrolled);
+      // Only Overlord's embedded screens were asked for, each without AC's credential.
+      expect(asked.map(a => a.path).filter(p => p.startsWith('/embed/'))).toEqual(width < 900 ? ['/embed/t/south/1'] : ['/embed/t/south/1', '/embed/t/north/1']);
+      expect(asked.every(a => a.authorization === undefined)).toBe(true);
+      if (width >= 900) {
+        // Going to a board while a pane is open closes it, and one back then returns to the conversation, not to an empty step.
+        await choose(page, width, 'south');
+        await page.getByRole('button', { name: 'Terminals', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Whiteboards' }).getByRole('link', { name: 'Everything else' }).click();
+        await expect(panel(page)).toHaveCount(0);
+        await expect(page).not.toHaveURL(address);
+        expect(await page.evaluate(() => history.length)).toBe(depth + 1);
+        await page.goBack();
+        await expect(page).toHaveURL(address);
+        await expect(panel(page)).toHaveCount(0);
+      }
+    } finally { await f.close(); }
+  });
+
+  test('a terminal that does not open, starts late, shows another pane or is gone says so, and back still returns once', async ({ page }) => {
+    test.setTimeout(60_000);
+    const { f, thread } = await setup(page, 390, (host) => host === 'south' ? 'missing' : 'silent');
+    try {
+      const address = page.url();
+      await message(page).fill('Still here');
+      await choose(page, 390, 'north');
+      const alert = panel(page).getByRole('alert');
+      await expect(alert).toContainText('is not answering, is older than AC, or is not configured with this board', { timeout: 12_000 });
+      await expect(alert.getByRole('link', { name: 'Open in Overlord' })).toHaveAttribute('href', `${OVERLORD}/t/north/1?from=${encodeURIComponent(address)}`);
+      // Retry builds a new frame rather than adding a step to the browser's history.
+      await alert.getByRole('button', { name: 'Retry', exact: true }).tap();
+      await expect(page.locator('.terminal-panel iframe')).toHaveCount(1);
+      await expect(alert).toHaveCount(0);
+      // The frame speaks for itself from here on: a start after the wait clears the alarm, and a pane other than north's reads as gone.
+      const embedded = () => page.frames().find(frame => frame.url().startsWith(`${OVERLORD}/embed/t/north/1`))!;
+      const say = (message: Record<string, string>) => embedded().evaluate(([m, board]) => parent.postMessage({ overlord: 'terminal', ...m }, board), [message, f.origin] as const);
+      await expect(alert).toContainText('did not open here', { timeout: 12_000 });
+      await say({ state: 'booted' });
+      await expect(alert).toHaveCount(0);
+      await expect(panel(page).getByRole('status')).toContainText('Opening north %1');
+      await say({ state: 'ready', host: 'elsewhere', pane: '%1', target: 'other:2.0', agent: 'codex' });
+      await expect(alert).toContainText('This window is not open on north now');
+      await expect(panel(page).getByRole('heading')).not.toContainText('elsewhere');
+      await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('inert', '');
+      // A message from anywhere but the frame changes nothing.
+      await page.evaluate(() => window.postMessage({ overlord: 'terminal', state: 'back' }, '*'));
+      await expect(panel(page)).toBeVisible();
+      await page.goBack();
+      await expect(panel(page)).toHaveCount(0);
+      await expect(page).toHaveURL(address);
+      await expect(message(page)).toHaveValue('Still here');
+
+      await choose(page, 390, 'south');
+      await expect(panel(page).getByRole('alert')).toContainText('This window is not open on south now');
+      // A frame that does not show the asked pane takes no input; the bar's Close still returns.
+      await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('inert', '');
+      await panel(page).getByRole('button', { name: 'Close', exact: true }).tap();
+      await expect(panel(page)).toHaveCount(0);
+      await expect(page).toHaveURL(address);
+      expect(thread).toBeTruthy();
+    } finally { await f.close(); }
+  });
 });
