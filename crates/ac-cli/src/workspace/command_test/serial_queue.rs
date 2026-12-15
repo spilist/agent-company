@@ -229,13 +229,14 @@ fn exercise_queue(close_first: bool) {
         let task = format!("ws-{name}-task");
         let task = task.as_str();
 
-        let current = [
-            "ws-decision-a-report",
-            "ws-decision-b-report",
-            "ws-first-report",
-            "ws-second-report",
-            "ws-third-report",
-        ][position];
+        let current = format!("ws-{name}-report");
+        let current = current.as_str();
+        let clock = (turn == 4).then(|| {
+            for channel in ["comments", "reviews", "inline"] {
+                save(channel, json!([]));
+            }
+            helpers::elapsed(&repo, task, current, report, &head, &base)
+        });
         if turn == 2 {
             // An earlier review names another head: the receipt waits until the new one arrives.
             save(
@@ -353,7 +354,11 @@ fn exercise_queue(close_first: bool) {
             assert_eq!(branches().lines().count(), turn + 1);
         }
         assert!(!helpers::notified(&w, task), "review still undecided");
-        super::decide(&w, task, current, "worker-b", "pass");
+        if clock.is_some() {
+            helpers::judge(&w, task, current, &Value::Null);
+        } else {
+            super::decide(&w, task, current, "worker-b", "pass");
+        }
         if turn < 2 {
             helpers::parked(&mut w, &root, turn, task, &head);
             assert!(!hold.exists() && !root.join("sent").exists());
@@ -395,24 +400,24 @@ fn exercise_queue(close_first: bool) {
         assert!(lane().len() <= 1, "one publication lane: {:?}", lane());
         let sent: Value = serde_json::from_slice(&fs::read(root.join("sent")).unwrap()).unwrap();
         assert_eq!(sent["sha"], head);
+        if clock.is_some() {
+            save("inline", json!([{"id":42}]));
+        }
         green(&merged);
+        if let Some(path) = clock {
+            twice(&root, "inline-reads");
+            assert!(!path.exists());
+            assert!(!w.store.join("landing-install.json").exists());
+            let prior = serde_json::from_slice::<Value>(&fs::read(&hold).unwrap()).unwrap();
+            save("comments", comments.clone());
+            helpers::judge(&w, task, current, &prior["review"]);
+        }
         if turn == 5 {
             let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
             let reason = "Installation decision no longer clear";
             let original = fs::read(&hold).unwrap();
             let prior = &serde_json::from_slice::<Value>(&original).unwrap()["review"];
-            let evidence: Value = super::until("updated discussion notice", || {
-                w.show()["comments"].as_array()?.iter().find_map(|c| {
-                    if c["thread"] != task || !c["id"].as_str()?.starts_with("review-needed-") {
-                        return None;
-                    }
-                    let current: Value = serde_json::from_str(
-                        c["body"].as_str()?.split_once("docs/Landing.md for ")?.1,
-                    )
-                    .ok()?;
-                    (&current != prior).then_some(current)
-                })
-            });
+            let evidence = helpers::notice(&w, task, prior);
             assert!(!w.store.join("landing-install.json").exists());
             assert_eq!(fs::read(&hold).unwrap(), original);
             let decide = |key: &str, verdict: &str| {

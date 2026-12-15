@@ -280,8 +280,10 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
         );
     }
     let head = hold["head"].as_str().ok_or("Missing integration head")?;
-    let receipt = super::external::collect(
+    let receipt = super::absence::collect(
         gh,
+        pending.parent().ok_or("Missing hold directory")?,
+        work,
         hold["pr"].as_u64().ok_or("Missing reserved PR")?,
         head,
         hold["base"].as_str().ok_or("Missing reserved base")?,
