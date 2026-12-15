@@ -417,35 +417,42 @@ test('standing checks belong to the whiteboard of their area, flag it when somet
   } finally { await f.close(); }
 });
 
-test('An open conversation links to the pane of its receiver in overlord with the way back, and asks overlord nothing', async ({ page }) => {
+test('An open conversation opens the pane of its receiver inside the board, asks overlord nothing itself, and closes back to it', async ({ page }) => {
   const f = new Fixture();
+  f.overlord = { base: 'http://127.0.0.1:9', page: 'https://overlord.test' };
   try {
     await f.start();
     const overlord: string[] = [];
-    await page.context().route('https://overlord.test/**', route => { overlord.push(route.request().url()); return route.fulfill({ contentType: 'text/html', body: '<p>Fixture pane</p>' }); });
+    await page.context().route('https://overlord.test/**', route => { overlord.push(new URL(route.request().url()).pathname); return route.fulfill({ contentType: 'text/html', body: '<p>Fixture pane</p>' }); });
     await f.connect(page);
     const thread = await f.say(page);
     const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
-    await expect(page).toHaveURL(`${f.origin}/agent-company/other/${thread}`);
+    const address = `${f.origin}/agent-company/other/${thread}`;
+    await expect(page).toHaveURL(address);
     await expect(pane.getByRole('link', { name: 'Open the terminal' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'Terminals' })).toHaveCount(0);
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes: { other: { host: 'other', pane: '%3' }, [thread]: { host: 'fix/ture', pane: '%1 2' } } } }); });
     const from = encodeURIComponent(page.url());
     const link = pane.getByRole('link', { name: 'Open the terminal' });
+    // The address stays a real link to Overlord's own page, for a new tab or when the frame cannot open.
     await expect(link).toHaveAttribute('href', `https://overlord.test/t/fix%2Fture/1%202?from=${from}`);
-    await expect(link).not.toHaveAttribute('target');
     await page.setViewportSize({ width: 390, height: 844 });
     await pane.locator('.owner').evaluate(el => { el.firstChild!.textContent = 'With main · A very long receiver name and checkout location (tmux pane) · '; });
     const reachable = await link.evaluate(el => { const r = el.getBoundingClientRect(); const x = r.left + r.width / 2; const y = r.top + r.height / 2; return x >= 0 && x <= innerWidth && y >= 0 && y <= innerHeight && document.elementFromPoint(x, y) === el; });
     expect(reachable, 'a long receiver cannot clip the terminal link').toBe(true);
-    await expect(page.getByRole('link', { name: 'Terminals' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Terminals', exact: true })).toBeVisible();
     await expect(page.locator('iframe')).toHaveCount(0);
-    expect(overlord).toEqual([]);
+    // Overlord's fonts may load; nothing else is asked of it before a terminal is opened.
+    const asked = () => overlord.filter(path => !path.startsWith('/vendor/inconsolata'));
+    expect(asked()).toEqual([]);
     await link.click();
-    await expect(page.getByText('Fixture pane')).toBeVisible();
+    await expect(page).toHaveURL(address);
+    await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('src', 'https://overlord.test/embed/t/fix%2Fture/1%202');
+    // The page's policy lets the configured Overlord page draw in the frame.
+    await expect(page.frameLocator('.terminal-panel iframe').getByText('Fixture pane')).toBeVisible();
+    expect(asked()).toEqual(['/embed/t/fix%2Fture/1%202']);
     await page.goBack();
+    await expect(page.locator('.terminal-panel')).toHaveCount(0);
     await expect(pane.getByRole('link', { name: 'Open the terminal' })).toBeVisible();
-    await expect(page).toHaveURL(`${f.origin}/agent-company/other/${thread}`);
+    await expect(page).toHaveURL(address);
   } finally { await f.close(); }
 });
