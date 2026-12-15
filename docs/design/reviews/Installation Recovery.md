@@ -1,6 +1,6 @@
 The [installation fixture](../../../crates/ac-cli/src/workspace/command_test/performance.rs) delays a locked read, but the delay cannot bound the elapsed measurement.
 A 175 ms hold produced a 452.703846 ms sample against a 300 ms baseline.
-Replaying those values with the origin unset left only the opening in the queue.
+Replaying those values with the [performance origin](<../../../crates/ac-cli/src/workspace/Workspace Contract.md>) unset left only the opening in the queue.
 The [sample rule](../../../crates/ac-cli/src/workspace/duty/spec/Perf.lean) correctly skips a slow unset sample.
 The elapsed time alone cannot identify the cause of the extra delay.
 
