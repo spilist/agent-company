@@ -47,6 +47,7 @@
   let loaded = $state(false);
   let error = $state('');
   let connectionError = $state('');
+  /** A board read is asked for or recovering and has not failed: a decision tapped now opens once the board arrives instead of in place, where the board would drop it. */ const upgrading = $derived((asked || restoring) && !connectionError);
   let tag = '';
   let reading = $state<{ thread: string; id: string }>();
   let selected = $state('');
@@ -356,7 +357,7 @@
     loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
-    const back = () => { if (terminals.popped()) return; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
+    const back = () => { if (terminals.popped()) return; queued = undefined; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
     return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
@@ -409,7 +410,7 @@
         <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
       {/if}
       {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button></p>
-        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={asked ? undefined : readOnly} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
+        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={upgrading ? undefined : readOnly} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
       {:else if view === 'links'}
         <Links {data} {root} {endpoint} {token} zoom={zoomTo} />
       {:else}

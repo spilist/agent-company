@@ -435,10 +435,33 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await login(tapped, f);
     await tapped.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
     await expect(tapped.getByRole('status').filter({ hasText: 'Loading the full board…' })).toBeVisible();
-    await tapped.locator(`[data-decision="${id}"] .grounds`).tap();
+    await tapped.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
     pass();
     await expect(tapped.locator(`[data-decision-target="${id}"]`).first()).toContainText('Which scope is reserved?');
     await tapped.close();
+    // So does one tapped while the board is read, unasked, to check a home request whose receipt was lost.
+    const apart = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const kept = await apart.newPage();
+    await login(kept, f);
+    await expect(kept.locator(`[data-decision="${id}"]`)).toBeVisible();
+    let resume: () => void = () => {};
+    const recovery = new Promise<void>(resolve => { resume = resolve; });
+    await kept.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] === 'board') await recovery;
+      await route.continue();
+    });
+    await kept.route('**/api/commands', async route => { await route.fetch(); await route.abort(); }, { times: 1 });
+    const form = kept.getByRole('form', { name: 'New request composer', exact: true });
+    await form.getByRole('textbox', { name: 'New request', exact: true }).fill('A request whose receipt is lost');
+    await form.getByRole('button', { name: 'Send', exact: true }).tap();
+    await expect(kept.getByRole('status').filter({ hasText: 'Loading the full board to recover saved drafts or check delivery.' })).toBeVisible();
+    await kept.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
+    resume();
+    await expect(kept.locator(`[data-decision-target="${id}"]`).first()).toContainText('Which scope is reserved?');
+    const retry = kept.getByRole('button', { name: 'Retry saved submission', exact: true });
+    await retry.tap();
+    await expect(retry).toHaveCount(0);
+    await apart.close();
 
     // A refused key clears the first view; another identity then sees only its own decisions.
     const other = await phone.newPage();

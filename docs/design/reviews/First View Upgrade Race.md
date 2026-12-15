@@ -27,8 +27,13 @@ The correct behaviour: given a decision on the first view, when it is tapped at 
 ## Repair
 
 While the board is being read, the first view's decisions are drawn without `grounds`, so the link goes through the existing queued open, which runs once the board arrives for the same identity.
+The first version keyed this on `asked` alone; the shipment reviews found that a recovery read after a lost receipt or kept text never sets `asked`, and that a failed read kept `asked` true and stopped grounds opening in place.
+The rule is now `upgrading`: asked for or recovering, and not failed; going back also cancels a queued open.
 With it, the test passed 48 of 48 runs.
 The widened-screen test in [decisions.spec.ts](../../../web/tests/decisions.spec.ts) now holds the phone's board read, taps **Open goals and conversations** and then the decision, and expects the conversation once the read is released; it failed 4 of 4 without the repair and passed 8 of 8 with it.
+A second step sends from the first view, loses the receipt, holds the recovery read that follows, taps during it and expects the same; it failed 4 of 4 with the `asked` rule and passes with `upgrading`.
+Text kept on the device at connect sets `asked` too and draws no first view until the board arrives, so it needs no rule of its own.
+No test fails a board read to show that grounds open in place again afterwards.
 The [workspace contract](<../../../crates/ac-cli/src/workspace/Workspace Contract.md>) and the [page guide](<../../../web/Workspace.md>) say so.
 
 ## Detection gap
