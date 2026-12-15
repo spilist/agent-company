@@ -255,9 +255,9 @@ def Standing.act : Standing → Act
 
 /-- Losing an assignment says nothing about a draft in the running CLI. -/
 def restartStanding (gone exited rested pending : Bool) : Standing :=
-  if gone then (if exited then .released else .vanished)
-  else if exited then .ended
+  if exited then (if gone then .released else .ended)
   else if pending then .exitPending
+  else if gone then .vanished
   else if rested then .finished else .working
 
 theorem restart_cleanup_needs_exit (gone exited rested pending : Bool) :
@@ -278,7 +278,7 @@ def Standing.says : Standing → String
   | .unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same"
   | .finished => "Typing the exit text: the work is reported or nothing was taken"
   | .finishing => "Waiting: the work is reported and the agent is still in its turn"
-  | .exitPending => "Look: exit requested without a child status. Check the pane before quitting the agent."
+  | .exitPending => "Look: exit reserved, child exit unconfirmed. Check the worker before acting."
   | .quit => "Look: the agent exited without a report"
   | .stalled => "Look: the agent rests with taken work unreported"
   | .working => "Waiting: the agent is working"

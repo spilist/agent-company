@@ -251,16 +251,16 @@ pub fn stand(f: &Facts) -> Standing {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn restart_standing(gone: bool, exited: bool, rested: bool, pending: bool) -> Standing {
-    if gone {
-        if exited {
+    if exited {
+        if gone {
             Standing::Released
         } else {
-            Standing::Vanished
+            Standing::Ended
         }
-    } else if exited {
-        Standing::Ended
     } else if pending {
         Standing::ExitPending
+    } else if gone {
+        Standing::Vanished
     } else if rested {
         Standing::Finished
     } else {
@@ -333,7 +333,7 @@ pub fn standing_says(x: Standing) -> String {
         Standing::Unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same".to_owned(),
         Standing::Finished => "Typing the exit text: the work is reported or nothing was taken".to_owned(),
         Standing::Finishing => "Waiting: the work is reported and the agent is still in its turn".to_owned(),
-        Standing::ExitPending => "Look: exit requested without a child status. Check the pane before quitting the agent.".to_owned(),
+        Standing::ExitPending => "Look: exit reserved, child exit unconfirmed. Check the worker before acting.".to_owned(),
         Standing::Quit => "Look: the agent exited without a report".to_owned(),
         Standing::Stalled => "Look: the agent rests with taken work unreported".to_owned(),
         Standing::Working => "Waiting: the agent is working".to_owned(),

@@ -217,7 +217,9 @@ fn rejected_repair(case: Repair) {
         assert_eq!(stand.posts(200).len(), before_exit + usize::from(!uncertain), "repeat idle must not resend");
         assert!(!closed());
         stand.set(vec![]);
-        assert!(!run().status.success(), "a missing listing is not an exit");
+        let missing = run();
+        assert!(!missing.status.success(), "a missing listing is not an exit");
+        assert!(String::from_utf8_lossy(&missing.stderr).contains("child exit unconfirmed"));
         assert!(live(&w));
         fs::write(tree.join(".worker/.ac/status"), "0").unwrap();
         assert!(run().status.success());
