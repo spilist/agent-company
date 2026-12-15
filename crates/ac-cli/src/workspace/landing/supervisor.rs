@@ -203,19 +203,20 @@ fn tick(
         let held = checkout.join(super::manual::PENDING).try_exists()?;
         let installing = root.join("landing-install.json").try_exists()?;
         checks::recover(&tx, &candidates, held, installing)?;
-        let holds = checks::select(&tx, &mut candidates, held || installing, |work, check| {
-            if check["ready"] != false {
-                return false;
-            }
-            match pass.waiting(Some(&tx), root, &actor, work, check) {
-                Ok(waiting) => waiting,
-                Err(error) => {
-                    pass.reasons
-                        .push(format!("Queue report {} held. {error}", work.report));
-                    true
-                }
-            }
-        })?;
+        let holds =
+            checks::select(
+                &tx,
+                &mut candidates,
+                held || installing,
+                |work, check| match pass.priority(Some(&tx), root, &actor, work, check) {
+                    Ok(rank) => rank,
+                    Err(error) => {
+                        pass.reasons
+                            .push(format!("Queue report {} held. {error}", work.report));
+                        None
+                    }
+                },
+            )?;
         pass.reasons.extend(holds);
     }
     tx.commit()?;
