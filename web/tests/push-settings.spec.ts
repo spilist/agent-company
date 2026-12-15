@@ -112,7 +112,7 @@ test('device settings preserve the selected route on errors and verify Overlord 
     expect(await page.evaluate(() => (window as unknown as { oldUnsubscribed: boolean }).oldUnsubscribed)).toBe(true);
     expect(await page.evaluate(() => localStorage.getItem('ac.push.device'))).not.toBe(initialDevice);
 
-  } finally { await fixture.close(); }
+  } finally { await fixture.closeRouted(page); }
 });
 
 test('worker opens only workspace URLs and falls back for foreign destinations', async ({ page }) => {
@@ -259,5 +259,5 @@ test('level 0 offers enrollment before the first decision and preserves existing
     await expect(area).toContainText('Allow notifications in your browser settings');
     await expect(button).toHaveCount(0);
     expect(writes).toHaveLength(3);
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });
