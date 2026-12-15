@@ -353,10 +353,29 @@ The survey and selector require both the built-in Muse observer and quota collec
 Ready describes rotation prerequisites at check time.
 A free slot, an enabled controller and actual work still have to be observed separately.
 
+### Host facts
+
+Each survey also carries `machine`: what the host read about itself at `observed_at`, which the board judges with the same twenty-minute rule as the check.
+`mobility` is `portable` when the host has its own battery and otherwise follows its SMBIOS chassis code (a data table in [facts.rs](machines/facts.rs), since the translator samples a rule at no more than twelve numbers); a virtual machine's "Other" chassis, a missing table or a Mac without a battery stays `unknown`, never `fixed`.
+`power` (`ac` or `battery`) and `charging` come from Linux `power_supply` or one `pmset -g batt` on macOS. Peripheral batteries are ignored. Any charging internal battery makes charging true. A known state with none charging gives false. Without a known state it stays unknown.
+Neither power nor a declared role is an input to mobility, so a MacBook charging on AC that is declared a server still reads `portable` ([Rotation.lean](../../journal/spec/Rotation.lean) `observedMobility`).
+Only these enumerated values leave the host: no model, serial, battery, interface or network name and no command output.
+`server` is what the operator declared once in `machine.json` beside the worker configuration (`~/.config/agent-company/machine.json`, or beside `AC_WORKER_AGENTS`) as `{"host": ROSTER_NAME, "server": true}`.
+The declaration applies only when `host` matches the host's own roster name, so a copied home directory passes nothing on; otherwise `intent` reads `ignored`.
+ac never writes that file, and a restart or a later reading keeps it.
+The declared role is display only in this version.
+The role a host finds out itself is its execution context: the local column runs this workspace and the others are its peers.
+Neither context means server use, a fixed machine or an allowed network path.
+Between surveys the controller reads only its own facts again after `observeAfter` seconds: sixty when portable, otherwise with the five-minute survey, which keeps its own `checked_at` and CLI readings.
+Each reading carries the time it was taken; a restart or an import never renews it.
+Nothing here admits or holds work; the network verdict joins `observeAfter` when the peer start path takes these facts.
+Machines shows the facts under a machine heading with the observation time, marked stale when it expired, and separates **Runs this workspace (observed)** from **Server (declared)**; a peer whose version reports none reads **Host facts not reported**.
+Older peers omit `machine`; an older controller refuses a survey that carries it, in an import and in an automatic peer reservation alike, so upgrade the controller before its peers.
+
 ### Peer readings
 
 The operator runs `ac worker survey` on each peer under the worker's own environment and local `AC_OVERLORD`.
-It returns a host name, source time in epoch milliseconds and CLI facts without paths, profile contents or account identifiers.
+It returns a host name, source time in epoch milliseconds, CLI facts without paths, profile contents or account identifiers, and the [host facts](#host-facts).
 Keep these readings private.
 The controller reads `STORE/worker-peers.json`, an object keyed by the exact peer names in the controller's Overlord roster.
 Both the key and each survey's host must match.

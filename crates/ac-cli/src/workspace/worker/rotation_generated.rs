@@ -257,6 +257,40 @@ pub fn choose(last: &Option<String>, candidates: &[Candidate]) -> Option<String>
         } }))
 }
 
+/// Whether a machine can carry itself to another network. Power is no input: a laptop on its
+/// charger still moves. Neither is a declared server role, which says how the machine is used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mobility {
+    Portable,
+    Fixed,
+    Unknown,
+}
+
+/// What the hardware says: a machine with its own battery moves whatever its chassis claims, and
+/// without one the chassis decides; a virtual machine's "Other" chassis stays unknown, never fixed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn observed_mobility(battery: bool, chassis: Mobility) -> Mobility {
+    if battery {
+        Mobility::Portable
+    } else {
+        chassis
+    }
+}
+
+/// Seconds until this machine reads itself again: a portable one within a minute, because it may
+/// have moved or changed power since; any other with the survey. The peer's network verdict joins
+/// these inputs when its path is connected.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn observe_after(m: Mobility) -> u64 {
+    match m {
+        Mobility::Portable => 60,
+        _ => 300,
+    }
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for PeerReserve {
@@ -354,6 +388,26 @@ impl crate::test_lean::Case for Walk {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Mobility {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Portable" => Self::Portable,
+            "Fixed" => Self::Fixed,
+            "Unknown" => Self::Unknown,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Portable => serde_json::json!(["Portable"]),
+            Self::Fixed => serde_json::json!(["Fixed"]),
+            Self::Unknown => serde_json::json!(["Unknown"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
@@ -380,6 +434,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "route_ready" => route_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "finish" => finish(&<Walk>::read(&args[0])).show(),
         "choose" => choose(&<Option<String>>::read(&args[0]), &<Vec<Candidate>>::read(&args[1])).show(),
+        "observed_mobility" => observed_mobility(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "observe_after" => observe_after(Case::read(&args[0])).show(),
         _ => return None,
     })
 }
