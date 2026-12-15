@@ -186,6 +186,7 @@ pub enum Standing {
     Quit,
     Stalled,
     Working,
+    ExitPending,
 }
 
 /// An unmarked reported worker needs a recorded exit even while assigned.
@@ -249,7 +250,7 @@ pub fn stand(f: &Facts) -> Standing {
 /// Losing an assignment says nothing about a draft in the running CLI.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn restart_standing(gone: bool, exited: bool, rested: bool) -> Standing {
+pub fn restart_standing(gone: bool, exited: bool, rested: bool, pending: bool) -> Standing {
     if gone {
         if exited {
             Standing::Released
@@ -258,6 +259,8 @@ pub fn restart_standing(gone: bool, exited: bool, rested: bool) -> Standing {
         }
     } else if exited {
         Standing::Ended
+    } else if pending {
+        Standing::ExitPending
     } else if rested {
         Standing::Finished
     } else {
@@ -330,6 +333,7 @@ pub fn standing_says(x: Standing) -> String {
         Standing::Unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same".to_owned(),
         Standing::Finished => "Typing the exit text: the work is reported or nothing was taken".to_owned(),
         Standing::Finishing => "Waiting: the work is reported and the agent is still in its turn".to_owned(),
+        Standing::ExitPending => "Look: exit requested without a child status. Check the pane before quitting the agent.".to_owned(),
         Standing::Quit => "Look: the agent exited without a report".to_owned(),
         Standing::Stalled => "Look: the agent rests with taken work unreported".to_owned(),
         Standing::Working => "Waiting: the agent is working".to_owned(),
@@ -384,6 +388,7 @@ impl crate::test_lean::Case for Standing {
             "Quit" => Self::Quit,
             "Stalled" => Self::Stalled,
             "Working" => Self::Working,
+            "ExitPending" => Self::ExitPending,
             other => panic!("{other}"),
         }
     }
@@ -403,6 +408,7 @@ impl crate::test_lean::Case for Standing {
             Self::Quit => serde_json::json!(["Quit"]),
             Self::Stalled => serde_json::json!(["Stalled"]),
             Self::Working => serde_json::json!(["Working"]),
+            Self::ExitPending => serde_json::json!(["ExitPending"]),
         }
     }
 }
@@ -455,7 +461,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
-        "restart_standing" => restart_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "restart_standing" => restart_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "limit_alert" => limit_alert(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "limit_notice" => limit_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "limit_episode" => limit_episode(&<String>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2])).show(),

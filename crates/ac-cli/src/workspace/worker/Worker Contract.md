@@ -172,6 +172,7 @@ A starter without `manage` leaves the worker registered and granted with no cred
 The same starter must repeat that `pass`, because the stored register and grant requests name it.
 
 If main overtakes a restart before assignment, a busy agent keeps its pane. An idle one receives only a guarded exit request for its exact session. A draft or an unreadable input blocks the request.
+The pass reserves the exit request in the slot before sending. Only an explicit refusal clears the reservation. A lost reply or interrupted send requires a pane check.
 Only after enter records the child’s exit can a pass close the remaining shell or, once the pane is gone, revoke the grant and release the clean slot.
 A delivered repair can be overtaken by rejection or acceptance. Cancellation and a later revision also displace an unassigned repair or paused restart.
 The [reproduction](<../../../../../docs/design/reviews/Displaced Restart.md>) covers the order of events.

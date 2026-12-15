@@ -19,9 +19,10 @@ The task had returned to ready and the grant existed without a credential.
 
 A displaced registration can still have an active turn or an unsent draft.
 In the accepted repair fixture, the previous implementation closed the busy Claude pane.
-The Lean theorem `restart_cleanup_needs_exit` covers all combinations of pane presence, child exit and rest.
+The Lean theorem `restart_cleanup_needs_exit` covers all combinations of pane presence, child exit, rest and an outstanding request.
 The process fixture checks the remaining boundary. Overlord refuses the session-bound exit on a draft.
-Even a successful request followed by an empty pane listing keeps the grant until the child status arrives.
+An exclusive file in the slot prevents another send even after the service forgets its recent request IDs.
+Only a 409 clears it. Even a successful request followed by an empty pane listing keeps the grant until the child status arrives.
 The process fixture observes the close command and exercises recovery from committed requests whose replies are unavailable to the next pass.
 It observes a replacement starting in the same slot, receiving its key and taking the revised requirements.
 Further revisions before or after the close still release the slot, and the replacement takes the latest requirements.

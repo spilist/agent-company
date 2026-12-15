@@ -89,8 +89,14 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         }
         Ok(())
     };
+    let pending = files.join("restart-exit");
     let standing = if displaced {
-        super::generated::restart_standing(facts.gone, facts.exited, facts.rested)
+        super::generated::restart_standing(
+            facts.gone,
+            facts.exited,
+            facts.rested,
+            pending.try_exists()?,
+        )
     } else {
         super::generated::stand(&facts)
     };
@@ -235,6 +241,10 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             let refused = match (&status, session) {
                 (None, Some(session)) => {
                     let request = format!("{id}-exit");
+                    // A lost reply may have sent the input. Only a definite refusal allows retry.
+                    if displaced {
+                        fs::File::create_new(&pending)?.sync_all()?;
+                    }
                     let refused = if worker.exit_key {
                         overlord::exit_key(&base, pane, session, &request, exit)?
                     } else {
@@ -242,6 +252,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
                     };
                     typed = json!(refused.as_deref().unwrap_or(exit));
                     if let Some(reason) = refused {
+                        if displaced {
+                            fs::remove_file(&pending)?;
+                        }
                         refusal = Some(reason);
                     }
                     refusal.is_some()

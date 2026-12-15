@@ -193,21 +193,28 @@ fn rejected_repair(case: Repair) {
             stand.set(vec![agent("native")]);
         }
         // The registration is obsolete, but an exact live pane can still contain a draft.
+        let before_exit = stand.posts(200).len();
         assert!(run().status.success());
-        assert!(!closed(), "the agent is still working");
+        assert_eq!(stand.posts(200).len(), before_exit, "the agent is still working");
         let mut idle = agent("native");
         idle["state"] = json!("idle");
         idle["task"]["finished_at"] = json!(1);
         stand.set(vec![idle]);
-        stand.answers(Some((409, "agent input is not clear")));
+        stand.draft("Keep this unsent text");
         let _ = run();
         let denied = stand.posts(409);
-        assert_eq!(denied.last().unwrap()["expect_session_id"], "native");
-        assert_eq!(denied.last().unwrap()["expect_idle"], true);
+        let exit = json!({"pane":"%5","expect_session_id":"native","expect_idle":true,
+            "id":format!("{}-exit",record["request"].as_str().unwrap()),"text":"/exit","submit":true});
+        assert_eq!(denied.last(), Some(&exit));
         assert!(!closed() && live(&w) && !tree.join(".worker/.ac/exit").exists());
+        stand.draft("");
+        let uncertain = matches!(case, Repair::Cancelled);
+        stand.answers(uncertain.then_some((500, "outcome unknown")));
+        assert_eq!(run().status.success(), !uncertain);
+        assert_eq!(stand.posts(if uncertain { 500 } else { 200 }).last(), Some(&exit));
         stand.answers(None);
-        assert!(run().status.success());
-        assert_eq!(stand.posts(200).last().unwrap()["expect_idle"], true);
+        assert!(!run().status.success());
+        assert_eq!(stand.posts(200).len(), before_exit + usize::from(!uncertain), "repeat idle must not resend");
         assert!(!closed());
         stand.set(vec![]);
         assert!(!run().status.success(), "a missing listing is not an exit");

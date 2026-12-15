@@ -216,7 +216,7 @@ theorem no_trust_alert_without_a_detected_dialog (f : Facts) (child : Bool) :
 /-- Where a session stands. -/
 inductive Standing where
   | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished
-  | finishing | quit | stalled | working
+  | finishing | quit | stalled | working | exitPending
   deriving Repr, DecidableEq
 
 /-- An unmarked reported worker needs a recorded exit even while assigned.
@@ -254,15 +254,17 @@ def Standing.act : Standing → Act
   | _ => .look
 
 /-- Losing an assignment says nothing about a draft in the running CLI. -/
-def restartStanding (gone exited rested : Bool) : Standing :=
+def restartStanding (gone exited rested pending : Bool) : Standing :=
   if gone then (if exited then .released else .vanished)
   else if exited then .ended
+  else if pending then .exitPending
   else if rested then .finished else .working
 
-theorem restart_cleanup_needs_exit (gone exited rested : Bool) :
-    let act := (restartStanding gone exited rested).act
-    (act = .close ∨ act = .release) ↔ exited = true := by
-  cases gone <;> cases exited <;> cases rested <;> decide
+theorem restart_cleanup_needs_exit (gone exited rested pending : Bool) :
+    let act := (restartStanding gone exited rested pending).act
+    ((act = .close ∨ act = .release) ↔ exited = true) ∧
+    (act = .exit ↔ gone = false ∧ exited = false ∧ rested = true ∧ pending = false) := by
+  cases gone <;> cases exited <;> cases rested <;> cases pending <;> decide
 
 def Standing.says : Standing → String
   | .released => "Ended: the pane is gone and the slot is released"
@@ -276,6 +278,7 @@ def Standing.says : Standing → String
   | .unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same"
   | .finished => "Typing the exit text: the work is reported or nothing was taken"
   | .finishing => "Waiting: the work is reported and the agent is still in its turn"
+  | .exitPending => "Look: exit requested without a child status. Check the pane before quitting the agent."
   | .quit => "Look: the agent exited without a report"
   | .stalled => "Look: the agent rests with taken work unreported"
   | .working => "Waiting: the agent is working"
