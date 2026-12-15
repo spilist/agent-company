@@ -1,4 +1,4 @@
-//! The installation decision read from `workspace show`; the rules are in Landing.lean.
+//! The installation decision read from the landing decision view; the rules are in Landing.lean.
 use super::{Result, generated, rows, screens};
 use serde_json::{Value, json};
 

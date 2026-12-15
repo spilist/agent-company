@@ -151,6 +151,15 @@ fn same_question(old: &str, encoded: &str) -> bool {
     }
 }
 
+/// Every reader of the journal refuses a schema this build does not know.
+pub(super) fn schema(tx: &Connection) -> Result<()> {
+    let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version != journal::store::SCHEMA_VERSION {
+        return Err(format!("Workspace requires journal schema {}; start its server or apply a workspace request first", journal::store::SCHEMA_VERSION).into());
+    }
+    Ok(())
+}
+
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
     snapshot(root, session, viewer, false)
@@ -164,10 +173,7 @@ pub(super) fn snapshot(
 ) -> Result<View> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
-    let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != journal::store::SCHEMA_VERSION {
-        return Err(format!("Workspace requires journal schema {}; start its server or apply a workspace request first", journal::store::SCHEMA_VERSION).into());
-    }
+    schema(&tx)?;
     if let Some(id) = session {
         load_session(&tx, id)?;
     }
