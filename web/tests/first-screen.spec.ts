@@ -283,13 +283,11 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toHaveCount(0);
     await expectState(views, 'first');
     const beforeTap = views.length;
-    const tappedAt = Date.now();
     await rest.click();
     await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
     await expectState(views, 'first', 'board');
     const firstBoard = views.findIndex(v => v.view === 'board');
     expect(firstBoard, `views through the tap: ${JSON.stringify(views)}`).toBeGreaterThanOrEqual(beforeTap);
-    expect(views[firstBoard]!.startedAt).toBeGreaterThanOrEqual(tappedAt);
 
     const pages = [page, await desk.newPage()];
     await pages[1]!.goto(`${f.origin}/agent-company/`);

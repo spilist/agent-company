@@ -24,9 +24,7 @@ export interface StateRead {
   view: string;
   status: number;
   bytes: number;
-  startedAt: number;
   startedOrder: number;
-  completedAt: number | null;
   completedOrder: number | null;
   settled: boolean;
   failed: boolean;
@@ -39,7 +37,7 @@ export function recordState(page: Page) {
   let order = 0;
   page.on('request', request => {
     if (!request.url().endsWith('/api/state')) return;
-    const read: StateRead = { view: request.headers()['ac-view'] ?? 'full', status: 0, bytes: 0, startedAt: Date.now(), startedOrder: ++order, completedAt: null, completedOrder: null, settled: false, failed: false };
+    const read: StateRead = { view: request.headers()['ac-view'] ?? 'full', status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false };
     pending.set(request, read);
     reads.push(read);
   });
@@ -51,7 +49,6 @@ export function recordState(page: Page) {
     const read = pending.get(request);
     if (!read) return;
     pending.delete(request);
-    read.completedAt = Date.now();
     read.completedOrder = ++order;
     void request.sizes().then(sizes => {
       read.bytes = sizes.responseBodySize + sizes.responseHeadersSize;
@@ -64,7 +61,6 @@ export function recordState(page: Page) {
     const read = pending.get(request);
     if (!read) return;
     pending.delete(request);
-    read.completedAt = Date.now();
     read.completedOrder = ++order;
     read.failed = true;
     read.status = 0;
@@ -216,6 +212,10 @@ export class Fixture {
     if (!response.ok) throw new Error(JSON.stringify(await response.json()));
     return await response.json();
   }
+  /** Waits for the background receiver write that follows input owed to fixture-codex; it changes the state's ETag once. */
+  async receiverRecorded() {
+    await expect.poll(() => this.show().delivery.receivers.some(r => r.session === 'fixture-codex' && r.receiver === 'unconfigured')).toBe(true);
+  }
   async enroll() {
     await this.apply('commander', { operation: 'commission', role: 'main', sessions: ['fixture-codex','fixture-claude'], scope: { kind: 'company' }, capabilities: ['create','work','manage','assess','publish'], source: this.show().comments[0].source, reason: 'Fixture standing responsibility; not a real provider or human acceptance.' });
     const commission = this.show().commissions[0];
@@ -228,9 +228,13 @@ export class Fixture {
 
 /** Each changed view needs a complete response. Polls can revalidate only that same view. */
 export async function expectState(reads: StateRead[], ...views: string[]) {
-  await expect.poll(() => reads.length >= views.length && reads.every(r => r.settled)).toBe(true);
+  let settled: StateRead[] = [];
+  await expect.poll(() => {
+    settled = [...reads];
+    return settled.length >= views.length && settled.every(r => r.settled);
+  }).toBe(true);
   const received: string[] = [];
-  for (const read of reads) {
+  for (const read of settled) {
     expect(read.failed).toBe(false);
     if (read.status === 304) expect(read.view).toBe(received.at(-1));
     else {

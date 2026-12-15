@@ -335,7 +335,7 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     const id = (await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body: BODY, options: ['Installation only', 'Whole first use'], respondent: 'commander', grounds: GROUNDS, affects: [], supersedes: null })).key as string;
 
     // Finish the receiver write before measuring an unchanged first-view poll.
-    await expect.poll(() => f.show().delivery.receivers.some(r => r.session === 'fixture-codex' && r.receiver === 'unconfigured')).toBe(true);
+    await f.receiverRecorded();
     const touch = await phone.newPage();
     const reads = recordState(touch);
     await login(touch, f);
@@ -370,11 +370,13 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     expect(cumulative).toBeLessThan(23000);
 
     // Answering opens the conversation on the full board, at the decision, with the answer form.
+    const beforeAnswer = reads.length;
     await card.getByRole('button', { name: 'Answer in the conversation ↗', exact: true }).tap();
     const pane = touch.getByRole('complementary', { name: 'Selected conversation', exact: true });
     await expect(pane.getByRole('button', { name: 'Whole first use', exact: true })).toBeVisible();
     await expect(pane.getByRole('textbox').first()).toBeVisible();
     await expectState(reads, 'first', 'board');
+    expect(reads.findIndex(read => read.view === 'board'), `views through the answer: ${JSON.stringify(reads)}`).toBeGreaterThanOrEqual(beforeAnswer);
 
     // A link that names a place reads the full board as before.
     await touch.goto('about:blank');
@@ -465,6 +467,8 @@ test('searching conversations or text kept by a composer on this phone reads the
     await f.whole(page);
     await f.say(page, 'Make first use work without my help.');
     await f.enroll();
+    // Finish the receiver write before measuring: it changes the first view once.
+    await f.receiverRecorded();
 
     // Leave the previous full-board document and its polling before arming this measurement.
     await page.goto('about:blank');
@@ -474,17 +478,15 @@ test('searching conversations or text kept by a composer on this phone reads the
     await expectState(reads, 'first');
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await expect(page.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
-    expect(reads.every(read => read.view === 'first'), `opening the menu stays on the first view: ${JSON.stringify(reads)}`).toBe(true);
+    await expectState(reads, 'first');
 
     const beforeSearch = reads.length;
-    const searchedAt = Date.now();
     await page.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('first use');
     const matches = page.getByRole('region', { name: 'Matching conversations', exact: true });
     await expect(matches.getByRole('link').first()).toContainText('Make first use work');
     await expectState(reads, 'first', 'board');
     const searchBoard = reads.findIndex(read => read.view === 'board');
     expect(searchBoard, `views through the search: ${JSON.stringify(reads)}`).toBeGreaterThanOrEqual(beforeSearch);
-    expect(reads[searchBoard]!.startedAt).toBeGreaterThanOrEqual(searchedAt);
 
     // A request typed but not yet kept by the workspace lives only on this device; the page opens on it as before.
     await page.evaluate(() => localStorage.setItem('ac.compose.board.main', JSON.stringify({ body: 'Half a request' })));
