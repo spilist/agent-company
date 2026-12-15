@@ -15,3 +15,7 @@ pub(super) fn create_mission(w: &Workspace, main: &str) -> String {
         .unwrap()
         .to_owned()
 }
+
+pub(super) fn commission_main(w: &Workspace, id: &str) {
+    w.apply(id,"commander",json!({"operation":"commission","role":"main","sessions":["worker-a","worker-b"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":w.show()["comments"][0]["source"],"reason":"Bounded fixture standing responsibility"}));
+}

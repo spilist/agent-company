@@ -1,5 +1,5 @@
 use super::Workspace;
-use super::delivery::Overlord;
+use super::delivery::{Overlord, until};
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -139,14 +139,18 @@ fn landing_ready_reports_block_starts_at_the_tick() {
         STARTER,
         json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
     );
+    assert!(w.show()["seat"]["reason"].is_null());
     w.apply(
         "seat-on",
         "commander",
         json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
     );
-    std::thread::sleep(std::time::Duration::from_secs(5));
-    assert!(stand.posts(201).is_empty(), "landing must hold the start");
-    let reason = w.show()["seat"]["reason"].as_str().unwrap().to_owned();
+    // Wait only for a decision. A later landing hold must not mask a wrong start.
+    let reason = until("the first enabled seat tick", || {
+        let view = w.show();
+        assert!(stand.posts(201).is_empty(), "landing must hold the start");
+        view["seat"]["reason"].as_str().map(str::to_owned)
+    });
     assert!(
         reason.starts_with("landing"),
         "the tick names the landing hold: {reason}"
@@ -187,12 +191,11 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
     .unwrap();
     std::fs::write(root.join("seat-enabled"), "").unwrap();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
-    for i in 0..5 {
-        let owner = format!("filler-{i}");
+    let claim = |owner: &str| -> serde_json::Value {
         let output = Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["slot", "claim"])
             .arg(&project)
-            .arg(&owner)
+            .arg(owner)
             .env("AC_SLOTS", root.join("slots"))
             .env("AC_SLOT_COUNT", "10")
             .env("HOME", &root)
@@ -203,7 +206,9 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
             "claim {owner}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-    }
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let fillers: Vec<_> = (0..5).map(|i| claim(&format!("filler-{i}"))).collect();
     let stand = Overlord::start(&w, vec![]);
     w.start();
     w.apply(
@@ -272,5 +277,52 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
         reason.starts_with("slots_full"),
         "the tick names the full slots: {reason}"
     );
+    // An earlier start of the task keeps a sixth recorded slot; with one claimable slot free the
+    // tick refuses the task as already held and records the grounds the board shows for it.
+    let task = w.show()["journal"]["tasks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let hash: String = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(task.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let earlier = format!("ar-{}-1", &hash[..16]);
+    assert_eq!(claim(&earlier)["slot"], 6);
+    let released = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args([
+            "slot",
+            "release",
+            fillers[4]["token"].as_str().unwrap(),
+            "--discard",
+        ])
+        .env("AC_SLOTS", root.join("slots"))
+        .env("AC_SLOT_COUNT", "10")
+        .output()
+        .unwrap();
+    assert!(released.status.success());
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    assert!(stand.posts(201).is_empty(), "a held task is not started");
+    let view = w.show();
+    let grounds = format!("slot_held {task}: {earlier} in slot 6");
+    let reason = view["seat"]["reason"].as_str().unwrap();
+    assert!(reason.starts_with(&grounds), "{reason}");
+    let pool = view["idle_offer"]["held"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["task"] == task)
+        .unwrap();
+    assert_eq!(pool["grounds"], grounds);
+    let row = view["goals"][0]["work"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["task"] == task)
+        .unwrap();
+    assert_eq!(row["start"]["grounds"], grounds);
     w.stop();
 }

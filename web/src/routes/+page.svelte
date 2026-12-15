@@ -9,7 +9,7 @@
   import { snapshot } from '$app/navigation';
   import { attachViewportFit } from '../../../vendor/overlord/web/src/viewport';
   import { resolve } from '$app/paths';
-  import Plots from '../Plots.svelte';
+  import Plots from '../Plots.svelte'; import Products from '../Products.svelte';
   import Promises from '../Promises.svelte';
   import Retro from '../Retro.svelte';
   import Zoom from '../Zoom.svelte';
@@ -19,7 +19,7 @@
   import QuestionCard from '../QuestionCard.svelte';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
-  import Goals from '../Goals.svelte';
+  import Goals from '../Goals.svelte'; import GoalPulses from '../GoalPulses.svelte';
   import Waiting from '../Waiting.svelte';
   import Links from '../Links.svelte';
   import Releases from '../Releases.svelte';
@@ -29,7 +29,7 @@
   import { loadOverlordFonts } from '../fonts';
   import Reader from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
-  import ThreadPane from '../ThreadPane.svelte';
+  import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
   import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
@@ -313,7 +313,7 @@
   const upload = (file: File) => release.upload(file, endpoint, token);
   function open(id: string, decision?: string) {
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
-    dismissPanel(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
+    dismissPanel(); terminals.leave(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
   /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void) { if (data) return action?.(); if (!first) return; asked = true; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
@@ -331,12 +331,12 @@
     dismissPanel();
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-thread="${CSS.escape(old)}"] .note-content`)?.focus({ preventScroll: true }));
   }
-  function scrollToStart() { dismissPanel(); document.querySelector('.stage')?.scrollTo(0, 0); }
+  function scrollToStart() { dismissPanel(); terminals.leave(); document.querySelector('.stage')?.scrollTo(0, 0); }
   function zoomTo(key: string) { zoomed = key; selected = ''; menu = false; if (!key) repo = ''; if (key) { repo = repositoryOf(data!, key); view = view === 'links' ? 'boards' : view; } scrollToStart(); }
   function enter(slug: string) { repo = slug; zoomed = ''; selected = ''; menu = false; view = 'boards'; scrollToStart(); }
   function company() { repo = ''; zoomed = ''; selected = ''; menu = false; scrollToStart(); }
-  function goHome() { company(); view = 'boards'; sideMode = 'boards'; lost = false; ++sideKey; }
-  $effect(() => { if (shown && !shown.overlord && sideMode !== 'boards') sideMode = 'boards'; });
+  function goHome() { company(); view = 'boards'; sideMode = 'boards'; lost = false; ++sideKey; } Object.assign(terminals, { prepare: () => { dismissPanel(); menu = false; }, list: () => { dismissPanel(); sideMode = 'terminals'; if (wide) collapsed = false; else menu = true; } });
+  $effect(() => { if (shown && !shown.overlord) { if (sideMode !== 'boards') sideMode = 'boards'; terminals.current = null; } });
   function visit(destination: Target) { zoomTo(keyOfTarget(data!, destination)); }
   function here() { return location.pathname.slice(root.length).split('/').filter(Boolean).map(decodeURIComponent); }
   // An address names a repository first, or is one of the company's old board addresses; either way the page then replaces it with the address it draws.
@@ -360,7 +360,7 @@
     loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
-    const back = () => { if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
+    const back = () => { if (terminals.popped()) return; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
     return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
@@ -368,7 +368,7 @@
   $effect(() => { if (data && landing) { const at = landing; landing = null; arrive(at); } });
   $effect(() => {
     if (readingPage || !data || landing || address === location.pathname || (lost && !place.length)) return;
-    lost = false; history[place[1] && here().at(-1) === place[1] ? 'replaceState' : 'pushState'](history.state, '', address);
+    lost = false; history[terminals.left() || (place[1] && here().at(-1) === place[1]) ? 'replaceState' : 'pushState']({ ...history.state, terminal: undefined }, '', address);
   });
   onMount(() => {
     const detach = attachViewportFit();
@@ -378,7 +378,7 @@
       for (const name of ['--app-height', '--app-top']) document.documentElement.style.removeProperty(name);
     };
   });
-  const panelCovered = $derived(!wide && (menu || showCompany || !!filesRepo));
+  const panelCovered = $derived(!wide && (menu || showCompany || !!filesRepo || !!terminals.current));
   let wasCovered = false;
   $effect.pre(() => {
     const cur = panelCovered;
@@ -393,7 +393,7 @@
 <svelte:window onkeydown={e => {
   if (readingPage || e.defaultPrevented || (e.key === 'Escape' && popover())) return;
   if (e.key === 'Escape' && showCompany) { showCompany = false; return; }
-  if (e.key === 'Escape' && inlinePanel) { dismissPanel(); return; }
+  if (e.key === 'Escape' && (inlinePanel || terminals.current)) { if (inlinePanel) dismissPanel(); else terminals.close(); return; }
   if (e.key === 'Escape') { close(); menu = false; }
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
@@ -408,21 +408,21 @@
     {#if readingPage}{#if data}<main class="stage reader-stage" hidden={needsLogin}>{#if !needsLogin}<Reader {root} {data} {token} {download} disabled={blocked} />{/if}</main>{/if}{:else}
     <div hidden={needsLogin} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || !!inlinePanel} class:withPanel={!!inlinePanel}>
     {#key sideKey}<Sidebar whole={() => need()} disclosure={!wide && !menu ? { active: inlinePanel, toggle: togglePanel } : undefined} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
-    <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered}>
-      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : 'Only decisions and boards are loaded.'} <button type="button" disabled={asked} onclick={() => need()}>Open new request, goals and conversations</button></p>
-        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} />
+    <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
+      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : 'Only decisions and goals are loaded.'} <button type="button" disabled={asked} onclick={() => need()}>Open new request, goals and conversations</button></p>
+        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
       {:else if view === 'links'}
-        <Links {data} {root} zoom={zoomTo} />
+        <Links {data} {root} {endpoint} {token} zoom={zoomTo} />
       {:else}
         {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
         {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
         {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
         {#if !zoomedBoard}
-          <Composer context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="A new request for the company…" />
+          <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
           <Decisions bind:this={fullDecisions} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
-          {#if repository && data.actor === 'commander'}{#key repository.slug}<Releases {repository} sessions={data.sessions} {send} disabled={blocked} />{/key}{/if}
           <Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
+          {#if repository && data.actor === 'commander'}{#key repository.slug}<Releases {repository} sessions={data.sessions} {send} disabled={blocked} />{/key}{:else if !repo}<Products {data} {root} {open} zoom={zoomTo} {enter} />{/if}
           <Retro {data} {open} />
           {#if !main?.session}<p class="main-wait">The company lead has no active receiver. Your message stays on the board until an owner connects.</p>{/if}
           {#if data.wip.full}<p class="main-wait" role="status">WIP limit reached · Close a goal or raise the limit in settings.</p>{/if}
@@ -434,8 +434,8 @@
         {/if}
       {/if}
     </main>
-    {#if filesRepo && data?.actor === 'commander'}<RepositoryFiles {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}
-    {#if selectedThread && data}{#key selectedThread.id}<ThreadPane recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={() => { refreshAfterCommit = true; return refresh(); }} {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} home={goHome} />{/key}{/if}
+    {#if filesRepo && data?.actor === 'commander'}<RepositoryFiles {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}{#if terminals.current && shown.overlord}<TerminalPanel page={shown.overlord} target={terminals.current} here={location.origin + address} onclose={() => terminals.close()} />{/if}
+    {#if selectedThread && data}{#key selectedThread.id}<div class="under" inert={!!terminals.current}><ThreadPane recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={() => { refreshAfterCommit = true; return refresh(); }} {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} home={goHome} /></div>{/key}{/if}
     {#if showCompany && data}<SettingsModal {settings} syncNote="" desktop={wide} showPush={false} showTheme={false} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings"><h3>Client release</h3><code>{release.version}</code>{#if !wide}<ViewportReading />{/if}{#if data.actor === 'commander'}<PushSettings {endpoint} {root} {token} overlord={data.overlord ?? undefined} />{/if}<h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void release.saving(e.currentTarget, send({ operation: 'wip', limit: wipLimit, reason: wipReason })); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<h3>Daily retro</h3><p>Every {data.retro.time_kst} KST, every {data.retro.period_hours}h.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (retroHour !== undefined && retroMinute !== undefined && retroPeriod !== undefined && retroReason.trim()) void release.saving(e.currentTarget, send({ operation: 'retro', hour: retroHour, minute: retroMinute, period_hours: retroPeriod, reason: retroReason })); }}><label>Hour KST (0 to 23)<input type="number" min="0" max="23" bind:value={retroHour} required /></label><label>Minute (0 to 59)<input type="number" min="0" max="59" bind:value={retroMinute} required /></label><label>Period hours (1 to 168)<input type="number" min="1" max="168" bind:value={retroPeriod} required /></label><label>Reason<input type="text" placeholder="Why this schedule" bind:value={retroReason} required maxlength="200" /></label><button>Save schedule</button></form>{:else}<p class="muted">Only the commander changes the schedule.</p>{/if}<h3>Seat loop</h3><p>{data.seat?.enabled ? 'On' : 'Off'}{data.seat?.skip.length ? `, skipping ${data.seat.skip.join(', ')}` : ''}{data.seat?.reason ? `, last: ${data.seat.reason}` : ', never ticked'}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (seatReason.trim()) if (seatReason.trim()) { void release.saving(e.currentTarget, send({ operation: 'seat_loop', enabled: seatOn, skip: seatSkip.split(',').map(s => s.trim()).filter(Boolean), reason: seatReason, expected: seatVersion })).then(ok => { if (ok) seatDirty = false; }); } }}><label>On<input type="checkbox" bind:checked={seatOn} oninput={() => { seatDirty = true; }} /></label><label>Skip CLIs (comma separated)<input type="text" placeholder="muse,opencode" bind:value={seatSkip} oninput={() => { seatDirty = true; }} /></label><label>Reason<input type="text" placeholder="Why this change" bind:value={seatReason} required maxlength="200" /></label><button>Save seat loop</button></form>{:else}<p class="muted">Only the commander changes the seat loop.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
     </div>
     {/if}
@@ -468,7 +468,7 @@
     .frame.withPanel:has(.reading) :global(.rail-row) { grid-row: 1 / -1; }
     .frame.withPanel :global(.pane) { grid-area: 1 / 3 / -1; }
   }
-  .frame[hidden] { display: none; }
+  .frame[hidden] { display: none; } .under { display: contents; } /* The conversation keeps its grid cell under a terminal, out of focus and reading order. */
   .reading :global(.board-keyboard) { z-index: 4; }
   .stage { grid-column: 2; height: calc(100% - var(--board-dock) - var(--stage-inset, 0px)); min-width: 0; overflow-y: auto; overscroll-behavior: contain; }
   .stage[inert] { overflow: hidden; isolation: isolate; }

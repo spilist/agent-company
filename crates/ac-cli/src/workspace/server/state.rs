@@ -8,6 +8,18 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 pub(super) struct Selection {
     session: Option<String>,
+    seat: Option<bool>,
+}
+
+/// How long the stats view keeps one answer: the waits are shown to the minute.
+const STATS_REFRESH_SECONDS: u64 = 60;
+
+fn stats_refresh_seconds() -> u64 {
+    std::env::var("AC_STATS_REFRESH_SECONDS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|&seconds| seconds > 0)
+        .unwrap_or(STATS_REFRESH_SECONDS)
 }
 
 pub(super) async fn snapshot(
@@ -16,15 +28,35 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    if selection.seat == Some(true) {
+        return blocking(move || store::seat_view(&app.root, &actor.0))
+            .await
+            .map(IntoResponse::into_response);
+    }
     // The first read is the board's rows cut down to what a phone draws first.
     let kind = match headers.get("ac-view").and_then(|v| v.to_str().ok()) {
         Some("board") => "board",
         Some("first") => "first",
+        Some("stats") => "stats",
         _ => "full",
     };
     let board = kind != "full";
     let known = headers.get("if-none-match").cloned();
     let Json(mut answer) = blocking(move || {
+        // The board's statistics follow the clock: this view's tag changes once per refresh
+        // interval and with nothing else, so an unchanged interval answers 304 without reading
+        // the store, and a store change still reaches the page through the board's own tag.
+        if kind == "stats" {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
+            let bucket = now.as_secs() / stats_refresh_seconds();
+            let view = format!("{:?}{}{kind}{bucket}", app.started, actor.0);
+            let tag = format!("\"{}\"", crate::storage::digest(view.as_bytes()));
+            if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
+                return Ok(json!({"tag": tag}));
+            }
+            let stats = crate::workspace::stats::read(&app.root, Some(&actor.0))?;
+            return Ok(json!({"tag": tag, "view": {"stats": stats}}));
+        }
         if let Some((base, _)) = &app.overlord
             && app.host.get().is_none()
             && let Ok(host) = delivery::host(base)

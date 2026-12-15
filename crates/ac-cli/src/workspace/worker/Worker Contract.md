@@ -22,7 +22,7 @@ The exit mark is written only when overlord accepted the typed exit or the agent
 ## Coordinating active work
 
 Use the receiver's [workspace delivery](<../delivery/Delivery Contract.md>) first.
-OpenCode cannot report a clear composer, so even idle guarded input is refused. Neither queue nor steer is available.
+OpenCode cannot report a clear composer, so even idle guarded input is refused (see [native observation](#native-observation)). Neither queue nor steer is available.
 During active work the worker follows the member skill and reads corrections at explicit checkpoints using `ac workspace show` and acknowledges each text with its session credential.
 This is delayed delivery. A worker pass cannot wake an idle model this way. For an idle worker, have the same worker resume the reading procedure. After a report, route later work through the task owner. A successor can only acknowledge for itself.
 
@@ -171,10 +171,13 @@ The order is register, grant, assign, then the credential file, so a worker that
 A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
 The same starter must repeat that `pass`, because the stored register and grant requests name it.
 
-If a revision overtakes a waiting restart, the next pass can close the exact keyless startup pane and later revoke its task grant and release its clean slot.
+If main overtakes a restart before assignment, a busy agent keeps its pane. An idle one receives only a guarded exit request for its exact session. A draft or an unreadable input blocks the request.
+The pass reserves the exit request in the slot before sending. Only an explicit refusal clears the reservation. A lost reply or interrupted send requires a pane check.
+Only after enter records the child’s exit can a pass close the remaining shell or, once the pane is gone, revoke the grant and release the clean slot.
+A delivered repair can be overtaken by rejection or acceptance. Cancellation and a later revision also displace an unassigned repair or paused restart.
 The [reproduction](<../../../../../docs/design/reviews/Displaced Restart.md>) covers the order of events.
-The reservation must still match the name, wait and trigger, the task must be ready at a later revision of the same work generation with no report or claim since the wait, and the registration and sole work grant must belong to this launch.
-A successful assignment receipt, a conversation or sortie belonging to the worker, local changes, a credential or uncertain pane identity prevents this recovery.
+The reservation must still match the name, report and trigger. The task must be ready, accepted or cancelled in the same work generation with no newer report or claim. Acceptance keeps the original report. The registration and sole work grant must belong to this launch.
+A successful assignment receipt, a conversation or sortie belonging to the worker, local changes, a slot commit unreachable from any Git ref, a credential or uncertain pane identity prevents this recovery.
 Each pass checks again before acting, including after a lost revoke reply, without writing an exit file, returning a conversation or revising the task.
 A restart credential also requires the current assignment generation and task basis to match the committed restart.
 
@@ -222,6 +225,7 @@ A worker's CLI is always started in its no-ask mode, and what cannot be undone i
 The launchers use `claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`, `muse --yolo --workspace TREE`, `opencode --auto --standalone --prompt` or [`agy --dangerously-skip-permissions -i`](https://antigravity.google/docs/learn/permissions-and-unattended-runs/).
 These workers have the access of the local user.
 To exit, ac sends `/exit` for Muse, Codex and Claude, `exit` for OpenCode and [Ctrl+D](https://antigravity.google/docs/cheatsheet/) for agy, with a matching idle session required.
+Overlord refuses that text for OpenCode, whose input it cannot vouch for, so a person quits an OpenCode worker.
 The automated launcher tests use stand-ins for agy and OpenCode.
 What remains is the allowlisted environment above, the grant of `work` on the one task, and the member skill's rule to stop and raise an act that cannot be undone, which is an instruction to the worker and not an enforced bound.
 
@@ -261,7 +265,14 @@ Named starts with an explicit model and legacy automatic starts still require a 
 The observer matches a unique unarchived top-level `session_v2` row created since process start at second precision.
 It reads integer busy and idle times and leaves missing or ambiguous identity unconfirmed.
 A v1 database, resumed older sessions, nonstandard process names and multiple new rows can prevent registration.
-OpenCode does not supply a draft check for guarded delivery.
+OpenCode does not supply a draft check for guarded delivery, so Overlord refuses every guarded input to it: exit text, delivery and nudges alike answer `agent does not report whether its input is clear`, and nothing is typed.
+A screen reader cannot replace that check. OpenCode 2.5.1 keeps an unsent draft only in memory, and text typed after it joins it: `exit` after `DRAFT` sends `DRAFTexit` and does not exit.
+On a Mac, main saw a draft scrolled above blank visible rows reappear with Up, so blank rows on screen do not prove an empty prompt.
+Overlord's input lock also excludes only its own requests, not a person typing into the pane between its check and the Enter that follows a paste by 150 ms, and main saw a simulated keypress joined as `exitHUMAN567`.
+A reader of the visible box was therefore withdrawn (main's review of PR #567).
+What is guaranteed: no exit, delivery or nudge is typed into OpenCode, and its pane is closed only after its own exit or a refused registration.
+What is not automated: an OpenCode worker's exit. After its report it keeps its slot until a person copies out any unsent text and quits the agent in its pane. `enter` then writes the exit status and the pane ends, and the next `pass` or peer tick releases the slot (`stand` in [Worker.lean](../../journal/spec/Worker.lean)), unless the slot holds uncommitted work.
+After a report with no exit mark, a missing pane without that status releases nothing regardless of who holds the conversation, because a tmux error gives Overlord an empty listing while the agent still runs. So closing the window, which kills `enter` first, leaves the slot held as `vanished`.
 Confirm a real provider turn, the session ID and exit behavior on the target host before enabling unattended use.
 
 ### OpenCode worker limits
@@ -345,10 +356,29 @@ The survey and selector require both the built-in Muse observer and quota collec
 Ready describes rotation prerequisites at check time.
 A free slot, an enabled controller and actual work still have to be observed separately.
 
+### Host facts
+
+Each survey also carries `machine`: what the host read about itself at `observed_at`, which the board judges with the same twenty-minute rule as the check.
+`mobility` is `portable` when the host has its own battery and otherwise follows its SMBIOS chassis code (a data table in [facts.rs](machines/facts.rs), since the translator samples a rule at no more than twelve numbers); a virtual machine's "Other" chassis, a missing table or a Mac without a battery stays `unknown`, never `fixed`.
+`power` (`ac` or `battery`) and `charging` come from Linux `power_supply` or one `pmset -g batt` on macOS. Peripheral batteries are ignored. Any charging internal battery makes charging true. A known state with none charging gives false. Without a known state it stays unknown.
+Neither power nor a declared role is an input to mobility, so a MacBook charging on AC that is declared a server still reads `portable` ([Rotation.lean](../../journal/spec/Rotation.lean) `observedMobility`).
+Only these enumerated values leave the host: no model, serial, battery, interface or network name and no command output.
+`server` is what the operator declared once in `machine.json` beside the worker configuration (`~/.config/agent-company/machine.json`, or beside `AC_WORKER_AGENTS`) as `{"host": ROSTER_NAME, "server": true}`.
+The declaration applies only when `host` matches the host's own roster name, so a copied home directory passes nothing on; otherwise `intent` reads `ignored`.
+ac never writes that file, and a restart or a later reading keeps it.
+The declared role is display only in this version.
+The role a host finds out itself is its execution context: the local column runs this workspace and the others are its peers.
+Neither context means server use, a fixed machine or an allowed network path.
+Between surveys the controller reads only its own facts again after `observeAfter` seconds: sixty when portable, otherwise with the five-minute survey, which keeps its own `checked_at` and CLI readings.
+Each reading carries the time it was taken; a restart or an import never renews it.
+Nothing here admits or holds work; the network verdict joins `observeAfter` when the peer start path takes these facts.
+Machines shows the facts under a machine heading with the observation time, marked stale when it expired, and separates **Runs this workspace (observed)** from **Server (declared)**; a peer whose version reports none reads **Host facts not reported**.
+Older peers omit `machine`; an older controller refuses a survey that carries it, in an import and in an automatic peer reservation alike, so upgrade the controller before its peers.
+
 ### Peer readings
 
 The operator runs `ac worker survey` on each peer under the worker's own environment and local `AC_OVERLORD`.
-It returns a host name, source time in epoch milliseconds and CLI facts without paths, profile contents or account identifiers.
+It returns a host name, source time in epoch milliseconds, CLI facts without paths, profile contents or account identifiers, and the [host facts](#host-facts).
 Keep these readings private.
 The controller reads `STORE/worker-peers.json`, an object keyed by the exact peer names in the controller's Overlord roster.
 Both the key and each survey's host must match.
@@ -481,12 +511,16 @@ A tick follows every worker the peer started, then reserves:
   An absent task gives false facts, and a finished worker's deleted key is refused as for `state`, so that worker's follow fails until the peer's copy is gone.
   A controller without this route answers `404` and every follow fails, so upgrade the controller before its peers.
   Each worker is followed on its own: a failure that belongs to one worker, such as its key, its facts, its exit text or its finish, becomes that worker's `look` entry and keeps neither the other workers nor the reservation below from progressing.
-  A reported worker whose CLI's input cannot be read waits in `finishing` without anything typed, keeps its slot and its entry on every tick, and exits once its input can be read again.
+  A reported worker whose CLI's state cannot be read waits in `finishing` without anything typed, keeps its slot and its entry on every tick, and exits once its state can be read again.
+  An exit that Overlord refuses types nothing. On every tick it becomes that worker's `look` entry, which names the pane and who acts, and the peer's service log keeps these tick outputs.
+  For a draft Overlord sees, the next tick tries again. For input it cannot vouch for, which is every OpenCode prompt, the entry asks the pane owner to copy out any unsent text and quit the agent, not its window. Its pane then ends with an exit status and the next tick releases a clean slot, also after main took the conversation back.
   A failure every worker shares, Overlord's session list, stops the tick before anything is reserved.
   The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
   OpenCode also includes the current owned sortie and up to two recent limit notice IDs.
   The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
-- Then, with a free slot, it sends `reserve` with its survey, mapped repositories and free slot count.
+- With a free slot, the peer checks `peerNetwork` before surveying for `reserve`, before launching any fresh or replayed reply, before claiming a slot, creating a window, sending the entry command and spawning the CLI and around registration before delivering the key. Any entry at `$STORE/network-hold` or failure to check it blocks starts on that peer. On macOS each check also waits up to three seconds for a new Network.framework default path. A missing, unsatisfied, expensive or constrained path blocks work. The peer reads a single Network.framework snapshot via macstate-sys.
+  A blocked step returns `network_hold` with `reason` and `resume`. Remove the marker when safe. Before window creation the peer releases the clean slot and can replay the reservation. A shell held before entry or spawn records an exit for normal checked retirement. The next eligible tick can start again. Exit and release continue. The default path cannot identify every hotspot or limit traffic from running CLIs.
+  When allowed, the peer sends `reserve` with its survey, mapped repositories and free slot count.
   The controller decides over all of the host's open reservations with `peerReserve` and `peerOccupies` in [Rotation.lean](../../journal/spec/Rotation.lean): a reservation not yet registered is replayed; a registered worker that has not reported its task makes the host busy; a worker that reported only retires, so it keeps its peer slot but no longer the host.
   Whether a worker reported is the fact `worker-facts` gives the peer, read from the same journal row.
   A replayed reservation naming a worker the peer already holds a slot for opens no second window; [PeerHost](../../journal/spec/PeerHost.tla) shows that without this check one reservation runs two windows, and that ignoring an unreported worker runs two working workers on one host.
@@ -504,7 +538,7 @@ Every starter on the controller, the seat loop, the resume supervisor, a hand st
 A host holds at most one reservation that is not registered, and asking again returns it.
 A missing answer changes nothing on the peer, which sends the same request on the next tick.
 The controller never releases a reservation because of time or silence; the [model](../../journal/spec/PeerStart.tla) shows that dropping one on silence, letting another host finish it, not fencing it, or letting two ticks of one peer open windows for the same reply can run two CLIs for one task.
-The seat reason names a task held by a peer, with the worker, host and time.
+The seat reason names a task held by a peer, with the worker, host and time, or by a local slot, with the worker, slot and start time; the board shows the same grounds on that task and keeps it out of the idle offer.
 Only after confirming that the peer's CLI stopped may main release the reservation by sending that host's finish on the controller:
 
 ```sh
@@ -512,7 +546,7 @@ echo '{"op":"finish","name":"NAME","gone":true}' | ac worker pull STORE ENDPOINT
 ```
 
 The survey and pane facts are the peer's trusted input, without independent attestation.
-The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release, and a reported OpenCode worker held on an unreadable input while the peer starts, registers and follows the next worker and later releases the held one.
+The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release, and a reported OpenCode worker held on an unreadable input while the peer starts, registers and follows the next worker and later releases the held one, and a reported OpenCode worker whose exit Overlord refuses, held with nothing typed until a person quits it and released on the next clean tick whether or not main took its conversation back.
 Operation on physical peers remains for main to qualify.
 
 ### Work attribution

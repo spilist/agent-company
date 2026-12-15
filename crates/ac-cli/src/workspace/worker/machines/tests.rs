@@ -262,3 +262,58 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
         "No free-first model pair"
     );
 }
+
+fn host_facts(mobility: Mobility, at: u64) -> facts::Facts {
+    facts::Facts {
+        observed_at: at,
+        mobility,
+        power: None,
+        charging: None,
+        intent: facts::Intent::Absent,
+        server: None,
+    }
+}
+
+#[test]
+fn between_surveys_only_the_host_facts_are_read_again() {
+    let mut last = None;
+    // Before any survey succeeded there is nothing to store and nothing is read.
+    assert_eq!(step(&mut last, None, |_| unreachable!()), None);
+    assert!(last.is_none());
+
+    let surveyed: Survey = serde_json::from_value(json!({"host":"desk","checked_at":5,
+        "agents":{"codex":{"profile":"recognized","observer":true,"configured":true,"quota":null}},
+        "machine":{"observed_at":5,"mobility":"fixed","intent":"absent"}}))
+    .unwrap();
+    let before = serde_json::to_value(&surveyed).unwrap();
+    assert_eq!(
+        step(
+            &mut last,
+            Some((surveyed, vec!["peer".into()])),
+            |_| unreachable!()
+        ),
+        Some(300)
+    );
+
+    // A failed or skipped survey keeps its time and CLI readings and replaces only the facts,
+    // read for the surveyed host.
+    let mut asked = String::new();
+    let next = step(&mut last, None, |host| {
+        asked = host.into();
+        host_facts(Mobility::Portable, 9)
+    });
+    assert_eq!((next, asked.as_str()), (Some(60), "desk"));
+    let ((kept, peers), _) = last.as_ref().unwrap();
+    let mut after = serde_json::to_value(kept).unwrap();
+    assert_eq!(after["machine"]["observed_at"], 9);
+    after["machine"] = before["machine"].clone();
+    assert_eq!((after, peers.clone()), (before, vec!["peer".to_owned()]));
+
+    // A fixed or unknown host goes back to the survey's cadence.
+    for mobility in [Mobility::Fixed, Mobility::Unknown] {
+        assert_eq!(
+            step(&mut last, None, |_| host_facts(mobility, 10)),
+            Some(300)
+        );
+    }
+}

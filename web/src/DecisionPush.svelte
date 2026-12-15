@@ -75,5 +75,5 @@
 
 <style>
   p { margin: 0; font-size: var(--fs-ui); overflow-wrap: anywhere; color: var(--dim); }
-  button { min-height: var(--tap); padding: var(--g2) var(--g4); }
+  button { min-height: var(--tap); padding: 0; background: transparent; color: var(--fg-muted); text-decoration: underline; text-underline-offset: .18em; }
 </style>

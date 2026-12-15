@@ -1,6 +1,10 @@
 use super::*;
 use serde_json::json;
 
+fn ordinary(_: &Work, check: &Value) -> Option<u64> {
+    Some(default_rank(check))
+}
+
 fn queue(names: &[&str]) -> Vec<(String, Work)> {
     names
         .iter()
@@ -34,14 +38,14 @@ fn a_recorded_publication_resumes_and_the_fence_owner_keeps_the_lane() {
     let (_dir, db) = open();
     let ready = json!({"ready":true});
     let mut items = queue(&["first", "second", "third"]);
-    select(&db, &mut items, false, |_, _| false).unwrap();
+    select(&db, &mut items, false, ordinary).unwrap();
     assert_eq!(items.len(), 1, "one publication lane");
     assert_eq!(items[0].1.report, "first-report");
     assert_eq!(snapshot(&db, &items[0].1).unwrap()["publishing"], true);
     // A restart or another pass resumes the recorded holder before anything else.
     let mut items = queue(&["first", "second", "third"]);
     record(&db, &items[1].1, &json!({"check":ready})).unwrap();
-    select(&db, &mut items, false, |_, _| false).unwrap();
+    select(&db, &mut items, false, ordinary).unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].1.report, "first-report");
     // The holder reaching final validation keeps the lane through the reservation.
@@ -50,13 +54,13 @@ fn a_recorded_publication_resumes_and_the_fence_owner_keeps_the_lane() {
     assert_eq!(snapshot(&db, &holder).unwrap()["publishing"], true);
     assert!(!reserve(&db, &holder, &ready).unwrap());
     let mut items = queue(&["first", "second", "third"]);
-    select(&db, &mut items, false, |_, _| false).unwrap();
+    select(&db, &mut items, false, ordinary).unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].1.report, holder.report);
     assert!(reserve(&db, &holder, &ready).unwrap());
     assert!(reserve(&db, &queue(&["second"])[0].1, &ready).is_err());
     // An owner that is no longer a candidate is reconciled, not silently dropped.
-    assert!(select(&db, &mut queue(&["second"]), true, |_, _| false).is_err());
+    assert!(select(&db, &mut queue(&["second"]), true, ordinary).is_err());
 }
 
 #[test]
@@ -67,7 +71,7 @@ fn unreadable_candidate_is_reported_and_skipped_without_erasing_its_check() {
         "INSERT INTO landing_checks VALUES('broken-report','{'),('scalar-report','42')",
     )
     .unwrap();
-    let holds = select(&db, &mut items, false, |_, _| false).unwrap();
+    let holds = select(&db, &mut items, false, ordinary).unwrap();
     assert_eq!(holds.len(), 2);
     assert!(holds[0].contains("broken-report"));
     assert!(holds[1].contains("scalar-report"));
@@ -85,39 +89,18 @@ fn unreadable_fenced_owner_stops_publication() {
     db.execute_batch("INSERT INTO landing_checks VALUES('owner-report','{')")
         .unwrap();
     recover(&db, &items, true, false).unwrap();
-    assert!(select(&db, &mut items, true, |_, _| false).is_err());
+    assert!(select(&db, &mut items, true, ordinary).is_err());
     assert!(reserve(&db, &owner, &json!({"ready":true})).unwrap());
     assert!(snapshot(&db, &queue(&["healthy"])[0].1).unwrap().is_null());
 }
 
 #[test]
-fn a_parked_head_yields_the_lane_and_the_next_report_takes_it() {
-    let (_dir, db) = open();
-    let parked =
-        |work: &Work, check: &Value| check["ready"] == false && work.report == "first-report";
-    record(
-        &db,
-        &queue(&["first"])[0].1,
-        &json!({"check":{"ready":false,"head":"b".repeat(40)}}),
-    )
-    .unwrap();
-    assert!(snapshot(&db, &queue(&["first"])[0].1).unwrap()["publishing"].is_null());
-    let mut items = queue(&["first", "second", "third"]);
-    select(&db, &mut items, false, parked).unwrap();
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].1.report, "second-report");
-    assert_eq!(snapshot(&db, &items[0].1).unwrap()["publishing"], true);
-    assert!(snapshot(&db, &queue(&["first"])[0].1).unwrap()["publishing"].is_null());
-}
-
-#[test]
 fn attempts_rotate_a_report_that_cannot_progress() {
     let (_dir, db) = open();
-    let no_hold = |_: &Work, _: &Value| false;
     let mut order = Vec::new();
     for _ in 0..6 {
         let mut items = queue(&["first", "second", "third"]);
-        select(&db, &mut items, false, no_hold).unwrap();
+        select(&db, &mut items, false, ordinary).unwrap();
         let chosen = items.remove(0).1;
         order.push(chosen.report.clone());
         // A ready report fails final validation before any merge request is sent.
@@ -148,11 +131,10 @@ fn attempts_rotate_a_report_that_cannot_progress() {
 #[test]
 fn a_new_report_restarts_the_task_attempt_count() {
     let (_dir, db) = open();
-    let no_hold = |_: &Work, _: &Value| false;
     let first = queue(&["first"])[0].1.clone();
     for _ in 0..2 {
         let mut items = vec![(String::new(), first.clone())];
-        select(&db, &mut items, false, no_hold).unwrap();
+        select(&db, &mut items, false, ordinary).unwrap();
         yield_lane(&db, &items[0].1).unwrap();
     }
     let attempts = |report: &str| -> i64 {
@@ -170,7 +152,7 @@ fn a_new_report_restarts_the_task_attempt_count() {
         commit: "a".repeat(40),
     };
     let mut items = vec![(String::new(), next)];
-    select(&db, &mut items, false, no_hold).unwrap();
+    select(&db, &mut items, false, ordinary).unwrap();
     assert_eq!(attempts("second-report"), 1);
 }
 
@@ -181,13 +163,12 @@ fn five_report_ordering_experiment_counts_publications_and_wait() {
     // Exercise the database selection with five reports and a moving base.
     let (_dir, db) = open();
     let names = ["first", "second", "third", "fourth", "fifth"];
-    let no_hold = |_: &Work, _: &Value| false;
     let mut remaining = queue(&names);
     let mut publications = Vec::new();
     while !remaining.is_empty() {
         let base = publications.len();
         let mut items = remaining.clone();
-        select(&db, &mut items, false, no_hold).unwrap();
+        select(&db, &mut items, false, ordinary).unwrap();
         assert_eq!(items.len(), 1, "at most one publication per base");
         let chosen = items.remove(0).1;
         remaining.retain(|(_, work)| work.report != chosen.report);
@@ -208,7 +189,8 @@ fn five_report_ordering_experiment_counts_publications_and_wait() {
     // policy that always takes the oldest instead makes no progress at all.
     let mut items = queue(&names);
     let two_parked = |work: &Work, check: &Value| {
-        check["ready"] == false && matches!(work.report.as_str(), "first-report" | "second-report")
+        ordinary(work, check)
+            .filter(|_| !matches!(work.report.as_str(), "first-report" | "second-report"))
     };
     for name in &names[..2] {
         record(
@@ -221,4 +203,120 @@ fn five_report_ordering_experiment_counts_publications_and_wait() {
     select(&db, &mut items, false, two_parked).unwrap();
     assert_eq!(items.len(), 1);
     assert!(matches!(items[0].1.report.as_str(), "third-report"));
+}
+
+fn status(clear: bool, needs_main: bool, reviewed: bool, base: Base) -> Status {
+    Status {
+        clear,
+        approved: clear,
+        needs_main,
+        reviewed,
+        base,
+    }
+}
+
+/// The truth table is `serialParked` in Landing.lean. Only the adapter around it is local:
+/// the pre-upgrade preflight, the Base mapping and the bound over the other reports.
+#[test]
+fn the_adapter_keeps_preflight_unknown_bases_and_the_bound() {
+    // A pre-upgrade check without a receipt resumes preflight once, only on the current base.
+    assert!(!status(false, true, false, Base::Current).parked(true));
+    assert!(status(false, true, false, Base::Unknown).parked(false));
+    assert!(status(false, true, true, Base::Unknown).parked(false));
+    let awaiting = ["first-report".to_owned()];
+    // Without a survey, or with another report awaiting, nothing re-enters.
+    assert!(other_awaiting(None, "second-report"));
+    assert!(other_awaiting(Some(&awaiting), "second-report"));
+    // The awaiting report itself does not block its own re-entry.
+    assert!(!other_awaiting(Some(&awaiting), "first-report"));
+    assert!(!other_awaiting(Some(&[]), "second-report"));
+    // A check that cannot be read counts as awaiting; a cleared or held one does not.
+    let reports = ["broken", "held", "waiting"].map(|n| format!("{n}-report"));
+    let statuses: [std::result::Result<Option<Status>, ()>; 3] = [
+        Err(()),
+        Ok(Some(status(false, false, true, Base::Unknown))),
+        Ok(Some(status(false, true, true, Base::Current))),
+    ];
+    let found = awaiting_of(reports.iter().zip(statuses));
+    assert_eq!(found, ["broken-report", "waiting-report"]);
+}
+
+#[test]
+fn only_local_history_that_descends_from_the_base_counts_as_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path();
+    let git = |args: &[&str]| crate::slots::line(repo, args).unwrap();
+    git(&["init", "-qb", "main"]);
+    git(&["config", "user.name", "Worker"]);
+    git(&["config", "user.email", concat!("worker@", "example.test")]);
+    let commit = |name: &str| {
+        std::fs::write(repo.join(name), name).unwrap();
+        git(&["add", name]);
+        git(&["commit", "-qm", name]);
+        git(&["rev-parse", "HEAD"])
+    };
+    let parked = commit("parked");
+    let main = commit("merged");
+    git(&["switch", "-qc", "rewound", &parked]);
+    let elsewhere = commit("elsewhere");
+    assert_eq!(relation(repo, &parked, &parked), Base::Current);
+    assert_eq!(relation(repo, &parked, &main), Base::Moved);
+    // A rewound or replaced main, or an unknown object, is not evidence of a move.
+    assert_eq!(relation(repo, &main, &parked), Base::Unknown);
+    assert_eq!(relation(repo, &main, &elsewhere), Base::Unknown);
+    assert_eq!(relation(repo, &"0".repeat(40), &main), Base::Unknown);
+}
+
+#[test]
+fn only_a_current_answer_gets_one_recheck_before_fresh_reports() {
+    let (dir, db) = open();
+    let work = Work {
+        task: "task".into(),
+        report: "report".into(),
+        commit: "a".repeat(40),
+    };
+    let (answered, check) = manual::tests::parked_choice(true);
+    let base = check["base"].as_str().unwrap();
+    for _ in 0..2 {
+        claim(&db, &work).unwrap();
+        record(&db, &work, &json!({"check":check})).unwrap();
+    }
+    let turn = |view: Value, main: &str, fresh: &str| {
+        let pass = Pass::default();
+        pass.view.set(Ok(view)).unwrap();
+        pass.main.set(Ok(main.into())).unwrap();
+        let mut items = queue(&[fresh]);
+        items.push((String::new(), work.clone()));
+        select(&db, &mut items, false, |w, c| {
+            pass.priority(Some(&db), dir.path(), "main", w, c).unwrap()
+        })
+        .unwrap();
+        assert_eq!(items.len(), 1);
+        let chosen = items.remove(0).1;
+        let saved = snapshot(&db, &chosen).unwrap();
+        assert_eq!(saved["publishing"], true);
+        if chosen.report == work.report {
+            assert_eq!(saved, json!({"publishing":true}));
+        }
+        record(&db, &chosen, &json!({"terminal_hold":true})).unwrap();
+        chosen.report
+    };
+    let (routine, _) = manual::tests::parked_choice(false);
+    assert_eq!(turn(routine, base, "first"), "first-report");
+    assert_eq!(
+        turn(answered.clone(), &"f".repeat(40), "second"),
+        "second-report"
+    );
+    let mut revised = answered.clone();
+    revised["comments"][0]["amended"] = json!({});
+    assert_eq!(turn(revised, base, "third"), "third-report");
+    let mut stale = answered.clone();
+    stale["questions"][0]["basis"]["task"]["report"] = json!("old");
+    assert_eq!(turn(stale, base, "fourth"), "fourth-report");
+    let ready = queue(&["ready"]).remove(0).1;
+    record(&db, &ready, &json!({"check":{"ready":true}})).unwrap();
+    assert_eq!(turn(answered.clone(), base, "ready"), "ready-report");
+    assert_eq!(turn(answered.clone(), base, "fifth"), "report");
+    assert_eq!(attempts(&db, &work).unwrap(), 3);
+    assert_eq!(turn(answered, base, "fifth"), "fifth-report");
 }

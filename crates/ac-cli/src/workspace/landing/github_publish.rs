@@ -329,7 +329,7 @@ pub fn publish(
     }
     let path = format!("repos/{repo}/pulls");
     let body = serde_json::to_vec(
-        &json!({"title":format!("Integrate report {report}"),"head":branch,"base":"main","body":format!("Automated integration of report {report} at {commit}.")}),
+        &json!({"title":format!("Integrate report {report}"),"head":branch,"base":"main","body":format!("Automated integration of report {report} at {commit}.\n\n{}", include_str!("pr-friction.txt").trim())}),
     )?;
     // Reserve before the external effect. Even an empty/partial marker after a crash fails closed.
     let mut file = fs::OpenOptions::new()

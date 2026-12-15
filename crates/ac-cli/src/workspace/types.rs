@@ -281,7 +281,7 @@ pub struct Condition {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct Thread {
+pub struct Thread<C = ConversationBasis> {
     pub id: String,
     pub target: Target,
     pub revision: u64,
@@ -290,6 +290,12 @@ pub struct Thread {
     pub route_role: Option<String>,
     /// Seconds automated input waits here before it may start a turn; zero starts one at once.
     pub hold_seconds: u64,
+    #[serde(flatten)]
+    pub context: C,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationBasis {
     pub coverage: super::wiki::Coverage,
     pub basis: super::wiki::Basis,
 }
@@ -429,6 +435,8 @@ pub struct View {
     pub push_delivery: Option<serde_json::Value>,
     /// Installed state-build timing (one metric, live board only).
     pub perf: super::perf::Perf,
+    /// The installed build, stated apart from acceptance.
+    pub installed: Option<super::perf::Installed>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]

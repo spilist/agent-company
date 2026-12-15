@@ -148,15 +148,6 @@ pub(super) fn evidence(store: &Path) -> Option<Vec<PeerStart>> {
 }
 
 /// The seat reason for a task a peer holds: the worker, host and reservation time.
-pub(in crate::workspace::worker) fn held_reason(store: &Path, task: &str) -> Option<String> {
-    let peer = open(store).ok()?.into_iter().find(|r| r.task == task)?;
-    let since = resume::until_text(peer.reserved_at);
-    Some(format!(
-        "peer_held {task}: {} on {} since {since}",
-        peer.name, peer.host
-    ))
-}
-
 fn named_row(db: &Connection, name: &str) -> Result<Option<Reservation>> {
     Ok(db
         .query_row(&format!("{COLUMNS} WHERE name=?1"), [name], read)
@@ -459,11 +450,16 @@ pub(in crate::workspace::worker) fn serve(
     let main = lifecycle::main_session(&db)?.ok_or("No current main")?;
     let key = seat::seat_credential(root, key, &main)
         .ok_or("Use the current main credential on the controller")?;
+    // Only selection reads the narrow board. Registration and recovery need full authority records.
+    let route = match &request {
+        Request::Register { .. } | Request::Trust { .. } | Request::Finish { .. } => "state",
+        _ => seat::STATE,
+    };
     let controller = Controller {
         root,
         endpoint,
         host,
-        view: client::json_call(endpoint, &key, "state", None)?,
+        view: client::json_call(endpoint, &key, route, None)?,
         settings: seat_settings::settings(&db)?,
         key,
         main,

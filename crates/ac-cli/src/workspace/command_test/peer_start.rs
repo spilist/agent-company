@@ -25,6 +25,11 @@ use routes::{get, observed};
 #[path = "peer_retire.rs"]
 mod retire;
 
+#[path = "peer_exit_draft.rs"]
+mod exit_draft;
+#[path = "peer_network.rs"]
+mod network;
+
 fn time() -> u64 {
     UNIX_EPOCH.elapsed().unwrap().as_millis() as u64
 }
@@ -314,7 +319,8 @@ impl Peer {
             .arg(&w.endpoint)
             .arg("%1")
             .arg("--")
-            .args(host_command(w, "fixture"))
+            .args(network::command(self, w))
+            .envs(network::trace(self))
             .env("AC_OVERLORD", fs::read_to_string(w.directory.path().join("overlord")).unwrap())
             .env("AC_SLOTS", self.root.join("slots"))
             .env("AC_SLOT_COUNT", self.capacity.get())
@@ -408,8 +414,8 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     w.apply("peer-report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"A peer started me.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
     assert_eq!(observed(&w, &name, TASK)["reported"], true);
     routes::check_delivery(&w, TASK);
-    // Reported, the worker no longer occupies its host; paused, the ticks below reserve nothing.
-    switch(&w, "pause", false, &[], 1);
+    // A network hold still permits exit, close and release.
+    fs::write(peer.store.join("network-hold"), "").unwrap();
     peer.stand.set(vec![running("idle", json!(1))]);
     assert_eq!(peer.follow(&w)["act"], "exit");
     assert!(files.join("exit").exists());
@@ -417,8 +423,8 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(peer.follow(&w)["act"], "close");
     peer.stand.set(vec![]);
     let released = peer.step(&w);
-    assert_eq!((released["workers"][0]["act"].clone(), released["reserve"]["act"].clone()), (json!("release"), json!("idle")), "{released}");
-    switch(&w, "resume", true, &[], 2);
+    assert_eq!((released["workers"][0]["act"].clone(), released["reserve"]["act"].clone()), (json!("release"), json!("network_hold")), "{released}");
+    fs::remove_file(peer.store.join("network-hold")).unwrap();
     let view = w.show();
     assert_eq!(thread(&view, TASK)["session"], MAIN);
     let task = view["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap().clone();
@@ -460,7 +466,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     };
     super::super::delivery::worker_helpers::check_limits(&mut w, &peer.stand, Some(&go), restart, opencode("idle", json!(1)), |w| peer.tick(w));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == SECOND).unwrap()["current_sortie"].clone();
-    switch(&w, "pause-again", false, &[], 3);
+    switch(&w, "pause-again", false, &[], 1);
     let view = w.show();
     let original = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "second").unwrap();
     w.apply("go-read", &go, json!({"operation":"acknowledge","thread":SECOND,"comment":"second","digest":original["source"]["snapshot"]}));
@@ -472,7 +478,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(peer.follow(&w)["act"], "close");
     peer.stand.set(vec![]);
     assert_eq!(peer.follow(&w)["act"], "release");
-    switch(&w, "resume-again", true, &[], 4);
+    switch(&w, "resume-again", true, &[], 2);
     let view = w.show();
     assert_eq!(thread(&view, SECOND)["session"], MAIN);
     assert!(!w.credential(&go).exists());
@@ -480,7 +486,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     peer.stand.set(vec![peer.shell()]);
     let third = peer.step(&w)["reserve"].clone();
     assert_eq!((third["task"].clone(), third["agent"].clone()), (json!(THIRD), json!("codex")), "{third}");
-    switch(&w, "off", false, &[], 5);
+    switch(&w, "off", false, &[], 3);
     assert_eq!(routes::machine(&w, "codex")["pickup"], "off", "the switch overrides recorded evidence");
     fs::write(files.join("agent"), "125").unwrap();
     peer.stand.set(vec![pane("%5", "codex", "native-third", "running", json!({"pid":125,"started":9,"cwd":peer.slot(),"task":{"finished_at":null}}))]);

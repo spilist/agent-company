@@ -378,12 +378,23 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     let pending = unrouted.join("agent-company/pending");
     std::fs::create_dir_all(&pending).unwrap();
     std::fs::copy(&marker, pending.join(OWN)).unwrap();
-    for (event, input) in [
-        ("PreToolUse", json!({"tool_name":"Read"})),
-        ("Stop", json!({})),
-    ] {
-        check_warning(hook_in(&w, event, input, &unrouted), "reply route");
-    }
+    let check = |reason| {
+        for (event, input) in [
+            ("PreToolUse", json!({"tool_name":"Read"})),
+            ("Stop", json!({})),
+        ] {
+            check_warning(hook_in(&w, event, input, &unrouted), reason);
+        }
+    };
+    check("reply route");
+    // The running controller recreates its own files. Only change the isolated marker.
+    let missing = unrouted.join("missing");
+    std::fs::write(
+        pending.join(OWN),
+        format!("{}\n{}\nmain\n", w.endpoint, missing.display()),
+    )
+    .unwrap();
+    check("credential is unavailable");
     let denied: Value = serde_json::from_str(&said(hook(
         &w,
         "PreToolUse",
@@ -449,17 +460,6 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         blocked["decision"], "block",
         "post immediately followed by Stop"
     );
-    let credential = w.credential("worker-a");
-    let saved = credential.with_extension("saved");
-    std::fs::rename(&credential, &saved).unwrap();
-    warned(&w, "Stop", json!({}), "credential is unavailable");
-    warned(
-        &w,
-        "PreToolUse",
-        json!({"tool_name":"Read"}),
-        "credential is unavailable",
-    );
-    std::fs::rename(saved, credential).unwrap();
 }
 
 #[path = "peer_request.rs"]

@@ -28,8 +28,8 @@ function fixture(): Workspace {
   } as Workspace;
 }
 
-// A report whose review has no receipt is unknown, not a pass. A head-bound review with a
-// receipt is a pass. Both read as one line on the report card without repeating the summary.
+// The card draws the status the server computed for the report's own commit and decides
+// nothing itself: no computed status is unknown, whatever reviews the client could see.
 test('report card shows one-line review status for its own commit', async ({ page }) => {
   const data = fixture();
   data.wiki.proposals = [{
@@ -58,12 +58,36 @@ test('report card shows one-line review status for its own commit', async ({ pag
   const card = page.locator('article[data-thread="work"]');
   await card.locator('.note-content').click();
   const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-  await expect(pane.locator('.review-status')).toContainText('unknown');
-  await expect(pane.locator('.review-status')).toContainText('no receipt');
-  // A receipt at the same head turns the same line into a pass, with no summary repeated.
+  await expect(pane.locator('.review-status')).toHaveText(new RegExp(`^Review: unknown .* ${head.slice(0, 7)}$`));
+  // Each server status reads as one line, with no summary repeated.
+  for (const [status, line] of [['pass', 'Review: pass · review-head-a'], ['overruled', 'Review: block overruled · review-head-a'], ['blocked', `Review: blocked · ${head.slice(0, 7)}`]] as const) {
+    data.wiki.report_reviews = [{ task: 'work', report: 'report', status, receipt: status === 'blocked' ? null : 'review-head-a' }];
+    await page.reload();
+    await page.locator('article[data-thread="work"] .note-content').click();
+    await expect(page.getByRole('complementary', { name: 'Selected conversation' }).locator('.review-status')).toHaveText(line);
+  }
+  // Knowledge names the commit each review read and its receipt, and marks a head the latest report no longer names.
   data.wiki.proposals[0]!.reviews[0]!.receipt = 'review-head-a';
-  await page.reload();
-  await page.locator('article[data-thread="work"] .note-content').click();
-  const pane2 = page.getByRole('complementary', { name: 'Selected conversation' });
-  await expect(pane2.locator('.review-status')).toHaveText('Review: pass · review-head-a');
+  data.wiki.proposals[0]!.reviews.push({ ...data.wiki.proposals[0]!.reviews[0]!, id: 'older', context: 'older', commit: 'b'.repeat(40), receipt: 'review-head-b' });
+  data.wiki.proposals.push({ ...data.wiki.proposals[0]!, id: 'adopted' });
+  data.wiki.publications = [{ id: 'article', thread: 'work', proposal: 'adopted', title: 'Published', head: true, current: true, observation: 'matching', html: '<p>Published text</p>', state: 'published', decisions: [], raised: [],
+    status: 'Published', basis, authority: null, path: 'article.md', digest: 'digest', publisher: 'owner', prepared_at: '2026-12-09T00:00:00.000Z', progress: false, resolved_at: null, problem: null }];
+  for (const known of [true, false]) {
+    if (!known) data.journal.tasks[0]!.reports[0]!.commit = null;
+    await page.goto('https://workspace.test/agent-company/ac/mission:goal/work?conversation');
+    const knowledge = page.getByRole('complementary', { name: 'Selected conversation' });
+    await knowledge.getByRole('button', { name: 'Knowledge', exact: true }).click();
+    const draft = knowledge.locator('details.proposal');
+    const article = knowledge.locator('details').filter({ has: page.getByText('Adoption evidence', { exact: true }) });
+    for (const section of [draft, article]) {
+      await section.locator(':scope > summary').click();
+      const summaries = section.locator('details > summary');
+      const unknown = ' · reported head unknown';
+      const label = 'intent · delivered pass · complete · available · for ';
+      await expect(summaries.nth(0)).toHaveText(label + 'aaaaaaa' + (known ? '' : unknown));
+      await expect(summaries.nth(1)).toHaveText(label + 'bbbbbbb' + (known ? ' · not the reported head' : unknown));
+      await summaries.nth(1).click();
+      await expect(section.getByText('receipt review-head-b')).toBeVisible();
+    }
+  }
 });

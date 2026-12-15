@@ -1,6 +1,9 @@
 pub(super) mod generated;
 mod waiting;
-pub use waiting::{Wait, waiting};
+pub(super) use waiting::queue_steps;
+pub use waiting::{Wait, pulse, waiting};
+mod mark;
+pub use mark::mark;
 mod view;
 pub use view::*;
 
@@ -200,7 +203,7 @@ fn interpretation(
     Ok(Some(Interpretation {
         frame: frame.id.clone(),
         current: generated::frame_current(
-            frame.basis == thread.basis,
+            frame.basis == thread.context.basis,
             times.millis(&frame.recorded_at)?,
             &entries,
         ),
@@ -208,6 +211,7 @@ fn interpretation(
 }
 
 pub struct Sources<'a> {
+    pub goals: &'a [Goal],
     pub actor: Option<&'a str>,
     pub journal: &'a Journal,
     pub frames: &'a [Frame],
@@ -231,6 +235,12 @@ pub fn threads(
         .interpretations
         .iter()
         .filter_map(|i| Some((i["thread"].as_str()?.into(), i["object"].as_str()?.into())))
+        .collect();
+    let by_task: HashMap<_, _> = sources
+        .goals
+        .iter()
+        .flat_map(|g| &g.work)
+        .map(|w| (&w.task, w))
         .collect();
     let journal = works(sources.journal);
     let decided: Vec<String> = deciding(sources.journal, &threads, sources.questions)
@@ -264,10 +274,13 @@ pub fn threads(
                 .publications
                 .iter()
                 .find(|p| p.publication.thread == thread.id && p.head);
+            let work = task.and_then(|t| by_task.get(&t.id));
             let facts = generated::Thread {
                 asked: decided.contains(&thread.id),
-                consumer: task
-                    .is_some_and(|t| sources.actor == Some(t.requirements().consumer.as_str())),
+                assessing: work.is_some_and(|w| {
+                    let mine = sources.actor == Some(w.judge.as_str());
+                    generated::assessing(mine, w.undecided, w.held, w.queued, w.phase)
+                }),
                 outdated: sources.questions.iter().any(|q| {
                     (q.state == Asking::Stale || (q.state == Asking::Mending && !q.current))
                         && q.question.thread == thread.id
@@ -357,15 +370,17 @@ pub fn decisions(
                 Target::Task { id } => journal.tasks.iter().find(|t| t.id == *id),
                 _ => None,
             };
-            listed(q.state, work.map(|t| t.state.phase)).then_some((q, thread))
+            listed(q.state, work.map(|t| t.state.phase)).then_some((q, thread, work))
         })
-        .map(|(asked, thread)| {
+        .map(|(asked, thread, work)| {
             let goal = generated::goal_of(&object(&thread.target), &missions, &works);
             let mission = goal
                 .as_ref()
                 .and_then(|id| journal.missions.iter().find(|m| &m.id == id));
+            // A decision on a task stands with the product its work runs in, as the task does.
+            let ran = work.and_then(|task| task.repository.clone());
             Decision {
-                repository: mission.map(|m| repository::repository_of(&None, &m.repository)),
+                repository: mission.map(|m| repository::repository_of(&ran, &m.repository)),
                 goal,
                 question: asked.question.id.clone(),
                 thread: thread.id.clone(),
@@ -374,11 +389,12 @@ pub fn decisions(
         .collect()
 }
 
-pub fn goals(
+pub fn goals<C>(
     journal: &Journal,
-    threads: &[Thread],
+    threads: &[Thread<C>],
     questions: &[QuestionView],
     mut placements: HashMap<String, placement::Placement>,
+    mut starts: HashMap<String, StartHold>,
 ) -> Vec<Goal> {
     let asks: Vec<_> = questions
         .iter()
@@ -405,7 +421,18 @@ pub fn goals(
                     };
                     let undecided = asked(false);
                     let square = generated::condition_square(task.state.phase, undecided);
-                    GoalWork {
+                    let start = starts.remove(&task.id);
+                    let mut standing = generated::work_label(
+                        asked(true),
+                        undecided,
+                        start.is_some(),
+                        start.as_ref().is_some_and(|hold| hold.kind == "unread"),
+                        task.state.phase,
+                    );
+                    if let Some(hold) = start.as_ref().filter(|hold| !hold.who.is_empty()) {
+                        standing = format!("{standing} · {}", hold.who);
+                    }
+                    let mut row = GoalWork {
                         repository: repository::repository_of(
                             &task.repository,
                             &mission.repository,
@@ -422,9 +449,20 @@ pub fn goals(
                         judge: task.requirements().consumer.clone(),
                         phase: task.state.phase,
                         label: generated::phase_label(task.state.phase),
-                        standing: generated::work_label(asked(true), undecided, task.state.phase),
+                        standing,
+                        start,
+                        queued: false,
+                        held: false,
                         undecided,
-                    }
+                        accepted: None,
+                        since: None,
+                        why: None,
+                    };
+                    row.apply_hold(
+                        task.state.phase == crate::journal::generated::Phase::Ready
+                            && super::threads::task_held(threads, &task.id),
+                    );
+                    row
                 })
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();
@@ -439,37 +477,10 @@ pub fn goals(
                 dropped: generated::dropped(&phases),
                 untouched: generated::untouched(work.iter().any(|w| w.undecided), &phases),
                 work,
+                pulse: Pulse::default(),
             }
         })
         .collect()
-}
-
-/// Marks each message against what its conversation's adopted knowledge and latest interpretation read.
-pub fn mark(comments: &mut [Comment], frames: &[Frame], wiki: &Wiki) {
-    let mut places = HashMap::<String, u64>::new();
-    for comment in comments {
-        let is_notice = matches!(
-            comment.source_kind.as_str(),
-            "report_notice" | "wait_notice" | "landing_review"
-        );
-        if is_notice {
-            comment.mark = generated::Mark::Covered;
-            continue;
-        }
-        let adopted = wiki
-            .publications
-            .iter()
-            .find(|p| p.publication.thread == comment.thread && p.head)
-            .map(|p| p.publication.basis.as_ref().map_or(0, |b| b.coverage.count));
-        let interpreted = frames
-            .iter()
-            .rev()
-            .find(|f| f.thread == comment.thread)
-            .map(|f| f.basis.coverage.count);
-        let place = places.entry(comment.thread.clone()).or_insert(0);
-        comment.mark = generated::mark(adopted, interpreted, *place);
-        *place += 1;
-    }
 }
 
 pub fn order(conditions: &mut [Condition]) {

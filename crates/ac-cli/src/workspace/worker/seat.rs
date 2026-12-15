@@ -14,6 +14,7 @@ use std::{
     time::Duration,
 };
 
+pub(super) const STATE: &str = "state?seat=true";
 pub(crate) const TRIGGER: &str = "seat";
 
 pub(crate) fn agents_path() -> Result<PathBuf> {
@@ -367,7 +368,7 @@ fn tick(
         set_reason(store, &idle.reason());
         return Ok(Some(Duration::from_secs(2)));
     }
-    let view = client::json_call(endpoint, &key, "state", None)
+    let view = client::json_call(endpoint, &key, STATE, None)
         .map_err(|error| fail(store, "read state", error))?;
     *checked = Some(seat_settings.version);
     let (mut list, landing) = available(&view, &main, &db)?;
@@ -378,14 +379,14 @@ fn tick(
         set_reason(store, &why);
         return Ok(Some(Duration::from_secs(2)));
     }
-    let held_now =
-        resume::held_all(store).map_err(|error| fail(store, "read held slots", error))?;
+    let holdings =
+        super::holdings::locked(store).map_err(|error| fail(store, "read held slots", error))?;
     let mut problems = Vec::new();
     let mut reasoned = false;
     for task_id in &list {
-        if resume::already_held(&held_now, task_id, true) {
-            if !reasoned && let Some(why) = super::machines::host::held_reason(store, task_id) {
-                set_reason(store, &why);
+        if let Some(hold) = holdings.of(task_id) {
+            if !reasoned {
+                set_reason(store, &hold.grounds);
                 reasoned = true;
             }
             continue;

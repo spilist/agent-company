@@ -111,7 +111,7 @@ pub(super) fn serve_web_asset(path: &str) -> Option<Resp> {
         hashed
     } else if matches!(path, "/design/" | "/design.html") {
         "/design"
-    } else if path.starts_with("/t/") || path.starts_with("/f/") {
+    } else if path.starts_with("/t/") || path.starts_with("/f/") || super::http_util::is_embed(path) {
         "/"
     } else {
         return None;

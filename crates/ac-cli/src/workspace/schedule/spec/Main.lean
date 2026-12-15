@@ -3,6 +3,12 @@ import Translate
 open AcSchedule Lean
 
 rust_module rules where
+  emit_fn period
+  emit_fn sameObservation
+  emit_fn risk
+  emit_fn followUp
+  emit_fn includeGoal
+  emit_fn departure
   emit_fn due
   emit_fn shouldStart
   emit_fn uncertain
