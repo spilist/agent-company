@@ -1,16 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { productOfThread, productOfWait } from './products.ts';
-  import { actorName, addressOf, latestReport, placeOf, threadTitle, type Workspace } from './workspace.ts';
+  import { actorName, addressOf, elapsed, isSettled, placeOf, threadTitle, type Workspace } from './workspace.ts';
   let { data, root, open, zoom, enter, repo = '' }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void; repo?: string } = $props();
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
-  function waited(since: string): string {
-    const minutes = Math.max(0, Math.floor((clock - Date.parse(since)) / 60000));
-    const [days, hours] = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24];
-    return days ? `${days}d ${hours}h` : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
-  }
+  const waited = (since: string) => elapsed(since, clock);
+  // A wait its goal's pulse already draws stays off this list while that goal's card is on the same
+  // screen (the server marks `pulsed`; which cards are drawn follows the repository zoomed into).
+  const carded = (mission: string) => data.goals.some(g => g.mission === mission && !isSettled(g) && (!repo || g.repository === repo));
+  const moved = $derived((data.waiting ?? []).filter(w => w.kind === 'work' && w.pulsed && carded(w.mission) && (!repo || productOfWait(data, w) === repo)).length);
   type Row = { key: string; kind: 'owed' | 'needs' | 'work'; who: string; what: string; body: string | null; waiting: string | null; why: string | null; href: string | null; go: () => void | null };
   const owedRows = $derived.by((): Row[] => {
     return (data.owed_replies ?? []).flatMap(reply => {
@@ -36,12 +36,12 @@
       }
       // A product lists the rows of the work that runs in it, as its card on the company board counts them.
       if (repo && productOfWait(data, wait) !== repo) continue;
+      if (wait.pulsed && carded(wait.mission)) continue;
       const place = `mission:${wait.mission}`;
-      const report = latestReport(data, wait.task);
       out.push({
         key: `work:${wait.task}`, kind: 'work', who, what: wait.title,
-        waiting: report ? waited(report.recorded_at) : null, body: null,
-        why: wait.phase === 'waiting' ? report?.resume_when || wait.standing : wait.standing,
+        waiting: wait.since ? waited(wait.since) : null, body: null,
+        why: wait.phase === 'waiting' ? wait.why || wait.standing : wait.standing,
         href: addressOf(data, root, place, wait.thread ?? ''),
         go: thread ? () => open(thread.id) : () => zoom(place),
       });
@@ -54,7 +54,7 @@
   <section class="waiting board-section" aria-label="Waiting"><p>Waiting list unavailable on this server.</p></section>
 {:else if rows.length}
   <section class="waiting board-section" aria-label="Waiting">
-    <p class="head section-title"><strong>Waiting</strong><span class="count">{rows.length}</span></p>
+    <p class="head section-title"><strong>Waiting</strong><span class="count">{rows.length}{#if moved}{` · ${moved} more under their goals`}{/if}</span></p>
     {#each rows as row (row.key)}
       {@const label = [row.who, row.what, row.why, row.waiting ? `Waiting ${row.waiting}` : '(time not recorded)'].filter(Boolean).join(' · ')}
       <p class="row" data-kind={row.kind}>

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { addressOf, placeOf, repositoryAddress, stamp, type Workspace } from './workspace.ts';
-  import { latestShown, moreShown } from './board.generated.ts';
+  import { latestShown, moreShown, productDetail } from './board.generated.ts';
   import { products, type Placed, type Product } from './products.ts';
   let { data, root, open, zoom, enter }: { data: Workspace; root: string; open: (thread: string) => void; zoom: (key: string) => void; enter: (slug: string) => void } = $props();
   const inside = (e: MouseEvent, go: () => void) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); go(); };
@@ -14,6 +14,8 @@
     const board = `mission:${row.goal.mission}`;
     return thread ? { href: addressOf(data, root, placeOf(data, thread), thread.id), go: () => open(thread.id) } : { href: addressOf(data, root, board), go: () => zoom(board) };
   };
+  // Linked work its goal's pulse already draws below (level 0 draws every unsettled goal) is not listed again.
+  const linked = (row: Placed) => row.place === 'linked' && !row.goal.pulse?.turns.some(t => t.task === row.work.task);
   // The open-goal count goes to the first of those goals where Goals draws it, on this screen.
   function toGoals(mission: string) {
     const goal = document.querySelector<HTMLElement>(`.goals [data-goal="${CSS.escape(mission)}"]`);
@@ -45,14 +47,14 @@
     {:else}
       <section class="product plot" data-repository={product.slug} aria-label={name}>
         <h2><a href={repositoryAddress(root, product.slug)} onclick={e => inside(e, () => enter(product.slug))}>{product.slug}</a></h2>
-        <p class="line">{#if product.open.length || product.closing.length}<button class="jump" onclick={() => toGoals((product.open[0] ?? product.closing[0]).mission)}>{plural(product.open.length, 'open goal')}{product.closing.length ? ` · ${product.closing.length} closed awaiting a decision` : ''} ↓</button>{:else}0 open goals{/if} · {plural(product.conversations, 'conversation')}{#if repository.areas.length}{' · '}{plural(repository.areas.length, 'area')}{/if}</p>
+        <p class="line">{#if product.open.length || product.closing.length}<button class="jump" onclick={() => toGoals((product.open[0] ?? product.closing[0]).mission)}>{plural(product.open.length, 'open goal')}{product.closing.length ? ` · ${product.closing.length} closed awaiting a decision` : ''} ↑</button>{:else}0 open goals{/if} · {plural(product.conversations, 'conversation')}{#if repository.areas.length}{' · '}{plural(repository.areas.length, 'area')}{/if}</p>
         {#if !repository.checkout}<p class="line">No checkout on this server.</p>{/if}
-        {#if product.owners.length}<p class="next" data-next>Waiting on {product.owners.map(o => `${o.who} ${o.count}`).join(' · ')}</p>{/if}
-        {#if product.running.some(r => r.place === 'linked')}
+        {#if product.owners.length && productDetail(product.open.length > 0)}<p class="next" data-next>Waiting on {product.owners.map(o => `${o.who} ${o.count}`).join(' · ')}</p>{/if}
+        {#if product.running.some(linked)}
           <h3>Work here for goals of other products</h3>
-          <ul data-linked>{#each product.running.filter(r => r.place === 'linked') as item (item.work.task)}{@render row(item)}{/each}</ul>
+          <ul data-linked>{#each product.running.filter(linked) as item (item.work.task)}{@render row(item)}{/each}</ul>
         {/if}
-        {#if product.accepted.length}{@render acceptances(product, count)}{/if}
+        {#if product.accepted.length}{#if productDetail(product.open.length > 0) || showing[product.slug]}{@render acceptances(product, count)}{:else}<p class="more"><button class="all" data-accepted-open onclick={() => showing[product.slug] = latestShown}>{product.accepted.length} accepted here ▸</button></p>{/if}{/if}
       </section>
     {/if}
   {/each}

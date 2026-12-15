@@ -1,4 +1,4 @@
-import { acceptedRanks, additionalWait, datesAcceptance, placeIn, productLine, settled, tallyOf, type Place } from './board.generated.ts';
+import { acceptedRanks, additionalWait, placeIn, productLine, settled, tallyOf, type Place } from './board.generated.ts';
 import { actorName, placeOf, repositoryOf, type Goal, type Listing, type Workspace } from './workspace.ts';
 
 type Work = Goal['work'][number];
@@ -26,12 +26,8 @@ export function productOfThread(data: Listing, thread: string): string | null {
 export const productOfWait = (data: Workspace, wait: NonNullable<Workspace['waiting']>[number]) =>
   wait.kind === 'work' ? workOf(data, wait.task)?.work.repository ?? null : productOfThread(data, wait.thread);
 
-/** The consumer's acceptance of the report the task stands on (Lean `datesAcceptance`); nothing else dates it. */
-function acceptance(data: Workspace, work: Work) {
-  const record = data.journal.tasks.find(t => t.id === work.task);
-  const accept = record?.assessments.findLast(a => datesAcceptance(tallyOf(work.phase) === 'accepted', a.verdict === 'accept', a.report === record.latest_report));
-  return accept ? { at: accept.recorded_at, by: productActor(data, accept.consumer) } : null;
-}
+/** The consumer's acceptance of the report the task stands on, as the server dates it (Lean `datesAcceptance`); nothing else dates it. */
+const acceptance = (data: Workspace, work: Work) => work.accepted ? { at: work.accepted.at, by: productActor(data, work.accepted.by) } : null;
 // Dated before undated (Lean `acceptedRank`), then newer first; the times are the store's ISO strings.
 const order = (a: Placed, b: Placed) => acceptedRanks[a.accepted ? 1 : 0] - acceptedRanks[b.accepted ? 1 : 0] || (b.accepted?.at ?? '').localeCompare(a.accepted?.at ?? '');
 
