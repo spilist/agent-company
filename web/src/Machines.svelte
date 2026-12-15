@@ -54,6 +54,18 @@
     });
   });
 
+  // What the host read about itself. Moving comes from its battery or chassis, never from power or
+  // a role. Running this workspace is observed here; serving is only what a person declared there.
+  const moves = { portable: 'Can move', fixed: 'Stays in place', unknown: 'Mobility unknown' };
+  function about(m: Machine): string[] {
+    const f = m.facts;
+    if (!f) return [];
+    const power = f.power === 'ac' ? (f.charging ? 'On AC, charging' : 'On AC') : f.power === 'battery' ? 'On battery' : '';
+    const role = f.intent === 'ignored' ? 'Declaration ignored (other host or unreadable)'
+      : f.server === true ? 'Server (declared)' : f.server === false ? 'Not a server (declared)' : '';
+    return [moves[f.mobility], power, role, m.local ? 'Runs this workspace (observed)' : ''].filter(Boolean);
+  }
+
   function status(a: Agent): [string, string] {
     if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + a.name + '. Check the Overlord service PATH.'];
     if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on PATH.'];
@@ -149,9 +161,12 @@
           {@const missing = host.agents.filter(a => a.profile === 'missing').map(a => a.label)}
           {#if missing.length}<p>Missing from PATH · {missing.join(', ')}</p>{/if}
         {/if}
+        {#if !agent && host.facts}<p class:stale={!host.facts.fresh}>{about(host).join(' · ')}</p>
+        {:else if !agent && host.checked_at != null}<p class="stale">Host facts not reported</p>{/if}
         <div class="meta">
           {#if agent}{pickup[agent.pickup]}{:else}{host.local ? 'Local' : 'Peer'}{/if}
           {#if host.checked_at != null}<div>Checked {stamp(host.checked_at)}</div>{/if}
+          {#if !agent && host.facts}<div>{host.facts.fresh ? 'Observed' : 'Stale, observed'} {stamp(host.facts.observed_at)}</div>{/if}
         </div>
         {#if agent?.last}{@render report(agent.last, 'Last report')}{/if}
         {#if agent?.test}{@render report(agent.test, 'Test')}{/if}
@@ -191,6 +206,7 @@
   section { display: grid; gap: var(--g1); color: var(--fg-muted); }
   section strong { font-size: var(--fs-ui); }
   section p { font: var(--fs-body)/1.4 var(--sans); }
+  section p.stale { color: var(--dim); }
   .link { justify-content: flex-start; text-decoration: underline; }
   p { margin: 0; }
   @media (any-pointer: coarse) { button, table:has(time) td button { min-height: var(--tap); } }
