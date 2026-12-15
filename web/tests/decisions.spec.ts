@@ -567,7 +567,11 @@ test('a decision card reads its wait, a long repository and its goal on one row 
       console.log(JSON.stringify({ width, height, rows, links, sideways }));
       // The two products' links, as drawn: links of one size on the same pixel grid that draw the same pixels cannot be told apart before a tap.
       const [mine, theirs] = await Promise.all([repository, other].map(async link => (await link.boundingBox())!));
-      if (mine.width === theirs.width && mine.height === theirs.height) {
+      const alike = mine.width === theirs.width && mine.height === theirs.height;
+      console.log(JSON.stringify({ width, products: [mine, theirs] }));
+      // On a phone both names clip to one size, so the comparison always runs there; wider, whole names may differ in size.
+      if (width <= 390) expect.soft(alike, `${width}: both product links take one size`).toBe(true);
+      if (alike) {
         expect.soft(Number.isInteger(mine.x - theirs.x) && Number.isInteger(mine.y - theirs.y), `${width}: both product links on one pixel grid`).toBe(true);
         expect.soft((await repository.screenshot()).equals(await other.screenshot()), `${width}: two products read apart before a tap`).toBe(false);
       }
