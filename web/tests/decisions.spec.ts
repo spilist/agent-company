@@ -42,6 +42,9 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await expect(region(page)).toContainText('No decision is waiting for you.');
     await expect(page).toHaveTitle('Agent Company');
     await expect(page.locator(`[data-goal="${goal.result.object}"] .goal-head a`).first()).toBeInViewport({ ratio: 1 });
+    await touch.goto(`${f.origin}/agent-company/`);
+    await f.whole(touch);
+    await expect(touch.locator(`[data-goal="${goal.result.object}"] .goal-head a`).first()).toBeInViewport({ ratio: 1 });
     await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('region', { name: 'Decisions waiting for you', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Needs me/ })).toHaveCount(0);
