@@ -1,6 +1,6 @@
-//! A waiting restart overtaken by revisions between launch and assignment.
+//! A waiting or repair restart overtaken by main's reject or revision between launch and assignment.
 use super::{Result, credentials, generated, named, overlord, resume};
-use crate::storage;
+use crate::{slots, storage};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
@@ -114,6 +114,7 @@ impl Restart<'_> {
                             && r["result"]["grant"] == grant_id
                             && r["result"]["revoked_at"] == grant["revoked_at"]
                     })));
+        let repair = trigger == resume::repair_key(task, report);
         let ready = entry["current_sortie"].is_null()
             && entry["latest_report"].is_null()
             && entry["reports"]
@@ -122,15 +123,22 @@ impl Restart<'_> {
                 .is_some_and(|r| {
                     let (basis, state) = (&r["basis"], &entry["state"]);
                     r["id"] == report
-                        && r["outcome"] == "waiting"
                         && basis["revision"]
                             .as_u64()
                             .zip(state["revision"].as_u64())
-                            .is_some_and(|(waited, current)| {
+                            .is_some_and(|(before, current)| {
                                 let generation = |v: &Value| v["generation"].as_u64();
                                 let same = generation(basis).is_some()
                                     && generation(basis) == generation(state);
-                                generated::overtaken(waited, current, same)
+                                generated::overtaken(
+                                    repair,
+                                    r["outcome"] == "waiting" || r["outcome"] == "uncertain",
+                                    r["outcome"] == "delivered",
+                                    r["commit"].is_string(),
+                                    before,
+                                    current,
+                                    same,
+                                )
                             })
                 });
         let unowned = named(&view["threads"], "id", &record["task"])
@@ -169,7 +177,10 @@ impl Restart<'_> {
                             && json!(p.session_id) == session["provider_session"]
                     })
             });
-        let proven = generated::restart_evidence(exact, ready, keyless, unowned, same_pane);
+        // A tree Git cannot read proves nothing and keeps the slot.
+        let referenced = tree.is_dir() && slots::unreferenced(&tree).is_ok_and(|loose| !loose);
+        let proven =
+            generated::restart_evidence(exact, ready, keyless, unowned, same_pane, referenced);
         Ok(generated::displaced(facts, proven))
     }
 }

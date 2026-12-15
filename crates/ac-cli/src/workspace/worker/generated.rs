@@ -111,18 +111,28 @@ pub fn restart_key(attempt: bool, routed: bool, before: u64, current: u64, same_
     (((attempt && routed) && (before < current)) && (current == before.checked_add(1).expect("a number past a u64"))) && same_generation
 }
 
-/// A wait is overtaken by any later revision while no claim has started another generation.
-/// Ready after a wait already implies a later revision; the comparison only guards bad data.
+/// A restart is overtaken when main moved its report's task back to ready in the same work
+/// generation. A wait (waiting or uncertain) needs a later revision; ready after a wait already
+/// implies one, so the comparison only guards bad data. A repair of a delivered, committed report
+/// is overtaken at the same revision too: there only a reject reached ready
+/// (`reported_to_ready_at_the_same_revision_is_a_reject`), and a later revision is a revise,
+/// including one made by the attempt's own assignment, which the receipt check excludes.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn overtaken(waited: u64, current: u64, same_generation: bool) -> bool {
-    same_generation && (waited < current)
+pub fn overtaken(repair: bool, paused: bool, delivered: bool, committed: bool, before: u64, current: u64, same_generation: bool) -> bool {
+    same_generation && (if repair {
+        (delivered && committed) && (before <= current)
+    } else {
+        paused && (before < current)
+    })
 }
 
+/// `referenced`: the slot's HEAD is on some branch, so releasing the slot cannot strand the
+/// checked-out commit after the pane was closed and the grant revoked.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn restart_evidence(exact: bool, ready: bool, keyless: bool, unowned: bool, same_pane: bool) -> bool {
-    (((exact && ready) && keyless) && unowned) && same_pane
+pub fn restart_evidence(exact: bool, ready: bool, keyless: bool, unowned: bool, same_pane: bool, referenced: bool) -> bool {
+    ((((exact && ready) && keyless) && unowned) && same_pane) && referenced
 }
 
 /// Only a proven, displaced restart can stand as marked without an exit file.
@@ -400,8 +410,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "landing_full" => landing_full(Case::read(&args[0])).show(),
         "seat_act" => seat_act(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "restart_key" => restart_key(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
-        "overtaken" => overtaken(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "restart_evidence" => restart_evidence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "overtaken" => overtaken(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "restart_evidence" => restart_evidence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),

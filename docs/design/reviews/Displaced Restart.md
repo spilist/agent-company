@@ -29,6 +29,21 @@ Treating every generation as the same made the stale pass close the pane after a
 The fixture models lost replies at operation boundaries and makes no claim about a real terminal or atomicity across Git, Overlord and the journal.
 
 The existing seat-loss path requires an unregistered worker.
-Manual launches have no restart reservation, reported repairs have a different trigger, and peer workers use their own reservation protocol.
+Manual launches have no restart reservation and peer workers use their own reservation protocol.
 These boundaries remain separate.
+
+## Reported repairs
+
+An automatic repair of a delivered report held its slot in the same way when main rejected the report, and revised it, just after the repair worker registered.
+The assignment fence refused the stale repair, and the waiting-only proof never released it.
+`Worker.lean` now judges both kinds with `overtaken`: a wait needs a later revision, while a repair is overtaken at the same revision as well.
+Its theorems show that leaving reported for ready at the same revision is exactly a reject, and that a step keeping the generation leaves an idle task idle.
+The second is proved for one step; together with the handwritten assignment fence, which needs the restart's report to be latest, it is why an overtaken attempt is not assigned.
+Both cases release the same way, so a reject at the same revision is recognised from the revision alone, without reading assessments.
+A slot whose checked-out commit is on no branch is never released this way, because releasing would strand the commit after the pane closed.
+Run `cargo xtask rust-test --test workspace-command revised_repair`.
+The real supervisor starts the repair for a failed check; after a reject alone or a reject and a revision, a pass closes the pane, a later one revokes the grant and releases the slot, and one other seat worker takes the latest requirements.
+A repair still owed, a claim by another session after the reject, a committed own assignment, local changes, another provider session, an unconfirmed pane and a commit on no branch each keep the slot.
+Comparing a repair as a wait, requiring a later revision, dropping the assignment receipt check or the branch check, and ignoring uncertain waits each fail these tests.
+The production slot that showed the defect is not observed here; it is expected to release through its own pass after installation.
 Independent review is warranted because closing a pane or revoking a grant on an ambiguous observation can interrupt work.

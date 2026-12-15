@@ -1,5 +1,6 @@
 import Lean
 import Translate
+import Contract
 
 namespace AcWorker
 
@@ -119,13 +120,74 @@ structure Facts where
 def restartKey (attempt routed : Bool) (before current : Nat) (sameGeneration : Bool) : Bool :=
   attempt && routed && before < current && current == before + 1 && sameGeneration
 
-/-- A wait is overtaken by any later revision while no claim has started another generation.
-    Ready after a wait already implies a later revision; the comparison only guards bad data. -/
-def overtaken (waited current : Nat) (sameGeneration : Bool) : Bool :=
-  sameGeneration && waited < current
+/-- A restart is overtaken when main moved its report's task back to ready in the same work
+    generation. A wait (waiting or uncertain) needs a later revision; ready after a wait already
+    implies one, so the comparison only guards bad data. A repair of a delivered, committed report
+    is overtaken at the same revision too: there only a reject reached ready
+    (`reported_to_ready_at_the_same_revision_is_a_reject`), and a later revision is a revise,
+    including one made by the attempt's own assignment, which the receipt check excludes. -/
+def overtaken (repair paused delivered committed : Bool) (before current : Nat)
+    (sameGeneration : Bool) : Bool :=
+  sameGeneration &&
+    (if repair then delivered && committed && before ≤ current else paused && before < current)
 
-def restartEvidence (exact ready keyless unowned samePane : Bool) : Bool :=
-  exact && ready && keyless && unowned && samePane
+theorem a_rejected_repair_is_overtaken (n : Nat) : overtaken true false true true n n true = true := by
+  simp [overtaken]
+
+theorem a_rejected_wait_needs_a_revision (n : Nat) (p : Bool) :
+    overtaken false p false false n n true = false := by
+  simp [overtaken]
+
+theorem a_repair_needs_a_delivered_committed_report (p d c : Bool) (b n : Nat)
+    (missing : d = false ∨ c = false) : overtaken true p d c b n true = false := by
+  rcases missing with h | h <;> simp [overtaken, h]
+
+theorem a_new_generation_is_never_overtaken (r p d c : Bool) (b n : Nat) :
+    overtaken r p d c b n false = false := by
+  simp [overtaken]
+
+/-- Phases from which no report is pending: work restarts only through a claim. -/
+def idle : AcJournal.Phase → Bool
+  | .ready | .cancelled | .accepted => true
+  | _ => false
+
+/-- Leaving reported for ready without a new revision is exactly the consumer's reject. -/
+theorem reported_to_ready_at_the_same_revision_is_a_reject (s next : AcJournal.State)
+    (i : AcJournal.Input) (h : AcJournal.step s i = some next) (from_reported : s.phase = .reported)
+    (to_ready : next.phase = .ready) (same : next.revision = s.revision) : i.action = .reject := by
+  cases s with
+  | mk phase revision generation =>
+    cases next with
+    | mk nphase nrevision ngeneration =>
+      simp only at from_reported to_ready same
+      subst from_reported to_ready same
+      cases a : i.action <;>
+        simp_all [AcJournal.step, AcJournal.allowed, AcJournal.advance, AcJournal.bump,
+          AcJournal.Action.rule] <;>
+        split at h <;> simp_all <;> omega
+
+/-- One step that keeps the generation leaves an idle task idle: only a claim, which starts another
+    generation, resumes work. With the assignment fence, which accepts a restart only while its
+    report is latest and the task waits or is reported, this keeps an overtaken attempt from being
+    assigned at that step. -/
+theorem idle_stays_idle_within_a_generation (s next : AcJournal.State) (i : AcJournal.Input)
+    (h : AcJournal.step s i = some next) (rest : idle s.phase = true)
+    (same : next.generation = s.generation) : idle next.phase = true := by
+  cases s with
+  | mk phase revision generation =>
+    cases next with
+    | mk nphase nrevision ngeneration =>
+      simp only at rest same ⊢
+      subst same
+      cases a : i.action <;> cases phase <;> cases nphase <;>
+        simp_all [idle, AcJournal.step, AcJournal.allowed, AcJournal.advance, AcJournal.bump,
+          AcJournal.Action.rule] <;>
+        split at h <;> simp_all <;> omega
+
+/-- `referenced`: the slot's HEAD is on some branch, so releasing the slot cannot strand the
+    checked-out commit after the pane was closed and the grant revoked. -/
+def restartEvidence (exact ready keyless unowned samePane referenced : Bool) : Bool :=
+  exact && ready && keyless && unowned && samePane && referenced
 
 /-- Only a proven, displaced restart can stand as marked without an exit file. -/
 def displaced (f : Facts) (proven : Bool) : Bool :=

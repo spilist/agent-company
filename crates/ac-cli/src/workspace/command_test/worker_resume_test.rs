@@ -307,3 +307,5 @@ fn reported_failure_restarts(conflict: bool) {
 
 #[path = "revised_wait.rs"]
 mod revised_wait;
+#[path = "revised_repair.rs"]
+mod revised_repair;
