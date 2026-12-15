@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use std::{collections::HashMap, fs, path::Path};
 
 mod history;
+pub(super) use history::journal as read_journal;
 
 #[derive(Debug)]
 pub struct ReceiptUncertain(pub(crate) String);
@@ -150,17 +151,18 @@ fn same_question(old: &str, encoded: &str) -> bool {
     }
 }
 
-/// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
-pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
-    snapshot(root, session, viewer, false)
-}
-
-pub(super) fn current(db: &Connection) -> Result<()> {
-    let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
+/// Every reader of the journal refuses a schema this build does not know.
+pub(super) fn schema(tx: &Connection) -> Result<()> {
+    let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     if version != journal::store::SCHEMA_VERSION {
         return Err(format!("Workspace requires journal schema {}; start its server or apply a workspace request first", journal::store::SCHEMA_VERSION).into());
     }
     Ok(())
+}
+
+/// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
+pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
+    snapshot(root, session, viewer, false)
 }
 
 pub(super) fn snapshot(
@@ -171,51 +173,11 @@ pub(super) fn snapshot(
 ) -> Result<View> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
-    current(&tx)?;
+    schema(&tx)?;
     if let Some(id) = session {
         load_session(&tx, id)?;
     }
-    let mut journal = journal::store::show_in(&tx, root, None)?;
-    for revision in journal.missions.iter_mut().flat_map(|m| &mut m.revisions) {
-        revision.amended = super::amendments::later(&tx, &revision.source)?;
-    }
-    // No gate table enriches nothing; other read failures fail the show.
-    let mut gates = HashMap::new();
-    let has_table = tx
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'workspace_report_gates'")?
-        .exists([])?;
-    if has_table {
-        let mut stmt =
-            tx.prepare("SELECT report,status,observation FROM workspace_report_gates")?;
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })?;
-        for row in rows {
-            let (report, status, observation) = row?;
-            gates.insert(report, (status, observation));
-        }
-    }
-    for task in &mut journal.tasks {
-        for report in &mut task.reports {
-            if let Some((status, observation)) = gates.get(&report.id) {
-                report.gate = Some(journal::Gate {
-                    status: match status.as_str() {
-                        "pass" => journal::GateStatus::Pass,
-                        "fail" => journal::GateStatus::Fail,
-                        "not_run" => journal::GateStatus::NotRun,
-                        other => {
-                            return Err(format!("Unknown stored gate status {other}").into());
-                        }
-                    },
-                    observation: observation.clone(),
-                });
-            }
-        }
-    }
+    let mut journal = history::journal(&tx, root)?;
     let sessions: Vec<Session> = journal::store::query(
         &tx,
         "SELECT document FROM workspace_sessions ORDER BY id",
@@ -227,50 +189,7 @@ pub(super) fn snapshot(
         .filter(|t| session.is_none_or(|s| t.session.as_deref() == Some(s)))
         .cloned()
         .collect();
-    let mut comments = Vec::new();
-    let mut statement = tx.prepare(&format!(
-        "WITH latest AS (SELECT comment, MAX(sequence) AS seq FROM workspace_amendments GROUP BY comment)
-         SELECT {},
-                c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit
-         FROM workspace_comments c LEFT JOIN latest ON latest.comment=c.id
-         LEFT JOIN workspace_amendments a ON a.sequence=latest.seq ORDER BY c.sequence",
-        super::amendments::FIELDS,
-    ))?;
-    let mut rows = statement.query([])?;
-    while let Some(row) = rows.next()? {
-        let thread = row.get_ref("thread")?.as_str()?;
-        if !threads.iter().any(|t| t.id == thread) {
-            continue;
-        }
-        let source: crate::conversations::Event =
-            serde_json::from_str(row.get_ref("source")?.as_str()?)?;
-        let amended = super::amendments::read(row)?;
-        comments.push(Comment {
-            sequence: row.get("sequence")?,
-            id: row.get("id")?,
-            thread: thread.into(),
-            actor: row.get("actor")?,
-            body: match &amended {
-                Some(a) => a.body.clone(),
-                None => row.get("original")?,
-            },
-            recorded_at: row.get("recorded_at")?,
-            source: journal::Source {
-                session: "ac.workspace".into(),
-                event: row.get("id")?,
-                snapshot: row.get("digest")?,
-            },
-            acknowledged_by: vec![],
-            images: super::images::from_content(source.content),
-            landing_review: source.kind == "landing_review",
-            source_kind: source.kind,
-            report: row.get("report")?,
-            report_commit: row.get("report_commit")?,
-            amended,
-            mark: super::board::generated::Mark::Covered,
-            main_at_write: source.record["main"] == true,
-        });
-    }
+    let mut comments = read_comments(&tx, &threads)?;
     let wiki = wiki::project(&tx, root, &threads)?;
     let frames: Vec<Frame> = journal::store::query(
         &tx,
@@ -293,6 +212,7 @@ pub(super) fn snapshot(
         &every,
         asked,
         super::repositories::placement::current(&tx)?,
+        super::worker::holdings::starts(root, &journal),
     );
     let decisions = super::board::decisions(&journal, &every, asked);
     let mut conditions = standing(&tx, root)?;
@@ -394,7 +314,8 @@ pub(super) fn snapshot(
             hold_details.insert(id.clone(), detail);
         }
     }
-    let idle_offer = super::idle_offer::project(&journal, &threads, &questions, &hold_details);
+    let idle_offer =
+        super::idle_offer::project(&journal, &threads, &questions, &goals, &hold_details);
     let links = super::links::all(&boards, &wiki, &repositories);
     let main_brief =
         super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?;
@@ -457,7 +378,6 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
     let conditions = serde_json::to_string(&standing(&tx, root)?)?;
     let count = serde_json::to_string(&super::duty::count(&tx)?)?;
     let overdue = super::promises::overdue_tag(&tx)?;
-    let schedules = serde_json::to_string(&super::schedule::project(&tx)?)?;
     let perf = serde_json::to_string(&super::perf::status(root))?;
     let machines = super::worker::machines::tag(root);
     let devices = super::push::devices::counts_readonly(root);
@@ -481,12 +401,13 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
                 .ok())
         })
         .collect::<Result<_>>()?;
+    // Schedules and their samples change only with this journal revision.
     let revision = storage::revision(root).map_or_else(
         |_| format!("{:?}", std::time::SystemTime::now()),
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{schedules}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
             .as_bytes(),
     ))
 }
@@ -497,4 +418,60 @@ pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
         "SELECT document FROM workspace_sessions WHERE id = ?1",
         id,
     )
+}
+
+pub(super) fn read_comments(tx: &Connection, threads: &[Thread]) -> Result<Vec<Comment>> {
+    comments_for(
+        tx,
+        &threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+    )
+}
+
+pub(super) fn comments_for(tx: &Connection, ids: &[&str]) -> Result<Vec<Comment>> {
+    // Order narrow sequence numbers before loading message bodies and attachments.
+    let mut comments = Vec::new();
+    let mut statement = tx.prepare(&format!(
+        "WITH latest AS (SELECT comment, MAX(sequence) AS seq FROM workspace_amendments GROUP BY comment)
+         SELECT {},
+                c.sequence,c.id,c.thread,c.actor,c.recorded_at,c.digest,c.source,c.report,c.report_commit
+         FROM workspace_comments c LEFT JOIN latest ON latest.comment=c.id
+         LEFT JOIN workspace_amendments a ON a.sequence=latest.seq
+         WHERE c.sequence IN (SELECT sequence FROM workspace_comments
+                              WHERE thread IN (SELECT t.id FROM json_each(?1) j JOIN workspace_threads t ON t.id=j.value))
+         ORDER BY c.sequence",
+        super::amendments::FIELDS,
+    ))?;
+    let mut rows = statement.query([serde_json::to_string(ids)?])?;
+    while let Some(row) = rows.next()? {
+        let thread = row.get_ref("thread")?.as_str()?;
+        let source: crate::conversations::Event =
+            serde_json::from_str(row.get_ref("source")?.as_str()?)?;
+        let amended = super::amendments::read(row)?;
+        comments.push(Comment {
+            sequence: row.get("sequence")?,
+            id: row.get("id")?,
+            thread: thread.into(),
+            actor: row.get("actor")?,
+            body: match &amended {
+                Some(a) => a.body.clone(),
+                None => row.get("original")?,
+            },
+            recorded_at: row.get("recorded_at")?,
+            source: journal::Source {
+                session: "ac.workspace".into(),
+                event: row.get("id")?,
+                snapshot: row.get("digest")?,
+            },
+            acknowledged_by: vec![],
+            images: super::images::from_content(source.content),
+            landing_review: source.kind == "landing_review",
+            source_kind: source.kind,
+            report: row.get("report")?,
+            report_commit: row.get("report_commit")?,
+            amended,
+            mark: super::board::generated::Mark::Covered,
+            main_at_write: source.record["main"] == true,
+        });
+    }
+    Ok(comments)
 }

@@ -117,7 +117,8 @@ fn exercise_queue(close_first: bool) {
     let hold = repo.join(".git/ac-landing-pending");
     // One publication lane: at most one recorded publisher, however many reports wait.
     let branches = || git(&["ls-remote", "--heads", "origin", "ac-report-*"]);
-    // Publications follow the lane: one new branch per turn; a waiting report is not rebuilt after a merge.
+    // Publications follow the lane: one new branch per turn. A report waiting for main's choice is
+    // rebuilt once main moves past its base; the commander's hold on decision-b keeps it parked.
 
     let store = w.store.clone();
     let lane = move || -> Vec<String> {
@@ -129,10 +130,11 @@ fn exercise_queue(close_first: bool) {
             .collect::<rusqlite::Result<_>>()
             .unwrap()
     };
-    // The second integration cannot capture its screen. The third can land while
-    // it yields, then only the second needs a new publication on the advanced base.
+    // The second integration cannot capture its screen. The third can land while it yields.
+    // Main has moved past decision-a's base, so it is integrated again and parks on the new base
+    // before the second needs a new publication there.
     let mut failed_screen_head = None;
-    for (turn, position) in [0usize, 1, 2, 3, 4, 3].into_iter().enumerate() {
+    for (turn, position) in [0usize, 1, 2, 3, 4, 0, 3].into_iter().enumerate() {
         let report = &reports[position];
         let index = position.saturating_sub(2);
         wait(&root, "PR creation", || root.join("created").exists());
@@ -225,6 +227,10 @@ fn exercise_queue(close_first: bool) {
         let mut comments = json!([{"id":12,"user":{"login":"spilist"},
             "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]);
         save("comments", comments.clone());
+        let name = ["decision-a", "decision-b", "first", "second", "third"][position];
+        let task = format!("ws-{name}-task");
+        let task = task.as_str();
+
         let current = [
             "ws-decision-a-report",
             "ws-decision-b-report",
@@ -257,6 +263,7 @@ fn exercise_queue(close_first: bool) {
                 fs::read_to_string(root.join("server.stderr")).unwrap_or_default()
             );
             assert_eq!(branches().lines().count(), turn + 1);
+            assert!(!helpers::notified(&w, task, &head), "still waiting for CI");
             // Fail each read once with Verify still active. A subsequent observation of
             // the same run proves the holder resumed before anybody else could publish.
             for prefix in [
@@ -321,10 +328,6 @@ fn exercise_queue(close_first: bool) {
         if index == 1 {
             git(&["push", "origin", &format!("+{head}:refs/pull/7/merge")]);
         }
-        let name = ["decision-a", "decision-b", "first", "second", "third"][position];
-        let task = format!("ws-{name}-task");
-        let task = task.as_str();
-
         if turn == 3 {
             failed_screen_head = Some(head.clone());
             wait(&root, "screen failure yields", || {
@@ -335,13 +338,13 @@ fn exercise_queue(close_first: bool) {
             assert!(!hold.exists() && !root.join("sent").exists());
             continue;
         }
-        if turn == 5 {
+        if turn == 6 {
             pause(&w, task, "pause-merge", "worker-b");
         }
         if index == 1 {
             web_trial(&root, &repo, &merged);
         }
-        if turn == 2 {
+        if turn <= 2 {
             // External review has arrived, but main has yet to interpret it.
             wait(&root, "main review pending", || {
                 w.show()["comments"].as_array().unwrap().iter().any(|c| {
@@ -351,22 +354,15 @@ fn exercise_queue(close_first: bool) {
             assert_eq!(lane(), vec![current.to_owned()]);
             assert_eq!(branches().lines().count(), turn + 1);
         }
-        super::decide(&w, task, current, "worker-b", "pass");
-        if turn < 2 {
-            let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-            wait(&root, "decision parked", || {
-                db.query_row(
-                    "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.ready')=0",
-                    [],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap()
-                    == turn as i64 + 1
-            });
+        assert!(!helpers::notified(&w, task, &head), "undecided");
+        helpers::judge(&w, task, current, &head, turn == 5);
+        if position < 2 {
+            // Turn 5 parks decision-a again on the new base; decision-b's hold keeps it unpublished.
+            helpers::parked(&mut w, &root, turn.min(1) + 1, turn == 1, task, &head);
             assert!(!hold.exists() && !root.join("sent").exists());
             continue;
         }
-        if turn == 5 {
+        if turn == 6 {
             handoff_while_waiting(
                 &mut w,
                 &root,
@@ -385,7 +381,7 @@ fn exercise_queue(close_first: bool) {
             assert_eq!(screens["outcome"], "no visible change");
             assert_eq!(screens["photos"].as_array().unwrap().len(), 12);
         }
-        if turn == 5 {
+        if turn == 6 {
             comments
                 .as_array_mut()
                 .unwrap()
@@ -403,7 +399,7 @@ fn exercise_queue(close_first: bool) {
         let sent: Value = serde_json::from_slice(&fs::read(root.join("sent")).unwrap()).unwrap();
         assert_eq!(sent["sha"], head);
         green(&merged);
-        if turn == 5 {
+        if turn == 6 {
             let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
             let reason = "Installation decision no longer clear";
             let original = fs::read(&hold).unwrap();
@@ -437,7 +433,7 @@ fn exercise_queue(close_first: bool) {
             twice(&root, "polls");
             assert!(!w.store.join("landing-install.json").exists() && hold.exists());
             decide("late-block", "blocker");
-            w.apply("clear-install", "commander", json!({"operation":"withdraw_question","thread":task,"question":"pause-install","reason":"Settled"}));
+            w.apply("clear-install", "commander", json!({"operation":"withdraw_question","thread":helpers::elsewhere(&w),"question":"pause-install","reason":"Settled"}));
             wait(&root, "late main blocker", || {
                 log().contains("Installation review held")
             });

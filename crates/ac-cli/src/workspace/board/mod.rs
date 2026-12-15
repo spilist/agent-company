@@ -357,15 +357,17 @@ pub fn decisions(
                 Target::Task { id } => journal.tasks.iter().find(|t| t.id == *id),
                 _ => None,
             };
-            listed(q.state, work.map(|t| t.state.phase)).then_some((q, thread))
+            listed(q.state, work.map(|t| t.state.phase)).then_some((q, thread, work))
         })
-        .map(|(asked, thread)| {
+        .map(|(asked, thread, work)| {
             let goal = generated::goal_of(&object(&thread.target), &missions, &works);
             let mission = goal
                 .as_ref()
                 .and_then(|id| journal.missions.iter().find(|m| &m.id == id));
+            // A decision on a task stands with the product its work runs in, as the task does.
+            let ran = work.and_then(|task| task.repository.clone());
             Decision {
-                repository: mission.map(|m| repository::repository_of(&None, &m.repository)),
+                repository: mission.map(|m| repository::repository_of(&ran, &m.repository)),
                 goal,
                 question: asked.question.id.clone(),
                 thread: thread.id.clone(),
@@ -379,6 +381,7 @@ pub fn goals(
     threads: &[Thread],
     questions: &[QuestionView],
     mut placements: HashMap<String, placement::Placement>,
+    mut starts: HashMap<String, StartHold>,
 ) -> Vec<Goal> {
     let asks: Vec<_> = questions
         .iter()
@@ -405,6 +408,17 @@ pub fn goals(
                     };
                     let undecided = asked(false);
                     let square = generated::condition_square(task.state.phase, undecided);
+                    let start = starts.remove(&task.id);
+                    let mut standing = generated::work_label(
+                        asked(true),
+                        undecided,
+                        start.is_some(),
+                        start.as_ref().is_some_and(|hold| hold.kind == "unread"),
+                        task.state.phase,
+                    );
+                    if let Some(hold) = start.as_ref().filter(|hold| !hold.who.is_empty()) {
+                        standing = format!("{standing} · {}", hold.who);
+                    }
                     GoalWork {
                         repository: repository::repository_of(
                             &task.repository,
@@ -422,8 +436,9 @@ pub fn goals(
                         judge: task.requirements().consumer.clone(),
                         phase: task.state.phase,
                         label: generated::phase_label(task.state.phase),
-                        standing: generated::work_label(asked(true), undecided, task.state.phase),
+                        standing,
                         undecided,
+                        start,
                     }
                 })
                 .collect();

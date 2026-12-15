@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { expectState, Fixture, recordState } from './workspace-fixture.ts';
 
 async function company(f: Fixture, page: Page) {
   await f.connect(page);
@@ -84,12 +84,12 @@ test('the first screen in the atlas shares edges and surfaces at phone and deskt
 
 const order = async (page: Page) => page.evaluate(() => {
   const pick = (sel: string) => document.querySelector(`main ${sel}`);
-  const seq = [pick('form[aria-label="New request composer"]'), pick('[aria-label="Decisions waiting for you"]'), pick('[aria-label="Goals"]'), pick('[aria-label="Waiting"]'), pick('[aria-label="Open promises"]'), pick('[aria-label="Whiteboards"]')];
+  const seq = [pick('form[aria-label="New request composer"]'), pick('[aria-label="Decisions waiting for you"]'), pick('[aria-label="Products"]'), pick('[aria-label="Goals"]'), pick('[aria-label="Waiting"]'), pick('[aria-label="Open promises"]'), pick('[aria-label="Whiteboards"]')];
   const ordered = seq.filter(Boolean) as HTMLElement[];
-  return ordered.length >= 4 && ordered.every((el, i, all) => i === 0 || (all[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+  return ordered.length >= 5 && ordered.every((el, i, all) => i === 0 || (all[i - 1].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
 });
 
-test('level 0 is ordered: new request, decisions, goals, waiting, promises, boards', async ({ page }) => {
+test('level 0 is ordered: new request, decisions, products, goals, waiting, promises, boards', async ({ page }) => {
   test.setTimeout(90000);
   const f = new Fixture();
   try {
@@ -274,14 +274,20 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     const ownReport = await report(own);
 
     // The phone's first read stays light: no full board request and no Goals until asked.
-    const views: string[] = [];
-    page.on('request', r => { if (r.url().endsWith('/api/state')) views.push(r.headers()['ac-view'] ?? ''); });
+    // Leave the previous full-board document and its polling before arming this measurement.
+    await page.goto('about:blank');
+    const views = recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
     const rest = page.getByRole('button', { name: 'Open new request, goals and conversations', exact: true });
     await expect(rest).toBeVisible();
     await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toHaveCount(0);
-    expect(views.every(v => v === 'first'), `views before the tap: ${views.join(',')}`).toBe(true);
+    await expectState(views, 'first');
+    const beforeTap = views.length;
     await rest.click();
+    await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
+    await expectState(views, 'first', 'board');
+    const firstBoard = views.findIndex(v => v.view === 'board');
+    expect(firstBoard, `views through the tap: ${JSON.stringify(views)}`).toBeGreaterThanOrEqual(beforeTap);
 
     const pages = [page, await desk.newPage()];
     await pages[1]!.goto(`${f.origin}/agent-company/`);

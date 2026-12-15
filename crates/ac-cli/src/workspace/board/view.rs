@@ -19,7 +19,8 @@ pub struct Decision {
     pub thread: String,
     /// The mission the question's conversation is about, directly or through its task.
     pub goal: Option<String>,
-    /// The repository of that goal; none for a question about main, a session or a document.
+    /// The repository its task runs in, or else that of its goal; none for a question about main,
+    /// a session or a document.
     pub repository: Option<String>,
 }
 
@@ -66,6 +67,35 @@ pub struct GoalWork {
     pub undecided: bool,
     /// The task's numbered completion conditions, each drawn as one square.
     pub conditions: Vec<GoalCondition>,
+    /// Why ready work is not offered although the journal keeps it ready (Lean `workLabel`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<StartHold>,
+}
+
+/// A ready task a new start would refuse: the holder `resume::already_held` finds in the slot or
+/// peer ledgers, or ledgers that could not be read. Every reader shows the same grounds and next action.
+#[derive(Debug, Serialize)]
+pub struct StartHold {
+    /// `slot`, `peer` or `unread`.
+    pub kind: &'static str,
+    pub by: String,
+    #[serde(skip)]
+    pub who: String,
+    pub grounds: String,
+    pub next: String,
+}
+
+impl StartHold {
+    pub fn unread(error: &str) -> Self {
+        Self {
+            kind: "unread",
+            by: "기록 없음".to_owned(),
+            who: String::new(),
+            grounds: format!("start holdings unread: {error}"),
+            next: "the next read retries; if it persists, main checks ac slot list and the peer ledger"
+                .to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]

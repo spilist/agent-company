@@ -534,10 +534,13 @@ pub fn wiki_owed_label(owner: &str, proposed: bool) -> String {
 }
 
 /// The words a goal's work is listed with. A question the viewer must answer replaces them, and
-/// another unsettled question comes before them; reported work awaits its judge.
+/// another unsettled question comes before them; reported work awaits its judge. Ready work stays
+/// ready in the journal, but a new start refuses it while an earlier start still holds it in the slot
+/// or peer ledgers (`resume::already_held`), or when those ledgers were not read, so it is not
+/// offered for pickup.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn work_label(yours: bool, asked: bool, phase: Phase) -> String {
+pub fn work_label(yours: bool, asked: bool, held: bool, unread: bool, phase: Phase) -> String {
     if yours {
         "Your decision".to_owned()
     } else {
@@ -547,6 +550,10 @@ pub fn work_label(yours: bool, asked: bool, phase: Phase) -> String {
             "".to_owned()
         }), (if phase == Phase::Reported {
             "Awaiting judgement".to_owned()
+        } else if (phase == Phase::Ready) && unread {
+            "Start holdings unread".to_owned()
+        } else if (phase == Phase::Ready) && held {
+            "Held by an earlier start".to_owned()
         } else {
             phase_label(phase)
         })].concat()
@@ -1040,7 +1047,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "also_needs_me" => also_needs_me(&<Thread>::read(&args[0])).show(),
         "phase_label" => phase_label(Case::read(&args[0])).show(),
         "wiki_owed_label" => wiki_owed_label(&<String>::read(&args[0]), Case::read(&args[1])).show(),
-        "work_label" => work_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "work_label" => work_label(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "status_name" => status_name(Case::read(&args[0])).show(),
         "status_label" => status_label(Case::read(&args[0]), Case::read(&args[1])).show(),
         "mark" => mark(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

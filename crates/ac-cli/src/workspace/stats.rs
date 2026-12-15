@@ -87,7 +87,7 @@ pub struct Stats {
 pub(super) fn read(root: &std::path::Path, viewer: Option<&str>) -> super::Result<Stats> {
     let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
-    super::store::current(&tx)?;
+    super::store::schema(&tx)?;
     let journal = crate::journal::store::show_in(&tx, root, None)?;
     let every = super::threads::all(&tx)?;
     let questions = super::conversation::questions(&tx, &every, viewer)?;

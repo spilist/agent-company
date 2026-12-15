@@ -1,13 +1,12 @@
-//! The installation decision read from `workspace show`; the rules are in Landing.lean.
+//! The installation decision read from the landing decision view; the rules are in Landing.lean.
 use super::{Result, generated, rows, screens};
 use serde_json::{Value, json};
 
 /// Whether the commander's linked answer to `q` chose exactly `option`, directly or by recognition.
-fn commander_chose(view: &Value, task: &str, q: &Value, option: &str) -> Result<bool> {
-    Ok(q["state"] == "answered"
-        && rows(view, "comments")?.iter().any(|c| {
-            c["thread"] == task
-                && c["actor"] == "commander"
+fn commander_chose(comments: &[&Value], q: &Value, option: &str) -> bool {
+    q["state"] == "answered"
+        && comments.iter().any(|c| {
+            c["actor"] == "commander"
                 && c["id"] == q["answer"]
                 && (if q["recognition"].is_null() {
                     c["body"] == option
@@ -17,7 +16,7 @@ fn commander_chose(view: &Value, task: &str, q: &Value, option: &str) -> Result<
                         && c["source"]["snapshot"].is_string()
                         && c["source"]["snapshot"] == q["recognition"]["digest"]
                 })
-        }))
+        })
 }
 
 /// The install option a question offers, `Install <commit>`, if any.
@@ -36,13 +35,28 @@ pub(in crate::workspace::landing) fn decision_for(
     requested: bool,
     head: &str,
 ) -> Result<bool> {
+    Ok(installation(view, task, report, screens, requested, head)?.clear)
+}
+
+pub(in crate::workspace::landing) struct Installation {
+    pub clear: bool,
+    pub needs_main: bool,
+}
+
+pub(in crate::workspace::landing) fn installation(
+    view: &Value,
+    task: &str,
+    report: &Value,
+    screens: &Value,
+    requested: bool,
+    head: &str,
+) -> Result<Installation> {
     let target = json!({"kind":"task","id":task});
-    let comments = rows(view, "comments")?;
-    let comment = |id: &Value| {
-        comments
-            .iter()
-            .find(|c| c["thread"] == task && c["id"] == *id)
-    };
+    let comments: Vec<_> = rows(view, "comments")?
+        .iter()
+        .filter(|c| c["thread"] == task)
+        .collect();
+    let comment = |id: &Value| comments.iter().find(|c| c["id"] == *id);
     let questions = rows(view, "questions")?;
     let mut pending = false;
     let mut unsettled = false;
@@ -53,6 +67,9 @@ pub(in crate::workspace::landing) fn decision_for(
     for q in questions {
         let direct = q["thread"] == task;
         let related = direct || rows(q, "affects")?.contains(&target);
+        if !related {
+            continue;
+        }
         let superseded = !q["superseded_by"].is_null();
         let for_commander = q["respondent"] == "commander";
         pending |= generated::blocks_landing(
@@ -93,10 +110,15 @@ pub(in crate::workspace::landing) fn decision_for(
                 false,
                 for_commander && !q["answer"].is_null(),
                 true,
-                commander_chose(view, task, q, option)?,
+                commander_chose(&comments, q, option),
             );
         }
         let offers = same && offered == Some(expected.as_str());
+        // AcLanding.ineligible_question_keeps_earlier. Cross-thread holds and
+        // older commander decisions above still apply to this task.
+        if !offers || superseded {
+            continue;
+        }
         let shown = screens::illustrated(screens, q);
         // An open or stale install question still counts as not approved, unless the commander withdrew it.
         commander = generated::latest_decision(
@@ -105,7 +127,7 @@ pub(in crate::workspace::landing) fn decision_for(
             superseded,
             for_commander && q["withdrawal"]["actor"] != "commander",
             offers,
-            shown && commander_chose(view, task, q, &expected)?,
+            shown && commander_chose(&comments, q, &expected),
         );
         let asked = comment(&q["id"]);
         let answer = comment(&q["answer"]).filter(|c| {
@@ -115,9 +137,7 @@ pub(in crate::workspace::landing) fn decision_for(
             .and_then(|a| a["sequence"].as_i64())
             .is_some_and(|at| {
                 !comments.iter().any(|c| {
-                    c["thread"] == task
-                        && c["actor"] == "commander"
-                        && c["sequence"].as_i64().is_none_or(|n| n > at)
+                    c["actor"] == "commander" && c["sequence"].as_i64().is_none_or(|n| n > at)
                 })
             });
         let eligible = !for_commander
@@ -138,13 +158,14 @@ pub(in crate::workspace::landing) fn decision_for(
             shown && answer.is_some_and(|c| c["body"] == expected.as_str()),
         );
     }
-    Ok(generated::install_clear(
-        pending,
-        screens::changed(screens).unwrap_or(false),
-        requested,
-        held == Some(false),
-        unsettled,
-        commander,
-        main,
-    ))
+    let screen = screens::changed(screens).unwrap_or(false);
+    let held = held == Some(false);
+    Ok(Installation {
+        clear: generated::install_clear(
+            pending, screen, requested, held, unsettled, commander, main,
+        ),
+        needs_main: generated::needs_main_install(
+            pending, screen, requested, held, unsettled, commander, main,
+        ),
+    })
 }

@@ -514,7 +514,7 @@ Every starter on the controller, the seat loop, the resume supervisor, a hand st
 A host holds at most one reservation that is not registered, and asking again returns it.
 A missing answer changes nothing on the peer, which sends the same request on the next tick.
 The controller never releases a reservation because of time or silence; the [model](../../journal/spec/PeerStart.tla) shows that dropping one on silence, letting another host finish it, not fencing it, or letting two ticks of one peer open windows for the same reply can run two CLIs for one task.
-The seat reason names a task held by a peer, with the worker, host and time.
+The seat reason names a task held by a peer, with the worker, host and time, or by a local slot, with the worker, slot and start time; the board shows the same grounds on that task and keeps it out of the idle offer.
 Only after confirming that the peer's CLI stopped may main release the reservation by sending that host's finish on the controller:
 
 ```sh

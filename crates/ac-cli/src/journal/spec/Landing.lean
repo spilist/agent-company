@@ -74,6 +74,13 @@ settled it, or it belongs to an older report and was withdrawn. A stale question
 def commanderUnsettled (forCommander related answered settled thisReport outstanding : Bool) : Bool :=
   forCommander && related && !answered && !settled && (thisReport || outstanding)
 
+/-- A question outside this task and its affects list cannot hold the task.
+It can still be the successor settling a different question. -/
+theorem unrelated_question_cannot_hold (s u c m f a settled outstanding : Bool) :
+    blocksLanding false s u c m = false ∧
+    commanderUnsettled f false a settled false outstanding = false := by
+  simp [blocksLanding, commanderUnsettled]
+
 /-- A replacement carries a commander question only when it is also for the commander and, for an
 installation question, asks the same report's exact install option again. Anything else, including
 another head, leaves the original in force. -/
@@ -134,6 +141,21 @@ theorem changed_pixels_need_a_choice (pending requested held unsettled : Bool) :
 
 theorem routine_without_records_is_clear :
     installClear false false false false false none none = true := by rfl
+
+/-- A hold is itself a choice. Only an outstanding installation choice without
+a pending question or a commander reservation belongs to main. -/
+def needsMainInstall (pending screen requested held unsettled : Bool)
+    (commander main : Option Bool) : Bool :=
+  !pending && (screen || requested) && !held && !unsettled &&
+    commander.isNone && main.isNone
+
+theorem notice_requires_missing_choice (p s r h u : Bool) (c m : Option Bool)
+    (wake : needsMainInstall p s r h u c m = true) :
+    installClear p s r h u c m = false ∧ p = false ∧ h = false ∧ u = false ∧
+      c = none ∧ m = none := by
+  simp [needsMainInstall, and_assoc] at wake
+  obtain ⟨rfl, need, rfl, rfl, rfl, rfl⟩ := wake
+  rcases need with a | a <;> simp [installClear, decisionClear, installDecision, a]
 
 def manualClear (currentReport decision mainGreen mergeable reviewed verified : Bool) : Bool :=
   currentReport && decision && mainGreen && mergeable && reviewed && verified
@@ -227,6 +249,30 @@ theorem serial_repair_requires_finding (held proven installed conflict blocker o
       ci = some "cancelled" ∨ ci = some "startup_failure" ∨ ci = some "timed_out") := by
   simp only [serialAction] at h
   split at h <;> grind
+
+/-- A parked decision waits only on the base it was integrated on. When main has moved past it,
+it may re-enter the lane if its only blocker is main's missing choice and no other report already
+waits for main's choice on the current base. A moved base is known only from local Git; an unknown
+base keeps the wait. Re-entry builds a new integration, so no earlier approval applies to it. -/
+def serialParked (clear needsMain moved otherAwaiting : Bool) : Bool :=
+  !clear && !(needsMain && moved && !otherAwaiting)
+
+theorem serial_reentry_exactly (clear needsMain moved other : Bool) :
+    serialParked clear needsMain moved other = false ↔
+      clear = true ∨ (needsMain = true ∧ moved = true ∧ other = false) := by
+  cases clear <;> simp [serialParked, and_assoc]
+
+/-- A report re-enters only without a pending question, a commander hold or unsettled
+question, and without any recorded commander or main choice. -/
+theorem reentry_preserves_every_recorded_hold (p s r h u : Bool) (c m : Option Bool)
+    (moved other : Bool)
+    (free : serialParked false (needsMainInstall p s r h u c m) moved other = false) :
+    p = false ∧ h = false ∧ u = false ∧ c = none ∧ m = none ∧ moved = true ∧ other = false := by
+  cases hn : needsMainInstall p s r h u c m
+  · simp [serialParked, hn] at free
+  · obtain ⟨-, rfl, rfl, rfl, rfl, rfl⟩ := notice_requires_missing_choice p s r h u c m hn
+    simp [serialParked, hn] at free
+    exact ⟨rfl, rfl, rfl, rfl, rfl, free.1, free.2⟩
 
 /-- Scan in delivery order after the reservation and any in-flight publication.
 A candidate must improve strictly on the current choice to displace it. -/
@@ -405,6 +451,8 @@ rust_module rules where
   emit_fn commanderUnsettled
   emit_fn installDecision
   emit_fn installClear
+  emit_fn needsMainInstall
+  emit_fn serialParked
   emit_fn displacesCommander
   emit_fn manualClear
   emit_fn reviewReplay

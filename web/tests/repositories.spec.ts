@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { products } from '../src/products.ts';
 import { Fixture } from './workspace-fixture.ts';
 
 for (const width of [390, 1280]) test(`one goal shows the repository of its other work at ${width}px`, async ({ browser }, info) => {
@@ -270,5 +271,182 @@ test('Back does not restore the same document address under a different account'
     await expect(file).toBeHidden();
     await expand.click();
     await expect(file).toHaveAttribute('href', original!);
+  } finally { await f.close(); }
+});
+
+// The commander's photograph: every goal belongs to ac, overlord's work hangs under an ac goal,
+// terminal-kit has only accepted work for that goal (overlord's shape on the live board), a fourth
+// product has nothing, and the board of everything else holds most conversations.
+async function skewed(f: Fixture) {
+  for (const slug of ['overlord', 'terminal-kit', 'blog']) await f.apply('commander', { operation: 'repository', slug, remote: null, reason: 'Another product of the company.' });
+  const open = async (title: string) => (await f.apply('commander', { operation: 'open', title, body: title, requirements: '1. It reads.', session: null, consumer: 'commander' })).result.object as string;
+  // Work is added in the conversation that opened its goal.
+  const opener = (task: string) => f.show().comments.find(c => c.body === f.show().journal.tasks.find(t => t.id === task)!.revisions[0].title)!.thread;
+  const board = await open('Keep the board readable');
+  await f.enroll();
+  const phone = await open('Find my turn on the phone');
+  const missionOf = (task: string) => f.show().journal.tasks.find(t => t.id === task)!.mission;
+  const work = async (task: string, title: string, repository: string, consumer = 'commander') => {
+    const thread = opener(task);
+    return (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: missionOf(task), mission_revision: 1, repository, title, requirements: '1. It holds.', consumer, session: null })).result.object as string;
+  };
+  const report = async (task: string) => {
+    const take = await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected });
+    return (await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Delivered.', evidence: [{ reference: 'fixture', observation: 'Observed.' }] })).result.key as string;
+  };
+  const accept = async (task: string) => { const reported = await report(task); return f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: reported, verdict: 'accept', summary: 'Inspected.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Nothing changed.\nRuled out by reading the result.' }] }); };
+  const ask = (thread: string, body: string) => f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null });
+  const contrast = await work(phone, 'Terminal contrast in light mode', 'overlord');
+  const upstream = await work(phone, 'Upstream the security fix', 'overlord');
+  const lag = await work(phone, 'Measure overlord input lag', 'overlord', 'fixture-claude');
+  const asked = await work(phone, 'Choose the overlord keyboard', 'overlord');
+  const kit = [await work(phone, 'Kit colours', 'terminal-kit'), await work(phone, 'Kit fonts', 'terminal-kit')];
+  await accept(contrast); await accept(upstream); for (const task of kit) await accept(task);
+  // A goal closed with its question still open stays in the overview.
+  await ask(board, 'Keep the old board address?'); await accept(board);
+  for (const title of ['Fold the retro', 'Name the areas', 'Keep links']) await accept(await work(phone, title, 'ac'));
+  await report(lag);
+  // This conversation needs the viewer's attention while a different session judges it.
+  await f.apply('fixture-codex', { operation: 'frame', thread: lag, basis: f.thread(lag).basis, title: 'Input lag', summary: 'Review the measurement.', next: 'Check the timing.', attention: 'commander', links: [], evidence: [] });
+  const mine = await work(phone, 'Review terminal focus', 'overlord');
+  await report(mine);
+  await ask(asked, 'Which keyboard does the terminal keep?');
+  for (let i = 1; i <= 6; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Retro ${i}`, session: 'fixture-codex' });
+  return { board, phone, contrast, upstream, lag, mine, asked, kit };
+}
+
+const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
+
+test('the company shows each product with its decisions, owners, linked work and latest acceptances without entering it', async ({ browser }, info) => {
+  test.setTimeout(180000);
+  const f = new Fixture();
+  try {
+    await f.start();
+    const t = await skewed(f);
+    const view = f.show();
+    // Each goal stays with ac; the work run elsewhere is counted once, where it ran.
+    expect(view.goals.map(g => g.repository)).toEqual(['ac', 'ac']);
+    expect(view.goals.find(g => g.title === 'Find my turn on the phone')!.met).toBe(7);
+    expect(view.goals.find(g => g.title === 'Keep the board readable')!.closed).toBe(true);
+    expect(view.decisions!.map(d => d.repository)).toEqual(['ac', 'overlord']);
+    for (const task of [t.mine, t.lag]) expect(view.threads.find(row => row.id === task)!.status.needs_me).toBe(true);
+    expect(view.waiting).toContainEqual(expect.objectContaining({ kind: 'work', thread: t.mine, session: view.actor }));
+    expect(view.waiting).toContainEqual(expect.objectContaining({ kind: 'work', thread: t.lag, session: 'fixture-claude' }));
+    // For a session viewer, a separate commander wait must not read as another “You”.
+    const judge = products({ ...view, actor: 'fixture-claude' });
+    const judged = judge.find(p => p.slug === 'overlord')!;
+    expect(judged.accepted.find(item => item.work.task === t.contrast)!.accepted?.by).toBe('Commander');
+    expect(judged.owners).toEqual([
+      { who: 'You', count: 3 }, { who: 'Commander', count: 1 },
+    ]);
+    for (const label of ['You', 'Commander', 'Unassigned']) {
+      const named = products({ ...view, sessions: view.sessions.map(s => s.id === 'fixture-claude' ? { ...s, label } : s) });
+      expect(named.find(p => p.slug === 'overlord')!.owners).toContainEqual({ who: `${label} (fixture-claude)`, count: 1 });
+    }
+    // If both reports go to distinct sessions with the same label, keep both counts.
+    const peers = products({ ...view,
+      sessions: view.sessions.map(session => ({ ...session, label: 'Reviewer' })),
+      waiting: view.waiting!.map(row => row.thread === t.mine ? { ...row, session: 'fixture-codex' } : row),
+    });
+    const owners = peers.find(p => p.slug === 'overlord')!.owners;
+    expect(owners).toHaveLength(3);
+    expect(owners).toEqual(expect.arrayContaining([
+      { who: 'You', count: 3 }, { who: 'Reviewer (fixture-codex)', count: 1 }, { who: 'Reviewer (fixture-claude)', count: 1 },
+    ]));
+    for (const [width, height, touch] of [[390, 844, true], [1280, 800, false]] as const) {
+      const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+      const page = await context.newPage();
+      await f.connect(page);
+      const overlord = region(page, 'overlord repository'), ac = region(page, 'ac repository'), kit = region(page, 'terminal-kit repository'), blog = region(page, 'blog repository');
+      // Decisions come first, then products, then goals.
+      const top = async (name: string) => (await page.locator('main').getByRole('region', { name, exact: true }).boundingBox())!.y;
+      expect(await top('Decisions waiting for you')).toBeLessThan(await top('ac repository'));
+      expect(await top('blog repository')).toBeLessThan(await top('Goals'));
+      // overlord has no goal of its own, yet shows its decision, its judge and the work it ran for ac.
+      await expect(overlord).toContainText('0 open goals · 5 conversations');
+      await expect(overlord.locator('[data-next]')).toHaveText('Waiting on You 3 · fixture-claude 1');
+      await expect(overlord.locator('[data-linked] li')).toHaveCount(3);
+      await expect(overlord.locator(`[data-linked] [data-task="${t.lag}"]`)).toContainText('Awaiting judgement · for Find my turn on the phone in ac');
+      await expect(overlord.locator('[data-accepted] li')).toHaveCount(2);
+      await expect(overlord.locator(`[data-accepted] [data-task="${t.contrast}"]`)).toContainText(/accepted .* by You · for Find my turn on the phone in ac/);
+      // ac counts its goals, the closed one still awaiting a decision, and its own acceptances only.
+      await expect(ac).toContainText('1 open goal · 1 closed awaiting a decision');
+      await expect(ac.locator('[data-next]')).toHaveText('Waiting on You 1');
+      await expect(ac).toContainText('4 accepted here');
+      await expect(ac.locator('[data-accepted] li')).toHaveCount(3);
+      await page.locator('.products').screenshot({ path: info.outputPath(`products-default-${width}.png`) });
+      await expect(ac.locator(`[data-task="${t.contrast}"]`)).toHaveCount(0);
+      await ac.getByRole('button', { name: 'Show 1 more', exact: true }).click();
+      await expect(ac.locator('[data-accepted] li')).toHaveCount(4);
+      // A product with only accepted work for another product's goal is one line that still opens all of it.
+      await expect(kit).toContainText(/No open goal or work · Accepted Kit (colours|fonts) .* · for Find my turn on the phone in ac/);
+      await expect(kit).toHaveClass(/quiet/);
+      await kit.screenshot({ path: info.outputPath(`kit-default-${width}.png`) });
+      await kit.getByRole('button', { name: 'All 2 accepted here', exact: true }).click();
+      await expect(kit.locator('[data-accepted] li')).toHaveCount(2);
+      // Every accepted task is listed once across the products: as many as the goals have met.
+      expect(await page.locator('.products [data-accepted] li').count()).toBe(view.goals.reduce((n, g) => n + g.met, 0));
+      // A product with nothing is one line.
+      await expect(blog).toContainText('No open goal or work');
+      expect((await blog.boundingBox())!.height).toBeLessThan(100);
+      // Conversations outside the products are folded.
+      const other = region(page, 'Everything else whiteboard');
+      const fold = other.locator('details');
+      // A scheduled retro can arrive during this test. Read the label and its rows together.
+      const [label, count] = await fold.evaluate(el => [el.querySelector('summary')?.textContent, el.querySelectorAll('a').length] as const);
+      expect(label).toBe(`${count} conversations`);
+      await page.locator('.products').screenshot({ path: info.outputPath(`products-${width}.png`) });
+      await other.screenshot({ path: info.outputPath(`other-${width}.png`) });
+      await fold.locator('summary').click();
+      for (let i = 1; i <= 6; i++) await expect(fold.getByRole('link', { name: new RegExp(`^Retro ${i}\\b`) })).toBeVisible();
+      // The open-goal count goes to that product's goals in Goals.
+      await ac.getByRole('button', { name: /^1 open goal/ }).click();
+      await expect(page.locator(`.goals [data-goal="${view.goals.find(g => !g.closed)!.mission}"]`)).toBeInViewport();
+      // A linked row opens the original conversation of its work, with the report and its acceptance.
+      await overlord.locator(`[data-accepted] [data-task="${t.contrast}"] a`).click();
+      const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+      await expect(pane).toContainText('Terminal contrast in light mode');
+      await expect(pane).toContainText('accept · Inspected.');
+      await page.screenshot({ path: info.outputPath(`conversation-${width}.png`) });
+      // Inside a product the rows of the work run there are listed, and not inside the goal's product.
+      await page.goto(`${f.origin}/agent-company/overlord`);
+      await expect(page.locator('[data-decision]')).toHaveCount(1);
+      await expect(page.getByRole('region', { name: 'Waiting', exact: true })).toContainText('Measure overlord input lag');
+      await page.goto(`${f.origin}/agent-company/ac`);
+      await expect(page.locator('[data-decision]')).toHaveCount(1);
+      await expect(page.getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
+      // When only the later acceptance lost its assessment, the dated one is not called the latest.
+      const [later, earlier] = products(view).find(p => p.slug === 'terminal-kit')!.accepted;
+      expect(earlier.accepted!.at <= later.accepted!.at).toBe(true);
+      const mixed = view.journal.tasks.map(task => task.id === later.work.task ? { ...task, assessments: [] } : task);
+      await page.route('**/api/state', route => route.fulfill({ json: { ...view, journal: { ...view.journal, tasks: mixed } } }));
+      await page.goto(`${f.origin}/agent-company/`);
+      await f.whole(page);
+      await expect(kit.locator('.state')).toContainText(new RegExp(`^No open goal or work · Accepted ${earlier.work.title} \\S.* · for Find my turn on the phone in ac`));
+      await expect(kit.locator('.state time')).toHaveAttribute('datetime', earlier.accepted!.at);
+      await expect(kit.locator('.state a').first()).toHaveAttribute('href', new RegExp(`/${earlier.work.task}$`));
+      await expect(kit.locator('.state')).not.toContainText('acceptance time not recorded');
+      await expect(page.locator('.products')).not.toContainText('Latest');
+      await kit.screenshot({ path: info.outputPath(`mixed-${width}.png`) });
+      await kit.getByRole('button', { name: 'All 2 accepted here', exact: true }).click();
+      for (const item of [earlier, later]) await expect(kit.locator(`[data-accepted] [data-task="${item.work.task}"] a`)).toHaveAttribute('href', new RegExp(`/${item.work.task}$`));
+      await expect(kit.locator(`[data-accepted] [data-task="${earlier.work.task}"] time`)).toHaveAttribute('datetime', earlier.accepted!.at);
+      await expect(kit.locator(`[data-accepted] [data-task="${earlier.work.task}"]`)).toContainText(/accepted .* by You/);
+      await expect(kit.locator(`[data-accepted] [data-task="${later.work.task}"]`)).toContainText('acceptance time not recorded');
+      await kit.screenshot({ path: info.outputPath(`mixed-all-${width}.png`) });
+      await kit.locator(`[data-accepted] [data-task="${later.work.task}"] a`).click();
+      await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true })).toContainText(later.work.title);
+      // Without matching assessments, phase still establishes acceptance but cannot establish recency.
+      const tasks = view.journal.tasks.map(task => ({ ...task, assessments: [] }));
+      await page.route('**/api/state', route => route.fulfill({ json: { ...view, journal: { ...view.journal, tasks } } }));
+      await page.goto(`${f.origin}/agent-company/`);
+      await f.whole(page);
+      await expect(kit.locator('.state')).toContainText(/Kit (colours|fonts) · acceptance time not recorded/);
+      await expect(overlord.locator('[data-accepted] li')).toHaveCount(2);
+      await expect(overlord.locator('[data-accepted]')).toContainText('acceptance time not recorded');
+      await expect(page.locator('.products')).not.toContainText('Latest accepted');
+      await kit.screenshot({ path: info.outputPath(`undated-${width}.png`) });
+      await context.close();
+    }
   } finally { await f.close(); }
 });

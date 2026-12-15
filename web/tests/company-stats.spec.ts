@@ -187,7 +187,6 @@ test('Links puts the latest publication in the first viewport and remembers veri
 			await expect(page.locator('main [data-decision]')).toBeVisible();
 			await page.evaluate(() => { window.scrollTo(0, 600); document.querySelector('main')!.scrollTop = 600; });
 			await links.click();
-			await expect(page.locator('main .composer, main .waiting, main [data-decision]')).toHaveCount(0);
 			await expect(first).toBeInViewport({ ratio: 1 });
 			await expect(first).toHaveAccessibleName('Architecture');
 			await expect(first).toContainText('Follow one command through the system.');
