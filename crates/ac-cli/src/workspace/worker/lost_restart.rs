@@ -177,7 +177,8 @@ impl Restart<'_> {
                             && json!(p.session_id) == session["provider_session"]
                     })
             });
-        let referenced = tree.is_dir() && !slots::unreferenced(&tree)?;
+        // A tree Git cannot read proves nothing and keeps the slot.
+        let referenced = tree.is_dir() && slots::unreferenced(&tree).is_ok_and(|loose| !loose);
         let proven =
             generated::restart_evidence(exact, ready, keyless, unowned, same_pane, referenced);
         Ok(generated::displaced(facts, proven))

@@ -37,8 +37,9 @@ These boundaries remain separate.
 An automatic repair of a delivered report held its slot in the same way when main rejected the report, and revised it, just after the repair worker registered.
 The assignment fence refused the stale repair, and the waiting-only proof never released it.
 `Worker.lean` now judges both kinds with `overtaken`: a wait needs a later revision, while a repair is overtaken at the same revision as well.
-Its theorems show that leaving reported for ready at the same revision is exactly a reject, and that an idle task stays idle within a generation, so an overtaken attempt can never be assigned again.
-A reject at the same revision and a later revision are therefore told apart without reading assessments.
+Its theorems show that leaving reported for ready at the same revision is exactly a reject, and that a step keeping the generation leaves an idle task idle.
+The second is proved for one step; together with the handwritten assignment fence, which needs the restart's report to be latest, it is why an overtaken attempt is not assigned.
+Both cases release the same way, so a reject at the same revision is recognised from the revision alone, without reading assessments.
 A slot whose checked-out commit is on no branch is never released this way, because releasing would strand the commit after the pane closed.
 Run `cargo xtask rust-test --test workspace-command revised_repair`.
 The real supervisor starts the repair for a failed check; after a reject alone or a reject and a revision, a pass closes the pane, a later one revokes the grant and releases the slot, and one other seat worker takes the latest requirements.

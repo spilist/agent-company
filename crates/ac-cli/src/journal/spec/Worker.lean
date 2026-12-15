@@ -138,6 +138,10 @@ theorem a_rejected_wait_needs_a_revision (n : Nat) (p : Bool) :
     overtaken false p false false n n true = false := by
   simp [overtaken]
 
+theorem a_repair_needs_a_delivered_committed_report (p d c : Bool) (b n : Nat)
+    (missing : d = false ∨ c = false) : overtaken true p d c b n true = false := by
+  rcases missing with h | h <;> simp [overtaken, h]
+
 theorem a_new_generation_is_never_overtaken (r p d c : Bool) (b n : Nat) :
     overtaken r p d c b n false = false := by
   simp [overtaken]
@@ -162,9 +166,10 @@ theorem reported_to_ready_at_the_same_revision_is_a_reject (s next : AcJournal.S
           AcJournal.Action.rule] <;>
         split at h <;> simp_all <;> omega
 
-/-- Within one generation an idle task stays idle, so an overtaken attempt's report never becomes
-    reported again and its restart can never be assigned; only a claim, which starts another
-    generation, resumes work. -/
+/-- One step that keeps the generation leaves an idle task idle: only a claim, which starts another
+    generation, resumes work. With the assignment fence, which accepts a restart only while its
+    report is latest and the task waits or is reported, this keeps an overtaken attempt from being
+    assigned at that step. -/
 theorem idle_stays_idle_within_a_generation (s next : AcJournal.State) (i : AcJournal.Input)
     (h : AcJournal.step s i = some next) (rest : idle s.phase = true)
     (same : next.generation = s.generation) : idle next.phase = true := by

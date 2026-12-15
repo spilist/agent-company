@@ -276,4 +276,14 @@ pub(super) fn released(
             .unwrap()["requirements"],
         intent
     );
+    // Exactly one other worker started: one window besides the displaced one, one new entry.
+    assert_eq!(stand.posts(201).len(), 2);
+    let entered: std::collections::BTreeSet<String> = stand
+        .posts(200)
+        .iter()
+        .filter_map(|p| p["text"].as_str())
+        .filter(|t| t.contains(" worker enter ar-") && !t.ends_with(name))
+        .map(|t| t.split_whitespace().last().unwrap().to_owned())
+        .collect();
+    assert_eq!(entered.len(), 1, "{entered:?}");
 }
