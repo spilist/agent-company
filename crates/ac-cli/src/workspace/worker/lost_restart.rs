@@ -166,7 +166,6 @@ impl Restart<'_> {
             });
         let path = credentials::path(store, Some(name))?;
         let keyless = matches!(fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
-        // Claude starts inside the checkout, Codex in its parent. Only the held slot owns the path.
         let cwd = record["cwd"].as_str().ok_or("Missing worker directory")?;
         if !super::window::launch_dir(tree, cwd) {
             return Ok(false);
