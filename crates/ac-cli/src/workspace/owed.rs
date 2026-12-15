@@ -1,6 +1,6 @@
 use super::{
     Result, generated, threads,
-    types::{Command, Request, Thread},
+    types::{Command, Request},
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -57,7 +57,7 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
     Ok(())
 }
 
-pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
+pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
     super::delivery::main_history::ensure(db)?;
     let main = super::lifecycle::main_session(db)?;
     let mut owed = Vec::new();
@@ -79,25 +79,30 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
          AND {}",
         threads::MESSAGE
     ))?;
-    for thread in threads {
-        let mut rows = messages.query([&thread.id])?;
+    let mut routes =
+        db.prepare("SELECT id,session,route_role IS 'main' FROM workspace_threads ORDER BY rowid")?;
+    let mut routes = routes.query([])?;
+    while let Some(route) = routes.next()? {
+        let thread: String = route.get(0)?;
+        let assigned: Option<String> = route.get(1)?;
+        let mut rows = messages.query([&thread])?;
         while let Some(row) = rows.next()? {
             let message_order: i64 = row.get(0)?;
             let actor: String = row.get(1)?;
             let peer = actor != "commander";
-            let follows_main = peer || thread.route_role.as_deref() == Some("main");
-            let Some(session) = (if peer { &main } else { &thread.session }) else {
+            let follows_main = peer || route.get::<_, bool>(2)?;
+            let Some(session) = (if peer { &main } else { &assigned }) else {
                 continue;
             };
             let comment: String = row.get(2)?;
             let digest: String = row.get(3)?;
             let reply_order: i64 = if !peer {
-                replies.query_row(params![thread.id, session, follows_main], |r| r.get(0))?
+                replies.query_row(params![thread, session, follows_main], |r| r.get(0))?
             } else {
                 db.query_row(
                     "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
                      WHERE o.thread=?1 AND o.source=?2 AND o.kind='answered' AND json_extract(r.request,'$.command.reply_digest')=?3",
-                    params![thread.id, comment, digest], |r| r.get(0))?
+                    params![thread, comment, digest], |r| r.get(0))?
             };
             let resolution_order: i64 = db.query_row(
                 "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
@@ -105,7 +110,7 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
                  AND responder(?5,EXISTS(SELECT 1 FROM main_binds b WHERE b.session=o.reference
                      AND b.sequence<r.sequence AND r.sequence<b.until),o.reference=?3)
                  AND length(trim(o.reason))>0 AND json_extract(r.request,'$.command.digest')=?4",
-                params![thread.id, comment, session, digest, follows_main], |r| r.get(0))?;
+                params![thread, comment, session, digest, follows_main], |r| r.get(0))?;
             if generated::reply_owed(
                 true,
                 u64::try_from(message_order)?,
@@ -113,7 +118,7 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
                 u64::try_from(resolution_order)?,
             ) {
                 owed.push(OwedReply {
-                    thread: thread.id.clone(),
+                    thread: thread.clone(),
                     comment,
                     digest,
                     session: session.clone(),
@@ -125,10 +130,6 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
         }
     }
     Ok(owed)
-}
-
-pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
-    project(db, &threads::all(db)?)
 }
 
 fn current(
