@@ -1,4 +1,4 @@
-An isolated controller reproduced a watcher exit under SQLite contention and redundant schedule reads on an unchanged response.
+An isolated [workspace controller](<../../../crates/ac-cli/src/workspace/Workspace Contract.md>) reproduced a watcher exit under SQLite contention and redundant schedule reads on an unchanged response.
 Independent design review identified two gaps in the checks, since eventual publication can hide a missed round and a 304 can hide projection work.
 
 ## Watch recovery
