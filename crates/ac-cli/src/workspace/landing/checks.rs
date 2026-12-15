@@ -1,6 +1,9 @@
 //! Review snapshots schedule work. They never authorize a merge.
 use super::{Result, Work, generated, manual, serial};
-use crate::workspace::store;
+use crate::{
+    storage,
+    workspace::{conversation, lifecycle, store, threads},
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::{cell::OnceCell, path::Path};
@@ -132,6 +135,52 @@ pub(super) fn record(db: &Connection, work: &Work, facts: &Value) -> Result<()> 
     Ok(())
 }
 
+// Reuse the selecting transaction when present; merge and install checks open a fresh
+// snapshot. Inside the tick it also sees the tick's own uncommitted landing rows, which
+// no decision input reads.
+pub(super) fn decision_view(root: &Path, actor: &str) -> Result<Value> {
+    let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let tx = db.transaction()?;
+    in_transaction(&tx, root, actor)
+}
+
+/// The external review verdict reads only the task's own conversation.
+pub(super) fn task_comments(root: &Path, task: &str) -> Result<Value> {
+    let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let tx = db.transaction()?;
+    store::schema(&tx)?;
+    let mut threads = threads::all(&tx)?;
+    threads.retain(|thread| thread.id == task);
+    Ok(serde_json::json!({"comments": store::read_comments(&tx, &threads)?}))
+}
+
+fn in_transaction(db: &Connection, root: &Path, actor: &str) -> Result<Value> {
+    store::schema(db)?;
+    let mut threads = threads::all(db)?;
+    // A question in another conversation can still hold this report. Answers,
+    // later commander comments and review records are read on the task itself.
+    let questions = conversation::questions(db, &threads, Some(actor))?;
+    let journal = store::read_journal(db, root)?;
+    // Every task stays, so an ineligible one is held with its own reason.
+    threads.retain(|thread| journal.tasks.iter().any(|t| t.id == thread.id));
+    let reported: Vec<_> = threads
+        .iter()
+        .filter(|thread| {
+            journal.tasks.iter().any(|t| {
+                t.id == thread.id && t.state.phase == crate::journal::generated::Phase::Reported
+            })
+        })
+        .cloned()
+        .collect();
+    Ok(serde_json::json!({
+        "actor": actor,
+        "main_brief": {"main_session": lifecycle::main_session(db)?},
+        "journal": {"tasks": journal.tasks, "missions": journal.missions},
+        "threads": threads, "questions": questions,
+        "comments": store::read_comments(db, &reported)?,
+    }))
+}
+
 #[derive(Default)]
 pub(super) struct Pass {
     view: OnceCell<std::result::Result<Value, String>>,
@@ -153,9 +202,11 @@ impl Pass {
         let view = self
             .view
             .get_or_init(|| {
-                store::show(root, None, Some(actor))
-                    .and_then(|view| Ok(serde_json::to_value(view)?))
-                    .map_err(|error| error.to_string())
+                match db {
+                    Some(db) => in_transaction(db, root, actor),
+                    None => decision_view(root, actor),
+                }
+                .map_err(|error| error.to_string())
             })
             .as_ref()
             .map_err(String::as_str)?;
