@@ -279,18 +279,20 @@ theorem backoff_precedes_manual (held exhausted : Bool) :
 
 /-- Scan the shared order until a checkout is present and no local slot holds the task. -/
 inductive PeerPick where
-  | empty | unmapped | held | select
+  | unmapped | held | select
   deriving Repr, DecidableEq
 
-def peerPick (present mapped held : Bool) : PeerPick :=
-  if !present then .empty
-  else if !mapped then .unmapped
-  else if held then .held
-  else .select
+def peerPick (mapped held priorHold : Bool) : PeerPick :=
+  if mapped && !held then .select
+  else if priorHold || (mapped && held) then .held
+  else .unmapped
 
-theorem pick_requires_local_fit (present mapped held : Bool) :
-    peerPick present mapped held = .select ↔ present = true ∧ mapped = true ∧ held = false := by
-  cases present <;> cases mapped <;> cases held <;> decide
+theorem pick_requires_local_fit (mapped held priorHold : Bool) :
+    peerPick mapped held priorHold = .select ↔ mapped = true ∧ held = false := by
+  cases mapped <;> cases held <;> cases priorHold <;> decide
+
+theorem a_later_missing_checkout_keeps_the_hold (held : Bool) :
+    peerPick false held true = .held := by cases held <;> decide
 
 /-- What the controller does with a reserved peer's registration. A registration that already
 happened is replayed before any gate, so a lost reply never strands a started worker. -/

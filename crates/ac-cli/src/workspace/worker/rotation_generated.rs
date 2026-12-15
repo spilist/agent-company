@@ -102,7 +102,6 @@ pub fn peer_idle(enabled: bool, landing: bool, free: bool, backoff: bool, held: 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PeerPick {
-    Empty,
     Unmapped,
     Held,
     Select,
@@ -110,15 +109,13 @@ pub enum PeerPick {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_pick(present: bool, mapped: bool, held: bool) -> PeerPick {
-    if !present {
-        PeerPick::Empty
-    } else if !mapped {
-        PeerPick::Unmapped
-    } else if held {
+pub fn peer_pick(mapped: bool, held: bool, prior_hold: bool) -> PeerPick {
+    if mapped && !held {
+        PeerPick::Select
+    } else if prior_hold || (mapped && held) {
         PeerPick::Held
     } else {
-        PeerPick::Select
+        PeerPick::Unmapped
     }
 }
 
@@ -354,7 +351,6 @@ impl crate::test_lean::Case for PeerReserve {
 impl crate::test_lean::Case for PeerPick {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
-            "Empty" => Self::Empty,
             "Unmapped" => Self::Unmapped,
             "Held" => Self::Held,
             "Select" => Self::Select,
@@ -363,7 +359,6 @@ impl crate::test_lean::Case for PeerPick {
     }
     fn show(&self) -> serde_json::Value {
         match self {
-            Self::Empty => serde_json::json!(["Empty"]),
             Self::Unmapped => serde_json::json!(["Unmapped"]),
             Self::Held => serde_json::json!(["Held"]),
             Self::Select => serde_json::json!(["Select"]),

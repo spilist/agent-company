@@ -162,3 +162,31 @@ fn a_retry_deadline_is_visible_on_either_side_of_a_manual_task() {
         assert_eq!(list()["reason"],"backoff");
     }
 }
+
+#[test]
+fn local_holds_survive_unmapped_offers_in_either_order_and_keep_shared_evidence() {
+    for key in ["before","third"] {
+        let w = controller(&["fixture","other"], &["second"]);
+        switch(&w,"on",true,&[],0);
+        let peer = Peer::new(&w);
+        hold_slot(&peer,&peer.root.join("slots"));
+        let other = answer(&w,"other",discover("other"));
+        let reserved = answer(&w,"other",nominate(discover("other"),&other["offers"][1]));
+        assert_eq!(reserved["task"],SECOND);
+        w.apply("repo","commander",json!({"operation":"repository","slug":"other-repo","reason":"No checkout here"}));
+        w.apply(key,"commander",json!({"operation":"open","title":"Missing checkout","body":"Other work","requirements":"Done","consumer":"commander","repository":"other-repo"}));
+        let list = answer(&w,"fixture",discover("fixture"));
+        let index = usize::from(key=="third");
+        assert_eq!(list["offers"][index]["repository"],"other-repo");
+        assert_eq!(list["offers"][1-index]["task"],TASK);
+        let output=peer.tick(&w);
+        assert!(!output.status.success());
+        let tick:Value=serde_json::from_slice(&output.stdout).unwrap();
+        let wait=&tick["reserve"];
+        assert_eq!(wait["reason"],"held","{tick}");
+        assert_eq!(wait["task"],TASK);
+        assert_eq!(wait["held"],list["held"]);
+        assert_eq!(wait["held"][0]["task"],SECOND);
+        assert_eq!(ledger(&w).len(),1);
+    }
+}

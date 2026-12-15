@@ -429,33 +429,34 @@ fn start(
     if reply["act"] == "offers" {
         let local = resume::held()?;
         let mapped = repositories::checkouts();
-        let mut reason = rules::peer_pick(false, false, false);
         let mut blocked = None;
-        let choice = reply["offers"]
-            .as_array()
-            .ok_or("Missing peer offers")?
-            .iter()
-            .find(|row| {
-                let available = row["repository"]
-                    .as_str()
-                    .and_then(|slug| mapped.get(slug))
-                    .is_some_and(|path| path.is_dir());
-                let held = row["task"]
-                    .as_str()
-                    .is_none_or(|id| resume::already_held(&local, id, true));
-                reason = rules::peer_pick(true, available, held);
-                if reason == rules::PeerPick::Held {
-                    blocked = Some(&row["task"]);
-                }
-                reason == rules::PeerPick::Select
-            });
-        let Some(choice) = choice else {
-            if let Some(task) = blocked {
-                return Ok(
-                    json!({"act":"look","task":task,"reason":"held","says":format!("Look: this peer still holds a slot for task {task}")}),
-                );
+        let offers = reply["offers"].as_array().ok_or("Missing peer offers")?;
+        let mut reason = rules::PeerPick::Unmapped;
+        let choice = offers.iter().find(|row| {
+            let available = row["repository"]
+                .as_str()
+                .and_then(|slug| mapped.get(slug))
+                .is_some_and(|path| path.is_dir());
+            let held = row["task"]
+                .as_str()
+                .is_none_or(|id| resume::already_held(&local, id, true));
+            reason = rules::peer_pick(available, held, blocked.is_some());
+            if reason == rules::PeerPick::Held {
+                blocked.get_or_insert(&row["task"]);
             }
-            return Ok(json!({"act":"idle","reason":reason,"held":reply["held"]}));
+            reason == rules::PeerPick::Select
+        });
+        let Some(choice) = choice else {
+            let mut wait = json!({"act":"idle","reason":reason,"held":reply["held"]});
+            if reason == rules::PeerPick::Held {
+                let task = blocked.ok_or("Missing held task")?;
+                wait["act"] = json!("look");
+                wait["task"] = task.clone();
+                wait["says"] = json!(format!(
+                    "Look: this peer still holds a slot for task {task}"
+                ));
+            }
+            return Ok(wait);
         };
         let claim = json!({"op":"reserve","choice":choice,"survey":survey,"repositories":[choice["repository"]],"free_slots":seat::free_slots()?});
         let result = ask(command, &claim)?;
