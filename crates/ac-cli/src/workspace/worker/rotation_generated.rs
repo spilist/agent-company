@@ -58,66 +58,43 @@ pub fn peer_reserve(any_reserved: bool, any_occupying: bool, nominated: bool) ->
 }
 
 /// A slot alone cannot attest a start. Journal evidence takes precedence over launch records.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PeerPhase {
-    Reported,
-    Taken,
-    Reserved,
-    Started,
-    Held,
-}
-
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_phase(reported: bool, taken: bool, reserved: bool, confirmed: bool) -> PeerPhase {
+pub fn peer_phase(reported: bool, taken: bool, reserved: bool, confirmed: bool) -> String {
     if reported {
-        PeerPhase::Reported
+        "reported".to_owned()
     } else if taken {
-        PeerPhase::Taken
+        "taken".to_owned()
     } else if reserved {
-        PeerPhase::Reserved
+        "reserved".to_owned()
     } else if confirmed {
-        PeerPhase::Started
+        "started".to_owned()
     } else {
-        PeerPhase::Held
+        "held".to_owned()
     }
 }
 
 /// Explain a closed gate before task-specific waits. A retry deadline is actionable
 /// even when other tasks require manual pickup. Each input describes the whole snapshot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PeerIdle {
-    Disabled,
-    Landing,
-    Full,
-    Backoff,
-    Held,
-    Exhausted,
-    Manual,
-    Empty,
-}
-
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_idle(enabled: bool, landing: bool, free: bool, backoff: bool, held: bool, exhausted: bool, manual: bool) -> PeerIdle {
+pub fn peer_idle(enabled: bool, landing: bool, free: bool, backoff: bool, held: bool, exhausted: bool, manual: bool) -> String {
     if !enabled {
-        PeerIdle::Disabled
+        "disabled".to_owned()
     } else if landing {
-        PeerIdle::Landing
+        "landing".to_owned()
     } else if !free {
-        PeerIdle::Full
+        "full".to_owned()
     } else if backoff {
-        PeerIdle::Backoff
+        "backoff".to_owned()
     } else if held {
-        PeerIdle::Held
+        "held".to_owned()
     } else if exhausted {
-        PeerIdle::Exhausted
+        "exhausted".to_owned()
     } else if manual {
-        PeerIdle::Manual
+        "manual".to_owned()
     } else {
-        PeerIdle::Empty
+        "empty".to_owned()
     }
 }
 
@@ -368,60 +345,6 @@ impl crate::test_lean::Case for PeerReserve {
             Self::Busy => serde_json::json!(["Busy"]),
             Self::Fresh => serde_json::json!(["Fresh"]),
             Self::Stale => serde_json::json!(["Stale"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for PeerPhase {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Reported" => Self::Reported,
-            "Taken" => Self::Taken,
-            "Reserved" => Self::Reserved,
-            "Started" => Self::Started,
-            "Held" => Self::Held,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Reported => serde_json::json!(["Reported"]),
-            Self::Taken => serde_json::json!(["Taken"]),
-            Self::Reserved => serde_json::json!(["Reserved"]),
-            Self::Started => serde_json::json!(["Started"]),
-            Self::Held => serde_json::json!(["Held"]),
-        }
-    }
-}
-
-#[cfg(test)]
-#[rustfmt::skip]
-impl crate::test_lean::Case for PeerIdle {
-    fn read(value: &serde_json::Value) -> Self {
-        match value[0].as_str().unwrap() {
-            "Disabled" => Self::Disabled,
-            "Landing" => Self::Landing,
-            "Full" => Self::Full,
-            "Backoff" => Self::Backoff,
-            "Held" => Self::Held,
-            "Exhausted" => Self::Exhausted,
-            "Manual" => Self::Manual,
-            "Empty" => Self::Empty,
-            other => panic!("{other}"),
-        }
-    }
-    fn show(&self) -> serde_json::Value {
-        match self {
-            Self::Disabled => serde_json::json!(["Disabled"]),
-            Self::Landing => serde_json::json!(["Landing"]),
-            Self::Full => serde_json::json!(["Full"]),
-            Self::Backoff => serde_json::json!(["Backoff"]),
-            Self::Held => serde_json::json!(["Held"]),
-            Self::Exhausted => serde_json::json!(["Exhausted"]),
-            Self::Manual => serde_json::json!(["Manual"]),
-            Self::Empty => serde_json::json!(["Empty"]),
         }
     }
 }

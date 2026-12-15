@@ -251,39 +251,31 @@ theorem retiring_workers_never_block_a_fresh_reservation :
     peerReserve false (peerOccupies true true) true = .fresh := rfl
 
 /-- A slot alone cannot attest a start. Journal evidence takes precedence over launch records. -/
-inductive PeerPhase where
-  | reported | taken | reserved | started | held
-  deriving Repr, DecidableEq
-
-def peerPhase (reported taken reserved confirmed : Bool) : PeerPhase :=
-  if reported then .reported
-  else if taken then .taken
-  else if reserved then .reserved
-  else if confirmed then .started
-  else .held
+def peerPhase (reported taken reserved confirmed : Bool) : String :=
+  if reported then "reported"
+  else if taken then "taken"
+  else if reserved then "reserved"
+  else if confirmed then "started"
+  else "held"
 
 theorem started_requires_confirmation (reported taken reserved confirmed : Bool) :
-    peerPhase reported taken reserved confirmed = .started → confirmed = true := by
+    peerPhase reported taken reserved confirmed = "started" → confirmed = true := by
   cases reported <;> cases taken <;> cases reserved <;> cases confirmed <;> decide
 
 /-- Explain a closed gate before task-specific waits. A retry deadline is actionable
 even when other tasks require manual pickup. Each input describes the whole snapshot. -/
-inductive PeerIdle where
-  | disabled | landing | full | backoff | held | exhausted | manual | empty
-  deriving Repr, DecidableEq
-
-def peerIdle (enabled landing free backoff held exhausted manual : Bool) : PeerIdle :=
-  if !enabled then .disabled
-  else if landing then .landing
-  else if !free then .full
-  else if backoff then .backoff
-  else if held then .held
-  else if exhausted then .exhausted
-  else if manual then .manual
-  else .empty
+def peerIdle (enabled landing free backoff held exhausted manual : Bool) : String :=
+  if !enabled then "disabled"
+  else if landing then "landing"
+  else if !free then "full"
+  else if backoff then "backoff"
+  else if held then "held"
+  else if exhausted then "exhausted"
+  else if manual then "manual"
+  else "empty"
 
 theorem backoff_precedes_manual (held exhausted : Bool) :
-    peerIdle true false true true held exhausted true = .backoff := rfl
+    peerIdle true false true true held exhausted true = "backoff" := rfl
 
 /-- Scan the shared order until a checkout is present and no local slot holds the task. -/
 inductive PeerPick where
@@ -341,9 +333,7 @@ rust_module rules where
   emit_fn peerOccupies
   emit_type PeerReserve "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerReserve
-  emit_type PeerPhase "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerPhase
-  emit_type PeerIdle "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerIdle
   emit_type PeerPick "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerPick
