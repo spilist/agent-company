@@ -266,6 +266,33 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
       await open(page, 'Alpha plan');
       await expect(field).toHaveValue('Another tab');
     }
+    // The closed editor's Write is still in flight when the conversation is reopened; it settles after another tab saves, or alone.
+    let response = Promise.withResolvers<boolean>();
+    await page.route('**/api/drafts/**', async route => {
+      if (await response.promise) await route.continue();
+      else await route.fulfill({ status: 503, json: { error: 'The store is busy.' } });
+    });
+    const newer = JSON.stringify({ body: 'Newer tab', images: [] });
+    for (const [text, replaced, accepted] of [['Another tab', true, true], ['Second write', false, true], ['Refused alone', false, false], ['Refused after', true, false]] as const) {
+      response = Promise.withResolvers<boolean>();
+      await field.fill(text);
+      await pane(page).getByRole('button', { name: 'Write', exact: true }).tap();
+      await expect(field).toHaveValue('');
+      await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+      await open(page, 'Alpha plan');
+      await expect(pane(page)).toContainText(text);
+      if (replaced) await page.evaluate(([storage, newer]) => localStorage.setItem(storage, newer), [storage, newer]);
+      response.resolve(accepted);
+      await expect(pane(page).getByRole('group', { name: 'Message being written', exact: true })).toHaveCount(0);
+      if (accepted) await expect(kept(page).filter({ hasText: text })).toHaveCount(1);
+      else await expect(field).toHaveValue(text);
+      const stored = replaced ? newer : accepted ? null : JSON.stringify({ body: text, images: [] });
+      await expect.poll(() => page.evaluate(storage => localStorage.getItem(storage), storage)).toBe(stored);
+      await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
+      await open(page, 'Alpha plan');
+      await expect(field).toHaveValue(replaced ? 'Newer tab' : accepted ? '' : text);
+    }
+    expect(f.show().drafts!.map(d => d.command.body)).toEqual(['Another tab', 'Second write']);
     expect(errors).toEqual([]);
   } finally { await f.close(); }
 });

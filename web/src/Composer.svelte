@@ -170,7 +170,9 @@
   const hint = $props.id();
   const writeHint = 'Write · Ctrl / ⌘ + Enter';
   const sendHint = $derived(`Send ${total} · Ctrl / ⌘ + Shift + Enter${elsewhere ? ` · ${elsewhere} on other post-its` : ''}`);
+  // What this editor restored and the record it last read or wrote, kept until the editor is edited.
   let restored: { key: string; body: string; images: ImageRef[]; keeping: Held | null; original: string | null } | undefined;
+  let resumed: Held | null = null;
   onMount(() => {
     let original: string | null = null;
     try {
@@ -188,6 +190,7 @@
       if (held) original = raw;
       if (held && writing) {
         keeping = held;
+        resumed = held;
         turn = finish(held, writing);
       }
     } catch { problem = 'The saved draft is unreadable. Its original storage has been retained.'; }
@@ -211,8 +214,8 @@
     const draft = { body: shown, images, keeping: keeping ?? undefined };
     const empty = !draft.body && !draft.images.length && !draft.keeping;
     const initial = restored;
-    restored = undefined;
     const unchanged = initial?.key === storage && initial.body === draft.body && initial.images === images && initial.keeping === keeping;
+    if (!unchanged) restored = undefined;
     if (unchanged && initial.original === null) { previousKeep = keeping; return; }
     pendingSave = () => {
       // Only normalize or remove a recovered write while its original record remains.
@@ -220,8 +223,10 @@
         try { if (localStorage.getItem(storage) !== initial.original) return; }
         catch { return; }
       }
-      if (empty) localStorage.removeItem(storage);
-      else localStorage.setItem(storage, JSON.stringify(draft));
+      const record = empty ? null : JSON.stringify(draft);
+      if (record === null) localStorage.removeItem(storage);
+      else localStorage.setItem(storage, record);
+      if (unchanged) initial.original = record;
     };
     if (!thread || empty || keeping !== previousKeep) flushDraft();
     else saveTimer ??= setTimeout(flushDraft, 180);
@@ -276,6 +281,8 @@
       images = [...held.images, ...images];
       unkept = `The written message was not kept; it is still in its input. ${outbox.reason}`;
     }
+    // Settling a Write resumed by an unedited editor is still restoration, so it keeps the same check.
+    if (resumed === held) { if (restored) Object.assign(restored, { body: shown, images, keeping }); resumed = null; }
     return kept;
   }
   // An emptied edit keeps the editor open: the written text is deleted only by Delete.
