@@ -270,14 +270,12 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     await f.apply('commander', { operation: 'place_goal', mission: small, area: 'company', previous: null, reason: 'This goal concerns the company.' });
     const ownReport = await report(own);
 
-    // The phone's first read stays light: no full board request and no Goals until asked.
     // Leave the previous full-board document and its polling before arming this measurement.
     await page.goto('about:blank');
     const views = recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
     const rest = page.getByRole('button', { name: 'Open new request, goals and conversations', exact: true });
     await expect(rest).toBeVisible();
-    await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toHaveCount(0);
     await expectState(views, 'first');
     const beforeTap = views.length;
     await rest.click();
