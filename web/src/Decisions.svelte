@@ -66,7 +66,10 @@
         {#if question.state === 'mending'}<b role="status">Redoing with {actorName(data, question.actor)}{thread.status.state === 'question_stale' ? ' · Premise changed' : ''}</b>{/if}
         {#if question.supersedes}<span class="replaces">This question replaces an earlier decision.</span>{/if}
         <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {waited(since)}</time>
-        {#if home && !repository}<span class="name"><span class="label">Repository</span> <a class="product" aria-label={home} href={repositoryAddress(root, home)} title={home} onclick={e => inside(e, () => enter?.(home))}><span>{home.slice(0, 7)}</span><span><bdi dir="ltr">{home.slice(7)}</bdi></span></a></span>{/if}
+        {#if home && !repository}
+          {@const middle = Math.ceil(home.length / 2)}
+          <span class="name"><span class="label">Repository</span> <a class="product" aria-label={home} href={repositoryAddress(root, home)} title={home} onclick={e => inside(e, () => enter?.(home))}><span>{home.slice(0, middle)}</span><span><bdi dir="ltr">{home.slice(middle)}</bdi></span></a></span>
+        {/if}
         <span class="name"><span class="label">{goal ? 'Goal' : 'Board'}</span> <a href={addressOf(data, root, keyOfTarget(data, board))} title={goal?.title ?? parentTitle(data, thread.target)} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span>
       </p>
     </article>
@@ -104,6 +107,9 @@
     .product span { overflow: hidden; text-overflow: ellipsis; }
     .product span + span { direction: rtl; }
     .also { padding-top: var(--g6); padding-bottom: var(--g6); }
+  }
+  @media (max-width: 375px) {
+    .facts:has(.name + .name) { column-gap: var(--g1); grid-template-columns: max-content minmax(0, 2fr) minmax(var(--tap), 1fr); }
   }
   @media (max-width: 650px) {
     .facts .label { position: absolute; inset: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

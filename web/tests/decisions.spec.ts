@@ -505,8 +505,8 @@ test('a decision card reads its wait, a long repository and its goal on one row 
   const slug = 'installation-observations-review';
   // The pairs differ near opposite ends of the name.
   const twin = 'installation-observations-mobile';
-  const red = 'app-red-release-observations-log';
-  const web = 'app-web-release-observations-log';
+  const red = 'service-red-release-observations';
+  const web = 'service-web-release-observations';
   const long = 'First use works without my help on the second machine';
   try {
     await f.start();
