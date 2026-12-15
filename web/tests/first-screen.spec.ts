@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { expectState, Fixture, recordState } from './workspace-fixture.ts';
 
 async function company(f: Fixture, page: Page) {
   await f.connect(page);
@@ -274,14 +274,22 @@ test('goals tell accepted, awaiting review, remaining and cancelled apart by are
     const ownReport = await report(own);
 
     // The phone's first read stays light: no full board request and no Goals until asked.
-    const views: string[] = [];
-    page.on('request', r => { if (r.url().endsWith('/api/state')) views.push(r.headers()['ac-view'] ?? ''); });
+    // Leave the previous full-board document and its polling before arming this measurement.
+    await page.goto('about:blank');
+    const views = recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
     const rest = page.getByRole('button', { name: 'Open new request, goals and conversations', exact: true });
     await expect(rest).toBeVisible();
     await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toHaveCount(0);
-    expect(views.every(v => v === 'first'), `views before the tap: ${views.join(',')}`).toBe(true);
+    await expectState(views, 'first');
+    const beforeTap = views.length;
+    const tappedAt = Date.now();
     await rest.click();
+    await expect(page.locator('main').getByRole('region', { name: 'Goals', exact: true })).toBeVisible();
+    await expectState(views, 'first', 'board');
+    const firstBoard = views.findIndex(v => v.view === 'board');
+    expect(firstBoard, `views through the tap: ${JSON.stringify(views)}`).toBeGreaterThanOrEqual(beforeTap);
+    expect(views[firstBoard]!.startedAt).toBeGreaterThanOrEqual(tappedAt);
 
     const pages = [page, await desk.newPage()];
     await pages[1]!.goto(`${f.origin}/agent-company/`);
