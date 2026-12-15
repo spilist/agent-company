@@ -101,14 +101,15 @@ fn launch(
         .ok_or_else(|| format!("This machine has no checkout for repository {slug}"))?;
     let skip: Vec<String> = serde_json::from_value(reply["skip"].clone())?;
     let selected = rotation::select_with(store, base, &|| Ok(skip.clone()))?;
-    let mut record = json!({"task":task,"agent":selected.agent,"peer":true});
+    let mut record = json!({"task":task,"agent":selected.agent,"peer":true,"peer_store":store});
     record["account_binding"] = serde_json::to_value(&selected.binding)?;
     selected.record(&mut record);
     let key = key_path(store, &name)?;
     if let Some(hold) = network::hold(store) {
         return Ok(hold);
     }
-    let (record, _) = window(
+    use super::super::window::Window;
+    let record = match window(
         [&name, &task, endpoint, target],
         base,
         (&checkout, "HEAD"),
@@ -116,7 +117,10 @@ fn launch(
         &tail,
         record,
         None,
-    )?;
+    )? {
+        Window::Held(hold) => return Ok(hold),
+        Window::Started(record, _) => record,
+    };
     Ok(json!({"act":"started","name":name,"task":record["task"],
         "agent":record["agent"],"pane":record["pane"]}))
 }

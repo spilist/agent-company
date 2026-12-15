@@ -17,7 +17,7 @@ fn restriction_during_reserve_and_replay_then_one_start() {
     let w = controller(&["fixture", "other"], &["second"]);
     let peer = Peer::new(&w);
     peer.stand.set(vec![peer.shell()]);
-    switch(&w, "on", true, &[], 0);
+    switch(&w, "on", true, &["opencode"], 0);
     fs::create_dir_all(&peer.store).unwrap();
     let hold = peer.store.join("network-hold");
     let change = peer.root.join("change-path");
@@ -41,6 +41,16 @@ fn restriction_during_reserve_and_replay_then_one_start() {
     }
     let name = reservation().0;
     fs::remove_file(&change).unwrap();
+    fs::remove_file(&hold).unwrap();
+    let trace = peer.root.join("hold-on-git");
+    fs::write(&trace, "").unwrap();
+    let late = peer.step(&w);
+    assert!(peer.slot().join("tree").exists(), "{late}");
+    assert_eq!(late["act"], "network_hold", "{late}");
+    assert!(peer.stand.posts(201).is_empty());
+    assert!(peer.stand.posts(200).is_empty());
+    assert_eq!(reservation().2, "reserved");
+    fs::remove_file(trace).unwrap();
     fs::remove_file(&hold).unwrap();
     let started = peer.step(&w);
     assert_eq!(started["act"], "started", "{started}");
@@ -66,4 +76,49 @@ fn restriction_during_reserve_and_replay_then_one_start() {
     assert_eq!(peer.follow(&w)["act"], "register");
     assert!(key.exists());
     assert_eq!(peer.stand.posts(201).len(), 1);
+}
+
+// Git itself creates the restriction while preparing the worktree, after the reservation.
+pub(super) fn trace(peer: &Peer) -> Option<(&'static str, PathBuf)> {
+    peer.root.join("hold-on-git").exists().then(|| ("GIT_TRACE", peer.store.join("network-hold")))
+}
+
+#[test]
+fn restriction_during_create_or_enter_retires_the_empty_pane() {
+    for during_create in [true, false] {
+        let w = controller(&["fixture"], &[]);
+        let peer = Peer::new(&w);
+        peer.stand.set(vec![peer.shell()]);
+        switch(&w, "on", true, &["opencode"], 0);
+        let hold = peer.store.join("network-hold");
+        let restrict = move || fs::write(hold, "").unwrap();
+        let files = peer.slot().join("tree/.worker/.ac");
+        if during_create {
+            peer.stand.on_create(restrict);
+            assert_eq!(peer.step(&w)["act"], "network_hold");
+            assert!(peer.stand.posts(200).is_empty());
+        } else {
+            let reply = peer.step(&w);
+            let name = reply["reserve"]["name"].as_str().unwrap();
+            restrict();
+            let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+                .args(["worker", "enter", name])
+                .env("AC_SLOTS", peer.root.join("slots"))
+                .env("HOME", peer.root.join("home"))
+                .env("CODEX_HOME", peer.root.join("codex-home"))
+                .env("TMUX_PANE", "%5")
+                .output().unwrap();
+            assert!(String::from_utf8_lossy(&out.stderr).contains("network_hold"), "{out:?}");
+        }
+        assert!(!files.join("agent").exists());
+        assert_eq!(peer.follow(&w)["act"], "close");
+        peer.stand.set(vec![]);
+        assert_eq!(peer.follow(&w)["act"], "release");
+        assert_eq!(ledger(&w)[0].2, "finished");
+        fs::remove_file(peer.store.join("network-hold")).unwrap();
+        peer.stand.set(vec![peer.shell()]);
+        assert_eq!(peer.step(&w)["act"], "started");
+        assert_eq!(peer.step(&w)["act"], "following");
+        assert_eq!(peer.stand.posts(201).len(), 2);
+    }
 }

@@ -39,6 +39,14 @@ fn check(store: &Path, native: bool, reading: Option<Reading>) -> Option<Value> 
         "resume":"Next tick with network-hold absent and, on macOS, a fresh satisfied path that is neither expensive nor constrained"}))
 }
 
+pub(in crate::workspace::worker) fn before_start(record: &Value) -> super::Result<Option<Value>> {
+    if record["peer"] != true {
+        return Ok(None);
+    }
+    let store = record["peer_store"].as_str().ok_or("Missing peer store")?;
+    Ok(hold(Path::new(store)))
+}
+
 pub(super) fn hold(store: &Path) -> Option<Value> {
     #[cfg(target_os = "macos")]
     let reading = observe();

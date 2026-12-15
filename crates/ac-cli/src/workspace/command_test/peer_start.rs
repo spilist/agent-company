@@ -320,6 +320,7 @@ impl Peer {
             .arg("%1")
             .arg("--")
             .args(network::command(self, w))
+            .envs(network::trace(self))
             .env("AC_OVERLORD", fs::read_to_string(w.directory.path().join("overlord")).unwrap())
             .env("AC_SLOTS", self.root.join("slots"))
             .env("AC_SLOT_COUNT", self.capacity.get())
