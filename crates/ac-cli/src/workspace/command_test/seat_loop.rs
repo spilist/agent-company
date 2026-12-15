@@ -74,6 +74,9 @@ fn only_the_commander_sets_the_seat_switch_and_skip_list() {
     assert_eq!(setting(&w, "seat_loop_version"), 3);
 }
 
+#[path = "machine_facts.rs"]
+mod machine_facts;
+
 #[path = "peer_pull.rs"]
 mod peer_pull;
 
