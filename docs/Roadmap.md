@@ -64,7 +64,9 @@ The order below guides investment, without imposing a serial release train.
 3. Start with reading the status and grounds of that request.
    Then admit a scoped write, replay it after losing the acknowledgement and check the original speaker and scope on the board.
    An unresolved identity, missing interval or changed scope must be visible before action.
-4. Repeat across [relief](<design/Relief.md>) with the real client and return the product evidence there.
+4. Repeat with Grok Bot without anyone forwarding messages.
+   Lose the acknowledgement before [relief](<design/Relief.md>) and retry the same write after relief.
+   Verify one request and one authorized effect under the original speaker and scope, then return the product evidence in Grok Bot.
    Without a briefing, the successor must show who corrected what, in which order, and how the correction changed the delivered result.
    A simulation qualifies only the boundary it exercised.
 
