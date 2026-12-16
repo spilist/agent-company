@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     journal::{generated::Phase, types::Task},
-    workspace::{authority, types::Capability},
+    workspace::authority,
 };
 
 /// TASK's journal document, absent for an unknown task.
@@ -64,16 +64,14 @@ pub(in crate::workspace::worker::machines) fn revoked(
 
 /// Inside the same transaction as Claim. The ledger's name/task binding
 /// predates registration and survives finish. Replays bypass execution.
-pub(in crate::workspace) fn check_take(
-    db: &Connection,
-    root: &Path,
-    name: &str,
-    task: &str,
-) -> Result<()> {
-    let reported = reported(task_document(db, task)?.as_ref(), name);
-    let revoked = revoked(db, name, task)? == Some(true);
-    let peer = reservation(root, name)?.is_some_and(|r| r.task == task);
-    if !rules::peer_can_take(peer, reported, revoked) {
+pub(in crate::workspace) fn check_take(db: &Connection, root: &Path, name: &str) -> Result<()> {
+    let Some(row) = reservation(root, name)? else {
+        return Ok(());
+    };
+    // Use the original task even if a later grant names another one.
+    let task = task_document(db, &row.task)?.ok_or("Missing peer task")?;
+    let revoked = revoked(db, name, &row.task)? == Some(true);
+    if !rules::peer_can_take(true, reported(Some(&task), name), revoked) {
         return Err("This peer worker has retired".into());
     }
     Ok(())
@@ -91,8 +89,7 @@ fn returned(db: &Connection, name: &str, task: &str) -> Result<bool> {
 
 fn recalled(db: &Connection, name: &str, task: &str) -> Result<bool> {
     let revoked = revoked(db, name, task)? == Some(true);
-    let authorized = revoked
-        && authority::find(db, name, Some(&format!("task:{task}")), Capability::Work)?.is_some();
+    let authorized = revoked && authority::any_work(db, name)?;
     Ok(rules::peer_recalled(
         revoked,
         returned(db, name, task)?,

@@ -126,7 +126,7 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
 
 #[test]
 fn cancellation_returns_authority_but_keeps_the_live_slot() {
-    let mut w = controller(&["fixture"], &["second"]);
+    let mut w = controller(&["fixture"], &["second", "third"]);
     let peer = Peer::new(&w);
     switch(&w, "on", true, &[], 0);
     peer.stand.set(vec![peer.shell()]);
@@ -140,7 +140,7 @@ fn cancellation_returns_authority_but_keeps_the_live_slot() {
     w.apply("take",name,json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     w.apply("cancel","commander",json!({"operation":"cancel","task":TASK,"expected":w.basis_for(TASK),"reason":"Stop this task"}));
     let source = w.show()["comments"][0]["source"].clone();
-    w.apply("extra","commander",json!({"operation":"grant","session":name,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Independent work grant"}));
+    w.apply("extra","commander",json!({"operation":"grant","session":name,"scope":{"kind":"target","key":format!("task:{THIRD}")},"capabilities":["work"],"source":source,"reason":"Independent work grant"}));
     peer.stand.set(vec![pane("idle")]);
     let held = peer.step(&w);
     assert_eq!(held["reserve"]["act"], "busy", "{held}");
@@ -151,6 +151,10 @@ fn cancellation_returns_authority_but_keeps_the_live_slot() {
     let next = peer.step(&w);
     assert_eq!(next["reserve"]["task"], SECOND, "{next}");
     assert_eq!(entry(&next,name)["act"], "wait");
+    w.apply("later","commander",json!({"operation":"grant","session":name,"scope":{"kind":"target","key":format!("task:{THIRD}")},"capabilities":["work"],"source":source,"reason":"After B started"}));
+    let third = thread(&w.show(), THIRD);
+    w.apply("route-third",MAIN,json!({"operation":"assign","thread":THIRD,"session":name,"generation":third["generation"],"expected":third["basis"]["task"]["expected"],"reason":"Route after regrant"}));
+    w.reject("cross",name,json!({"operation":"take","task":THIRD,"expected":w.basis_for(THIRD)}));
     assert_eq!(typed(&peer, "native-a"), 0);
     assert!(files.exists());
     peer.stand.set(vec![]);

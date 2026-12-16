@@ -273,7 +273,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             Ok(json!({"thread":thread,"comment":comment,"acknowledged_by":request.actor}))
         }
         Command::Take { task, expected } => {
-            super::worker::machines::retire::check_take(db, root, &request.actor, task)?;
+            super::worker::machines::retire::check_take(db, root, &request.actor)?;
             let claim = JournalCommand::Claim {
                 task: task.clone(),
                 expected: *expected,
