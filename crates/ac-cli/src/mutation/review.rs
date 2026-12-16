@@ -128,17 +128,18 @@ fn changed(dir: &Path, reviewed: &str, to: &str) -> Result<Listing, String> {
 
 /// One line the workspace accepts as a reading summary, whatever a cause contains.
 fn line(text: String) -> String {
-    let text: String = text
-        .chars()
-        .map(|c| {
-            if c.is_control() || crate::workspace::duty::generated::hidden(c) {
-                ' '
-            } else {
-                c
-            }
-        })
-        .take(280)
-        .collect();
+    let mut chars = text.chars().map(|c| {
+        if c.is_control() || crate::workspace::duty::generated::hidden(c) {
+            ' '
+        } else {
+            c
+        }
+    });
+    let mut text: String = chars.by_ref().take(280).collect();
+    if chars.next().is_some() {
+        text.pop();
+        text.push('…');
+    }
     text.trim().to_owned()
 }
 
@@ -146,14 +147,99 @@ fn short(commit: &str) -> String {
     commit.chars().take(8).collect()
 }
 
+/// Count content edits to the current lifetime of each path, oldest first.
+/// Raw records keep mode-only changes out and paths separate even with embedded newlines.
+fn repeated(dir: &Path, head: &str) -> Result<(String, Value), String> {
+    let log = git(
+        dir,
+        &[
+            "log",
+            "--first-parent",
+            "--reverse",
+            "-40",
+            "--format=%H",
+            "--raw",
+            "-z",
+            "--no-abbrev",
+            "--no-renames",
+            "--no-ext-diff",
+            head,
+            "--",
+        ],
+    )?;
+    if !log.ends_with('\0') {
+        return Err("unterminated git log".into());
+    }
+    let mut fields = log.split_terminator('\0');
+    let mut commits = Vec::new();
+    let mut edits = std::collections::BTreeMap::new();
+    while let Some(field) = fields.next() {
+        let field = field.trim_start();
+        if field.len() == head.len() && field.bytes().all(|c| c.is_ascii_hexdigit()) {
+            commits.push(field);
+            continue;
+        }
+        let raw: Vec<_> = field.split_whitespace().collect();
+        let [old, new, before, after, status] = raw.as_slice() else {
+            return Err("invalid git log record".into());
+        };
+        let path = fields.next().ok_or("missing git log path")?;
+        let source = (path.starts_with("src/")
+            || path.starts_with("crates/") && path.contains("/src/"))
+            && path.ends_with(".rs")
+            || path.starts_with("web/src/") && (path.ends_with(".ts") || path.ends_with(".svelte"))
+            || path.ends_with(".lean")
+            || path.ends_with(".tla");
+        if !source
+            || path.split('/').any(|part| part == "node_modules")
+            || path
+                .split(['/', '.', '_', '-'])
+                .any(|s| matches!(s, "vendor" | "generated" | "gen"))
+        {
+            continue;
+        }
+        if *status != "M" || !old.starts_with(":100") || !new.starts_with("100") {
+            edits.remove(path);
+        } else if before != after {
+            let commit = *commits.last().ok_or("missing git log commit")?;
+            let entry = edits.entry(path).or_insert((0, commit));
+            *entry = (entry.0 + 1, commit);
+        }
+    }
+    if commits.last() != Some(&head) {
+        return Err("incomplete git log".into());
+    }
+    let n = commits.len();
+    let mut detail = json!({"commits":n,"oldest":commits[0],"head":head});
+    let prefix = format!("{n} first-parent commits");
+    // Reverse lexical order so the last maximum is the smallest path.
+    let summary = match edits.into_iter().rev().max_by_key(|(_, (count, _))| *count) {
+        Some((path, (count, latest))) if count >= 2 => {
+            detail["repeat"] = json!({"path":path,"edits":count,"latest":latest});
+            format!(
+                "{prefix}, {count} edits (latest {}) {path:?}",
+                short(latest)
+            )
+        }
+        _ => format!("{prefix}, no repeated source edits detected"),
+    };
+    Ok((summary, detail))
+}
+
+fn observe(dir: &Path, review: &Value, to: &str) -> Result<Listing, String> {
+    let reviewed = review["reviewed"]
+        .as_str()
+        .filter(|r| !r.trim().is_empty())
+        .ok_or("no test_review.reviewed in tools/mutation/registry.json")?;
+    changed(dir, reviewed, to)
+}
+
 /// The reading for the range up to `to` (HEAD for the daily run), the report section, and the
 /// listing when it could be observed.
 pub(super) fn review(dir: &Path, registry: &Value, to: &str) -> (Value, Value, Option<Listing>) {
     let review = &registry["test_review"];
-    let reviewed = review["reviewed"].as_str().filter(|r| !r.trim().is_empty());
-    let result = reviewed
-        .ok_or_else(|| "no test_review.reviewed in tools/mutation/registry.json".to_owned())
-        .and_then(|r| changed(dir, r, to));
+    let reviewed = review["reviewed"].as_str();
+    let result = observe(dir, review, to);
     let unreviewed = result.as_ref().map_or(0, |l| l.files.len());
     let clear = test_review_clear(result.is_ok(), unreviewed as u64);
     let listing = match result {
@@ -177,7 +263,7 @@ pub(super) fn review(dir: &Path, registry: &Value, to: &str) -> (Value, Value, O
         "no review recorded yet".to_owned(),
         |h| {
             format!(
-                "last reviewed {} through {}",
+                "last reviewed {:.10} through {}",
                 h["date"].as_str().unwrap_or("?"),
                 short(h["to"].as_str().unwrap_or("?"))
             )
@@ -194,21 +280,23 @@ pub(super) fn review(dir: &Path, registry: &Value, to: &str) -> (Value, Value, O
         (
             "ok",
             "unchanged",
-            format!("No test file changed in {span}; {last}."),
+            format!("No test candidates detected in {span}; {last}."),
         )
     } else {
         (
             "attention",
             "to_review",
             format!(
-                "{unreviewed} test files changed in {span} (+{} -{} tests) and are not reviewed; {last}; run ac mutation review.",
+                "{unreviewed} unreviewed test candidates in {span} (+{} -{} markers); {last}; ac mutation review.",
                 sum("tests_added"),
                 sum("tests_removed")
             ),
         )
     };
-    let detail =
-        json!({"state":state,"reviewed":reviewed,"head":listing.head,"files":listing.files});
+    let (note, history) = repeated(dir, &listing.head)
+        .unwrap_or_else(|cause| ("Source edits unknown".to_owned(), json!({"cause":cause})));
+    let summary = format!("{summary} {note}");
+    let detail = json!({"state":state,"reviewed":reviewed,"head":listing.head,"files":listing.files,"source_edits":history});
     (
         json!({"subject":"mutation test review","level":level,"summary":line(summary)}),
         detail,
@@ -227,19 +315,15 @@ pub(super) fn advance(
     today: &str,
 ) -> super::Result<Value> {
     let mut data: Value = serde_json::from_slice(&std::fs::read(registry)?)?;
-    let (_, detail, listing) = review(dir, &data, to);
+    let result = observe(dir, &data["test_review"], to);
     let reasoned = !reason.trim().is_empty() && !reason.starts_with("--");
-    if !test_review_advances(listing.is_some(), reasoned) {
-        return Err(match listing {
-            None => format!("refusing: {}", detail["cause"]),
-            Some(_) => {
-                "refusing: a review needs a reason naming what was removed, rewritten or kept"
-                    .to_owned()
-            }
-        }
-        .into());
+    let allowed = test_review_advances(result.is_ok(), reasoned);
+    let listing = result.map_err(|cause| format!("refusing: {cause}"))?;
+    if !allowed {
+        return Err(
+            "refusing: a review needs a reason naming what was removed, rewritten or kept".into(),
+        );
     }
-    let listing = listing.ok_or("refusing: not observed")?;
     let review = &mut data["test_review"];
     let entry = json!({"from":review["reviewed"],"to":listing.head,"date":today,"files":listing.files.len(),"reason":reason.trim()});
     match review["history"].as_array_mut() {
