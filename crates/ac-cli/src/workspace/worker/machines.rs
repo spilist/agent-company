@@ -82,7 +82,7 @@ enum Profile {
     GoLogin,
 }
 
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     UNIX_EPOCH.elapsed().unwrap_or_default().as_millis() as u64
 }
 
