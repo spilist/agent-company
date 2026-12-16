@@ -1,4 +1,4 @@
-use super::generated::{inventory_accepts, source_allowed, workflow_allowed};
+use super::generated::{source_allowed, source_within, workflow_allowed};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -10,9 +10,6 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Counts = BTreeMap<String, u64>;
-const FILE: &str = "tools/non-rust.tsv";
-const PREDECESSOR: &str = "0fa2b74104ffb2f3f56851c51ce201774b865cde";
-
 fn git(args: &[&str]) -> Result<Vec<u8>> {
     let out = Command::new("git").args(args).output()?;
     if !out.status.success() {
@@ -52,23 +49,6 @@ fn base() -> Result<String> {
     .into())
 }
 
-fn read_list(bytes: &[u8]) -> Result<Counts> {
-    let mut counts = Counts::new();
-    for row in std::str::from_utf8(bytes)?.lines() {
-        let mut fields = row.split('\t');
-        let (Some(path), Some(count), Some(owner), None) =
-            (fields.next(), fields.next(), fields.next(), fields.next())
-        else {
-            return Err(format!("bad {FILE} row {row:?}").into());
-        };
-        let n = count.parse()?;
-        if n == 0 || owner.trim().is_empty() || counts.insert(path.into(), n).is_some() {
-            return Err(format!("invalid or duplicate {FILE} row {row:?}").into());
-        }
-    }
-    Ok(counts)
-}
-
 fn rust_calls(text: &str) -> u64 {
     static SHELL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r#"\b(?:command|suite|run)\s*\(\s*"(?:/(?:usr/(?:local/)?)?bin/)?(?:sh|bash|zsh|fish|pwsh)"\s*[,)]"#).unwrap()
@@ -95,7 +75,7 @@ fn commands(path: &str, text: &str) -> Result<u64> {
     if path.ends_with("package.json") {
         let json: Value = serde_json::from_str(text)?;
         return Ok(json["scripts"].as_object().into_iter().flatten().filter(|(_,v)| {
-            path!="web/package.json" || !matches!(v.as_str(),Some("node build.mjs"|"node journal.mjs"|"vite build"|"svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings"))
+            path!="web/package.json" || !matches!(v.as_str(),Some("node render.ts company"|"node render.ts journal"|"vite build"|"svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings"))
         }).count() as u64);
     }
     if path.ends_with("hooks.json")
@@ -173,9 +153,6 @@ fn violations(path: &str, executable: bool, bytes: &[u8]) -> Result<u64> {
         .and_then(|s| s.to_str())
         .unwrap_or("");
     let text = String::from_utf8_lossy(bytes);
-    if path == FILE && !executable {
-        return Ok(0);
-    }
     if source_allowed(
         false,
         false,
@@ -191,20 +168,19 @@ fn violations(path: &str, executable: bool, bytes: &[u8]) -> Result<u64> {
     }
     let svelte = ((path.starts_with("web/src/") || path.starts_with("vendor/overlord/web/src/"))
         && matches!(ext, "svelte" | "ts" | "css")
-        && !text.contains("node:child_process")
+        && !text.contains("child_process")
         && !text.contains("from 'node:")
         && !text.contains("from \"node:"))
         || matches!(
             path,
             "web/src/app.html"
-                | "web/build.mjs"
-                | "web/journal.mjs"
-                | "web/render.mjs"
                 | "web/vite.config.ts"
                 | "vendor/overlord/vite.config.ts"
                 | "vendor/overlord/web/index.html"
                 | "vendor/overlord/web/design.html"
-        );
+        )
+        // The Svelte renderer stays exempt only while it starts no process.
+        || (path == "web/render.ts" && !text.contains("child_process"));
     let formal = matches!(ext, "lean" | "tla" | "cfg") && path.contains("/spec/");
     if source_allowed(ext == "rs", formal, false, svelte) {
         return Ok(if ext == "rs" { rust_calls(&text) } else { 0 });
@@ -248,7 +224,7 @@ fn unlinked_typescript(files: BTreeMap<String, String>, counts: &mut Counts) {
         .keys()
         .filter(|p| {
             !p.ends_with(".ts")
-                || *p == "web/vite.config.ts"
+                || matches!(p.as_str(), "web/vite.config.ts" | "web/render.ts")
                 || (p.starts_with("web/src/routes/")
                     && (p.ends_with("/+layout.ts") || p.ends_with("/+page.ts")))
         })
@@ -317,14 +293,30 @@ fn scan(revision: Option<&str>) -> Result<Counts> {
     };
     let mut counts = Counts::new();
     let mut web = BTreeMap::new();
-    for row in std::str::from_utf8(&rows)?.split_terminator('\0') {
+    let entries = std::str::from_utf8(&rows)?.split_terminator('\0');
+    let data;
+    let mut blobs = if revision.is_some() {
+        let pending = entries
+            .clone()
+            .map(|row| {
+                row.split_once('\t')
+                    .and_then(|(meta, path)| meta.split_once(" blob ").map(|(_, oid)| (path, oid)))
+                    .ok_or("invalid Git tree")
+            })
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        data = super::public::read_objects(Path::new("."), &pending)?;
+        super::public::split_objects(&data, &pending)?.into_iter()
+    } else {
+        Vec::new().into_iter()
+    };
+    for row in entries {
         let (mode, path) = row.split_once('\t').unwrap_or(("", row));
         if path.contains(['\n', '\r', '\t']) || path != row && !mode.starts_with(['1', '0']) {
-            return Err("invalid inventory path or mode".into());
+            return Err("invalid source path or mode".into());
         }
         let mut executable = mode.starts_with("100755") || mode.starts_with("120000");
-        let bytes = if let Some(rev) = revision {
-            git(&["show", &format!("{rev}:{path}")])?
+        let bytes = if let Some(blob) = blobs.next() {
+            blob.to_vec()
         } else {
             let meta = match fs::symlink_metadata(path) {
                 Ok(m) => m,
@@ -350,10 +342,7 @@ fn scan(revision: Option<&str>) -> Result<Counts> {
         if n > 0 {
             counts.insert(path.into(), n);
         } else if (path.starts_with("web/") || path.starts_with("vendor/overlord/web/"))
-            && matches!(
-                path.rsplit('.').next(),
-                Some("ts" | "mjs" | "svelte" | "html")
-            )
+            && matches!(path.rsplit('.').next(), Some("ts" | "svelte" | "html"))
         {
             web.insert(path.to_string(), String::from_utf8(bytes)?);
         }
@@ -372,36 +361,20 @@ pub(super) fn check() -> Result<bool> {
         return Err(format!("Restore the executable {hook} public check").into());
     }
     let base = base()?;
-    let mut prior = if git(&["ls-tree", &base, "--", FILE])?.is_empty() {
-        if !git(&["log", "-1", "--format=%H", &base, "--", FILE])?.is_empty() {
-            return Err("deleted base inventory".into());
-        }
-        scan(Some(PREDECESSOR))?
-    } else {
-        read_list(&git(&["show", &format!("{base}:{FILE}")])?)?
-    };
-    if !git(&["ls-tree", "HEAD", "--", FILE])?.is_empty() {
-        let head = read_list(&git(&["show", &format!("HEAD:{FILE}")])?)?;
-        for (path, n) in &mut prior {
-            *n = (*n).min(head.get(path).copied().unwrap_or_default());
-        }
-    }
-    let listed = read_list(&fs::read(FILE)?)?;
-    let mut found = scan(None)?;
+    let prior = scan(Some(&base))?;
+    let head = scan(Some("HEAD"))?;
+    let found = scan(None)?;
     println!(
         "Non-Rust paths: {} at base, {} now",
         prior.len(),
         found.len()
     );
-    for path in listed.keys() {
-        found.entry(path.clone()).or_default();
-    }
     let mut ok = true;
     for (path, count) in found {
-        let old = prior.get(&path).copied().unwrap_or(0);
-        let allowance = listed.get(&path).copied().unwrap_or(0);
-        if !inventory_accepts(count, allowance, old) {
-            eprintln!("{path}\t{count}\tRust required (listed {allowance}, base {old})");
+        let old = prior.get(&path).copied().unwrap_or_default();
+        let current = head.get(&path).copied().unwrap_or_default();
+        if !source_within(count, old, current) {
+            eprintln!("{path}\t{count}\tRust required (base {old}, HEAD {current})");
             ok = false;
         }
     }
@@ -424,4 +397,18 @@ fn workflow_only_accepts_direct_build_calls_and_the_install_exception_is_exact()
     let script = include_bytes!("../../../../install.sh");
     assert_eq!(violations("install.sh", true, script).unwrap(), 0);
     assert_eq!(violations("other/install.sh", true, script).unwrap(), 1);
+    let render = "import { readFile } from 'node:fs/promises';\n";
+    assert_eq!(
+        violations("web/render.ts", false, render.as_bytes()).unwrap(),
+        0
+    );
+    let spawn = format!("{render}import {{ execSync }} from 'node:child_process';\n");
+    assert_eq!(
+        violations("web/render.ts", false, spawn.as_bytes()).unwrap(),
+        1
+    );
+    let bare = "import { spawn } from 'child_process';\n";
+    for path in ["web/render.ts", "web/src/a.ts"] {
+        assert_eq!(violations(path, false, bare.as_bytes()).unwrap(), 1);
+    }
 }

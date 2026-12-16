@@ -41,7 +41,7 @@ A disabled control is drawn at overlord's 0.35 opacity and is outside that measu
 `/agent-company/design/` is the board's specimen page in the frame of overlord's `/design`: the tokens and type, post-its, the decision card in its four states, goal lines, condition lines, messages with written text and the input, and buttons, chips and notices, each a live component drawn from the sample records in `web/src/design-fixtures.ts`.
 `?theme=light` or `?theme=dark` shows it in that mode from the address alone, as overlord's `/design?theme=` does, and each page links to the other: the board's remembers the overlord address its main page last saw, and overlord's reads the board address it was started with.
 `?only=AREA` shows one area and `&capture=1` hides its heading, as on overlord's page.
-The structure and journal views take the same tokens through `web/render.mjs`.
+The structure and journal views take the same tokens through `web/render.ts`.
 
 The page was compared with overlord's `/design` at 390 by 664 and 1280 by 800 by the author only, in both modes; the commander has not yet judged it on a phone.
 
@@ -62,7 +62,7 @@ The [screen walk and regression checks](<reviews/Workspace Edges.md>) cover the 
   A width for a rail, pane, draggable note, media preview or tool belongs in a named `--width-*` token.
   Normal rows fill their container without a width limit.
 
-The [style check](../../web/scripts/visual-rules.mjs) reads Svelte declarations and CSS under `web/src` during web lint.
+The [style check](../../crates/ac-cli/src/docs/styles.rs) checks declarations and dynamic styles from the [Svelte parser](../../web/render.ts) during web lint.
 It checks backgrounds, width and inline size (including limits), padding, margins and gaps, rejects local overrides of shared tokens and keeps those properties out of inline styles.
 The standalone journal and company exports and vendored controls have separate layouts.
 Grid tracks, positioning, heights, styles written by scripts and the meaning of a chosen colour still need rendered review.
