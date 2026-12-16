@@ -6,6 +6,7 @@
   import Publications from './Publications.svelte';
   import { browserTimings } from './browserTimings.svelte.ts';
   import { clockedStats } from './statsView.svelte.ts';
+  import { openLists, reopen } from './release.svelte.ts';
   import SNAPSHOT from './company-stats.json';
   let { data, root, endpoint, token, zoom }: { data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
   const clocked = clockedStats(() => ({ endpoint, token, actor: data.actor, board: data.stats }));
@@ -41,8 +42,9 @@
   });
   const href = (link: Workspace['links'][number]) => link.board ? addressOf(data, root, link.board) : link.page ? root + link.page : link.path ? fileLink(data, link.path, location.href) : undefined;
   const inside = (e: MouseEvent, link: Workspace['links'][number]) => { if (!link.board || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); zoom(link.board); };
-  let documents: HTMLDetailsElement;
-  type Visit = { actor: string; href: string };
+  let documents: HTMLDetailsElement, section: HTMLElement;
+  // Back may load the page again, so the visit also keeps the other lists the reader had open.
+  type Visit = { actor: string; href: string; open?: ReturnType<typeof openLists> };
   let opened: Visit | undefined;
   // SvelteKit reports same-tab activation, including pointer clicks that never focus the link.
   beforeNavigate(navigation => {
@@ -50,7 +52,7 @@
     const target = navigation.event.target;
     const link = target instanceof Element && target.closest('a');
     const href = link && documents.contains(link) && link.getAttribute('href');
-    opened = href ? { actor: data.actor, href } : undefined;
+    opened = href ? { actor: data.actor, href, open: openLists(section) } : undefined;
   });
   function restore(visit?: Visit) {
     opened = undefined;
@@ -59,6 +61,7 @@
     if (!file) return;
     // Forward can leave this list again without another click.
     opened = visit;
+    reopen(section, visit.open);
     for (let parent = file.closest('details'); parent; parent = parent.parentElement?.closest('details') ?? null) parent.open = true;
     file.focus({ preventScroll: true });
     file.scrollIntoView({ block: 'center' });
@@ -77,7 +80,7 @@
   const holders = (held: WaitHeld) => ([['commander', held.commander], ['main', held.main], ['released', held.released], ['no record', held.unattributed]] as const).filter(([, s]) => s > 0).map(([who, s]) => `${who} ${fmt(s)}`).join(' · ');
 </script>
 <svelte:window onpageshow={event => { if (event.persisted) restore(opened); }} />
-<section class="links" aria-label="Links" data-keep-open>
+<section class="links" aria-label="Links" data-keep-open bind:this={section}>
   <h1>Links</h1>
   <nav aria-label="Reading" data-sveltekit-reload>
     <details open>

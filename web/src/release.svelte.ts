@@ -21,10 +21,24 @@ function folds(box: Element) {
   });
 }
 
+/** Which lists of a view marked data-keep-open are open, to give back to reopen. */
+export function openLists(box: Element) {
+  return folds(box).map(({ name, details }) => [name, details.open] as const);
+}
+
+/** Opens and closes the lists as they were saved; a list without a saved state keeps its own. */
+export function reopen(box: Element, saved?: ReturnType<typeof openLists>) {
+  const open = new Map(saved);
+  for (const { name, details } of folds(box)) {
+    const kept = open.get(name);
+    if (kept !== undefined) details.open = kept;
+  }
+}
+
 export function position(selector: string) {
   const box = document.querySelector(selector);
   if (!box) return;
-  const open = folds(box).map(({ name, details }) => [name, details.open] as const);
+  const open = openLists(box);
   syncConversationLayout(box);
   if (selector === '.pane-body' && box.scrollHeight - box.clientHeight - box.scrollTop <= 1) return;
   const top = box.getBoundingClientRect().top;
@@ -49,11 +63,7 @@ export function restore(selector: string, saved: ReturnType<typeof position>) {
   const box = document.querySelector(selector);
   if (!box || !saved) return;
   // Reopen the lists first so the scroll below lands on the same rows. A position saved by an older release has none.
-  const open = new Map(saved.open);
-  for (const { name, details } of folds(box)) {
-    const kept = open.get(name);
-    if (kept !== undefined) details.open = kept;
-  }
+  reopen(box, saved.open);
   syncConversationLayout(box);
   const article = box.querySelector('.reader .markdown');
   const block = article && saved.block !== undefined && article.children[saved.block];

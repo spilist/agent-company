@@ -222,6 +222,8 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       await page.goBack();
       await expect(guide).toBeInViewport();
       await expect(guide).toBeFocused();
+      // Back can load the page again; the other folder the reader opened stays open too.
+      await expect(decision).toBeVisible();
       await page.screenshot({ path: info.outputPath('return.png') });
       await page.goForward();
       await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
@@ -258,6 +260,24 @@ test('modified document clicks keep their native action and leave no return targ
     await page.reload();
     await expect(tree).toBeVisible();
     await expect(file).toBeHidden();
+  } finally { await f.close(); }
+});
+
+test('a version reload saved for another account restores nothing of it', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const kept = (actor: string) => page.evaluate(actor => sessionStorage.setItem('ac.release.position', JSON.stringify({ url: location.href, actor, view: 'links' })), actor);
+    const links = page.getByRole('region', { name: 'Links', exact: true });
+    await kept('fixture-codex');
+    await page.reload();
+    await f.whole(page);
+    await expect(links).toBeHidden();
+    expect(await page.evaluate(() => sessionStorage.getItem('ac.release.position'))).toBeNull();
+    await kept('commander');
+    await page.reload();
+    await expect(links).toBeVisible();
   } finally { await f.close(); }
 });
 
