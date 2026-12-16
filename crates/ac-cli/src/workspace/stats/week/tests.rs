@@ -63,80 +63,60 @@ fn question(respondent: Respondent, asked: i64, closed: Option<i64>) -> Asked {
 }
 
 #[test]
-fn a_wait_lasts_from_entering_waiting_to_the_next_start() {
-    // Two waits in a row (the second may be an uncertain report) are one wait from the first.
+fn consecutive_waits_keep_the_first_receipt_and_accumulate_in_the_week() {
+    use Phase::*;
+    let phases = [
+        ("take-1", "worker", Running, 0),
+        ("instant", "worker", Waiting, 1),
+        ("take-2", "worker", Running, 1),
+        ("wait", "worker", Waiting, 10),
+        ("uncertain", "worker", Waiting, 12),
+        ("ready", "main", Ready, 40),
+        ("take-3", "worker-2", Running, 41),
+        ("last", "worker-2", Waiting, 50),
+        ("report", "worker-2", Reported, 51),
+        ("take-4", "worker-3", Running, 70),
+    ];
     let week = project(
-        &journal(
-            100,
-            &[
-                ("take-1", "worker", Phase::Running, 0),
-                ("wait-1", "worker", Phase::Waiting, 10),
-                ("wait-2", "worker", Phase::Waiting, 12),
-                ("ready", "main", Phase::Ready, 40),
-                ("take-2", "worker-2", Phase::Running, 41),
-            ],
-        ),
-        &[],
+        &journal(100, &phases),
+        &[question(Respondent::Other, 10, None)],
     )
     .unwrap();
-    assert_eq!((week.resumed.count, week.resumed.seconds), (1, 31 * 60));
-    let wait = &week.waits[0];
-    assert_eq!((wait.report.as_str(), wait.end), ("wait-1", "running"));
-    assert_eq!(wait.ended_by.as_deref(), Some("worker-2"));
-    // Nothing names a holder before the task was made ready; main gets nothing.
+    // Include the subsecond wait, order by duration, and stop at the report before the later take.
+    assert_eq!((week.resumed.count, week.resumed.seconds), (3, 32 * 60));
+    let [long, short, instant] = week.waits.as_slice() else {
+        panic!("expected three waits")
+    };
     assert_eq!(
-        (wait.held.unattributed, wait.held.released, wait.held.main),
-        (30 * 60, 60, 0)
+        (short.end, short.seconds, instant.seconds),
+        ("reported", 60, 0)
+    );
+    assert_eq!((long.report.as_str(), long.end), ("wait", "running"));
+    assert_eq!(long.ended_by.as_deref(), Some("worker-2"));
+    let h = &long.held;
+    assert_eq!(
+        (h.unattributed, h.released, h.main, h.commander),
+        (30 * 60, 60, 0, 0)
     );
 }
 
 #[test]
-fn a_report_from_the_same_worker_ends_the_wait() {
-    let week = project(
-        &journal(
-            200,
-            &[
-                ("take-1", "worker", Phase::Running, 0),
-                ("wait-1", "worker", Phase::Waiting, 10),
-                ("report-1", "worker", Phase::Reported, 11),
-                ("take-2", "worker", Phase::Running, 70),
-            ],
-        ),
-        &[],
-    )
-    .unwrap();
-    assert_eq!((week.resumed.count, week.resumed.seconds), (1, 60));
-    assert_eq!(week.waits[0].end, "reported");
-}
-
-#[test]
-fn a_cancelled_wait_ends_without_a_worker_and_an_open_one_counts_up_to_now() {
-    let cancelled = journal(
-        100,
-        &[
-            ("take-1", "worker", Phase::Running, 0),
-            ("wait-1", "worker", Phase::Waiting, 10),
-            ("cancel", "main", Phase::Cancelled, 30),
-        ],
-    );
-    let week = project(&cancelled, &[]).unwrap();
+fn cancellation_closes_an_open_wait_at_the_receipt_instead_of_now() {
+    let phases = [
+        ("take", "worker", Phase::Running, 0),
+        ("wait", "worker", Phase::Waiting, 10),
+        ("cancel", "main", Phase::Cancelled, 30),
+    ];
+    let open = project(&journal(100, &phases[..2]), &[]).unwrap();
+    assert_eq!((open.open.count, open.open.seconds), (1, 90 * 60));
+    let wait = &open.waits[0];
+    assert_eq!((wait.end, wait.ended_at.as_deref()), ("open", None));
+    let week = project(&journal(100, &phases), &[]).unwrap();
     assert_eq!(
         (week.ended.count, week.ended.seconds, week.open.count),
         (1, 20 * 60, 0)
     );
-    let open = journal(
-        100,
-        &[
-            ("take-1", "worker", Phase::Running, 0),
-            ("wait-1", "worker", Phase::Waiting, 10),
-        ],
-    );
-    let week = project(&open, &[]).unwrap();
-    assert_eq!((week.open.count, week.open.seconds), (1, 90 * 60));
-    assert_eq!(
-        (week.waits[0].end, week.waits[0].ended_at.as_deref()),
-        ("open", None)
-    );
+    assert_eq!(week.waits[0].end, "cancelled");
 }
 
 #[test]
@@ -182,42 +162,6 @@ fn an_open_question_names_its_respondent_and_an_answer_releases_the_wait() {
         (30 * 60, 10 * 60, 20 * 60, 0)
     );
     assert_eq!(week.held.main, 10 * 60);
-}
-
-#[test]
-fn a_wait_shorter_than_a_second_still_counts() {
-    let week = project(
-        &journal(
-            100,
-            &[
-                ("take-1", "worker", Phase::Running, 0),
-                ("wait-1", "worker", Phase::Waiting, 10),
-                ("take-2", "worker", Phase::Running, 10),
-            ],
-        ),
-        &[],
-    )
-    .unwrap();
-    assert_eq!((week.resumed.count, week.resumed.seconds), (1, 0));
-}
-
-#[test]
-fn a_question_to_anyone_but_the_commander_or_main_names_nobody() {
-    let phases = [
-        ("take-1", "worker", Phase::Running, 0),
-        ("wait-1", "worker", Phase::Waiting, 10),
-        ("take-2", "worker", Phase::Running, 40),
-    ];
-    let week = project(
-        &journal(100, &phases),
-        &[question(Respondent::Other, 10, None)],
-    )
-    .unwrap();
-    let held = &week.waits[0].held;
-    assert_eq!(
-        (held.main, held.commander, held.unattributed),
-        (0, 0, 30 * 60)
-    );
 }
 
 #[test]
