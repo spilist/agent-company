@@ -1,4 +1,7 @@
-use super::Workspace;
+use super::{
+    Workspace,
+    duty::{main, posts_by, stored, until},
+};
 use serde_json::{Value, json};
 use std::{
     process::Command,
@@ -37,33 +40,6 @@ fn rows(w: &Workspace, reporter: &str) -> Vec<Value> {
         .collect()
 }
 
-fn stored(w: &Workspace, query: &str) -> i64 {
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.busy_timeout(Duration::from_secs(10)).unwrap();
-    db.query_row(query, [], |r| r.get(0)).unwrap()
-}
-
-fn until(what: &str, done: impl Fn() -> bool) {
-    let started = Instant::now();
-    while !done() {
-        assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "timed out waiting until {what}"
-        );
-        std::thread::sleep(Duration::from_millis(150));
-    }
-}
-
-fn controller_posts(w: &Workspace) -> Vec<String> {
-    w.show()["comments"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|c| c["actor"] == "controller")
-        .map(|c| c["body"].as_str().unwrap().to_owned())
-        .collect()
-}
-
 fn end(reporter: &str, report: &Value, reason: &str) -> Value {
     json!({"operation":"end_reporter","reporter":reporter,"observed_at":report["observed_at"],"report_sequence":report["report_sequence"],"reason":reason})
 }
@@ -87,11 +63,11 @@ fn an_ended_reporter_leaves_only_its_named_report_and_a_later_one_stands() {
     observe(&w, "told-1", "told", &["probe"], 1);
     let open =
         "SELECT COUNT(*) FROM workspace_occurrences WHERE kind='outage' AND ended_at IS NULL";
-    until("the three silent reporters have an outage", || {
+    until("the three silent reporters have an outage", 30, || {
         stored(&w, open) == 3
     });
     // Main has no conversation yet, so no outage has been told.
-    assert!(controller_posts(&w).is_empty());
+    assert!(posts_by(&w, "controller").is_empty());
     let daily = rows(&w, "daily");
     let quiet = rows(&w, "quiet");
     let last = rows(&w, "gone")[0].clone();
@@ -141,26 +117,26 @@ fn an_ended_reporter_leaves_only_its_named_report_and_a_later_one_stands() {
     );
 
     // Once main has a conversation the silent reporters still shown are told, the ended one never.
-    w.apply("main-intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Main owns what nobody else does.","session":null}));
-    w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture main"}));
-    w.apply("bind-main","worker-a",json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"Fixture main binding","evidence":[{"reference":"fixture","observation":"The session is registered."}]}));
-    until("the two shown outages are told", || {
-        controller_posts(&w).len() == 2
+    let thread = main(&w);
+    until("the two shown outages are told", 30, || {
+        posts_by(&w, "controller").len() == 2
     });
-    std::thread::sleep(Duration::from_secs(2));
-    let posts = controller_posts(&w);
+    let posts = posts_by(&w, "controller");
     assert_eq!(posts.len(), 2);
-    assert!(
-        posts.iter().all(|post| !post.contains("Reporter gone")),
-        "{posts:?}"
-    );
+    for reporter in ["quiet", "told"] {
+        let prefix = format!("Reporter {reporter} has gone quiet");
+        assert!(
+            posts.iter().any(|post| post["thread"] == thread
+                && post["body"].as_str().unwrap().starts_with(&prefix)),
+            "{posts:?}"
+        );
+    }
     // Ending an outage that main was already told ends it and posts nothing more.
     let told = rows(&w, "told")[0].clone();
     let ended = w.apply("end-told", "worker-a", end("told", &told, reason));
     assert_eq!(ended["result"]["ended"][0]["kind"], "outage");
     assert!(rows(&w, "told").is_empty());
-    std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(controller_posts(&w), posts);
+    assert_eq!(posts_by(&w, "controller"), posts);
 
     // A later report stands. Replaying the ending replays its receipt and removes nothing, a new
     // ending of the old time is refused, and a restarted controller keeps all of it.
@@ -218,5 +194,5 @@ fn an_ended_reporter_leaves_only_its_named_report_and_a_later_one_stands() {
         observe(&w, &format!("quiet-back-{round}"), "quiet", &["probe"], 5);
         std::thread::sleep(Duration::from_millis(300));
     }
-    assert_eq!(controller_posts(&w), posts);
+    assert_eq!(posts_by(&w, "controller"), posts);
 }
