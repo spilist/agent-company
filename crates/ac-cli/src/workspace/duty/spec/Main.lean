@@ -45,7 +45,7 @@ delimiters and numbers at both ends of the Rust type. -/
 private def bridge : String :=
   let quote (s : String) := (Lean.Json.str s).compress
   let cases := [0, 33, 34, 35, 36, 37, 18446744073709551615].flatMap fun age =>
-    ["worker-a", "controller", "a", "a-occurrence-1", "한-2"].map fun actor =>
+    ["worker-a", "worker-b", "controller", "a", "a-occurrence-1", "한-2"].map fun actor =>
       let own := dutyKey age actor
       let keys := [own, dutyKey age "worker-b", dutyKey age "a-occurrence-1",
         s!"duty-occurrence--{actor}", s!"duty-{actor}", s!"request-{age}",
