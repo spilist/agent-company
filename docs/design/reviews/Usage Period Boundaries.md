@@ -15,6 +15,10 @@ A skipped cumulative record also breaks comparison, even when the preceding coun
 With an undated reading between 9 and 39 outputs, the period ending at 42 counted 33 instead of the known 3.
 Invalidating the baselines across that gap and unreadable lines also reduced the replay fixture’s reported fresh input from 123 to 85.
 The next dated reading restores each present baseline without charging the unknown interval.
+A reading equal to the high mark could still restore those baselines, because a replayed record looks like one whose counters did not move.
+Replaying 42 after an undated 60 made the following 70 charge 28 more, so the period read 31 instead of 3.
+An equal reading now leaves every unknown baseline unknown, and the next higher reading starts a new baseline without a charge.
+The cursor transition remains handwritten in the reader; only the comparison it feeds is modeled.
 Claude and OpenCode report per-message quantities, so they do not subtract a prior counter.
 Weekly account changes have their own reset boundary and require two readings.
 None of these checks establishes coverage for missing remote records.

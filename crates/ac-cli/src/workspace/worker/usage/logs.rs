@@ -308,6 +308,13 @@ impl Reader<'_> {
             self.cursor.gaps = true;
             return Ok(());
         }
+        if next == old {
+            // An equal reading may be a replay from before a skipped record: it re-arms no baseline.
+            for (missing, value) in self.cursor.missing.iter_mut().zip(sample) {
+                *missing |= value.is_none();
+            }
+            return Ok(());
+        }
         let [input, read, write, output] = std::array::from_fn(|n| {
             rules::comparable_counter(
                 old[n],
@@ -319,9 +326,6 @@ impl Reader<'_> {
         });
         self.cursor.high = next;
         self.cursor.missing = sample.map(|v| v.is_none());
-        if next == old {
-            return Ok(());
-        }
         let net = input
             .zip(read)
             .filter(|(i, r)| i >= r)
@@ -377,6 +381,16 @@ fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
             sample(at, 42)
         ),
     )?;
+    reader.file(&path, "codex", "test")?;
+    let sum: i64 = db.query_row("SELECT sum(output) FROM events WHERE at >= 102", [], |r| {
+        r.get(0)
+    })?;
+    assert_eq!(sum, 3);
+    use std::io::Write;
+    let mut log = std::fs::OpenOptions::new().append(true).open(&path)?;
+    let later = "1970-01-01T00:00:00.103Z";
+    let replay = [sample("invalid", 60), sample(at, 42), sample(later, 70)];
+    writeln!(log, "{}\n{}\n{}", replay[0], replay[1], replay[2])?;
     reader.file(&path, "codex", "test")?;
     let sum: i64 = db.query_row("SELECT sum(output) FROM events WHERE at >= 102", [], |r| {
         r.get(0)
