@@ -69,6 +69,15 @@ test('the board and conversation follow the reported currency of an interpretati
   const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
   await expect(goals.locator('.head .count')).toHaveText('0 open · 1 closed awaiting a decision');
   await expect(goals.locator('[data-goal="goal"] [data-closed]')).toHaveText('Closed · awaiting a decision');
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.reload();
+    const jump = page.getByRole('button', { name: 'Go to goals', exact: true });
+    await expect(jump).toBeVisible();
+    await jump.click();
+    await expect(goals).toBeFocused();
+    await expect(goals.locator('[data-goal="goal"] [data-closed]')).toBeInViewport({ ratio: 1 });
+  }
   expect(commands).toEqual([]);
 });
 

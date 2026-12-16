@@ -38,7 +38,7 @@ An imported image by itself cannot establish the release at capture.
 ## Writing
 
 On a phone at the workspace root, **New request** works alongside Decisions before the full board loads.
-A confirmed request shows **Request received** and keeps the next text in place. **Open full board** loads the full board.
+A confirmed request shows **Request received** and keeps the next text in place. **Open goals and conversations** loads the full board.
 The page also loads it to recover previously saved work or check an uncertain delivery. Retry uses the original request key.
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, and a whiteboard has only **New post-it**, which opens an input inside that whiteboard; an answer to a decision takes pasted or attached images like any message, and they stay with the recorded answer.

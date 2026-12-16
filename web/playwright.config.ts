@@ -100,7 +100,7 @@ function measure(page: Page) {
 
 // A phone at the root first reads only its decisions and boards; the stills are of the full board.
 async function whole(page: Page) {
-  const rest = page.getByRole('button', { name: /^Open (full board|(new request, )?goals and conversations)$/ });
+  const rest = page.getByRole('button', { name: /^Open (new request, )?goals and conversations$/ });
   const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
   await board.or(rest).first().waitFor({ state: 'visible' });
   if (await rest.isVisible()) await rest.click();
