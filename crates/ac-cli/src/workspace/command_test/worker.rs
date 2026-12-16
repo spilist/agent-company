@@ -214,7 +214,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         typed
     };
     let prompt = std::fs::read_to_string(format!("{files}/prompt.txt")).unwrap();
-    assert!(prompt.contains("push your own worker branch") && prompt.contains("Reviewed head, Blocker count"));
+    assert!(prompt.contains("push your own worker branch") && prompt.contains("Reviewed head, Blocker count") && prompt.contains("member skill, .agents/skills/member/SKILL.md"));
     assert!(!prompt.contains("commander.key") && prompt.contains("credentials/w5.key"));
     assert_eq!(
         worker(&w, "%9", &["enter", "w5"]).status().unwrap().code(),
@@ -477,7 +477,7 @@ fn a_task_of_another_repository_starts_its_worker_in_that_checkout_from_any_dire
         format!("{}/.git", elsewhere.display())
     );
     let prompt = std::fs::read_to_string(format!("{slot}/tree/.worker/.ac/prompt.txt")).unwrap();
-    assert!(prompt.contains(TASK), "{prompt}");
+    assert!([TASK, "AGENTS.md", "keep your work inside", "workspace show", "describe take comment report wait"].iter().all(|s| prompt.contains(s)) && ![".agents/skills", "xtask", "Landing.md", "spilist/"].iter().any(|s| prompt.contains(s)), "A product's prompt leads from take to report by its own AGENTS.md, with no ac path, check or PR step: {prompt}");
     // A machine that does not map the repository starts nothing.
     std::fs::write(&hosted, json!({"ac": project}).to_string()).unwrap();
     refused(
