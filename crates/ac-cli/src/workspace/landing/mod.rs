@@ -244,12 +244,11 @@ pub fn pass_observed(
     {
         return Err("observed object ID is invalid".into());
     }
-    if o.ci.as_deref().is_some_and(|c| {
-        !matches!(
-            c,
-            "pending" | "success" | "failure" | "cancelled" | "startup_failure" | "timed_out"
-        )
-    }) {
+    if o.ci
+        .as_deref()
+        .is_some_and(|c| !matches!(c, "pending" | "success" | "failure"))
+        && !generated::infra_failure(&o.ci)
+    {
         return Err("unknown CI state".into());
     }
     if o.main_ci
