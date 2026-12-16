@@ -26,8 +26,8 @@ What is keyed by repository today, under `crates/ac-cli/src` unless rooted.
 | Conversation archive | A store folder given to each command; captured input is one database per user with a `checkout` column per row | `conversations/mod.rs:80`; `conversations/context_hook.rs:19,108-112,164` |
 | Areas file | ac's own `docs/Areas.yaml`, compiled into the binary, so every store shows ac's areas | `workspace/board/mod.rs:115-123` |
 | Main links | The checkout the page was built in, guessed as the third ancestor of the assets folder | `workspace/links.rs:9-21` |
-| Skills and hooks | Files committed in each repository: `.agents/skills/member`, `.claude/settings.json`, `.codex/hooks.json` | `workspace/worker/mod.rs:126`; onboarding walk |
-| Verification | ac's `make verify`, named by the member skill; another repository has none unless a task names it | onboarding walk, step 22 |
+| Skills and hooks | Files committed in each repository: `.claude/settings.json`, `.codex/hooks.json`; the prompt names `.agents/skills/member` only for ac and sends another repository's worker to its own `AGENTS.md` | `workspace/worker/window.rs`; onboarding walk |
+| Verification | ac's `cargo xtask verify`, named by the member skill; another repository's own `AGENTS.md` or the task names its check | onboarding walk, step 22 |
 | Delivery markers | The controller's endpoint, so controllers sharing a host keep separate markers | `workspace/delivery/Delivery Contract.md:48` |
 
 So nothing is keyed by repository except by accident: the store and slug are one per service, and ac's own areas, links and skill are wired in.
@@ -90,7 +90,7 @@ The assumption most likely to change this is that one store stays fast enough; i
 | Step | What the commander sees | Size | Deletes |
 |---|---|---|---|
 | 1 | A second repository, overlord's checkout, registered; `/agent-company/` shows its decisions and ac's together and a rectangle for each; a task opened for overlord starts its worker in an overlord slot from any directory | rust 120, lean 30, web 80, estimated and unverified | `slots::claim(Path::new("."))` in `ac worker start`, the compiled-in `Areas.yaml`, and the assets-path guess in `links.rs` |
-| 2 | Each repository's areas, member skill and verification command read from its own checkout, and missing ones named on its rectangle | rust 60, web 20, unverified | The member skill's links into ac's own `AGENTS.md` and worker contract |
+| 2 | Each repository's areas and verification command read from its own checkout, and missing ones named on its rectangle | rust 60, web 20, unverified | Nothing |
 | 3 | A goal or task moved between repositories by one operation | rust 30, lean 10, unverified | Nothing |
 
 Independent of the choice, and buildable first: step 2, the worker's repository from its task instead of the working directory, slots and capacity per machine, machines left to overlord, and everything below.

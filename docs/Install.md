@@ -133,7 +133,7 @@ ac --help
 `rust-toolchain.toml` makes rustup fetch the pinned toolchain first.
 `ac` lands in `~/.cargo/bin`, which must be on `PATH` in the tmux window that starts the CLI.
 `NEW` needs only the CLI; the page's packages and `cargo xtask bootstrap` are for changing ac itself.
-The clone is also the repository the first task works in, and it carries the `member` skill a worker's prompt names.
+The clone is also the repository the first task works in, and it carries the `member` skill that an ac worker's prompt names.
 On macOS, [check the Mac](#check-the-mac) now.
 Before starting workers, stop the coding CLIs and ask the commander to run the following on `NEW` under the same OS account that runs them. Do the same before changing or withdrawing consent: a CLI writing its configuration concurrently can overwrite or be overwritten by setup.
 
@@ -256,14 +256,14 @@ ac workspace show ENDPOINT ~/.local/share/agent-company/credentials/SESSION.key 
 
 ## Give the session its task
 
-Write the prompt that `ac worker start` would write, then type one line to the idle session.
+Write the ac part of the prompt that `ac worker start` would write (the member skill carries the rest), then type one line to the idle session.
 
 ```sh
 mkdir -p "$TREE/.worker"
 cat > "$TREE/.worker/prompt.txt" <<EOF
-You are worker session SESSION of the workspace of the repository checked out at $TREE, started for task TASK.
-Carry it out with the member skill, $TREE/.agents/skills/member/SKILL.md, where AC is $HOME/.cargo/bin/ac, ENDPOINT is ENDPOINT, KEY is $HOME/.local/share/agent-company/credentials/SESSION.key and TASK is TASK.
+You are worker session SESSION of the workspace of the repository checked out at $TREE, started for task TASK. AC is $HOME/.cargo/bin/ac, ENDPOINT is ENDPOINT, KEY is $HOME/.local/share/agent-company/credentials/SESSION.key and TASK is TASK.
 Write request files in $TREE/.worker.
+Carry it out with the member skill, .agents/skills/member/SKILL.md in this checkout.
 EOF
 tmux send-keys -t factory -l "Read the file $TREE/.worker/prompt.txt and do what it says."
 tmux send-keys -t factory Enter

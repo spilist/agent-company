@@ -97,7 +97,7 @@ The walk argues for one command, run in the repository, that changes little and 
 
 1. Check, and name each failure in one line with its remedy: `HEAD` is a commit; Git has an identity; a built page exists where the settings say; `AC_OVERLORD` answers and lists at least one pane; the named agent is on `PATH`, answers one print-mode prompt, and has this repository's trust recorded.
 2. Write the settings file `~/.config/agent-company/workspace.env` with `AC_STORE`, `AC_ASSETS`, `AC_BIND`, `AC_ORIGIN` and `AC_OVERLORD`, only when it does not exist, and print the store's key path, never the key.
-3. Put the member skill into the repository as `.agents/skills/member/SKILL.md` from the copy the binary carries, and say that it must be committed, since a slot tree holds only what is committed.
+3. Superseded: the worker prompt now sends another repository's worker to its own `AGENTS.md` and names the member skill only in ac, so nothing is put into the repository.
 4. Print the three commands that follow: serve, open a task, start a worker.
 
 It should not install Rust, Node, tmux, overlord or a CLI, log anyone in, answer a dialog, or start a service.

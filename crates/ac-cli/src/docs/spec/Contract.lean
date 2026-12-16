@@ -31,6 +31,13 @@ def pruneCache (main lean verify closedPull : Bool) (newer : Nat) : Bool :=
 def sourceAllowed (rust formal installShell svelte : Bool) : Bool :=
   rust || formal || installShell || svelte
 
+def sourceWithin (found base head : Nat) : Bool :=
+  found ≤ base && found ≤ head
+
+theorem source_cannot_grow (found base head : Nat)
+    (ok : sourceWithin found base head = true) : found ≤ base ∧ found ≤ head := by
+  simpa [sourceWithin] using ok
+
 def inventoryAccepts (found listed previous : Nat) : Bool :=
   found == listed && listed ≤ previous
 

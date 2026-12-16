@@ -1,3 +1,4 @@
+import Rotation.Usage
 import Lean
 import Translate
 
@@ -380,6 +381,16 @@ theorem native_admission (r o s e c : Bool) :
   cases r <;> cases o <;> cases s <;> cases e <;> cases c <;> decide
 
 rust_module rules where
+  emit_fn comparableCounter
+  emit_fn productChange
+  emit_type UsageRole "#[derive(serde::Serialize)]\n#[serde(rename_all = \"lowercase\")]"
+  emit_fn usageRole
+  emit_fn usageOwner
+  emit_fn heldAt
+  emit_fn advances
+  emit_fn comparableWeek
+  emit_fn tokenDelta
+  emit_fn freshInput
   emit_type PeerNetwork "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerNetwork
   emit_fn offerCurrent

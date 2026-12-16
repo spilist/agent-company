@@ -63,6 +63,7 @@ In that editor every save key saves the edit and sends nothing else, Escape leav
 A conversation opens at its latest message unless a decision link names the reading position.
 At the bottom it follows messages and images as they arrive.
 Scroll up to keep reading in place and use **New messages** to return to the bottom.
+A comment the workspace marks as a landing review record shows folded as **Landing review record** on its report card or in the conversation, apart from replies. Open it to read the record exactly as written, with its attachments. In the conversation, **Message options** shows the source and receipt, and the author can edit under the usual answer restrictions. Report cards and the reader keep records read-only. It is neither install approval nor the current merge state, raises no **New messages** and never stands in a conversation's preview.
 When you send a conversation message, its text and image previews appear there as **Saving draft…** while the workspace keeps your text.
 **Waiting for earlier messages…** means the message is queued behind another submission.
 **Sending…** begins when its own request starts, and **Saved** lasts until the workspace shows the matching comment.
@@ -101,6 +102,37 @@ Tap **Machines** on the left rail to check [CLI readiness and last work](<../cra
 Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
 Machines without a current check or any reports appear below the table.
 When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
+The commander can also open **Tokens → AC usage & weekly change** without Overlord.
+Choose the last hour, day or seven days and use **Refresh** to read new records.
+The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
+Subsequent reads resume from stored offsets and message update times.
+Switching periods while another report is indexing waits for that report to finish.
+If a separate writer prevents refresh, the selected period shows saved readings with a warning.
+Use **Refresh** after the writer finishes to include new usage and weekly samples.
+Each event counts under the role its session held at that moment, recomputed on every read.
+Main runs from a bind of the main commission until the next bind or its revocation, and worker lasts while a work grant is unrevoked; anything else is unknown.
+Enrollment alone and manage grants never make a session main.
+A child counts once even if registered.
+Nested subagents use the role of the session at the root of their spawn chain at each event.
+Their own grants cannot change that role.
+An unresolved chain gives an unknown owner.
+For the same provider session, main takes precedence over work.
+The [observed subtotal](<../docs/design/reviews/Usage Period Boundaries.md>) includes new input, cache writes and output, with cache reads shown separately.
+Missing fields, unreadable sessions and remote work limit coverage.
+Weekly percentages cover whole accounts, including use outside the workspace.
+Each local account number stays fixed across periods.
+The change in percentage points starts at the first sample in the selected period with the current reset time.
+Samples come from the enabled seat timer and on-demand reads and expire after seven days.
+
+Expand the acceptance line to follow a task to its evidence.
+The period uses the consumer acceptance date.
+The landing record confirms installation for the accepted report but does not date the installation.
+For a new user-visible result, the consumer can use an assessment evidence reference of `ac:product:<stable-outcome-name>` with the observed result.
+Reuse that name within the repository for the same benefit and omit it on rechecks and administrative closure.
+Only the first qualifying name and change with passing verification and a reviewed installation contributes to the ratio.
+Other acceptances stay visible, including those without surviving installation records.
+The ratio includes carried work and does not attribute a particular task's cost or prove freedom from regressions.
+
 Neither table opens when you expand the sidebar or select Terminals.
 Terminals joins the machine survey to Overlord by exact host name. A fresh survey can show ready CLIs. Only Overlord supplies pane links. A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
 Choose the other button to switch tables.
@@ -275,6 +307,7 @@ Run `ac workspace reply --request THREAD "TEXT"` in a conversation routed to mai
 The waiting list shows the requester and recipient. A normal worker comment records progress without requesting a reply.
 Main uses the comment ID and current digest from `owed_replies` with `ac workspace reply --to THREAD COMMENT DIGEST "TEXT"` or `ac workspace resolve THREAD COMMENT DIGEST "REASON"`.
 Each action handles one request and leaves any commander message open.
+When main turns a conversation into work, its conversation in `ac workspace show` or the `status` of `ac workspace mcp` lists that work under `derived`, with who took each task last and what came back, so a participant need not ask again.
 
 ## Use a delegated CLI
 

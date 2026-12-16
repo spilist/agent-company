@@ -48,12 +48,16 @@ pub(super) fn eligible(db: &Connection, report: &Value) -> Result<bool> {
     if mode.is_none() {
         return Ok(false);
     }
-    let passed = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_report_gates WHERE report=?1 AND status='pass')",
-        [report["id"].as_str().ok_or("Missing report")?],
-        |r| r.get(0),
-    )?;
+    let passed = gate_passed(db, report["id"].as_str().ok_or("Missing report")?)?;
     Ok(generated::serial_entry(passed, mode.is_some(), &mode))
+}
+
+pub(in crate::workspace) fn gate_passed(db: &Connection, report: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_report_gates WHERE report=?1 AND status='pass')",
+        [report],
+        |r| r.get(0),
+    )?)
 }
 
 pub(super) fn checkout() -> Result<PathBuf> {

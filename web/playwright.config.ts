@@ -1,7 +1,165 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, chromium, type Page, type Locator } from '@playwright/test';
 export default defineConfig({
   testDir: './tests', outputDir: '../target/web-test-results', fullyParallel: true, workers: process.env.CI ? 4 : undefined,
   use: { browserName: 'chromium', headless: true },
   expect: { timeout: 10000 },
   reporter: 'list',
 });
+
+import type { Workspace } from './src/workspace.ts';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+type Screen = { name: string; goto: string; wait: string; role?: 'heading' | 'complementary'; open?: 'files' | 'links' };
+
+// The CLI runs this module directly. Playwright imports only the config for tests.
+const root = '/agent-company/';
+const part = encodeURIComponent;
+function addressOf(data: Workspace, key: string, thread?: string) {
+  const repository = data.boards.list.find(b => b.key === key)?.repository ?? '';
+  return root + [repository, key, thread ?? ''].filter(Boolean).map(part).join('/');
+}
+
+function screens(data: Workspace) {
+  const repository = data.repositories.find(r => r.checkout) ?? data.repositories[0];
+  const goal = data.boards.list.find(b => b.kind === 'goal');
+  const board = goal ?? data.boards.list[0];
+  const thread = board?.threads[0];
+  const list: Screen[] = [{ name: 'level0', goto: root, wait: 'Everything else whiteboard' }];
+  if (repository) list.push({ name: 'repository', goto: root + part(repository.slug), wait: repository.slug, role: 'heading' });
+  if (board) list.push({ name: 'goal-board', goto: addressOf(data, board.key), wait: `${board.title} whiteboard` });
+  if (board && thread) list.push({ name: 'postit', goto: addressOf(data, board.key, thread), wait: 'Selected conversation', role: 'complementary' });
+  if (repository) list.push({ name: 'files', goto: root + part(repository.slug), wait: 'Files', open: 'files' });
+  list.push({ name: 'links', goto: root, wait: 'Links', open: 'links' });
+  return list;
+}
+
+// Product-rule checks that can be decided on the rendered DOM (Standing Decisions).
+function measure(page: Page) {
+  return page.evaluate(() => {
+    // Conversation prose is the person's words; the product rules bind the
+    // board chrome around them, so read the chrome without the post-its, pane
+    // and message bodies.
+    const clone = document.body.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('.note, .pane, .canvas, .message').forEach(el => el.remove());
+    // A condition line's text is written content (it may quote a banned number
+    // as its subject); the unsourced-numbers rule binds the generated chrome
+    // around conditions, not the quoted text inside them.
+    clone.querySelectorAll('.conds li, .conditions li, .goal-conditions li').forEach(li => {
+      [...li.querySelectorAll(':scope > span')].filter(s => !s.querySelector('[data-square]')).forEach(s => s.remove());
+    });
+    // Localized dates can look like ratios. A detached clone also loses
+    // rendered line breaks, letting counts in unrelated rows supply evidence.
+    clone.querySelectorAll('code[data-schedule]').forEach(el => el.replaceWith(' '));
+    clone.querySelectorAll<HTMLTimeElement>('time[datetime]').forEach(el => {
+      if (Number.isFinite(Date.parse(el.dateTime))) el.replaceWith(' ');
+    });
+    clone.querySelectorAll('li, p, tr, section, article, div, h1, h2, h3, summary').forEach(el => {
+      el.before('\n');
+      el.after('\n');
+    });
+    const chrome = clone.textContent;
+    const squares = [...document.querySelectorAll('[data-square]')].map(el => el.textContent.trim());
+    const boards = [...document.querySelectorAll('[data-board]')];
+    const duplicateThread = boards.some(b => {
+      const ids = [...b.querySelectorAll('[data-thread]')].map(el => el.getAttribute('data-thread'));
+      return new Set(ids).size !== ids.length;
+    });
+    // A board's "N conversations" line must count what the board draws (numbers need sources).
+    const boardCounts = boards.length ? boards.map(b => {
+      const line = [...b.querySelectorAll('*')].map(el => el.textContent.trim()).find(t => /^\d+ conversations?$/.test(t));
+      const count = line ? Number(line.split(' ')[0]) : null;
+      return { count, drawn: b.querySelectorAll('[data-thread]').length };
+    }) : [];
+    const controls = [...document.querySelectorAll('button, a, input, textarea, select')].filter(el => {
+      const r = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      // Inline links, heading and breadcrumb links, and underlined text are read
+      // text (the product styles every link as ink with an underline); the 44px
+      // touch target covers controls, not words.
+      const heading = el.tagName === 'A' && el.closest('h1, h2, h3, .repo-heading');
+      const underlined = (style.textDecorationLine ?? '').includes('underline');
+      return r.width > 0 && r.height > 0 && style.visibility !== 'hidden' && !underlined && (el.tagName !== 'A' || (style.display !== 'inline' && !heading));
+    }).map(el => {
+      const r = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      // Match the report precision: getBoundingClientRect carries about 0.0001px
+      // of float error, so 43.9999 must read as the 44px the layout produced.
+      return { size: Math.round(Math.min(r.width, r.height) * 1000) / 1000, name: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 30), width: Math.round(r.width * 10) / 10, height: Math.round(r.height * 10) / 10, minHeight: style.minHeight, minWidth: style.minWidth, display: style.display };
+    }).sort((a, b) => a.size - b.size);
+    return {
+      overflow: document.documentElement.scrollWidth - innerWidth,
+      squares,
+      duplicateThread,
+      boardCounts,
+      smallestControls: controls.slice(0, 6),
+      chrome,
+    };
+  });
+}
+
+// A phone at the root first reads only its decisions and boards; the stills are of the full board.
+async function whole(page: Page) {
+  const rest = page.getByRole('button', { name: /^Open (new request, )?goals and conversations$/ });
+  const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
+  await board.or(rest).first().waitFor({ state: 'visible' });
+  if (await rest.isVisible()) await rest.click();
+  await board.waitFor({ state: 'visible' });
+}
+
+async function openScreen(page: Page, screen: Screen, origin: string) {
+  await page.goto(`${origin}${screen.goto}`);
+  if (screen.goto === root && !screen.open) await whole(page);
+  const until = async (locate: Locator) => {
+    try {
+      await locate.waitFor({ state: 'visible' });
+    } catch {
+      const regions = await page.locator('[aria-label]').evaluateAll(all => all.map(el => el.getAttribute('aria-label')));
+      throw new Error(`screen ${screen.name} at ${page.url()}: expected region missing; page regions: ${regions.join(', ')}`);
+    }
+  };
+  if (screen.open === 'files') {
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await until(page.getByRole('dialog', { name: 'Project files', exact: true }));
+  } else if (screen.open === 'links') {
+    await page.getByRole('button', { name: 'Links' }).click();
+    await until(page.getByRole('region', { name: 'Links', exact: true }));
+  } else {
+    await until(page.getByRole(screen.role ?? 'region', { name: screen.wait, exact: true }));
+  }
+  await page.evaluate(() => scrollTo(0, 0));
+}
+
+if (import.meta.main) {
+  const { AC_LOOK_ORIGIN: origin, AC_LOOK_TOKEN: token, AC_LOOK_OUTDIR: outdir, AC_LOOK_MEASUREMENTS: output } = process.env;
+  if (!origin || !token || !outdir || !output) throw new Error('Missing capture parameters');
+  const response = await fetch(`${origin}/agent-company/api/state`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw new Error(`Cannot read state: ${response.status}`);
+  const screensOf = screens(await response.json() as Workspace);
+  const sizes = [
+    { name: '390x844-touch', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+    { name: '1280x800', viewport: { width: 1280, height: 800 } },
+  ];
+  const browser = await chromium.launch({ args: ['--disable-partial-raster'] });
+  const report = [];
+  try {
+    for (const size of sizes) {
+      const context = await browser.newContext(size);
+      const page = await context.newPage();
+      await page.goto(`${origin}${root}`);
+      await page.getByLabel('Access key', { exact: true }).fill(token);
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await whole(page);
+      for (const screen of screensOf) {
+        await openScreen(page, screen, origin);
+        const file = `${screen.name}-${size.name}.png`;
+        await page.screenshot({ path: join(outdir, file) });
+        report.push({ screen: screen.name, size: size.name, file, ...await measure(page) });
+      }
+      await context.close();
+    }
+  } finally {
+    await browser.close();
+  }
+  await writeFile(output, JSON.stringify(report));
+}

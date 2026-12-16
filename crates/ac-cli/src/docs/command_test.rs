@@ -291,7 +291,7 @@ fn length_without_git_falls_back_to_500() {
 }
 
 #[test]
-fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
+fn source_check_refuses_new_paths_growth_and_reintroduction() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let git = |args: &[&str]| {
@@ -308,7 +308,6 @@ fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
     git(&["init"]);
     fs::create_dir(root.join("tools")).unwrap();
     fs::create_dir_all(root.join("web/src")).unwrap();
-    let list = "tools/non-rust.tsv";
     write("tools/public-exceptions.txt", "");
     fs::create_dir(root.join(".githooks")).unwrap();
     fs::copy(
@@ -316,10 +315,8 @@ fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
         root.join(".githooks/pre-push"),
     )
     .unwrap();
-    let prior = "old.rs\t1\treplace test fixture\n";
     let call = "Command::new(\"sh\")";
     write("old.rs", call);
-    write(list, prior);
     git(&["add", "."]);
     git(&["commit", "-m", "baseline"]);
     let base = git(&["rev-parse", "HEAD"]);
@@ -364,10 +361,6 @@ fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
     ] {
         assert!(String::from_utf8_lossy(&output.stderr).contains(path));
     }
-    write(
-        list,
-        "old.rs\t2\ttest\nweb/src/+page.ts\t1\ttest\nprobe.service\t1\ttest\nweb/src/tool.mjs\t1\ttest\nworker\t1\ttest\noffender.py\t1\ttest\n",
-    );
     git(&["add", "."]);
     git(&["commit", "-m", "grow"]);
     for event in ["pull_request", "push"] {
@@ -383,8 +376,8 @@ fn source_inventory_refuses_new_paths_calls_and_self_approved_growth() {
         "offender.py",
         "old.rs",
     ]);
-    write(list, prior);
-    assert_eq!(check("push").status.code(), Some(1));
-    write(list, "");
     assert!(check("push").status.success());
+    git(&["commit", "-am", "retire"]);
+    write("old.rs", call);
+    assert_eq!(check("push").status.code(), Some(1));
 }
