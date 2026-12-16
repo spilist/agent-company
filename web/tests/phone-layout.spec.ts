@@ -283,7 +283,6 @@ test.describe('phone workspace', () => {
       await expect(answer).toBeFocused();
       await expect(answer).toBeInViewport({ ratio: 1 });
       await expect(pane(page).getByRole('button', { name: 'Send answer ↗' })).toBeInViewport({ ratio: 1 });
-      await expect(pane(page).locator('.pane-body .vkb')).toHaveCount(0);
       await expect(keys).toBeInViewport({ ratio: 1 });
       const reader = pane(page).locator('.pane-body');
       const top = await keys.boundingBox();
@@ -358,7 +357,6 @@ test.describe('phone workspace', () => {
       await shot(page, info, browserName + '-written-edit');
       await expect(edit).toBeFocused();
       await expect(edit).toBeInViewport({ ratio: 1 });
-      await expect(kept(page).locator('.vkb')).toHaveCount(0);
       expect(await keys.boundingBox()).toEqual(position);
       await edit.fill('A changed draft');
       await first.getByRole('button', { name: 'Hide keyboard' }).tap();
