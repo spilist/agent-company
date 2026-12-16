@@ -389,12 +389,17 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     check("reply route");
     // The running controller recreates its own files. Only change the isolated marker.
     let missing = unrouted.join("missing");
-    std::fs::write(
-        pending.join(OWN),
-        format!("{}\n{}\nmain\n", w.endpoint, missing.display()),
-    )
-    .unwrap();
+    let alternate = format!("{}\n{}\nmain\n", w.endpoint, missing.display());
+    std::fs::write(pending.join(OWN), &alternate).unwrap();
     check("credential is unavailable");
+    let read = || hook_in(&w, "PreToolUse", json!({"tool_name":"Read"}), &unrouted);
+    assert_eq!(said(read()), "", "same outage");
+    std::fs::write(&missing, "invalid").unwrap();
+    check_warning(read(), "HTTP 401");
+    std::fs::copy(&marker, pending.join(OWN)).unwrap();
+    check_warning(read(), "reply route");
+    std::fs::write(pending.join(OWN), alternate).unwrap();
+    check_warning(read(), "HTTP 401");
     let denied: Value = serde_json::from_str(&said(hook(
         &w,
         "PreToolUse",

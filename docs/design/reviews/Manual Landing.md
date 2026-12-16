@@ -132,7 +132,7 @@ This reproduced the reported defect without a production merge.
 | Collect review and subsequent issue comments, decode the decision and notify main | Handwritten adapter | GitHub pagination, workspace JSON and notice delivery | Changed replies before reservation, main notice and pinned merge fixtures |
 | Apply pending questions, decision precedence and approval | Lean blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |
 | Stop before a fifth running comparison, counting completed evidence as no slot | Lean captureRoom | Modeled bound over unfinished comparisons, with directory locking during admission | Translated rule comparison and the four-held-then-fifth capture fixture |
-| Claim and release the build slot, then publish the complete comparison | Handwritten capture adapter using the existing slot rules | Local build products and atomic directory rename | Local two-revision replay with a single reusable slot |
+| Build both revisions in the comparison's own clone, then publish the complete comparison | Handwritten capture adapter | Local build products and atomic directory rename | Local two-revision replay with every work slot held |
 | Require the observed merged tree to equal the saved tree when a comparison exists | Lean capturedTree | Modeled alongside currentTest | Mismatched tree during recovery and translated rule comparison |
 | Require captures for web paths except Markdown and `web/tests/` and require an illustrated decision on a difference | Lean screenPath, screensReady, illustrated and decisionClear | Modeled with the existing question ordering | Translated rule comparison |
 | Observe both names across both web trees, the complete PR file list, the Verify merge and tree, and the latest question's image IDs | Handwritten manual adapter | GitHub pagination, step names and workspace wire fields | Documentation, rename, missing evidence, replacement approval and recovery fixtures |
@@ -309,7 +309,7 @@ The isolated Rust launcher supplied a private HOME and restricted PATH in the wo
 | `manual_tests.rs:94` | The success fixture always had a rename out of web and an approval | Exercise documentation and equal images without any question, then a difference with a later unillustrated approval |
 | `manual.rs:392–416` | The parents alone could not establish the installed tree | Compare the tree of the actual merge with the photographed Verify tree on both confirmation paths |
 
-The [capture command](../../../crates/ac-cli/src/workspace/landing/screens/capture.rs) builds the first parent and the two-parent merge in successive disposable claims of a [work slot](<../../../crates/ac-cli/src/slots/Slot Contract.md>).
+The [capture command](../../../crates/ac-cli/src/workspace/landing/screens/capture.rs) builds the first parent and then the two-parent merge in one private clone inside the comparison's staging directory, so it needs no [work slot](<../../../crates/ac-cli/src/slots/Slot Contract.md>).
 It runs the existing [look driver](../../../web/look.mjs) against separate copies of one newly seeded workspace with the same sample repository.
 The sample covers level zero, a repository, a goal, a post-it, files and links at 390×844 touch and 1280×800.
 Missing or malformed images cannot establish equality.
