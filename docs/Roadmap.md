@@ -46,7 +46,7 @@ The order below guides investment, without imposing a serial release train.
 
 | Mission | Starting evidence and gap on 16 December 2026 | Observation that closes the gap |
 |---|---|---|
-| Carry a correction from Grok Bot to the product | [Codex and Claude recovery](<design/Context Recovery Qualification.md#cross-provider-handoff>) and web conversations exercise parts of the path. A live Grok Bot round trip is outstanding. | Ask in Grok Bot, correct from the web, change officer, then retrieve the result and original evidence in Grok Bot. A lost reply and retry leave one request and one authorized effect. |
+| Carry a correction from Grok Bot to the product | [Codex and Claude recovery](<design/Context Recovery Qualification.md#cross-provider-handoff>) and web conversations exercise parts of the path. A live Grok Bot round trip is outstanding. | Ask in Grok Bot, correct from the web while main is busy, change officer, then retrieve the result and original evidence in Grok Bot. A lost reply and retry leave one request and one authorized effect. |
 | Finish a real request across products | A site and its presentation tool preserved a stable slide reference after insertion. A synthetic recording exposed a risk of mixing old material with current images. | Reopen the audience question after editing the deck. Recover the exact slide, assets and spoken answer for that session. Verify through the supported entry point and distinguish local evidence from publication. |
 | See and steer the unit from a phone | Goals, decisions, product links and [terminal controls](../web/Workspace.md#the-terminal-inside-the-page) exist. Even with an empty decision inbox, reports can be waiting on main. | From a cold open, identify what changed, what is stuck and who acts next. Send a correction once, see its effect, open the right terminal when needed and return with context and drafts intact. |
 | Let the right machine take and finish the work | Peers can select from shared work. A connected machine can still have every slot held by a reported session. | A capable peer claims once, resumes after disconnection and frees a clean slot without guessing that a draft is empty. A second eligible machine can use the permitted release environment and verify the deployed version before retry. |
@@ -73,7 +73,7 @@ The order below guides investment, without imposing a serial release train.
 - **Board and terminal.** Show changes and exceptions first, then goals, conditions, conversations and evidence on demand.
   Reuse Overlord’s input, preview and terminal controls within AC, preserving its authority boundary and the way back.
   Measure first useful action and visible input delay on the intended device.
-  Distinguish an emulated viewport, desktop WebKit and a physical phone.
+  Distinguish an emulated viewport, desktop WebKit and a physical phone, and report headless runs separately from authenticated desktop sessions.
 - **Independent members.** Each host considers its stable capabilities and current connection, quota, load, free disk, tools and permissions before pulling work.
   A mobile host on a metered link defers large transfers.
   Reserve work once and show host readiness, actual start, delivered report and consumer acceptance separately.
