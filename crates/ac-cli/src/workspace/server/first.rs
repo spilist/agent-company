@@ -148,7 +148,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         .map(|f| only(f, &["id", "title"]))
         .collect();
     // A conversation drawn by its title (another one needing the viewer, or a decision's subject)
-    // needs a message only when neither a frame nor the task itself supplies its title.
+    // needs the first ordinary message only when neither a frame nor the task supplies its title.
     let subjects: BTreeSet<String> = questions
         .iter()
         .filter(|q| q["about"]["kind"] == "thread")
@@ -166,7 +166,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         .collect();
     let mut comments = Vec::new();
     for comment in messages {
-        if unnamed.remove(&comment.thread) {
+        if !comment.landing_review && unnamed.remove(&comment.thread) {
             comments.push(json!({"thread": comment.thread, "body": comment.body}));
         }
     }
