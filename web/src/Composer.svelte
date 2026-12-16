@@ -6,7 +6,7 @@
   import VirtualKeyboard from '../../vendor/overlord/web/src/VirtualKeyboard.svelte';
   import { written } from './input-status.ts';
   import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
-  let { recovery, context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {} }: { recovery?: Snippet; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void } = $props();
+  let { recovery, context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {}, grouped = false }: { recovery?: Snippet; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void; grouped?: boolean } = $props();
   let body = $state('');
   import { browserTimings } from './browserTimings.svelte.ts';
   const timings = browserTimings();
@@ -354,15 +354,15 @@
   {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}><span>×</span></button></span>{/each}</div>{/if}
   <div class="row">
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images" onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />
-    <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{uploading ? '…' : '+'}</span></button>
+    <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{#if uploading}…{:else}{#if !grouped}+{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>{/if}{/if}</span></button>
     {#if keyboardOpen}<HideKeyboard onclick={toggleKeyboard} />{/if}
     <button class="write action" type="button" aria-label="Write" aria-describedby={hint + "-write"} disabled={!ready}
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e, () => void write())}>
-      <span aria-hidden="true">✎</span><span id={hint + "-write"} class="tip" role="tooltip">{writeHint}</span>
+      <span aria-hidden="true">{#if !grouped}✎{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 5l5 5M4 20l4-1L20 7a2 2 0 0 0-4-4L4 15z"/></svg>{/if}</span><span id={hint + "-write"} class="tip" role="tooltip">{writeHint}</span>
     </button>
     <button class="send action" type="submit" aria-label={sendLabel} aria-describedby={hint + "-send"} disabled={!outbox.online || outbox.sending || uploading || !loaded || !total}
       onpointerdown={press} onpointerup={release} onpointercancel={release} onclick={e => activate(e)}>
-      <span aria-hidden="true">➤{#if total > 1}<sup>{total}</sup>{/if}</span><span id={hint + "-send"} class="tip" role="tooltip">{sendHint}</span>
+      <span aria-hidden="true">{#if !grouped}➤{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>{/if}{#if total > 1}<sup>{total}</sup>{/if}</span><span id={hint + "-send"} class="tip" role="tooltip">{sendHint}</span>
     </button>
   </div>
   {#if unkept}<p class="problem" role="status">{unkept}</p>{/if}
@@ -375,6 +375,32 @@
 <style>
   .composer { position: relative; z-index: 3; padding: var(--g3) var(--g5); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--g2); border-top: 1px solid var(--line); }
   :global(.board-stack) > .composer { padding: 0; border: 0; }
+  :global(.board-stack) > .composer:not(.board-keyboard) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-l);
+    padding: var(--g1);
+    gap: var(--g1);
+  }
+  :global(.board-stack) > .composer:not(.board-keyboard):focus-within { border-color: var(--fg); }
+  :global(.board-stack) > .composer:not(.board-keyboard) > :not(.text, .row) { grid-column: 1 / -1; }
+  :global(.board-stack) > .composer:not(.board-keyboard) > .thumbs { order: 1; }
+  :global(.board-stack) > .composer:not(.board-keyboard) .text { padding-inline: var(--g2) 0; border: 0; background: transparent; }
+  :global(.board-stack) > .composer .row { gap: var(--g0); align-items: end; }
+  /* The controls share the first line with the input, so their hints open below them, inside the page. */
+  :global(.board-stack) > .composer:not(.board-keyboard) .tip { bottom: auto; top: calc(100% + 6px); }
+  /* Every control of the row, Hide keyboard included, is a square icon; with the keyboard open they stay together at the end. */
+  :global(.board-stack) > .composer .row > :global(button) { padding: 0; min-height: var(--tap); }
+  :global(.board-stack) > .composer .row > :global(button:not(.send)) { background: transparent; }
+  :global(.board-stack) > .composer .attach { margin-right: 0; }
+  @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) { :global(.board-stack) > .composer .row > :global(button:not(.send):hover) { background: var(--surface-hi); } }
+  :global(.board-stack) > .composer .send { box-shadow: none; border-radius: 50%; background: var(--fg); color: var(--bg); }
+  :global(.board-stack) > .composer .send:disabled { background: var(--surface); color: var(--dim); opacity: 1; }
+  :global(.board-stack) > .composer .send:disabled svg { opacity: var(--off); }
+  :global(.board-stack) > .composer:not(.board-keyboard):has(.text:focus-visible) { outline: 2px solid var(--fg); }
+  :global(.board-stack) > .composer:not(.board-keyboard) .text:focus-visible { outline: 0; }
+  .row svg { vertical-align: middle; }
   /* What is written scrolls above the input, so a long written message never pushes the input out of view. */
   .kept-list { display: grid; gap: var(--g2); max-height: min(190px, calc(var(--app-height, 100dvh) * .22)); overflow-y: auto; overscroll-behavior: contain; }
   .kept-list.editing { max-height: min(520px, calc(var(--app-height, 100dvh) * .7)); }
@@ -392,7 +418,7 @@
   .row { display: flex; gap: var(--g2); align-items: stretch; justify-content: flex-end; }.attach { margin-right: auto; }
   .text { min-width: 0; min-height: 42px; max-height: min(168px, calc(var(--app-height, 100dvh) * .22)); field-sizing: content; resize: none; font-size: var(--fs-read); line-height: 1.4; padding: var(--g4); }
   .send, .attach, .write { min-height: 42px; min-width: var(--tap); line-height: 1.15; }.attach { padding: 0 var(--g2); font-size: var(--fs-title); color: var(--fg-muted); }.write, .send { padding: var(--g0) var(--g5); font-size: var(--fs-body); }.send { font-weight: 700; box-shadow: inset 0 0 0 2px var(--fg); } .action { position: relative; font-size: 20px; } .tip { display: none; position: absolute; bottom: calc(100% + 6px); right: 0; width: max-content; max-width: var(--width-tip); padding: var(--g2) var(--g3); background: var(--fg); color: var(--bg); font-size: var(--fs-ui); z-index: 10; }
-  input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: 90px; overflow-y: auto; padding: var(--space-thumb) var(--space-thumb) 0 0; }.thumbs img { display: block; width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }.thumb { position: relative; display: block; }.unattach { position: absolute; top: calc(-1 * var(--space-thumb)); right: calc(-1 * var(--space-thumb)); width: var(--tap); height: 44px; padding: 0; display: flex; justify-content: center; align-items: center; background: transparent; }.unattach span { width: var(--width-dismiss); height: 22px; line-height: 22px; font-size: 16px; border-radius: 50%; background: var(--bg); }.problem { margin: 0; font-size: var(--fs-body); color: var(--err); }
+  input { display: none; }.thumbs { display: flex; flex-wrap: wrap; gap: var(--g2); align-items: end; max-height: 90px; overflow-y: auto; padding: var(--space-thumb) var(--space-thumb) 0 0; }.thumbs a:focus-visible { display: block; outline-offset: -2px; }.thumbs img { display: block; width: var(--width-thumb); height: 56px; object-fit: cover; border: 1px solid var(--line-strong); border-radius: var(--r-s); }.thumb { position: relative; display: block; }.unattach { position: absolute; top: calc(-1 * var(--space-thumb)); right: calc(-1 * var(--space-thumb)); width: var(--tap); height: 44px; padding: 0; display: flex; justify-content: center; align-items: center; background: transparent; }.unattach span { width: var(--width-dismiss); height: 22px; line-height: 22px; font-size: 16px; border-radius: 50%; background: var(--bg); }.problem { margin: 0; font-size: var(--fs-body); color: var(--err); }
   @media (max-height: 740px) and (max-width: 899px) {
     .composer.keyboard-open:has(> .thumbs) { grid-template-columns: minmax(0, 1fr) calc(var(--width-thumb) + var(--space-thumb)); }
     .composer.keyboard-open > :not(.text, .thumbs) { grid-column: 1 / -1; }
@@ -410,5 +436,7 @@
     .composer:has(textarea:focus) .action:hover .tip { display: none; }
   }
   @media (max-width: 650px), (pointer: coarse) { .text, .written :global(textarea) { font-size: var(--fs-input); } }
+  /* Docked above the system keyboard, the request field is a bar with only a top edge; :has(.text) outranks the grouped field's focus outline. */
+  @media (max-width: 650px), (pointer: coarse) { :global(body.kb .board-stack) > .composer:not(.thread-composer):focus-within:has(.text) { border-width: 1px 0 0; border-color: var(--line); border-radius: 0; outline: 0; } }
   @media (max-width: 650px), (pointer: coarse) { .composer.board-keyboard, :global(body.kb) .composer:not(.thread-composer):focus-within { padding: var(--g3) var(--g5); border-top: 1px solid var(--line); background: var(--bg); position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; max-height: 100%; overflow-y: auto; } .acts button, .undo button, .unattach, .send, .attach, .write, .row > button { min-height: var(--tap); min-width: var(--tap); }.text { min-height: var(--tap); }.acts { gap: var(--g4); } }
 </style>

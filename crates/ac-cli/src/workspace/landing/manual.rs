@@ -82,7 +82,11 @@ fn screen_files(gh: &GitHub, number: u64, pr: &Value) -> Result<bool> {
             web |= [Some(name), previous].into_iter().flatten().any(|path| {
                 let web_input =
                     path.starts_with("web/") || path.starts_with("vendor/overlord/web/");
-                generated::screen_path(web_input, path.ends_with(".md"))
+                generated::screen_path(
+                    web_input,
+                    path.ends_with(".md"),
+                    path.starts_with("web/tests/"),
+                )
             });
             paths.insert(name.to_owned());
         }
