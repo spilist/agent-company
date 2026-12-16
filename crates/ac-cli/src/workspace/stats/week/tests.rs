@@ -77,27 +77,28 @@ fn consecutive_waits_keep_the_first_receipt_and_accumulate_in_the_week() {
         ("report", "worker-2", Reported, 51),
         ("take-4", "worker-3", Running, 70),
     ];
-    let week = project(
-        &journal(100, &phases),
-        &[question(Respondent::Other, 10, None)],
-    )
-    .unwrap();
-    // Include the subsecond wait, order by duration, and stop at the report before the later take.
-    assert_eq!((week.resumed.count, week.resumed.seconds), (3, 32 * 60));
-    let [long, short, instant] = week.waits.as_slice() else {
-        panic!("expected three waits")
-    };
-    assert_eq!(
-        (short.end, short.seconds, instant.seconds),
-        ("reported", 60, 0)
-    );
-    assert_eq!((long.report.as_str(), long.end), ("wait", "running"));
-    assert_eq!(long.ended_by.as_deref(), Some("worker-2"));
-    let h = &long.held;
-    assert_eq!(
-        (h.unattributed, h.released, h.main, h.commander),
-        (30 * 60, 60, 0, 0)
-    );
+    let journal = journal(100, &phases);
+    // Ready splits the wait even without questions. An unrelated respondent changes nothing.
+    let other = [question(Respondent::Other, 10, None)];
+    for asked in [&[][..], &other[..]] {
+        let week = project(&journal, asked).unwrap();
+        // Include the subsecond wait, order by duration, and stop at the report before the later take.
+        assert_eq!((week.resumed.count, week.resumed.seconds), (3, 32 * 60));
+        let [long, short, instant] = week.waits.as_slice() else {
+            panic!("expected three waits")
+        };
+        assert_eq!(
+            (short.end, short.seconds, instant.seconds),
+            ("reported", 60, 0)
+        );
+        assert_eq!((long.report.as_str(), long.end), ("wait", "running"));
+        assert_eq!(long.ended_by.as_deref(), Some("worker-2"));
+        let h = &long.held;
+        assert_eq!(
+            (h.unattributed, h.released, h.main, h.commander),
+            (30 * 60, 60, 0, 0)
+        );
+    }
 }
 
 #[test]
