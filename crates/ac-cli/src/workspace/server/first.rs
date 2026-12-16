@@ -148,7 +148,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         .map(|f| only(f, &["id", "title"]))
         .collect();
     // A conversation drawn by its title (another one needing the viewer, or a decision's subject)
-    // and without a frame is named by its first ordinary message.
+    // needs the first ordinary message only when neither a frame nor the task supplies its title.
     let subjects: BTreeSet<String> = questions
         .iter()
         .filter(|q| q["about"]["kind"] == "thread")
@@ -157,6 +157,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
     let mut unnamed: BTreeSet<String> = threads
         .iter()
         .filter(|t| t["interpretation"]["frame"].is_null())
+        .filter(|t| t["target"]["kind"] != "task" || t["target"]["id"] != t["id"])
         .filter(|t| {
             t["status"]["also_needs_me"] == true
                 || t["id"].as_str().is_some_and(|id| subjects.contains(id))

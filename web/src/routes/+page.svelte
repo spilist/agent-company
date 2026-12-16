@@ -15,7 +15,7 @@
   import Zoom from '../Zoom.svelte';
   import { restoreMenuFocus } from '../menu-focus';
   import Sidebar, { type RailPanel } from '../Sidebar.svelte';
-  import { again, firstRead, receiptTimeoutMs, takes } from '../compose.generated';
+  import { again, firstRead, keepsTag, readsAgain, received, recover, receiptTimeoutMs, takes, takesDrafts } from '../compose.generated';
   import QuestionCard from '../QuestionCard.svelte';
   import Composer from '../Composer.svelte';
   import Decisions from '../Decisions.svelte';
@@ -30,14 +30,16 @@
   import Reader from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
-  import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, narrow } from '../workspace.ts';
+  import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
-  let first = $state<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void } | undefined;
+  let first = $state<First | null>(null), asked = $state(false), firstTag = '', rooted = false, queued: { actor: string; run: () => void; from?: string } | undefined, carried: { actor: string; thread: string; id: string }[] = []; // carried: decisions open in place on the first view, the last continued in its conversation when the board replaces the view; a control used outside them (not a notice), Back, Write, Send or another identity drops them
   let fullDecisions = $state<ReturnType<typeof Decisions>>();
   const shown = $derived<First | Workspace | null>(data ?? first);
-  const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && (!!loadPending(seen.actor) || composing(seen.actor)), asked);
+  let receipt = $state(false), restoring = $state(false);
+  const needsRecovery = (seen: First) => recover(!!loadPending(seen.actor), composing(seen.actor), first?.actor === seen.actor);
+  const firstWanted = (seen: First | null) => firstRead(narrow(), rooted && view === 'boards', !!seen?.written, !!seen && needsRecovery(seen), asked);
   let token = $state('');
   let connected = $state(false), missed = false; // Safari cancels a request as soon as another page opens while it still shows this one: one network miss of the observation waits for the next.
   let busy = $state(false);
@@ -138,11 +140,11 @@
   const repository = $derived(data?.repositories.find(r => r.slug === repo));
   const blocked = $derived(busy || !!(pending && !pending.committed) || !connected);
   const outbox: Outbox = {
-    get actor() { return data!.actor; }, get connection() { return connection; },
+    get actor() { return shown!.actor; }, get connection() { return connection; },
     writes: new Map(), posted: id => !!data?.comments.some(c => c.id === id),
     get outgoing() { return outgoing; }, get failures() { return failures; },
     get items() { return unsent; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
-    write: (command, id = crypto.randomUUID(), posting) => settle(async () => {
+    write: (command, id = crypto.randomUUID(), posting) => settle(async () => { carried = [];
       if (posting) departing = [{ key: id, command }];
       const kept = await draft(id, 0, command);
       if (kept) written = [...written.filter(w => w.id !== id), kept];
@@ -166,29 +168,16 @@
     sendAll,
   };
   const main = $derived(data?.commissions.find(c => c.role === 'main' && !c.revoked_at));
-  function loadPending(actor: string): SavedSubmission | null {
-    try { return JSON.parse(localStorage.getItem(`ac.pending.actor.${actor}`) ?? 'null'); }
-    catch { error = 'A saved submission could not be decoded. Its original record is retained.'; return null; }
-  }
-  // Keeps a draft with the workspace, or removes it when no command is given; a refusal leaves its reason for the input that asked and the current drafts are read again.
-  async function draft(id: string, revision: number, command?: Draft['command']): Promise<Draft | null> {
-    const epoch = connection;
-    try {
-      const response = await fetch(`${endpoint}/drafts/${id}${command ? '' : `?revision=${revision}`}`, { method: command ? 'PUT' : 'DELETE', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: command && JSON.stringify({ revision, command }), signal: AbortSignal.timeout(15000) });
-      const result = await response.json();
-      if (epoch !== connection) return null;
-      ++draftEpoch;
-      if (response.ok) return result;
-      reason = result.error ?? 'The workspace refused it.'; void refresh();
-    } catch (cause) { if (epoch === connection) reason = `The workspace could not be reached: ${cause instanceof Error ? cause.message : String(cause)}`; }
-    return null;
-  }
+  const { loadPending, forget, draft } = draftStore(endpoint, () => token, () => connection, () => ++draftEpoch,
+    message => error = message, (message, reread) => { reason = message; if (reread) void refresh(); });
   // One send for everything written, in the order written, after every open edit is saved; an edit that cannot be saved stops the send, and its input says so. A refused message stays written and the rest still leave.
   async function sendAll(prepare?: () => Promise<boolean>) {
-    if (sending || blocked) return;
+    if (sending || blocked) return; carried = [];
     const epoch = connection;
     const from = boardPage();
     sending = true;
+    // The draft exists briefly between PUT and POST. A poll spanning that interval cannot tell it from an older draft.
+    if (first) { receipt = false; observation?.abort(); }
     try {
       if (prepare && !await prepare()) return;
       for (const save of holds) if (epoch !== connection || !await save()) return;
@@ -203,10 +192,11 @@
         if (!await send(command, key, openFrom) && !refused) break;
         departing = departing.filter(item => item.key !== key);
       }
-    } finally { departing = []; sending = false; release.settled(!written.length && (!pending || !!pending.committed)); }
+    } finally { departing = []; sending = false; if (first) void refresh(); release.settled(!written.length && (!pending || !!pending.committed)); }
   }
   async function refresh() {
-    if (!token || refreshing) return;
+    if (!token || refreshing || (first && sending)) return;
+    if (first && needsRecovery(first)) restoring = true;
     refreshing = true; refreshAfterCommit = false;
     const sent = token, firstOnly = !data && firstWanted(first), known = firstOnly ? first && firstTag : data && tag;
     const observationEpoch = commitEpoch, drafted = draftEpoch, controller = new AbortController(); observation = controller; let answered = false;
@@ -220,30 +210,32 @@
       const answer: First | Workspace = unchanged || await response.json();
       if (controller.signal.aborted || token !== sent) return; missed = false; answered = true; // Any answer, drawn or not, ends a miss; a fault in reading it is no network miss.
       if (firstOnly) { // Drafts, a saved submission or kept text of this identity need the full board from now on, as does an answer that is not a first view.
+        if (isFirst(answer) && (answer.written || needsRecovery(answer))) restoring = true;
         if (!isFirst(answer) || !firstWanted(answer)) asked = true;
         if (!isFirst(answer) || !takes(true, firstWanted(answer), !!data)) return;
-        if (answer.actor !== first?.actor) queued = undefined;
-        firstTag = response.headers.get('ETag') ?? ''; first = answer; connected = true; needsLogin = false; connectionError = ''; return;
+        if (answer.actor !== first?.actor) { ++connection; queued = undefined; carried = []; receipt = false; pending = null; written = []; failures = {}; }
+        firstTag = response.headers.get('ETag') ?? ''; first = answer; restoring = false; connected = true; needsLogin = false; connectionError = ''; return;
       }
       if (isFirst(answer)) throw new Error('Expected the full board.');
-      const snapshot = answer; tag = response.headers.get('ETag') ?? '';
-      if (needsLogin || snapshot.actor !== data?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
+      const snapshot = answer, current = drafted === draftEpoch; tag = keepsTag(current) ? response.headers.get('ETag') ?? '' : '';
+      if (needsLogin || snapshot.actor !== shown?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
+      else if (first && !pending) pending = loadPending(snapshot.actor);
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
-      if (drafted !== draftEpoch) refreshAfterCommit = true; else if (!unchanged) written = snapshot.drafts ?? [];
+      if (readsAgain(current)) refreshAfterCommit = true; if (takesDrafts(current, !!unchanged)) written = snapshot.drafts ?? [];
       if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch &&
           (pending.input.command.operation !== 'comment' || snapshot.comments.some(c => c.id === pending!.input.key))) {
-        if (loadPending(pending.actor)?.input.key === pending.input.key) localStorage.removeItem(`ac.pending.actor.${pending.actor}`);
+        forget(pending);
         pending = null;
       }
       if (!data) release.restore(v => view = v);
-      data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
-      if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); }
+      restoring = false; data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
+      const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
       if (controller.signal.aborted) return; if (cause instanceof TypeError && !answered && connected && !missed) { missed = true; return; }
       connected = false; connectionError = cause instanceof Error ? cause.message : String(cause);
     } finally { // The first call waits for the full board it led to, so nothing asks for a key meanwhile.
       refreshing = false; if (refreshAfterCommit) void refresh(); else if (again(firstOnly, !data && firstWanted(first)) || (!!token && token !== sent)) await refresh(); }
-    if (rejected) { rejected = false; first = null; firstTag = ''; queued = undefined; asked = false; if (!await identify() && !token) needsLogin = true; }
+    if (rejected) { rejected = false; ++connection; restoring = false; first = null; firstTag = ''; queued = undefined; carried = []; asked = false; if (!await identify() && !token) needsLogin = true; }
   }
   async function identify(): Promise<boolean> {
     try {
@@ -259,17 +251,17 @@
     token = ''; sessionStorage.removeItem('ac.workspace.access');
   }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), openFrom?: string) {
-    if (blocked || !data) return false;
-    pending = { input: { key, command }, actor: data.actor, previousComment: command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
-    localStorage.setItem(`ac.pending.actor.${data.actor}`, JSON.stringify(pending));
+    if (blocked || !shown) return false;
+    pending = { input: { key, command }, actor: shown.actor, previousComment: data && command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
+    localStorage.setItem(`ac.pending.actor.${shown.actor}`, JSON.stringify(pending));
     return await retry(command.operation === 'discuss' ? openFrom : undefined);
   }
   async function retry(openFrom?: string) {
-    if (!pending || pending.committed || busy || pending.actor !== data?.actor) return false;
+    if (!pending || pending.committed || busy || pending.actor !== shown?.actor) return false;
     busy = true; error = '';
     const epoch = connection;
     const submission = pending; activeSubmission = `${submission.actor}:${submission.input.key}`;
-    const current = () => epoch === connection && data?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
+    const current = () => epoch === connection && shown?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
     try {
       const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(receiptTimeoutMs) });
       const result = await response.json();
@@ -277,7 +269,7 @@
         const detail = result.error ?? 'The operation was rejected. Read the current conversation before trying again.';
         if (![400, 409, 422].includes(response.status)) throw new Error(detail);
         const key = submission.input.key;
-        if (loadPending(submission.actor)?.input.key === key) localStorage.removeItem(`ac.pending.actor.${submission.actor}`);
+        forget(submission);
         if (current()) {
           refused = true;
           pending = null;
@@ -288,9 +280,13 @@
         }
         return false;
       }
+      if (first && (result.key !== submission.input.key || result.actor !== submission.actor || !result.result?.thread)) throw new Error('Could not confirm the request receipt.');
       if (current()) { written = written.filter(w => w.id !== submission.input.key); ++draftEpoch; }
-      if (current() && openFrom && openFrom === boardPage()) selected = result.result.thread;
+      if (data && current() && openFrom && openFrom === boardPage()) selected = result.result.thread;
       submission.committed = true;
+      if (received(!!first, current(), submission.input.command.operation === 'discuss')) {
+        forget(submission); pending = null; receipt = true; return true;
+      }
       if (loadPending(submission.actor)?.input.key === submission.input.key) localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission));
       if (current()) {
         if (submission.input.command.operation === 'comment' && !data?.comments.some(c => c.id === submission.input.key)) saved.push(submission.input);
@@ -299,7 +295,7 @@
       }
       return true;
     } catch (cause) {
-      if (current()) error = cause instanceof Error ? cause.message : String(cause);
+      if (current()) { if (first) restoring = true; error = cause instanceof Error ? cause.message : String(cause); }
       return false;
     }
     finally { busy = false; activeSubmission = ''; if (!sending) release.settled(submission.committed); }
@@ -315,9 +311,9 @@
     if (!decision && selected === id && new URLSearchParams(location.search).has('decision')) history.pushState(history.state, '', address);
     dismissPanel(); terminals.leave(); reading = decision ? { thread: id, id: decision } : undefined; selected = id; menu = false;
   }
-  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void) { if (data) return action?.(); if (!first) return; asked = true; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
+  /** Runs what needs the full board: at once when it is here, otherwise once it is read, for the same identity. */ function need(action?: () => void, keep = false) { if (data) return action?.(); if (!first) return; asked = true; if (!keep) carried = []; if (action) queued = { actor: first.actor, run: action }; if (landing && !landing.length) landing = null; void refresh(); }
   const gate = <A extends unknown[]>(action: (...args: A) => void) => (...args: A) => need(() => action(...args));
-  $effect(() => { if ((wide || view !== 'boards') && first && !data) need(); });
+  $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
   let inlinePanel = $state<RailPanel>();
   $effect(() => { if ((inlinePanel === 'Tokens' && !shown?.overlord) || (inlinePanel === 'Machines' && !shown?.seat?.machines)) inlinePanel = undefined; });
@@ -360,7 +356,7 @@
     loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
-    const back = () => { if (terminals.popped()) return; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
+    const back = () => { if (terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
     return () => { observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
@@ -390,7 +386,7 @@
 </script>
 <svelte:head><title>{attentionCount ? `(${attentionCount}) ` : ''}Agent Company</title><meta name="description" content="A shared whiteboard for goals, conversations and useful work." /></svelte:head>
 {#snippet statusNotice()}<div class="notice" class:recovery role="status">{#if pending}<p>{pending.committed ? 'Message saved; waiting for the workspace to update.' : 'A message has no confirmed receipt. Your original input is saved.'}</p>{#if !pending.committed}<button type="button" disabled={busy || !connected} onclick={() => void retry()}>Retry saved submission</button>{/if}{:else}<p>{!connected ? 'Disconnected · showing last observation. ' : ''}{error || connectionError}</p>{/if}{#if shown && !connected}<button type="button" onclick={() => void refresh()}>Reconnect</button>{/if}{#if error && !pending}<button aria-label="Dismiss notice" onclick={() => error = ''}>×</button>{/if}</div>{/snippet}
-<svelte:window onkeydown={e => {
+<svelte:window onclickcapture={e => { const at = e.target instanceof Element ? e.target : null, card = at?.closest('[data-decision]')?.getAttribute('data-decision') ?? undefined; if (!card && (!at?.closest('a, button, input, textarea, select, summary, label, [role="button"]') || at.closest('.notice'))) return; if (queued?.from && queued.from !== card) queued = undefined; const hit = carried.find(c => c.id === card); carried = hit ? [...carried.filter(c => c !== hit), hit] : card ? carried : []; }} onkeydown={e => {
   if (readingPage || e.defaultPrevented || (e.key === 'Escape' && popover())) return;
   if (e.key === 'Escape' && showCompany) { showCompany = false; return; }
   if (e.key === 'Escape' && (inlinePanel || terminals.current)) { if (inlinePanel) dismissPanel(); else terminals.close(); return; }
@@ -398,19 +394,22 @@
   if (pressed(e) === 'send') { e.preventDefault(); void sendAll(); }
 }} />
 <div class="shell">
-  <div class="top">{#if release.ready}<div role="status" class="notice update">New version ready</div>{/if}{#if shown && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}</div>
+  <div class="top">{#if restoring}<div class="notice update" role="status">Loading the full board to recover saved drafts or check delivery.</div>{/if}{#if release.ready}<div role="status" class="notice update">New version ready</div>{/if}{#if shown && !needsLogin && showNotice && !recovery}{@render statusNotice()}{/if}</div>
   {#if needsLogin || (!shown && !resolving)}
     <main class="welcome"><h1>Connect to the workspace</h1><p class="welcome-copy">Enter your access key to open the shared workspace.</p><form class="connect" onsubmit={e => { e.preventDefault(); void connect(); }}><label>Access key<input type="password" autocomplete="off" bind:value={token} disabled={!loaded} required /></label><button class="primary" disabled={!loaded}>Connect</button></form></main>
   {/if}
-  {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} send={async () => false} disabled visit={gate(visit)} {upload} {loadImage} {loadEvidence} answer={() => need(() => open(question.thread, question.id))} />{/snippet}
+  {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} send={async () => false} disabled visit={gate(visit)} {upload} {loadImage} {loadEvidence} answer={() => { need(() => open(question.thread, question.id)); if (queued) queued.from = question.id; }} />{/snippet}
   {#if shown}
     {#key shown.actor}
     {#if readingPage}{#if data}<main class="stage reader-stage" hidden={needsLogin}>{#if !needsLogin}<Reader {root} {data} {token} {download} {loadImage} disabled={blocked} />{/if}</main>{/if}{:else}
     <div hidden={needsLogin} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || !!inlinePanel} class:withPanel={!!inlinePanel}>
     {#key sideKey}<Sidebar whole={() => need()} disclosure={!wide && !menu ? { active: inlinePanel, toggle: togglePanel } : undefined} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
-      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : 'Only decisions and goals are loaded.'} <button type="button" disabled={asked} onclick={() => need()}>Open new request, goals and conversations</button></p>
-        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
+      {#if view !== 'links' && !zoomedBoard}
+        <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
+      {/if}
+      {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button></p>
+        <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) queued = undefined; if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
       {:else if view === 'links'}
         <Links {data} {root} {endpoint} {token} zoom={zoomTo} />
       {:else}
@@ -418,7 +417,6 @@
         {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
         {#if lost}<p class="scope" role="status">Not found: this address names no conversation or board here. <button onclick={() => lost = false}>Go to the boards</button></p>{/if}
         {#if !zoomedBoard}
-          <Composer grouped context="board.main" thread={null} target={{ kind: 'main' }} {outbox} {upload} {loadImage} label="New request" placeholder="Request…" />
           <Decisions bind:this={fullDecisions} archive={data} {data} {root} {open} {visit} {enter} repository={repo} push={connected && !showCompany && !repo && data.actor === 'commander' ? { endpoint, token } : undefined} />
           <Goals {data} {root} {open} zoom={zoomTo} {enter} {repo} />
           <Waiting {data} {root} {open} zoom={zoomTo} {enter} {repo} />
@@ -488,6 +486,7 @@
   }
   .files-bar { display: flex; justify-content: flex-end; margin: var(--g1) 0 var(--g3); }
   .files-bar button { min-height: var(--tap); padding: var(--g2) var(--g5); text-decoration: underline; text-underline-offset: .12em; }
+  .first-read span { margin-right: var(--g3); }
   .scope, .main-wait { margin: var(--g3) 0; font-size: var(--fs-ui); color: var(--dim); }.scope button { background: none; color: var(--fg); text-decoration: underline; padding: 0; text-decoration: underline; }.main-wait { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--g2) var(--g3); border-left: 3px solid var(--need); background: var(--need-bg); color: var(--need); }
   .welcome { overflow: auto; max-width: var(--width-welcome); margin: var(--g11) auto; padding: 0 var(--g7); }.welcome h1 { font-size: var(--fs-title); margin: var(--g2) 0; }.welcome-copy { color: var(--dim); font-size: var(--fs-body); }.connect { display: flex; gap: var(--g3); align-items: end; max-width: var(--width-login); margin-top: var(--g8); }.connect label { flex: 1; }.connect button { min-height: var(--ctl-l); }
   .company-settings h3 { font-size: var(--fs-body); margin: var(--g6) 0 var(--g1); color: var(--fg-muted); }.company-settings code, .company-settings p, .company-settings details { font-size: var(--fs-body); overflow-wrap: anywhere; }.company-settings summary { cursor: pointer; }
