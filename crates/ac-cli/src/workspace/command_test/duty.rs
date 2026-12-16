@@ -153,8 +153,9 @@ fn an_owned_condition_posts_once_per_occurrence_across_restarts_of_reporter_and_
     assert_ne!(restarted["report_sequence"], repeated["report_sequence"]);
     assert_eq!(posts(&w), initial, "one occurrence is told once");
     assert_eq!(restarted["occurrence"]["id"], shown["occurrence"]["id"]);
-    probe.set(0);
     probe.start(&w);
+    flap(&w, &probe, 7, "unknown");
+    probe.set(0);
     until("the occurrence ends", 20, || {
         condition(&w)["level"] == "ok" && condition(&w)["occurrence"].is_null()
     });
@@ -171,46 +172,38 @@ fn an_owned_condition_posts_once_per_occurrence_across_restarts_of_reporter_and_
     assert_eq!(count["open"], 1);
 }
 
-/// An owned condition at attention that leaves for another level twice and returns each time:
-/// the occurrence and its one post stay the same.
-fn flaps(settle: u64, status: u8, level: &str) -> (Workspace, Probe) {
-    let w = Workspace::new();
-    conversation(&w, "owner-conversation", "worker-b");
-    let mut probe = Probe::settling(&w, Some("worker-b"), settle);
-    probe.set(1);
-    probe.start(&w);
-    until("the owner is told", 20, || posts(&w).len() == 1);
-    let id = condition(&w)["occurrence"]["id"].clone();
-    for _ in 0..2 {
-        probe.set(status);
-        until("the other level is read", 20, || {
-            condition(&w)["level"] == level
-        });
-        rounds();
-        probe.set(1);
-        until("attention is read again", 20, || {
-            condition(&w)["level"] == "attention"
-        });
-    }
+/// Duty.lean proves that any sequence of these sights keeps the occurrence open.
+/// Cross the real exit-code and stored-age boundary once per level.
+fn flap(w: &Workspace, probe: &Probe, status: u8, level: &str) {
+    let id = condition(w)["occurrence"]["id"].clone();
+    probe.set(status);
+    until("the other level is read", 20, || {
+        condition(w)["level"] == level
+    });
     rounds();
-    assert_eq!(posts(&w).len(), 1);
-    assert_eq!(condition(&w)["occurrence"]["id"], id);
+    probe.set(1);
+    until("attention is read again", 20, || {
+        condition(w)["level"] == "attention"
+    });
+    assert_eq!(condition(w)["occurrence"]["id"], id);
     assert_eq!(w.show()["occurrences"]["began"], 1);
-    (w, probe)
-}
-
-#[test]
-fn a_condition_that_flaps_through_unknown_is_one_occurrence_and_one_post() {
-    flaps(1, 7, "unknown");
+    assert_eq!(posts(w).len(), 1);
 }
 
 #[test]
 fn a_flap_to_fine_shorter_than_the_settle_time_is_the_same_occurrence() {
-    let (w, probe) = flaps(12, 0, "ok");
+    let w = Workspace::new();
+    conversation(&w, "owner-conversation", "worker-b");
+    let mut probe = Probe::settling(&w, Some("worker-b"), 12);
+    probe.set(1);
+    probe.start(&w);
+    until("the owner is told", 20, || posts(&w).len() == 1);
+    flap(&w, &probe, 0, "ok");
     probe.set(0);
     until("fine has settled", 40, || {
         condition(&w)["level"] == "ok" && condition(&w)["occurrence"].is_null()
     });
+    assert_eq!(posts(&w).len(), 1);
 }
 
 #[test]
