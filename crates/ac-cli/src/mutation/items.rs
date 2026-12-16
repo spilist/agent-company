@@ -83,9 +83,7 @@ pub(super) fn enumerate() -> Result<Vec<Rule>> {
         module: "provider".into(),
         rule: "provider_kind".into(),
         file: file("provider")?,
-        test:
-            "workspace::model_tests::provider_kind_matches_lean_for_boundaries_and_all_ascii_pairs"
-                .into(),
+        test: "workspace::provider::generated::provider_kind_refines_lean".into(),
     });
     Ok(rules)
 }
