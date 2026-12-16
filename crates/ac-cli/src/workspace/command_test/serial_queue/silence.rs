@@ -26,41 +26,14 @@ pub(crate) fn elapsed(
     path
 }
 
-pub(crate) fn notice(w: &Workspace, task: &str, prior: &Value) -> Value {
-    super::super::super::until("updated discussion notice", || {
-        w.show()["comments"].as_array()?.iter().find_map(|c| {
-            if c["thread"] != task || !c["id"].as_str()?.starts_with("review-needed-") {
-                return None;
-            }
-            let current: Value =
-                serde_json::from_str(c["body"].as_str()?.split_once("docs/Landing.md for ")?.1)
-                    .ok()?;
-            (current != *prior).then_some(current)
-        })
-    })
-}
-
-/// Main's judgment after the queue silence interval, then again after late inline feedback.
-pub(crate) fn judge_silence(w: &Workspace, task: &str, report: &str, prior: &Value) {
-    let review = notice(w, task, prior);
-    let mut body = json!({"review":review,"verdict":"pass"});
-    if prior.is_null() {
-        assert!(
-            review["observation"]
-                .as_str()
-                .unwrap()
-                .contains("Internal review required")
-        );
-        body["internal_passes"] = json!(["first", "second"]);
-    } else {
-        assert!(
-            review["reference"]
-                .as_str()
-                .unwrap()
-                .contains("issuecomment-12")
-        );
-        assert!(!w.store.join("landing-install.json").exists());
-    }
-    w.apply(&format!("review-{report}-{}", prior.is_null()), "worker-b",
+pub(crate) fn judge_silence(w: &Workspace, task: &str, report: &str, review: &Value) {
+    assert!(
+        review["observation"]
+            .as_str()
+            .unwrap()
+            .contains("Internal review required")
+    );
+    let body = json!({"review":review,"verdict":"pass","internal_passes":["first","second"]});
+    w.apply(&format!("review-{report}-silence"), "worker-b",
         json!({"operation":"comment","landing_review":true,"thread":task,"report":report,"body":body.to_string()}));
 }

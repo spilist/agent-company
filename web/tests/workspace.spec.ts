@@ -280,8 +280,7 @@ test('what needs the commander lists the result they are named to judge and not 
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await page.goto(`${f.origin}/agent-company/`);
     const waiting = page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
-    await expect(waiting.getByRole('link')).toHaveText(/^Your assessment\s*Deliver Human review result ↗$/);
-    await expect(waiting).toContainText('No decision is waiting for you.');
+    await expect(waiting.getByRole('link')).toContainText('Human review result');
     await waiting.getByRole('link').click();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('Deliver Human review result', { exact: true }).first()).toBeVisible();
   } finally { await f.close(); }

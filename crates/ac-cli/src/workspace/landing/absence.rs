@@ -15,6 +15,15 @@ use std::{
 
 pub(super) const LABEL: &str = "Internal review required after external silence";
 
+fn sample(git: &Path, task: &str) -> std::path::PathBuf {
+    git.join(format!("ac-review-wait-{}", digest(task.as_bytes())))
+}
+
+/// A rerun of Verify interrupts any earlier observation of silence.
+pub(super) fn reset(git: &Path, task: &str) -> Result<()> {
+    take(&sample(git, task)).map(drop)
+}
+
 pub(super) fn collect(
     gh: &GitHub,
     git: &Path,
@@ -23,7 +32,7 @@ pub(super) fn collect(
     head: &str,
     base: &str,
 ) -> Result<Receipt> {
-    let path = git.join(format!("ac-review-wait-{}", digest(work.task.as_bytes())));
+    let path = sample(git, &work.task);
     // Remove before I/O. A failed read or interrupted survey cannot age a previous sample.
     let previous = take(&path)?;
     let items = gh.issue_comments(number)?;
