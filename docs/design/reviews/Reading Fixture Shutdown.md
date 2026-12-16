@@ -38,3 +38,7 @@ Immediate shutdown reset one request and refused two connections.
 Waiting for active routes returned HTTP 200 three times.
 This demonstrates the failure mechanism without establishing the exact timing of the original reset.
 Both callers now use the existing routed cleanup so the final terminal assertion can finish independently of the poll.
+
+A second Chromium probe paused the fixture process during a routed state fetch, began teardown and resumed the process.
+Direct close reset the connection, while routed cleanup delivered the rewritten board value.
+The terminal command, workspace, repository files and seat loop checks also drain live state rewrites before shutdown.

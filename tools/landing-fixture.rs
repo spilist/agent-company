@@ -8,7 +8,6 @@ use std::{
     path::Path,
     process::exit,
 };
-
 fn append(path: &Path) -> fs::File {
     fs::OpenOptions::new()
         .create(true)
@@ -16,7 +15,6 @@ fn append(path: &Path) -> fs::File {
         .open(path)
         .unwrap()
 }
-
 fn record_request(dir: &Path, name: &str) -> ! {
     let path = dir.join(name);
     let pending = path.with_extension("pending");
@@ -28,7 +26,6 @@ fn record_request(dir: &Path, name: &str) -> ! {
     fs::rename(pending, path).unwrap();
     exit(1);
 }
-
 fn github(dir: &Path, args: &[&str]) {
     let [
         "api",
@@ -53,6 +50,8 @@ fn github(dir: &Path, args: &[&str]) {
         exit(1);
     }
     let key = match (*method, path, rest) {
+        ("GET", "pulls/7/reviews?per_page=1", []) => "reviews",
+        ("GET", "pulls/7/comments?per_page=1", []) => "inline",
         ("GET", query, []) if queue && query.starts_with("pulls?") => {
             let branch = query
                 .split_once("%3A")
@@ -114,17 +113,17 @@ fn github(dir: &Path, args: &[&str]) {
         ("GET", "actions/runs/8/attempts/1/jobs?per_page=100", []) => "original-jobs",
         ("GET", "actions/runs/8/jobs?per_page=100", []) => "push",
         ("PUT", "pulls/7/merge", ["--input", "-"]) => {
-            let hold = if queue {
-                "builtin-checkout/.git/ac-landing-pending"
-            } else {
-                "hold"
-            };
+            let pending = "builtin-checkout/.git/ac-landing-pending";
+            let hold = if queue { pending } else { "hold" };
             assert!(dir.join(hold).metadata().unwrap().len() > 0);
             record_request(dir, "sent");
         }
         _ => panic!("unexpected gh request {args:?}"),
     };
     print!("{}", fs::read_to_string(dir.join(key)).unwrap());
+    if key == "inline" && dir.join("sent").exists() {
+        writeln!(append(&dir.join("inline-reads")), "read").unwrap();
+    }
     if key == "comments" && dir.join("next-comments").exists() {
         fs::rename(dir.join("next-comments"), dir.join(key)).unwrap();
     }

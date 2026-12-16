@@ -220,6 +220,7 @@ pub(super) fn submit(
     {
         return Err("Integration no longer matches this report and base".into());
     }
+    let git = pending.parent().ok_or("No hold directory")?;
     let tested = verify(gh, head, Some((number, base)), &red);
     // Spend a pending poll on the review instead of listing files. This notice
     // grants nothing. The successful path reads the whole discussion again.
@@ -227,13 +228,15 @@ pub(super) fn submit(
         && let Err(error) = &tested
         && let Some(mut facts) = ci_facts(&**error)
         && facts["ci"] == "pending"
-        && let Ok(review) = receipt(gh, number, head, &pr)
     {
-        let (verdict, detail) = review.verdict(&first, task, field(original, "id")?);
-        if verdict == "unknown" {
-            facts["review_request"] = json!(detail);
-            facts["hold_reason"] = json!(error.to_string());
-            return Ok(facts);
+        super::absence::reset(git, task)?;
+        if let Ok(review) = receipt(gh, number, head, &pr) {
+            let (verdict, detail) = review.verdict(&first, task, field(original, "id")?);
+            if verdict == "unknown" {
+                facts["review_request"] = json!(detail);
+                facts["hold_reason"] = json!(error.to_string());
+                return Ok(facts);
+            }
         }
     }
     let tested = tested?.ok_or("Missing tested merge")?;
@@ -247,10 +250,13 @@ pub(super) fn submit(
         merge: &tested.merge,
         tree: &tested.tree,
     };
-    let git = pending.parent().ok_or("No hold directory")?;
+    let read_review = |pull: &Value| match integration {
+        Some(i) => super::absence::collect(gh, git, i.work, number, head, base),
+        None => receipt(gh, number, head, pull),
+    };
     if integration.is_some() && screens::missing(git, &pair, screen)? {
         verify(gh, base, None, &red)?;
-        receipt(gh, number, head, &pr)?;
+        read_review(&pr)?;
         if let Err(error) = screens::prepare(git, number, &pair) {
             return Ok(
                 json!({"terminal_hold":format!("Screen comparison for {} failed. {error}", pair.merge)}),
@@ -260,13 +266,11 @@ pub(super) fn submit(
     }
     let screens = screens::read(git, &pair, screen)?;
     verify(gh, base, None, &red)?;
-    let first_review = receipt(gh, number, head, &pr)?;
+    let first_review = read_review(&pr)?;
     let latest = pull(gh, number, head)?;
     let mergeable = latest["mergeable"] == true;
     let same_base = latest["base"]["sha"] == base;
-    let refreshed = same_base
-        .then(|| receipt(gh, number, head, &latest))
-        .transpose()?;
+    let refreshed = same_base.then(|| read_review(&latest)).transpose()?;
     let view = state()?;
     let current = report(&view, task)?;
     let clear = decision_for(&view, task, current, &screens, requested, head)?;
