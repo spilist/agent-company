@@ -32,6 +32,16 @@ theorem a_retro_is_due_exactly_when_last_plus_period_has_been_reached
     retroDue lastDue now periodSecs = true ↔ lastDue + periodSecs ≤ now := by
   simp [retroDue]; omega
 
+/-- Follow directly linked work until it ends, showing an acceptance once. -/
+def retroAction (phase : Phase) (freshAcceptance : Bool) : Bool :=
+  !finished phase || (phase == .accepted && freshAcceptance)
+
+theorem retro_action_exactly_when_open_or_newly_accepted (phase : Phase) (fresh : Bool) :
+    retroAction phase fresh = true ↔
+    phase = .ready ∨ phase = .running ∨ phase = .waiting ∨ phase = .reported ∨
+      (phase = .accepted ∧ fresh = true) := by
+  cases phase <;> cases fresh <;> decide
+
 /-- Whether a journal entry was recorded before the interpretation; times are milliseconds and
 `none` is a time that could not be read. -/
 def earlier (frame : Nat) : Option Nat → Bool
@@ -400,6 +410,7 @@ rust_module rules where
   emit_fn goalClosed
   emit_fn wipRoom
   emit_fn retroDue
+  emit_fn retroAction
   emit_fn earlier
   emit_fn frameCurrent
   emit_type Work
