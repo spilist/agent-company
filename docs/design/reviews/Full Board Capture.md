@@ -1,4 +1,4 @@
-The phone can jump to goals already on screen or request the full board.
+The [workspace](../../../web/Workspace.md) on a phone can jump to goals already on screen or request the full board.
 A capture must open the full board and keep the top of the page in view.
 
 ## Failure and cause
