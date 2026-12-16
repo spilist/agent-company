@@ -10,9 +10,21 @@ function origin(box: Element) {
   return box.matches('.pane-body') ? 0 : box.getBoundingClientRect().top;
 }
 
+// The open lists of a view marked data-keep-open, each named by the summaries that enclose it.
+function folds(box: Element) {
+  return Array.from(box.querySelectorAll<HTMLDetailsElement>('[data-keep-open] details'), details => {
+    const names = [];
+    for (let at: HTMLDetailsElement | null = details; at; at = at.parentElement?.closest('details') ?? null) {
+      names.unshift(at.querySelector(':scope > summary')?.textContent?.trim());
+    }
+    return { name: JSON.stringify(names), details };
+  });
+}
+
 export function position(selector: string) {
   const box = document.querySelector(selector);
   if (!box) return;
+  const open = folds(box).map(({ name, details }) => [name, details.open] as const);
   syncConversationLayout(box);
   if (selector === '.pane-body' && box.scrollHeight - box.clientHeight - box.scrollTop <= 1) return;
   const top = box.getBoundingClientRect().top;
@@ -25,17 +37,23 @@ export function position(selector: string) {
       if (rect.left < column.right && rect.right > column.left) line = Math.max(line, rect.bottom);
     }
     const block = Array.from(article.children).findIndex(el => el.getBoundingClientRect().bottom > line);
-    if (block >= 0) return { scroll: box.scrollTop, block, offset: article.children[block].getBoundingClientRect().top - top };
+    if (block >= 0) return { scroll: box.scrollTop, block, offset: article.children[block].getBoundingClientRect().top - top, open };
   }
   const anchor = Array.from(box.querySelectorAll<HTMLElement>('[data-entry], [data-thread]'))
     .find(el => el.getBoundingClientRect().bottom > top);
   return { scroll: box.scrollTop, id: anchor?.dataset.entry ?? anchor?.dataset.thread,
-    offset: anchor && anchor.getBoundingClientRect().top - origin(box) };
+    offset: anchor && anchor.getBoundingClientRect().top - origin(box), open };
 }
 
 export function restore(selector: string, saved: ReturnType<typeof position>) {
   const box = document.querySelector(selector);
   if (!box || !saved) return;
+  // Reopen the lists first so the scroll below lands on the same rows. A position saved by an older release has none.
+  const open = new Map(saved.open);
+  for (const { name, details } of folds(box)) {
+    const kept = open.get(name);
+    if (kept !== undefined) details.open = kept;
+  }
   syncConversationLayout(box);
   const article = box.querySelector('.reader .markdown');
   const block = article && saved.block !== undefined && article.children[saved.block];

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { beforeNavigate, snapshot } from '$app/navigation';
   import { addressOf, fileLink, placeOf, type WaitHeld, type Workspace } from './workspace.ts';
   import { documentAddress, documentPathOf } from './readerLinks.ts';
@@ -77,7 +77,7 @@
   const holders = (held: WaitHeld) => ([['commander', held.commander], ['main', held.main], ['released', held.released], ['no record', held.unattributed]] as const).filter(([, s]) => s > 0).map(([who, s]) => `${who} ${fmt(s)}`).join(' · ');
 </script>
 <svelte:window onpageshow={event => { if (event.persisted) restore(opened); }} />
-<section class="links" aria-label="Links">
+<section class="links" aria-label="Links" data-keep-open>
   <h1>Links</h1>
   <nav aria-label="Reading" data-sveltekit-reload>
     <details open>
@@ -87,7 +87,8 @@
     <details bind:this={documents}>
       <summary>Documents</summary>
       {#snippet branch(label: string, node: Folder, expanded = false)}
-        <details open={expanded}>
+        <!-- Open only when first drawn: a refresh redraws the label and must not fold what the reader opened. -->
+        <details {@attach details => { details.open = untrack(() => expanded); }}>
           <summary>{label}</summary>
           <div class="children">
             {#each node.children as [name, child] (name)}

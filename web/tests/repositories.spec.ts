@@ -200,6 +200,21 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       await page.screenshot({ path: info.outputPath('folders.png') });
       await design.click();
       await expect(guide).toBeVisible();
+      // A stored change redraws the folders and a new version reloads the page; the reader keeps the open lists and the row.
+      await guide.evaluate(link => link.scrollIntoView({ block: 'center' }));
+      const row = (await guide.boundingBox())!.y;
+      const redrawn = page.waitForResponse(r => r.url().endsWith('/api/state') && r.request().headers()['ac-view'] === 'board' && r.status() === 200);
+      await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Change the board while it is read.' });
+      await (await redrawn).finished();
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      expect((await guide.boundingBox())?.y).toBeCloseTo(row, 0);
+      let change = true;
+      await page.route('**/_app/version.json', route => change ? route.fulfill({ json: { version: 'a'.repeat(40) } }) : route.continue());
+      const reload = page.waitForEvent('load');
+      page.once('framenavigated', () => { change = false; });
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await reload;
+      await expect.poll(async () => (await guide.boundingBox())?.y).toBeCloseTo(row, 0);
       if (phone) await guide.tap();
       else await guide.click();
       await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Checkout · ac / docs/design/Workspace Visual Language.md');
