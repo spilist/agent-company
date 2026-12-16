@@ -16,6 +16,18 @@ impl Workspace {
         journal
     }
 
+    pub(super) fn read_message(&self, actor: &str, id: &str, body: &str) {
+        let view = self.show();
+        let row = view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .unwrap();
+        assert_eq!(row["body"], body);
+        self.apply(&format!("read-{id}"), actor, json!({"operation":"acknowledge","thread":row["thread"],"comment":id,"digest":row["source"]["snapshot"]}));
+    }
+
     pub(super) fn basis_for(&self, task: &str) -> serde_json::Value {
         let view = self.show();
         view["threads"]
