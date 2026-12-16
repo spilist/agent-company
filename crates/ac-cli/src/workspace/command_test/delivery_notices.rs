@@ -371,3 +371,125 @@ fn a_long_valid_report_still_types_once_to_main_with_excerpt_and_report_id() {
     assert_eq!(w.show()["delivery"]["pending"], json!([]));
 }
 
+const OWN: &str = "ws-own-task";
+const TOLD: &str = "Report ws-own-report of task ws-own-task is installed, and you are its judge";
+
+fn main_pane(state: &str, more: Value) -> Vec<Value> {
+    vec![pane("%1", "claude", "fixture-worker-b", state, more)]
+}
+
+fn seen_by_main(stand: &Overlord, w: &Workspace, index: usize) -> String {
+    let typed = stand.post(200, index);
+    let id = typed["id"].as_str().unwrap();
+    let seen_id = json!({"latest_request": format!("Agent Company delivery {id}")});
+    stand.set(main_pane("idle", seen_id));
+    until("main saw the text", || seen(w, index).then_some(()));
+    typed["text"].as_str().unwrap().to_owned()
+}
+
+fn own_thread(w: &Workspace, viewer: &str) -> Value {
+    let show = w.show_as(viewer);
+    let threads = show["threads"].as_array().unwrap();
+    threads.iter().find(|t| t["id"] == OWN).unwrap().clone()
+}
+
+fn told(stand: &Overlord) -> usize {
+    let posts = stand.posts(200);
+    posts.iter().filter(|p| p["text"].as_str().unwrap().contains(TOLD)).count()
+}
+
+fn assess_notices(w: &Workspace) -> usize {
+    let show = w.show();
+    let comments = show["comments"].as_array().unwrap();
+    let assess = |c: &&Value| c["id"].as_str().unwrap().starts_with("assess-due-");
+    comments.iter().filter(assess).count()
+}
+
+/// Main `worker-b` reads the report notice of `worker-a`'s queue report; `before` then runs, and
+/// the queue installs the report.
+fn queued(consumer: &str, before: impl Fn(&Workspace, &Overlord)) -> (Workspace, Overlord) {
+    let mut w = Workspace::new();
+    let stand = Overlord::start(&w, main_pane("idle", json!({})));
+    w.stop();
+    w.start();
+    w.apply("own","commander",json!({"operation":"open","title":"Own","body":"Land and judge","requirements":"Land it","session":"worker-a","consumer":consumer}));
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("grant-a","commander",json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture worker"}));
+    w.apply("main-duty","commander",json!({"operation":"commission","role":"main","sessions":["worker-b"],"scope":{"kind":"company"},"capabilities":["manage","work","assess"],"source":source,"reason":"Fixture main"}));
+    w.apply("main-bind","worker-b",json!({"operation":"bind","commission":"main-duty","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Main is registered."}]}));
+    let take = json!({"operation":"take","task":OWN,"expected":w.basis_for(OWN)});
+    w.apply("own-take", "worker-a", take);
+    w.apply("own-report","worker-a",json!({"operation":"report","task":OWN,"expected":w.basis_for(OWN),"sortie":"ws-own-take","summary":"Done","commit":"1".repeat(40),"gate":{"status":"pass","observation":"Verified"},"evidence":[{"reference":"ac:queue","observation":"routine"}]}));
+    assert!(seen_by_main(&stand, &w, 0).contains(&format!("Report task:{OWN}")));
+    before(&w, &stand);
+    // The queue records the installation; the server then runs the ac queue on its checkout.
+    w.stop();
+    let root = w.directory.path().canonicalize().unwrap();
+    let repo = root.join("builtin-checkout");
+    std::fs::create_dir(&repo).unwrap();
+    let init = Command::new("git").args(["init", "-q"]).current_dir(&repo).status();
+    assert!(init.unwrap().success());
+    let repositories = json!({"ac":repo}).to_string();
+    std::fs::write(root.join("repositories.json"), repositories).unwrap();
+    for file in ["serial-queue", "builtin-landing"] {
+        std::fs::write(root.join(file), "").unwrap();
+    }
+    sql(&w, "CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('active','done','retry'))) STRICT;
+        INSERT INTO landing_progress(task,report,status) VALUES('ws-own-task','ws-own-report','done');");
+    w.start();
+    until("a queue pass", || {
+        let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).ok()?;
+        db.table_exists(None, "landing_checks").ok()?.then_some(())
+    });
+    (w, stand)
+}
+
+#[test]
+fn an_installed_queue_report_reaches_its_judging_main_once_after_its_wait() {
+    // A question on the report is a recorded wait: the notice waits with it.
+    let (mut w, stand) = queued("worker-b", |w, _| {
+        let basis = own_thread(w, "commander")["basis"].clone();
+        w.apply("hold","worker-b",json!({"operation":"question","thread":OWN,"basis":basis,"body":"Hold the judgement?","options":["Yes","No"],"respondent":"commander","affects":[],"supersedes":null}));
+    });
+    until("the notice recorded", || (assess_notices(&w) == 1).then_some(()));
+    stand.rounds();
+    assert_eq!(stand.posts(200).len(), 1, "held by the question");
+    let basis = own_thread(&w, "commander")["basis"].clone();
+    w.apply("settle","commander",json!({"operation":"answer","thread":OWN,"question":"hold","basis":basis,"body":"No"}));
+    until("main told of its turn", || {
+        let posts = stand.posts(200);
+        let index = posts.iter().position(|p| p["text"].as_str().unwrap().contains(TOLD))?;
+        seen_by_main(&stand, &w, index);
+        Some(())
+    });
+    let state = &own_thread(&w, "worker-b")["status"]["state"];
+    assert_eq!(state, "your_assessment", "the Board reads the same turn");
+    // Neither queue passes nor a restart repeat the same turn.
+    w.stop();
+    w.start();
+    stand.rounds();
+    stand.rounds();
+    assert_eq!(told(&stand), 1);
+    assert_eq!(assess_notices(&w), 1);
+}
+
+#[test]
+fn an_installed_queue_report_judged_by_another_tells_main_nothing() {
+    let (w, stand) = queued("commander", |_, _| {});
+    stand.rounds();
+    stand.rounds();
+    assert_eq!(stand.posts(200).len(), 1);
+    assert_eq!(assess_notices(&w), 0);
+}
+
+#[test]
+fn an_installed_report_main_assessed_before_delivery_is_not_typed() {
+    // Main is busy when the queue installs, and assesses before its pane is free.
+    let (w, stand) = queued("worker-b", |_, stand| stand.set(main_pane("working", json!({}))));
+    until("the notice recorded", || (assess_notices(&w) == 1).then_some(()));
+    w.apply("judged","worker-b",json!({"operation":"assess","task":OWN,"expected":w.basis_for(OWN),"report":"ws-own-report","verdict":"accept","summary":"Checked the installed result.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
+    stand.set(main_pane("idle", json!({})));
+    stand.rounds();
+    stand.rounds();
+    assert_eq!(told(&stand), 0);
+}

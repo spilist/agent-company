@@ -203,7 +203,7 @@ impl Overlord {
     fn post(&self, status: u16, index: usize) -> Value {
         until("a request", || self.posts(status).into_iter().nth(index))
     }
-    fn rounds(&self) {
+    pub(super) fn rounds(&self) {
         let seen = self.0.lock().unwrap().observations;
         until("two more observations", || {
             (self.0.lock().unwrap().observations >= seen + 2).then_some(())
