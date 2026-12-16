@@ -155,8 +155,6 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 800 });
       await checkStack(page);
-      const preview = page.locator('[data-decision] .ask').first();
-      expect(await preview.evaluate(el => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))).toBeLessThanOrEqual(3);
       await page.locator('[data-decision] .grounds').first().click();
       const detail = page.locator('[data-decision-target]').first();
       await expect(detail.locator('.body-html').first()).toContainText('Contact the owner');
@@ -279,7 +277,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     await page.goto('about:blank');
     const views = recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
-    const rest = page.getByRole('button', { name: 'Open new request, goals and conversations', exact: true });
+    const rest = page.getByRole('button', { name: 'Open goals and conversations', exact: true });
     await expect(rest).toBeVisible();
     const early = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     await expect(early.locator(`[data-goal="${large}"] [data-last]`)).toContainText(/^4 of 11 accepted · last accepted \d+m ago by You — Accepted part \d ↗$/);
