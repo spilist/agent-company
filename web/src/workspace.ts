@@ -183,6 +183,31 @@ export const pressed = (e: KeyboardEvent) => keyAction(e.key === 'Enter', e.meta
 /** `hold` names an open edit that must be saved before anything is sent; each change answers whether the workspace kept it, and `reason` says why the last one was not. */
 export interface Outbox { actor: string; connection: number; writes: Map<string, Promise<boolean>>; posted(id: string): boolean; items: Draft[]; outgoing: Outgoing[]; failures: Record<string, string>; locked: string | null; sending: boolean; online: boolean; reason: string; write(command: Draft['command'], id?: string, posting?: boolean): Promise<boolean>; revise(id: string, body: string): Promise<boolean>; remove(id: string): Promise<boolean>; hold(save: () => Promise<boolean>): () => void; sendAll(prepare?: () => Promise<boolean>): Promise<void> }
 export interface SavedSubmission { input: Submission; actor: string; committed?: boolean; previousComment?: string | null }
+/** Draft requests and receipt storage are scoped to the identity that started them. */
+export function draftStore(endpoint: string, token: () => string, connection: () => number, changed: () => void,
+  warn: (message: string) => void, fail: (message: string, reread: boolean) => void) {
+  function forget(item: SavedSubmission) {
+    if (loadPending(item.actor)?.input.key === item.input.key) localStorage.removeItem(`ac.pending.actor.${item.actor}`);
+  }
+  function loadPending(actor: string): SavedSubmission | null {
+    try { return JSON.parse(localStorage.getItem(`ac.pending.actor.${actor}`) ?? 'null'); }
+    catch { warn('A saved submission could not be decoded. Its original record is retained.'); return null; }
+  }
+  // Keeps a draft with the workspace, or removes it when no command is given; a refusal leaves its reason for the input that asked and the current drafts are read again.
+  async function draft(id: string, revision: number, command?: Draft['command']): Promise<Draft | null> {
+    const epoch = connection();
+    try {
+      const response = await fetch(`${endpoint}/drafts/${id}${command ? '' : `?revision=${revision}`}`, { method: command ? 'PUT' : 'DELETE', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` }, body: command && JSON.stringify({ revision, command }), signal: AbortSignal.timeout(15000) });
+      const result = await response.json();
+      if (epoch !== connection()) return null;
+      changed();
+      if (response.ok) return result;
+      fail(result.error ?? 'The workspace refused it.', true);
+    } catch (cause) { if (epoch === connection()) fail(`The workspace could not be reached: ${cause instanceof Error ? cause.message : String(cause)}`, false); }
+    return null;
+  }
+  return { loadPending, forget, draft };
+}
 export function basis(task: Task): Basis {
   return { mission_revision: task.revisions.at(-1)!.mission_revision, revision: task.state.revision, generation: task.state.generation };
 }
@@ -211,11 +236,11 @@ export function targetKey(target: Target): string { return target.kind === 'main
 export function threadTitle(data: Listing, thread: Thread): string {
   const frame = frameOf(data, thread);
   if (frame) return frame.title;
+  if (thread.target.kind === 'task' && thread.target.id === thread.id) return parentTitle(data, thread.target);
   const first = data.comments.find(c => c.thread === thread.id);
   if (first?.body) return first.body.trim().replace(/\s+/g, ' ').slice(0, 95);
   const target = thread.target;
-  if (target.kind === 'task') return data.journal.tasks.find(t => t.id === target.id)?.revisions.at(-1)?.title ?? target.id;
-  if (target.kind === 'mission') return parentTitle(data, target);
+  if (target.kind === 'task' || target.kind === 'mission') return parentTitle(data, target);
   if (target.kind === 'session') return data.sessions.find(s => s.id === target.id)?.label ?? target.id;
   return target.kind === 'main' ? 'Main role' : target.id;
 }

@@ -15,9 +15,10 @@ fn an_old_peer_is_never_left_to_choose_opencode() {
         r
     };
     // An older peer: Codex fits, and OpenCode reports a positive Go balance but no free route.
-    let mut old = reserve("peer-b");
+    let mut old = discover("peer-b");
     old["survey"]["agents"]["opencode"] = reading(json!({}));
-    let reply = answer(&w, "peer-b", old.clone());
+    let list = answer(&w, "peer-b", old.clone());
+    let reply = answer(&w, "peer-b", nominate(old.clone(), &list["offers"][0]));
     assert_eq!(reply["act"], "reserved", "{reply}");
     let skips = |reply: &Value| reply["skip"].as_array().unwrap().iter().any(|s| s == "opencode");
     assert!(skips(&reply), "the peer's own rotation must not reach its Kimi default: {reply}");
@@ -26,7 +27,7 @@ fn an_old_peer_is_never_left_to_choose_opencode() {
     assert_eq!((again["name"].clone(), skips(&again)), (reply["name"].clone(), true));
     // A replay follows the survey sent with it: once OpenCode reports its free route, it is no
     // longer skipped. A free route claimed for codex is ignored here; the fit test covers quota.
-    let mut forged = reserve("peer-b");
+    let mut forged = discover("peer-b");
     forged["survey"]["agents"]["codex"]["free"] = json!(true);
     forged["survey"]["agents"]["codex"]["quota"]["positive"] = json!(false);
     forged["survey"]["agents"]["opencode"] = reading(json!({"free":true}));
@@ -74,7 +75,7 @@ pub(super) fn machine(w: &Workspace, agent: &str) -> Value {
 
 pub(super) fn check_delivery(w: &Workspace, task: &str) {
     let path = w.store.join("worker-peers.json");
-    let mut survey = reserve("fixture")["survey"].clone();
+    let mut survey = discover("fixture")["survey"].clone();
     // Changing readiness neither erases a delivery nor proves the timer still runs.
     for (positive, availability) in [(true, "Fit"), (false, "Quota exhausted")] {
         survey["agents"]["codex"]["quota"]["positive"] = json!(positive);

@@ -158,6 +158,8 @@ journalctl --user -u agent-company-workspace.service -f
 ```
 
 The supervisor publishes and checks one integration at a time against the current base.
+During Verify, main can read and judge a complete external review while the integration keeps its turn.
+The queue checks the changed files and the current review again after Verify succeeds. A new reply invalidates the earlier judgment.
 A report waiting on a decision or repair yields the publication lane to the next report; a run, merge or installation in flight keeps it.
 A pending decision waits on the base its integration was built on, and other reports are checked while it waits.
 Once main is known to have moved past that base, a report whose only blocker is main's missing choice is integrated again on the current base, and no earlier approval carries over to it.
@@ -169,7 +171,9 @@ The queue knows main only from the primary checkout's last fetch, so a move made
 An unreadable fetched main keeps every such wait and appears in the logged holds.
 A ready report goes first.
 An explicit installation choice for the latest report with a current review and base gets one recheck before new reports.
-Within each group the supervisor picks the report with the fewest attempts, breaking ties by delivery order.
+Within each group a new or replacement report joins in journal order.
+A claim moves that report behind all current waiters and ahead of later arrivals.
+Resuming a publication after restart keeps its position. Reports without a saved position start at their original delivery.
 Claiming the recheck consumes the saved decision snapshot.
 The supervisor repeats verification, review and approval checks under the installation fence.
 Watch the task conversation and the journal for the integrated PR number and head.

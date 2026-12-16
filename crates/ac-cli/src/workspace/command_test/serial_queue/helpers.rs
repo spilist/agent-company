@@ -381,12 +381,8 @@ pub(super) fn notified(w: &Workspace, task: &str, head: &str) -> bool {
     })
 }
 
-/// Main's review interpretation. A report judged once before is judged again for its exact head.
-pub(super) fn judge(w: &Workspace, task: &str, report: &str, head: &str, again: bool) {
-    if !again {
-        return super::super::decide(w, task, report, "worker-b", "pass");
-    }
-    let review: Value = super::super::until("main decision notice for the head", || {
+pub(super) fn review(w: &Workspace, task: &str, head: &str, prior: Option<&Value>) -> Value {
+    super::super::until("main decision notice for the head", || {
         w.show()["comments"].as_array()?.iter().find_map(|c| {
             let body = c["body"].as_str()?;
             if c["thread"] != task
@@ -395,11 +391,16 @@ pub(super) fn judge(w: &Workspace, task: &str, report: &str, head: &str, again: 
             {
                 return None;
             }
-            serde_json::from_str(body.split_once("docs/Landing.md for ")?.1).ok()
+            let evidence: Value =
+                serde_json::from_str(body.split_once("docs/Landing.md for ")?.1).ok()?;
+            (Some(&evidence) != prior).then_some(evidence)
         })
-    });
+    })
+}
+
+pub(super) fn judge(w: &Workspace, task: &str, report: &str, key: &str, review: &Value) {
     w.apply(
-        &format!("judge-{report}-{head}"),
+        &format!("judge-{report}-{key}"),
         "worker-b",
         json!({"operation":"comment","landing_review":true,"thread":task,"report":report,
         "body":json!({"review":review,"verdict":"pass"}).to_string()}),
