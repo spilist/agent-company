@@ -10,7 +10,7 @@ test('saved boards and the conversation remain readable around a notice and the 
     const second = await f.say(page, 'Second original conversation and its status');
     await page.getByRole('button', { name: 'Close conversation' }).click();
     await page.evaluate(([a, b]) => localStorage.setItem('ac.board.other', JSON.stringify({ [a]: { x: 0, y: 0 }, [b]: { x: 246, y: 0 } })), [first, second]);
-    await page.reload(); await f.zoom(page);
+    await page.reload(); await expect(page.getByRole('region', { name: 'Everything else zoomed in', exact: true })).toBeVisible();
     const firstCard = page.locator(`[data-thread="${first}"]`); const secondCard = page.locator(`[data-thread="${second}"]`);
     await expect(firstCard).toHaveAttribute('style', /left: 0px; top: 0px/);
     await expect(secondCard).toHaveAttribute('style', /left: 246px; top: 0px/);
@@ -107,7 +107,7 @@ test('a populated board compacts ordinary notes around saved positions without o
     for (let i = 2; i <= 8; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Conversation ${i}`, session: null });
     await expect(page.locator('[data-thread]')).toHaveCount(8);
     await page.evaluate(id => localStorage.setItem('ac.board.other', JSON.stringify({ [id]: { x: 0, y: 0 } })), first);
-    await page.reload(); await f.zoom(page); await page.setViewportSize({ width: 1100, height: 900 });
+    await page.reload(); await expect(page.getByRole('region', { name: 'Everything else zoomed in', exact: true })).toBeVisible(); await page.setViewportSize({ width: 1100, height: 900 });
     const cards = page.locator('[data-thread]'); await expect(cards).toHaveCount(8);
     await expect(page.locator(`[data-thread="${first}"]`)).toHaveAttribute('style', /left: 0px; top: 0px; height: 216px/);
     const geometry = await cards.evaluateAll(items => items.map(el => { const r=el.getBoundingClientRect(); return { x:r.x, y:r.y, right:r.right, bottom:r.bottom, height:r.height }; }));
