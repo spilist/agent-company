@@ -185,6 +185,7 @@ pub(in crate::workspace) fn refresh_assessments(db: &Connection, threads: &[Thre
         "SELECT c.id,p.task,p.report,t.document FROM workspace_comments c
         JOIN landing_progress p ON p.task=c.thread AND p.status='done'
         JOIN tasks t ON t.id=p.task AND json_extract(t.document,'$.latest_report')=p.report
+        AND json_extract(t.document,'$.state.phase')='reported'
         WHERE c.actor='controller' AND c.id GLOB 'assess-due-*'
         AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a
             JOIN workspace_commissions m ON m.session=a.session AND m.role='main' WHERE a.comment=c.id)",
@@ -193,11 +194,15 @@ pub(in crate::workspace) fn refresh_assessments(db: &Connection, threads: &[Thre
     let mut read = None;
     while let Some(row) = rows.next()? {
         let (id, task, report): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
-        let document: crate::journal::types::Task =
-            serde_json::from_str(row.get_ref(3)?.as_str()?)?;
+        // One unreadable row never stops delivery to anyone else.
         if id != assess_key(&task, &report) {
             continue;
         }
+        let Ok(document) =
+            serde_json::from_str::<crate::journal::types::Task>(row.get_ref(3)?.as_str()?)
+        else {
+            continue;
+        };
         if read.is_none() {
             read = Some((
                 lifecycle::main_session(db)?,
@@ -216,11 +221,13 @@ pub(in crate::workspace) fn refresh_assessments(db: &Connection, threads: &[Thre
                 q.state,
             )
         });
-        let held = manual::report_wait(questions, &task, &report, || {
+        let Ok(wait) = manual::report_wait(questions, &task, &report, || {
             let own: Vec<_> = threads.iter().filter(|t| t.id == task).cloned().collect();
             Ok(json!(store::read_comments(db, &own)?))
-        })?
-        .is_some();
+        }) else {
+            continue;
+        };
+        let held = wait.is_some();
         let queued = supervisor::pending(Some("done"));
         if generated::assessing(
             main.as_deref() == Some(document.requirements().consumer.as_str()),

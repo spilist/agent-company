@@ -383,10 +383,14 @@ pub(in crate::workspace) fn refresh(
         {
             continue;
         }
-        // An installed report's own notice already names main's action; this one would repeat it.
+        // An installed report's own notice, still deliverable or read by main, names the same action.
         if !report.is_empty()
             && db
-                .prepare("SELECT 1 FROM workspace_comments WHERE id=?1")?
+                .prepare(
+                    "SELECT 1 FROM live_assessments WHERE id=?1 UNION ALL
+                    SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m
+                    ON m.session=a.session AND m.role='main' WHERE a.comment=?1",
+                )?
                 .exists([landing::notice::assess_key(task, report)])?
         {
             continue;
