@@ -261,8 +261,9 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     );
     assert!(!follow_up(&second).contains("ws-smooth-task"));
     let assigned = |body: &str, owner: &str| {
-        body.lines()
-            .any(|row| row.contains(&open) && row.contains(&format!("담당 {owner}")))
+        body.lines().any(|row| {
+            row.contains(&open) && row.contains(&format!("담당 {owner} · 비교 요청 commander"))
+        })
     };
     assert!(assigned(&second, "worker-a"), "{second}");
     let route = super::conversation::thread(&w, &open);
