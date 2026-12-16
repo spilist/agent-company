@@ -67,5 +67,5 @@ test('opening on a phone warns on a lost response, points to Terminals, and open
     await expect(page.getByRole('region', { name: 'Terminal', exact: true }).getByRole('heading')).toContainText('Temporary terminal');
     expect(keys).toHaveLength(2); expect(keys[0]).not.toBe(keys[1]);
     expect(page.url()).toContain(thread);
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });
