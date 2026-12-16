@@ -1,3 +1,4 @@
+import Rotation.Usage
 import Lean
 import Translate
 
@@ -260,23 +261,71 @@ theorem a_reported_worker_only_retires : peerOccupies true true = false := rfl
 lost reply never opens a second reservation; any other occupying row makes the host busy; only a
 host whose open rows all retire may get a fresh reservation. -/
 inductive PeerReserve where
-  | replay | busy | fresh
+  | replay | busy | fresh | stale
   deriving Repr, DecidableEq
 
-def peerReserve (anyReserved anyOccupying : Bool) : PeerReserve :=
-  if anyReserved then .replay
+def peerReserve (anyReserved anyOccupying nominated : Bool) : PeerReserve :=
+  if anyReserved then (if nominated then .stale else .replay)
   else if anyOccupying then .busy
   else .fresh
 
-theorem a_reserved_row_is_always_replayed (anyOccupying : Bool) :
-    peerReserve true anyOccupying = .replay := by simp [peerReserve]
+theorem discovery_recovers_a_reserved_row (occupied : Bool) :
+    peerReserve true occupied false = .replay := rfl
 
-theorem a_fresh_reservation_needs_no_occupying_row (anyReserved anyOccupying : Bool) :
-    peerReserve anyReserved anyOccupying = .fresh → anyReserved = false ∧ anyOccupying = false := by
-  cases anyReserved <;> cases anyOccupying <;> simp [peerReserve]
+theorem a_nomination_never_replays (reserved occupied : Bool) :
+    peerReserve reserved occupied true ≠ .replay := by
+  cases reserved <;> cases occupied <;> decide
+
+theorem a_fresh_reservation_needs_no_occupying_row (reserved occupied nominated : Bool) :
+    peerReserve reserved occupied nominated = .fresh → reserved = false ∧ occupied = false := by
+  cases reserved <;> cases occupied <;> cases nominated <;> decide
 
 theorem retiring_workers_never_block_a_fresh_reservation :
-    peerReserve false (peerOccupies true true) = .fresh := rfl
+    peerReserve false (peerOccupies true true) true = .fresh := rfl
+
+/-- A slot alone cannot attest a start. Journal evidence takes precedence over launch records. -/
+def peerPhase (reported taken reserved confirmed : Bool) : String :=
+  if reported then "reported"
+  else if taken then "taken"
+  else if reserved then "reserved"
+  else if confirmed then "started"
+  else "held"
+
+theorem started_requires_confirmation (reported taken reserved confirmed : Bool) :
+    peerPhase reported taken reserved confirmed = "started" → confirmed = true := by
+  cases reported <;> cases taken <;> cases reserved <;> cases confirmed <;> decide
+
+/-- Explain a closed gate before task-specific waits. A retry deadline is actionable
+even when other tasks require manual pickup. Each input describes the whole snapshot. -/
+def peerIdle (enabled landing free backoff held exhausted manual : Bool) : String :=
+  if !enabled then "disabled"
+  else if landing then "landing"
+  else if !free then "full"
+  else if backoff then "backoff"
+  else if held then "held"
+  else if exhausted then "exhausted"
+  else if manual then "manual"
+  else "empty"
+
+theorem backoff_precedes_manual (held exhausted : Bool) :
+    peerIdle true false true true held exhausted true = "backoff" := rfl
+
+/-- Scan the shared order until a checkout is present and no local slot holds the task. -/
+inductive PeerPick where
+  | unmapped | held | select
+  deriving Repr, DecidableEq
+
+def peerPick (mapped held priorHold : Bool) : PeerPick :=
+  if mapped && !held then .select
+  else if priorHold || (mapped && held) then .held
+  else .unmapped
+
+theorem pick_requires_local_fit (mapped held priorHold : Bool) :
+    peerPick mapped held priorHold = .select ↔ mapped = true ∧ held = false := by
+  cases mapped <;> cases held <;> cases priorHold <;> decide
+
+theorem a_later_missing_checkout_keeps_the_hold (held : Bool) :
+    peerPick false held true = .held := by cases held <;> decide
 
 /-- What the controller does with a reserved peer's registration. A registration that already
 happened is replayed before any gate, so a lost reply never strands a started worker. -/
@@ -311,84 +360,6 @@ theorem a_live_pane_never_finishes (owned : Bool) : peerFinish owned false = fal
 
 theorem another_host_never_finishes (gone : Bool) : peerFinish false gone = false := by
   simp [peerFinish]
-
-inductive UsageRole where
-  | main | worker | subagent | unknown
-  deriving DecidableEq, Repr
-
-def usageRole (child main work : Bool) : UsageRole :=
-  if child then .subagent else if main then .main else if work then .worker else .unknown
-
-theorem registered_child_counted_once (main work : Bool) :
-    usageRole true main work = .subagent := by simp [usageRole]
-
-/-- A registered descendant cannot supply its own authority to its starter. -/
-def usageOwner (child resolved main work starterMain starterWork : Bool) : UsageRole :=
-  if !resolved then .unknown
-  else if child then usageRole false starterMain starterWork
-  else usageRole false main work
-
-theorem child_owner_ignores_direct_grants (main work sm sw : Bool) :
-    usageOwner true true main work sm sw = usageRole false sm sw := by
-  simp [usageOwner]
-
-theorem unresolved_owner (child main work sm sw : Bool) :
-    usageOwner child false main work sm sw = .unknown := by
-  simp [usageOwner]
-
-/-- A main tenure or work grant covers an observation from its start up to,
-but not at, its end. Enrollment without a tenure covers nothing. -/
-def heldAt (start observed : Nat) (finish : Option Nat) : Bool :=
-  start ≤ observed && !finish.any (· ≤ observed)
-
-theorem not_held_before_start (start observed : Nat) (finish : Option Nat)
-    (h : observed < start) : heldAt start observed finish = false := by
-  simp [heldAt]; omega
-
-theorem not_held_after_revocation (start observed finish : Nat) (h : finish ≤ observed) :
-    heldAt start observed (some finish) = false := by
-  simp [heldAt, h]
-
-theorem handoff_has_one_holder (start handoff observed : Nat) (finish : Option Nat) :
-    (heldAt start observed (some handoff) && heldAt handoff observed finish) = false := by
-  cases finish <;> simp [heldAt] <;> omega
-
-def advances (previous sample : Nat) : Bool := previous < sample
-
-theorem no_replay (previous sample : Nat) (h : sample ≤ previous) :
-    advances previous sample = false := by simp [advances]; omega
-
-def comparableWeek (start finish reset nextReset : Nat) : Bool :=
-  advances start finish && reset == nextReset && finish < reset
-
-theorem reset_breaks_delta (start finish reset nextReset : Nat) (h : reset ≠ nextReset) :
-    comparableWeek start finish reset nextReset = false := by simp [comparableWeek, h]
-
-def tokenDelta (previous sample : Nat) : Nat := sample - previous
-
-theorem replay_adds_nothing (previous sample : Nat) :
-    tokenDelta (max previous sample) sample = 0 := by unfold tokenDelta; omega
-
-def freshInput (inputs reads : Nat) : Nat := inputs - reads
-
-theorem cache_is_disjoint (inputs reads : Nat) (h : reads ≤ inputs) :
-    freshInput inputs reads + reads = inputs := by unfold freshInput; omega
-
-/-- A gap consumes its baseline. The first complete sample after it only
-re-establishes the baseline for that counter. -/
-def comparableCounter (previous sample : Nat) (known present : Bool) : Bool :=
-  known && present && previous ≤ sample
-
-theorem gap_cannot_charge_previous_period (previous sample : Nat) (present : Bool) :
-    comparableCounter previous sample false present = false := by simp [comparableCounter]
-
-def productChange (accepted linked installed passed evidence unique : Bool) : Bool :=
-  accepted && linked && installed && passed && evidence && unique
-
-theorem no_credit_for_repeat_or_uninstalled (accepted linked installed passed evidence unique : Bool)
-    (excluded : unique = false ∨ installed = false) :
-    productChange accepted linked installed passed evidence unique = false := by
-  rcases excluded with h | h <;> simp [productChange, h]
 
 /-- Each automatic start boundary takes a new reading. Only macOS requires native path facts. -/
 inductive PeerNetwork where
@@ -428,6 +399,10 @@ rust_module rules where
   emit_fn peerOccupies
   emit_type PeerReserve "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerReserve
+  emit_fn peerPhase
+  emit_fn peerIdle
+  emit_type PeerPick "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerPick
   emit_type PeerRegister "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerRegister
   emit_fn peerFinish

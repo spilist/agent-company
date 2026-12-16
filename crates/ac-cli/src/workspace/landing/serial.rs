@@ -233,6 +233,7 @@ fn publish(
             }
             Ok(facts)
         }
+        Ok(progress) if progress["ci"] == "pending" => Ok(progress),
         Ok(progress) if progress["terminal_hold"].is_string() => Ok(json!({
             "terminal_hold":true, "review_detail":label,
             "hold_reason":format!("Queue {label} held. {}", progress["terminal_hold"].as_str().unwrap())

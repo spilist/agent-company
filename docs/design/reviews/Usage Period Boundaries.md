@@ -7,7 +7,7 @@ The current reading subtracted zero because the early return at `usage/logs.rs:3
 A single complete-vector test could never detect that gap.
 The missing invariant was comparability per counter across the period boundary.
 
-The [counter rule](../../../crates/ac-cli/src/journal/spec/Rotation.lean) rules out charging a delta when its prior baseline is missing.
+The [counter rule](../../../crates/ac-cli/src/journal/spec/Rotation/Usage.lean) rules out charging a delta when its prior baseline is missing.
 Updating known baselines even outside the displayed period made the same test return two outputs and unknown net input.
 The test checks the stored observation, while the browser checks presentation and changing periods with separate fixtures.
 The replay and partial-line tests cover repeated readings and delayed completion separately.
@@ -45,7 +45,7 @@ This exercises persistence without assuming a quiet interval between server writ
 Two external reviews of the integration found that the role split used enrollment, not binding.
 An executed query on the integrated SQL classified a standby enrolled for main but working under a grant as main, and counted revoked grants and commissions.
 Relabeling by current role instead would have moved most finished work to unknown, because the store revokes each worker's grant when its session ends and relief replaces the main commission.
-Roles therefore follow the [held span rule](../../../crates/ac-cli/src/journal/spec/Rotation.lean) at each event's time, using the delivery bind history for main tenure and grant records for work.
+Roles therefore follow the [held span rule](../../../crates/ac-cli/src/journal/spec/Rotation/Usage.lean) at each event's time, using the delivery bind history for main tenure and grant records for work.
 They are computed at read time, so a bind committed after its receipt time or a later revocation cannot leave a stale stored role.
 The fixture writes real commission, bind, grant and revocation requests, and making spans ignore time changed main from 23 to 77 tokens in that test.
 
@@ -60,7 +60,7 @@ The owner lookup in `usage/logs.rs:83` then cleared the child flag while evaluat
 The main bind in the old fixture masked that leak through main precedence.
 Checking the child role alone could never distinguish the two owners.
 Codex and OpenCode now discover a graph before following the parent chain, and Claude supplies a starter from its directory layout.
-The [owner rule](../../../crates/ac-cli/src/journal/spec/Rotation.lean) excludes direct child authority.
+The [owner rule](../../../crates/ac-cli/src/journal/spec/Rotation/Usage.lean) excludes direct child authority.
 The [journal fixture](../../../crates/ac-cli/src/workspace/worker/usage/tests.rs) checks an unbound root, a working intermediate session and a bound leaf.
 It observes 20 tokens of unknown ownership and another 12 under worker after the root receives a grant.
 The same test exercises conflicting parents, a cycle and a missing edge table.
@@ -81,3 +81,11 @@ The [browser test](../../../web/tests/seat-loop.spec.ts) checks the saved-readin
 Both widths kept the one-hour subtotal of 111 instead of the day subtotal of 143.
 These fixtures cover local observations and simulated quota replies.
 They cannot establish completeness of live provider data.
+
+## Integration check
+
+The usage and rotation changes each fit the file limit on their own.
+Combining the 459-line usage branch with the 423-line rotation branch produced a 511-line module and failed the [length check](../../../crates/ac-cli/src/docs/length.rs).
+The [usage module](../../../crates/ac-cli/src/journal/spec/Rotation/Usage.lean) now owns its definitions and proofs.
+[Rotation](../../../crates/ac-cli/src/journal/spec/Rotation.lean) still emits the same rules in the same order.
+Check the combined tree with `ac docs check --profile files --lengths docs` and compare the generated worker rules against that tree before the split.
