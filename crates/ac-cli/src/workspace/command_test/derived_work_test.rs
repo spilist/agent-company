@@ -1,0 +1,152 @@
+use super::*;
+use std::process::Command;
+
+/// The conversation as a participant on another machine reads it: its own credential, not the
+/// conversation's owner, through `show` and the MCP bridge.
+fn read_as(w: &Workspace, session: &str, thread: &str) -> Value {
+    let view = super::super::success(
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "show"])
+            .arg(&w.endpoint)
+            .arg(w.credential(session))
+            .output()
+            .unwrap(),
+    );
+    view["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == thread)
+        .unwrap()
+        .clone()
+}
+
+fn derived(row: &Value) -> Vec<Value> {
+    row.get("derived")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn one<'a>(rows: &'a [Value], title: &str) -> &'a Value {
+    let found: Vec<_> = rows.iter().filter(|r| r["title"] == title).collect();
+    assert_eq!(found.len(), 1, "{rows:?}");
+    found[0]
+}
+
+fn made(w: &Workspace, key: &str, (thread, mission): (&str, &str), title: &str) -> String {
+    // The edition is routed to the session on the other machine, as a pickup would route it.
+    let session = (key == "edition").then_some("worker-b");
+    let request = json!({"operation":"work","thread":thread,"basis":super::thread(w,thread)["basis"],"mission":mission,"mission_revision":1,"title":title,"requirements":"Retain the failure control and verify the consumer path.","consumer":"worker-a","session":session});
+    w.apply(key, "worker-a", request)["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn messages(w: &Workspace, thread: &str) -> usize {
+    w.show()["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["thread"] == thread)
+        .count()
+}
+
+#[test]
+fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_back() {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    w.apply("register-c","commander",json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-c","label":"worker-c"}));
+    let key = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "key"])
+        .arg(&w.store)
+        .arg("worker-c")
+        .output()
+        .unwrap();
+    assert!(key.status.success());
+    // The participant proposes in words only; nothing records that as work.
+    w.apply("proposal","worker-c",json!({"operation":"comment","thread":main,"body":"I could build the parser on my machine."}));
+    let mission = create_mission(&w, &main);
+    let edition = made(
+        &w,
+        "edition",
+        (&main, &mission),
+        "Edition scenes keep their images",
+    );
+    made(
+        &w,
+        "reader",
+        (&main, &mission),
+        "Reader links open the same slide",
+    );
+    // A sibling of the same goal made from another conversation is not this conversation's work.
+    let other = w.apply("other","commander",json!({"operation":"discuss","target":{"kind":"mission","id":mission},"session":null,"body":"A separate investigation."}))["result"]["thread"].as_str().unwrap().to_owned();
+    let sibling = made(&w, "sibling", (&other, &mission), "Separate investigation");
+    let before = derived(&read_as(&w, "worker-c", &main));
+    assert_eq!(before.len(), 2, "{before:?}");
+    assert!(before.iter().all(|r| r["task"] != sibling));
+    for row in &before {
+        assert!(row["take"].is_null() && row["result"].is_null(), "{row}");
+        assert_eq!(row["phase"], "ready");
+        assert_eq!(row["interpretation"]["by"], "worker-a");
+    }
+    assert_eq!(
+        derived(&read_as(&w, "worker-c", &other))[0]["task"],
+        sibling
+    );
+    let spoken = messages(&w, &main);
+
+    // Another session takes one of them; the other stays untaken.
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("grant-b","commander",json!({"operation":"grant","session":"worker-b","scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture execution authority"}));
+    w.apply(
+        "take",
+        "worker-b",
+        json!({"operation":"take","task":edition,"expected":w.basis_for(&edition)}),
+    );
+    let rows = derived(&read_as(&w, "worker-c", &main));
+    let taken = one(&rows, "Edition scenes keep their images");
+    assert_eq!(taken["take"]["by"], "worker-b");
+    assert_eq!(taken["take"]["current"], true);
+    assert_eq!(taken["phase"], "running");
+    assert!(one(&rows, "Reader links open the same slide")["take"].is_null());
+
+    w.apply("report","worker-b",json!({"operation":"report","task":edition,"expected":w.basis_for(&edition),"sortie":"ws-take","summary":"Images are sealed at capture.","evidence":[{"reference":"fixture","observation":"Reproduced and fixed."}]}));
+    let rows = derived(&read_as(&w, "worker-c", &main));
+    let back = one(&rows, "Edition scenes keep their images");
+    assert_eq!(back["result"]["report"], "ws-report");
+    assert_eq!(back["result"]["by"], "worker-b");
+    assert_eq!(back["result"]["outcome"], "delivered");
+    assert_eq!(back["result"]["current"], true);
+    assert_eq!(back["phase"], "reported");
+    // The take and report reached the reader without one more message in its conversation.
+    assert_eq!(messages(&w, &main), spoken);
+
+    // Rework clears the task's owner, yet who took it and what came back stay readable.
+    w.apply("reject","worker-a",json!({"operation":"assess","task":edition,"expected":w.basis_for(&edition),"report":"ws-report","verdict":"reject","summary":"Needs the restore path.","evidence":[{"reference":"fixture","observation":"Restore path unchecked."}]}));
+    w.apply("correct","worker-c",json!({"operation":"amend","thread":main,"comment":"proposal","body":"I could build the parser in Rust on my machine."}));
+    w.stop();
+    w.start();
+    let rows = derived(&read_as(&w, "worker-c", &main));
+    let reworked = one(&rows, "Edition scenes keep their images");
+    assert_eq!(reworked["phase"], "ready");
+    assert_eq!(reworked["take"]["by"], "worker-b");
+    assert_eq!(reworked["take"]["current"], false);
+    assert_eq!(reworked["result"]["current"], false);
+    assert_eq!(reworked["result"]["verdict"]["verdict"], "reject");
+    assert_eq!(rows.len(), 2);
+
+    // The bridge a participant connects to the conversation reads the same rows.
+    let results = super::mcp::run(
+        &w,
+        &main,
+        "worker-c",
+        &[
+            json!({"name":"evidence","arguments":{}}),
+            json!({"name":"status","arguments":{}}),
+        ],
+    );
+    let status = super::mcp::data(&results[1]);
+    assert_eq!(derived(&status["thread"]), rows);
+}
