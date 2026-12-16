@@ -345,6 +345,7 @@ All three must be empty at the start and on each recheck. A failed discussion re
 A complete external review takes its usual path. Other entries keep the queue waiting.
 The controller uses monotonic time on the same Linux boot for the same repository, task, report, source commit, PR, head and base.
 It keeps the first sample under `.git/ac-review-wait-*`. Losing the sample starts the interval again.
+A poll that finds the integration's Verify pending again clears the sample, so a rerun restarts the interval.
 The receipt binds the monotonic start to the boot and revision so a repeated UTC timestamp cannot restore an old decision.
 The timer starts at observation, regardless of PR age. It never authorizes a merge.
 

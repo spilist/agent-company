@@ -336,6 +336,18 @@ fn silence_requires_two_internal_passes_and_a_fresh_main_judgment() {
             );
         }
     }
+    // A Verify rerun interrupts the observation: the aged sample cannot pass afterwards.
+    let ci = fs::read_to_string(dir.join("ci")).unwrap();
+    let mut rerun: Value = serde_json::from_str(&ci).unwrap();
+    rerun["workflow_runs"][0]["status"] = json!("in_progress");
+    rerun["workflow_runs"][0]["conclusion"] = Value::Null;
+    store(dir, "ci", rerun);
+    fs::write(&clock, start.to_string()).unwrap();
+    assert!(run(&view).is_err());
+    assert!(!clock.exists());
+    fs::write(dir.join("ci"), ci).unwrap();
+    assert!(review_pending(&*run(&view).unwrap_err()));
+    assert!(clock.exists());
     // A later interval after a reset can start at the same UTC millisecond.
     let mut restarted = start.clone();
     restarted["tick"] = json!(start["tick"].as_i64().unwrap() + 1);
