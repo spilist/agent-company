@@ -139,10 +139,7 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     let cancelled = task
         .as_ref()
         .is_some_and(|t| t.state.phase == crate::journal::generated::Phase::Cancelled);
-    if cancelled
-        || revoked
-        || (facts["reported"] == true && task.as_ref().is_some_and(|t| retire::active(t, session)))
-    {
+    if cancelled || revoked || (facts["reported"] == true && retire::active(&tx, session)?) {
         facts["retiring"] = json!(true);
     }
     if registered.is_some_and(|s| s.engine == "opencode") {

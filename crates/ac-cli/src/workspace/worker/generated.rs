@@ -250,10 +250,11 @@ pub fn stand(f: &Facts) -> Standing {
 
 /// Cancellation never authorizes input. Only a recorded exit and a missing
 /// pane together can release the recalled peer, subject to the clean tree check.
+/// The same exit evidence permits finish after a lost registration reply.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn peer_stand(f: &Facts, retiring: bool) -> Standing {
-    if retiring {
+    if retiring || ((!f.registered && f.gone) && f.exited) {
         if !f.gone {
             Standing::Retiring
         } else if !f.exited {

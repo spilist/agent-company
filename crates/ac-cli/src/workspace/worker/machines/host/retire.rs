@@ -28,12 +28,16 @@ pub(in crate::workspace::worker::machines) fn reported(task: Option<&Task>, sess
     task.is_some_and(|t| t.reports.iter().any(|r| r.actor == session))
 }
 
-pub(in crate::workspace::worker::machines) fn active(task: &Task, name: &str) -> bool {
-    task.state.phase == Phase::Running
-        && task
-            .sorties
-            .iter()
-            .any(|s| Some(&s.id) == task.current_sortie.as_ref() && s.owner == name)
+/// An independent grant may have let this session take a second task
+/// before it reported. A report retains current_sortie, so require Running.
+pub(in crate::workspace::worker::machines) fn active(db: &Connection, name: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM tasks t, json_each(t.document,'$.sorties') s
+         WHERE t.document->>'$.state.phase'='running'
+         AND s.value->>'id'=t.document->>'current_sortie' AND s.value->>'owner'=?1)",
+        [name],
+        |r| r.get(0),
+    )?)
 }
 
 fn reservation(root: &Path, name: &str) -> Result<Option<Reservation>> {
@@ -161,7 +165,7 @@ pub(super) fn occupies(db: &Connection, row: &Reservation) -> Result<bool> {
         return Ok(true);
     };
     Ok(rules::peer_occupies(
-        active(&task, &row.name),
+        active(db, &row.name)?,
         reported(Some(&task), &row.name),
         recalled(db, &row.name, &row.task)?,
     ))

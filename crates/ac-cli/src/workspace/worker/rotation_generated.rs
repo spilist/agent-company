@@ -253,13 +253,21 @@ pub fn peer_pick(mapped: bool, held: bool, prior_hold: bool) -> PeerPick {
 }
 
 /// What the controller does with a reserved peer's registration. A registration that already
-/// happened is replayed before any gate, so a lost reply never strands a started worker.
+/// happened replays before switch and CLI checks unless peerHold protects the live pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PeerRegister {
     Refuse,
     Replay,
     Register,
+}
+
+/// Refusal tells even an older peer to close its pre-registration window.
+/// A cancelled or revoked registration may only be waiting for a lost reply.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_hold(owned: bool, same: bool, registered: bool, cancelled: bool, revoked: bool) -> bool {
+    ((owned && same) && registered) && (cancelled || revoked)
 }
 
 #[rustfmt::skip]
@@ -702,6 +710,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "peer_phase" => peer_phase(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "peer_idle" => peer_idle(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "peer_pick" => peer_pick(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "peer_hold" => peer_hold(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_register" => peer_register(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_finish" => peer_finish(Case::read(&args[0]), Case::read(&args[1])).show(),
         "attributed" => attributed(&<Delivery>::read(&args[0])).show(),

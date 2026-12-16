@@ -221,14 +221,18 @@ impl Controller<'_> {
         // Only a complete registration replays; a partial one passes every gate again, so a
         // conversation main moved meanwhile is never taken back.
         let grant = named(&self.view["grants"], "id", &json!(format!("{name}-grant")));
-        if owned
-            && same
-            && row.as_ref().is_some_and(|r| r.state == "registered")
-            && grant.is_some_and(|g| !g["revoked_at"].is_null())
-        {
-            return Err(
-                "The registered peer has lost its grant. Keep its window until it exits".into(),
-            );
+        let cancelled = row
+            .as_ref()
+            .and_then(|r| named(&self.view["journal"]["tasks"], "id", &json!(r.task)))
+            .is_some_and(|t| t["state"]["phase"] == "cancelled");
+        if rules::peer_hold(
+            owned,
+            same,
+            row.as_ref().is_some_and(|r| r.state == "registered"),
+            cancelled,
+            grant.is_some_and(|g| !g["revoked_at"].is_null()),
+        ) {
+            return Err("The peer registration is retiring. Keep its window until it exits".into());
         }
         let registered = session.is_some()
             && grant.is_some_and(|g| g["revoked_at"].is_null())

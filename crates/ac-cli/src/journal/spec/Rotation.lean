@@ -344,8 +344,16 @@ theorem pick_requires_local_fit (mapped held priorHold : Bool) :
 theorem a_later_missing_checkout_keeps_the_hold (held : Bool) :
     peerPick false held true = .held := by cases held <;> decide
 
+/-- Refusal tells even an older peer to close its pre-registration window.
+A cancelled or revoked registration may only be waiting for a lost reply. -/
+def peerHold (owned same registered cancelled revoked : Bool) : Bool :=
+  owned && same && registered && (cancelled || revoked)
+
+theorem cancelled_registration_holds (revoked : Bool) :
+    peerHold true true true true revoked = true := by simp [peerHold]
+
 /-- What the controller does with a reserved peer's registration. A registration that already
-happened is replayed before any gate, so a lost reply never strands a started worker. -/
+happened replays before switch and CLI checks unless peerHold protects the live pane. -/
 inductive PeerRegister where
   | refuse | replay | register
   deriving Repr, DecidableEq
@@ -424,6 +432,7 @@ rust_module rules where
   emit_type PeerPick "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerPick
   emit_type PeerRegister "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerHold
   emit_fn peerRegister
   emit_fn peerFinish
   emit_type Delivery
