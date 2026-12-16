@@ -570,7 +570,8 @@ test.describe('Browser timings', () => {
 			let delay = 0;
 			await page.route('**/api/state', async route => {
 				const view = route.request().headers()['ac-view'];
-				reads.push(view);
+				// The open index's own stats clock may still read once before the visit leaves it.
+				if (view !== 'stats') reads.push(view);
 				if (view === 'first' && delay) await new Promise(done => setTimeout(done, delay));
 				await route.continue();
 			});
