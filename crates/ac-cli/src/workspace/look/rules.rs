@@ -225,6 +225,12 @@ fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
             .collect::<Vec<_>>()
     };
     assert!(run("", json!(null)).is_empty());
+    // The touch rule binds the phone only: a small desktop control fails nothing.
+    let mut desktop = clean.clone();
+    desktop["size"] = json!("1280x800");
+    desktop["smallestControls"] = control(10.);
+    fs::write(&input, json!([desktop]).to_string()).unwrap();
+    assert!(report("http://o", dir.path(), &input).unwrap().is_empty());
     for (field, value, rule) in [
         ("overflow", json!(3), "no-horizontal-overflow"),
         ("chrome", json!("◆"), "squares-only"),
