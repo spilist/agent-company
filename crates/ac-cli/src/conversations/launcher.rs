@@ -140,11 +140,7 @@ pub(super) fn current_checkout() -> Result<PathBuf> {
     Ok(worktree(&cwd).unwrap_or(&cwd).to_path_buf())
 }
 
-fn run(provider: &str, pending: bool) -> Result<()> {
-    let event = if pending { pending_event()? } else { None };
-    if pending && event.is_none() {
-        return Ok(());
-    }
+fn run(provider: &str, pending: bool, event: Option<&str>, warning: impl Fn(&str)) -> Result<()> {
     let cwd = env::current_dir()?;
     let project = ac_agents::agent(provider).and_then(|a| a.hook_project());
     let root = project
@@ -225,15 +221,25 @@ fn run(provider: &str, pending: bool) -> Result<()> {
     Ok(())
 }
 
-fn warning(message: &str) {
-    println!(
-        "{}",
-        serde_json::json!({"systemMessage":format!("{message} Run cargo xtask context-hook-build.")})
-    );
-}
-
 pub(super) fn launch(provider: &str, pending: bool) {
-    if run(provider, pending).is_err() {
+    let input = if pending { pending_event() } else { Ok(None) };
+    if pending && matches!(input, Ok(None)) {
+        return;
+    }
+    let event = input.as_ref().ok().and_then(|v| v.as_deref());
+    let warning = |message: &str| {
+        let reason = format!("{message} Run cargo xtask context-hook-build.");
+        if let Some(agent) = ac_agents::agent(provider)
+            && let Some(raw) = event
+            && let Ok(value) = serde_json::from_str(raw)
+            && let Ok(Some(hook)) = ac_agents::hook(&value)
+        {
+            print!("{}", agent.hook_warning(&hook, &value, &reason));
+        } else {
+            println!("{}", serde_json::json!({"systemMessage":reason}));
+        }
+    };
+    if input.is_err() || run(provider, pending, event, warning).is_err() {
         warning(
             "Agent Company context hook is unavailable or its executable failed verification; this input may not be captured.",
         )
