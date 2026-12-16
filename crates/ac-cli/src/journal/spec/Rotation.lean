@@ -39,6 +39,38 @@ theorem skipped_never_enabled (configured : Bool) :
 theorem refresh_every_five_minutes :
     refreshDue 299 = false ∧ refreshDue 300 = true := by decide
 
+/-- Whether a machine can carry itself to another network. Power is no input: a laptop on its
+charger still moves. Neither is a declared server role, which says how the machine is used. -/
+inductive Mobility where
+  | portable | fixed | unknown
+  deriving Repr, DecidableEq
+
+/-- What the hardware says: a machine with its own battery moves whatever its chassis claims, and
+without one the chassis decides; a virtual machine's "Other" chassis stays unknown, never fixed. -/
+def observedMobility (battery : Bool) (chassis : Mobility) : Mobility :=
+  if battery then .portable else chassis
+
+theorem a_battery_server_still_moves (chassis : Mobility) :
+    observedMobility true chassis = .portable := by
+  cases chassis <;> rfl
+
+theorem an_unknown_chassis_without_a_battery_stays_unknown :
+    observedMobility false .unknown = .unknown := rfl
+
+/-- Seconds until this machine reads itself again: a portable one within a minute, because it may
+have moved or changed power since; any other with the survey. The peer's network verdict joins
+these inputs when its path is connected. -/
+def observeAfter (m : Mobility) : Nat :=
+  match m with
+  | .portable => 60
+  | _ => 300
+
+theorem a_portable_machine_looks_again_within_a_minute : observeAfter .portable = 60 := rfl
+
+theorem a_staying_machine_reads_itself_with_the_survey (m : Mobility) (stays : m ≠ .portable) :
+    refreshDue (observeAfter m) = true := by
+  cases m <;> simp_all [observeAfter, refreshDue]
+
 /-- A candidate is eligible only if the operator enabled it, quota is known positive,
 and the observed login and launcher capability match. -/
 def eligible (enabled quota login : Bool) : Bool := enabled && quota && login
@@ -228,23 +260,71 @@ theorem a_reported_worker_only_retires : peerOccupies true true = false := rfl
 lost reply never opens a second reservation; any other occupying row makes the host busy; only a
 host whose open rows all retire may get a fresh reservation. -/
 inductive PeerReserve where
-  | replay | busy | fresh
+  | replay | busy | fresh | stale
   deriving Repr, DecidableEq
 
-def peerReserve (anyReserved anyOccupying : Bool) : PeerReserve :=
-  if anyReserved then .replay
+def peerReserve (anyReserved anyOccupying nominated : Bool) : PeerReserve :=
+  if anyReserved then (if nominated then .stale else .replay)
   else if anyOccupying then .busy
   else .fresh
 
-theorem a_reserved_row_is_always_replayed (anyOccupying : Bool) :
-    peerReserve true anyOccupying = .replay := by simp [peerReserve]
+theorem discovery_recovers_a_reserved_row (occupied : Bool) :
+    peerReserve true occupied false = .replay := rfl
 
-theorem a_fresh_reservation_needs_no_occupying_row (anyReserved anyOccupying : Bool) :
-    peerReserve anyReserved anyOccupying = .fresh → anyReserved = false ∧ anyOccupying = false := by
-  cases anyReserved <;> cases anyOccupying <;> simp [peerReserve]
+theorem a_nomination_never_replays (reserved occupied : Bool) :
+    peerReserve reserved occupied true ≠ .replay := by
+  cases reserved <;> cases occupied <;> decide
+
+theorem a_fresh_reservation_needs_no_occupying_row (reserved occupied nominated : Bool) :
+    peerReserve reserved occupied nominated = .fresh → reserved = false ∧ occupied = false := by
+  cases reserved <;> cases occupied <;> cases nominated <;> decide
 
 theorem retiring_workers_never_block_a_fresh_reservation :
-    peerReserve false (peerOccupies true true) = .fresh := rfl
+    peerReserve false (peerOccupies true true) true = .fresh := rfl
+
+/-- A slot alone cannot attest a start. Journal evidence takes precedence over launch records. -/
+def peerPhase (reported taken reserved confirmed : Bool) : String :=
+  if reported then "reported"
+  else if taken then "taken"
+  else if reserved then "reserved"
+  else if confirmed then "started"
+  else "held"
+
+theorem started_requires_confirmation (reported taken reserved confirmed : Bool) :
+    peerPhase reported taken reserved confirmed = "started" → confirmed = true := by
+  cases reported <;> cases taken <;> cases reserved <;> cases confirmed <;> decide
+
+/-- Explain a closed gate before task-specific waits. A retry deadline is actionable
+even when other tasks require manual pickup. Each input describes the whole snapshot. -/
+def peerIdle (enabled landing free backoff held exhausted manual : Bool) : String :=
+  if !enabled then "disabled"
+  else if landing then "landing"
+  else if !free then "full"
+  else if backoff then "backoff"
+  else if held then "held"
+  else if exhausted then "exhausted"
+  else if manual then "manual"
+  else "empty"
+
+theorem backoff_precedes_manual (held exhausted : Bool) :
+    peerIdle true false true true held exhausted true = "backoff" := rfl
+
+/-- Scan the shared order until a checkout is present and no local slot holds the task. -/
+inductive PeerPick where
+  | unmapped | held | select
+  deriving Repr, DecidableEq
+
+def peerPick (mapped held priorHold : Bool) : PeerPick :=
+  if mapped && !held then .select
+  else if priorHold || (mapped && held) then .held
+  else .unmapped
+
+theorem pick_requires_local_fit (mapped held priorHold : Bool) :
+    peerPick mapped held priorHold = .select ↔ mapped = true ∧ held = false := by
+  cases mapped <;> cases held <;> cases priorHold <;> decide
+
+theorem a_later_missing_checkout_keeps_the_hold (held : Bool) :
+    peerPick false held true = .held := by cases held <;> decide
 
 /-- What the controller does with a reserved peer's registration. A registration that already
 happened is replayed before any gate, so a lost reply never strands a started worker. -/
@@ -280,13 +360,38 @@ theorem a_live_pane_never_finishes (owned : Bool) : peerFinish owned false = fal
 theorem another_host_never_finishes (gone : Bool) : peerFinish false gone = false := by
   simp [peerFinish]
 
+/-- Each automatic start boundary takes a new reading. Only macOS requires native path facts. -/
+inductive PeerNetwork where
+  | manual | unreadable | unavailable | expensive | constrained | allow
+  deriving Repr, DecidableEq
+
+def peerNetwork (restricted native observed satisfied expensive constrained : Bool) : PeerNetwork :=
+  if restricted then .manual
+  else if !native then .allow
+  else if !observed then .unreadable
+  else if !satisfied then .unavailable
+  else if expensive then .expensive
+  else if constrained then .constrained
+  else .allow
+
+theorem native_admission (r o s e c : Bool) :
+    peerNetwork r true o s e c = .allow ↔
+      r = false ∧ o = true ∧ s = true ∧ e = false ∧ c = false := by
+  cases r <;> cases o <;> cases s <;> cases e <;> cases c <;> decide
+
 rust_module rules where
+  emit_type PeerNetwork "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerNetwork
   emit_fn offerCurrent
   emit_fn peerCandidate
   emit_fn peerStart
   emit_fn peerOccupies
   emit_type PeerReserve "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerReserve
+  emit_fn peerPhase
+  emit_fn peerIdle
+  emit_type PeerPick "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerPick
   emit_type PeerRegister "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerRegister
   emit_fn peerFinish
@@ -310,6 +415,9 @@ rust_module rules where
   emit_type Walk
   emit_fn finish
   emit_fn choose
+  emit_type Mobility "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn observedMobility
+  emit_fn observeAfter
 
 def rustSource : String := "// Generated from journal/spec/Rotation.lean.\n" ++ rules.rust
 end AcRotation

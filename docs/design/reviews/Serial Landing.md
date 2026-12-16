@@ -52,17 +52,30 @@ After confirming the run cannot appear and no merge or installation is in flight
 The next lookup checks the repository, branch, base target and head and requires an explicit null merge timestamp before yielding to another report.
 An incomplete response, a mismatched head or a lost reply keeps the current publisher. A merge or installation reservation still requires its usual readback.
 The queue never reopens the closed PR. Main can reopen it on the same base to resume. A later base creates a different integration if the report remains eligible, so reject the report to retire the work itself.
-Candidates rotate by publication claims, not elapsed passes, and a task's count restarts when it delivers a new report, so a report that cannot progress does not starve fresh work.
+The fixed batch rotation test missed starvation under continuous arrivals.
+With A and B waiting and one arrival after each claim, the old SQLite selector chose A B C D E F G H.
+Every arrival had zero attempts, so the old `serialPrefer` displaced every retry of equal priority.
+The journal already orders deliveries. Each claim now records the latest journal sequence and its turn in the same writer transaction as publication.
+Within that sequence deliveries precede claims, and successive claims rotate in turn order even when the journal stands still.
+Reopening SQLite between turns gave A B A C B D A E. A replacement starts at its own delivery.
+The bound applies while a report stays eligible and the group keeps getting turns. Ownership, priority and stale decision limits remain separate.
 
 The [five-report experiment](../../../crates/ac-cli/src/workspace/landing/checks_tests.rs) applies the selection code to five routine reports.
-Each publishes once. Publishing every remaining report after each merge would require 5 + 4 + 3 + 2 + 1 = 15 integrations.
+Before and after the rotation change each published once, waiting zero through four other publications in order. Publishing every remaining report after each merge would require 5 + 4 + 3 + 2 + 1 = 15 integrations.
 These counts describe a model. Wall-clock savings depend on how long each integration waits.
+
+Four reports waiting on an old base gave three outcomes in a separate SQLite experiment.
+Leaving all four parked produced no merges. Reopening every stale decision produced ten publications for four merges. Reopening one at a time took four publications for those same merges.
+The experiment supplied its own approvals and advanced main after every merge. Its counts depend on that order.
+The [Lean rule](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serial_reentry_exactly` covers every combination of clearance, a missing main choice, a moved base and another pending choice.
+The model checks interleavings and rejects unbounded re-entry, a permanent stale wait and reused approval. The Git fixture still checks the actual publication order and branch count.
+
 The [server fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) covers a different case.
 Two decisions remain open, a third report lands, and the fourth fails its screen comparison.
 The fifth can then land before the fourth gets a new head. That extra publication lets other work proceed.
-[SerialPublication.tla](<../../../crates/ac-cli/src/journal/spec/SerialPublication.tla>) models the one-in-flight publication and the parked yield; the three variants violate their invariants, and the model is registered in the journal model list.
+[SerialPublication.tla](<../../../crates/ac-cli/src/journal/spec/SerialPublication.tla>) models the one-in-flight publication, the parked yield and the re-entry of a decision whose base main has passed; each variant violates its invariant, and the model is registered in the journal model list.
 A failed final validation drops the previous readiness before the next selection.
-A fresh candidate then outranks the failed attempt. An outstanding merge still owns its fence.
+An equal-priority candidate already waiting at the claim then outranks the failed attempt. An outstanding merge still owns its fence.
 The Rust tests and the server fixture exercise persistence, restart and supersession.
 The worker host could not run the full gate: `cargo xtask verify` stops at Isolation on macOS.
 The delivered candidate ran `cargo test --lib` (252 passed), `cargo xtask formal`, `cargo xtask freshness`, `cargo xtask model-journal`, the document checks and the raw server fixture; the fixture reached the web-driver wait that also fails on the unmodified baseline, so the Linux full gate and the completed fixture remain for the consumer.
@@ -73,7 +86,7 @@ The delivered candidate ran `cargo test --lib` (252 passed), `cargo xtask formal
 | Publication | A merge reply in flight did not stop a second publication | `serial::publish` refuses while the Git hold exists and reports the held queue |
 | CI | A failed Verify run held the lane open forever | `verify` returns pending, failure or infra; a failure or infra retries with the run identity and releases |
 | Review | A missing review released the lane and the next merge discarded it | The review wait is a flight fact; the fixture serves the review only after CI success and checks the lane and branch count |
-| Rotation | A damaged or stuck report could hold every later report | Each fresh report resets its attempt count. A damaged parked check leaves other reports eligible. |
+| Rotation | A damaged or stuck report could hold every later report | Each claim goes behind current waiters. A damaged parked check leaves other reports eligible. |
 
 The first deployment drains the existing open integration PRs once: their saved checks belong to the old rule, and the merge that follows the upgrade deletes them as before.
 The lane does not close those branches; that remains an operator action.
@@ -124,8 +137,9 @@ In the clean case the block requested a restart and the second shell read both e
 | Rule | Owner | Boundary observation |
 |---|---|---|
 | Eligible handoff, owner or oldest ready report, load, held attempt and repair | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) | The supervisor reads report order and the gate table under the writer transaction |
-| Publication lane, parked yield, rotation by attempts and lane release | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serialPrefer`/`serialRelease`, [checks](../../../crates/ac-cli/src/workspace/landing/checks.rs) and [supervisor](../../../crates/ac-cli/src/workspace/landing/supervisor.rs) | The saved check, attempt count and one workspace view are the only inputs; no elapsed time or release text is read |
+| Publication lane, parked yield, rotation by journal sequence and claim order and lane release | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serialPrefer`/`serialRelease`, [checks](../../../crates/ac-cli/src/workspace/landing/checks.rs) and [supervisor](../../../crates/ac-cli/src/workspace/landing/supervisor.rs) | The selector reads each position by report key. Claim counts remain diagnostic |
 | One in-flight publication and a parked report not holding the lane | [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) | The concurrent, stale-ready and parked-lane variants violate OnePublication and ParkedNotHolding |
+| A parked decision waits only on its own base, re-enters for main's missing choice once main moves past it without reusing an approval, and at most one such re-entry awaits a choice per base | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serialParked`, [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) with four reports, [stale](../../../crates/ac-cli/src/workspace/landing/stale.rs) and [checks](../../../crates/ac-cli/src/workspace/landing/checks.rs) | The reused-approval and unbounded variants violate NoStaleApproval and OneRequeuedAwaiting; StaleHasExit pins the re-entry guard and the server fixture shows the wait end; holds are fixed per behavior; the base relation is local Git ancestry; #587's pre-upgrade check without a receipt still preflights once on the current base before the rule applies |
 | CI outcome pending, failure or infra | [verify](../../../crates/ac-cli/src/workspace/landing/verify.rs) and Landing.lean `serialAction` | The workflow run, conclusion, run identity and failed job names come from the API, never from message text |
 | Only one reservation through installation | [SerialLanding.tla](../../../crates/ac-cli/src/journal/spec/SerialLanding.tla) | The early-reservation variant violates OneTurn |
 | Integration identity and conflict | [Git adapter](../../../crates/ac-cli/src/workspace/landing/serial.rs) | Git supplies the merge result and exit status, object IDs and clean checkout |

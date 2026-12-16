@@ -1,19 +1,12 @@
 //! A peer with no session asks the controller, through one command bound to its host, to reserve
 //! ready work, register the CLI it started, raise a trust dialog and finish. The main key never
 //! leaves the controller; the peer receives one session key with work on one task.
-use super::{
-    Result, Survey, history, now, peer,
-    pull::{input, on_roster, policy},
-    rules, seat,
-};
+use super::{Result, Survey, history, pull::input, rules, seat};
 use crate::{
     storage,
     workspace::{
         client, credentials, lifecycle,
-        worker::{
-            generated, named, prompt_tail, reclaim, repository, resume, seat_settings, source,
-            trust_alert,
-        },
+        worker::{named, reclaim, resume, seat_settings, source, trust_alert},
     },
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -24,13 +17,18 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const TRIGGER: &str = "peer";
+mod offers;
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;";
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub(in crate::workspace::worker) enum Request {
+    Discover {
+        survey: Survey,
+        free_slots: usize,
+    },
     Reserve {
+        choice: Value,
         survey: Survey,
         repositories: Vec<String>,
         free_slots: usize,
@@ -148,15 +146,6 @@ pub(super) fn evidence(store: &Path) -> Option<Vec<PeerStart>> {
 }
 
 /// The seat reason for a task a peer holds: the worker, host and reservation time.
-pub(in crate::workspace::worker) fn held_reason(store: &Path, task: &str) -> Option<String> {
-    let peer = open(store).ok()?.into_iter().find(|r| r.task == task)?;
-    let since = resume::until_text(peer.reserved_at);
-    Some(format!(
-        "peer_held {task}: {} on {} since {since}",
-        peer.name, peer.host
-    ))
-}
-
 fn named_row(db: &Connection, name: &str) -> Result<Option<Reservation>> {
     Ok(db
         .query_row(&format!("{COLUMNS} WHERE name=?1"), [name], read)
@@ -190,122 +179,6 @@ impl Controller<'_> {
     fn command(&self, key: String, command: Value) -> Result<Value> {
         let request = json!({"key":key,"acting":null,"command":command});
         client::acting_call(self.endpoint, &self.key, None, "commands", Some(&request))
-    }
-
-    /// The reply to a new or replayed reservation. Its skip list adds every CLI this survey cannot
-    /// start on its route, so a peer that picks its own CLI never falls back to a default model.
-    fn reserved(&self, row: &Reservation, survey: &Survey) -> Result<Value> {
-        let slug = repository(&self.view, &json!(row.task))?;
-        let mut skip = self.settings.skip.clone();
-        for agent in survey.unrouted() {
-            if !skip.contains(&agent) {
-                skip.push(agent);
-            }
-        }
-        Ok(
-            json!({"act":"reserved","name":row.name,"task":row.task,"repository":slug,
-            "skip":skip,"tail":prompt_tail(&self.view, &row.task, &slug, None)}),
-        )
-    }
-
-    fn reserve(
-        &self,
-        journal: &Connection,
-        survey: &Survey,
-        repositories: &[String],
-        free: usize,
-    ) -> Result<Value> {
-        if survey.host != self.host {
-            return Err("Peer survey names another host".into());
-        }
-        on_roster(&self.view, self.host)?;
-        let db = ledger(self.root)?;
-        let mine: Vec<Reservation> = open(self.root)?
-            .into_iter()
-            .filter(|r| r.host == self.host)
-            .collect();
-        let reserved = mine.iter().find(|r| r.state == "reserved");
-        // A replay needs no journal read, so a lost reply is recovered whatever the tasks hold.
-        let mut occupying = None;
-        for row in mine.iter().filter(|_| reserved.is_none()) {
-            let registered = row.state != "reserved";
-            let reported =
-                peer::reported(peer::task_document(journal, &row.task)?.as_ref(), &row.name);
-            if rules::peer_occupies(registered, reported) {
-                occupying = Some(row);
-                break;
-            }
-        }
-        // A lost reply is recovered by asking again; a worker that reported only retires, so it
-        // keeps its peer slot but leaves the host to the next reservation.
-        match rules::peer_reserve(reserved.is_some(), occupying.is_some()) {
-            rules::PeerReserve::Replay => {
-                return self.reserved(reserved.ok_or("No reserved row")?, survey);
-            }
-            rules::PeerReserve::Busy => {
-                let row = occupying.ok_or("No occupying row")?;
-                return Ok(json!({"act":"busy","name":row.name,"task":row.task}));
-            }
-            rules::PeerReserve::Fresh => {}
-        }
-        let unoccupied = occupying.is_none();
-        let pulled = policy(self.root)?;
-        let held = resume::held_all(self.root)?;
-        let (mut candidates, landing) = seat::available(&self.view, &self.main, journal)?;
-        candidates
-            .retain(|t| !pulled.tasks.contains_key(t) && !resume::already_held(&held, t, true));
-        let act = generated::seat_act(
-            self.settings.enabled,
-            landing,
-            free > 0,
-            !candidates.is_empty(),
-        );
-        if act != generated::SeatAct::Start {
-            return Ok(json!({"act":"idle","enabled":self.settings.enabled,"free_slots":free}));
-        }
-        let time = now();
-        let checked = survey.checked_at;
-        let current =
-            rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
-        let fit = survey.agents.iter().any(|(agent, reading)| {
-            reading.fit(agent, self.settings.skip.contains(agent), current, time)
-        });
-        for task in candidates {
-            let mapped = repositories.contains(&repository(&self.view, &json!(task))?);
-            if !rules::peer_start(current, fit, mapped, unoccupied) {
-                continue;
-            }
-            let thread =
-                named(&self.view["threads"], "id", &json!(task)).ok_or("No task conversation")?;
-            let entry =
-                named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
-            let generation = entry["state"]["generation"].as_u64().unwrap_or(1);
-            let basis = entry["latest_report"].as_str().unwrap_or_default();
-            if !resume::due(self.root, &task, basis, TRIGGER)? {
-                continue;
-            }
-            let reserved = resume::reserve(
-                self.root,
-                &task,
-                basis,
-                TRIGGER,
-                generation,
-                &self.view["sessions"],
-            )?;
-            let Some(name) = reserved else { continue };
-            let expected = thread["basis"]["task"]["expected"].to_string();
-            // Any later move of the conversation, even back to main, changes its generation.
-            let route = thread["generation"]
-                .as_i64()
-                .ok_or("Conversation has no generation")?;
-            db.execute(
-                "INSERT INTO peer_starts(name,task,host,expected,generation,reserved_at,agent,state) VALUES(?1,?2,?3,?4,?5,unixepoch('now'),NULL,'reserved')",
-                params![name, task, self.host, expected, route],
-            )?;
-            let row = named_row(&db, &name)?.ok_or("The reservation was not recorded")?;
-            return self.reserved(&row, survey);
-        }
-        Ok(json!({"act":"idle","enabled":true,"fit":fit,"current":current}))
     }
 
     fn register(&self, name: &str, agent: &str, provider: &str) -> Result<Value> {
@@ -459,21 +332,30 @@ pub(in crate::workspace::worker) fn serve(
     let main = lifecycle::main_session(&db)?.ok_or("No current main")?;
     let key = seat::seat_credential(root, key, &main)
         .ok_or("Use the current main credential on the controller")?;
+    // Only selection reads the narrow board. Registration and recovery need full authority records.
+    let route = match &request {
+        Request::Register { .. } | Request::Trust { .. } | Request::Finish { .. } => "state",
+        _ => seat::STATE,
+    };
     let controller = Controller {
         root,
         endpoint,
         host,
-        view: client::json_call(endpoint, &key, "state", None)?,
+        view: client::json_call(endpoint, &key, route, None)?,
         settings: seat_settings::settings(&db)?,
         key,
         main,
     };
     match request {
+        Request::Discover { survey, free_slots } => {
+            controller.reserve(&db, &survey, None, free_slots)
+        }
         Request::Reserve {
+            choice,
             survey,
             repositories,
             free_slots,
-        } => controller.reserve(&db, &survey, &repositories, free_slots),
+        } => controller.reserve(&db, &survey, Some((&choice, &repositories)), free_slots),
         Request::Register {
             name,
             agent,

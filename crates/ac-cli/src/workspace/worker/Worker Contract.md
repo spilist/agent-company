@@ -171,10 +171,13 @@ The order is register, grant, assign, then the credential file, so a worker that
 A starter without `manage` leaves the worker registered and granted with no credential: each `pass` fails with the refusal, and the worker stops after its two-minute wait.
 The same starter must repeat that `pass`, because the stored register and grant requests name it.
 
-If a revision overtakes a waiting restart, the next pass can close the exact keyless startup pane and later revoke its task grant and release its clean slot.
+If main overtakes a restart before assignment, a busy agent keeps its pane. An idle one receives only a guarded exit request for its exact session. A draft or an unreadable input blocks the request.
+The pass reserves the exit request in the slot before sending. Only an explicit refusal clears the reservation. A lost reply or interrupted send requires a pane check.
+Only after enter records the child’s exit can a pass close the remaining shell or, once the pane is gone, revoke the grant and release the clean slot.
+A delivered repair can be overtaken by rejection or acceptance. Cancellation and a later revision also displace an unassigned repair or paused restart.
 The [reproduction](<../../../../../docs/design/reviews/Displaced Restart.md>) covers the order of events.
-The reservation must still match the name, wait and trigger, the task must be ready at a later revision of the same work generation with no report or claim since the wait, and the registration and sole work grant must belong to this launch.
-A successful assignment receipt, a conversation or sortie belonging to the worker, local changes, a credential or uncertain pane identity prevents this recovery.
+The reservation must still match the name, report and trigger. The task must be ready, accepted or cancelled in the same work generation with no newer report or claim. Acceptance keeps the original report. The registration and sole work grant must belong to this launch.
+A successful assignment receipt, a conversation or sortie belonging to the worker, local changes, a slot commit unreachable from any Git ref, a credential or uncertain pane identity prevents this recovery.
 Each pass checks again before acting, including after a lost revoke reply, without writing an exit file, returning a conversation or revising the task.
 A restart credential also requires the current assignment generation and task basis to match the committed restart.
 
@@ -353,10 +356,29 @@ The survey and selector require both the built-in Muse observer and quota collec
 Ready describes rotation prerequisites at check time.
 A free slot, an enabled controller and actual work still have to be observed separately.
 
+### Host facts
+
+Each survey also carries `machine`: what the host read about itself at `observed_at`, which the board judges with the same twenty-minute rule as the check.
+`mobility` is `portable` when the host has its own battery and otherwise follows its SMBIOS chassis code (a data table in [facts.rs](machines/facts.rs), since the translator samples a rule at no more than twelve numbers); a virtual machine's "Other" chassis, a missing table or a Mac without a battery stays `unknown`, never `fixed`.
+`power` (`ac` or `battery`) and `charging` come from Linux `power_supply` or one `pmset -g batt` on macOS. Peripheral batteries are ignored. Any charging internal battery makes charging true. A known state with none charging gives false. Without a known state it stays unknown.
+Neither power nor a declared role is an input to mobility, so a MacBook charging on AC that is declared a server still reads `portable` ([Rotation.lean](../../journal/spec/Rotation.lean) `observedMobility`).
+Only these enumerated values leave the host: no model, serial, battery, interface or network name and no command output.
+`server` is what the operator declared once in `machine.json` beside the worker configuration (`~/.config/agent-company/machine.json`, or beside `AC_WORKER_AGENTS`) as `{"host": ROSTER_NAME, "server": true}`.
+The declaration applies only when `host` matches the host's own roster name, so a copied home directory passes nothing on; otherwise `intent` reads `ignored`.
+ac never writes that file, and a restart or a later reading keeps it.
+The declared role is display only in this version.
+The role a host finds out itself is its execution context: the local column runs this workspace and the others are its peers.
+Neither context means server use, a fixed machine or an allowed network path.
+Between surveys the controller reads only its own facts again after `observeAfter` seconds: sixty when portable, otherwise with the five-minute survey, which keeps its own `checked_at` and CLI readings.
+Each reading carries the time it was taken; a restart or an import never renews it.
+Nothing here admits or holds work; the network verdict joins `observeAfter` when the peer start path takes these facts.
+Machines shows the facts under a machine heading with the observation time, marked stale when it expired, and separates **Runs this workspace (observed)** from **Server (declared)**; a peer whose version reports none reads **Host facts not reported**.
+Older peers omit `machine`; an older controller refuses a survey that carries it, in an import and in an automatic peer reservation alike, so upgrade the controller before its peers.
+
 ### Peer readings
 
 The operator runs `ac worker survey` on each peer under the worker's own environment and local `AC_OVERLORD`.
-It returns a host name, source time in epoch milliseconds and CLI facts without paths, profile contents or account identifiers.
+It returns a host name, source time in epoch milliseconds, CLI facts without paths, profile contents or account identifiers, and the [host facts](#host-facts).
 Keep these readings private.
 The controller reads `STORE/worker-peers.json`, an object keyed by the exact peer names in the controller's Overlord roster.
 Both the key and each survey's host must match.
@@ -495,13 +517,21 @@ A tick follows every worker the peer started, then reserves:
   A failure every worker shares, Overlord's session list, stops the tick before anything is reserved.
   The tick prints `{"act","reserve","workers"}` and fails after the reserve step when any worker or the reservation needs a person, so a held worker stays visible on every tick.
   OpenCode also includes the current owned sortie and up to two recent limit notice IDs.
-  The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) compare it with `state` at each step.
-- Then, with a free slot, it sends `reserve` with its survey, mapped repositories and free slot count.
-  The controller decides over all of the host's open reservations with `peerReserve` and `peerOccupies` in [Rotation.lean](../../journal/spec/Rotation.lean): a reservation not yet registered is replayed; a registered worker that has not reported its task makes the host busy; a worker that reported only retires, so it keeps its peer slot but no longer the host.
+  The response size stays bounded independently of task and comment counts; the [process tests](../command_test/peer_start.rs) check that another task’s comments leave the response unchanged.
+- With a free slot, the peer checks `peerNetwork` before discovery, again before nominating a task, before launching any fresh or replayed reply, before claiming a slot, creating a window, sending the entry command and spawning the CLI and around registration before delivering the key. Any entry at `$STORE/network-hold` or failure to check it blocks starts on that peer. On macOS each check also waits up to three seconds for a new Network.framework default path. A missing, unsatisfied, expensive or constrained path blocks work. The peer reads a single Network.framework snapshot via macstate-sys.
+  A blocked step returns `network_hold` with `reason` and `resume`. Remove the marker when safe. Before window creation the peer releases the clean slot and can replay the reservation. A shell held before entry or spawn records an exit for normal checked retirement. The next eligible tick can start again. Exit and release continue. The default path cannot identify every hotspot or limit traffic from running CLIs.
+  When allowed the peer sends `discover` with its survey and free slot count.
+  A free host sees the common seat order with task, goal and repository IDs, task basis, route and seat versions and the last attempt number.
+  Current slots and open peer reservations identify the owner and distinguish reserved, started before take, taken, reported while retiring and held without a confirmed start.
+  Thread holds and waiting reports carry identifiers and a hold category only. Task bodies, old reports, logs and the controller's workspace snapshot stay on the controller.
+  The peer uses `peerPick` to skip missing checkouts and tasks still held locally, then nominates one row with `reserve` and its mapped repository.
+  Discovery takes one exchange. A nomination adds one exchange even if a stale survey or a competing start leaves the peer idle. With no local match a held task takes precedence over a missing checkout in either order. Both replies retain shared holdings. For idle replies the controller uses `peerIdle` on the whole snapshot. Disabled seats, landing backlog and full slots precede backoff, holds, exhausted attempts, manual pickup and an empty queue, in that order.
+  The controller decides over all of the host's open reservations with `peerReserve` and `peerOccupies` in [Rotation.lean](../../journal/spec/Rotation.lean): discovery replays a reservation awaiting registration, and a competing nomination returns stale; a registered worker that has not reported its task makes the host busy; a worker that reported only retires, so it keeps its peer slot but no longer the host.
   Whether a worker reported is the fact `worker-facts` gives the peer, read from the same journal row.
   A replayed reservation naming a worker the peer already holds a slot for opens no second window; [PeerHost](../../journal/spec/PeerHost.tla) shows that without this check one reservation runs two windows, and that ignoring an unreported worker runs two working workers on one host.
   So a host runs at most one working worker, plus retiring ones within the slots the peer reports free.
-  An older controller still answers `busy` for any open reservation, so a reported worker frees its host only once the controller runs this version; upgrade the controller first.
+  Deploy the controller before updating peer timers. A legacy undirected reserve and discovery on an old controller both fail closed. Registration and finish keep their existing requests.
+  The controller rebuilds the nominated row under the same locks, rejecting changes, exhausted attempts or intervening starts without substituting another task.
   Under the controller's seat and launch locks, `reserve` applies the seat switch, the landing backlog and the seat candidate rule, requires a current survey with at least one fit CLI under the central skip list and a mapped repository (`peerStart` in [Rotation.lean](../../journal/spec/Rotation.lean)), takes a numbered name as a restart does and records the reservation in the `peer_starts` table of `worker-resume.sqlite`.
 - The peer chooses the CLI with its own rotation cursor and login check and the controller's skip list, so OpenCode and every other recognized CLI take their turn, then claims a slot and opens the window as a local start does.
 - When Overlord reports the session, `register` applies `peerRegister`: it registers the session, grants work on the task, assigns its conversation, mints the key and returns it, and the peer writes it where the prompt says.
@@ -512,9 +542,9 @@ A tick follows every worker the peer started, then reserves:
 
 Every starter on the controller, the seat loop, the resume supervisor, a hand start and `pull`, treats an open reservation as a held slot.
 A host holds at most one reservation that is not registered, and asking again returns it.
-A missing answer changes nothing on the peer, which sends the same request on the next tick.
+A missing answer changes nothing on the peer, which discovers again on the next tick.
 The controller never releases a reservation because of time or silence; the [model](../../journal/spec/PeerStart.tla) shows that dropping one on silence, letting another host finish it, not fencing it, or letting two ticks of one peer open windows for the same reply can run two CLIs for one task.
-The seat reason names a task held by a peer, with the worker, host and time.
+The seat reason names a task held by a peer, with the worker, host and time, or by a local slot, with the worker, slot and start time; the board shows the same grounds on that task and keeps it out of the idle offer.
 Only after confirming that the peer's CLI stopped may main release the reservation by sending that host's finish on the controller:
 
 ```sh
@@ -522,6 +552,7 @@ echo '{"op":"finish","name":"NAME","gone":true}' | ac worker pull STORE ENDPOINT
 ```
 
 The survey and pane facts are the peer's trusted input, without independent attestation.
+The [offer tests](../command_test/peer_offers.rs) check local choice, rejection of stale nominations and stable discovery as conversations grow.
 The [process tests](../command_test/peer_start.rs) run the controller command as a child process in place of SSH, with a stand-in Overlord and CLIs: two hosts racing for one task, two overlapping ticks on one peer, lost answers, a conversation moved by main, refusal, trust, and Codex then OpenCode on one peer, each through report and release, and a reported OpenCode worker held on an unreadable input while the peer starts, registers and follows the next worker and later releases the held one, and a reported OpenCode worker whose exit Overlord refuses, held with nothing typed until a person quits it and released on the next clean tick whether or not main took its conversation back.
 Operation on physical peers remains for main to qualify.
 

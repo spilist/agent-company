@@ -326,6 +326,39 @@ pub(crate) fn show_in(
     root: &Path,
     task: Option<&str>,
 ) -> Result<Journal> {
+    let mut journal = current_in(transaction, root, task)?;
+    let mut statement =
+        transaction.prepare("SELECT sequence, request, receipt FROM journal ORDER BY sequence")?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (sequence, request, receipt) = row?;
+        let receipt: Receipt = serde_json::from_str(&receipt)?;
+        if task.is_none()
+            || journal.tasks.iter().any(|t| t.id == receipt.object)
+            || journal.missions.iter().any(|m| m.id == receipt.object)
+        {
+            journal.entries.push(Entry {
+                sequence,
+                request: serde_json::from_str(&request)?,
+                receipt,
+            });
+        }
+    }
+    Ok(journal)
+}
+
+/// Current documents in the caller's snapshot, without replaying the audit trail.
+pub(crate) fn current_in(
+    transaction: &Connection,
+    root: &Path,
+    task: Option<&str>,
+) -> Result<Journal> {
     let tasks: Vec<Task> = if let Some(id) = task {
         vec![load(
             transaction,
@@ -344,30 +377,6 @@ pub(crate) fn show_in(
     } else {
         query(transaction, "SELECT document FROM missions ORDER BY id", [])?
     };
-    let mut statement =
-        transaction.prepare("SELECT sequence, request, receipt FROM journal ORDER BY sequence")?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, i64>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-        ))
-    })?;
-    let mut entries = Vec::new();
-    for row in rows {
-        let (sequence, request, receipt) = row?;
-        let receipt: Receipt = serde_json::from_str(&receipt)?;
-        if task.is_none()
-            || tasks.iter().any(|t| t.id == receipt.object)
-            || missions.iter().any(|m| m.id == receipt.object)
-        {
-            entries.push(Entry {
-                sequence,
-                request: serde_json::from_str(&request)?,
-                receipt,
-            });
-        }
-    }
     let observed_at =
         transaction.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')", [], |row| {
             row.get(0)
@@ -378,6 +387,6 @@ pub(crate) fn show_in(
         observed_at,
         missions,
         tasks,
-        entries,
+        entries: Vec::new(),
     })
 }

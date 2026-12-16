@@ -392,6 +392,14 @@ button:focus-visible {
   flex: 0 0 calc(40px + var(--sl));
   border-right: 1px solid var(--line);
 }
+/* The embedded terminal (`/embed/t/…`) is the stage alone. */
+#workspace.embedded #listpane,
+#workspace.embedded .split-handle {
+  display: none;
+}
+#workspace.embedded #terminal-stage {
+  left: 0;
+}
 #terminal-stage.with-rail {
   left: calc(40px + var(--sl));
 }

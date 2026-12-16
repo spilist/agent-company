@@ -247,11 +247,9 @@ fn focused(domain: &str) -> Result {
         return Err("Expected a domain such as slots or workspace/duty".into());
     }
     formal::focused(domain)?;
-    rust_tests(
-        &["--lib", &format!("{}::", domain.replace('/', "::"))],
-        false,
-    )?;
-    rust_tests(&["--lib", "every_translated_rule"], false)?;
+    // libtest selects the union, including translation checks already in the domain.
+    let filter = format!("{}::", domain.replace('/', "::"));
+    rust_tests(&["--lib", "--", &filter, "every_translated_rule"], false)?;
     let test = format!("{domain}-command");
     if fs::read_to_string("crates/ac-cli/Cargo.toml")?
         .lines()
@@ -273,7 +271,7 @@ fn tools(action: &str, args: &[&str]) -> Result {
         .args(args))
 }
 
-fn check_rust() -> Result {
+fn format_rust() -> Result {
     cargo(&["fmt", "--all", "--", "--check"])?;
     cargo(&[
         "fmt",
@@ -281,7 +279,10 @@ fn check_rust() -> Result {
         "tools/Cargo.toml",
         "--",
         "--check",
-    ])?;
+    ])
+}
+
+fn clippy() -> Result {
     cargo(&[
         "clippy",
         "--locked",
@@ -305,7 +306,10 @@ fn verify_suites(hosted: bool) -> Result {
     main_receiver::cases()?;
     phase("Hook tests", || hook::test(hosted))?;
     phase("Context hook", context)?;
-    phase("Rust format and Clippy", check_rust)?;
+    if hosted {
+        phase("Rust format", format_rust)?;
+    }
+    phase("Clippy", clippy)?;
     let rust = || phase("Rust tests", || rust_tests(&[], hosted));
     if hosted {
         rust()?;
@@ -374,6 +378,7 @@ fn verify_local() -> Result {
         prepare::own_tools()?;
         prepare::tools_share()?;
     }
+    phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
     verify_docs()?;
     if slot {

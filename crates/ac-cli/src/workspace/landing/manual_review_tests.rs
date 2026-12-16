@@ -12,7 +12,25 @@ fn only_the_latest_main_decision_on_the_live_discussion_can_send_a_merge() {
     let hold = dir.join("hold");
     let run = |v: &Value| attempt(&gh, &hold, "task", 7, false, || Ok(v.clone()));
     let mut view = workspace();
-    let review = json!({"id":12,"user":{"login":"spilist"},"body":ready_review("Two blockers in the implementation.")});
+    let review = json!({"id":12,"user":{"login":"spilist"},"body":format!("Independent review · Ready\nHead: `{HEAD}`\nBase: `{BASE}`\n\nTwo blockers in the implementation.")});
+    let snapshot = |items: &[Value]| external::snapshot(REPO, 7, HEAD, BASE, items);
+    let old = json!({"id":11,"user":{"login":"spilist"},"body":ready_review("Earlier review")});
+    snapshot(std::slice::from_ref(&old)).unwrap();
+    let body = review["body"].as_str().unwrap();
+    let comment = |author: &str, text: &str| json!({"id":12,"user":{"login":author},"body":text});
+    for invalid in [
+        comment("spilist", &body.replace(BASE, TRIAL)),
+        comment("spilist", &body.replace(BASE, &BASE[..8])),
+        comment("worker", body),
+        comment("spilist", body.split_once("\n\n").unwrap().0),
+    ] {
+        assert!(matches!(snapshot(&[old.clone(), invalid]), Err(e) if review_pending(e.as_ref())));
+    }
+    for text in [body.replace(HEAD, &HEAD[..8]), format!("Mention\n{body}")] {
+        assert!(
+            matches!(snapshot(&[comment("spilist", &text)]), Err(e) if review_pending(e.as_ref()))
+        );
+    }
     let reply = json!({"id":13,"user":{"login":"worker"},"body":"Evidence in the test."});
     store(dir, "comments", json!([review, reply]));
     let evidence = receipt(&gh, 7, HEAD, &pull(&gh, 7, HEAD).unwrap())
@@ -51,6 +69,13 @@ fn only_the_latest_main_decision_on_the_live_discussion_can_send_a_merge() {
         json!([pass,{"thread":"task","landing_review":true,"main_at_write":true,"body":"Notice"}]);
     for changed in [
         json!([review]),
+        json!([
+            comment(
+                "spilist",
+                &ready_review("Two blockers in the implementation.")
+            ),
+            reply
+        ]),
         json!([review,{"id":13,"user":{"login":"worker"},"body":"Withdrawn"}]),
         json!([{"id":14,"user":{"login":"spilist"},"body":review["body"]},reply]),
         json!([{"id":12,"user":{"login":"spilist"},"body":ready_review("Revised")},reply]),

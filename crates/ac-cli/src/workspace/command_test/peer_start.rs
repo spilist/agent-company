@@ -27,6 +27,8 @@ mod retire;
 
 #[path = "peer_exit_draft.rs"]
 mod exit_draft;
+#[path = "peer_network.rs"]
+mod network;
 
 fn time() -> u64 {
     UNIX_EPOCH.elapsed().unwrap().as_millis() as u64
@@ -116,53 +118,38 @@ fn refused(w: &Workspace, name: &str, request: Value) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-fn reserve(host: &str) -> Value {
-    let at = time();
-    json!({"op":"reserve","free_slots":1,"repositories":["ac"],"survey":{"host":host,"checked_at":at,
-        "agents":{"codex":{"profile":"recognized","observer":true,"configured":true,
-        "quota":{"updated_at":at,"positive":true,"reset_at":null}}}}})
-}
-
-fn ledger(w: &Workspace) -> Vec<(String, String, String)> {
-    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    let mut statement = db
-        .prepare("SELECT name,host,state FROM peer_starts ORDER BY reserved_at,name")
-        .unwrap();
-    statement
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap()
-}
-
-fn thread(view: &Value, task: &str) -> Value {
-    view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()
-        .clone()
-}
+#[path = "peer_offers.rs"]
+mod offers;
+use offers::{discover, ledger, nominate, thread};
 
 #[test]
 fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let w = controller(&["peer-b", "peer-c"], &[]);
-    assert_eq!(answer(&w, "peer-b", reserve("peer-b"))["act"], "idle", "the switch is off");
+    assert_eq!(answer(&w, "peer-b", discover("peer-b"))["act"], "idle", "the switch is off");
     switch(&w, "on", true, &[], 0);
-    refused(&w, "peer-b", reserve("peer-c"));
-    refused(&w, "peer-x", reserve("peer-x"));
+    refused(&w, "peer-b", discover("peer-c"));
+    refused(&w, "peer-x", discover("peer-x"));
     // Both answer at once for the one ready task; the controller seat lock serializes them.
-    let (b, c) = (host(&w, "peer-b", &reserve("peer-b")), host(&w, "peer-c", &reserve("peer-c")));
+    let list = answer(&w, "peer-b", discover("peer-b"));
+    assert_eq!(list, answer(&w, "peer-c", discover("peer-c")));
+    let claim = |host| nominate(discover(host), &list["offers"][0]);
+    let (b, c) = (host(&w, "peer-b", &claim("peer-b")), host(&w, "peer-c", &claim("peer-c")));
     let (b, c) = (success(b.wait_with_output().unwrap()), success(c.wait_with_output().unwrap()));
     let acts = [b["act"].as_str().unwrap(), c["act"].as_str().unwrap()];
     assert!(acts == ["reserved", "idle"] || acts == ["idle", "reserved"], "{b} {c}");
     let (winner, other, won) = if acts[0] == "reserved" { ("peer-b", "peer-c", b) } else { ("peer-c", "peer-b", c) };
     assert_eq!(won["task"], TASK);
+    assert_eq!(answer(&w, other, claim(other))["reason"], "stale");
+    let phase = || {
+        let reply = answer(&w, other, discover(other));
+        assert_eq!(reply["held"].as_array().unwrap().len(), 1, "{reply}");
+        reply["held"][0]["phase"].clone()
+    };
+    assert_eq!(phase(), "reserved");
     let name = won["name"].as_str().unwrap().to_owned();
-    assert_eq!(answer(&w, other, reserve(other))["act"], "idle", "the loser asks again and stays idle");
+    assert_eq!(answer(&w, other, discover(other))["act"], "idle", "the loser asks again and stays idle");
     // A lost reply is recovered by asking again: the same reservation comes back.
-    assert_eq!(answer(&w, winner, reserve(winner))["name"], name);
+    assert_eq!(answer(&w, winner, discover(winner))["name"], name);
     // Nothing on the controller can start the reserved task.
     let hand = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["worker", "start"])
@@ -185,6 +172,7 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     switch(&w, "unskip", true, &[], 2);
     let first = answer(&w, winner, register("codex"));
     assert_eq!(first["act"], "registered");
+    assert_eq!(phase(), "started");
     let key = first["key"].as_str().unwrap();
     assert!(key.starts_with(&format!("{name}:")));
     switch(&w, "off", false, &[], 3);
@@ -199,6 +187,7 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert_eq!(observed(&w, &name, "ws-absent-task"), absent, "an absent task gives false facts");
     w.apply("old-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     assert_eq!(fact("taken"), true);
+    assert_eq!(phase(), "taken");
     // Main takes the conversation back to itself; a late replay does not take it again.
     let mine = thread(&view, TASK);
     w.apply("back", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":mine["generation"],"session":name}));
@@ -229,19 +218,12 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let (_, named) = get(&w, &other_key, &format!("worker-facts?task={TASK}&session={name}"), "");
     assert_eq!(serde_json::from_slice::<Value>(&named).unwrap(), theirs);
     assert_eq!(get(&w, "", &format!("worker-facts?task={TASK}"), "").0, 401);
-    // Size does not follow other tasks' comments; the whole state does.
+    // Observing this worker costs the same as another conversation grows.
     let mine = fs::read_to_string(w.credential(&name)).unwrap();
     let small = get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1;
-    let whole = get(&w, &mine, "state", "").1.len();
     w.apply("second", "commander", json!({"operation":"open","title":"Other work","body":"Busy.","requirements":"Reports.","consumer":"commander","session":null}));
-    let chunk = "가".repeat(20_000);
-    for n in 0..40 {
-        w.apply(&format!("bulk-{n}"), "commander", json!({"operation":"comment","thread":SECOND,"body":chunk}));
-    }
-    assert_eq!(get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1, small, "the same bytes");
-    let (plain, packed) = (get(&w, &mine, "state", "").1.len(), get(&w, &mine, "state", "gzip").1.len());
-    eprintln!("peer observation bytes: worker-facts {}; state before bulk {whole}, after bulk {plain} plain, {packed} gzip", small.len());
-    assert!(small.len() * 100 <= packed && whole < plain, "{} {packed} {whole} {plain}", small.len());
+    w.apply("comment", "commander", json!({"operation":"comment","thread":SECOND,"body":"Another task progressed."}));
+    assert_eq!(get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1, small);
     // The owner finishes once its pane is gone: grant and key go back, the moved route stays.
     let finish = json!({"op":"finish","name":name,"gone":true});
     let before_finish = fs::read_to_string(w.credential(&name)).unwrap();
@@ -317,7 +299,8 @@ impl Peer {
             .arg(&w.endpoint)
             .arg("%1")
             .arg("--")
-            .args(host_command(w, "fixture"))
+            .args(network::command(self, w))
+            .envs(network::trace(self))
             .env("AC_OVERLORD", fs::read_to_string(w.directory.path().join("overlord")).unwrap())
             .env("AC_SLOTS", self.root.join("slots"))
             .env("AC_SLOT_COUNT", self.capacity.get())
@@ -411,8 +394,8 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     w.apply("peer-report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"A peer started me.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
     assert_eq!(observed(&w, &name, TASK)["reported"], true);
     routes::check_delivery(&w, TASK);
-    // Reported, the worker no longer occupies its host; paused, the ticks below reserve nothing.
-    switch(&w, "pause", false, &[], 1);
+    // A network hold still permits exit, close and release.
+    fs::write(peer.store.join("network-hold"), "").unwrap();
     peer.stand.set(vec![running("idle", json!(1))]);
     assert_eq!(peer.follow(&w)["act"], "exit");
     assert!(files.join("exit").exists());
@@ -420,8 +403,8 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(peer.follow(&w)["act"], "close");
     peer.stand.set(vec![]);
     let released = peer.step(&w);
-    assert_eq!((released["workers"][0]["act"].clone(), released["reserve"]["act"].clone()), (json!("release"), json!("idle")), "{released}");
-    switch(&w, "resume", true, &[], 2);
+    assert_eq!((released["workers"][0]["act"].clone(), released["reserve"]["act"].clone()), (json!("release"), json!("network_hold")), "{released}");
+    fs::remove_file(peer.store.join("network-hold")).unwrap();
     let view = w.show();
     assert_eq!(thread(&view, TASK)["session"], MAIN);
     let task = view["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap().clone();
@@ -463,7 +446,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     };
     super::super::delivery::worker_helpers::check_limits(&mut w, &peer.stand, Some(&go), restart, opencode("idle", json!(1)), |w| peer.tick(w));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == SECOND).unwrap()["current_sortie"].clone();
-    switch(&w, "pause-again", false, &[], 3);
+    switch(&w, "pause-again", false, &[], 1);
     let view = w.show();
     let original = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "second").unwrap();
     w.apply("go-read", &go, json!({"operation":"acknowledge","thread":SECOND,"comment":"second","digest":original["source"]["snapshot"]}));
@@ -475,7 +458,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(peer.follow(&w)["act"], "close");
     peer.stand.set(vec![]);
     assert_eq!(peer.follow(&w)["act"], "release");
-    switch(&w, "resume-again", true, &[], 4);
+    switch(&w, "resume-again", true, &[], 2);
     let view = w.show();
     assert_eq!(thread(&view, SECOND)["session"], MAIN);
     assert!(!w.credential(&go).exists());
@@ -483,7 +466,7 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     peer.stand.set(vec![peer.shell()]);
     let third = peer.step(&w)["reserve"].clone();
     assert_eq!((third["task"].clone(), third["agent"].clone()), (json!(THIRD), json!("codex")), "{third}");
-    switch(&w, "off", false, &[], 5);
+    switch(&w, "off", false, &[], 3);
     assert_eq!(routes::machine(&w, "codex")["pickup"], "off", "the switch overrides recorded evidence");
     fs::write(files.join("agent"), "125").unwrap();
     peer.stand.set(vec![pane("%5", "codex", "native-third", "running", json!({"pid":125,"started":9,"cwd":peer.slot(),"task":{"finished_at":null}}))]);

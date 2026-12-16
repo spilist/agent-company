@@ -2,6 +2,7 @@
 // with only the rows they refer to. Every row is cut from the board view, so nothing is decided
 // again here; a row the screen draws is the same row the full board carries.
 use super::{Value, json};
+use crate::workspace::board::generated::settled;
 use crate::{
     journal::types::Task,
     workspace::{Result, types::Comment},
@@ -137,7 +138,6 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
             sessions.extend(text(field));
         }
     }
-    let sessions = kept(&view["sessions"], "id", &sessions);
 
     let framed: BTreeSet<String> = threads
         .iter()
@@ -148,7 +148,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         .map(|f| only(f, &["id", "title"]))
         .collect();
     // A conversation drawn by its title (another one needing the viewer, or a decision's subject)
-    // and without a frame is named by its first message.
+    // needs a message only when neither a frame nor the task itself supplies its title.
     let subjects: BTreeSet<String> = questions
         .iter()
         .filter(|q| q["about"]["kind"] == "thread")
@@ -157,6 +157,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
     let mut unnamed: BTreeSet<String> = threads
         .iter()
         .filter(|t| t["interpretation"]["frame"].is_null())
+        .filter(|t| t["target"]["kind"] != "task" || t["target"]["id"] != t["id"])
         .filter(|t| {
             t["status"]["also_needs_me"] == true
                 || t["id"].as_str().is_some_and(|id| subjects.contains(id))
@@ -198,12 +199,35 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         })
         .map(|p| only(p, &["id", "title", "state"]))
         .collect();
+    // Every goal names itself for the menu; a goal still on the goal overview (Lean `settled`) also
+    // carries its pulse, which names only its own rows, so no report body, conversation or history.
     let goals: Vec<Value> = view["goals"]
         .as_array()
         .into_iter()
         .flatten()
-        .map(|g| only(g, &["mission", "repository", "title", "closed"]))
+        .map(|g| {
+            let mut row = only(g, &["mission", "repository", "title", "closed"]);
+            let asked = g["work"]
+                .as_array()
+                .is_some_and(|w| w.iter().any(|w| w["undecided"] == true));
+            if !settled(g["closed"] == true, asked) {
+                row["pulse"] = g["pulse"].clone();
+                for turn in g["pulse"]["turns"].as_array().into_iter().flatten() {
+                    sessions.extend(text(&turn["who"]));
+                }
+                for answer in g["pulse"]["pending_answers"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    sessions.extend(text(&answer["who"]));
+                }
+                sessions.extend(text(&g["pulse"]["last"]["by"]));
+            }
+            row
+        })
         .collect();
+    let sessions = kept(&view["sessions"], "id", &sessions);
 
     let mut first = json!({
         "view": "first",
@@ -221,7 +245,13 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         "wiki": {"publications": publications},
         "written": view["drafts"].as_array().map_or(0, Vec::len),
     });
-    for field in ["overlord", "seat", "push_decisions", "push_delivery"] {
+    for field in [
+        "overlord",
+        "seat",
+        "push_decisions",
+        "push_delivery",
+        "installed",
+    ] {
         if let Some(value) = view.get(field) {
             first[field] = value.clone();
         }

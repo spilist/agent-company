@@ -41,7 +41,8 @@ Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI
 The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`tools/xtask/ci.rs`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust with native observers, documentation, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
 Run `cargo xtask ci-test` for the local scope, aggregate and cache cases.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
-Local verification runs the documentation and structural checks right after the tool doctor, so a document, source inventory or file length error fails before the Lean build, models and test suites.
+Local verification checks Rust formatting for the workspace and tools after isolation and slot setup.
+It runs the documentation and structural checks right after the tool doctor, so a document, source inventory or file length error fails before the Lean build, models and test suites.
 On Linux with at least ten available CPUs, local verification runs Rust tests and Playwright concurrently unless `RUST_TEST_THREADS` is set.
 A successful local run starting and ending on the same clean Git tree records the full tree ID and elapsed milliseconds in the shared Git directory under `ac-verify/`.
 The first two hex digits select one of 256 files. Installation reads the last successful local measurement only when the full tree matches. A collision leaves the displaced tree unmeasured.
@@ -49,6 +50,10 @@ It measures the checks inside xtask and excludes Cargo startup and building xtas
 These disposable timings can be removed without affecting verification or installation.
 
 ## Isolated tests
+
+Use temporary probes to reproduce an incident while fixing it. Before handoff, remove them and keep only checks that catch a distinct failure of a lasting user outcome.
+Exercise the action and its result. A different layout or an extra control should be free to work. Keep checks for concrete harm such as lost drafts, duplicate sends or unauthorized changes.
+Record one-off reproductions and measurements in the review evidence.
 
 Linux verification needs Bubblewrap and strace at their standard paths under `/usr/bin`, with permission to create unprivileged user and network namespaces and trace child processes.
 Run `cargo xtask isolation-test` to check these prerequisites and the refusal of deliberate access to disposable operator files, clients and sockets.
@@ -123,7 +128,7 @@ See the [WebKit observations](<design/reviews/Phone Find Focus.md>) for the limi
 
 ## Looking at the installed build
 
-After `./install.sh` (land), main photographs the installed build before the commander sees it:
+When the [installation check](Landing.md#install-the-held-merge) calls for broad visual coverage, main can photograph the installed build with this command.
 
 ```sh
 ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
@@ -161,7 +166,7 @@ Generated freshness is checked there once per formal domain.
 A spec lists its rules under `rust_module`, and the [translator](../crates/ac-cli/spec/Translate.lean) emits their Rust from the Lean definitions; it is not proved, so one test per spec, `every_translated_rule_matches_its_lean_definition_on_every_sample`, compares every translated rule with its definition over samples the spec's `cases` command enumerates.
 A new rule is added to that list, not typed into an emitter, and needs no test of its own.
 The translator has an arm only for what a converted rule uses, so a rule that needs another construct adds its arm in the same change.
-`cargo xtask test DOMAIN` rebuilds every spec and runs that comparison along with the domain's own tests.
+`cargo xtask test DOMAIN` builds each spec once and runs the union of the domain’s unit tests and all translation comparisons in one `cargo test --lib` invocation.
 The [workflow reuse comparison](<design/Workflow Reuse.md>) explains how the existing main can use these tools before lifecycle expansion.
 The [roadmap](Roadmap.md) owns tools and product capabilities still to be integrated.
 

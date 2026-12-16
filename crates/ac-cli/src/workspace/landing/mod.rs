@@ -1,6 +1,7 @@
 //! Landing uses an explicitly configured provider. The ac queue requires a single main writer.
 mod bounded;
 pub(super) mod checks;
+mod evidence;
 pub mod external;
 pub mod generated;
 mod github;
@@ -8,9 +9,11 @@ pub mod github_provider;
 mod github_publish;
 pub mod installer;
 pub(super) mod manual;
+pub(super) mod notice;
 pub mod repair;
 pub(super) mod screens;
 pub(super) mod serial;
+mod stale;
 pub(super) mod step;
 pub mod supervisor;
 #[cfg(test)]

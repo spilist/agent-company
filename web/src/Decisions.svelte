@@ -3,24 +3,12 @@
   import DecisionPush from './DecisionPush.svelte';
   import DecisionSubject from './DecisionSubject.svelte';
   import { productOfThread } from './products.ts';
-  import { onMount, tick, type Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { actorName, addressOf, hasGrounds, keyOfTarget, parentTitle, placeOf, repositoryAddress, threadTitle, type Listing, type Question, type Target, type Workspace } from './workspace.ts';
-  // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation.
-  // The full board's head offers one tap past the list to the goals, shown only where Goals is drawn; the first read passes `goals`, which reads the board first.
-  let { archive, loadHistory, goals, data, root, open, visit, at, repository = '', enter, push, grounds }: { archive?: Workspace; loadHistory?: () => void; goals?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
+  // With `grounds`, a card opens in place: its whole question and what `grounds` draws for it, without the conversation; `follow` hears each open and close.
+  let { archive, loadHistory, data, root, open, visit, at, repository = '', enter, push, grounds, follow }: { follow?: (question: Question, open: boolean) => void; archive?: Workspace; loadHistory?: () => void; data: Listing; push?: { endpoint: string; token: string }; repository?: string; enter?: (slug: string) => void; root: string; open: (thread: string, decision?: string) => void; visit: (target: Target) => void; at?: number; grounds?: Snippet<[Question]> } = $props();
   let expanded = $state(false);
   export function showHistory() { expanded = true; }
-  let section = $state<HTMLElement>(), said = $state(false);
-  /** Scrolls to Goals and moves focus there; with no goal drawn, says so beside the heading instead. */
-  export function toGoals() {
-    const goals = section?.closest('main')?.querySelector<HTMLElement>('.goals');
-    said = !goals;
-    if (goals) { goals.tabIndex = -1; goals.scrollIntoView({ block: 'start' }); goals.focus({ preventScroll: true }); return; }
-    void tick().then(() => { const none = section?.querySelector<HTMLElement>('.said'); none?.scrollIntoView({ block: 'nearest' }); none?.focus({ preventScroll: true }); });
-  }
-  // The notice holds only while no goal is open here.
-  const anyGoal = $derived(data.goals.some(g => !g.closed && (!repository || g.repository === repository)));
-  $effect(() => { if (anyGoal) said = false; }); // A notice hidden by an open goal never comes back untapped.
   let opened = $state<string[]>([]);
   let clock = $state(Date.now());
   onMount(() => { const timer = setInterval(() => clock = Date.now(), 30000); return () => clearInterval(timer); });
@@ -51,15 +39,21 @@
       open(question.thread, question.id);
     });
   }
+  function toGoals(button: HTMLButtonElement) {
+    const goals = button.closest('main')?.querySelector<HTMLElement>('.goals');
+    if (!goals) return;
+    goals.tabIndex = -1;
+    goals.scrollIntoView({ block: 'start' });
+    goals.focus({ preventScroll: true });
+  }
 </script>
 
-{#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
-<section class="decisions board-section" aria-label="Decisions waiting for you" bind:this={section}>
-  <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
+<section class="decisions board-section" aria-label="Decisions waiting for you">
+  <p class="head section-title"><strong>Decisions</strong>{#if cards.length}<span>{cards.length} waiting</span>{:else if also.length}<span>{also.length} {also.length === 1 ? 'conversation needs' : 'conversations need'} you</span>{:else}<span class="none">No decision is waiting for you.</span>{/if}
     {#if archive || loadHistory}<button class="past" aria-expanded={expanded} onclick={loadHistory ?? (() => expanded = !expanded)}>History</button>{/if}
-    {#if goals || archive}<button class="past to-goals" onclick={goals ?? toGoals}>Go to goals<span aria-hidden="true">{' ↓'}</span></button>{/if}
-    {#if said && !anyGoal}<span class="none said" role="status" tabindex="-1" onblur={() => said = false}>No goal is open here.</span>{/if}
+    {#if archive || loadHistory}<button class="past to-goals" onclick={e => toGoals(e.currentTarget)}>Go to goals<span aria-hidden="true"> ↓</span></button>{/if}
   </p>
+  {#if push}<DecisionPush {...push} {root} {data} pending={cards.some(card => card.question.state !== 'mending')} />{/if}
   {#if expanded && archive}
     <DecisionHistory data={archive} {root} {repository} {navigate} />
   {/if}
@@ -73,14 +67,17 @@
       <p class="ask" class:whole><span id={`preview-${question.id}`}>{excerpt}</span>{question.body.slice(excerpt.length)}</p>
       <DecisionSubject {root} {data} {question} />
       <a class="grounds" {href} aria-describedby={`preview-${question.id}`} aria-expanded={grounds ? whole : undefined} onclick={e => grounds
-        ? inside(e, () => { opened = whole ? opened.filter(id => id !== question.id) : [...opened, question.id]; })
+        ? inside(e, () => { const was = whole; opened = was ? opened.filter(id => id !== question.id) : [...opened, question.id]; follow?.(question, !was); })
         : navigate(e, href, question)}>{whole ? 'Close' : hasGrounds(question) ? 'Read grounds' : 'Open decision'} <span aria-hidden="true">{grounds ? (whole ? '▴' : '▾') : '↗'}</span></a>
       {#if whole}{@render grounds!(question)}{/if}
       <p class="facts">
         {#if question.state === 'mending'}<b role="status">Redoing with {actorName(data, question.actor)}{thread.status.state === 'question_stale' ? ' · Premise changed' : ''}</b>{/if}
         {#if question.supersedes}<span class="replaces">This question replaces an earlier decision.</span>{/if}
         <time datetime={since} title={new Date(since).toLocaleString()}>Waiting {waited(since)}</time>
-        {#if home && !repository}<span class="name"><span class="label">Repository</span> <a href={repositoryAddress(root, home)} title={home} onclick={e => inside(e, () => enter?.(home))}>{home}</a></span>{/if}
+        {#if home && !repository}
+          {@const middle = Math.ceil(home.length / 2)}
+          <span class="name"><span class="label">Repository</span> <a class="product" aria-label={home} href={repositoryAddress(root, home)} title={home} onclick={e => inside(e, () => enter?.(home))}><span>{home.slice(0, middle)}</span><span><bdi dir="ltr">{home.slice(middle)}</bdi></span></a></span>
+        {/if}
         <span class="name"><span class="label">{goal ? 'Goal' : 'Board'}</span> <a href={addressOf(data, root, keyOfTarget(data, board))} title={goal?.title ?? parentTitle(data, thread.target)} onclick={e => inside(e, () => visit(board))}>{goal?.title ?? parentTitle(data, thread.target)}</a></span>
       </p>
     </article>
@@ -91,14 +88,13 @@
 </section>
 
 <style>
+  .past.to-goals { margin-left: 0; display: none; }
+  :global(.stage:has(.goals)) .to-goals { display: block; }
+  :global(main.workspace .goals:focus-visible) { outline-offset: -2px; }
   .head { gap: 0 var(--g3); align-items: center; }
   .past { margin: calc(-1 * var(--g3)) 0 calc(-1 * var(--g3)) auto; min-height: var(--tap); padding: 0; border: 0; background: transparent; text-decoration: underline; }
   .none { color: var(--dim); }
-  .past + .to-goals { margin-left: 0; }
-  .to-goals { display: none; }
-  :global(.stage:has(.goals, .first-read)) .to-goals { display: block; }
-  /* Goals reached this way sits at the top of the stage, so its keyboard outline is drawn inside. */
-  :global(main.workspace .goals:focus-visible) { outline-offset: -2px; }
+  @media (max-width: 500px) { .none { order: 1; flex-basis: 100%; } }
   .decision { border-left: 6px solid var(--need); display: grid; gap: var(--g3); }
   .ask { margin: 0; font-size: var(--fs-read); line-height: 1.5; color: var(--fg); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .ask.whole { display: block; -webkit-line-clamp: none; line-clamp: none; overflow: visible; }
@@ -118,7 +114,14 @@
     .facts .name { position: relative; min-width: 0; display: flex; align-items: center; gap: var(--g2); }
     .facts .label { flex: none; white-space: nowrap; }
     .facts a { display: block; min-width: 0; line-height: var(--tap); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* When the name cannot fit, give each end the full width of the same touch target. */
+    .facts .product { display: flex; flex-wrap: wrap; align-content: center; min-height: var(--tap); line-height: calc(var(--tap) / 2); }
+    .product span { overflow: hidden; text-overflow: ellipsis; }
+    .product span + span { direction: rtl; }
     .also { padding-top: var(--g6); padding-bottom: var(--g6); }
+  }
+  @media (max-width: 375px) {
+    .facts:has(.name + .name) { column-gap: var(--g1); grid-template-columns: max-content minmax(0, 2fr) minmax(var(--tap), 1fr); }
   }
   @media (max-width: 650px) {
     .facts .label { position: absolute; inset: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

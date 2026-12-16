@@ -36,6 +36,8 @@ AND incoming(c.route_role IS 'main' AND c.receiver IS ?2,c.main_author,
 // task and workspace timestamp. A later take can reuse an older post.
 pub(super) const UNREAD: &str = selected!(
     r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)
+AND (c.actor<>'controller' OR c.id NOT GLOB 'install-needed-*' OR EXISTS(SELECT 1 FROM live_installs i WHERE i.id=c.id))
+AND (c.actor<>'controller' OR c.id NOT GLOB 'premortem-*' OR EXISTS(SELECT 1 FROM live_premortems p WHERE p.id=c.id))
 AND NOT retire_notice(c.latest<>0,
     EXISTS(SELECT 1 FROM workspace_requests r WHERE r.key=c.id AND json_extract(r.request,'$.command.request_reply')=1),
     EXISTS(SELECT 1 FROM ended_posts e WHERE e.id=c.id),

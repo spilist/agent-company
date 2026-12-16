@@ -6,7 +6,7 @@ use super::{
     manual::{self, Integration, PENDING, REPO},
     oid,
 };
-use crate::{slots::line, storage, workspace::store};
+use crate::{slots::line, storage};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use std::{
@@ -27,11 +27,19 @@ pub(in crate::workspace) fn enabled() -> bool {
 }
 
 pub(super) fn mode(report: &Value) -> Option<String> {
-    let mut rows = report["evidence"]
-        .as_array()?
-        .iter()
-        .filter(|r| r["reference"] == "ac:queue");
-    let mode = rows.next()?["observation"].as_str()?;
+    queue_mode(
+        report["evidence"]
+            .as_array()?
+            .iter()
+            .map(|r| (r["reference"].as_str(), r["observation"].as_str())),
+    )
+}
+
+pub(in crate::workspace) fn queue_mode<'a>(
+    evidence: impl Iterator<Item = (Option<&'a str>, Option<&'a str>)>,
+) -> Option<String> {
+    let mut rows = evidence.filter(|r| r.0 == Some("ac:queue"));
+    let mode = rows.next()?.1?;
     rows.next().is_none().then(|| mode.to_owned())
 }
 
@@ -181,7 +189,7 @@ fn publish(
         Err(error) => return Err(error),
     };
     let number = pr["number"].as_u64().ok_or("Missing integration PR")?;
-    let state = || Ok(serde_json::to_value(store::show(root, None, Some(actor))?)?);
+    let state = || super::evidence::decision_view(root, actor);
     let view = state()?;
     let current = manual::report(&view, &work.task)?;
     let requested = mode(current).as_deref() == Some("decision");
@@ -221,6 +229,7 @@ fn publish(
             }
             Ok(facts)
         }
+        Ok(progress) if progress["ci"] == "pending" => Ok(progress),
         Ok(progress) if progress["terminal_hold"].is_string() => Ok(json!({
             "terminal_hold":true, "review_detail":label,
             "hold_reason":format!("Queue {label} held. {}", progress["terminal_hold"].as_str().unwrap())
@@ -286,7 +295,7 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
         head,
         hold["base"].as_str().ok_or("Missing reserved base")?,
     )?;
-    let view = serde_json::to_value(store::show(root, None, Some(actor))?)?;
+    let view = super::evidence::decision_view(root, actor)?;
     let report = manual::report(&view, &work.task)?;
     if report["id"] != work.report {
         return Err("Installation report changed".into());

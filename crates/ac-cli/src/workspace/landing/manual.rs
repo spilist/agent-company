@@ -82,7 +82,11 @@ fn screen_files(gh: &GitHub, number: u64, pr: &Value) -> Result<bool> {
             web |= [Some(name), previous].into_iter().flatten().any(|path| {
                 let web_input =
                     path.starts_with("web/") || path.starts_with("vendor/overlord/web/");
-                generated::screen_path(web_input, path.ends_with(".md"))
+                generated::screen_path(
+                    web_input,
+                    path.ends_with(".md"),
+                    path.starts_with("web/tests/"),
+                )
             });
             paths.insert(name.to_owned());
         }
@@ -147,7 +151,8 @@ pub(super) fn report<'a>(view: &'a Value, task: &str) -> Result<&'a Value> {
 
 #[path = "manual_decision.rs"]
 mod decision;
-pub(super) use decision::decision_for;
+pub(in crate::workspace) use decision::report_wait;
+pub(super) use decision::{decision_for, installation};
 
 #[cfg(test)]
 fn attempt(
@@ -215,8 +220,24 @@ pub(super) fn submit(
     {
         return Err("Integration no longer matches this report and base".into());
     }
+    let tested = verify(gh, head, Some((number, base)), &red);
+    // Spend a pending poll on the review instead of listing files. This notice
+    // grants nothing. The successful path reads the whole discussion again.
+    if integration.is_some()
+        && let Err(error) = &tested
+        && let Some(mut facts) = ci_facts(&**error)
+        && facts["ci"] == "pending"
+        && let Ok(review) = receipt(gh, number, head, &pr)
+    {
+        let (verdict, detail) = review.verdict(&first, task, field(original, "id")?);
+        if verdict == "unknown" {
+            facts["review_request"] = json!(detail);
+            facts["hold_reason"] = json!(error.to_string());
+            return Ok(facts);
+        }
+    }
+    let tested = tested?.ok_or("Missing tested merge")?;
     let screen = screen_files(gh, number, &pr)?;
-    let tested = verify(gh, head, Some((number, base)), &red)?.ok_or("Missing tested merge")?;
     if integration.is_some_and(|i| i.tree != tested.tree) {
         return Err("Verify tree differs from the reviewed integration".into());
     }
@@ -277,14 +298,17 @@ pub(super) fn submit(
             .iter()
             .any(|row| first_review.matches(row) && last.matches(row))
     });
-    if !generated::manual_clear(
-        current == original,
-        clear,
-        same_base,
-        mergeable,
-        reviewed,
-        latest["head"]["sha"] == head,
-    ) {
+    let allowed = |decision| {
+        generated::manual_clear(
+            current == original,
+            decision,
+            same_base,
+            mergeable,
+            reviewed,
+            latest["head"]["sha"] == head,
+        )
+    };
+    if !allowed(clear) {
         let evidence = if screens.is_null() {
             String::new()
         } else {
@@ -294,9 +318,9 @@ pub(super) fn submit(
             "Merge held. Report unchanged={}, decision clear={clear}, base verified={same_base}, mergeable={mergeable}, review evidence matches={reviewed}{evidence}",
             current == original
         );
-        if integration.is_some() && !clear && current == original && same_base {
+        if integration.is_some() && allowed(true) {
             return Ok(
-                json!({"ready":false,"head":head,"base":base,"screens":screens,"reason":reason}),
+                json!({"ready":false,"review":first_review.evidence,"head":head,"base":base,"screens":screens,"reason":reason}),
             );
         }
         if integration.is_some() && (!same_base || latest["mergeable"] == false) {
@@ -437,4 +461,4 @@ pub(super) fn check_merged(gh: &GitHub, pending: &Path) -> Result<Value> {
 
 #[cfg(test)]
 #[path = "manual_tests.rs"]
-mod tests;
+pub(super) mod tests;

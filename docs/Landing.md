@@ -70,6 +70,17 @@ A report or assessment can supersede an in-progress proposal.
 After acceptance a participant reads the latest thread basis, proposes the settled Markdown and obtains the required reviews and dispositions.
 The scoped publisher uses `publish` with the proposal ID and digest and checks in `workspace show` that the resulting publication is current and the obligation has cleared.
 
+## PR friction
+
+For manual and queued PRs, before reporting, leave one optional private task comment per cause.
+Start its body with `ac:friction:<cause>` followed by a space, the step, observed cost or failure and a reproducible check or evidence reference.
+Reuse a short cause from the [daily retro](../web/Workspace.md#daily-retro), using up to 48 lowercase ASCII letters, digits or hyphens.
+For example, `ac:friction:cache-wait Compare job end with the last required step. Four runs spent 185 seconds saving the cache.`
+Use `ac:friction:none <step checked>` for an observed smooth run. Omission means unknown.
+Keep secrets out of both places. Only the fixed prompt goes into the public PR.
+A report may cite the comment ID. Never copy the observation into a repair or replacement PR.
+For friction first seen after reporting, the author or main adds the same kind of comment to the original task, even after closure.
+
 ## Automatic queue handoff
 
 Use only with an explicit queue prompt for a public ac change.
@@ -147,15 +158,30 @@ journalctl --user -u agent-company-workspace.service -f
 ```
 
 The supervisor publishes and checks one integration at a time against the current base.
+During Verify, main can read and judge a complete external review while the integration keeps its turn.
+The queue checks the changed files and the current review again after Verify succeeds. A new reply invalidates the earlier judgment.
 A report waiting on a decision or repair yields the publication lane to the next report; a run, merge or installation in flight keeps it.
-It keeps a pending decision on its original head and checks other reports while the question is open.
-A ready report gets the next merge turn; otherwise the least-attempted waiting report is published. The supervisor repeats verification, review and approval checks under the installation fence.
+A pending decision waits on the base its integration was built on, and other reports are checked while it waits.
+Once main is known to have moved past that base, a report whose only blocker is main's missing choice is integrated again on the current base, and no earlier approval carries over to it.
+A stale report re-enters only while no other report awaits main's choice on the current base, so at most one re-entered report awaits that choice per base; each re-entry leaves a superseded PR.
+A choice recorded after main moved past its integration costs its own new integration, as before.
+A commander hold or unanswered commander question, any recorded refusal, a pending question or an unknown base keeps the original wait.
+An unanswered commander question on the old head therefore needs the commander's answer or withdrawal before a new integration is asked about.
+The queue knows main only from the primary checkout's last fetch, so a move made outside the queue is noticed at its next publication; until then a decision parked on the old base keeps waiting.
+An unreadable fetched main keeps every such wait and appears in the logged holds.
+A ready report goes first.
+An explicit installation choice for the latest report with a current review and base gets one recheck before new reports.
+Within each group a new or replacement report joins in journal order.
+A claim moves that report behind all current waiters and ahead of later arrivals.
+Resuming a publication after restart keeps its position. Reports without a saved position start at their original delivery.
+Claiming the recheck consumes the saved decision snapshot.
+The supervisor repeats verification, review and approval checks under the installation fence.
 Watch the task conversation and the journal for the integrated PR number and head.
 Check that the PR head has current main and the report commit as parents.
 The queue sends main a report notice for the integration.
 [Record the review decision](#review-decision) on that head and base.
 Check the Verify tree stamp against the integration tree.
-For web inputs the queue fetches the PR merge after green Verify and a complete Ready review.
+For [screen inputs](#decision-and-merge) the queue fetches the PR merge after green Verify and a complete Ready review.
 It checks the merge ID, parents and tree before using the same comparison as `worker screens`.
 The next pass checks Verify and review again and validates the saved evidence.
 With identical stills and a clear routine report, the queue continues through installation on its own.
@@ -186,7 +212,7 @@ The service logs the current set of holds when it changes.
 Polling continues and a restart logs the current hold again.
 An unavailable slot or failed build leaves the comparison pending.
 Each automatic Cargo or npm step has fifteen minutes and each browser run has five minutes.
-Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-entry limit and any abandoned slot.
+Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned slot.
 Pause the queue before manual recovery with `ac worker screens` on the exact trusted trial.
 The queue never replaces an existing comparison.
 
@@ -353,7 +379,9 @@ Resolve any open questions on or affecting the task first.
 Asking a new question replaces the open question on that thread, except that only a question for the commander can replace the commander's question.
 Check both current and previous filenames.
 The workspace builds from `web/` and imports shared components, styles and viewport logic from `vendor/overlord/web/`.
-Markdown documentation (`.md`) under either tree alone needs no screen decision.
+Skip Markdown documentation (`.md`) in either tree and workspace tests under `web/tests/` when selecting inputs for automatic comparison.
+The [browser import boundary](../web/.rev-dep.config.json) keeps tests out of the product, and the [capture script](../web/look.mjs) runs independently of the test fixtures.
+Revisit this exclusion if either starts consuming tests. Verify and review still apply.
 For any other file in or moved out of either tree, compare the screens **before asking**.
 Main can also use the same comparison for effects outside those directories.
 
@@ -371,7 +399,10 @@ It claims one free work slot at a time and releases each disposable build after 
 If interrupted, inspect `ac slot list` for the `screens-<revision>` holder.
 After confirming the process has stopped, release its disposable slot with `ac slot release TOKEN --discard`.
 Inspect and clear any abandoned staging directory under `.git/ac-screens`.
-The command stops at four entries to bound disk use and never replaces existing photographs.
+The command stops at four running comparisons to bound the disk each build needs and never replaces existing photographs.
+A completed comparison keeps its evidence without taking a slot, so a decision or install still waiting on it does not block the next one.
+An abandoned staging directory keeps its slot until it is inspected and removed.
+After assessment, remove completed evidence as described below.
 Use the primary checkout with the [browser dependencies](Development.md#looking-at-the-installed-build) and the same trusted capture driver for both builds.
 
 ```sh
@@ -414,21 +445,24 @@ The installation choice is separate from the [review decision](#review-decision)
 
 For main's own choice set `RESPONDENT="$ME"`; to ask the commander set `RESPONDENT=commander`.
 In `GROUNDS`, say what was checked and why the change is routine or why the commander must decide. The decision history shows these grounds.
+Save the question receipt in a new file `ASK` outside the checkout.
 
 ```sh
 AC_WORKSPACE_ENDPOINT="$ENDPOINT" AC_SESSION_CREDENTIAL="$KEY" \
   "$AC" workspace ask "$TASK" "Install this change?" --grounds-file "$GROUNDS" \
-  "${pictures[@]}" --option "Install $head" --option "Hold" --respondent "$RESPONDENT"
+  "${pictures[@]}" --option "Install $head" --option "Hold" --respondent "$RESPONDENT" > "$ASK"
 ```
 
-For main's own choice, set `QUESTION` to the receipt's question ID, `CHOICE` to `Install $head` or `Hold`, `REQUEST` to a fresh key and `FILE` to a new file outside the checkout, then answer from the same session.
+For main's own choice, set `CHOICE` to `Install $head` or `Hold`, `REQUEST` to a fresh key and `FILE` to a new file outside the checkout.
+Answer from the same session using the receipt's [response basis](<../crates/ac-cli/src/workspace/Workspace Contract.md>) to avoid reading the entire workspace again.
+If the subject changed, read the new evidence and decide again.
 
 ```sh
-"$AC" workspace show "$ENDPOINT" "$KEY" |
-  jq -e --arg key "$REQUEST" --arg t "$TASK" --arg q "$QUESTION" --arg choice "$CHOICE" '
-    .threads[] | select(.id==$t) |
-    {key:$key,command:{operation:"answer",thread:$t,question:$q,basis:.basis,body:$choice}}' > "$FILE"
-"$AC" workspace apply "$ENDPOINT" "$KEY" "$FILE"
+jq -e --arg me "$ME" --arg key "$REQUEST" --arg t "$TASK" --arg choice "$CHOICE" '
+  select(.actor==$me) | .result |
+  select(.thread==$t and .actor==$me and .respondent==$me and .response_basis and (.options|index($choice))) |
+  {key:$key,command:{operation:"answer",thread:$t,question:.id,basis:.response_basis,body:$choice}}' "$ASK" > "$FILE" &&
+  "$AC" workspace apply "$ENDPOINT" "$KEY" "$FILE"
 ```
 
 Land counts main's choice only when all of these hold:
@@ -586,11 +620,12 @@ test "$(git rev-parse HEAD)" = "$merged"
 AC_UPGRADE_REVISION="$merged" ./install.sh
 test "$(cat "$STORE/runtime/current/revision")" = "$merged"
 "$AC" workspace look "$ENDPOINT" "$KEY"
-CAPTURES=$(mktemp -d)
-"$AC" workspace look "$STORE" "$CAPTURES"
 ```
 
-Inspect the [installed photographs](Development.md#looking-at-the-installed-build) and confirm the consumer outcome.
+Confirm the consumer outcome on the installed revision where the change takes effect.
+For visible changes, inspect the affected views at phone and desktop widths and exercise risky interactions or states.
+Use the [installed photographs](Development.md#looking-at-the-installed-build) when the risk spans views or the scope is unclear.
+For changes outside the UI, check the affected behavior directly without repeating the screen suite.
 Use `"$AC" workspace describe assess` and the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli) with the current task expectation, report ID, verdict, summary and observed evidence.
 Only the named consumer assesses.
 To accept, use the [journal evidence convention](<../crates/ac-cli/src/journal/Journal Contract.md#consumer-assessment>) to record how the delivered behavior rules out the counterexample.

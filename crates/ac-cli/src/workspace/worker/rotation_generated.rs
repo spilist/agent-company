@@ -1,4 +1,36 @@
 // Generated from journal/spec/Rotation.lean.
+/// Each automatic start boundary takes a new reading. Only macOS requires native path facts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeerNetwork {
+    Manual,
+    Unreadable,
+    Unavailable,
+    Expensive,
+    Constrained,
+    Allow,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_network(restricted: bool, native: bool, observed: bool, satisfied: bool, expensive: bool, constrained: bool) -> PeerNetwork {
+    if restricted {
+        PeerNetwork::Manual
+    } else if !native {
+        PeerNetwork::Allow
+    } else if !observed {
+        PeerNetwork::Unreadable
+    } else if !satisfied {
+        PeerNetwork::Unavailable
+    } else if expensive {
+        PeerNetwork::Expensive
+    } else if constrained {
+        PeerNetwork::Constrained
+    } else {
+        PeerNetwork::Allow
+    }
+}
+
 /// Peer offers are point-in-time observations, never a lease on assigned work.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -38,17 +70,84 @@ pub enum PeerReserve {
     Replay,
     Busy,
     Fresh,
+    Stale,
 }
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_reserve(any_reserved: bool, any_occupying: bool) -> PeerReserve {
+pub fn peer_reserve(any_reserved: bool, any_occupying: bool, nominated: bool) -> PeerReserve {
     if any_reserved {
-        PeerReserve::Replay
+        if nominated {
+            PeerReserve::Stale
+        } else {
+            PeerReserve::Replay
+        }
     } else if any_occupying {
         PeerReserve::Busy
     } else {
         PeerReserve::Fresh
+    }
+}
+
+/// A slot alone cannot attest a start. Journal evidence takes precedence over launch records.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_phase(reported: bool, taken: bool, reserved: bool, confirmed: bool) -> String {
+    if reported {
+        "reported".to_owned()
+    } else if taken {
+        "taken".to_owned()
+    } else if reserved {
+        "reserved".to_owned()
+    } else if confirmed {
+        "started".to_owned()
+    } else {
+        "held".to_owned()
+    }
+}
+
+/// Explain a closed gate before task-specific waits. A retry deadline is actionable
+/// even when other tasks require manual pickup. Each input describes the whole snapshot.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_idle(enabled: bool, landing: bool, free: bool, backoff: bool, held: bool, exhausted: bool, manual: bool) -> String {
+    if !enabled {
+        "disabled".to_owned()
+    } else if landing {
+        "landing".to_owned()
+    } else if !free {
+        "full".to_owned()
+    } else if backoff {
+        "backoff".to_owned()
+    } else if held {
+        "held".to_owned()
+    } else if exhausted {
+        "exhausted".to_owned()
+    } else if manual {
+        "manual".to_owned()
+    } else {
+        "empty".to_owned()
+    }
+}
+
+/// Scan the shared order until a checkout is present and no local slot holds the task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PeerPick {
+    Unmapped,
+    Held,
+    Select,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_pick(mapped: bool, held: bool, prior_hold: bool) -> PeerPick {
+    if mapped && !held {
+        PeerPick::Select
+    } else if prior_hold || (mapped && held) {
+        PeerPick::Held
+    } else {
+        PeerPick::Unmapped
     }
 }
 
@@ -257,6 +356,66 @@ pub fn choose(last: &Option<String>, candidates: &[Candidate]) -> Option<String>
         } }))
 }
 
+/// Whether a machine can carry itself to another network. Power is no input: a laptop on its
+/// charger still moves. Neither is a declared server role, which says how the machine is used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mobility {
+    Portable,
+    Fixed,
+    Unknown,
+}
+
+/// What the hardware says: a machine with its own battery moves whatever its chassis claims, and
+/// without one the chassis decides; a virtual machine's "Other" chassis stays unknown, never fixed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn observed_mobility(battery: bool, chassis: Mobility) -> Mobility {
+    if battery {
+        Mobility::Portable
+    } else {
+        chassis
+    }
+}
+
+/// Seconds until this machine reads itself again: a portable one within a minute, because it may
+/// have moved or changed power since; any other with the survey. The peer's network verdict joins
+/// these inputs when its path is connected.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn observe_after(m: Mobility) -> u64 {
+    match m {
+        Mobility::Portable => 60,
+        _ => 300,
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for PeerNetwork {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Manual" => Self::Manual,
+            "Unreadable" => Self::Unreadable,
+            "Unavailable" => Self::Unavailable,
+            "Expensive" => Self::Expensive,
+            "Constrained" => Self::Constrained,
+            "Allow" => Self::Allow,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Manual => serde_json::json!(["Manual"]),
+            Self::Unreadable => serde_json::json!(["Unreadable"]),
+            Self::Unavailable => serde_json::json!(["Unavailable"]),
+            Self::Expensive => serde_json::json!(["Expensive"]),
+            Self::Constrained => serde_json::json!(["Constrained"]),
+            Self::Allow => serde_json::json!(["Allow"]),
+        }
+    }
+}
+
 #[cfg(test)]
 #[rustfmt::skip]
 impl crate::test_lean::Case for PeerReserve {
@@ -265,6 +424,7 @@ impl crate::test_lean::Case for PeerReserve {
             "Replay" => Self::Replay,
             "Busy" => Self::Busy,
             "Fresh" => Self::Fresh,
+            "Stale" => Self::Stale,
             other => panic!("{other}"),
         }
     }
@@ -273,6 +433,27 @@ impl crate::test_lean::Case for PeerReserve {
             Self::Replay => serde_json::json!(["Replay"]),
             Self::Busy => serde_json::json!(["Busy"]),
             Self::Fresh => serde_json::json!(["Fresh"]),
+            Self::Stale => serde_json::json!(["Stale"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
+impl crate::test_lean::Case for PeerPick {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Unmapped" => Self::Unmapped,
+            "Held" => Self::Held,
+            "Select" => Self::Select,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Unmapped => serde_json::json!(["Unmapped"]),
+            Self::Held => serde_json::json!(["Held"]),
+            Self::Select => serde_json::json!(["Select"]),
         }
     }
 }
@@ -354,14 +535,38 @@ impl crate::test_lean::Case for Walk {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for Mobility {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Portable" => Self::Portable,
+            "Fixed" => Self::Fixed,
+            "Unknown" => Self::Unknown,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Portable => serde_json::json!(["Portable"]),
+            Self::Fixed => serde_json::json!(["Fixed"]),
+            Self::Unknown => serde_json::json!(["Unknown"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "peer_network" => peer_network(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "offer_current" => offer_current(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_candidate" => peer_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "peer_start" => peer_start(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "peer_occupies" => peer_occupies(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "peer_reserve" => peer_reserve(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "peer_reserve" => peer_reserve(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "peer_phase" => peer_phase(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "peer_idle" => peer_idle(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "peer_pick" => peer_pick(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_register" => peer_register(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_finish" => peer_finish(Case::read(&args[0]), Case::read(&args[1])).show(),
         "attributed" => attributed(&<Delivery>::read(&args[0])).show(),
@@ -380,6 +585,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "route_ready" => route_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "finish" => finish(&<Walk>::read(&args[0])).show(),
         "choose" => choose(&<Option<String>>::read(&args[0]), &<Vec<Candidate>>::read(&args[1])).show(),
+        "observed_mobility" => observed_mobility(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "observe_after" => observe_after(Case::read(&args[0])).show(),
         _ => return None,
     })
 }

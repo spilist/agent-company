@@ -1,5 +1,5 @@
 //! Optional local supervisor for workers waiting on a newer main or commander message.
-use super::{Result, client, generated, pass, start, sweep};
+use super::{Result, client, generated, holdings, pass, start, sweep};
 use crate::{slots, storage};
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
@@ -10,28 +10,15 @@ use std::{
 };
 
 pub(crate) fn held() -> Result<Vec<(String, Option<String>)>> {
-    let list = slots::list()?;
-    let mut found = Vec::new();
-    for slot in list["slots"].as_array().into_iter().flatten() {
-        let (Some(owner), Some(tree)) = (slot["owner"].as_str(), slot["tree"].as_str()) else {
-            continue;
-        };
-        let record = fs::read(super::window::control(Path::new(tree))?.join("worker.json"));
-        let task = record
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .and_then(|record| record["task"].as_str().map(str::to_owned));
-        found.push((owner.to_owned(), task));
-    }
-    Ok(found)
+    Ok(holdings::slot_holders(&slots::list()?)?
+        .into_iter()
+        .map(|slot| (slot.owner, slot.task))
+        .collect())
 }
 
 /// Local slots and open peer reservations: every starter on the controller must see both.
 pub(crate) fn held_all(store: &Path) -> Result<Vec<(String, Option<String>)>> {
-    let mut all = held()?;
-    let peers = super::machines::host::open(store)?;
-    all.extend(peers.into_iter().map(|row| (row.name, Some(row.task))));
-    Ok(all)
+    Ok(holdings::locked(store)?.into_held())
 }
 
 pub(crate) fn prefix(task: &str) -> String {
@@ -46,10 +33,22 @@ pub(super) fn serialize_launches(store: &Path) -> Result<fs::File> {
 
 /// Include a partially recorded automatic start when looking for a collision.
 pub(super) fn already_held(held: &[(String, Option<String>)], task: &str, automatic: bool) -> bool {
+    holder(held, task, automatic).is_some()
+}
+
+/// The first holder `already_held` finds: a session named for the task, or one whose record
+/// names it.
+pub(crate) fn holder<'a>(
+    held: &'a [(String, Option<String>)],
+    task: &str,
+    automatic: bool,
+) -> Option<&'a str> {
     let prefix = prefix(task);
-    held.iter().any(|(owner, held_task)| {
-        owner.starts_with(&prefix) || (automatic && held_task.as_deref() == Some(task))
-    })
+    held.iter()
+        .find(|(owner, held_task)| {
+            owner.starts_with(&prefix) || (automatic && held_task.as_deref() == Some(task))
+        })
+        .map(|(owner, _)| owner.as_str())
 }
 
 pub(super) fn launch_lock(store: &Path, task: &str, automatic: bool) -> Result<fs::File> {
@@ -72,6 +71,34 @@ fn attempts_db(store: &Path) -> Result<rusqlite::Connection> {
     db.busy_timeout(Duration::from_secs(5))?;
     db.execute_batch("CREATE TABLE IF NOT EXISTS attempts(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,last TEXT NOT NULL,count INTEGER NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS retry_after(task TEXT PRIMARY KEY,report TEXT NOT NULL,trigger TEXT NOT NULL,deadline INTEGER NOT NULL,failures INTEGER NOT NULL) STRICT;")?;
     Ok(db)
+}
+
+pub(super) fn next_attempt(
+    db: &rusqlite::Connection,
+    task: &str,
+    report: &str,
+    trigger: &str,
+) -> Result<Option<(u64, u64)>> {
+    let previous: Option<(String, String, String, i64)> = db
+        .query_row(
+            "SELECT report,trigger,last,count FROM attempts WHERE task=?1",
+            [task],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    let same = previous
+        .as_ref()
+        .is_some_and(|(r, t, _, _)| r == report && t == trigger);
+    let count = u64::try_from(previous.as_ref().map_or(0, |(_, _, _, count)| *count))?;
+    if !generated::retry_allowed(same, count) {
+        return Ok(None);
+    }
+    let last = previous
+        .as_ref()
+        .map(|(_, _, last, _)| last.parse::<u64>())
+        .transpose()?
+        .unwrap_or(0);
+    Ok(Some((last, if same { count + 1 } else { 1 })))
 }
 
 pub(crate) fn due(store: &Path, task: &str, report: &str, trigger: &str) -> Result<bool> {
@@ -158,25 +185,9 @@ pub(crate) fn reserve(
 ) -> Result<Option<String>> {
     let mut db = attempts_db(store)?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let previous: Option<(String, String, String, i64)> = tx
-        .query_row(
-            "SELECT report,trigger,last,count FROM attempts WHERE task=?1",
-            [task],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()?;
-    let same = previous
-        .as_ref()
-        .is_some_and(|(r, t, _, _)| r == report && t == trigger);
-    let count = u64::try_from(previous.as_ref().map_or(0, |(_, _, _, count)| *count))?;
-    if !generated::retry_allowed(same, count) {
+    let Some((last, next_count)) = next_attempt(&tx, task, report, trigger)? else {
         return Ok(None);
-    }
-    let last = previous
-        .as_ref()
-        .map(|(_, _, last, _)| last.parse::<u64>())
-        .transpose()?
-        .unwrap_or(0);
+    };
     let prefix = prefix(task);
     let registered = sessions
         .as_array()
@@ -194,7 +205,6 @@ pub(crate) fn reserve(
         .max(registered)
         .checked_add(1)
         .ok_or("Worker attempt numbers exhausted")?;
-    let next_count = if same { count + 1 } else { 1 };
     tx.execute("INSERT INTO attempts(task,report,trigger,last,count) VALUES(?1,?2,?3,?4,?5) ON CONFLICT(task) DO UPDATE SET report=excluded.report,trigger=excluded.trigger,last=excluded.last,count=excluded.count", params![task,report,trigger,number.to_string(),i64::try_from(next_count)?])?;
     tx.commit()?;
     Ok(Some(format!("{prefix}{number}")))

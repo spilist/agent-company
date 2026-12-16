@@ -37,6 +37,9 @@ An imported image by itself cannot establish the release at capture.
 
 ## Writing
 
+On a phone at the workspace root, **New request** works alongside Decisions before the full board loads.
+A confirmed request shows **Request received** and keeps the next text in place. **Open full board** loads the full board.
+The page also loads it to recover previously saved work or check an uncertain delivery. Retry uses the original request key.
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, and a whiteboard has only **New post-it**, which opens an input inside that whiteboard; an answer to a decision takes pasted or attached images like any message, and they stay with the recorded answer.
 No input floats over the page.
@@ -74,7 +77,7 @@ The [reading review](<../docs/design/reviews/Conversation Reading.md>) records t
 On a touch screen every control of these steps is at least 44 px, and attached images show as small pictures before and after writing.
 A receiver that was already given the earlier text is given the correction once.
 Pasted or selected images can be attached to a message before it is written.
-The page is a left sidebar and a stage, the shape of overlord's, with a conversation docked to the right of the stage instead of covering it. The company is the stage at `/agent-company/`: the decisions waiting for the commander from every repository come first, each naming its repository, and right below them every repository is drawn as a product. A product with an open goal, running work, a decision or a wait is a rectangle that says who it waits on (one count per session and conversation, including you once when the same conversation needs you and awaits your judgement), lists the work running in it for another product's goal, naming that goal, and lists its accepted work, newest first by the time of the acceptance of the report the task stands on and then the work whose acceptance time is not recorded, with who accepted it and a button for the whole list; its open-goal count goes to those goals in **Goals**, and its count of conversations counts each by the product its work runs in. Inside a product its Decisions and Waiting list the same rows the company counts on it, so a row about overlord work under an ac goal is under overlord, not under ac. Any other product is one line with its name, its state and one accepted task, the first of its list, with the time of that acceptance only when it is recorded and never called the latest, since a later acceptance may lack its time; a button opens all of its accepted work. A task, its wait and a decision on it belong to the product the work runs in and a goal only to its own product (Lean `placeIn` and `productLine` in `Board/Work.lean`), so work run in overlord for an ac goal shows in overlord without adding a goal there, and each accepted task is listed once. The one whiteboard for everything else, which holds main, sessions and documents, comes last with its conversations folded, except one that needs the commander. A repository is the next level at `/agent-company/REPOSITORY`: its whiteboards are drawn as rectangles, one for each goal and one for each area of the `docs/Areas.yaml` of its checkout on this machine, and a checkout without that file has no areas. The conversations of a whiteboard sit inside it as small post-its with their last words, so which conversation belongs to which board reads at once; the server places each conversation on exactly one whiteboard, its goal's or the one for everything else, and the page only draws. A goal's whiteboard shows one square for each completion condition (■ met, □ not met, ◇ undecided, × dropped) and no count in words; an area names its goals, and no goal names its area yet, so the board of everything else says how many conversations and goals have no area, and nothing guesses one. The standing checks sit on the whiteboard of the area that owns them, the company's work, which they are evidence of in [Areas.yaml](<../docs/Areas.yaml>), and only a check that needs attention marks its rectangle. A whiteboard opens, zoomed in, at `/agent-company/REPOSITORY/mission:ID` or `/agent-company/REPOSITORY/area:REPOSITORY:ID`, or at `/agent-company/other` for the board of everything else, and a conversation under it at `.../BOARD/THREAD`; an address of the earlier shape, `/agent-company/mission:ID` or `/agent-company/mission:ID/THREAD`, is replaced by the address that names its repository: a goal's shows its conditions by the work that carries them, who works on each and the newest reports and wiki pages, then its post-its. The sidebar lists the whiteboards, a **Recent** view of conversations by their last words, and the **Links** page, which the server lists from the boards, each repository's documents and the wiki; it collapses to a rail, and on a phone it is a rail that opens over the page.
+The page is a left sidebar and a stage, the shape of overlord's, with a conversation docked to the right of the stage instead of covering it. The company is the stage at `/agent-company/`: the decisions waiting for the commander from every repository come first, each naming its repository, then each goal with its pulse and what still waits, and below them every repository is drawn as a product. A product with an open goal, running work, a decision or a wait is a rectangle that says who it waits on, unless one of its own open goals is drawn above with its pulse (Lean `productDetail`), when neither that line nor its accepted rows are drawn and its accepted work opens on request (one count per session and conversation, including you once when the same conversation needs you and awaits your judgement), lists the work running in it for another product's goal, naming that goal, and lists its accepted work, newest first by the time of the acceptance of the report the task stands on and then the work whose acceptance time is not recorded, with who accepted it and a button for the whole list; its open-goal count goes to those goals in **Goals**, and its count of conversations counts each by the product its work runs in. Inside a product its Decisions and Waiting list the same rows the company counts on it, so a row about overlord work under an ac goal is under overlord, not under ac. Any other product is one line with its name, its state and one accepted task, the first of its list, with the time of that acceptance only when it is recorded and never called the latest, since a later acceptance may lack its time; a button opens all of its accepted work. A task, its wait and a decision on it belong to the product the work runs in and a goal only to its own product (Lean `placeIn` and `productLine` in `Board/Work.lean`), so work run in overlord for an ac goal shows in overlord without adding a goal there, and each accepted task is listed once. The one whiteboard for everything else, which holds main, sessions and documents, comes last with its conversations folded, except one that needs the commander. A repository is the next level at `/agent-company/REPOSITORY`: its whiteboards are drawn as rectangles, one for each goal and one for each area of the `docs/Areas.yaml` of its checkout on this machine, and a checkout without that file has no areas. The conversations of a whiteboard sit inside it as small post-its with their last words, so which conversation belongs to which board reads at once; the server places each conversation on exactly one whiteboard, its goal's or the one for everything else, and the page only draws. A goal's whiteboard shows one square for each completion condition (■ met, □ not met, ◇ undecided, × dropped) and no count in words; an area names its goals, and no goal names its area yet, so the board of everything else says how many conversations and goals have no area, and nothing guesses one. The standing checks sit on the whiteboard of the area that owns them, the company's work, which they are evidence of in [Areas.yaml](<../docs/Areas.yaml>), and only a check that needs attention marks its rectangle. A whiteboard opens, zoomed in, at `/agent-company/REPOSITORY/mission:ID` or `/agent-company/REPOSITORY/area:REPOSITORY:ID`, or at `/agent-company/other` for the board of everything else, and a conversation under it at `.../BOARD/THREAD`; an address of the earlier shape, `/agent-company/mission:ID` or `/agent-company/mission:ID/THREAD`, is replaced by the address that names its repository: a goal's shows its conditions by the work that carries them, who works on each and the newest reports and wiki pages, then its post-its. The sidebar lists the whiteboards, a **Recent** view of conversations by their last words, and the **Links** page, which the server lists from the boards, each repository's documents and the wiki; it collapses to a rail, and on a phone it is a rail that opens over the page.
 
 When [a goal spans repositories](<../docs/design/Several Repositories.md#one-goal-across-repositories>), each visible work item names its repository if it differs from the goal's home.
 The summary omits completed work and the detail page retains it.
@@ -109,16 +112,24 @@ A live limit outside the fixed columns appears below its account when it has the
 A stale reading marks its account, and a failed refresh marks the whole bar stale until the next successful read.
 Escape dismisses either table before closing the conversation.
 Goals are grouped under the area whiteboard each belongs to, in board order, with goals in no area last.
-Each goal shows its squares and, in columns with the number above its label, how many tasks were accepted and how many are for review, remaining or cancelled, each counted on its own and never added into the accepted count or a completion rate.
-The for review, remaining and cancelled lists start folded, but a folded list still lists its undecided tasks; one tap opens any list with the date or time of a current wait or report, and each listed task opens its conversation.
-Accepted work has no list, yet an undecided accepted task is listed under its count, so each undecided task is listed once whatever its phase.
+While another person owes a visible answer, the goal names the respondent and links to the question’s conversation once, even when that question holds several tasks. The respondent sees the decision card.
+
+Each goal shows its squares and its pulse, which the server derives once for every viewer and the phone's first read carries as it is: how many of its uncancelled tasks were accepted, as a state and never a rate; an accepted result, called the latest only when all acceptance dates are known, linked to its conversation, with how long ago and by whom, or that its time is not recorded, or that no result is accepted yet; and, oldest first, up to four unfinished tasks without an unsettled question (Lean `pulseShown`) with whose turn each is, what comes next and since which record, with the rest counted and linked to the goal's board.
+Whose turn it is follows Lean `pulseTurn`, which names the same judge or worker as the waiting list and adds running work and work no one has taken; a question about a task is drawn by its decision card and red square only.
+The age reads from the record that began the turn (Lean `turnSince`): the latest report for a judge or a wait, the take for running work, and for work waiting for pickup the later of its latest revision and its latest rejection; a missing record is named.
+A waiting task shows the resume condition its latest report names, a worker registered without a name is named by its engine, the current holder is named as main and a past holder as former main after handoff or revocation. Enrollment alone gives neither label.
+Accepted does not mean installed: one line beside the goals of the home repository names the installed build and whether its measured start confirms it, and nothing claims that a task's commit is in it.
 A closed goal with undecided work keeps its card, marked closed and awaiting a decision, until its questions settle; the count beside Goals names such goals apart from the open ones.
 Squares beyond two rows stay folded, undecided ones first, until Conditions opens the condition lines, which wrap to their full text.
 The Waiting shortcut beside Goals scrolls to the first waiting list when present.
-The first screen and `ac workspace look` use the same viewer's `.waiting` list from `ac workspace show`.
+The first screen and `ac workspace look` use the same viewer's `.waiting` list from `ac workspace show`; a row the pulse of a goal on the same screen draws (`pulsed`) is left out of Waiting, whose count says how many more are under their goals.
 A report names its judge and a conditional wait names the session assigned to its conversation.
+A product counts queued reports separately from people. A recorded installation hold takes precedence over both. The goal and the waiting list retain the judge and show the hold, and the product counts it once under On hold.
+For queued reports the goal pulse on the phone and full board shows the next queue check and names the final judge separately.
+Waiting shows the same check and judge when the goal card does not show that report.
+An independent request for a reply still counts. A question takes precedence, and installation returns the report to assessment.
 The narrower `main_brief.waiting_tasks` lists tasks in the journal's waiting phase.
-Waiting shows elapsed time from the same journal report and identifies a missing time explicitly.
+Waiting shows elapsed time from the record that began the turn (`since`) and identifies a missing time explicitly.
 The board input precedes its work history and stays behind an open conversation.
 After Send saves the draft, the virtual keys close on boards and on short screens if the field is still empty.
 Only the virtual keyboard surface suppresses the browser's touch and context menu defaults, leaving the editor available for text selection.
@@ -134,8 +145,7 @@ Open **History** beside **Decisions** to read past answers, withdrawals and repl
 For a choice recognized from a comment, the decision closes when the choice is recorded.
 A later question explicitly replacing an answered question leaves the original decision time intact.
 History uses the questions and answer comments on the full board. On a phone’s first visit, tapping **History** loads that board and opens the list even when no decision is waiting.
-**Go to goals** beside **History** skips a long list of decisions: it scrolls to **Goals** and moves focus there, and appears only when Goals is drawn or while only the first read is loaded.
-On that first visit one tap loads the full board once, including repeated taps while it loads, and then moves to Goals; a failed read drops the move so a later refresh never scrolls on its own, and a board without an open goal says so beside **Decisions** instead.
+**Go to goals** beside **History** moves focus past the decisions to the displayed goals. It uses the goals already on the phone or full board, including closed goals with pending decisions, without another read.
 Expand a question to see its outcome and grounds. **Open in conversation** goes to the original question, including attached evidence.
 **Commander** includes choices recognized from a commander comment. **Main** appears when at least one answer qualifies and includes only answers whose linked comment records the respondent as main when written (`main_at_write: true`).
 Answers without that evidence remain under **All** with their respondent. History never adds to the waiting count or grants approval.
@@ -149,6 +159,7 @@ An explicit subject takes precedence. Otherwise a distinct page title in the que
 An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.
 **Read grounds** opens the conversation at the full question with its Markdown grounds, static evidence page and up to eight images expanded when present.
 A question without grounds uses **Open decision**.
+Before a phone loads the full board, either one opens the question in place; if the full board then arrives, for any reason, the conversation opens at that question, unless you used anything outside the decisions, other than a notice such as **Reconnect**, went back, wrote or sent meanwhile, and never over the menu, a panel or a terminal you opened.
 A choice sends the optional opinion with the answer. **Comment** sends text for main to review. **Note only** leaves the question open and excludes the note from answer recognition.
 A choice or **Answer ↗** closes the question and removes it from the list.
 If the question changes before submission, the conversation shows its current state.
@@ -160,8 +171,9 @@ A new question replaces the open one in that conversation.
 The earlier message shows who replaced it, and a withdrawn question shows who withdrew it and why.
 When the withdrawn question is the last message, the post-it previews the withdrawal reason.
 The waiting time compares the device's clock with the time the question was recorded, so a device clock that runs ahead shows a longer wait.
-A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it; the count beside **Decisions** counts the cards alone.
-With no question waiting the head reads **No decision is waiting for you.**
+A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it.
+The **Decisions** heading counts question cards when present. Otherwise it counts conversations needing the reader, or says **No decision is waiting for you.** when both lists are empty.
+A task's own conversation uses its current title unless a frame names it. A separate discussion of that task can still take its title from its first message.
 The server lists the decisions and marks those conversations; the page draws that list and filters nothing itself.
 Completed and cancelled tasks retain their outcome when no conversation receiver is assigned; the post-it footer shows routing separately.
 An inline question accepts a choice or written response only against its current subject and intended respondent.
@@ -290,7 +302,14 @@ The commander changes the limit in the company panel (gear button) or with `{\"k
 ## Daily retro
 
 The daily retro appears first on the Everything else board. It summarizes the window's accepted work, waiting reports and commander answers, all open promises and available goal capacity. Legacy activity is estimated from task names until a migration ledger exists.
-Main uses this record to choose the next work. A scheduled retro leaves earlier decisions alone and requires no reply.
+For each [PR friction cause](../docs/Landing.md#pr-friction) first recorded on a task since the previous retro body, the retro lists the cumulative distinct tasks and their first comment IDs.
+The first retro uses its stated time window. Later retros follow comment order so that delays and observations within the same second cannot skip or repeat a cause.
+A later observation supersedes an explicit smooth run. Silence leaves the outcome unknown.
+When a cause reaches two tasks, main checks the cited reproductions and records one change, its owner, baseline and next comparable task on that retro.
+When that task reports, main adds the owner’s result to the same conversation with the task and evidence IDs, cost before and after, and whether friction recurred. Keep an unobserved result open.
+When the cause is a redundant check, link the existing test review and its result instead of collecting checks again.
+
+Main uses this record to choose the next work. A scheduled retro leaves earlier decisions alone and requires no commander reply.
 The commander changes the schedule in the company panel (gear button) or with `{\"key\": \"set-retro\", \"command\": {\"operation\": \"retro\", \"hour\": 9, \"minute\": 0, \"period_hours\": 24, \"reason\": \"…\"}}`; the hour is 0 to 23(KST), the minute 0 to 59 and the period 1 to 168 hours, and a reason is required. This is the only operation that changes the schedule.
 `ac workspace show` carries the schedule and the boldest retro under `retro`.
 
@@ -467,10 +486,10 @@ Diff is in overlord: the file explorer here is commander-only and draws only its
 
 ## Open a receiver's terminal
 
-With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows **Terminal**, a link to `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, where `ADDRESS` is the conversation's own address.
-If the receiver has no unique pane, the commander can use that spot to request a temporary terminal on this machine.
-A command to copy and warnings about an uncertain opening still appear below the controls.
-A stored path opens in the same tab with the same `from`, and **Terminals** in the header opens overlord's page with the current address as `from`.
+With `AC_OVERLORD` and `AC_OVERLORD_PAGE` set, an open conversation whose receiver's registered session runs in exactly one overlord pane shows **Terminal**, which opens that pane inside this page as below; its address is still `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS`, where `ADDRESS` is the conversation's own address, for a new tab.
+If the receiver has no unique pane, the commander can use that spot to request a temporary terminal on this machine, which opens inside this page once Overlord has made it.
+A command to copy and warnings about an uncertain opening still appear below the controls; the warning's **Check Terminals** opens the Terminals list.
+A stored path opens in the same tab with the same `from`.
 Overlord started with `OVERLORD_BOARD` set to this page's address shows an item that returns to `from`, and on a phone its back returns in one press.
 The controller asks overlord for its panes every two seconds while a page has requested the state within the last ten, and never inside a request; the state carries the choice as `overlord` and `panes`, its tag changes only when a conversation's chosen pane does, and the page only draws it.
 A page opened after a pause, or a phone tab returning from the background, therefore shows the link a few seconds later, and a pane that closed keeps its link for up to about five seconds.
@@ -480,7 +499,20 @@ The page asks overlord nothing itself. When both settings are present, **Termina
 While the list is open and the page is visible, the browser asks the authenticated ac endpoint `/api/sidebar` once, then again five seconds after each answer, whatever the number of hosts; only the commander credential may read it.
 The controller reads each host's sessions at the same moment with its own two-second limit and sends no ac credential to any of them, so a slow or absent host delays the answer by at most that limit and hides no other host.
 A host that answered with no panes shows **no panes**; a host with no answer shows **unavailable**, and one that answered before keeps its last panes dimmed under **unavailable** once it has missed three readings in a row, as in Overlord.
-Selecting a pane opens `AC_OVERLORD_PAGE/t/HOST/PANE?from=ADDRESS` in the same tab, so the same pane number on two hosts opens each host's own pane; terminal input is not integrated into this shell.
+Selecting a pane opens it inside this page.
+
+### The terminal inside the page
+
+A chosen pane is drawn over the stage in a frame of Overlord's own screen for one terminal, `AC_OVERLORD_PAGE/embed/t/HOST/PANE`: its live screen, toolbar and HTML keyboard are Overlord's, and every key goes from that frame to Overlord directly.
+This page holds no Overlord credential, sends it nothing and reads nothing from the frame but what the frame says it shows; the page's policy allows frames from `AC_OVERLORD_PAGE` alone, and Overlord allows only `OVERLORD_BOARD`'s origin to frame that screen, while its dashboard, terminal and file pages still refuse every frame.
+The bar above the frame names the host and the window as Overlord's own list names them, then the pane number, so `%1` on two hosts never reads alike; once the frame reports its pane, the bar shows what Overlord says it shows, and a frame showing another pane reads as gone.
+On a phone the frame covers the whole page; on a desktop the sidebar stays, and choosing another pane takes the first one's place. Going to a board or another conversation closes the pane, and back then returns to where it was opened. Voice input is not offered to the frame, since a browser grants the microphone to this page's origin; use it in Overlord's own page.
+Close, Escape outside the frame, Overlord's own back button inside it, or one press of the browser's back returns to what was on the page, the open conversation with its unsent draft and its scroll as they were; the frame keeps no history of its own, and Close ends its live stream.
+A pane that is no longer open, or a host that stops answering, is said in the bar's notice; a frame that never starts within eight seconds reads "The terminal did not open here" with **Retry** and **Open in Overlord**, Overlord's own page in the same tab.
+That happens when Overlord does not answer, is older than this page, or was started with a different `OVERLORD_BOARD` origin than the one the commander opens, so check after installing: `curl -sI "$AC_OVERLORD_PAGE/embed/t/HOST/1"` must show `Content-Security-Policy: frame-ancestors` with that exact origin.
+Install Overlord before ac: an older ac never opens the frame, and an older Overlord answers the frame with a refusal, which the notice above names.
+Overlord in the frame keeps its own browser storage, which a browser may keep apart from the full dashboard's, so its font size and keyboard choices can start at their defaults there.
+
 Opening another page cancels a request in flight at once on Safari while the old page is still shown, so a single network failure of the workspace observation waits for the next observation, three seconds later, before the page reads as disconnected.
 
 Tap the text field on a phone to open Overlord's HTML keyboard.
@@ -504,6 +536,7 @@ A whiteboard's address is `/agent-company/BOARD` and a conversation's is `/agent
 Selecting a whiteboard or conversation changes the address, so reload, a sent link and the browser's back keep the place, and back climbs one level at a time.
 A conversation is found by its id alone: a link whose board is stale opens the conversation's current board and corrects the address, and an address that names nothing shows level 0 with a not-found notice.
 The Agent Company favicon gains a red dot while a decision waits.
+On the company board the request field groups attachment, Write and Send. The Decisions section below owns device enrollment.
 At company level, [decision alerts](src/DecisionPush.svelte) show the commander retrying and unconfirmed deliveries across the workspace.
 Before the first decision, the page shows when no device is enabled or the count is unknown. Supported browsers offer enrollment to an unregistered device without prompting for permission until the commander taps.
 While a decision waits, the page shows historical losses separately and checks this browser’s enrollment even when another device is enabled.
@@ -528,6 +561,8 @@ Wiki opens with the latest current publication and its opening line.
 Expand **Documents** to browse each repository’s `docs` folder and its listed subfolders. A single repository opens automatically. On phones the list shows filenames without preview lines.
 The commander can open a document in the reader and use the browser’s Back button to return to its row. Use **Files** to explore the rest of the checkout.
 **Other links** holds the remaining groups and the company index.
+Its **Waits, last 7 days** counts each wait from the receipt that made the task wait to the one that started a worker, recorded a report, or accepted or cancelled it; an open wait counts up to the end time shown. While Links is open the page reads the statistics again every minute, and at once on opening Links, even when nothing was written.
+Only an open question names who holds that time, when its respondent is the commander or the session holding main; a direct answer closes it at its comment and a recognized comment at its recognition; after an answer or a ready receipt the next start is main's or automatic resume's, and the rest stays unattributed.
 Only the latest current page can show **Unread**.
 The marker clears when the verified article opens for this account in a visible tab.
 The workspace remembers the publication for this account across devices. Previous browser-only marks are not imported.

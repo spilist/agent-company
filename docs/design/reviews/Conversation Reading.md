@@ -165,3 +165,24 @@ Board cards keep their separate compact status, and the page retains its own not
 The reading check passed through loss and retry with the first message at y=164 on phone and y=136.19 on desktop.
 A separate 390×844 touch check kept the keyboard open and the later draft intact.
 When the keyboard leaves too little room for both messages, a reader following the end still sees the newest one.
+
+## Receipt deadline and repeated runs
+
+The [composition rule](../../../crates/ac-cli/src/journal/spec/Compose.lean) proves the echo table, and the [receipt model](../../../crates/ac-cli/src/journal/spec/Receipt.tla) proves that an unobserved request shows Receipt unknown at its deadline, counted from the commands fetch after the draft write.
+Neither covers the timer wiring, the request key, the composer text or the layout, so the four author and width runs of the unknown receipt check stay.
+Each run catches a defect the others miss, by mutation of the client in Chromium.
+Only the phone run in a commander conversation catches a missing or longer deadline, since it alone waits for the real timer.
+Only the agent conversations catch the status line above the conversation from before `f4f78797`.
+Only the commander conversations catch a delivery line that disappears while the next message is unconfirmed, the first repair at `46eaab73` included.
+Each width catches a shift of the input that only its own layout makes.
+A new key or a cleared input on retry fails all four.
+The four runs take 22 to 24 seconds in sequence, 17 of them the real timer.
+
+That timer run used to check only a lower bound, so a deadline twice as long passed.
+It now also requires Receipt unknown within two seconds after the deadline counted from the commands fetch; a deadline 1.2 times as long fails, and the observed lag was 37 to 78 milliseconds.
+Sending… starts earlier than that fetch.
+The page marks every message in a send as active from Send onward, through the composer's turn, the draft save, open edits and the earlier messages' own requests.
+With the draft save held 14 seconds, Receipt unknown appeared 29.46 seconds after Send.
+A second message written before Send still showed Sending… after 10 seconds without a request of its own.
+Every step has a deadline and ends by clearing the departing messages, so no Sending… stays without end.
+The runs do not cover a server restart, a suspended page, an identity change during a send or a later input kept with Ctrl+Enter during a retry.

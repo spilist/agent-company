@@ -39,3 +39,16 @@ fn fonts_come_from_the_page_and_the_configured_overlord_only() {
         "{some}"
     );
 }
+
+#[test]
+fn only_the_configured_overlord_page_may_be_framed() {
+    let none = policy(&None, "");
+    assert!(!none.contains("frame-src"), "{none}");
+    let some = policy(
+        &Some(("unix:/run".into(), "https://overlord.test".into())),
+        "",
+    );
+    assert!(some.contains("frame-src https://overlord.test; "), "{some}");
+    // Nothing may frame the board itself.
+    assert!(some.contains("frame-ancestors 'none'"), "{some}");
+}

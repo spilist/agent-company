@@ -1,5 +1,5 @@
 import type { Journal } from '../src/journal.ts';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Request, type Route } from '@playwright/test';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -20,6 +20,55 @@ async function freeOrigin() {
   return `http://127.0.0.1:${address.port}`;
 }
 
+export interface StateRead {
+  view: string;
+  status: number;
+  bytes: number;
+  startedOrder: number;
+  completedOrder: number | null;
+  settled: boolean;
+  failed: boolean;
+}
+
+/** Every state read from request start, in start order, with what crossed the wire and when it completed. */
+export function recordState(page: Page) {
+  const reads: StateRead[] = [];
+  const pending = new Map<Request, StateRead>();
+  let order = 0;
+  page.on('request', request => {
+    if (!request.url().endsWith('/api/state')) return;
+    const read: StateRead = { view: request.headers()['ac-view'] ?? 'full', status: 0, bytes: 0, startedOrder: ++order, completedOrder: null, settled: false, failed: false };
+    pending.set(request, read);
+    reads.push(read);
+  });
+  page.on('response', response => {
+    const read = pending.get(response.request());
+    if (read) read.status = response.status();
+  });
+  page.on('requestfinished', request => {
+    const read = pending.get(request);
+    if (!read) return;
+    pending.delete(request);
+    read.completedOrder = ++order;
+    void request.sizes().then(sizes => {
+      read.bytes = sizes.responseBodySize + sizes.responseHeadersSize;
+    }).catch(() => {
+      read.failed = true;
+      read.status = 0;
+    }).finally(() => { read.settled = true; });
+  });
+  page.on('requestfailed', request => {
+    const read = pending.get(request);
+    if (!read) return;
+    pending.delete(request);
+    read.completedOrder = ++order;
+    read.failed = true;
+    read.status = 0;
+    read.settled = true;
+  });
+  return reads;
+}
+
 export class Fixture {
   directory = '';
   store = '';
@@ -28,6 +77,8 @@ export class Fixture {
   server: ChildProcess | null = null;
   serial = 0;
   commanderLogin: string | undefined;
+  /** Overlord's daemon and page for the server; without them the server never reads Overlord and frames nothing. */
+  overlord: { base: string; page: string } | undefined;
   async start() {
     this.directory = await mkdtemp(join(tmpdir(), 'ac-workspace-browser-'));
     this.store = join(this.directory, 'store');
@@ -58,7 +109,7 @@ export class Fixture {
     return file;
   }
   async serve() {
-    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AC_OVERLORD: '', AC_REPOSITORIES: this.repositories(), XDG_RUNTIME_DIR: this.directory, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
+    this.server = spawn(binary, ['workspace', 'serve', this.store, assets, this.origin.replace('http://', ''), this.origin], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, AC_OVERLORD: this.overlord?.base ?? '', AC_OVERLORD_PAGE: this.overlord?.page ?? '', AC_REPOSITORIES: this.repositories(), XDG_RUNTIME_DIR: this.directory, AC_COMMANDER_LOGIN: this.commanderLogin, AC_IDENTITY_PROXY_UID: String(process.getuid?.() ?? 0) } });
     await new Promise<void>((done, reject) => {
       let output = '';
       const timer = setTimeout(() => reject(new Error(`Server startup timed out: ${output}`)), 10000);
@@ -102,10 +153,10 @@ export class Fixture {
     await page.getByRole('button', { name: 'Connect', exact: true }).click();
     await this.whole(page);
   }
-  /** Opens the full board; a phone at the root first shows only its decisions and boards. */
+  fullBoardButton(page: Page) { return page.getByRole('button', { name: 'Open full board', exact: true }); }
   async whole(page: Page) {
     const board = page.getByRole('region', { name: 'Everything else whiteboard', exact: true });
-    const rest = page.getByRole('button', { name: 'Open new request, goals and conversations', exact: true });
+    const rest = this.fullBoardButton(page);
     await expect(board.or(rest)).toBeVisible();
     if (await rest.isVisible()) await rest.click();
     await expect(board).toBeVisible();
@@ -163,6 +214,10 @@ export class Fixture {
     if (!response.ok) throw new Error(JSON.stringify(await response.json()));
     return await response.json();
   }
+  /** Waits for the background receiver write that follows input owed to fixture-codex; it changes the state's ETag once. */
+  async receiverRecorded() {
+    await expect.poll(() => this.show().delivery.receivers.some(r => r.session === 'fixture-codex' && r.receiver === 'unconfigured')).toBe(true);
+  }
   async enroll() {
     await this.apply('commander', { operation: 'commission', role: 'main', sessions: ['fixture-codex','fixture-claude'], scope: { kind: 'company' }, capabilities: ['create','work','manage','assess','publish'], source: this.show().comments[0].source, reason: 'Fixture standing responsibility; not a real provider or human acceptance.' });
     const commission = this.show().commissions[0];
@@ -171,4 +226,57 @@ export class Fixture {
   async frame(thread: string, title = 'First use, without the friction') {
     return this.apply('fixture-codex', { operation: 'frame', thread, basis: this.thread(thread).basis, title, summary: 'Own the installation journey and keep responding to new cases.', next: 'Inspect the real caller and verify the cause.', attention: 'owner', links: [], evidence: [] });
   }
+}
+
+/** Each changed view needs a complete response. Polls can revalidate only that same view. */
+export async function expectState(reads: StateRead[], ...views: string[]) {
+  let settled: StateRead[] = [];
+  await expect.poll(() => {
+    settled = [...reads];
+    return settled.length >= views.length && settled.every(r => r.settled);
+  }).toBe(true);
+  const received: string[] = [];
+  for (const read of settled) {
+    expect(read.failed).toBe(false);
+    if (read.status === 304) expect(read.view).toBe(received.at(-1));
+    else {
+      expect(read.status).toBe(200);
+      received.push(read.view);
+    }
+  }
+  expect(received).toEqual(views);
+}
+
+export const OVERLORD = 'https://overlord.test';
+export type Answer = 'ready' | 'missing' | 'wrong' | 'silent';
+/** A pane as Overlord lists it, named by its host's own session and window. */
+export const listed = (pane: string, target: string, agent: string) => ({ pane, target, agent, cwd: '/work/project', state: 'idle', pending_questions: 0 });
+
+/**
+ * A stand-in for Overlord's embedded terminal screen at another origin: it tells the board what it shows,
+ * echoes each key it receives into its own output, and asks the board to close on its back button.
+ */
+export function fakeEmbed(url: string, board: string, answer: (host: string, pane: string) => Answer) {
+  const [, , , host, pane] = new URL(url).pathname.split('/').map(decodeURIComponent);
+  const said = answer(host, '%' + pane);
+  const script = `const host=${JSON.stringify(host)}, pane=${JSON.stringify('%' + pane)}, board=${JSON.stringify(board)}, answer=${JSON.stringify(said)};
+const tell = m => parent.postMessage({ overlord: 'terminal', ...m }, board);
+if (answer !== 'silent') tell({ state: 'booted' });
+if (answer === 'ready') tell({ state: 'ready', host, pane, target: host === 'south' ? 'south-work:1.0' : 'work:0.0', agent: host === 'south' ? 'codex' : 'claude' });
+if (answer === 'wrong') tell({ state: 'ready', host: 'elsewhere', pane, target: 'other:2.0', agent: 'codex' });
+if (answer === 'missing') tell({ state: 'missing', host, pane });
+document.getElementById('keys').addEventListener('input', e => { document.getElementById('out').textContent += host + ' ' + pane + ' got ' + e.data + '\\n'; });
+document.getElementById('back').addEventListener('click', () => tell({ state: 'back' }));`;
+  return `<!doctype html><meta charset="utf-8"><title>Fake Overlord</title><p>Pane ${host} ${pane}</p><label>Keys <input id="keys" autocomplete="off"></label><pre id="out"></pre><button id="back">Back to the board</button><script>${script}</script>`;
+}
+
+/** Serves the fake embedded screen and records every address Overlord's origin was asked for, with its credential header. */
+export async function serveEmbed(page: Page, board: string, answer: (host: string, pane: string) => Answer = () => 'ready') {
+  const asked: { path: string; authorization: string | undefined }[] = [];
+  await page.route(`${OVERLORD}/**`, (route: Route) => {
+    const request = route.request();
+    asked.push({ path: new URL(request.url()).pathname, authorization: request.headers()['authorization'] });
+    return route.fulfill({ contentType: 'text/html', body: fakeEmbed(request.url(), board, answer) });
+  });
+  return asked;
 }

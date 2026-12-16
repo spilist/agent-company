@@ -172,6 +172,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .route("/conversation-fold", put(fold::save))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
+        .route("/question-context", get(question_context))
         .route("/commands", post(command))
         .route("/push/vapid", get(push::vapid))
         .route(
@@ -289,12 +290,15 @@ fn script_hashes(assets: &Path) -> std::io::Result<String> {
 }
 
 fn policy(overlord: &Option<(String, String)>, hashes: &str) -> String {
-    let fonts = match overlord {
-        Some((_, page)) if !page.is_empty() => format!("font-src 'self' {page}; "),
+    // Overlord's page may lend its fonts and show its embedded terminal in a frame; nothing else is loaded from it.
+    let overlord = match overlord {
+        Some((_, page)) if !page.is_empty() => {
+            format!("font-src 'self' {page}; frame-src {page}; ")
+        }
         _ => String::new(),
     };
     format!(
-        "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {fonts}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
+        "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {overlord}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
     )
 }
 
@@ -382,6 +386,34 @@ async fn hook_replies(
     blocking(move || super::delivery::replies(&app.root, &actor.0, &provider, peer_replies)).await
 }
 
+#[derive(serde::Deserialize)]
+struct QuestionContext {
+    thread: String,
+}
+
+async fn question_context(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    Query(QuestionContext { thread }): Query<QuestionContext>,
+) -> ApiResult {
+    blocking(move || {
+        use super::conversation::{latest_question, question};
+        crate::journal::store::validate_key(&thread)?;
+        let mut db = storage::read_database(&app.root.join("journal.sqlite3"))?;
+        let tx = db.transaction()?;
+        store::schema(&tx)?;
+        let basis = super::threads::basis(&tx, &thread)?;
+        // Any earlier unanswered, unwithdrawn question has a successor.
+        let id = latest_question(&tx, &thread)?;
+        let state = id
+            .as_deref()
+            .map(|k| question(&tx, k, Some(&actor.0)).map(|q| q.state))
+            .transpose()?;
+        Ok(json!({"basis":basis, "id":id, "state":state}))
+    })
+    .await
+}
+
 async fn source_observation(
     State(app): State<Arc<App>>,
     Extension(actor): Extension<Actor>,
@@ -406,7 +438,15 @@ pub(super) async fn blocking(action: impl FnOnce() -> Result<Value> + Send + 'st
     tokio::task::spawn_blocking(move || {
         action().map(Json).map_err(|e| {
             (
-                if e.downcast_ref::<store::ReceiptUncertain>().is_some() {
+                if e.is::<store::ReceiptUncertain>()
+                    || matches!(
+                        e.downcast_ref::<rusqlite::Error>()
+                            .and_then(rusqlite::Error::sqlite_error_code),
+                        Some(
+                            rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                        )
+                    )
+                {
                     StatusCode::SERVICE_UNAVAILABLE
                 } else {
                     StatusCode::CONFLICT
