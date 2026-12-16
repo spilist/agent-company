@@ -3,8 +3,10 @@
 
 use overlord_core::RecentLink;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 pub(crate) const MAX_RECENT_LINKS: usize = 10;
 pub(crate) const MAX_TRACKED_LINKS: usize = 32;
@@ -66,18 +68,25 @@ fn strip_line_and_fragment(raw: &str) -> &str {
     s
 }
 
-fn trim_url(raw: &str) -> &str {
-    let mut s = raw.trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '"', '>', ']', '}', '*', '~', '|']);
-    while s.ends_with(')') {
-        let opens = s.bytes().filter(|&b| b == b'(').count();
-        let closes = s.bytes().filter(|&b| b == b')').count();
-        if closes > opens {
-            s = &s[..s.len() - 1];
-        } else {
-            break;
+fn trim_unbalanced_closers(raw: &str) -> &str {
+    let (mut parens, mut brackets) = (0i32, 0i32);
+    for (idx, ch) in raw.char_indices() {
+        match ch {
+            '(' => parens += 1,
+            '[' => brackets += 1,
+            ')' if parens == 0 => return &raw[..idx],
+            ')' => parens -= 1,
+            ']' if brackets == 0 => return &raw[..idx],
+            ']' => brackets -= 1,
+            _ => {}
         }
     }
-    s
+    raw
+}
+
+fn trim_url(raw: &str) -> &str {
+    trim_unbalanced_closers(raw)
+        .trim_end_matches(['.', ',', ';', ':', '!', '?', '\'', '"', '>', ']', '}', '*', '~', '|'])
 }
 
 fn is_valid_url(url: &str) -> bool {
@@ -186,6 +195,22 @@ fn extract_backticks(text: &str, out: &mut Vec<(usize, RecentLink)>) {
     }
 }
 
+fn bare_url_end(slice: &str) -> Option<usize> {
+    let scheme_len = if slice.starts_with("https://") { 8 } else { 7 };
+    let after_auth = scheme_len + super::url_host::authority_end(&slice[scheme_len..])?;
+    if !matches!(slice.as_bytes().get(after_auth), Some(b'/' | b'?' | b'#')) {
+        return Some(after_auth);
+    }
+    Some(
+        after_auth
+            + slice[after_auth..]
+                .find(|c: char| {
+                    c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>' | ']' | '}' | '*' | '~' | '|')
+                })
+                .unwrap_or(slice.len() - after_auth),
+    )
+}
+
 fn extract_bare_urls(text: &str, out: &mut Vec<(usize, RecentLink)>) {
     let mut i = 0;
     while i < text.len() {
@@ -197,11 +222,11 @@ fn extract_bare_urls(text: &str, out: &mut Vec<(usize, RecentLink)>) {
         let Some(pos) = next else { break };
         let start = i + pos;
         let slice = &text[start..];
-        let end = slice
-            .find(|c: char| {
-                c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '<' | '>' | ']' | '}' | '*' | '~' | '|')
-            })
-            .unwrap_or(slice.len());
+        let Some(end) = bare_url_end(slice) else {
+            let scheme_len = if slice.starts_with("https://") { 8 } else { 7 };
+            i = start + scheme_len + super::url_host::rejected_len(&slice[scheme_len..]);
+            continue;
+        };
         if let Some(link) = url_link(&slice[..end]) {
             out.push((start, link));
         }
@@ -369,14 +394,17 @@ fn normalize_link(
     }
 }
 
-/// Core validation and normalization of adapter-reported links:
-/// - `file` links must resolve through `crate::files::locate()` (exists, previewable, guarded).
-/// - `url` links must use `http://` or `https://` with no control/whitespace chars.
-/// - Deduplicates after normalization and caps at `MAX_RECENT_LINKS`.
-pub(crate) fn sanitize_links(cwd: &str, raw: &[RecentLink]) -> Vec<RecentLink> {
-    if raw.is_empty() {
-        return Vec::new();
-    }
+type SanitizeKey = (String, Vec<RecentLink>);
+type SanitizeCache = HashMap<SanitizeKey, (Instant, Vec<RecentLink>)>;
+
+const SANITIZE_TTL: Duration = Duration::from_secs(15);
+
+fn sanitize_cache() -> &'static Mutex<SanitizeCache> {
+    static CACHE: OnceLock<Mutex<SanitizeCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn sanitize_uncached(cwd: &str, raw: &[RecentLink]) -> Vec<RecentLink> {
     let cwd_path = Path::new(cwd);
     let canonical_cwd = std::fs::canonicalize(cwd_path).ok();
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
@@ -392,5 +420,31 @@ pub(crate) fn sanitize_links(cwd: &str, raw: &[RecentLink]) -> Vec<RecentLink> {
             out.push(link);
         }
     }
+    out
+}
+
+/// Core validation and normalization of adapter-reported links:
+/// - `file` links must resolve through `crate::files::locate()` (exists, previewable, guarded).
+/// - `url` links must use `http://` or `https://` with no control/whitespace chars.
+/// - Deduplicates after normalization and caps at `MAX_RECENT_LINKS`.
+pub(crate) fn sanitize_links(cwd: &str, raw: &[RecentLink]) -> Vec<RecentLink> {
+    if raw.is_empty() {
+        return Vec::new();
+    }
+    let key = (cwd.to_owned(), raw.to_vec());
+    if let Some((at, cached)) = crate::fs_util::lock(sanitize_cache()).get(&key)
+        && at.elapsed() < SANITIZE_TTL
+    {
+        return cached.clone();
+    }
+    let out = sanitize_uncached(cwd, raw);
+    let mut cache = crate::fs_util::lock(sanitize_cache());
+    if cache.len() >= 128 {
+        cache.retain(|_, (at, _)| at.elapsed() < SANITIZE_TTL);
+        if cache.len() >= 128 {
+            cache.clear();
+        }
+    }
+    cache.insert(key, (Instant::now(), out.clone()));
     out
 }

@@ -211,6 +211,18 @@ impl Http {
         )
     }
 
+    fn try_respond_file(&self, req: &Request, allowed_origin: Option<&str>) -> Option<Response<std::fs::File>> {
+        if req.method() != &Method::Get || req.url().split('?').next() != Some("/api/file") {
+            return None;
+        }
+        let mut resp = self.try_stream_binary_file(req.url())?;
+        if let Some(o) = allowed_origin {
+            add_cors_headers(&mut resp, o);
+        }
+        add_security_headers(&mut resp, false, None);
+        Some(resp)
+    }
+
     pub(super) fn handle(&self, mut req: Request) {
         let origin = header(&req, "Origin").map(str::to_string);
         let allowed_origin = origin
@@ -223,6 +235,12 @@ impl Http {
             .or_else(|| self.check_access(&req, origin.as_deref(), allowed_origin.as_deref()));
         if refusal.is_none() && req.method() == &Method::Get && req.url().split('?').next() == Some("/api/live") {
             self.start_live(req, allowed_origin);
+            return;
+        }
+        if refusal.is_none()
+            && let Some(file_resp) = self.try_respond_file(&req, allowed_origin.as_deref())
+        {
+            let _ = req.respond(file_resp);
             return;
         }
         let resp = self.answer(&mut req, refusal, allowed_origin.as_deref());
@@ -285,13 +303,14 @@ impl Http {
         let path = url.split('?').next().unwrap_or("");
         match req.method() {
             Method::Options => Response::from_data(Vec::new()).with_status_code(204),
-            Method::Get => self.route_get(path, &url, header(req, "Sec-Fetch-Mode") == Some("navigate")),
+            Method::Get => self.route_get(path, &url, req),
             Method::Post => self.route_post(path, req),
             _ => err(404, "not found"),
         }
     }
 
-    fn route_get(&self, path: &str, url: &str, navigating: bool) -> Resp {
+    fn route_get(&self, path: &str, url: &str, req: &Request) -> Resp {
+        let navigating = header(req, "Sec-Fetch-Mode") == Some("navigate");
         if is_embed(path) && self.board_origin.is_none() {
             return err(404, "no board is configured to show this terminal");
         }
@@ -321,7 +340,7 @@ impl Http {
                 json_resp(200, &lock(&self.quotas))
             }
             "/api/settings" => json_resp(200, &json!(crate::settings::get())),
-            "/api/sessions" => self.api_sessions_get(url),
+            "/api/sessions" => self.api_sessions_get(req, url),
             "/api/screen" => self.api_screen(url),
             p if p.starts_with("/view/") || p.starts_with("/ext/") => self.serve_sandboxed(url, navigating),
             _ => err(404, "not found"),
@@ -376,13 +395,17 @@ impl Http {
         json_resp(200, &crate::metrics::since(since))
     }
 
-    fn api_sessions_get(&self, url: &str) -> Resp {
+    fn api_sessions_get(&self, req: &Request, url: &str) -> Resp {
         let q = query(url);
         if q.contains_key("active") {
             crate::push::note_client_active();
         }
         let is_watcher = q.get("watcher").is_some_and(|v| v == "1");
-        self.api_sessions(!is_watcher)
+        let client_tag = q
+            .get("etag")
+            .map(String::as_str)
+            .or_else(|| header(req, "If-None-Match"));
+        self.api_sessions(!is_watcher, client_tag)
     }
 
     fn api_push_subscribe(&self, req: &mut Request) -> Resp {
@@ -447,14 +470,24 @@ impl Http {
         })
     }
 
-    fn api_sessions(&self, touch_quota: bool) -> Resp {
+    fn api_sessions(&self, touch_quota: bool, client_tag: Option<&str>) -> Resp {
         if touch_quota {
             crate::quota::touch();
         }
         let list = self.local_session_values();
-        json_resp(
-            200,
-            &json!({ "host": self.cfg.name, "now": crate::now_ms(), "sessions": list }),
+        let tag = serde_json::to_vec(&list)
+            .map(|b| crate::files::etag(&b))
+            .unwrap_or_default();
+        if !tag.is_empty() && client_tag == Some(tag.as_str()) {
+            return with_headers(
+                Response::from_data(Vec::new()).with_status_code(304),
+                &[("ETag", tag.as_str()), ("Access-Control-Expose-Headers", "ETag")],
+            );
+        }
+        let body = json!({ "host": self.cfg.name, "now": crate::now_ms(), "sessions": list });
+        with_headers(
+            json_resp(200, &body),
+            &[("ETag", tag.as_str()), ("Access-Control-Expose-Headers", "ETag")],
         )
     }
 
