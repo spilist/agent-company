@@ -274,24 +274,25 @@ fn exercise_queue(close_first: bool) {
             reply(&mut comments);
         }
         if turn == 2 {
-            // Fail each read once with Verify still active. A subsequent observation of
-            // the same run proves the holder resumed before anybody else could publish.
+            // Fail each read once with Verify still active, in pass order. Only the lane holder
+            // runs and a failed pass reads nothing more, so each next failure proves the holder
+            // resumed: a new holder would stop at its own lookup. The same run then resumes.
             for prefix in [
-                "actions/workflows/verify.yml/runs?event=pull_request",
-                "pulls/7",
                 "pulls?",
+                "pulls/7",
+                "actions/workflows/verify.yml/runs?event=pull_request",
             ] {
-                let before = pending();
                 fs::write(root.join("staging"), prefix).unwrap();
                 fs::rename(root.join("staging"), root.join("fail-read")).unwrap();
                 wait(&root, "failed GitHub read", || {
                     root.join("read-failed").exists()
                 });
                 fs::remove_file(root.join("read-failed")).unwrap();
-                wait(&root, "same Verify run resumed", || pending() > before);
-                assert_eq!(lane(), vec![current.to_owned()]);
-                assert_eq!(branches().lines().count(), turn + 1);
             }
+            let before = pending();
+            wait(&root, "same Verify run resumed", || pending() > before);
+            assert_eq!(lane(), vec![current.to_owned()]);
+            assert_eq!(branches().lines().count(), turn + 1);
         }
         save(
             "jobs",
