@@ -336,7 +336,7 @@ test('finished tasks retain their result when their conversation has no assigned
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
     await page.locator(`article[data-thread="${cases[0].task}"]`).click(); await page.getByText(/^Work · /).click();
     await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', `https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12&from=${encodeURIComponent(page.url())}`);
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });
 
 test('registered provider identity is visible before its pane is observed', async ({ page }) => {
@@ -469,5 +469,5 @@ test('An open conversation opens the pane of its receiver inside the board, asks
     await expect(page.locator('.terminal-panel')).toBeHidden();
     await expect(pane.getByRole('link', { name: 'Open the terminal' })).toBeVisible();
     await expect(page).toHaveURL(address);
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });

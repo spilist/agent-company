@@ -73,7 +73,7 @@ test('explorer links to overlord for changes in the same tab, and only when over
     await expect(drawer.getByRole('link', { name: '변경사항 보기' })).not.toHaveAttribute('target', /.*/);
     await drawer.getByRole('button', { name: 'README.md' }).click();
     await expect(drawer.getByRole('link', { name: '변경사항 보기' })).toBeVisible();
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });
 
 test('phone search opens a nested image preview', async ({ page }) => {
