@@ -1,4 +1,5 @@
 use super::{Path, Result, command, env, fs, output, prepare, run};
+use rustix::fs::{Access, AtFlags, CWD, accessat};
 use sha2::{Digest, Sha256};
 use std::{io::Write, os::unix::fs::PermissionsExt, time::Duration};
 use tempfile::NamedTempFile;
@@ -155,7 +156,7 @@ pub fn nose() -> Result<Option<String>> {
     };
     let path = home.join(".cargo/bin/nose");
     let hash = fs::read_to_string(&pin)?;
-    if !path.is_file() || path.metadata()?.permissions().mode() & 0o111 == 0 {
+    if !path.is_file() || accessat(CWD, &path, Access::EXEC_OK, AtFlags::EACCESS).is_err() {
         return Err(format!("Missing executable {}", path.display()).into());
     }
     let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;

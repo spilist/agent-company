@@ -253,7 +253,7 @@ The former `nose.ignore.json` exception list held line-position hashes (`family_
 Repeated source bodies alone do not establish one semantic owner: the reviewer judges sharing from the diff and semantics, and any retention rationale is recorded as a review annotation rather than a tracked list; use the selected executable with `query crates 'all' id=ID full` to open one finding's source comparison.
 To pin a local build, install it at `~/.cargo/bin/nose` and store its verified SHA-256 alone in `~/.config/agent-company/nose.sha256`.
 Bootstrap and doctor require that executable while the pin exists. Structural checks use it directly, even when a checkout already contains another version.
-A missing or mismatched executable stops the check. Findings remain advisory.
+A missing or mismatched executable, or one the current user cannot execute, stops the check. Findings remain advisory.
 Hosts without a local pin use the release archive.
 Cargo-shear checks dependency declarations without rewriting them; it does not establish architecture boundaries between future crates.
 Cargo-deny checks the locked dependency graph with all features enabled against RustSec advisories and the declared registry/Git sources; a failed fetch is not a passing advisory check.
