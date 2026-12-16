@@ -37,6 +37,9 @@ pub struct ThreadView {
     pub thread: Thread,
     pub status: Status,
     pub interpretation: Option<Interpretation>,
+    /// The tasks `work` made from this conversation, each with its last take and result.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub derived: Vec<super::derived::Derived>,
 }
 
 #[derive(Debug, Serialize)]
