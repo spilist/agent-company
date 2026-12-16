@@ -52,10 +52,13 @@ test('an untouched seat form follows another writer but an older edit cannot rep
   const fixture = new Fixture();
   try {
     await fixture.start();
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(Date.now() + 1000));
     await fixture.connect(page);
     await openSettings(page);
     // The writer updates behind the form's back before the edit.
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'From elsewhere', expected: 0 });
+    await page.clock.fastForward(3000);
     await expect(seatHead(page)).toContainText(/On, skipping muse/, { timeout: 15000 });
     const form = await seatForm(page);
     await expect(form.getByLabel('On', { exact: true })).toBeChecked();
@@ -74,16 +77,18 @@ test('an untouched seat form follows another writer but an older edit cannot rep
     await form.getByLabel('On', { exact: true }).uncheck();
     await form.getByLabel('Reason').fill('Turn it off from here');
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['codex'], reason: 'From phone', expected: 2 });
+    await page.clock.fastForward(3000);
     await expect(seatHead(page)).toContainText(/On, skipping codex/, { timeout: 15000 });
     const refused = page.waitForResponse('**/api/commands');
+    // The refusal must reveal a further update without a polling tick.
+    await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['claude'], reason: 'Second update', expected: 3 });
     await save.click();
     const response = await refused;
     expect(response.request().postDataJSON().command).toMatchObject({ operation: 'seat_loop', expected: 2, enabled: false });
     expect(response.status()).toBe(409);
     await expect(page.getByText(/Seat loop changed since this page loaded/)).toBeVisible();
-    await page.waitForEvent('requestfinished', request => request.url().endsWith('/api/state'));
-    await expect(seatHead(page)).toContainText(/On, skipping codex/);
-    expect(fixture.show().seat).toMatchObject({ enabled: true, skip: ['codex'], version: 3 });
+    await expect(seatHead(page)).toContainText(/On, skipping claude/);
+    expect(fixture.show().seat).toMatchObject({ enabled: true, skip: ['claude'], version: 4 });
   } finally {
     await fixture.close();
   }
