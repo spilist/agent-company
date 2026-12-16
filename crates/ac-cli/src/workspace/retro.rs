@@ -319,16 +319,21 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
 /// a missing or expired reading says so instead of passing for "nothing to judge".
 fn test_review(db: &Connection) -> Result<String> {
     // Freshness is the board's own rule, so the retro and the board never disagree.
-    let latest = super::readings::all(db)?
-        .into_iter()
-        .filter(|c| c.subject == "mutation test review")
-        .max_by(|a, b| a.observed_at.cmp(&b.observed_at));
-    let line = match latest {
-        None => "관측되지 않았습니다: 일일 변이 실행의 테스트 검토 읽기가 없습니다.".to_owned(),
+    let readings = super::readings::all(db)?;
+    let line = |subject: &str| match readings
+        .iter()
+        .filter(|c| c.subject == subject)
+        .max_by_key(|c| &c.observed_at)
+    {
+        None => "관측되지 않았습니다".to_owned(),
         Some(c) if c.stale => format!("만료된 읽기 ({}): {}", c.observed_at, c.summary),
         Some(c) => format!("{} ({}): {}", c.reported.name(), c.observed_at, c.summary),
     };
-    Ok(format!("일일 테스트 검토\n- {line}"))
+    Ok(format!(
+        "일일 테스트 검토\n- {}\nOverlord 양방향 점검\n- {}\n메인은 새 변경과 열린 PR을 대조하고 도입·독립 기여·보류 근거를 남기세요. 미관측이면 양쪽을 직접 확인하세요.",
+        line("mutation test review"),
+        line("Overlord exchange")
+    ))
 }
 
 fn section(name: &str, items: &[String]) -> String {

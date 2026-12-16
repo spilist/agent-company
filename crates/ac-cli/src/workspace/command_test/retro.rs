@@ -31,7 +31,8 @@ fn review(w: &Workspace, key: &str, valid: u64, summary: &str) {
         key,
         "worker-a",
         json!({"operation":"observe","valid_seconds":valid,"readings":[
-        {"subject":"mutation test review","level":"attention","summary":summary}]}),
+        {"subject":"mutation test review","level":"attention","summary":summary},
+        {"subject":"Overlord exchange","level":"unknown","summary":"upstream unavailable"}]}),
     );
 }
 
@@ -249,6 +250,11 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     review(&w, "review-read", 86400, reviewed);
     let second = next_retro(&mut w);
     assert!(second.contains("- attention ("), "{second}");
+    assert!(
+        second.contains("Overlord 양방향 점검\n- unknown (")
+            && second.contains("upstream unavailable"),
+        "{second}"
+    );
     assert!(second.contains(reviewed), "{second}");
     assert!(
         second.contains("rebase · 누적 2건 · ws-manual-task/old, ws-queued-task/same-second"),

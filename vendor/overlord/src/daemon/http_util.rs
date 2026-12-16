@@ -58,13 +58,13 @@ pub(super) fn query(url: &str) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-pub(super) fn add_header(resp: &mut Resp, name: &str, value: &str) {
+pub(super) fn add_header<R: Read>(resp: &mut Response<R>, name: &str, value: &str) {
     if let Ok(h) = Header::from_bytes(name, value) {
         resp.add_header(h);
     }
 }
 
-pub(super) fn with_headers(mut resp: Resp, headers: &[(&str, &str)]) -> Resp {
+pub(super) fn with_headers<R: Read>(mut resp: Response<R>, headers: &[(&str, &str)]) -> Response<R> {
     for &(name, value) in headers {
         add_header(&mut resp, name, value);
     }
@@ -106,11 +106,14 @@ pub(super) fn with_mutation<T: serde::de::DeserializeOwned>(
     }
 }
 
-pub(super) fn add_cors_headers(resp: &mut Resp, origin: &str) {
+pub(super) fn add_cors_headers<R: Read>(resp: &mut Response<R>, origin: &str) {
     for (k, v) in [
         ("Access-Control-Allow-Origin", origin),
         ("Access-Control-Allow-Methods", "GET, POST"),
-        ("Access-Control-Allow-Headers", "content-type, x-overlord"),
+        (
+            "Access-Control-Allow-Headers",
+            "content-type, x-overlord, if-none-match",
+        ),
         ("Access-Control-Max-Age", "600"),
         ("Vary", "Origin"),
     ] {
@@ -156,7 +159,7 @@ pub(super) fn is_embed(path: &str) -> bool {
 }
 
 /// `ancestor` is the board's origin for the embedded terminal screen, and `None` everywhere else.
-pub(super) fn add_security_headers(resp: &mut Resp, immutable: bool, ancestor: Option<&str>) {
+pub(super) fn add_security_headers<R: Read>(resp: &mut Response<R>, immutable: bool, ancestor: Option<&str>) {
     let cc = if immutable {
         "public, max-age=31536000, immutable"
     } else {
