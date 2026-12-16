@@ -252,16 +252,76 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     );
     assert!(
         plan.iter()
-            .any(|line| line.starts_with("SEARCH p USING PRIMARY KEY")),
+            .any(|line| line.starts_with("SEARCH p USING PRIMARY KEY (comment=")),
         "{plan:?}"
     );
     assert!(
         !plan.iter().any(|line| line.starts_with("SCAN ")
             && matches!(
                 line.split_whitespace().nth(1),
-                Some("r" | "a" | "d" | "workspace_requests")
+                Some("r" | "a" | "p" | "workspace_requests")
             )),
         "{plan:?}"
+    );
+    // The 17129801 regression searched delivery documents per message through a route index
+    // that cannot narrow a dense conversation, a plan shape the checks above accept. Count the
+    // compiled cursors instead: attempts are read by the one collection per scan, and the
+    // selection reads only its keyed result.
+    let roots: Vec<(i64, String)> = db
+        .prepare("SELECT rootpage,type FROM sqlite_schema WHERE tbl_name='workspace_deliveries'")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let opened = |sql: &str, params: &[&str], kinds: &[&str]| {
+        let mut explain = db.prepare(&format!("EXPLAIN {sql}")).unwrap();
+        let ops = explain.query_map(rusqlite::params_from_iter(params), |r| {
+            Ok((
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        });
+        ops.unwrap()
+            .map(Result::unwrap)
+            .filter(|(op, root, schema)| {
+                matches!(op.as_str(), "OpenRead" | "ReopenIdx")
+                    && *schema == 0
+                    && roots
+                        .iter()
+                        .any(|(r, k)| r == root && kinds.contains(&k.as_str()))
+            })
+            .count()
+    };
+    let unread = format!("SELECT COUNT(*) {UNREAD}");
+    assert_eq!(opened(&unread, &["t1", "worker-a"], &["table", "index"]), 0);
+    assert_eq!(opened(super::prior::COLLECT, &[], &["table", "index"]), 1);
+    // One cursor can still loop once per message, so attempts must be the first loop of their
+    // branch and outside any correlated subquery.
+    let collect: Vec<(i64, i64, String)> = db
+        .prepare(&format!("EXPLAIN QUERY PLAN {}", super::prior::COLLECT))
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(3)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let (id, parent, _) = collect
+        .iter()
+        .find(|row| row.2 == "SCAN d")
+        .unwrap_or_else(|| panic!("{collect:?}"));
+    let looped =
+        |row: &&(i64, i64, String)| row.2.starts_with("SCAN ") || row.2.starts_with("SEARCH ");
+    let first = collect.iter().filter(looped).find(|row| row.1 == *parent);
+    let mut above = std::iter::successors(Some(*parent), |p| {
+        collect.iter().find(|row| row.0 == *p).map(|row| row.1)
+    });
+    assert!(first.is_some_and(|row| row.0 == *id), "{collect:?}");
+    assert!(
+        !above.any(|p| collect
+            .iter()
+            .any(|row| row.0 == p && row.2.starts_with("CORRELATED"))),
+        "{collect:?}"
     );
 }
 

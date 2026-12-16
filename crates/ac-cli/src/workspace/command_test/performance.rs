@@ -93,7 +93,7 @@ fn check_installation(key: &str, legacy: bool) {
     install(&w, 850, origin.as_str().unwrap());
 
     let mut slow = latest(&series);
-    assert!(slow["ms"].as_f64().unwrap() > 450.0, "{slow}");
+    assert!(slow["ms"].as_f64().unwrap() > 825.0, "{slow}");
     let task = format!("ws-state-build-{}", slow["id"].as_str().unwrap());
     let mut replay = slow.clone();
     if legacy {
@@ -195,7 +195,7 @@ fn check_installation(key: &str, legacy: bool) {
         work["revisions"][0]["requirements"]
             .as_str()
             .unwrap()
-            .contains("300.000 ms")
+            .contains("550.000 ms")
     );
     assert!(
         view["threads"]
@@ -241,7 +241,8 @@ fn prepare(w: &mut Workspace) -> std::path::PathBuf {
         .as_secs();
     fs::write(
         &series,
-        format!("{}\n", json!({"rev":"previous","ms":300,"at":now})),
+        // An 850 ms hold stays above 1.5x; an undelayed read (35-45 ms here) stays far below it.
+        format!("{}\n", json!({"rev":"previous","ms":550,"at":now})),
     )
     .unwrap();
     series
@@ -332,14 +333,24 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
         .unwrap()
         .to_owned();
     let series = prepare(&mut w);
+    let [opening, recovery] = ["a", "b"].map(|digit| digit.repeat(32));
     if backlog {
-        install(&w, 850, &origin);
-        install(&w, 175, &origin);
+        // A valid incident and its recovery await delivery, as two upgrades would leave them.
+        // Fixed measurements keep the recovery below 1.5x the baseline under any machine load.
+        let mut row = latest(&series);
+        let baseline =
+            json!({"origin":origin,"id":opening,"rev":"previous","ms":row["ms"],"at":row["at"]});
+        let event = |id: &str, ms, recovered| json!({"id":id,"rev":"installed","at":row["at"],"ms":ms,"baseline":baseline,"recovered":recovered});
+        let pending = json!([event(&opening, 900, false), event(&recovery, 550, true)]);
+        row["state"] = json!({"paused":false,"active":null,"pending":pending});
+        // The state rides on the latest sample's row, here the recovery.
+        (row["id"], row["rev"]) = (json!(recovery), json!("installed"));
+        fs::write(&series, format!("{row}\n")).unwrap();
     }
     let error = install(&w, 850, "missing-task");
     assert!(error.contains("Invalid AC_PERF_ORIGIN"), "{error}");
     let invalid = latest(&series);
-    assert!(invalid["ms"].as_f64().unwrap() > 450.0);
+    assert!(invalid["ms"].as_f64().unwrap() > 825.0);
     assert_eq!(
         invalid["state"]["pending"].as_array().unwrap().len(),
         if backlog { 2 } else { 0 }
@@ -384,16 +395,20 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
             .any(|t| t["reference"] == format!("ac:thread:{origin}") && t["id"] == expected)
     );
     if backlog {
-        let prior = invalid["state"]["pending"][0]["id"].as_str().unwrap();
-        let task = format!("ws-state-build-{prior}");
-        assert!(tasks.iter().any(|t| t["id"] == task));
+        let task = format!("ws-state-build-{opening}");
         assert!(
-            view["comments"]
-                .as_array()
-                .unwrap()
+            tasks
                 .iter()
-                .any(|c| c["thread"] == task
-                    && c["body"].as_str().unwrap().contains("Recovery measurement"))
+                .any(|t| t["id"] == task && t["reference"] == format!("ac:thread:{origin}"))
         );
+        let recovered: Vec<_> = view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| c["body"].as_str().unwrap().contains("Recovery measurement"))
+            .collect();
+        assert_eq!(recovered.len(), 1, "{recovered:?}");
+        assert_eq!(recovered[0]["thread"], task);
+        assert!(recovered[0]["body"].as_str().unwrap().contains(&recovery));
     }
 }
