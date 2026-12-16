@@ -432,7 +432,7 @@ test('a phone first view names its account in the position kept for a version re
     await f.start();
     await f.connect(page);
     await page.goto(f.origin + '/agent-company/');
-    await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
+    await expect(f.fullBoardButton(page)).toBeVisible();
     // Read the position as the reloaded page starts, before the page consumes it.
     await page.addInitScript(() => { (window as { kept?: string | null }).kept = sessionStorage.getItem('ac.release.position'); });
     let change = true;
