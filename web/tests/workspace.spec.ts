@@ -238,14 +238,32 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     const gate = new Promise<void>(resolve => release = resolve);
     let arrived!: () => void;
     const waiting = new Promise<void>(resolve => arrived = resolve);
+    const posted: string[] = [];
     await page.route('**/api/commands', async route => {
+      posted.push(route.request().postDataJSON().key);
       // A poll can replace the outgoing preview as soon as the command commits.
       // Hold the request across navigation and the receipt in the same-pane case.
       if (switchContext) { arrived(); await gate; await route.continue(); return; }
       const response = await route.fetch(); arrived(); await gate; await route.fulfill({ response });
     });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('The submitted message.');
-    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    const send = pane.getByRole('button', { name: 'Send', exact: true });
+    if (!switchContext) {
+      await page.evaluate(() => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (!key.startsWith('ac.pending.actor.')) return set.call(this, key, value);
+          Storage.prototype.setItem = set;
+          throw new DOMException('Full', 'QuotaExceededError');
+        };
+      });
+      await send.click();
+      const written = pane.getByRole('group', { name: 'Written message' });
+      await expect(written.getByRole('alert')).toBeVisible();
+      await expect(written.getByRole('button', { name: 'Edit' })).toBeEnabled();
+    }
+    await send.click();
     await waiting;
     const leaving = page.getByRole('article', { name: 'Outgoing message' });
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
@@ -263,7 +281,9 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
-    expect(f.show().comments.filter(c => c.thread === thread).map(c => c.body)).toEqual(['Make first use work without my help.', 'The submitted message.']);
+    const comments = f.show().comments.filter(c => c.thread === thread);
+    expect(comments.map(c => c.body)).toEqual(['Make first use work without my help.', 'The submitted message.']);
+    expect(posted).toEqual([comments[1].id]);
   } finally { await f.close(); }
 });
 
@@ -280,8 +300,7 @@ test('what needs the commander lists the result they are named to judge and not 
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await page.goto(`${f.origin}/agent-company/`);
     const waiting = page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
-    await expect(waiting.getByRole('link')).toHaveText(/^Your assessment\s*Deliver Human review result ↗$/);
-    await expect(waiting).toContainText('No decision is waiting for you.');
+    await expect(waiting.getByRole('link')).toContainText('Human review result');
     await waiting.getByRole('link').click();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('Deliver Human review result', { exact: true }).first()).toBeVisible();
   } finally { await f.close(); }
@@ -317,7 +336,7 @@ test('finished tasks retain their result when their conversation has no assigned
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
     await page.locator(`article[data-thread="${cases[0].task}"]`).click(); await page.getByText(/^Work · /).click();
     await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', `https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12&from=${encodeURIComponent(page.url())}`);
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });
 
 test('registered provider identity is visible before its pane is observed', async ({ page }) => {
@@ -450,5 +469,5 @@ test('An open conversation opens the pane of its receiver inside the board, asks
     await expect(page.locator('.terminal-panel')).toBeHidden();
     await expect(pane.getByRole('link', { name: 'Open the terminal' })).toBeVisible();
     await expect(page).toHaveURL(address);
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });

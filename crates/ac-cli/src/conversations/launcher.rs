@@ -240,6 +240,51 @@ pub(super) fn launch(provider: &str, pending: bool) {
     }
 }
 
+// Only for an entire released checkout being discarded under the slot lock.
+// A generation is sealed against unlink. The configured slot root may be reached
+// through links like any configured path; never follow one from there into the
+// old `tree`, nor change the mode of a payload (which may have other hard links).
+pub(crate) fn retire_slot_hooks(root: &Path, tree: &Path) -> Result<()> {
+    use rustix::fs::{AtFlags, Dir, Mode, OFlags, fchmod, open, openat, unlinkat};
+
+    let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+    let mut tools = open(root, OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())?;
+    for part in tree.join(".tools").iter() {
+        let Ok(next) = openat(&tools, part, flags, Mode::empty()) else {
+            return Ok(());
+        };
+        tools = next;
+    }
+    let Ok(root) = openat(&tools, "context-generations", flags, Mode::empty()) else {
+        return Ok(());
+    };
+    if let Err(err) = unlinkat(&tools, "context-current", AtFlags::empty())
+        && err != rustix::io::Errno::NOENT
+    {
+        return Ok(()); // No detachable selector. Let normal tree removal decide.
+    }
+    for entry in Dir::read_from(&root)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if !name.to_bytes().starts_with(b"gen.") {
+            continue;
+        }
+        let Ok(dir) = openat(&root, name, flags, Mode::empty()) else {
+            continue;
+        };
+        let dir = File::from(dir);
+        let meta = dir.metadata()?;
+        if meta.uid() == rustix::process::geteuid().as_raw() && meta.mode() & 0o7777 == 0o555 {
+            fchmod(&dir, Mode::from_raw_mode(0o755))?;
+            for file in ["ac-context", "binary.manifest", "source.manifest"] {
+                let _ = unlinkat(&dir, file, AtFlags::empty());
+            }
+            fchmod(&dir, Mode::from_raw_mode(0o555))?;
+        }
+    }
+    Ok(())
+}
+
 fn prune(current: &Path) -> Result<()> {
     let mut paths = vec![];
     for dir in fs::read_dir(GENERATIONS)? {

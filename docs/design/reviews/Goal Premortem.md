@@ -25,7 +25,10 @@ The comparison measures acceptance only.
 It cannot establish deployment or product effect.
 
 The first check targets reports awaiting judgment for at least three hours, even when another task progressed.
-Two samples at least three hours apart with the same ready task, revision and generation give main one pickup check in `checks`.
+Two consecutive samples must show the same ready task, revision and generation.
+Main gets one pickup check in `checks` once that task has been ready for three hours.
+The clock starts at the current revision or at the rejection that returned this generation of the revision to ready.
+A late first sample can shorten the time between observations without changing when the task became ready.
 An open question pauses the check, and so does a thread hold, which keeps the work out of the pool. Main checks the machine's eligibility and slot holds before intervening.
 A take, revision or later generation retires the old notice before delivery. No machine is selected by this check.
 A running sortie seen without a report in samples at least three hours apart gets one progress check in `checks`.

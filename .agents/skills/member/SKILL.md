@@ -50,28 +50,28 @@ Leave `.worker/.ac/` to the controller. Write each request as a file in `.worker
 
 When the task cannot be taken, comment why (show-only) and stop.
 
-## OpenCode corrections
+## Task corrections
 
-OpenCode workers read incoming messages themselves after taking the task, after design, and again immediately before reporting. Repeat after long checks or a restart. Refresh `show` and read the full text on every assigned task conversation. Use your registered session name from the prompt as SESSION.
+Every worker reads incoming messages after taking the task, after design, immediately after long checks or a restart, and again just before reporting. Refresh `show` once per checkpoint and read the full text on every assigned task conversation from that snapshot. Include older posts that may have been edited. A recent-message window can miss a correction. Use your registered session name from the prompt as SESSION.
 
 ```sh
 AC workspace show ENDPOINT KEY > .worker/show.json
 jq --arg t TASK --arg s SESSION '[.threads[] | select(.session==$s and .target=={kind:"task",id:$t}) | .id] as $threads | .comments[] | select(.actor!=$s and (.thread as $id | $threads | index($id))) | {thread,id,actor,body,images,digest:(.amended.digest // .source.snapshot)}' .worker/show.json
 ```
 
-Open attachments and apply corrections before continuing. For each incoming instruction you read, send a separate request through `AC workspace apply ENDPOINT KEY FILE` using the thread, ID and digest from that same reading. Save the request in `.worker/` with a fresh key for each version.
+Open attachments and apply corrections before continuing. For each new instruction or changed version you read, send a separate request through `AC workspace apply ENDPOINT KEY FILE` using the thread, ID and digest from that same reading. Save the request in `.worker/` with a fresh key for each version.
 
 ```json
 {"key":"READ_KEY","command":{"operation":"acknowledge","thread":"THREAD","comment":"ID","digest":"DIGEST"}}
 ```
 
-Never acknowledge from a list of IDs alone or on behalf of another worker. A send can temporarily clear pending input. If a report names a missing read, refresh, read and handle that exact message, acknowledge the version you read and retry with current evidence. See [worker delivery](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>).
+A report needs your explicit acknowledgement of each selected main or commander text posted or amended since take. OpenCode also needs every other selected current text, including earlier history. Never acknowledge from IDs alone or for another worker. Delivery can clear pending input without recording your read. If refused, refresh once for the whole list, read and handle each missing text, acknowledge each version you read and recheck affected work before retrying with current evidence. See [worker delivery](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>).
 
 ## Work
 
 - Follow [delivery by destination](../../../docs/Landing.md) before writing anything. The branch, verification and commit steps below apply only to repository changes. Work on a new branch for those changes and keep all files inside this checkout.
 - Your CLI asks nothing, so before an act that cannot be undone (rewriting pushed history, deleting a store or anything outside the checkout, sending or publishing beyond the ac worker permission in Finish, spending money), stop and raise it as a `comment` (show-only) on the task's thread as the commander's decision, naming the act and the alternative, and continue with what does not depend on it.
-- Verify as [development](../../../docs/Development.md) says: the affected checks while iterating, `cargo xtask verify` once on the final candidate. For a pre-migration branch that still has the root Makefile, run its `make verify` and record that command until the branch integrates the Rust runner. The `report` must carry `gate` with `status` `pass` when the applicable full command ran to completion and passed, `fail` when that command ran and failed, or `not_run` when it did not run, each with a nonblank `observation` naming the command and result; the machine accepts an omitted gate and records `not_run`, checks only that a supplied gate carries a nonblank observation, and never proves the run, and the consumer may re-run the applicable command on `assess`.
+- Verify as [development](../../../docs/Development.md) says: the affected checks while iterating, `cargo xtask verify` once on the final candidate, started as a background task or session of your CLI so you keep its handle; stop a run only through the task or session your CLI returned for it, never by a name, pattern, age, working directory, or a PID or group number you noted, and when your wait for it timed out, wait on that handle again, leave every other run alone and start another only once the handle shows yours ended; if your CLI no longer knows the handle, stop nothing, start nothing and report the gate `not_run` saying so. For a pre-migration branch that still has the root Makefile, run its `make verify` and record that command until the branch integrates the Rust runner. The `report` must carry `gate` with `status` `pass` when the applicable full command ran to completion and passed, `fail` when that command ran and failed, or `not_run` when it did not run, each with a nonblank `observation` naming the command and result; the machine accepts an omitted gate and records `not_run`, checks only that a supplied gate carries a nonblank observation, and never proves the run, and the consumer may re-run the applicable command on `assess`.
 - How is yours to decide: your CLI's subagents for independent parts, or the [interactive-choice skill](../interactive-choice/SKILL.md) for interactive session or one-shot run per step.
 - A part that needs its own copy claims a [work slot](../../../docs/Development.md#disk) and releases it.
 - Read what a subagent returns before it enters your report; it is your result.

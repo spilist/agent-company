@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
+import { Fixture } from './workspace-fixture.ts';
 import { kept, message, open, pane, shot, started } from './comment-fixture.ts';
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -239,6 +240,11 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
     });
     await expect(field).toHaveValue('aaaaaa');
     await expect.poll(() => writes.jsonValue()).toEqual(['aaaaaa']);
+    // Refresh the conversation between edits. Even a page hide must not replay the first save.
+    await f.apply('fixture-codex', { operation: 'comment', thread: f.show().comments[0].thread, body: 'A reply during the pause.' });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(pane(page).getByText('A reply during the pause.', { exact: true })).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     await key('Switch language · hold or swipe up for Emoji / Math').tap();
     await key('ㅎ').tap();
     await expect(field).toHaveValue('aaaaaaㅎ');
@@ -320,5 +326,91 @@ test('Backspace with another finger cannot commit or duplicate a pending letter'
       await expect(field).toHaveValue(expected);
       if (action === 'pointercancel') await field.tap();
     }
+  } finally { await f.close(); }
+});
+
+test('phone home sends through a stale poll and replays only the request whose receipt was lost', async ({ page }, info) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    const views: string[] = [], posts: string[] = [];
+    page.on('request', request => {
+      if (request.url().endsWith('/api/state')) views.push(request.headers()['ac-view']!);
+      if (request.url().endsWith('/api/commands')) posts.push(request.postData()!);
+    });
+    await page.goto(f.origin + '/agent-company/');
+    await page.getByLabel('Access key', { exact: true }).fill(f.token);
+    await page.getByRole('button', { name: 'Connect', exact: true }).tap();
+    const form = page.getByRole('form', { name: 'New request composer' });
+    const input = form.getByRole('textbox'), send = form.getByRole('button', { name: 'Send', exact: true });
+    await expect(form).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText('No decision is waiting for you.')).toBeInViewport();
+    const photo = await page.screenshot({ path: info.outputPath('home.png') });
+    await input.tap();
+    await input.fill('One request');
+    const posted = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>();
+    // Delay delivery to the application even if the browser already finished the fetch.
+    await page.evaluate(async () => {
+      const fetch = window.fetch, held = Promise.withResolvers<void>(), arrived = Promise.withResolvers<void>();
+      window.addEventListener('release-poll', () => held.resolve(), { once: true });
+      window.fetch = async (...args) => {
+        const response = await fetch(...args);
+        if (response.url.endsWith('/api/state')) {
+          window.fetch = fetch;
+          arrived.resolve();
+          await held.promise;
+        }
+        return response;
+      };
+      window.dispatchEvent(new Event('online'));
+      await arrived.promise;
+    });
+    await page.route('**/api/commands', async route => {
+      const response = await route.fetch();
+      posted.resolve();
+      await answer.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await send.tap();
+    await posted.promise;
+    await input.tap();
+    await input.fill('Next request');
+    answer.resolve();
+    await expect(page.getByText('Request received.', { exact: true })).toBeInViewport();
+    await page.evaluate(() => window.dispatchEvent(new Event('release-poll')));
+    await expect.poll(() => views.length).toBeGreaterThanOrEqual(3);
+    await expect(input).toHaveValue('Next request');
+    await expect(page).toHaveURL(f.origin + '/agent-company/');
+    await page.screenshot({ path: info.outputPath('receipt.png') });
+    expect(views.every(view => view === 'first')).toBe(true);
+
+    // Lose the response after commit. Hold the detailed read so its reason is observable.
+    const board = Promise.withResolvers<void>();
+    await page.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] === 'board') await board.promise;
+      await route.continue();
+    });
+    await page.route('**/api/commands', async route => {
+      await route.fetch();
+      await route.abort();
+    }, { times: 1 });
+    await form.locator('input[type=file]').setInputFiles({ name: 'home.png', mimeType: 'image/png', buffer: photo });
+    await expect(form.getByLabel('Remove attached image')).toBeVisible();
+    await send.tap();
+    await expect(page.getByText(/Loading the full board to recover/)).toBeVisible();
+    await expect.poll(() => views.at(-1)).toBe('board');
+    board.resolve();
+    await expect(page.getByRole('region', { name: 'Everything else whiteboard' })).toBeVisible();
+    const retry = page.getByRole('button', { name: 'Retry saved submission' });
+    await retry.tap();
+    await input.fill('After recovery');
+    await send.tap();
+    await expect.poll(() => f.show().comments.map(c => c.body)).toEqual(['One request', 'Next request', 'After recovery']);
+    expect(posts).toHaveLength(4);
+    expect(posts[2]).toBe(posts[1]);
+    expect(f.show().comments[1]!.images).toHaveLength(1);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(form).toBeInViewport();
+    await page.screenshot({ path: info.outputPath('desktop.png') });
   } finally { await f.close(); }
 });

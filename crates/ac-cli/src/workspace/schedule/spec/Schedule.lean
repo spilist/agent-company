@@ -151,6 +151,15 @@ def sameObservation (samePhase sameEvent : Bool) : Bool := samePhase && sameEven
 theorem changed_event_starts_over (samePhase : Bool) :
     sameObservation samePhase false = false := by simp [sameObservation]
 
+/-- Only rejection of this generation on this revision reopens pickup without a revision. -/
+def datesPickup (rejected sameRevision sameGeneration : Bool) : Bool :=
+  rejected && sameRevision && sameGeneration
+
+theorem only_current_rejection_dates_pickup (rejected sameRevision sameGeneration : Bool) :
+    datesPickup rejected sameRevision sameGeneration = true ↔
+      rejected = true ∧ sameRevision = true ∧ sameGeneration = true := by
+  simp [datesPickup, and_assoc]
+
 /-- A progress check or report stays outstanding through a hold, delivery or receipt. -/
 def risk (age : Nat) (paused told routed : Bool) : String :=
   if paused then "paused"
@@ -190,7 +199,7 @@ theorem unpaused_report_or_pickup_keeps_board_step (ready : Bool) (step : String
     followUp false ready false step = step := by simp [followUp, present]
 
 def readable : String :=
-  "A periodic device is due once the clock reaches its next due time. A due device starts only when no run for it is dangling; a dangling run is uncertain and never refires. A finished run advances the next due by the stored interval. A duplicate record of the same due names the same run key and creates no second run. A restarted controller keeps the stored record, so a missed due fires once when no run is dangling or stays uncertain when one is. The goal premortem samples accepted work every three hours. An unpaused report waiting at least three hours gets one notice to main. The same unclaimed revision and generation or running sortie observed at least three hours apart gets one progress check unless paused. Posting is not assessment.\n"
+  "A periodic device is due once the clock reaches its next due time. A due device starts only when no run for it is dangling; a dangling run is uncertain and never refires. A finished run advances the next due by the stored interval. A duplicate record of the same due names the same run key and creates no second run. A restarted controller keeps the stored record, so a missed due fires once when no run is dangling or stays uncertain when one is. The goal premortem samples accepted work every three hours. An unpaused report waiting at least three hours gets one notice to main. An unpaused task still ready at two observations gets one pickup check after three hours from its current revision or matching rejection. The same running sortie observed at least three hours apart gets one progress check unless paused. Posting is not assessment.\n"
 
 def rustSource : String := ""
 

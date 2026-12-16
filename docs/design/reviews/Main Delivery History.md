@@ -47,7 +47,7 @@ Only an explicit decline on the current text invalidates it, and later messages 
 | Which retained attempts and hand acknowledgements count after a change of holder | [Recipient.lean](../../../crates/ac-cli/src/journal/spec/Delivery/Recipient.lean) defines `sameRoute` and `priorEvidence`. | [HTTP trials](../../../crates/ac-cli/src/workspace/command_test/delivery_relief.rs) exercise observation, refusal and transport uncertainty. |
 | Which messages reach a successor and whose reply settles the conversation | The same specification defines `incoming` and `responder`. | [Handoff fixtures](../../../crates/ac-cli/src/workspace/command_test/handoff.rs) cross role changes, worker assignments and returns. |
 | Which outcome invalidates the current instruction | [Delivery.lean](../../../crates/ac-cli/src/journal/spec/Delivery.lean) defines `invalidates`. | The handoff fixtures compare a resolution, a decline and an amendment. |
-| Request order, role intervals and stored attempt identity | [SQLite projection](../../../crates/ac-cli/src/workspace/delivery/main_history.sql) and [Rust adapter](../../../crates/ac-cli/src/workspace/delivery/store/prior.rs) read the journal and materialize the generated decisions per connection. Only the store can observe row identity and query costs. | The dense fixture challenges contradictory rows and measures a successor's read. |
+| Request order, role intervals and stored attempt identity | [SQLite projection](../../../crates/ac-cli/src/workspace/delivery/main_history.sql) and [Rust adapter](../../../crates/ac-cli/src/workspace/delivery/store/prior.rs) read the journal and materialize the generated decisions per connection. Only the store can observe row identity and query costs. | The handoff fixture challenges contradictory rows; the store fixture permits one read of the retained attempt during a pending scan. |
 | Tool reminder and local lock | [Busy receiver design](<../Reaching A Busy Receiver.md#rule-placement>) assigns eligibility to Lean and the lock to the filesystem. | [Hook processes](../../../crates/ac-cli/src/workspace/command_test/hook.rs) race over one changed list. |
 
 The existing claim and undo transaction still owns concurrent sends.
@@ -59,6 +59,7 @@ The [handoff tests](../../../crates/ac-cli/src/workspace/command_test/handoff.rs
 The [controller test](../../../crates/ac-cli/src/workspace/command_test/delivery_relief.rs) records an attempt, rotates through vacancy and checks the stand-in receiver's second text.
 The [browser test](../../../web/tests/input-status.spec.ts) checks the original receipt, visible reply obligation, later reply and renewed waiting after an edit.
 The SQL plan test checks indexed reads of request history and collected delivery evidence inside the selection.
+The [store test](../../../crates/ac-cli/src/workspace/delivery/store/tests.rs) follows the same handoff through a main route with two messages in one retained attempt and a third message still due.
 These fixtures establish producer and consumer behavior in isolation.
 They do not establish live pane identity, hook trust, model comprehension or the semantic adequacy of a response.
 Independent critique is warranted before landing because missing a real input would be worse than a duplicate.
@@ -77,10 +78,19 @@ The distinguishing event is a committed undo, which removes the attempt and rest
 The previous query also looked inside every candidate delivery document for each comment on a dense route.
 An index on session, thread and generation could not narrow this search when all three were shared.
 The new scan collects one entry per previously held message in a connection-local temporary table and refreshes it even if the request log has not moved, since an undo writes only delivery state.
-The stress fixture uses 1,500 automated posts and 1,500 earlier attempts in one conversation under a real successor bind.
+The stress fixture used 1,500 automated posts and 1,500 earlier attempts in one conversation under a real successor bind.
 It also checks that contradictory attempt IDs, thread IDs, session IDs, provider IDs, generations and text digests leave input eligible.
 Three isolated debug CLI reads on that workload took a median 17.92 seconds at `17129801` and 0.94 seconds with the new query.
 Both runs left the single unread commander message pending.
+Its three-second bound later failed under machine load at 3.101 seconds with the query unchanged.
+Reintroducing the per-message search through the route index passed the plan shape check and took 14.75 seconds against that bound.
+The process fixture now keeps one consistent and six contradictory attempts without a clock.
+
+The first replacement inspected compiled cursors and required a literal `SCAN d` in the collection plan.
+The plan described one statement, so it could miss repeated executions by the caller in `delivery/store/prior.rs` and reject an equivalent alias.
+The store fixture instead exposes the single attempt through a temporary view that rejects a second visit during `pending`.
+The successor must receive only the third message.
+This checks repeated reads on the tested connection and route. It cannot detect work on a separate connection or repeated parsing of a document already in memory.
 
 ## Older journals
 

@@ -258,3 +258,34 @@ pub fn image(endpoint: &str, credential: &Path, id: &str, output: &Path) -> Resu
     file.sync_all()?;
     Ok(())
 }
+
+// The hook may display this error in a terminal. Keep paths, headers and bodies private.
+pub(super) fn hook(
+    endpoint: &str,
+    credential: &Path,
+    route: &str,
+    payload: Value,
+) -> std::result::Result<Value, String> {
+    let problem = |error| match error {
+        ureq::Error::Timeout(_) => "Controller timed out after 2 seconds.",
+        ureq::Error::Json(_) => "Invalid controller JSON.",
+        _ => "Controller request failed.",
+    };
+    let (http, url, key) = connection(endpoint, credential, route, 2)
+        .map_err(|_| "Local endpoint or credential is unavailable.")?;
+    let mut response = http
+        .post(&url)
+        .header("authorization", &key)
+        .send_json(payload)
+        .map_err(problem)?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Controller returned HTTP {}.",
+            response.status().as_u16()
+        ));
+    }
+    response
+        .body_mut()
+        .read_json()
+        .map_err(|e| problem(e).to_owned())
+}
