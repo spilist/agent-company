@@ -264,20 +264,19 @@ fn an_amendment_belongs_to_its_message_conversation_and_moment_and_is_never_blan
 }
 
 #[test]
-fn opencode_reports_only_after_reading_each_current_task_message() {
-    let (mut w, stand, task) = begun("opencode", vec![]);
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg("worker-a")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+fn reports_only_after_reading_each_required_task_message() {
+    for engine in ["codex", "opencode"] {
+        check_report_reads(engine);
+    }
+}
+
+fn check_report_reads(engine: &str) {
+    let (mut w, stand, task) = begun(engine, vec![]);
+    delivery_relief::bind_main(&w);
     let first = w.show()["comments"][0].clone();
     w.apply("work","commander",json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["work"],"source":first["source"],"reason":"Read corrections"}));
+    w.apply("instruction","worker-c",json!({"operation":"comment","thread":task,"body":"Use blue"}));
+    let old = w.show()["comments"][1].clone();
     w.apply(
         "take",
         "worker-a",
@@ -285,24 +284,24 @@ fn opencode_reports_only_after_reading_each_current_task_message() {
     );
     let report = json!({"operation":"report","task":task,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"fixture","observation":"Read."}]});
     let read = |row: &Value| json!({"operation":"acknowledge","thread":row["thread"],"comment":row["id"],"digest":row["amended"].get("digest").unwrap_or(&row["source"]["snapshot"])});
-    // A recorded send suppresses pending delivery, but cannot stand for the worker's read.
-    stand.set(vec![pane("%1", "opencode", OWN, "idle", json!({}))]);
+    // Main edits an older instruction, then leaves the role before delivery.
+    w.apply("change", "worker-c", amend(&task, "instruction", "Use green"));
+    w.apply("rotate","commander",json!({"operation":"revoke_commission","commission":"main-duty","reason":"Rotate main"}));
+    stand.set(vec![pane("%1", engine, OWN, "idle", json!({}))]);
     stand.post(200, 0);
     assert_eq!(w.show()["delivery"]["pending"], json!([]));
-    w.reject("done", "worker-a", report.clone());
     stand.set(vec![]);
-    w.apply("read-first", "worker-a", read(&first));
-    w.apply(
-        "late",
-        "commander",
-        json!({"operation":"comment","thread":task,"body":"Use blue"}),
-    );
-    let old = w.show()["comments"][1].clone();
-    w.apply("change", "commander", amend(&task, "late", "Use green"));
     w.apply("read-old", "worker-a", read(&old));
     w.stop();
     w.start();
-    w.reject("done", "worker-a", report.clone());
+    let refused = w.command("done", "worker-a", report.clone()).output().unwrap();
+    assert_eq!(refused.status.code(), Some(2));
+    let reason = String::from_utf8_lossy(&refused.stderr);
+    assert!(reason.contains("instruction on ") && reason.contains("amended.digest"), "{reason}");
+    assert_eq!(reason.contains("request on "), engine == "opencode", "{reason}");
+    if engine == "opencode" {
+        w.apply("read-first", "worker-a", read(&first));
+    }
     let latest = w.show()["comments"][1].clone();
     assert_eq!(latest["body"], "Use green");
     w.apply("read-new", "worker-a", read(&latest));

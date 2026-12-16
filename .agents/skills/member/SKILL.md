@@ -50,22 +50,22 @@ Leave `.worker/.ac/` to the controller. Write each request as a file in `.worker
 
 When the task cannot be taken, comment why (show-only) and stop.
 
-## OpenCode corrections
+## Task corrections
 
-OpenCode workers read incoming messages themselves after taking the task, after design, and again immediately before reporting. Repeat after long checks or a restart. Refresh `show` and read the full text on every assigned task conversation. Use your registered session name from the prompt as SESSION.
+Every worker reads incoming messages after taking the task, after design, immediately after long checks or a restart, and again just before reporting. Refresh `show` once per checkpoint and read the full text on every assigned task conversation from that snapshot. Include older posts that may have been edited. A recent-message window can miss a correction. Use your registered session name from the prompt as SESSION.
 
 ```sh
 AC workspace show ENDPOINT KEY > .worker/show.json
 jq --arg t TASK --arg s SESSION '[.threads[] | select(.session==$s and .target=={kind:"task",id:$t}) | .id] as $threads | .comments[] | select(.actor!=$s and (.thread as $id | $threads | index($id))) | {thread,id,actor,body,images,digest:(.amended.digest // .source.snapshot)}' .worker/show.json
 ```
 
-Open attachments and apply corrections before continuing. For each incoming instruction you read, send a separate request through `AC workspace apply ENDPOINT KEY FILE` using the thread, ID and digest from that same reading. Save the request in `.worker/` with a fresh key for each version.
+Open attachments and apply corrections before continuing. For each new instruction or changed version you read, send a separate request through `AC workspace apply ENDPOINT KEY FILE` using the thread, ID and digest from that same reading. Save the request in `.worker/` with a fresh key for each version.
 
 ```json
 {"key":"READ_KEY","command":{"operation":"acknowledge","thread":"THREAD","comment":"ID","digest":"DIGEST"}}
 ```
 
-Never acknowledge from a list of IDs alone or on behalf of another worker. A send can temporarily clear pending input. If a report names a missing read, refresh, read and handle that exact message, acknowledge the version you read and retry with current evidence. See [worker delivery](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>).
+A report needs your explicit acknowledgement of each selected main or commander text posted or amended since take. OpenCode also needs every other selected current text, including earlier history. Never acknowledge from IDs alone or for another worker. Delivery can clear pending input without recording your read. If refused, refresh once for the whole list, read and handle each missing text, acknowledge each version you read and recheck affected work before retrying with current evidence. See [worker delivery](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>).
 
 ## Work
 

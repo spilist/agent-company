@@ -351,7 +351,7 @@ for (const width of [390, 1280]) {
       writeFileSync(surveys, reading);
       await expect(heading).toBeVisible();
       await expect(desk).toBeFocused();
-    } finally { await f.close(); await page.close(); }
+    } finally { await f.closeRouted(page); await page.close(); }
   });
 
   test(`Machines shows what each host read about itself at ${width}px`, async ({ browser }, info) => {
