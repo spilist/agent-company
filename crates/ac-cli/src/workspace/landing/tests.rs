@@ -353,66 +353,54 @@ fn positively_observed_conflict_before_enqueue_requests_repair() {
     );
 }
 
-fn sha_action(state: Value, rerun_attempted: bool) -> String {
-    let dir = tempfile::tempdir().unwrap();
-    let script = provider(dir.path());
-    fs::write(dir.path().join("landing-state"), state.to_string()).unwrap();
-    let observed = observe(dir.path(), &script, &work()).unwrap();
-    pass_observed(
-        dir.path(),
-        &script,
-        &work(),
-        None,
-        false,
-        rerun_attempted,
-        observed,
-    )
-    .unwrap()["action"]
-        .as_str()
-        .unwrap()
-        .to_owned()
-}
-
-fn sha_state(ci: Option<&str>) -> Value {
+fn sha_state(ci: &str) -> Value {
     json!({"mode":"sha","exists":true,"head":HEAD,"base":BASE,"tested_head":HEAD,"tested_base":BASE,"tested_merge":HEAD,"ci":ci,"conflict":false,"merged_commit":null,"installed_commit":null,"main_ci":"success","main_head":BASE,"run_id":"20","failed_jobs":[],"already_failing":false,"review":"pass"})
 }
 
 #[test]
 fn sha_infra_reruns_once_then_retries() {
-    let mut state = sha_state(Some("cancelled"));
-    assert_eq!(sha_action(state.clone(), false), "rerun");
-    assert_eq!(sha_action(state.clone(), true), "retry");
-    state["ci"] = json!("startup_failure");
-    assert_eq!(sha_action(state.clone(), false), "rerun");
-    state["ci"] = json!("timed_out");
-    assert_eq!(sha_action(state, false), "rerun");
+    let dir = tempfile::tempdir().unwrap();
+    let script = provider(dir.path());
+    let path = dir.path().join("landing-state");
+    // Unlike cancellation, a timeout is valid only for the tested CI, never main.
+    fs::write(&path, sha_state("timed_out").to_string()).unwrap();
+    let observed = observe(dir.path(), &script, &work()).unwrap();
+    let run = |state, attempted| {
+        pass_observed(dir.path(), &script, &work(), None, false, attempted, state).unwrap()
+    };
+    assert_eq!(run(observed.clone(), false)["action"], "rerun");
+    assert_eq!(run(observed, true)["action"], "retry");
+    assert_eq!(fs::read(dir.path().join("reruns")).unwrap(), b"1");
 }
 
 #[test]
 fn sha_test_failure_retries_without_rerun_and_red_waits() {
-    let state = sha_state(Some("failure"));
-    assert_eq!(sha_action(state.clone(), false), "retry");
-    let mut red = sha_state(Some("success"));
+    let dir = tempfile::tempdir().unwrap();
+    let absent = dir.path().join("no-effects");
+    let action = |state| {
+        pass_observed(dir.path(), &absent, &work(), None, false, false, state).unwrap()["action"]
+            .clone()
+    };
+    assert_eq!(action(sha_state("failure")), "retry");
+    let mut red = sha_state("success");
     red["main_ci"] = json!("failure");
-    assert_eq!(sha_action(red, false), "wait");
-    let mut review = sha_state(Some("success"));
+    assert_eq!(action(red), "wait");
+    let mut review = sha_state("success");
     review["review"] = json!("blocker");
-    assert_eq!(sha_action(review, false), "retry");
-    let mut already = sha_state(Some("failure"));
+    assert_eq!(action(review), "retry");
+    let mut already = sha_state("failure");
     already["already_failing"] = json!(true);
-    assert_eq!(sha_action(already.clone(), false), "wait");
-    already["already_failing"] = json!(false);
-    assert_eq!(sha_action(already, false), "retry");
-    let mut conflict = sha_state(Some("success"));
+    assert_eq!(action(already), "wait");
+    let mut conflict = sha_state("success");
     conflict["conflict"] = json!(true);
-    assert_eq!(sha_action(conflict, false), "retry");
+    assert_eq!(action(conflict), "retry");
     // 검토 없음(unknown or missing) is never a pass: it waits even with green CI.
-    let mut unknown = sha_state(Some("success"));
+    let mut unknown = sha_state("success");
     unknown["review"] = json!("unknown");
-    assert_eq!(sha_action(unknown, false), "wait");
-    let mut missing = sha_state(Some("success"));
+    assert_eq!(action(unknown), "wait");
+    let mut missing = sha_state("success");
     missing["review"] = json!(null);
-    assert_eq!(sha_action(missing, false), "wait");
+    assert_eq!(action(missing), "wait");
 }
 
 #[test]

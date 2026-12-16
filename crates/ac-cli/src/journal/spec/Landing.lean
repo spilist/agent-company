@@ -191,6 +191,12 @@ theorem waiting_is_free (active : Bool) : serialLoad active false false = false 
 def mainRed (mainCi : Option String) : Bool := mainCi == some "failure"
 def infraFailure (ci : Option String) : Bool :=
   ci == some "cancelled" || ci == some "startup_failure" || ci == some "timed_out"
+
+theorem infraFailure_iff (ci : Option String) :
+    infraFailure ci = true ↔
+      ci = some "cancelled" ∨ ci = some "startup_failure" ∨ ci = some "timed_out" := by
+  simp [infraFailure, or_assoc]
+
 def testFailure (ci : Option String) : Bool := ci == some "failure"
 def reviewBlocked (review : Option String) : Bool := review == some "blocker"
 def reviewPassed (review : Option String) : Bool := review == some "pass"
