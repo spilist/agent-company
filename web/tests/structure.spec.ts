@@ -61,7 +61,7 @@ test('changed canonical source reaches HTML exactly and is escaped', async ({ pa
     await writeFile(source, JSON.stringify(catalogue));
     const json = execFileSync(resolve('../target/debug/ac'), ['company', 'describe', '--json', source], { encoding: 'utf8' });
     await writeFile(projection, json);
-    execFileSync(process.execPath, ['build.mjs', projection, output]);
+    execFileSync(process.execPath, ['render.ts', 'company', projection, output]);
     await page.goto(pathToFileURL(output).href);
     await expect(page.locator('#term-main h3')).toHaveText(label);
     await expect(page.locator('#command .node .label').filter({ hasText: label })).toHaveCount(1);

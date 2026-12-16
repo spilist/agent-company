@@ -42,7 +42,7 @@ Source-link existence and document structure are checked by awiki under the [doc
 Git supplies every commit reachable from those IDs outside local `origin/main`, including side branches and earlier drafts.
 The hook skips deletions and refuses objects other than commits.
 The checkout must have complete history and an up-to-date tracking ref.
-`ac docs sources` runs the check against the source inventory's event or local base and also scans tracked and nonignored worktree files.
+`ac docs sources` runs the check against the event or local Git base and also scans tracked and nonignored worktree files.
 The hook runs the checkout through Cargo and can be bypassed locally.
 Verification after a push cannot undo publication.
 

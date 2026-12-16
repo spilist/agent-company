@@ -140,12 +140,18 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
     fs::create_dir_all(current.join("workspace")).unwrap();
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), current.join("ac")).unwrap();
     fs::write(current.join("workspace/index.html"), "page").unwrap();
-    fs::write(root.join("look.mjs"), "").unwrap();
+    let web = root.join("builtin-checkout/web");
+    fs::create_dir_all(&web).unwrap();
+    fs::create_dir(root.join("photos")).unwrap();
+    fs::write(web.join("playwright.config.ts"), "").unwrap();
+    super::upgrade_test::fixture_link(&root.join("node"));
     let done = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["workspace", "look"])
         .arg(&w.store)
         .arg(root.join("photos"))
-        .env("AC_LOOK_WEB_DIR", root)
+        .env("AC_LOOK_WEB_DIR", web)
+        .env("SERIAL_FIXTURE", root)
+        .env("PATH", root)
         .env("XDG_RUNTIME_DIR", &run)
         .output()
         .unwrap();
