@@ -431,7 +431,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             }
             return Some(String::new());
         }
-        if agent.limit().is_none() {
+        if !generated::hooked(true, agent.limit().is_some()) {
             return Some(String::new());
         }
         let answer = match query("hook-claims", json!({"session":hook.session})) {

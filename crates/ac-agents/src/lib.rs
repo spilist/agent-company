@@ -146,7 +146,8 @@ pub trait Agent: Sync {
     fn pre_tool_context(&self) -> bool {
         false
     }
-    /// Keep diagnostics visible to the operator and give the agent one chance to investigate.
+    /// Keep diagnostics visible to the operator and let the agent investigate through supported
+    /// tool context and one Stop continuation.
     fn hook_warning(&self, hook: &Hook, event: &Value, reason: &str) -> String {
         let action = format!(
             "AC hook: {reason} Check workspace delivery and owed replies. Report any gap. Do not replay an uncertain send."

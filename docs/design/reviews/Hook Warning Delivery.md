@@ -16,6 +16,16 @@ A continued Stop must let it finish even during the same outage.
 The normal debt limit remains independent.
 No terminal text is treated as a command.
 
+## Rule placement
+
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+|---|---|---|---|
+| Request input by hook only for an adapter with a mid-turn limit | [Lean](../../../crates/ac-cli/src/journal/spec/Delivery.lean) `hooked`, as the controller's marker already uses it | | |
+| Continue Stop once, only for a non-subagent event whose stop_hook_active is explicitly false | [Adapter](../../../crates/ac-agents/src/lib.rs) `hook_warning` | stop_hook_active is a CLI wire field, and ac-agents cannot depend on the generated delivery module | Stop false, then true, in the process test's Codex case; the hook entry case |
+| Add the diagnostic as context only at PostToolBatch or at a PreToolUse with tool context | Adapter `hook_warning` | The output shape is each CLI's hook protocol; the capability is the same pre_tool_context that Lean trackReplies receives | PreToolUse context in the process test's Codex case |
+
+The smaller alternative, skipping the input claim alone, removed the 409 but left real failures visible only to the operator.
+
 The existing process case reproduced the exact 409 before the change.
 All six hook cases passed afterwards, including the independent channel that accepts input.
 A separate disposable Codex CLI 0.177.4 trial used a loopback model stub and a missing fixture credential.
