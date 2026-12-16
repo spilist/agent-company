@@ -110,6 +110,8 @@ fn tick(
         return Err("The ac queue requires the ac slug and managed installation".into());
     }
     let mut candidates = Vec::new();
+    // A notice that cannot be written never stops the queue; it is reported like a hold.
+    let mut untold = Vec::new();
     {
         let mut rows = tx.prepare(
             "SELECT document FROM tasks WHERE json_extract(document,'$.state.phase')='reported'",
@@ -147,6 +149,19 @@ fn tick(
                 )
                 .optional()?;
             if !pending(status.as_deref()) {
+                // Only the ac queue holds a report on the Board; elsewhere the judge's turn never changed.
+                if serial && status.as_deref() == Some("done") {
+                    let work = Work {
+                        task: id.into(),
+                        report: report.into(),
+                        commit: commit.into(),
+                    };
+                    if let Err(error) = super::notice::installed(&tx, &actor, &task, &work) {
+                        untold.push(format!(
+                            "Assessment notice for report {report} not recorded. {error}"
+                        ));
+                    }
+                }
                 continue;
             }
             candidates.push((
@@ -195,6 +210,7 @@ fn tick(
         )?;
     }
     let mut pass = checks::Pass::default();
+    pass.reasons.extend(untold);
     if serial {
         checks::prepare(&tx)?;
         let checkout = serial::checkout()?;

@@ -174,7 +174,7 @@ impl Times<'_> {
     }
 }
 
-fn object(target: &Target) -> Option<String> {
+pub(in crate::workspace) fn object(target: &Target) -> Option<String> {
     match target {
         Target::Task { id } | Target::Mission { id } => Some(id.clone()),
         Target::Session { .. } | Target::Main | Target::Document { .. } => None,

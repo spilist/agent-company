@@ -383,6 +383,14 @@ pub(in crate::workspace) fn refresh(
         {
             continue;
         }
+        // An installed report's own notice already names main's action; this one would repeat it.
+        if !report.is_empty()
+            && db
+                .prepare("SELECT 1 FROM workspace_comments WHERE id=?1")?
+                .exists([landing::notice::assess_key(task, report)])?
+        {
+            continue;
+        }
         if questions.is_none() {
             questions = Some(conversation::questions(db, threads, None)?);
         }

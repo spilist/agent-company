@@ -1,5 +1,7 @@
 use super::super::delivery::{Overlord, pane, until};
 use super::*;
+#[path = "premortem_install.rs"]
+mod install;
 #[path = "premortem_pickup.rs"]
 mod pickup;
 
