@@ -45,17 +45,24 @@ fn dangling(db: &Connection, device: &str) -> Result<bool> {
         .is_some())
 }
 
+fn seconds(value: i64) -> u64 {
+    u64::try_from(value.max(0)).unwrap_or(0)
+}
+
+/// Whether a device starts now. Only a due device reads its run history.
+fn starts(db: &Connection, now: u64, device: &str, next: i64) -> Result<bool> {
+    let due = generated::due(now, seconds(next));
+    Ok(generated::act(due, due && dangling(db, device)?) == generated::Action::Start)
+}
+
 /// Fires every due device without a dangling run, once per due time. A dangling run is
 /// never refired; a duplicate record of an already-recorded due creates no second run.
 fn run_due(db: &Connection, root: &Path, now: u64) -> Result<()> {
     for (device, interval, next) in rows(db)? {
-        let interval = u64::try_from(interval.max(0)).unwrap_or(0);
-        if !generated::due(now, u64::try_from(next.max(0)).unwrap_or(0)) {
+        if !starts(db, now, &device, next)? {
             continue;
         }
-        if generated::act(true, dangling(db, &device)?) != generated::Action::Start {
-            continue;
-        }
+        let interval = seconds(interval);
         let inserted = db.execute(
             "INSERT OR IGNORE INTO workspace_schedule_runs(device,due_at,started_at) VALUES (?1,?2,?3)",
             params![device, next, i64::try_from(now)?],
@@ -98,27 +105,20 @@ fn run_due(db: &Connection, root: &Path, now: u64) -> Result<()> {
     Ok(())
 }
 
-fn due_any(db: &Connection, now: u64) -> Result<bool> {
-    for (device, _, next) in rows(db)? {
-        if generated::due(now, u64::try_from(next.max(0)).unwrap_or(0)) && !dangling(db, &device)? {
-            return Ok(true);
+/// None when a device starts now, otherwise the rest until the next due. A due device
+/// whose run dangles never starts, so it ends no rest; a journal change, which the clock
+/// watches, can.
+fn rest(db: &Connection, now: u64, devices: &[(String, i64, i64)]) -> Result<Option<Duration>> {
+    let mut rest = Duration::MAX;
+    for (device, _, next) in devices {
+        if starts(db, now, device, *next)? {
+            return Ok(None);
+        }
+        if !generated::due(now, seconds(*next)) {
+            rest = rest.min(Duration::from_secs(seconds(*next) - now));
         }
     }
-    Ok(false)
-}
-
-fn rest(db: &Connection, now: u64) -> Result<Duration> {
-    let soonest: Option<i64> = db
-        .query_row(
-            "SELECT MIN(next_due_at) FROM workspace_schedules",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?
-        .flatten();
-    Ok(soonest.map_or(Duration::MAX, |next| {
-        Duration::from_secs((next - i64::try_from(now).unwrap_or(0)).max(0) as u64)
-    }))
+    Ok(Some(rest))
 }
 
 /// The controller's clock for schedules: a due and unstarted device fires once, a
@@ -127,13 +127,12 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
     {
         let db = crate::storage::read_database(&path)?;
-        let now: i64 = db.query_row("SELECT unixepoch('now')", [], |row| row.get(0))?;
-        if db
-            .prepare("SELECT 1 FROM workspace_schedules WHERE device=?1")?
-            .exists([DEVICE])?
-            && !due_any(&db, u64::try_from(now.max(0)).unwrap_or(0))?
+        let now = seconds(db.query_row("SELECT unixepoch('now')", [], |row| row.get(0))?);
+        let devices = rows(&db)?;
+        if devices.iter().any(|(device, ..)| device == DEVICE)
+            && let Some(rest) = rest(&db, now, &devices)?
         {
-            return Ok(Some(rest(&db, u64::try_from(now.max(0)).unwrap_or(0))?));
+            return Ok(Some(rest));
         }
     }
     let mut db = crate::storage::database(&path)?;
@@ -177,4 +176,25 @@ pub fn project(db: &Connection) -> Result<Vec<ScheduleView>> {
         }
     }
     Ok(views)
+}
+
+#[test]
+fn a_due_device_whose_run_dangles_ends_no_rest() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    db.execute_batch("INSERT INTO workspace_schedules VALUES ('held',60,900,NULL,NULL,NULL); INSERT INTO workspace_schedule_runs VALUES ('held',900,900,NULL,NULL)").unwrap();
+    let devices = [("held", 900), ("soon", 1060), (DEVICE, 4600)]
+        .map(|(name, next)| (name.to_owned(), 60, next));
+    assert_eq!(
+        rest(&db, 1000, &devices).unwrap(),
+        Some(Duration::from_secs(60))
+    );
+    // Before any due neither rows nor rest reads run history: this store has no run table.
+    let bare = Connection::open_in_memory().unwrap();
+    bare.execute_batch(include_str!("schema.sql")).unwrap();
+    bare.execute_batch("DROP TABLE workspace_schedule_runs; INSERT INTO workspace_schedules VALUES ('soon',60,1060,NULL,NULL,NULL)").unwrap();
+    assert_eq!(
+        rest(&bare, 1000, &rows(&bare).unwrap()).unwrap(),
+        Some(Duration::from_secs(60))
+    );
 }
