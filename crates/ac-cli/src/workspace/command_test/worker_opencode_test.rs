@@ -121,11 +121,15 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         w.apply(key, "w5", json!({"operation":"acknowledge","thread":message["thread"],"comment":message["id"],"digest":digest}));
         message["body"].clone()
     };
+    // The refusal must name the unread comment, its thread and the acknowledge step.
     let unread = |body: &Value| {
-        refused(
-            w.command("report", "w5", report(body)),
-            "Before reporting, read message request",
-        )
+        let output = w.command("report", "w5", report(body)).output().unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        let names = [&format!("read request on {TASK} "), "acknowledge request"];
+        assert!(
+            output.status.code() == Some(2) && names.iter().all(|n| said.contains(*n)),
+            "{said}"
+        );
     };
     unread(&json!("Done"));
     let original = read("read", "Write a note");
