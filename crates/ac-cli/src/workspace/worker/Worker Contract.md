@@ -12,7 +12,8 @@ A slot is a worktree of that checkout detached at `HEAD`, so the checkout's own 
 A running worker from an earlier release keeps its original directory until release.
 The worker writes requests and evidence in the ignored `.worker` folder inside the checkout. A file such as `.worker/status` cannot mark a new worker as exited.
 The worker's credential is `credentials/NAME.key` in the workspace store, because the controller authenticates a session by reading that file; the prompt names that path and no other path in the store, and a worker running as the same user can still read the store.
-The prompt gives the worker its name, task, credential path, endpoint and `ac`, and names the `member` skill in `.agents/skills/member`, which owns what a worker does from orientation to its report.
+The prompt gives the worker its name, task, credential path, endpoint and `ac`, sends it to the checkout's own `AGENTS.md` and keeps it in that checkout, and names the requests that lead from `take` to `report` or `wait`; [`window.rs`](window.rs) writes it for local and peer starts alike.
+In ac it also names the `member` skill in `.agents/skills/member`, which owns what an ac worker does from orientation to its report; another repository needs no copy of it.
 `pass` prints `standing`, a sentence in `says` and the act it took, and fails for a standing a person should look at.
 For up to eight seconds after launch, `start` checks the recorded live agent pane for a recognized Codex or Claude folder trust dialog; `pass` checks again while the session is unregistered. On detection, it uses the starter’s manage authority to record one commander question on the task, shown in Decisions. A failed publication appears in `trust_notice` and can be retried with `pass`. A slow launch or an unrecognized dialog remains `unseen`; absence of a session alone does not establish why it stopped.
 `enter` starts the CLI with only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `COLORTERM`, `TERM_PROGRAM`, `LANG`, `LC_*`, `TMUX`, `TMUX_PANE` and the names its adapter lists, `CODEX_HOME` or `CLAUDE_CONFIG_DIR`.
@@ -23,7 +24,7 @@ The exit mark is written only when overlord accepted the typed exit or the agent
 
 Use the receiver's [workspace delivery](<../delivery/Delivery Contract.md>) first.
 OpenCode cannot report a clear composer, so even idle guarded input is refused (see [native observation](#native-observation)). Neither queue nor steer is available.
-During active work the worker follows the member skill and reads corrections at explicit checkpoints using `ac workspace show` and acknowledges each text with its session credential.
+During active work the worker follows its prompt (in ac, the member skill) and reads corrections at explicit checkpoints using `ac workspace show` and acknowledges each text with its session credential.
 This is delayed delivery. A worker pass cannot wake an idle model this way. For an idle worker, have the same worker resume the reading procedure. After a report, route later work through the task owner. A successor can only acknowledge for itself.
 
 For an authorized live handoff, inspect the target terminal and its bindings.

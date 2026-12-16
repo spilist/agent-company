@@ -35,6 +35,9 @@ pub(super) fn prompt_tail(
     checkpoint: Option<(&str, &str)>,
 ) -> String {
     let mut prompt = String::new();
+    if slug == "ac" {
+        prompt.push_str("Carry it out with the member skill, .agents/skills/member/SKILL.md in this checkout, which owns the order of the work above here.\n");
+    }
     if slug == "ac" && super::super::landing::serial::enabled() {
         prompt.push_str("Use the automatic queue handoff in docs/Landing.md. Keep a clean local worker branch. Skip worker push, PR and external review. For public repository work only, after verification and publication checks include the ac:queue evidence row. The queue owns publication, review and installation. Omit this row when publication is forbidden.\n");
     } else if slug == "ac" {
@@ -116,8 +119,14 @@ pub(super) fn window(
     fs::write(files.join(".gitignore"), "*\n").map_err(StartFailure::held)?;
     let ac = std::env::current_exe().map_err(StartFailure::held)?;
     let (ac, key, at, folder) = (ac.display(), key.display(), tree.display(), files.display());
+    // Every repository gets this head, so it names nothing that only ac's checkout holds.
     let mut prompt = format!(
-        "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
+        "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}. AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.
+Wait until the file {key} exists; it is your credential file. Write request files in {folder}.
+Follow the checkout's own AGENTS.md (or README) for how to work, verify and publish, and keep your work inside {at} and any slot you claim: no other checkout is yours.
+`AC workspace show ENDPOINT KEY` holds TASK in journal.tasks, the numbered requirements of its last revision being the conditions, and its conversation in threads under target {{\"kind\":\"task\",\"id\":TASK}}. `AC workspace describe take comment report wait` gives each request, sent as a file with `AC workspace apply ENDPOINT KEY FILE`.
+Take TASK, comment your plan on its conversation, do the work, then report one evidence entry per condition, the commit if you made one and the check you ran as gate. If only someone else can unblock you, send wait naming who and what to wait for, and raise an act that cannot be undone on the conversation instead of doing it. Then end your turn.
+"
     );
     prompt.push_str(tail);
     let files = files.join(CONTROL);
