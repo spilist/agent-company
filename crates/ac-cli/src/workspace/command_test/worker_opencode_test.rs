@@ -3,19 +3,7 @@ use super::*;
 #[test]
 fn an_opencode_worker_is_started_followed_and_closed() {
     let (mut w, stand, root) = fixture();
-    let (project, bin) = (root.join("project"), root.join("bin"));
-    std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(&bin).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
-    );
-    // A fake opencode: it records where it ran and what it was asked, then waits for `go`.
-    std::fs::write(bin.join("opencode"), AGENT).unwrap();
-    std::fs::set_permissions(bin.join("opencode"), PermissionsExt::from_mode(0o755)).unwrap();
-    w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander"}));
-    register_starter(&w);
+    product(&w, &root, "opencode");
     let slot = |n: u8| format!("{}/slots/{n}", root.display());
     let home = slot(1);
     let tree = format!("{home}/tree");
@@ -58,6 +46,7 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     }
     std::fs::write(format!("{files}/status"), b"{}").unwrap();
     let prompt = std::fs::read_to_string(format!("{files}/prompt.txt")).unwrap();
+    product_prompt(&prompt);
     assert!(!prompt.contains("commander.key") && prompt.contains("credentials/w5.key"));
     assert_eq!(
         worker(&w, "%9", &["enter", "w5"]).status().unwrap().code(),
@@ -122,9 +111,32 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         stand.set(panes);
         assert_eq!(pass(&w), standing);
     };
-    let original = &w.show()["comments"][0];
-    w.apply("read", "w5", json!({"operation":"acknowledge","thread":original["thread"],"comment":original["id"],"digest":original["source"]["snapshot"]}));
-    w.apply("report", "w5", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"fixture","observation":"Seen."}]}));
+    let report = |body: &Value| json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"note","observation":body}]});
+    let read = |key: &str, body: &str| {
+        let message = &w.show_as("w5")["comments"][0];
+        assert_eq!(message["body"], body);
+        let digest = message["amended"]
+            .get("digest")
+            .unwrap_or(&message["source"]["snapshot"]);
+        w.apply(key, "w5", json!({"operation":"acknowledge","thread":message["thread"],"comment":message["id"],"digest":digest}));
+        message["body"].clone()
+    };
+    let unread = |body: &Value| {
+        refused(
+            w.command("report", "w5", report(body)),
+            "Before reporting, read message request",
+        )
+    };
+    unread(&json!("Done"));
+    let original = read("read", "Write a note");
+    w.apply(
+        "edit",
+        "commander",
+        json!({"operation":"amend","thread":TASK,"comment":"request","body":"Write a dated note"}),
+    );
+    unread(&original);
+    let corrected = read("reread", "Write a dated note");
+    w.apply("report", "w5", report(&corrected));
     stands(vec![agent("working", json!({}))], "finishing");
     stands(vec![agent("idle", json!({}))], "finished");
     let exit = stand
