@@ -310,7 +310,7 @@ The isolated Rust launcher supplied a private HOME and restricted PATH in the wo
 | `manual.rs:392–416` | The parents alone could not establish the installed tree | Compare the tree of the actual merge with the photographed Verify tree on both confirmation paths |
 
 The [capture command](../../../crates/ac-cli/src/workspace/landing/screens/capture.rs) builds the first parent and then the two-parent merge in one private clone inside the comparison's staging directory, so it needs no [work slot](<../../../crates/ac-cli/src/slots/Slot Contract.md>).
-It runs the existing [look driver](../../../web/look.mjs) against separate copies of one newly seeded workspace with the same sample repository.
+It runs the existing [look driver](../../../web/playwright.config.ts) against separate copies of one newly seeded workspace with the same sample repository.
 The sample covers level zero, a repository, a goal, a post-it, files and links at 390×844 touch and 1280×800.
 Missing or malformed images cannot establish equality.
 The comparison uses decoded opaque RGB bytes without a tolerance and records each input digest and exact count.

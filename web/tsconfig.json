@@ -19,7 +19,7 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.svelte",
-    "build.mjs",
+    "render.ts",
     "tests/**/*.ts",
     "playwright.config.ts",
     "vite.config.ts"
