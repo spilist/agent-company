@@ -227,7 +227,8 @@ fn prepare(
         git(&tree, &["clean", "--force", "--force", "-d"])?;
     } else {
         if tree.exists() {
-            crate::conversations::retire_slot_hooks(&tree)?;
+            let root = directory.parent().ok_or("A slot lies in its root")?;
+            crate::conversations::retire_slot_hooks(root, tree.strip_prefix(root)?)?;
             fs::remove_dir_all(&tree)?;
         }
         git(repository, &["worktree", "prune"])?;

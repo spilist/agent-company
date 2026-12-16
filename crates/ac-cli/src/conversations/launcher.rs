@@ -241,13 +241,14 @@ pub(super) fn launch(provider: &str, pending: bool) {
 }
 
 // Only for an entire released checkout being discarded under the slot lock.
-// A generation is sealed against unlink. Never follow a link in the old tree
-// or change the mode of a payload (which may have other hard links).
-pub(crate) fn retire_slot_hooks(tree: &Path) -> Result<()> {
+// A generation is sealed against unlink. The configured slot root may be reached
+// through links like any configured path; never follow one from there into the
+// old `tree`, nor change the mode of a payload (which may have other hard links).
+pub(crate) fn retire_slot_hooks(root: &Path, tree: &Path) -> Result<()> {
     use rustix::fs::{AtFlags, Dir, Mode, OFlags, fchmod, open, openat, unlinkat};
 
     let flags = OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-    let mut tools = open(".", flags, Mode::empty())?;
+    let mut tools = open(root, OFlags::DIRECTORY | OFlags::CLOEXEC, Mode::empty())?;
     for part in tree.join(".tools").iter() {
         let Ok(next) = openat(&tools, part, flags, Mode::empty()) else {
             return Ok(());
