@@ -68,6 +68,8 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     // The participant proposes in words only; nothing records that as work.
     w.apply("proposal","worker-c",json!({"operation":"comment","thread":main,"body":"I could build the parser on my machine."}));
     let mission = create_mission(&w, &main);
+    // How far the conversation had been read when the edition was made: the entry's link back.
+    let read = super::thread(&w, &main)["coverage"].clone();
     let edition = made(
         &w,
         "edition",
@@ -86,6 +88,19 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     let before = derived(&read_as(&w, "worker-c", &main));
     assert_eq!(before.len(), 2, "{before:?}");
     assert!(before.iter().all(|r| r["task"] != sibling));
+    let made_by = w.show()["interpretations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "work" && i["object"] == edition)
+        .unwrap()["id"]
+        .clone();
+    let link = |rows: &[Value]| {
+        let row = one(rows, "Edition scenes keep their images");
+        assert_eq!(row["interpretation"]["id"], made_by);
+        assert_eq!(row["interpretation"]["read_up_to"], read);
+    };
+    link(&before);
     for row in &before {
         assert!(row["take"].is_null() && row["result"].is_null(), "{row}");
         assert_eq!(row["phase"], "ready");
@@ -196,6 +211,8 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     assert_eq!(reworked["take"]["current"], false);
     assert_eq!(reworked["result"]["current"], false);
     assert_eq!(reworked["result"]["verdict"]["verdict"], "reject");
+    // The participant's correction and the restart leave the link to the conversation as it was.
+    link(&rows);
     let reopened = one(&rows, "Reader links open the same slide");
     assert_eq!(reopened["phase"], "ready");
     assert_eq!(reopened["take"]["current"], false);
@@ -232,4 +249,8 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     );
     let status = super::mcp::data(&results[1]);
     assert_eq!(derived(&status["thread"]), rows);
+    // Nothing in all of this wrote to, or waits for delivery in, the original conversation beyond
+    // the participant's own correction of its message.
+    assert_eq!(messages(&w, &main), spoken);
+    assert_eq!(here(&w), pending);
 }
