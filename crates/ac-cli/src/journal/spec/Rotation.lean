@@ -132,6 +132,12 @@ theorem no_candidates_yields_no_selection (last : Option String) : choose last [
   simp [choose, finish]
 
 
+theorem unavailable_head_off_cursor (last : Option String) (c : Candidate) (rest : List Candidate)
+    (unavailable : c.available = false) (offCursor : some c.id ≠ last) :
+    choose last (c :: rest) = choose last rest := by
+  have skipped : (some c.id == last) = false := by simp [offCursor]
+  simp [choose, unavailable, skipped]
+
 theorem disabled_singleton_is_not_selected (last : Option String) (c : Candidate)
     (disabled : c.enabled = false) : choose last [c] = none := by
   simp [choose, finish, disabled]
