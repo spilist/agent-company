@@ -4,12 +4,14 @@
   import { addressOf, fileLink, placeOf, type WaitHeld, type Workspace } from './workspace.ts';
   import { documentAddress, documentPathOf } from './readerLinks.ts';
   import Publications from './Publications.svelte';
+  import { browserTimings } from './browserTimings.svelte.ts';
   import { clockedStats } from './statsView.svelte.ts';
   import SNAPSHOT from './company-stats.json';
   let { data, root, endpoint, token, zoom }: { data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
   const clocked = clockedStats(() => ({ endpoint, token, actor: data.actor, board: data.stats }));
   onMount(() => clocked.start());
   const stats = $derived(clocked.stats);
+  const timings = browserTimings();
   type Folder = { children: Map<string, Folder>; files: { name: string; target?: string; text: string }[] };
   function folder(parent: Map<string, Folder>, name: string) {
     if (!parent.has(name)) parent.set(name, { children: new Map(), files: [] });
@@ -118,7 +120,7 @@
       {/each}
     </details>
   {/each}
-  <details class="group">
+  <details class="group" ontoggle={e => { if (e.currentTarget.open) timings?.flush(); }}>
     <summary>Company index</summary>
     <section aria-label="Company index">
     <section aria-label="Install timings">
@@ -149,6 +151,23 @@
       <p class="muted">Newest installs first, in UTC. Local shows the last successful verification of the same Git tree. Queue and CI run show time waiting and running. A dash means no record.</p>
     {/if}
     </section>
+    {#if timings}
+      <section aria-label="Browser timings">
+        <h3>This browser · estimated display delay</h3>
+        {#each ['board', 'comment'] as metric}
+          {@const rows = metric === 'board' ? timings.samples.board : timings.samples.comment}
+          <p class="totals"><strong>{metric === 'board' ? 'Board open' : 'Comment edit'}</strong> · {rows.length} {rows.length === 1 ? 'sample' : 'samples'}
+            {#if !rows.length} · No record{:else if rows.length < 5} · Small sample{/if}
+            {#if rows.length}<br />{rows.slice(-4).map(row => row[1]).join(' → ')} ms{/if}
+          </p>
+        {/each}
+        {#if timings.unsupported}<p>Frame timing unsupported</p>{/if}
+        {#if timings.skipped}<p>{timings.skipped}</p>{/if}
+        {#if timings.memoryOnly}<p>Storage unavailable · this page only</p>{/if}
+        <p class="muted">Latest four, oldest first. Up to 20 per measure over 7 days, local to this account.</p>
+        <p class="muted">Measured to the second animation frame after the board appears or a comment changes. Starts at navigation, native input or virtual keyboard preview/edit. Nearby edits count once. Actual paint may differ. Board opens exclude sign-in and return visits via Back. Hidden intervals are skipped.</p>
+      </section>
+    {/if}
     <p class="muted">State build is flagged above 1.5× the previous install when the previous sample took at least 100 ms. Install timings come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>node web/scripts/company-stats.mjs</code>.</p>
     {#if stats}
       <h3>Workers per task</h3>
