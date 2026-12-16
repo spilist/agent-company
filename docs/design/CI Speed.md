@@ -65,6 +65,8 @@ The workflow needs only read access for that comparison.
 
 Classify the change in a plan job; run formal proofs with model checks, Rust with native observers, documentation, and web in parallel jobs; aggregate them under the same `verify` check name; run only the documentation job for docs-only pull requests; skip draft pull requests; never cancel main runs; skip a main push only when its merged tree equals the tree its green pull-request run verified and run full CI otherwise; cache Playwright browsers by the package lock, installing only system libraries on a hit.
 
+On full runs the documentation job checks Rust formatting and Clippy after its structural checks. Both jobs already build the CLI and xtask, so the move lets tests start earlier without another build of either binary.
+
 ## Acceptance
 
 A full `cargo xtask verify` succeeds locally; each job group's commands pass in an isolated run; a docs-only diff classifies as docs-only and a code diff as full in the runner's scope cases; an intentionally failing test fails its job group (verified locally: an injected failure in the docs test module produced one failed test and the test run exited non-zero; reverting restored green); the hosted before-and-after table above, from the old and new workflows (verification subject differing only by the CI change and a main merge).

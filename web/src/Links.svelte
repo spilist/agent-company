@@ -168,7 +168,7 @@
         <p class="muted">First view starts at navigation and can end on the compact home before the full board loads. It excludes sign-in and Back or Forward visits. Comment edits start at native input or a virtual keyboard preview or edit. Nearby edits count once. Both estimates end at the second animation frame after the change and skip hidden intervals. Actual paint may differ.</p>
       </section>
     {/if}
-    <p class="muted">State build is flagged above 1.5× the previous install when the previous sample took at least 100 ms. Install timings come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>node web/scripts/company-stats.mjs</code>.</p>
+    <p class="muted">State build is flagged above 1.5× the previous install when the previous sample took at least 100 ms. Install timings come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>company-stats.json</code>.</p>
     {#if stats}
       <h3>Workers per task</h3>
       <p class="totals">{stats.totals.tasks} tasks · {stats.totals.sorties} workers · {stats.totals.delivered} reported · {stats.totals.waiting} waiting · {stats.totals.uncertain} uncertain · {stats.totals.without_report} without report · {stats.totals.wasted} wasted · partial completion unknown · {stats.totals.wait_gaps} waits with a next worker</p>

@@ -155,3 +155,16 @@ The navigation case now holds the request before commit while checking the previ
 The same-conversation case still delays the receipt after commit.
 Both check the new draft after reload and one stored copy of the submission.
 Three paired runs passed with the original assertion deadlines.
+
+## When a board read overlaps a draft change
+
+In the [open edit test](../../../web/tests/comment-ux.spec.ts), a phone showed **Send 1** even after the server returned both drafts.
+A read started before the amendment receipt and its retry crossed the next draft save.
+[Refresh](../../../web/src/routes/+page.svelte) protected the local edit by skipping the drafts but kept the response ETag.
+Repeated 304 responses left the send list incomplete.
+
+A skipped draft list invalidates the board ETag so the existing retry requests a full response.
+The first view has its own validator and never populates the send list.
+With the second read held across the save, both a stale answer and one already containing both drafts led to a fresh read that preserved the open edit.
+The next unchanged poll returned 304.
+The test checks the scope before sending and every new destination and body afterward, since the last two bodies alone could hide a duplicate or swapped destinations.

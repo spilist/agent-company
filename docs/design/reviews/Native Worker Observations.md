@@ -351,7 +351,7 @@ This changes no product behavior.
 ## Offline export
 
 The browser check for the journal reported three missing files at both 390 and 1440 pixels.
-The [renderer](../../../web/render.mjs) embeds the text of tokens.css verbatim into every export.
+The [renderer](../../../web/render.ts) embeds the text of tokens.css verbatim into every export.
 Moving a relative theme import into that file made the browser resolve it against the exported HTML directory on each view.
 The workspace build resolved the same path successfully, so testing only the served dashboard missed this failure.
 

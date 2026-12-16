@@ -105,6 +105,12 @@ pub fn workflow_allowed(has_run: bool, direct_cargo: bool, shell_override: bool)
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn source_within(found: u64, base: u64, head: u64) -> bool {
+    (found <= base) && (found <= head)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn inventory_accepts(found: u64, listed: u64, previous: u64) -> bool {
     (found == listed) && (listed <= previous)
 }
@@ -254,6 +260,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "source_allowed" => source_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "workflow_allowed" => workflow_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "source_within" => source_within(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "inventory_accepts" => inventory_accepts(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "publish_mutation" => publish_mutation(Case::read(&args[0]), Case::read(&args[1])).show(),
         "mutation_failed" => mutation_failed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),

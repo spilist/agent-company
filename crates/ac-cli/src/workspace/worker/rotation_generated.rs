@@ -1,4 +1,86 @@
 // Generated from journal/spec/Rotation.lean.
+/// A gap consumes its baseline. The first complete sample past the high mark only
+/// re-establishes the baseline for that counter; an equal one may be a replay.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn comparable_counter(previous: u64, sample: u64, known: bool, present: bool) -> bool {
+    (known && present) && (previous <= sample)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn product_change(accepted: bool, linked: bool, installed: bool, passed: bool, evidence: bool, unique: bool) -> bool {
+    ((((accepted && linked) && installed) && passed) && evidence) && unique
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UsageRole {
+    Main,
+    Worker,
+    Subagent,
+    Unknown,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn usage_role(child: bool, main: bool, work: bool) -> UsageRole {
+    if child {
+        UsageRole::Subagent
+    } else if main {
+        UsageRole::Main
+    } else if work {
+        UsageRole::Worker
+    } else {
+        UsageRole::Unknown
+    }
+}
+
+/// A registered descendant cannot supply its own authority to its starter.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn usage_owner(child: bool, resolved: bool, main: bool, work: bool, starter_main: bool, starter_work: bool) -> UsageRole {
+    if !resolved {
+        UsageRole::Unknown
+    } else if child {
+        usage_role(false, starter_main, starter_work)
+    } else {
+        usage_role(false, main, work)
+    }
+}
+
+/// A main tenure or work grant covers an observation from its start up to,
+/// but not at, its end. Enrollment without a tenure covers nothing.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn held_at(start: u64, observed: u64, finish: Option<u64>) -> bool {
+    (start <= observed) && !finish.is_some_and(|x| (x <= observed))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn advances(previous: u64, sample: u64) -> bool {
+    previous < sample
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn comparable_week(start: u64, finish: u64, reset: u64, next_reset: u64) -> bool {
+    (advances(start, finish) && (reset == next_reset)) && (finish < reset)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn token_delta(previous: u64, sample: u64) -> u64 {
+    sample.saturating_sub(previous)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn fresh_input(inputs: u64, reads: u64) -> u64 {
+    inputs.saturating_sub(reads)
+}
+
 /// Each automatic start boundary takes a new reading. Only macOS requires native path facts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -392,6 +474,28 @@ pub fn observe_after(m: Mobility) -> u64 {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for UsageRole {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Main" => Self::Main,
+            "Worker" => Self::Worker,
+            "Subagent" => Self::Subagent,
+            "Unknown" => Self::Unknown,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Main => serde_json::json!(["Main"]),
+            Self::Worker => serde_json::json!(["Worker"]),
+            Self::Subagent => serde_json::json!(["Subagent"]),
+            Self::Unknown => serde_json::json!(["Unknown"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for PeerNetwork {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -558,6 +662,15 @@ impl crate::test_lean::Case for Mobility {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
+        "comparable_counter" => comparable_counter(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "product_change" => product_change(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "usage_role" => usage_role(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "usage_owner" => usage_owner(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "held_at" => held_at(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "advances" => advances(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "comparable_week" => comparable_week(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "token_delta" => token_delta(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "fresh_input" => fresh_input(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_network" => peer_network(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "offer_current" => offer_current(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_candidate" => peer_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
