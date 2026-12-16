@@ -214,19 +214,6 @@ fn choose(store: &Path, path: &Path, quotas: &Value) -> Result<String> {
     .map(|(c, _)| c)
 }
 
-#[cfg(test)]
-fn choose_free(store: &Path, path: &Path, quotas: &Value, free: &str) -> Result<(String, bool)> {
-    choose_with(
-        store,
-        path,
-        quotas,
-        || Ok(vec![]),
-        |_| true,
-        |a| a == free,
-        |_| None,
-    )
-}
-
 #[derive(serde::Serialize, Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Quota {
