@@ -227,8 +227,6 @@ impl Controller<'_> {
             .is_some_and(|t| t["state"]["phase"] == "cancelled");
         if rules::peer_hold(
             owned,
-            same,
-            row.as_ref().is_some_and(|r| r.state == "registered"),
             cancelled,
             grant.is_some_and(|g| !g["revoked_at"].is_null()),
         ) {

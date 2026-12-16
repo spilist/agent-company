@@ -344,13 +344,13 @@ theorem pick_requires_local_fit (mapped held priorHold : Bool) :
 theorem a_later_missing_checkout_keeps_the_hold (held : Bool) :
     peerPick false held true = .held := by cases held <;> decide
 
-/-- Refusal tells even an older peer to close its pre-registration window.
-A cancelled or revoked registration may only be waiting for a lost reply. -/
-def peerHold (owned same registered cancelled revoked : Bool) : Bool :=
-  owned && same && registered && (cancelled || revoked)
+/-- Refusal tells even older peers to close the window. A changed provider
+or missing registration reply gives no evidence that the window is safe to close. -/
+def peerHold (owned cancelled revoked : Bool) : Bool :=
+  owned && (cancelled || revoked)
 
 theorem cancelled_registration_holds (revoked : Bool) :
-    peerHold true true true true revoked = true := by simp [peerHold]
+    peerHold true true revoked = true := by simp [peerHold]
 
 /-- What the controller does with a reserved peer's registration. A registration that already
 happened replays before switch and CLI checks unless peerHold protects the live pane. -/

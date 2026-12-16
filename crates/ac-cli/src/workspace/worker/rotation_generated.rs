@@ -262,12 +262,12 @@ pub enum PeerRegister {
     Register,
 }
 
-/// Refusal tells even an older peer to close its pre-registration window.
-/// A cancelled or revoked registration may only be waiting for a lost reply.
+/// Refusal tells even older peers to close the window. A changed provider
+/// or missing registration reply gives no evidence that the window is safe to close.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_hold(owned: bool, same: bool, registered: bool, cancelled: bool, revoked: bool) -> bool {
-    ((owned && same) && registered) && (cancelled || revoked)
+pub fn peer_hold(owned: bool, cancelled: bool, revoked: bool) -> bool {
+    owned && (cancelled || revoked)
 }
 
 #[rustfmt::skip]
@@ -710,7 +710,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "peer_phase" => peer_phase(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "peer_idle" => peer_idle(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "peer_pick" => peer_pick(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "peer_hold" => peer_hold(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "peer_hold" => peer_hold(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_register" => peer_register(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_finish" => peer_finish(Case::read(&args[0]), Case::read(&args[1])).show(),
         "attributed" => attributed(&<Delivery>::read(&args[0])).show(),
