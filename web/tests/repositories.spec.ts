@@ -160,6 +160,48 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
   const phone = width === 390;
   test.use({ viewport: { width, height: phone ? 844 : 800 }, hasTouch: phone, isMobile: phone, colorScheme: phone ? 'dark' : 'light' });
 
+  test('reconnect a reader after its first board request fails', async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      await f.connect(page);
+      const thread = await f.say(page, 'Read this conversation.');
+      await f.enroll();
+      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
+        title: 'Reader guide', markdown: 'Read this guide.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
+      const wiki = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+      const question = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis,
+        body: 'Read this decision?', options: ['Yes'], respondent: 'commander', affects: [], supersedes: null });
+      // A polling tick must never make an inert Reconnect button pass.
+      await page.clock.install();
+      await page.clock.pauseAt(new Date(Date.now() + 1000));
+      for (const [query, content] of [
+        [`read=thread&id=${thread}`, 'Read this conversation.'],
+        [`wiki=${wiki.key}`, 'Read this guide.'],
+        [`read=decision&id=${question.key}`, 'Read this decision?'],
+      ]) {
+        const url = f.origin + '/agent-company/?' + query;
+        const credentials: string[] = [];
+        await page.route('**/api/state', route => {
+          credentials.push(route.request().headers().authorization);
+          return credentials.length === 1 ? route.fulfill({ status: 503 }) : route.continue();
+        });
+        await page.goto(url);
+        const notice = page.getByRole('status').filter({ hasText: 'Workspace unavailable (503).' });
+        await expect(notice).toBeVisible();
+        await expect(page.getByText(/Loading…|showing last observation/)).toHaveCount(0);
+        const key = 'Bearer ' + f.token;
+        expect(credentials).toEqual([key]);
+        await notice.getByRole('button', { name: 'Reconnect' }).click();
+        await expect(page.getByRole('article')).toContainText(content);
+        expect(credentials).toEqual([key, key]);
+        await expect(page).toHaveURL(url);
+        await expect(notice).toHaveCount(0);
+        await page.unroute('**/api/state');
+      }
+    } finally { await f.close(); }
+  });
+
   test('open a nested design and return to its row', async ({ page }, info) => {
     const f = new Fixture();
     try {
