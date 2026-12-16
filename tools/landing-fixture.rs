@@ -337,7 +337,11 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
                 eprintln!("fixture browser unavailable");
                 exit(1);
             }
-            fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), "[]").unwrap();
+            fs::write(
+                env::var_os("AC_LOOK_MEASUREMENTS").unwrap(),
+                r#"[{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]}]"#,
+            )
+            .unwrap();
             for file in fs::read_dir(root.join("photos")).unwrap() {
                 let file = file.unwrap();
                 fs::copy(file.path(), out.join(file.file_name())).unwrap();

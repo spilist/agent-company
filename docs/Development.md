@@ -207,6 +207,7 @@ Repository workflows and composite actions can invoke the Rust runner directly t
 The two executable Git hooks dispatch directly to Cargo.
 Formal specifications and their checked outputs feed the existing generation checks.
 Svelte components, their referenced TypeScript, route and build entry points are separate from standalone Node tools and browser tests.
+The Svelte renderer `web/render.ts` keeps that exemption only while it starts no process.
 Only the root [install.sh](../install.sh) is eligible for the installation shell exception.
 Review changes within existing files, dynamic commands and imports for intent.
 Static recognition cannot prove what a computed command will execute or inspect hooks and private jobs outside the checkout.

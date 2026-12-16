@@ -174,12 +174,13 @@ fn violations(path: &str, executable: bool, bytes: &[u8]) -> Result<u64> {
         || matches!(
             path,
             "web/src/app.html"
-                | "web/render.ts"
                 | "web/vite.config.ts"
                 | "vendor/overlord/vite.config.ts"
                 | "vendor/overlord/web/index.html"
                 | "vendor/overlord/web/design.html"
-        );
+        )
+        // The Svelte renderer stays exempt only while it starts no process.
+        || (path == "web/render.ts" && !text.contains("node:child_process"));
     let formal = matches!(ext, "lean" | "tla" | "cfg") && path.contains("/spec/");
     if source_allowed(ext == "rs", formal, false, svelte) {
         return Ok(if ext == "rs" { rust_calls(&text) } else { 0 });
@@ -396,4 +397,14 @@ fn workflow_only_accepts_direct_build_calls_and_the_install_exception_is_exact()
     let script = include_bytes!("../../../../install.sh");
     assert_eq!(violations("install.sh", true, script).unwrap(), 0);
     assert_eq!(violations("other/install.sh", true, script).unwrap(), 1);
+    let render = "import { readFile } from 'node:fs/promises';\n";
+    assert_eq!(
+        violations("web/render.ts", false, render.as_bytes()).unwrap(),
+        0
+    );
+    let spawn = format!("{render}import {{ execSync }} from 'node:child_process';\n");
+    assert_eq!(
+        violations("web/render.ts", false, spawn.as_bytes()).unwrap(),
+        1
+    );
 }

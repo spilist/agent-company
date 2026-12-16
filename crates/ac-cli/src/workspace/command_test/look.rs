@@ -160,5 +160,43 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
         "{}",
         String::from_utf8_lossy(&done.stderr)
     );
+    assert!(String::from_utf8_lossy(&done.stdout).contains("Captured into"));
+    assert!(root.join("photos/rules.json").is_file());
     assert_eq!(digest(&run), before);
+}
+
+#[test]
+fn a_checkout_without_the_capture_script_is_named() {
+    use std::fs;
+    let mut w = Workspace::new();
+    w.stop();
+    let root = w.directory.path();
+    let current = w.store.join("runtime/current");
+    fs::create_dir_all(current.join("workspace")).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), current.join("ac")).unwrap();
+    fs::write(current.join("workspace/index.html"), "page").unwrap();
+    let web = root.join("old/web");
+    fs::create_dir_all(&web).unwrap();
+    // An earlier configuration only exports settings, so node exits 0 and measures nothing.
+    fs::write(web.join("playwright.config.ts"), "").unwrap();
+    std::os::unix::fs::symlink("/usr/bin/true", root.join("node")).unwrap();
+    let done = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look"])
+        .arg(&w.store)
+        .arg(root.join("photos"))
+        .env("AC_LOOK_WEB_DIR", &web)
+        .env("PATH", root)
+        .env("XDG_RUNTIME_DIR", root.join("run"))
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&done.stderr);
+    assert!(!done.status.success());
+    assert!(
+        error.contains(&format!(
+            "{} exited without measurements",
+            web.join("playwright.config.ts").display()
+        )),
+        "{error}"
+    );
+    assert!(!root.join("photos/rules.json").exists());
 }

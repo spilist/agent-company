@@ -274,8 +274,21 @@ pub(super) fn serve_and_capture(
             )
             .into());
         }
-        rules::report(&origin, out, &measurements)?;
-        println!("Captured into {}", out.display());
+        if !measurements.is_file() {
+            return Err(format!(
+                "{} exited without measurements. Update that checkout to a revision with the capture script, and run the Node version its package.json names",
+                web.join("playwright.config.ts").display()
+            )
+            .into());
+        }
+        let failed = rules::report(&origin, out, &measurements)?;
+        // The queue's comparison keeps the service output quiet, as the driver's own output is.
+        if !automatic {
+            for line in failed {
+                println!("{line}");
+            }
+            println!("Captured into {}", out.display());
+        }
         Ok(())
     })();
     let _ = child.kill();
