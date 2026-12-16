@@ -229,10 +229,7 @@
       const snapshot = answer; tag = response.headers.get('ETag') ?? '';
       if (needsLogin || snapshot.actor !== data?.actor) { ++connection; departing = []; saved = []; failures = {}; pending = loadPending(snapshot.actor); }
       saved = saved.filter(item => !snapshot.comments.some(c => c.id === item.key));
-      if (drafted !== draftEpoch) {
-        // A 304 on retry would leave the skipped drafts out of Send.
-        tag = ''; refreshAfterCommit = true;
-      } else if (!unchanged) written = snapshot.drafts ?? [];
+      if (drafted !== draftEpoch) { tag = ''; refreshAfterCommit = true; } else if (!unchanged) written = snapshot.drafts ?? [];
       if (pending?.committed && pending.actor === snapshot.actor && observationEpoch === commitEpoch &&
           (pending.input.command.operation !== 'comment' || snapshot.comments.some(c => c.id === pending!.input.key))) {
         if (loadPending(pending.actor)?.input.key === pending.input.key) localStorage.removeItem(`ac.pending.actor.${pending.actor}`);
