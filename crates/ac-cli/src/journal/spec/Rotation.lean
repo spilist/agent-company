@@ -251,17 +251,34 @@ theorem an_old_offer_cannot_reserve (ageMs aheadMs : Nat) (old : 30000 ≤ ageMs
     peerStart (offerCurrent ageMs aheadMs) fit mapped unoccupied = false := by
   simp [peerStart, peerCandidate, offerCurrent, Nat.not_lt.mpr old]
 
-/-- Whether one open reservation keeps its host from another. A reserved row is still being
-started; a registered worker works until it reported its task, after which its standing only
-leads to the exit (`Worker.lean`), so it keeps its slot on the peer but no longer its host. -/
-def peerOccupies (registered reported : Bool) : Bool := !registered || !reported
+/-- A peer session works one task until its first report or recall. A manual
+worker can take a revision. Request replay precedes this decision. -/
+def peerCanTake (peer reported revoked : Bool) : Bool :=
+  !peer || !(reported || revoked)
 
-theorem a_reservation_being_started_occupies (reported : Bool) :
-    peerOccupies false reported = true := by simp [peerOccupies]
+theorem peer_can_take_iff (peer reported revoked : Bool) :
+    peerCanTake peer reported revoked = true ↔ peer = false ∨ (reported = false ∧ revoked = false) := by
+  simp [peerCanTake]
 
-theorem an_unreported_worker_occupies : peerOccupies true false = true := rfl
+def peerRecall (registered cancelled exactGrant ownRoute reported : Bool) : Bool :=
+  registered && cancelled && exactGrant && ownRoute && !reported
 
-theorem a_reported_worker_only_retires : peerOccupies true true = false := rfl
+theorem recall_requires_cancelled_owner (r c g o p : Bool) :
+    peerRecall r c g o p = true ↔ r = true ∧ c = true ∧ g = true ∧ o = true ∧ p = false := by
+  simp [peerRecall, and_assoc]
+
+/-- Both observations are necessary even if only one prevents a new take. -/
+def peerRecalled (revoked returned authorized : Bool) : Bool :=
+  revoked && returned && !authorized
+
+/-- An older controller may already have let a reported worker take again. -/
+def peerOccupies (active reported recalled : Bool) : Bool :=
+  active || !(reported || recalled)
+
+theorem retirement_requires_evidence (a p v r w : Bool) :
+    peerOccupies a p (peerRecalled v r w) = false ↔
+      a = false ∧ (p = true ∨ (v = true ∧ r = true ∧ w = false)) := by
+  cases p <;> simp [peerOccupies, peerRecalled, and_assoc]
 
 /-- What a host's `reserve` gets, over all of its open rows. A row still reserved is replayed, so a
 lost reply never opens a second reservation; any other occupying row makes the host busy; only a
@@ -271,12 +288,12 @@ inductive PeerReserve where
   deriving Repr, DecidableEq
 
 def peerReserve (anyReserved anyOccupying nominated : Bool) : PeerReserve :=
-  if anyReserved then (if nominated then .stale else .replay)
-  else if anyOccupying then .busy
+  if anyOccupying then .busy
+  else if anyReserved then (if nominated then .stale else .replay)
   else .fresh
 
-theorem discovery_recovers_a_reserved_row (occupied : Bool) :
-    peerReserve true occupied false = .replay := rfl
+theorem discovery_recovers_a_reserved_row :
+    peerReserve true false false = .replay := rfl
 
 theorem a_nomination_never_replays (reserved occupied : Bool) :
     peerReserve reserved occupied true ≠ .replay := by
@@ -287,7 +304,7 @@ theorem a_fresh_reservation_needs_no_occupying_row (reserved occupied nominated 
   cases reserved <;> cases occupied <;> cases nominated <;> decide
 
 theorem retiring_workers_never_block_a_fresh_reservation :
-    peerReserve false (peerOccupies true true) true = .fresh := rfl
+    peerReserve false (peerOccupies false true false) true = .fresh := rfl
 
 /-- A slot alone cannot attest a start. Journal evidence takes precedence over launch records. -/
 def peerPhase (reported taken reserved confirmed : Bool) : String :=
@@ -333,8 +350,16 @@ theorem pick_requires_local_fit (mapped held priorHold : Bool) :
 theorem a_later_missing_checkout_keeps_the_hold (held : Bool) :
     peerPick false held true = .held := by cases held <;> decide
 
+/-- Refusal tells even older peers to close the window. A changed provider
+or missing registration reply gives no evidence that the window is safe to close. -/
+def peerHold (owned cancelled revoked : Bool) : Bool :=
+  owned && (cancelled || revoked)
+
+theorem cancelled_registration_holds (revoked : Bool) :
+    peerHold true true revoked = true := by simp [peerHold]
+
 /-- What the controller does with a reserved peer's registration. A registration that already
-happened is replayed before any gate, so a lost reply never strands a started worker. -/
+happened replays before switch and CLI checks unless peerHold protects the live pane. -/
 inductive PeerRegister where
   | refuse | replay | register
   deriving Repr, DecidableEq
@@ -402,6 +427,9 @@ rust_module rules where
   emit_fn offerCurrent
   emit_fn peerCandidate
   emit_fn peerStart
+  emit_fn peerCanTake
+  emit_fn peerRecall
+  emit_fn peerRecalled
   emit_fn peerOccupies
   emit_type PeerReserve "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerReserve
@@ -410,6 +438,7 @@ rust_module rules where
   emit_type PeerPick "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerPick
   emit_type PeerRegister "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerHold
   emit_fn peerRegister
   emit_fn peerFinish
   emit_type Delivery
