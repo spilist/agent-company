@@ -138,9 +138,14 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(revision, 'an emptied edit stays open').toBeVisible();
       await expect(page.getByRole('status'), 'and nothing is asked of the workspace').toHaveCount(0);
       expect(f.show().drafts!.map(d => d.command.body), 'and deletes nothing').toEqual(['Beta held for later', 'Alpha nite']);
+      const posted = f.show().comments.length;
       await revision.fill('Alpha note, edited and not yet saved');
+      await expect(send(page)).toHaveAccessibleDescription(/Send 2.*1 on other post-its/);
       await send(page).click();
-      await expect.poll(() => f.show().comments.slice(-2).map(c => c.body), 'the edited text left, not the saved one').toEqual(['Beta held for later', 'Alpha note, edited and not yet saved']);
+      await expect.poll(() => f.show().comments.slice(posted).map(c => [c.thread, c.body])).toEqual([
+        [beta.thread, 'Beta held for later'],
+        [alpha.thread, 'Alpha note, edited and not yet saved'],
+      ]);
       expect(f.show().drafts).toEqual([]);
     } finally { await f.close(); }
   });
