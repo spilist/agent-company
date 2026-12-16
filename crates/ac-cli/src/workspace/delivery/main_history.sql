@@ -1,4 +1,5 @@
--- Only successful operations are in workspace_requests. Scan them once per snapshot.
+-- Only successful operations are in workspace_requests. The operation index
+-- installed by store::initialize serves this filter; keep its expression identical.
 CREATE TEMP TABLE IF NOT EXISTS main_events(
     sequence INTEGER PRIMARY KEY, operation TEXT, session TEXT, thread TEXT,
     generation INTEGER, comment TEXT, digest TEXT

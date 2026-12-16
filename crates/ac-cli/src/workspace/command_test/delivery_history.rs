@@ -233,6 +233,28 @@ fn a_real_size_show_keeps_every_instruction() {
          FROM workspace_comments c WHERE thread='filler-thread-150';
          COMMIT;",
     ).unwrap();
+    // The server installed the operation index; the shipped history fill must
+    // search it instead of parsing every request of this store.
+    let history = include_str!("../delivery/main_history.sql");
+    let fill = history
+        .split(';')
+        .find(|s| s.trim_start().starts_with("INSERT INTO main_events"))
+        .unwrap();
+    db.execute_batch(history).unwrap();
+    let plan: Vec<String> = db
+        .prepare(&format!("EXPLAIN QUERY PLAN {fill}"))
+        .unwrap()
+        .query_map([], |r| r.get(3))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let indexed = plan
+        .iter()
+        .any(|l| l.contains("USING INDEX workspace_request_operation"));
+    let scanned = plan
+        .iter()
+        .any(|l| l.starts_with("SCAN workspace_requests"));
+    assert!(indexed && !scanned, "{plan:?}");
     drop(db);
     let output = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env(

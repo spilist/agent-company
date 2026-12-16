@@ -1,8 +1,5 @@
 use super::undo::undo_failed_problem;
-use super::{
-    Attempt, Delivery, UNREAD, Unread, WATCHED, main_history::loaded as history_loaded, pending,
-    rules, unseen,
-};
+use super::{Attempt, Delivery, UNREAD, Unread, WATCHED, pending, unseen};
 use rusqlite::Connection;
 use serde_json::json;
 
@@ -75,89 +72,6 @@ fn an_undone_refusal_is_worded_not_delivered_without_a_delivered_prefix() {
 }
 
 #[test]
-fn history_loads_once_per_connection_and_reuses_it_on_the_same_connection() {
-    let db = Connection::open_in_memory().unwrap();
-    db.execute_batch(
-        "CREATE TABLE workspace_requests(sequence INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, request TEXT NOT NULL CHECK (json_valid(request)), receipt TEXT NOT NULL CHECK (json_valid(receipt))) STRICT;",
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-old', '{\"command\":{\"operation\":\"bind\",\"commission\":\"main-old\",\"session\":\"worker-c\"}}', '{}'), ('bind-new', '{\"command\":{\"operation\":\"bind\",\"commission\":\"main-new\",\"session\":\"worker-e\"}}', '{}'), ('revoke-old', '{\"command\":{\"operation\":\"revoke_commission\",\"commission\":\"main-old\"}}', '{}'), ('filler', '{\"command\":{\"operation\":\"comment\",\"thread\":\"t\",\"body\":\"filler\"}}', '{}')",
-        [],
-    )
-    .unwrap();
-    assert!(
-        !history_loaded(&db).unwrap(),
-        "no history before the first scan"
-    );
-    rules(&db).unwrap();
-    assert!(
-        history_loaded(&db).unwrap(),
-        "history is loaded by the first scan"
-    );
-    let binds: i64 = db
-        .query_row("SELECT COUNT(*) FROM main_binds", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(binds, 2, "the scan copies every bind once");
-    let revokes: i64 = db
-        .query_row(
-            "SELECT COUNT(*) FROM main_events WHERE operation='revoke_commission'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    assert_eq!(revokes, 1, "the scan copies every revoke once");
-    let changes = db.total_changes();
-    rules(&db).unwrap();
-    assert_eq!(
-        db.total_changes(),
-        changes,
-        "a second scan on the same connection does not refill the history"
-    );
-    // A fresh connection has its own TEMP tables and fills again.
-    let other = Connection::open_in_memory().unwrap();
-    other.execute_batch(
-        "CREATE TABLE workspace_requests(sequence INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, request TEXT NOT NULL CHECK (json_valid(request)), receipt TEXT NOT NULL CHECK (json_valid(receipt))) STRICT;",
-    )
-    .unwrap();
-    other.execute(
-        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-old', '{\"command\":{\"operation\":\"bind\",\"commission\":\"main-old\",\"session\":\"worker-c\"}}', '{}')",
-        [],
-    )
-    .unwrap();
-    assert!(
-        !history_loaded(&other).unwrap(),
-        "a second connection does not inherit the first connection's history"
-    );
-    rules(&other).unwrap();
-    assert!(history_loaded(&other).unwrap());
-    // An append to the request log (for example a handoff committed between
-    // two claims of one tick) moves the log, and the next scan refills.
-    db.execute(
-        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-more', '{\"command\":{\"operation\":\"bind\",\"commission\":\"main-more\",\"session\":\"worker-f\"}}', '{}')",
-        [],
-    )
-    .unwrap();
-    let changes = db.total_changes();
-    rules(&db).unwrap();
-    assert!(
-        db.total_changes() > changes,
-        "a moved request log refills the history"
-    );
-    let binds: i64 = db
-        .query_row("SELECT COUNT(*) FROM main_binds", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(binds, 3, "the refilled history names the new bind");
-    let changes = db.total_changes();
-    rules(&db).unwrap();
-    assert_eq!(
-        db.total_changes(),
-        changes,
-        "an unmoved log still reuses the filled history"
-    );
-}
-
-#[test]
 fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch(
@@ -189,9 +103,9 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
         pending(&db, None).unwrap().is_empty(),
         "nothing is pending before the later bind"
     );
-    // A bind committed on the same connection moves the request log, and the
-    // next message is written after the bind: it is main-authored at write
-    // time only if the next scan reads the moved log.
+    // A bind committed on the same connection is followed by a message: it is
+    // main-authored at write time only if the next scan rebuilds the history
+    // from the current request log.
     db.execute_batch(r#"
         INSERT INTO workspace_commissions VALUES ('m2', 'main', '{}', 0, 'worker-b', NULL, NULL);
         INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-m2', '{"command":{"operation":"bind","commission":"m2","session":"worker-b"}}', '{}');

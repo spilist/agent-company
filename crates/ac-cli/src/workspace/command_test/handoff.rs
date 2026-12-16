@@ -181,4 +181,22 @@ fn handoff_rejects_a_worker_attempt_with_a_former_mains_generation_offset() {
         json!([{"session":"worker-b","thread":id,"count":1,"commander":["intent"]}])
     );
     assert!(view["delivery"]["prior_main"].is_null());
+    // Main's own attempt after the return is on the new route, so it still
+    // counts for the next main; only the return's generation separates the two.
+    db.execute_batch(
+        "INSERT INTO workspace_acknowledgements(session,comment,recorded_at)
+             SELECT 'worker-b',id,recorded_at FROM workspace_comments WHERE id='intent';
+         INSERT INTO workspace_deliveries(id,thread,session,generation,document,sent_at)
+             SELECT 'main-read',c.thread,t.session,t.generation,
+                json_object('id','main-read','thread',c.thread,'session',t.session,'generation',t.generation,
+                  'provider_session','fixture-worker-b',
+                  'messages',json_array(json_object('id',c.id,'digest',c.digest))),c.recorded_at
+             FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread WHERE c.id='intent';",
+    ).unwrap();
+    w.apply("rebind-a", "worker-a", binding(2, "worker-a"));
+    let prior = &w.show()["delivery"]["prior_main"]["intent"];
+    assert_eq!(
+        (&prior["session"], &prior["attempt"]),
+        (&json!("worker-b"), &json!("main-read"))
+    );
 }

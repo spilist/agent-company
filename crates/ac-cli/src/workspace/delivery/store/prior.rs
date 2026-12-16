@@ -1,8 +1,8 @@
 use super::{Connection, Result, generated};
 use rusqlite::functions::FunctionFlags;
 
-// Read attempts once per pending scan, independently of the request-log cache.
-// A refusal can delete an attempt without appending a workspace request.
+// Read attempts on every pending scan: a refusal can delete an attempt without
+// appending a workspace request.
 pub(super) fn refresh(db: &Connection) -> Result<()> {
     db.create_scalar_function("same_route", 4, FunctionFlags::SQLITE_DETERMINISTIC, |c| {
         let mut args = [0_u64; 4];
