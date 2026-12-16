@@ -126,18 +126,36 @@ impl Receipt {
         } else {
             // The notice key hashes this detail. A restored discussion needs a new
             // notice after an intervening decision, but repeated polls replay it.
-            let since = latest
-                .and_then(|c| c["sequence"].as_u64())
-                .map(|n| format!(" after review record {n}"))
-                .unwrap_or_default();
-            (
-                "unknown".into(),
-                format!(
-                    "Main review required for {task} report {report}{since}. Read the review and replies, then record pass/blocker/unknown per docs/Landing.md for {evidence}"
-                ),
-            )
+            let since = latest.and_then(|c| c["sequence"].as_u64());
+            ("unknown".into(), request(task, report, since, evidence))
         }
     }
+}
+
+fn request(task: &str, report: &str, since: Option<u64>, evidence: &Value) -> String {
+    let since = since
+        .map(|n| format!(" after review record {n}"))
+        .unwrap_or_default();
+    format!(
+        "Main review required for {task} report {report}{since}. Read the review and replies, then record pass/blocker/unknown per docs/Landing.md for {evidence}"
+    )
+}
+
+// Recreate the exact request from the decision, never parse a controller message.
+// A new discussion or a restored receipt after another decision has its own request.
+pub(in crate::workspace) fn answered(
+    text: &str,
+    task: &str,
+    report: &str,
+    since: Option<u64>,
+    body: &str,
+    original: bool,
+) -> bool {
+    let Ok(decision) = serde_json::from_str::<Decision>(body) else {
+        return false;
+    };
+    let same = text == request(task, report, since, &json!(decision.review));
+    generated::review_answered(original, same, &Some(decision.verdict))
 }
 
 /// Combine internal (AC_LANDING_REVIEW_CMD) and external verdicts into the single

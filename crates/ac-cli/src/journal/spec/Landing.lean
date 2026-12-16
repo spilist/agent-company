@@ -5,15 +5,12 @@ namespace AcLanding
 
 /-- Identity and CI checks are separated so translated sample products remain bounded. -/
 def headMatches (reported : String) (head : Option String) : Bool := head == some reported
-
 def currentTest (head base testedHead testedBase testedMerge : Option String) : Bool :=
   head.isSome && base.isSome && testedMerge.isSome &&
     testedHead == head && testedBase == base
-
 def mergeProven (ci head testedHead testedBase testedMerge mergedCommit : Option String) : Bool :=
   mergedCommit.isNone || (ci == some "success" && head.isSome &&
     testedHead == head && testedBase.isSome && testedMerge == mergedCommit)
-
 def ciFailure (conflict current : Bool) (ci : Option String) : Bool :=
   conflict || (current && ci == some "failure")
 def ciSuccess (current : Bool) (ci : Option String) : Bool := current && ci == some "success"
@@ -203,6 +200,8 @@ def infraFailure (ci : Option String) : Bool :=
 def testFailure (ci : Option String) : Bool := ci == some "failure"
 def reviewBlocked (review : Option String) : Bool := review == some "blocker"
 def reviewPassed (review : Option String) : Bool := review == some "pass"
+def reviewAnswered (original sameReceipt : Bool) (review : Option String) : Bool :=
+  reviewCurrent original sameReceipt && (reviewPassed review || reviewBlocked review)
 def rerunAllowed (attempts : Nat) : Bool := attempts < 1
 def conflictResumeAllowed (rounds : Nat) : Bool := rounds < 3
 def reviewAllowed (rounds : Nat) : Bool := rounds < 2
@@ -482,6 +481,7 @@ rust_module rules where
   emit_fn testFailure
   emit_fn reviewBlocked
   emit_fn reviewPassed
+  emit_fn reviewAnswered
   emit_fn rerunAllowed
   emit_fn conflictResumeAllowed
   emit_fn reviewAllowed

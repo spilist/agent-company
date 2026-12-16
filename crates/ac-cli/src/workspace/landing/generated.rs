@@ -280,6 +280,12 @@ pub fn review_passed(review: &Option<String>) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn review_answered(original: bool, same_receipt: bool, review: &Option<String>) -> bool {
+    review_current(original, same_receipt) && (review_passed(review) || review_blocked(review))
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn rerun_allowed(attempts: u64) -> bool {
     attempts < 1
 }
@@ -579,6 +585,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "test_failure" => test_failure(&<Option<String>>::read(&args[0])).show(),
         "review_blocked" => review_blocked(&<Option<String>>::read(&args[0])).show(),
         "review_passed" => review_passed(&<Option<String>>::read(&args[0])).show(),
+        "review_answered" => review_answered(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
         "rerun_allowed" => rerun_allowed(Case::read(&args[0])).show(),
         "conflict_resume_allowed" => conflict_resume_allowed(Case::read(&args[0])).show(),
         "review_allowed" => review_allowed(Case::read(&args[0])).show(),

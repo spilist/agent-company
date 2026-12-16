@@ -35,6 +35,12 @@ AND incoming(c.route_role IS 'main' AND c.receiver IS ?2,c.main_author,
 // task and workspace timestamp. A later take can reuse an older post.
 pub(super) const UNREAD: &str = selected!(
     r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)
+AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR NOT EXISTS(
+    SELECT 1 FROM main_reviews r WHERE r.thread=c.thread AND r.sequence>c.sequence
+    AND r.sequence=(SELECT max(sequence) FROM main_reviews WHERE thread=c.thread AND report=r.report)
+    AND answered_review(c.body,c.thread,r.report,
+        (SELECT max(sequence) FROM main_reviews WHERE thread=c.thread AND report=r.report AND sequence<c.sequence),
+        r.body,NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment=r.id))))
 AND (c.actor<>'controller' OR c.id NOT GLOB 'install-needed-*' OR EXISTS(SELECT 1 FROM live_installs i WHERE i.id=c.id))
 AND (c.actor<>'controller' OR c.id NOT GLOB 'premortem-*' OR EXISTS(SELECT 1 FROM live_premortems p WHERE p.id=c.id))
 AND NOT retire_notice(c.latest<>0,
@@ -112,6 +118,27 @@ pub(in crate::workspace) fn check_report(
 pub(super) fn rules(db: &Connection) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
     #[rustfmt::skip] db.create_scalar_function("incoming",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::incoming(c.get(0)?,c.get(1)?,c.get(2)?)))?;
+    db.execute_batch(
+        "CREATE TEMP VIEW IF NOT EXISTS main_reviews AS
+         SELECT sequence,id,thread,report,body FROM workspace_comments
+         WHERE report IS NOT NULL AND json_extract(source,'$.kind')='landing_review'
+         AND json_type(source,'$.record.main')='true'",
+    )?;
+    db.create_scalar_function(
+        "answered_review",
+        6,
+        FunctionFlags::SQLITE_DETERMINISTIC,
+        |c| {
+            Ok(crate::workspace::landing::external::answered(
+                &c.get::<String>(0)?,
+                &c.get::<String>(1)?,
+                &c.get::<String>(2)?,
+                c.get::<Option<i64>>(3)?.and_then(|v| v.try_into().ok()),
+                &c.get::<String>(4)?,
+                c.get(5)?,
+            ))
+        },
+    )?;
     // Use the same occurrence key and author as duty accounting. This view stays live
     // even when a clock tick ends an occurrence without appending a request.
     db.execute_batch(&format!(

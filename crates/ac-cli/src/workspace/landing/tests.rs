@@ -160,6 +160,50 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     request("A", unknown.clone());
     request("A", unknown);
     assert_eq!(counts(), (before.0 + 2, before.1));
+    // A busy main can decide from the board before its next typed delivery.
+    // Keep the other discussion and the conversation history, even across a new poll.
+    db.execute_batch("SAVEPOINT decision").unwrap();
+    let decision = |key: &str, verdict: &str, report: &str, main: bool, discussion: &str| {
+        let body =
+            json!({"review":{"reference":"review","observation":discussion},"verdict":verdict});
+        db.execute(
+            "INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest,report)
+             SELECT ?1,thread,'former',?2,recorded_at,json_set(source,'$.kind','landing_review','$.record.main',json(?3)),digest,?4
+             FROM workspace_comments WHERE id='other'",
+            rusqlite::params![key,body.to_string(),main.to_string(),report],
+        ).unwrap();
+    };
+    let both = counts();
+    decision("other-report", "pass", "unrelated", true, "B");
+    decision("worker-pass", "pass", &other.report, false, "B");
+    assert_eq!(counts(), both);
+    decision("main-pass", "pass", &other.report, true, "B");
+    assert_eq!(counts(), (before.0 + 1, before.1));
+    db.execute_batch("INSERT INTO workspace_amendments(id,comment,body,recorded_at,source,digest)
+        SELECT 'edit-pass',id,body,recorded_at,source,digest FROM workspace_comments WHERE id='main-pass'").unwrap();
+    assert_eq!(
+        counts(),
+        both,
+        "an amended decision cannot retire a request"
+    );
+    decision("uncertain", "unknown", &other.report, true, "B");
+    assert_eq!(counts(), both);
+    decision("blocked", "blocker", &other.report, true, "B");
+    assert_eq!(counts(), (before.0 + 1, before.1));
+    let at: i64 = db
+        .query_row(
+            "SELECT sequence FROM workspace_comments WHERE id='blocked'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let earlier = json!([{"thread":other.task,"report":other.report,"landing_review":true,"main_at_write":true,"sequence":at}]);
+    request("C", earlier);
+    assert_eq!(counts(), both, "a changed discussion must still arrive");
+    decision("new-pass", "pass", &other.report, true, "C");
+    assert_eq!(counts(), both, "only C has a current decision");
+    db.execute_batch("ROLLBACK TO decision; RELEASE decision")
+        .unwrap();
     post("former", "main text", "pass").unwrap();
     assert!(
         crate::workspace::owed::all(&db)
