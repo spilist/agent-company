@@ -117,6 +117,10 @@ Next == \E t \in Tasks : Discover(t) \/ Stale(t) \/ Reserve(t) \/ Reply(t) \/ Op
                          \/ Take(t) \/ Report(t) \/ Cancel(t) \/ Revise(t)
                          \/ Unroute(t) \/ Revoke(t) \/ Regrant(t) \/ Gone(t) \/ Finish(t)
 
+\* Revoke and return can straddle Revise. Only a still-cancelled task
+\* may lose its route through automatic recall, even when Take is fenced.
+RecallOnlyCancelled == [][\A t \in Tasks : (routed[t] /\ ~routed'[t]) =>
+                                              phase[t] = "cancelled"]_vars
 ExactChoice == ~wrong
 OneWindow == \A t \in Tasks : windows[t] <= 1
 OneWorking == Cardinality({t \in Tasks : Working(t)}) <= 1
