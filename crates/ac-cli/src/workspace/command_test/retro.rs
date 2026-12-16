@@ -156,8 +156,13 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "{body}"
     );
     assert!(body.contains("열린 목표"), "{body}");
-    // No daily mutation run reported a test review, so the retro says it was not observed.
-    assert!(body.contains("관측되지 않았습니다"), "{body}");
+    // No daily mutation run reported a test review or an exchange, so each says it was not observed.
+    assert!(
+        body.contains(
+            "일일 테스트 검토\n- 관측되지 않았습니다\nOverlord 양방향 점검\n- 관측되지 않았습니다\n"
+        ),
+        "{body}"
+    );
     assert_eq!(view["questions"], json!([]));
     assert_eq!(view["decisions"], json!([]));
     assert_eq!(

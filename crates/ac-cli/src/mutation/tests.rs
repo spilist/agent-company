@@ -1,4 +1,4 @@
-use super::{Value, fs, items, json, report, review, verdict};
+use super::{Value, daily, fs, items, json, report, review, verdict};
 use sha2_10::{Digest, Sha256};
 use std::{path::Path, process::Command};
 
@@ -320,4 +320,51 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
         .map(|f| f["file"].as_str().unwrap())
         .collect();
     assert_eq!(files, ["src/a.rs", "web/tests/pay.spec.ts"]);
+}
+
+#[test]
+fn overlord_exchange_counts_vendor_changes_until_the_reviewed_line_is_restamped() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let init = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["init", "-q"])
+        .status();
+    assert!(init.unwrap().success());
+    let up = "b2e8dea0c40836a9b906d8920f774793a762879d";
+    let notes =
+        |day: &str, extra: &str| format!("# Notes\n\nReviewed upstream `{up}` on {day}.\n{extra}");
+    let notes_path = "vendor/overlord/AC-INTEGRATION.md";
+    let stamped = commit(
+        dir,
+        &[
+            (notes_path, Some(&notes("2026-12-16", ""))),
+            ("vendor/overlord/src/a.rs", Some("fn a() {}\n")),
+        ],
+    );
+    assert_eq!(daily::local(dir), Some((up.into(), stamped.clone(), 0)));
+    // Outside the vendor tree and the notes' own prose are not local Overlord changes.
+    commit(
+        dir,
+        &[
+            ("src/other.rs", Some("fn b() {}\n")),
+            (notes_path, Some(&notes("2026-12-16", "Taken: x.\n"))),
+        ],
+    );
+    assert_eq!(daily::local(dir), Some((up.into(), stamped.clone(), 0)));
+    commit(dir, &[("vendor/overlord/src/a.rs", Some("fn a() { }\n"))]);
+    assert_eq!(daily::local(dir), Some((up.into(), stamped, 1)));
+    let restamped = commit(
+        dir,
+        &[(notes_path, Some(&notes("2026-12-17", "Taken: x.\n")))],
+    );
+    assert_eq!(daily::local(dir), Some((up.into(), restamped, 0)));
+    let moved = "c".repeat(40);
+    assert_eq!(daily::level(None, up, 0), "unknown");
+    assert_eq!(daily::level(Some(up), up, 0), "ok");
+    assert_eq!(daily::level(Some(up), up, 1), "attention");
+    assert_eq!(daily::level(Some(&moved), up, 0), "attention");
+    commit(dir, &[(notes_path, Some("# Notes\n"))]);
+    assert_eq!(daily::local(dir), None);
 }

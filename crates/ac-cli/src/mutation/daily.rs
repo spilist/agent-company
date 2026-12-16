@@ -4,37 +4,53 @@ use std::{env, fs, path::Path, process::Command};
 
 const NOTES: &str = "vendor/overlord/AC-INTEGRATION.md";
 
-fn exchange(tree: &Path) -> Option<(&'static str, String)> {
+fn valid(sha: &str) -> bool {
+    sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The upstream commit last reviewed, the commit that last stamped that line, and the vendor
+/// files changed since. Restamping the line acknowledges local changes while upstream stays put.
+pub(super) fn local(tree: &Path) -> Option<(String, String, usize)> {
     let notes = fs::read_to_string(tree.join(NOTES)).ok()?;
-    let reviewed = notes
-        .lines()
-        .find_map(|line| line.strip_prefix("Reviewed upstream `")?.strip_suffix("`."))?;
-    let valid = |s: &str| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit());
-    if !valid(reviewed) {
-        return None;
-    }
-    let base = super::review::git(
-        tree,
-        &[
-            "log",
-            "-1",
-            "--format=%H",
-            &format!("-S{reviewed}"),
-            "--",
-            NOTES,
-        ],
-    )
-    .ok()?;
+    let reviewed = notes.lines().find_map(|line| {
+        let (sha, _) = line.strip_prefix("Reviewed upstream `")?.split_once('`')?;
+        valid(sha).then(|| sha.to_owned())
+    })?;
+    let git = |args: &[&str]| super::review::git(tree, args).ok();
+    let base = git(&[
+        "log",
+        "-1",
+        "--format=%H",
+        "-G^Reviewed upstream `",
+        "--",
+        NOTES,
+    ])?;
     let base = base.trim();
     if !valid(base) {
         return None;
     }
-    let changed = super::review::git(
-        tree,
-        &["diff", "--name-only", base, "HEAD", "--", "vendor/overlord"],
-    )
-    .ok()?;
-    let local = changed.lines().count();
+    let changed = git(&[
+        "diff",
+        "--name-only",
+        base,
+        "HEAD",
+        "--",
+        "vendor/overlord",
+        &format!(":(exclude){NOTES}"),
+    ])?;
+    Some((reviewed, base.to_owned(), changed.lines().count()))
+}
+
+pub(super) fn level(head: Option<&str>, reviewed: &str, local: usize) -> &'static str {
+    match head {
+        None => "unknown",
+        Some(h) if h != reviewed || local > 0 => "attention",
+        _ => "ok",
+    }
+}
+
+fn exchange(tree: &Path) -> Option<(&'static str, String)> {
+    let (reviewed, base, local) = local(tree)?;
     let remote = output(
         Command::new("timeout")
             .current_dir(tree)
@@ -56,13 +72,8 @@ fn exchange(tree: &Path) -> Option<(&'static str, String)> {
         .and_then(|b| std::str::from_utf8(b).ok())
         .and_then(|s| s.trim_end().strip_suffix("\trefs/heads/main"))
         .filter(|s| valid(s));
-    let level = match head {
-        None => "unknown",
-        Some(h) if h != reviewed || local > 0 => "attention",
-        _ => "ok",
-    };
     Some((
-        level,
+        level(head, &reviewed, local),
         format!(
             "corca-ai/overlord {reviewed} → {} · AC {base} 이후 변경 파일 {local}개",
             head.unwrap_or("조회 실패")
