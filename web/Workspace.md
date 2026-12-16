@@ -37,6 +37,9 @@ An imported image by itself cannot establish the release at capture.
 
 ## Writing
 
+On a phone at the workspace root, **New request** works alongside Decisions before the full board loads.
+A confirmed request shows **Request received** and keeps the next text in place. **Open goals and conversations** loads the full board.
+The page also loads it to recover previously saved work or check an uncertain delivery. Retry uses the original request key.
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, and a whiteboard has only **New post-it**, which opens an input inside that whiteboard; an answer to a decision takes pasted or attached images like any message, and they stay with the recorded answer.
 No input floats over the page.
@@ -155,6 +158,7 @@ An explicit subject takes precedence. Otherwise a distinct page title in the que
 An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.
 **Read grounds** opens the conversation at the full question with its Markdown grounds, static evidence page and up to eight images expanded when present.
 A question without grounds uses **Open decision**.
+Before a phone loads the full board, either one opens the question in place; if the full board then arrives, for any reason, the conversation opens at that question, unless you used anything outside the decisions, other than a notice such as **Reconnect**, went back, wrote or sent meanwhile, and never over the menu, a panel or a terminal you opened.
 A choice sends the optional opinion with the answer. **Comment** sends text for main to review. **Note only** leaves the question open and excludes the note from answer recognition.
 A choice or **Answer ↗** closes the question and removes it from the list.
 If the question changes before submission, the conversation shows its current state.
@@ -166,8 +170,9 @@ A new question replaces the open one in that conversation.
 The earlier message shows who replaced it, and a withdrawn question shows who withdrew it and why.
 When the withdrawn question is the last message, the post-it previews the withdrawal reason.
 The waiting time compares the device's clock with the time the question was recorded, so a device clock that runs ahead shows a longer wait.
-A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it; the count beside **Decisions** counts the cards alone.
-With no question waiting the head reads **No decision is waiting for you.**
+A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it.
+The **Decisions** heading counts question cards when present. Otherwise it counts conversations needing the reader, or says **No decision is waiting for you.** when both lists are empty.
+A task's own conversation uses its current title unless a frame names it. A separate discussion of that task can still take its title from its first message.
 The server lists the decisions and marks those conversations; the page draws that list and filters nothing itself.
 Completed and cancelled tasks retain their outcome when no conversation receiver is assigned; the post-it footer shows routing separately.
 An inline question accepts a choice or written response only against its current subject and intended respondent.

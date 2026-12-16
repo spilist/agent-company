@@ -51,6 +51,10 @@ impl Probe {
             .arg(&self.checks);
         command
     }
+    fn report(&self, w: &Workspace, status: u8) {
+        self.set(status);
+        assert!(self.watch(w).arg("--once").status().unwrap().success());
+    }
     fn start(&mut self, w: &Workspace) {
         self.reporter = Some(self.watch(w).stderr(Stdio::null()).spawn().unwrap());
     }
@@ -82,7 +86,7 @@ fn posts(w: &Workspace) -> Vec<Value> {
     posts_by(w, "probe")
 }
 
-fn posts_by(w: &Workspace, actor: &str) -> Vec<Value> {
+pub(super) fn posts_by(w: &Workspace, actor: &str) -> Vec<Value> {
     w.show()["comments"]
         .as_array()
         .unwrap()
@@ -92,7 +96,7 @@ fn posts_by(w: &Workspace, actor: &str) -> Vec<Value> {
         .collect()
 }
 
-fn until(what: &str, seconds: u64, done: impl Fn() -> bool) {
+pub(super) fn until(what: &str, seconds: u64, done: impl Fn() -> bool) {
     let started = Instant::now();
     while !done() {
         assert!(
@@ -112,7 +116,7 @@ fn conversation(w: &Workspace, key: &str, session: &str) -> String {
     w.apply(key,"commander",json!({"operation":"discuss","target":{"kind":"session","id":session},"body":"Standing conversation for this session's conditions","session":session}))["result"]["thread"].as_str().unwrap().to_owned()
 }
 
-fn main(w: &Workspace) -> String {
+pub(super) fn main(w: &Workspace) -> String {
     let thread = w.apply("main-intent","commander",json!({"operation":"discuss","target":{"kind":"main"},"body":"Main owns what nobody else does.","session":null}))["result"]["thread"].as_str().unwrap().to_owned();
     w.apply("commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["manage"],"source":w.show()["comments"][0]["source"],"reason":"Fixture main"}));
     w.apply("bind-main","worker-a",json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"Fixture main binding","evidence":[{"reference":"fixture","observation":"The session is registered."}]}));
@@ -124,10 +128,10 @@ fn an_owned_condition_posts_once_per_occurrence_across_restarts_of_reporter_and_
     let mut w = Workspace::new();
     let thread = conversation(&w, "owner-conversation", "worker-b");
     let mut probe = Probe::new(&w, Some("worker-b"));
-    probe.set(1);
-    probe.start(&w);
-    until("the owner is told", 20, || posts(&w).len() == 1);
-    let first = posts(&w)[0].clone();
+    probe.report(&w, 1);
+    let initial = posts(&w);
+    assert_eq!(initial.len(), 1);
+    let first = &initial[0];
     assert_eq!(first["thread"], thread.as_str());
     let body = first["body"].as_str().unwrap();
     assert!(body.contains("needs attention: probe unit"), "{body}");
@@ -138,24 +142,26 @@ fn an_owned_condition_posts_once_per_occurrence_across_restarts_of_reporter_and_
     assert_eq!(shown["occurrence"]["placement"], "owner");
     assert_eq!(shown["occurrence"]["state"], "told worker-b");
     assert_eq!(shown["occurrence"]["told"], thread.as_str());
-    rounds();
-    probe.stop();
-    probe.start(&w);
-    rounds();
-    probe.stop();
+    probe.report(&w, 1);
+    let repeated = condition(&w);
+    assert_ne!(repeated["report_sequence"], shown["report_sequence"]);
+    assert_eq!(posts(&w), initial);
     w.stop();
     w.start();
-    probe.start(&w);
-    rounds();
-    assert_eq!(posts(&w).len(), 1, "one occurrence is told once");
-    assert_eq!(condition(&w)["occurrence"]["id"], shown["occurrence"]["id"]);
+    probe.report(&w, 1);
+    let restarted = condition(&w);
+    assert_ne!(restarted["report_sequence"], repeated["report_sequence"]);
+    assert_eq!(posts(&w), initial, "one occurrence is told once");
+    assert_eq!(restarted["occurrence"]["id"], shown["occurrence"]["id"]);
     probe.set(0);
+    probe.start(&w);
     until("the occurrence ends", 20, || {
         condition(&w)["level"] == "ok" && condition(&w)["occurrence"].is_null()
     });
     probe.set(1);
     until("the second occurrence is told", 20, || posts(&w).len() == 2);
-    rounds();
+    probe.stop();
+    probe.report(&w, 1);
     let all = posts(&w);
     assert_eq!(all.len(), 2);
     assert_ne!(all[0]["id"], all[1]["id"]);
@@ -213,13 +219,9 @@ fn an_ownerless_occurrence_waits_without_telling_main() {
     let thread = main(&w);
     let before = w.show()["comments"].clone();
     // A check that names main as its owner has no owner.
-    let mut probe = Probe::new(&w, Some("worker-a"));
-    probe.set(1);
-    probe.start(&w);
-    until("the occurrence is recorded", 20, || {
-        !condition(&w)["occurrence"].is_null()
-    });
-    rounds();
+    let probe = Probe::new(&w, Some("worker-a"));
+    probe.report(&w, 1);
+    probe.report(&w, 1);
     let view = w.show();
     let shown = condition(&w);
     assert_eq!(view["comments"], before);
@@ -243,22 +245,18 @@ fn an_opted_in_check_reaches_main_once_across_restarts_and_only_while_failing() 
     let mut checks: Value = serde_json::from_slice(&std::fs::read(&probe.checks).unwrap()).unwrap();
     checks["checks"][0]["notify_main_if_unowned"] = json!(true);
     std::fs::write(&probe.checks, checks.to_string()).unwrap();
-    let report = |w: &Workspace, status| {
-        probe.set(status);
-        assert!(probe.watch(w).arg("--once").status().unwrap().success());
-    };
-    report(&w, 1);
+    probe.report(&w, 1);
     assert!(posts(&w).is_empty());
     let thread = main(&w);
-    report(&w, 0);
+    probe.report(&w, 0);
     assert!(posts(&w).is_empty(), "fine while settling");
-    report(&w, 1);
+    probe.report(&w, 1);
     assert_eq!(posts(&w)[0]["thread"], thread);
     w.stop();
     let receiver = pane("%1", "codex", "fixture-worker-a", "idle", json!({}));
     let stand = Overlord::start(&w, vec![receiver]);
     w.start();
-    report(&w, 1);
+    probe.report(&w, 1);
     until("the alert reaches main's pane", 20, || {
         stand.posts(200).iter().any(|post| {
             let text = post["text"].as_str().unwrap();
@@ -307,7 +305,7 @@ fn observe(w: &Workspace, key: &str, levels: [&str; 2]) {
         {"subject":"first","level":levels[0],"summary":""},{"subject":"second","level":levels[1],"summary":""}]}));
 }
 
-fn stored(w: &Workspace, query: &str) -> i64 {
+pub(super) fn stored(w: &Workspace, query: &str) -> i64 {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.busy_timeout(Duration::from_secs(10)).unwrap();
     db.query_row(query, [], |r| r.get(0)).unwrap()
@@ -432,13 +430,8 @@ fn silence_does_not_count_toward_the_time_a_condition_stays_unknown() {
 #[test]
 fn an_occurrence_with_nowhere_to_go_waits_and_an_owner_without_a_conversation_is_none() {
     let w = Workspace::new();
-    let mut probe = Probe::new(&w, Some("worker-b"));
-    probe.set(1);
-    probe.start(&w);
-    until("the occurrence begins", 20, || {
-        !condition(&w)["occurrence"].is_null()
-    });
-    rounds();
+    let probe = Probe::new(&w, Some("worker-b"));
+    probe.report(&w, 1);
     let shown = condition(&w);
     assert_eq!(shown["occurrence"]["placement"], "waiting");
     assert_eq!(shown["occurrence"]["state"], "nobody notified · waiting");
@@ -446,12 +439,11 @@ fn an_occurrence_with_nowhere_to_go_waits_and_an_owner_without_a_conversation_is
     assert_eq!(posts(&w), Vec::<Value>::new());
     // Main becoming available does not place it; an eligible owner does.
     main(&w);
-    rounds();
+    probe.report(&w, 1);
     assert!(posts(&w).is_empty());
     let thread = conversation(&w, "owner-conversation", "worker-b");
-    probe.stop();
-    probe.start(&w);
-    until("the owner is told", 20, || posts(&w).len() == 1);
+    probe.report(&w, 1);
+    assert_eq!(posts(&w).len(), 1);
     assert_eq!(posts(&w)[0]["thread"], thread.as_str());
     assert_eq!(condition(&w)["occurrence"]["id"], shown["occurrence"]["id"]);
     assert_eq!(condition(&w)["occurrence"]["placement"], "owner");
