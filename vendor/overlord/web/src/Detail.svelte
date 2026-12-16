@@ -83,6 +83,7 @@
   const hasSideContent = $derived((routeDrawer !== null && !preview && !filePreview) || filePreview !== null);
   let rightPct = $state(loadRightPct());
   let initialFilePreview = $state<boolean | undefined>(undefined), syncedRoutePath = '';
+  const opening = $derived(!revealed || !(view ? renderReady : snapshot));
   const notice = $derived(detailNotice(connectionNotice, host, queued, message));
   let box = $state<HTMLDivElement>(), root = $state<HTMLDivElement>(), canvas = $state<HTMLCanvasElement>(), textarea = $state<HTMLTextAreaElement>();
   let watcher: ScreenWatch | null = null, controller: ReturnType<typeof gestures> | null = null;
@@ -572,7 +573,10 @@
   <div class="terminal-col" bind:this={termCol}>
   <div class="sbar"></div>
   <div class="terminal-surface" class:remote class:on-link={hovered !== null} use:bindNavigation use:bindGestures>
-  <div id="screen" bind:this={box} class:remote class:preparing={!revealed} aria-busy={!revealed}>
+  <div id="screen" bind:this={box} class:remote class:preparing={!revealed} aria-busy={opening}>
+    {#if opening && !notice && !parked && !preview && present}
+      <span class="terminal-opening" role="status">{snapshot ? 'Preparing terminal…' : 'Waiting for terminal output…'}</span>
+    {/if}
     <div id="term" bind:this={root} hidden={!view}><canvas bind:this={canvas} aria-hidden="true"></canvas>{#each (hovered && view?.linkBoxes(hovered)) || [] as box}<div class="link-underline" style:left={box.left + 'px'} style:top={box.top + 'px'} style:width={box.width + 'px'} style:height={box.height + 'px'}></div>{/each}</div>
     {#if !view}<pre id="plain" style:white-space={wrap ? 'pre-wrap' : 'pre'}>{snapshot?.text.replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, '') ?? ''}</pre>{/if}
   </div>

@@ -533,6 +533,12 @@ body.split-resizing iframe {
   background: var(--termbg);
   touch-action: pan-y;
 }
+.terminal-opening {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  pointer-events: none;
+}
 #screen.remote {
   touch-action: none;
   user-select: none;
