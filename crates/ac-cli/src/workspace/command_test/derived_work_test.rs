@@ -120,12 +120,34 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     assert_eq!(back["result"]["outcome"], "delivered");
     assert_eq!(back["result"]["current"], true);
     assert_eq!(back["phase"], "reported");
-    // The take and report reached the reader without one more message in its conversation.
+    // The other task waits on a condition: a hold comes back as a hold.
+    let reader = one(&rows, "Reader links open the same slide")["task"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.apply(
+        "take-reader",
+        "worker-a",
+        json!({"operation":"take","task":reader,"expected":w.basis_for(&reader)}),
+    );
+    w.apply("hold","worker-a",json!({"operation":"wait","task":reader,"expected":w.basis_for(&reader),"sortie":"ws-take-reader","reason":"The pinned version is not prepared.","resume_when":"The version is prepared on both machines.","uncertain":false}));
+    let rows = derived(&read_as(&w, "worker-c", &main));
+    let held = one(&rows, "Reader links open the same slide");
+    assert_eq!(held["take"]["by"], "worker-a");
+    assert_eq!(held["result"]["outcome"], "waiting");
+    assert_eq!(
+        held["result"]["resume_when"],
+        "The version is prepared on both machines."
+    );
+    assert_eq!(held["phase"], "waiting");
+    // Takes, reports and holds reached the reader without one more message in its conversation.
     assert_eq!(messages(&w, &main), spoken);
 
     // Rework clears the task's owner, yet who took it and what came back stay readable.
     w.apply("reject","worker-a",json!({"operation":"assess","task":edition,"expected":w.basis_for(&edition),"report":"ws-report","verdict":"reject","summary":"Needs the restore path.","evidence":[{"reference":"fixture","observation":"Restore path unchecked."}]}));
     w.apply("correct","worker-c",json!({"operation":"amend","thread":main,"comment":"proposal","body":"I could build the parser in Rust on my machine."}));
+    // A changed goal reopens every task under it; the reader still sees what was returned.
+    w.apply("revise-goal","worker-a",json!({"operation":"interpret","thread":main,"basis":super::thread(&w,&main)["basis"],"mission":mission,"mission_revision":1,"title":"First use works","intent":"A changed intent after the reports.","source":w.show()["comments"][0]["source"],"reason":"The goal changed."}));
     w.stop();
     w.start();
     let rows = derived(&read_as(&w, "worker-c", &main));
@@ -135,6 +157,11 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     assert_eq!(reworked["take"]["current"], false);
     assert_eq!(reworked["result"]["current"], false);
     assert_eq!(reworked["result"]["verdict"]["verdict"], "reject");
+    let reopened = one(&rows, "Reader links open the same slide");
+    assert_eq!(reopened["phase"], "ready");
+    assert_eq!(reopened["take"]["current"], false);
+    assert_eq!(reopened["result"]["outcome"], "waiting");
+    assert_eq!(reopened["result"]["current"], false);
     assert_eq!(rows.len(), 2);
 
     // The bridge a participant connects to the conversation reads the same rows.

@@ -267,6 +267,7 @@ Run `ac workspace reply --request THREAD "TEXT"` in a conversation routed to mai
 The waiting list shows the requester and recipient. A normal worker comment records progress without requesting a reply.
 Main uses the comment ID and current digest from `owed_replies` with `ac workspace reply --to THREAD COMMENT DIGEST "TEXT"` or `ac workspace resolve THREAD COMMENT DIGEST "REASON"`.
 Each action handles one request and leaves any commander message open.
+When main turns a conversation into work, its conversation in `ac workspace show` or the `status` of `ac workspace mcp` lists that work under `derived`, with who took each task last and what came back, so a participant need not ask again.
 
 ## Use a delegated CLI
 
