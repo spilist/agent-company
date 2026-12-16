@@ -158,13 +158,26 @@ def rustSource : String :=
 
 def bools : List Bool := [false, true]
 
-/-- A visible server comment replaces its local echo even if its receipt is still in flight. -/
-def echo (observed committed active : Bool) : String :=
-  if observed then "" else if committed then "Saved" else if active then "Sending…" else "Receipt unknown"
+/-- A draft or batch entry may outlive the start of its command. Only a pending
+command has a receipt to wait for. Observation and commitment win over both. -/
+def echo (observed committed pending active saving : Bool) : String :=
+  if observed then "" else if committed then "Saved"
+  else if pending then if active then "Sending…" else "Receipt unknown"
+  else if saving then "Saving draft…" else "Waiting for earlier messages…"
 
-theorem echo_disappears_exactly_on_observation (observed committed active : Bool) :
-    echo observed committed active = "" ↔ observed = true := by
-  cases observed <;> cases committed <;> cases active <;> decide
+theorem echo_disappears_exactly_on_observation (o c p a s : Bool) :
+    echo o c p a s = "" ↔ o = true := by
+  cases o <;> cases c <;> cases p <;> cases a <;> cases s <;> decide
+
+theorem waits_are_distinct :
+    [echo false false false false true, echo false false false false false,
+     echo false false true true false, echo false false true false false,
+     echo false true false false false].Nodup := by decide
+
+theorem receipt_precedes_draft (p a s : Bool) :
+    echo false true p a s = "Saved" ∧
+    echo false false true a s = echo false false true a false := by
+  constructor <;> rfl
 
 /-- Scan messages newest first. Only a message of mine can claim its conversation. -/
 def recent (own alreadyShown : Bool) : Bool := own && !alreadyShown
@@ -175,10 +188,10 @@ theorem recent_is_mine_once (own alreadyShown : Bool) :
 /-- Existing active-time budget for one commands fetch, including its response body. -/
 def receiptTimeoutMs : Nat := 15000
 
-theorem unknown_exactly_without_observation_receipt_or_active_fetch (observed committed active : Bool) :
-    echo observed committed active = "Receipt unknown" ↔
-      observed = false ∧ committed = false ∧ active = false := by
-  cases observed <;> cases committed <;> cases active <;> decide
+theorem unknown_exactly_for_unobserved_inactive_pending (o c p a s : Bool) :
+    echo o c p a s = "Receipt unknown" ↔
+      o = false ∧ c = false ∧ p = true ∧ a = false := by
+  cases o <;> cases c <;> cases p <;> cases a <;> cases s <;> decide
 
 /-- Existing local text needs recovery on entry. A mounted editor owns its new text. -/
 def recover (pending localText mounted : Bool) : Bool :=
@@ -249,7 +262,7 @@ def tlaSource : String :=
   String.intercalate "\n  [] " (bools.flatMap fun o => bools.flatMap fun c => bools.map fun a =>
     "    observed = " ++ (toString o).toUpper ++ " /\\ committed = " ++ (toString c).toUpper ++
     " /\\ active = " ++ (toString a).toUpper ++ " -> " ++
-    (toString (echo o c a == "Receipt unknown")).toUpper) ++ "\n====\n"
+    (toString (echo o c true a false == "Receipt unknown")).toUpper) ++ "\n====\n"
 
 def tsSource : String :=
   "// Generated from journal/spec/Compose.lean.\n" ++
@@ -269,9 +282,10 @@ def tsSource : String :=
   "export function amending(answer: boolean, blank: boolean, unchanged: boolean): Amending {\n" ++
   "  return amendings[Number(answer) * 4 + Number(blank) * 2 + Number(unchanged)]!;\n}\n" ++
   "const echoes = [" ++ String.intercalate ", " (bools.flatMap fun o => bools.flatMap fun c =>
-    bools.map fun a => "'" ++ echo o c a ++ "'") ++ "] as const;\n" ++
-  "export function echo(observed: boolean, committed: boolean, active: boolean) {\n" ++
-  "  return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;\n}\n" ++
+    bools.flatMap fun p => bools.flatMap fun a => bools.map fun s =>
+      "'" ++ echo o c p a s ++ "'") ++ "] as const;\n" ++
+  "export function echo(observed: boolean, committed: boolean, pending: boolean, active: boolean, saving: boolean) {\n" ++
+  "  return echoes[Number(observed) * 16 + Number(committed) * 8 + Number(pending) * 4 + Number(active) * 2 + Number(saving)]!;\n}\n" ++
   "export function recover(pending: boolean, localText: boolean, mounted: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.flatMap fun p => bools.flatMap fun t =>
     bools.map fun m => toString (recover p t m)) ++ "][Number(pending) * 4 + Number(localText) * 2 + Number(mounted)]!;\n}\n" ++
