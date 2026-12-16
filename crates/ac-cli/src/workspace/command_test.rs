@@ -731,7 +731,7 @@ fn provider_registration_is_visible_after_restart_without_enabling_delivery() {
         assert_eq!(first, w.apply(id, "commander", command));
         assert!(!w.command(id,"commander",json!({"operation":"register","session":id,"engine":"changed","provider_session":"changed","label":id})).output().unwrap().status.success());
     }
-    let invalid = ["", "A", "0a", "a-", "a--b", "a/b", "한"];
+    let invalid = ["", "A", "0a", " a", "a-", "a--b", "a/b", "한"];
     for (i, kind) in invalid.iter().enumerate() {
         assert!(!w.command(&format!("bad-{i}"),"commander",json!({"operation":"register","session":format!("bad-{i}"),"engine":kind,"provider_session":"p","label":"bad"})).output().unwrap().status.success());
     }

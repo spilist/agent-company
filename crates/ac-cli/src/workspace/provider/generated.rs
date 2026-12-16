@@ -34,7 +34,9 @@ fn provider_kind_refines_lean() {
         }
     }
     assert!(provider_kind("aa"));
-    assert!(!provider_kind("0a"));
+    for invalid in ["0a", " a", "a ", "aA", "a\0"] {
+        assert!(!provider_kind(invalid), "{invalid:?}");
+    }
     assert!(provider_kind(&"a".repeat(64)));
     assert!(!provider_kind(&"a".repeat(65)));
 }
