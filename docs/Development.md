@@ -39,6 +39,7 @@ Cargo-deny has no upstream Intel macOS archive for the selected release, so that
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
 The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`tools/xtask/ci.rs`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust with native observers, documentation, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
+On full runs the documentation job also runs `cargo xtask ci-static` for Rust formatting and Clippy alongside the Rust test job.
 Run `cargo xtask ci-test` for the local scope, aggregate and cache cases.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 Local verification checks Rust formatting for the workspace and tools after isolation and slot setup.
