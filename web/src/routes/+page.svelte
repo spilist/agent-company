@@ -401,7 +401,7 @@
   {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} send={async () => false} disabled visit={gate(visit)} {upload} {loadImage} {loadEvidence} answer={() => { need(() => open(question.thread, question.id)); if (queued) queued.from = question.id; }} />{/snippet}
   {#if shown}
     {#key shown.actor}
-    {#if readingPage}{#if data}<main class="stage reader-stage" hidden={needsLogin}>{#if !needsLogin}<Reader {root} {data} {token} {download} disabled={blocked} />{/if}</main>{/if}{:else}
+    {#if readingPage}{#if data}<main class="stage reader-stage" hidden={needsLogin}>{#if !needsLogin}<Reader {root} {data} {token} {download} {loadImage} disabled={blocked} />{/if}</main>{/if}{:else}
     <div hidden={needsLogin} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || !!inlinePanel} class:withPanel={!!inlinePanel}>
     {#key sideKey}<Sidebar whole={() => need()} disclosure={!wide && !menu ? { active: inlinePanel, toggle: togglePanel } : undefined} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>

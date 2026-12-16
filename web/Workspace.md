@@ -63,6 +63,7 @@ In that editor every save key saves the edit and sends nothing else, Escape leav
 A conversation opens at its latest message unless a decision link names the reading position.
 At the bottom it follows messages and images as they arrive.
 Scroll up to keep reading in place and use **New messages** to return to the bottom.
+A comment the workspace marks as a landing review record shows folded as **Landing review record** on its report card or in the conversation, apart from replies. Open it to read the record exactly as written, with its attachments. In the conversation, **Message options** shows the source and receipt, and the author can edit under the usual answer restrictions. Report cards and the reader keep records read-only. It is neither install approval nor the current merge state, raises no **New messages** and never stands in a conversation's preview.
 When you send a conversation message, its text and image previews appear there as **Saving draft…** while the workspace keeps your text.
 **Waiting for earlier messages…** means the message is queued behind another submission.
 **Sending…** begins when its own request starts, and **Saved** lasts until the workspace shows the matching comment.
