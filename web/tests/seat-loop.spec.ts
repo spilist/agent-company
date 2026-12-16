@@ -59,7 +59,7 @@ test('an untouched seat form follows another writer but an older edit cannot rep
     // The writer updates behind the form's back before the edit.
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'From elsewhere', expected: 0 });
     await page.clock.fastForward(3000);
-    await expect(seatHead(page)).toContainText(/On, skipping muse/, { timeout: 15000 });
+    await expect(seatHead(page)).toContainText(/On, skipping muse/);
     const form = await seatForm(page);
     await expect(form.getByLabel('On', { exact: true })).toBeChecked();
     await form.getByLabel('Reason').fill('On top of latest');
@@ -78,7 +78,7 @@ test('an untouched seat form follows another writer but an older edit cannot rep
     await form.getByLabel('Reason').fill('Turn it off from here');
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['codex'], reason: 'From phone', expected: 2 });
     await page.clock.fastForward(3000);
-    await expect(seatHead(page)).toContainText(/On, skipping codex/, { timeout: 15000 });
+    await expect(seatHead(page)).toContainText(/On, skipping codex/);
     const refused = page.waitForResponse('**/api/commands');
     // The refusal must reveal a further update without a polling tick.
     await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['claude'], reason: 'Second update', expected: 3 });
