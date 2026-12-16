@@ -43,7 +43,7 @@
   const href = (link: Workspace['links'][number]) => link.board ? addressOf(data, root, link.board) : link.page ? root + link.page : link.path ? fileLink(data, link.path, location.href) : undefined;
   const inside = (e: MouseEvent, link: Workspace['links'][number]) => { if (!link.board || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); zoom(link.board); };
   let documents: HTMLDetailsElement, section: HTMLElement;
-  // Back may load the page again, so the visit also keeps the other lists the reader had open.
+  // Back may load the page again, so a saved visit also keeps the lists open when the page was left.
   type Visit = { actor: string; href: string; open?: ReturnType<typeof openLists> };
   let opened: Visit | undefined;
   // SvelteKit reports same-tab activation, including pointer clicks that never focus the link.
@@ -52,21 +52,21 @@
     const target = navigation.event.target;
     const link = target instanceof Element && target.closest('a');
     const href = link && documents.contains(link) && link.getAttribute('href');
-    opened = href ? { actor: data.actor, href, open: openLists(section) } : undefined;
+    opened = href ? { actor: data.actor, href } : undefined;
   });
   function restore(visit?: Visit) {
     opened = undefined;
     if (!visit || visit.actor !== data.actor) return;
+    reopen(section, visit.open);
     const file = documents.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(visit.href)}"]`);
     if (!file) return;
     // Forward can leave this list again without another click.
-    opened = visit;
-    reopen(section, visit.open);
+    opened = { actor: visit.actor, href: visit.href };
     for (let parent = file.closest('details'); parent; parent = parent.parentElement?.closest('details') ?? null) parent.open = true;
     file.focus({ preventScroll: true });
     file.scrollIntoView({ block: 'center' });
   }
-  snapshot({ id: 'document', capture: () => opened, restore });
+  snapshot({ id: 'document', capture: () => opened && { ...opened, open: openLists(section) }, restore });
   const perf = $derived(data.perf);
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
   const taskHref = (task: string) => { const thread = threadOf(task); return thread ? addressOf(data, root, placeOf(data, thread), thread.id) : undefined; };

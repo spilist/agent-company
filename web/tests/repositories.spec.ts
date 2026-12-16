@@ -225,11 +225,15 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       // Back can load the page again; the other folder the reader opened stays open too.
       await expect(decision).toBeVisible();
       await page.screenshot({ path: info.outputPath('return.png') });
+      // A folder closed after coming back stays closed when the reader leaves again by Forward.
+      await tree.getByText('adr', { exact: true }).click();
+      await expect(decision).toBeHidden();
       await page.goForward();
       await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
       await page.goBack();
       await expect(guide).toBeInViewport();
       await expect(guide).toBeFocused();
+      await expect(decision).toBeHidden();
     } finally { await f.close(); }
   });
 });
@@ -279,6 +283,28 @@ test('a version reload saved for another account restores nothing of it', async 
     await page.reload();
     await expect(links).toBeVisible();
   } finally { await f.close(); }
+});
+
+test('a phone first view names its account in the position kept for a version reload', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    await page.goto(f.origin + '/agent-company/');
+    await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
+    // Read the position as the reloaded page starts, before the page consumes it.
+    await page.addInitScript(() => { (window as { kept?: string | null }).kept = sessionStorage.getItem('ac.release.position'); });
+    let change = true;
+    await page.route('**/_app/version.json', route => change ? route.fulfill({ json: { version: 'a'.repeat(40) } }) : route.continue());
+    const reload = page.waitForEvent('load');
+    page.once('framenavigated', () => { change = false; });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await reload;
+    const kept = await page.evaluate(() => (window as { kept?: string | null }).kept);
+    expect(JSON.parse(kept!).actor).toBe('commander');
+  } finally { await context.close(); await f.close(); }
 });
 
 test('Back does not restore the same document address under a different account', async ({ page }) => {

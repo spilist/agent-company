@@ -130,7 +130,7 @@ export class PageRelease {
     sessionStorage.removeItem(positionKey);
     let saved;
     try { saved = JSON.parse(raw); } catch { return; }
-    // Another account never inherits this view, its scroll or its open lists; an older release saved no account.
+    // Another account never inherits this view, its scroll or its open lists; null names no account, and an older release saved none.
     if (saved?.url !== location.href || (saved.actor !== undefined && saved.actor !== actor)) return;
     setView(saved.view);
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -160,7 +160,7 @@ export class PageRelease {
       if (active && (active === this.editor || (active instanceof HTMLTextAreaElement && active.inputMode === 'none' && active.value))) return;
       if (Array.from(document.querySelectorAll('.company-settings form')).some(form => this.settingsEdits.has(form))) return;
       if (document.querySelector('.amend, .mend-form, [aria-busy=true]')) return;
-      sessionStorage.setItem(positionKey, JSON.stringify({ url: location.href, actor: this.actor(), view: this.view(),
+      sessionStorage.setItem(positionKey, JSON.stringify({ url: location.href, actor: this.actor() ?? null, view: this.view(),
         stage: position('.stage'), pane: position('.pane-body') }));
       sessionStorage.setItem(attemptKey, pair);
       this.navigating = true;
