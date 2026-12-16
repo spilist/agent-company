@@ -24,7 +24,7 @@ fn exercise_queue(close_first: bool) {
     let bin = root.join("builtin-bin");
     fs::create_dir_all(repo.join("tools")).unwrap();
     fs::create_dir(repo.join("web")).unwrap();
-    fs::write(repo.join("web/look.mjs"), "").unwrap();
+    fs::write(repo.join("web/playwright.config.ts"), "").unwrap();
     fs::write(repo.join("web/package.json"), "{}").unwrap();
     fs::create_dir(&bin).unwrap();
     for file in [

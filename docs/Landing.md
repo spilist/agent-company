@@ -380,7 +380,7 @@ Asking a new question replaces the open question on that thread, except that onl
 Check both current and previous filenames.
 The workspace builds from `web/` and imports shared components, styles and viewport logic from `vendor/overlord/web/`.
 Skip Markdown documentation (`.md`) in either tree and workspace tests under `web/tests/` when selecting inputs for automatic comparison.
-The [browser import boundary](../web/.rev-dep.config.json) keeps tests out of the product, and the [capture script](../web/look.mjs) runs independently of the test fixtures.
+The [browser import boundary](../web/.rev-dep.config.json) keeps tests out of the product, and the [capture script](../web/playwright.config.ts) runs independently of the test fixtures.
 Revisit this exclusion if either starts consuming tests. Verify and review still apply.
 For any other file in or moved out of either tree, compare the screens **before asking**.
 Main can also use the same comparison for effects outside those directories.

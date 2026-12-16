@@ -3,10 +3,11 @@
 //!
 //! The production store is copied read-only to a disposable directory outside the
 //! store, the installed build (`STORE/runtime/current`) serves the copy on a free
-//! loopback port, and `web/look.mjs` captures six screens at phone and desktop
+//! loopback port, and `web/playwright.config.ts` captures six screens at phone and desktop
 //! widths plus the machine-checkable product rules. Nothing in the production
 //! store is written, and the production service is left running.
 
+mod rules;
 use super::Result;
 use std::{
     fs,
@@ -29,7 +30,7 @@ Photographs and the rule list go to OUTDIR (default ./look-<date>).
 
 The copy lives in a temporary directory outside STORE and is removed when the
 command ends; the production store and the production service are never
-written or restarted. The capture script is web/look.mjs of the ac checkout
+written or restarted. The capture script is web/playwright.config.ts of the ac checkout
 run from, or the directory named by AC_LOOK_WEB_DIR; run `cargo xtask web-bootstrap`
 there first, or the command says so and stops without touching anything.";
 
@@ -103,17 +104,21 @@ fn wait_listening(stdout: std::process::ChildStdout) -> Result<Receiver<String>>
 fn web_dir(checkout: Option<&Path>) -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("AC_LOOK_WEB_DIR") {
         let dir = PathBuf::from(dir);
-        if dir.join("look.mjs").is_file() {
+        if dir.join("playwright.config.ts").is_file() {
             return Ok(dir);
         }
-        return Err(format!("AC_LOOK_WEB_DIR {} holds no look.mjs", dir.display()).into());
+        return Err(format!(
+            "AC_LOOK_WEB_DIR {} holds no playwright.config.ts",
+            dir.display()
+        )
+        .into());
     }
     let mut dir = checkout
         .map(Path::to_owned)
         .map_or_else(std::env::current_dir, Ok)?;
     loop {
         let web = dir.join("web");
-        if web.join("look.mjs").is_file() && web.join("package.json").is_file() {
+        if web.join("playwright.config.ts").is_file() && web.join("package.json").is_file() {
             return Ok(web);
         }
         match dir.parent().filter(|_| checkout.is_none()) {
@@ -247,27 +252,43 @@ pub(super) fn serve_and_capture(
         let _lines = wait_listening(stdout)?;
         let token = key_text(ac, &copy)?;
         let web = web_dir(fixture.map(|f| f.checkout))?;
+        fs::create_dir_all(out)?;
+        let measurements = scratch.join("measurements.json");
         let mut driver = Command::new("node");
         driver
-            .arg(web.join("look.mjs"))
+            .arg(web.join("playwright.config.ts"))
             .current_dir(&web)
             .env("AC_LOOK_ORIGIN", &origin)
             .env("AC_LOOK_OUTDIR", out)
-            .env("AC_LOOK_TOKEN", &token);
+            .env("AC_LOOK_TOKEN", &token)
+            .env("AC_LOOK_MEASUREMENTS", &measurements);
         if automatic {
             super::landing::bounded_for(driver, &[], Duration::from_secs(300))
                 .map_err(|e| format!("Screen browser failed. {e}"))?;
-            return Ok(());
-        }
-        let status = driver.status()?;
-        if !status.success() {
+        } else if let status = driver.status()?
+            && !status.success()
+        {
             return Err(format!(
                 "The capture script exited with {status}; the photographs in {} are incomplete",
                 out.display()
             )
             .into());
         }
-        println!("Captured into {}", out.display());
+        if !measurements.is_file() {
+            return Err(format!(
+                "{} exited without measurements. Update that checkout to a revision with the capture script, and run the Node version its package.json names",
+                web.join("playwright.config.ts").display()
+            )
+            .into());
+        }
+        let failed = rules::report(&origin, out, &measurements)?;
+        // The queue's comparison keeps the service output quiet, as the driver's own output is.
+        if !automatic {
+            for line in failed {
+                println!("{line}");
+            }
+            println!("Captured into {}", out.display());
+        }
         Ok(())
     })();
     let _ = child.kill();
