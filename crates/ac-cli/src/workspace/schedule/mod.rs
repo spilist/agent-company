@@ -189,10 +189,12 @@ fn a_due_device_whose_run_dangles_ends_no_rest() {
         rest(&db, 1000, &devices).unwrap(),
         Some(Duration::from_secs(60))
     );
-    // Before any due no run history is read: this connection has no tables at all.
+    // Before any due neither rows nor rest reads run history: this store has no run table.
     let bare = Connection::open_in_memory().unwrap();
+    bare.execute_batch(include_str!("schema.sql")).unwrap();
+    bare.execute_batch("DROP TABLE workspace_schedule_runs; INSERT INTO workspace_schedules VALUES ('soon',60,1060,NULL,NULL,NULL)").unwrap();
     assert_eq!(
-        rest(&bare, 1000, &devices[1..]).unwrap(),
+        rest(&bare, 1000, &rows(&bare).unwrap()).unwrap(),
         Some(Duration::from_secs(60))
     );
 }
