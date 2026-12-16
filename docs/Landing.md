@@ -109,7 +109,7 @@ Use one trusted local checkout shared with workers and one writer to main.
 Finish manual landings first and resolve existing holds, reservations and old provider attempts.
 Ensure the service can run Git, authenticated gh, Cargo, Node, npm and the user service manager with its configured PATH.
 Queue only trusted changes since the service builds both revisions locally for web comparisons.
-Keep one work slot available and prepare the [browser dependencies](Development.md#looking-at-the-installed-build) in the primary checkout or set `AC_LOOK_WEB_DIR` in the service environment to a trusted driver directory.
+Prepare the [browser dependencies](Development.md#looking-at-the-installed-build) in the primary checkout or set `AC_LOOK_WEB_DIR` in the service environment to a trusted driver directory.
 Confirm the repository's external reviewer covers ready PRs from `ac-report-*` branches.
 The [provider](../crates/ac-cli/src/workspace/landing/Provider.md) has only been exercised against doubles for GitHub and systemd.
 Run **Start or resume** through the board check in the primary checkout.
@@ -210,9 +210,9 @@ Only after assessment remove the local worker branch and comparison folder and c
 
 The service logs the current set of holds when it changes.
 Polling continues and a restart logs the current hold again.
-An unavailable slot or failed build leaves the comparison pending.
+A failed build leaves the comparison pending.
 Each automatic Cargo or npm step has fifteen minutes and each browser run has five minutes.
-Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned slot.
+Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned staging directory.
 Pause the queue before manual recovery with `ac worker screens` on the exact trusted trial.
 The queue never replaces an existing comparison.
 
@@ -395,13 +395,12 @@ MODE=routine
 
 For a comparison, inspect the changes first.
 The command runs both revisions' Rust and web builds locally, so only run it on trusted code.
-It claims one free work slot at a time and releases each disposable build after staging it.
-If interrupted, inspect `ac slot list` for the `screens-<revision>` holder.
-After confirming the process has stopped, release its disposable slot with `ac slot release TOKEN --discard`.
-Inspect and clear any abandoned staging directory under `.git/ac-screens`.
+It builds both revisions in a private clone inside its staging directory under `.git/ac-screens`, so it needs no free work slot, and removes the builds when it finishes or fails.
+Cargo also reads the primary checkout's `.cargo/config.toml` for these builds, so keep it at the committed version.
+An interrupted run leaves that staging directory, with its builds of about 2 GB, and the command names it as unfinished.
+Confirm that no Cargo, npm or browser process still runs under it before you remove it.
 The command stops at four running comparisons to bound the disk each build needs and never replaces existing photographs.
-A completed comparison keeps its evidence without taking a slot, so a decision or install still waiting on it does not block the next one.
-An abandoned staging directory keeps its slot until it is inspected and removed.
+A completed comparison keeps only its evidence, so a decision or install still waiting on it does not block the next one.
 After assessment, remove completed evidence as described below.
 Use the primary checkout with the [browser dependencies](Development.md#looking-at-the-installed-build) and the same trusted capture driver for both builds.
 
