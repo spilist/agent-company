@@ -5,7 +5,7 @@
   import { readerLinks } from './readerLinks.ts';
   import type { Workspace } from './workspace.ts';
   let { root, data, token, download, disabled, loadImage }: {
-    root: string; data: Workspace; token: string; loadImage: (id: string) => Promise<string>; download: (id: string, title: string) => Promise<void>; disabled: boolean;
+    root: string; data: Workspace | null; token: string; loadImage: (id: string) => Promise<string>; download: (id: string, title: string) => Promise<void>; disabled: boolean;
   } = $props();
 
   const links = $derived(readerLinks(data, root));
