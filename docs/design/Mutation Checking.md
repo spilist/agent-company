@@ -103,7 +103,7 @@ The summary shows the latest matching commit and an escaped path that may be sho
 `source_edits` retains the full path and commit IDs or a read failure cause.
 Frequency alone establishes neither coupling nor a defect and never affects approval, survivor reporting or the reading level.
 
-The sample covers Rust under `src/` and crate source directories and TypeScript and Svelte under `web/src/`.
+The sample covers Lean and TLA+ sources, Rust under `src/` and crate source directories, and TypeScript and Svelte under `web/src/`.
 It excludes vendor, node_modules and generated or gen path tokens by convention.
 Unmarked generated files and deliberate assembly edits can rank, while older edits, other languages, prior names and history beyond a shallow checkout remain unverified.
 An unreadable log leaves frequency unknown.

@@ -187,7 +187,9 @@ fn repeated(dir: &Path, head: &str) -> Result<(String, Value), String> {
         let source = (path.starts_with("src/")
             || path.starts_with("crates/") && path.contains("/src/"))
             && path.ends_with(".rs")
-            || path.starts_with("web/src/") && (path.ends_with(".ts") || path.ends_with(".svelte"));
+            || path.starts_with("web/src/") && (path.ends_with(".ts") || path.ends_with(".svelte"))
+            || path.ends_with(".lean")
+            || path.ends_with(".tla");
         if !source
             || path.contains("/node_modules/")
             || path
