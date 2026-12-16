@@ -145,6 +145,30 @@ pub fn tlc() -> Result {
     )
 }
 
+// A machine pin is independent of the executable and of archive receipts.
+pub fn nose() -> Result<Option<String>> {
+    let home = env::home_dir().ok_or("Missing home directory for Nose")?;
+    let pin = home.join(".config/agent-company/nose.sha256");
+    match pin.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        result => result?,
+    };
+    let path = home.join(".cargo/bin/nose");
+    let hash = fs::read_to_string(&pin)?;
+    if !path.is_file() || path.metadata()?.permissions().mode() & 0o111 == 0 {
+        return Err(format!("Missing executable {}", path.display()).into());
+    }
+    let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if !matches(&bytes, hash.trim()) {
+        return Err(format!("Nose does not match {}", pin.display()).into());
+    }
+    Ok(Some(
+        path.into_os_string()
+            .into_string()
+            .map_err(|_| "Invalid Nose path")?,
+    ))
+}
+
 fn tool(name: &str, program: &str, version: &str, expected: &str) -> Result {
     let os = match env::consts::OS {
         "linux" => "unknown-linux-gnu",
@@ -224,13 +248,16 @@ fn version_ok(program: &str, expected: &str) -> bool {
     output(command(program).arg("--version")).is_ok_and(|v| v == expected)
 }
 
-fn versions() -> [(&'static str, &'static str, &'static str, String); 4] {
-    [
+fn versions() -> Result<Vec<(&'static str, &'static str, &'static str, String)>> {
+    let mut tools = vec![
         ("AWIKI", "awiki", AWIKI, AWIKI.to_owned()),
-        ("NOSE", "nose", NOSE, format!("nose {NOSE}")),
         ("SHEAR", "cargo-shear", SHEAR, format!("Version: {SHEAR}")),
         ("DENY", "cargo-deny", DENY, format!("cargo-deny {DENY}")),
-    ]
+    ];
+    if nose()?.is_none() {
+        tools.push(("NOSE", "nose", NOSE, format!("nose {NOSE}")));
+    }
+    Ok(tools)
 }
 
 pub fn lean() -> Result {
@@ -263,7 +290,7 @@ pub fn bootstrap() -> Result {
 
 pub fn archives() -> Result {
     prepare::own_tools()?;
-    for (key, program, version, expected) in versions() {
+    for (key, program, version, expected) in versions()? {
         tool(key, program, version, &expected)?;
     }
     tool("ELAN", "elan-init", ELAN, "")?;
@@ -273,7 +300,7 @@ pub fn archives() -> Result {
 pub fn doctor() -> Result {
     prepare::own_tools()?;
     run(command("java").arg("-version"))?;
-    for (_, program, _, expected) in versions() {
+    for (_, program, _, expected) in versions()? {
         if !version_ok(program, &expected) {
             return Err(
                 format!("{program} must report {expected}. Run cargo xtask bootstrap.").into(),
