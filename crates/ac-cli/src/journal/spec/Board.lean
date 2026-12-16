@@ -265,6 +265,12 @@ theorem assessment_exactly_for_unblocked_report (c u h q : Bool) (p : Phase) :
     assessing c u h q p = (p == .reported && c && !u && !h && !q) := by
   cases p <;> cases c <;> cases u <;> cases h <;> cases q <;> decide
 
+/-- The queue step is none once the queue is done, so an installed report is assessed as unqueued
+and the installed-report notice, which reads only `done` rows, leaves its row unqueued. -/
+theorem an_installed_report_is_assessed_as_unqueued (c u h a e p r m b : Bool) (ph : Phase) :
+    assessing c u h (queueStep a e true p r m b).isSome ph = assessing c u h false ph := by
+  simp [queue_step_exactly_while_pending]
+
 def status (t : Thread) : Status :=
   if t.asked then .yourDecision
   else if t.outdated then .questionStale

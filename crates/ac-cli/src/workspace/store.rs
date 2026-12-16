@@ -214,9 +214,7 @@ pub(super) fn snapshot(
     );
     let (perf, installed) = super::perf::projection(root);
     let rev = installed.as_ref().map(|i| i.rev.as_str());
-    super::board::pulse(
-        rev, &questions, &comments, &mut goals, &every, &journal, &tx,
-    )?;
+    super::board::pulse(rev, &questions, asked, &mut goals, &every, &journal, &tx)?;
     let decisions = super::board::decisions(&journal, &every, asked);
     let mut conditions = standing(&tx, root)?;
     super::duty::attach(&tx, &mut conditions)?;
