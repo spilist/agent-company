@@ -93,13 +93,10 @@ fn a_message_too_long_to_type_becomes_one_line_naming_it() {
 }
 
 #[test]
-fn a_text_holds_the_blocks_that_fit_under_its_heading_within_the_limit() {
-    let limit = usize::try_from(generated::limit()).unwrap();
-    let blocks = vec!["x".repeat(4000); 4];
-    for (heading, count) in [(limit - 12000, 3), (limit - 11999, 2), (limit - 8000, 2)] {
-        let (taken, typed) = text("h".repeat(heading), &blocks, 0);
-        assert_eq!((taken, typed.len()), (count, heading + count * 4000));
-    }
+fn a_text_counts_utf8_bytes_and_reserves_space_for_instructions() {
+    let blocks = ["한", "글", "!"].map(String::from);
+    let reserve = generated::limit() - 9;
+    assert_eq!(text("말".into(), &blocks, reserve), (2, "말한글".into()));
 }
 
 #[test]

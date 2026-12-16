@@ -407,6 +407,12 @@ pub fn batch(left: u64, room: u64, x: &[u64]) -> u64 {
     }
 }
 
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn selected(heading: u64, sizes: &[u64]) -> u64 {
+    batch(budget(heading), most(), sizes)
+}
+
 /// Input enters a running turn through its receiver's hook only when the commander wrote it and
 /// the session's adapter reports a character limit; all other input is typed to a ready receiver.
 #[rustfmt::skip]
@@ -622,6 +628,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "budget" => budget(Case::read(&args[0])).show(),
         "oversize" => oversize(Case::read(&args[0]), Case::read(&args[1])).show(),
         "batch" => batch(Case::read(&args[0]), Case::read(&args[1]), &<Vec<u64>>::read(&args[2])).show(),
+        "selected" => selected(Case::read(&args[0]), &<Vec<u64>>::read(&args[1])).show(),
         "hooked" => hooked(Case::read(&args[0]), Case::read(&args[1])).show(),
         "momentary" => momentary(Case::read(&args[0])).show(),
         "debt_gate" => debt_gate(Case::read(&args[0]), Case::read(&args[1])).show(),

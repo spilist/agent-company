@@ -69,8 +69,7 @@ pub fn block(heading: usize, entry: &Entry) -> String {
 
 pub fn text(heading: String, blocks: &[String], reserve: u64) -> (usize, String) {
     let sizes: Vec<u64> = blocks.iter().map(|block| block.len() as u64).collect();
-    let room = generated::budget(heading.len() as u64 + reserve);
-    let count = generated::batch(room, generated::most(), &sizes) as usize;
+    let count = generated::selected(heading.len() as u64 + reserve, &sizes) as usize;
     (count, heading + &blocks[..count].concat())
 }
 
