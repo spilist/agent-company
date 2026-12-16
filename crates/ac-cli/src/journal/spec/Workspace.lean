@@ -219,10 +219,16 @@ theorem a_peer_request_needs_another_session_on_the_main_route (session mainRout
 def replyOwed (requested : Bool) (messageOrder replyOrder resolutionOrder : Nat) : Bool :=
   requested && replyOrder < messageOrder && resolutionOrder < messageOrder
 
-theorem reply_owed_without_response : replyOwed true 1 0 0 = true := by decide
+theorem reply_owed_exactly (requested : Bool) (msg reply resolution : Nat) :
+    replyOwed requested msg reply resolution = true ↔
+      requested = true ∧ max reply resolution < msg := by
+  simp [replyOwed, Nat.max_lt, and_assoc]
 
-theorem a_later_reply_clears_debt (messageOrder : Nat) :
-    replyOwed true messageOrder messageOrder 0 = false := by simp [replyOwed]
+theorem settled_without_resolution (msg reply resolution : Nat)
+    (h : replyOwed true msg reply 0 = false) :
+    replyOwed true msg reply resolution = false := by
+  simp [replyOwed] at *
+  omega
 
 /-- A reading stands for the present only while its source keeps reporting: past its validity it
 is shown as unknown, whatever level it last carried. -/
