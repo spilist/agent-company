@@ -1,9 +1,7 @@
+// serial_queue's helpers take Overlord and pane from here.
 use super::{
     Workspace,
-    delivery::{
-        Overlord, pane, until,
-        worker_helpers::{assert_worker_taken, worker_entry, worker_record},
-    },
+    delivery::{Overlord, pane, until},
     import_records,
 };
 use serde_json::json;
@@ -57,6 +55,19 @@ fn workspace() -> Workspace {
     w.apply("builtin-commission","commander",json!({"operation":"commission","role":"main","sessions":["worker-b","worker-a"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"Fixture"}));
     w.apply("builtin-bind","worker-b",json!({"operation":"bind","commission":"builtin-commission","generation":0,"session":"worker-b","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Registered"}]}));
     w
+}
+
+/// Poll the board at the original 200 ms pace; each `show` is one `ac` process.
+fn poll<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
+    // A watchdog for load, as in `until`; each wait ends on an observed event.
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        if let Some(found) = ready() {
+            return found;
+        }
+        assert!(Instant::now() < deadline, "missing {what}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 fn decide(w: &Workspace, task: &str, report: &str, actor: &str, verdict: &str) {
@@ -147,59 +158,18 @@ fn builtin_provider_flow(mode: u8) {
         w.apply("foreign-report", "worker-a", json!({"operation":"report","task":"ws-foreign-task","expected":expected(),"sortie":"ws-foreign-pickup","summary":"Foreign","commit":"f".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     }
     let root = w.directory.path().canonicalize().unwrap();
-    let (repo, [base, head, _, changed, _, merged]) = checkout(
-        &root,
-        [
-            "base",
-            "head",
-            "updated",
-            "changed",
-            "updated-again",
-            "merged",
-        ],
-    );
+    let (repo, [base, head, merged]) = checkout(&root, ["base", "head", "merged"]);
     github_fixture(
         &root,
         &repo,
         &base,
         &head,
-        json!({"mode":mode,"changed":changed,"merges":{(head.clone()):merged}}),
+        json!({"mode":mode,"merges":{(head.clone()):merged}}),
     );
     let bin = root.join("builtin-bin");
     let state = root.join("builtin-state.json");
     let count = root.join("builtin-merge-count");
     let trace = root.join("builtin-gh-trace");
-    let stand = if matches!(mode, 1 | 5 | 6 | 8 | 11) {
-        let stand = Overlord::start(&w, vec![]);
-        fs::write(
-            root.join("repositories.json"),
-            json!({"ac":repo}).to_string(),
-        )
-        .unwrap();
-        fs::create_dir(root.join("codex-home")).unwrap();
-        fs::write(
-            root.join("codex-home/auth.json"),
-            json!({"tokens":{"account_id":"account-private"}}).to_string(),
-        )
-        .unwrap();
-        fs::write(
-            root.join("agents.json"),
-            json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-                .to_string(),
-        )
-        .unwrap();
-        fs::write(root.join("builtin-resume"), "").unwrap();
-        stand.set(vec![pane(
-            "%5",
-            "shell",
-            "",
-            "running",
-            json!({"session_id":null,"pid":77,"started":5,"cwd":root.join("builtin-slots/1")}),
-        )]);
-        Some(stand)
-    } else {
-        None
-    };
     fs::write(root.join("builtin-landing"), "").unwrap();
     w.stop();
     w.start();
@@ -233,7 +203,7 @@ fn builtin_provider_flow(mode: u8) {
         json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
     );
     w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
-    if matches!(mode, 0 | 1 | 3 | 6 | 7 | 11) {
+    if matches!(mode, 0 | 1 | 3 | 4 | 6 | 9 | 10 | 11) {
         decide(
             &w,
             "ws-request-task",
@@ -242,104 +212,99 @@ fn builtin_provider_flow(mode: u8) {
             if mode == 11 { "blocker" } else { "pass" },
         );
     }
-    if matches!(mode, 2 | 4 | 7 | 9 | 10 | 12) {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        if matches!(mode, 2 | 7) {
-            std::thread::sleep(Duration::from_secs(6));
-        } else {
-            // Observe the supervisor's result before checking that it withheld the merge.
-            let expected = if mode == 4 {
-                "red main"
-            } else {
-                "검토 없음"
-            };
-            loop {
-                let view = w.show();
-                let seen = if mode == 4 {
-                    view["conditions"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|c| c["subject"] == expected)
-                } else {
-                    view["comments"].as_array().unwrap().iter().any(|c| {
+    if matches!(mode, 4 | 9 | 10 | 12) {
+        // Main passes every other gate, so the named reading alone must hold the merge.
+        let comments = || w.show()["comments"].as_array().cloned();
+        let lookups = || {
+            fs::read_to_string(&trace)
+                .unwrap_or_default()
+                .matches("pulls?state=all")
+                .count()
+        };
+        if mode == 4 {
+            poll("red main", || {
+                w.show()["conditions"]
+                    .as_array()?
+                    .iter()
+                    .any(|c| c["subject"] == "red main")
+                    .then_some(())
+            });
+            poll("passed review", || {
+                comments()?
+                    .iter()
+                    .any(|c| {
                         c["thread"] == "ws-request-task"
-                            && c["body"].as_str().unwrap_or("").contains(expected)
+                            && c["body"]
+                                .as_str()
+                                .unwrap_or("")
+                                .contains("독립 검토 (pass)")
                     })
-                };
-                if seen {
-                    break;
-                }
-                assert!(
-                    Instant::now() < deadline,
-                    "missing {expected} for mode {mode}"
-                );
-                std::thread::sleep(Duration::from_millis(200));
-            }
+                    .then_some(())
+            });
+            // A merge needs one pass to fence and one to send; observe three more.
+            let seen = lookups();
+            poll("later passes", || (lookups() >= seen + 3).then_some(()));
+        } else {
+            // The verdict the supervisor acted on, with only this boundary unread.
+            let (cause, other) = match mode {
+                9 => ("검토자 실행 실패", "Main passed"),
+                10 => ("구조화된 JSON이 아님", "Main passed"),
+                _ => ("외부 검토 없음", "fake reviewer pass"),
+            };
+            poll(cause, || {
+                comments()?
+                    .iter()
+                    .any(|c| {
+                        let body = c["body"].as_str().unwrap_or("");
+                        c["thread"] == "ws-request-task"
+                            && body.contains("독립 검토 (unknown)")
+                            && body.contains(cause)
+                            && body.contains(other)
+                            && !body.contains("PR이 아직 없음")
+                    })
+                    .then_some(())
+            });
         }
         assert!(!count.exists(), "held report must not merge");
+        assert!(
+            !fs::read_to_string(&trace).unwrap().contains("/merge"),
+            "held report must not request a merge"
+        );
         assert_request_phase(&w);
-        if mode == 4 {
-            assert!(fs::read_to_string(&trace).unwrap().lines().next().is_some());
-        }
         return;
     }
-    if let Some(stand) = stand {
-        let (_, record) = worker_record(&stand, "ws-request-task");
-        assert_eq!(record["resume_commit"], head);
-        let entered = worker_entry(&stand);
-        let name = entered["text"]
-            .as_str()
-            .unwrap()
-            .split_whitespace()
-            .last()
-            .unwrap()
-            .to_owned();
-        let files = root.join("builtin-slots/1/tree/.worker/.ac");
-        fs::write(files.join("agent"), "123").unwrap();
-        stand.set(vec![pane("%5", "codex", "repair-native", "running", json!({"pid":123,"started":6,"cwd":root.join("builtin-slots/1"),"task":{"finished_at":null}}))]);
-        until("repair registration", || {
-            w.credential(&name).exists().then_some(())
+    if matches!(mode, 1 | 5 | 6 | 8 | 11) {
+        // A retry asks the reported work for repair through main's comment. The restart that
+        // comment triggers names no cause; worker_resume_test runs it at the reported commit.
+        let repair: String = poll("repair request", || {
+            w.show()["comments"].as_array()?.iter().find_map(|c| {
+                (c["thread"] == "ws-request-task" && c["id"].as_str()?.starts_with("repair-"))
+                    .then(|| c["body"].as_str().unwrap_or("").to_owned())
+            })
         });
-        w.apply(
-            "builtin-repair-take",
-            &name,
-            json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
-        );
-        let view = w.show();
-        let task = &view["journal"]["tasks"][0];
-        assert_worker_taken(task, &name);
-        assert!(!count.exists(), "failed CI must not merge");
-        let repair = view["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .rev()
-            .find(|c| c["thread"] == "ws-request-task" && c["actor"] != "commander")
-            .map(|c| c["body"].as_str().unwrap_or("").to_owned())
-            .unwrap_or_default();
+        assert!(!count.exists(), "a retried report must not merge");
         if mode == 1 {
             assert!(
                 repair.contains("20") && repair.contains("run tests"),
-                "test failure must name jobs and run"
+                "test failure must name jobs and run: {repair}"
             );
-        }
-        if mode == 5 || mode == 6 {
+        } else if mode == 5 || mode == 6 {
             assert!(
                 repair.contains("\u{C8FC}\u{C778}"),
-                "conflict must name owner copy"
+                "conflict must name owner copy: {repair}"
             );
-        }
-        if mode == 8 || mode == 11 {
+        } else {
             assert!(
                 repair.contains("독립 검토가 막았습니다")
-                    && (repair.contains("fake reviewer blocker")
-                        || repair.contains("Main blocked")),
+                    && repair.contains(if mode == 8 {
+                        "fake reviewer blocker"
+                    } else {
+                        "Main blocked"
+                    }),
                 "review blocker must be reported with reviewer detail: {repair}"
             );
-            let view = w.show();
             assert!(
-                view["comments"]
+                w.show()["comments"]
                     .as_array()
                     .unwrap()
                     .iter()
@@ -351,6 +316,21 @@ fn builtin_provider_flow(mode: u8) {
                 "review result must be recorded on the task conversation"
             );
         }
+        return;
+    }
+    if mode == 3 {
+        // Installing the merged commit is mode 0's check; here one rerun must lead to one merge of the reported head.
+        poll("merge after one rerun", || count.exists().then_some(()));
+        let observed: serde_json::Value =
+            serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+        assert_eq!(observed["reruns"], 1, "infra failure reruns once");
+        assert_eq!(observed["prs"]["1"]["head"], head);
+        assert!(
+            !fs::read_to_string(&trace)
+                .unwrap()
+                .contains("update-branch"),
+            "exact head must merge without update-branch"
+        );
         return;
     }
     let deadline = Instant::now() + Duration::from_secs(180);
@@ -376,9 +356,6 @@ fn builtin_provider_flow(mode: u8) {
         "exact head must merge without update-branch"
     );
     assert_eq!(observed["prs"]["1"]["head"], head);
-    if mode == 3 {
-        assert_eq!(observed["reruns"], 1, "infra failure reruns once");
-    }
     let view = assert_request_phase(&w);
     if mode == 0 {
         assert_eq!(
