@@ -63,7 +63,7 @@ The rest keep their comparison files until converted.
 | Domain | Comparison lines left | What conversion needs |
 |---|---|---|
 | Provider name | 29 | `category` mentions five numbers, which is 21 samples against the limit of twelve, and `valid` reads a string whose samples hold neither the empty string nor one past its length bound of 64, so the start state and the bound could be changed unseen; it also needs characters, which have no arm. |
-| Duty keys and hidden characters | 40 | `keyAllowed` and `dutyKey` read lists of characters and `hidden` names forty code points, against the limit of twelve numbers; the common translator now covers `kept` and the other eighteen duty rules. |
+| Duty keys and hidden characters | 0 | Lean generates key samples and proves that the expanded list equals the hidden predicate. The compiled Rust check compares every Unicode scalar with that list. This covers the emitter, while the choice of ranges and unsampled keys remain outside the check. |
 | Document metadata | 125 | The rules read `Lean.Json` through `getStr?`, `getArr?`, `getObj?`, `getNat?` and `getObjValD`; it has no Rust form, a document is a recursive value keyed by more than eight strings, and `Shape` is recursive through `optional`. |
 | Relation inference | 84 | The Rust closure is handwritten because it records which declarations support each edge, which the Lean `closure` does not compute; the comparison is of that algorithm, not of emitted text. |
 

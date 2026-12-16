@@ -40,9 +40,37 @@ rust_module rules where
   emit_fn placed
   emit_fn label
 
+/-- Compare the compiled wrappers with Lean results, including names that contain
+delimiters and numbers at both ends of the Rust type. -/
+private def bridge : String :=
+  let quote (s : String) := (Lean.Json.str s).compress
+  let cases := [0, 33, 34, 35, 36, 37, 18446744073709551615].flatMap fun age =>
+    ["worker-a", "controller", "a", "a-occurrence-1", "한-2"].map fun actor =>
+      let own := dutyKey age actor
+      let keys := [own, dutyKey age "worker-b", dutyKey age "a-occurrence-1",
+        s!"duty-occurrence--{actor}", s!"duty-{actor}", s!"request-{age}",
+        s!"duty-occurrence-{age}{actor}", s!"duty-occurrence-１-{actor}"]
+      let row := keys.map fun key =>
+        s!"({quote key}, {keyAllowed actor.toList key.toList})"
+      s!"        ({age}u64, {quote actor}, {quote own}, [{String.intercalate ", " row}]),"
+  "#[test]\n#[rustfmt::skip]\nfn duty_bridge() {\n" ++
+  "    let points = [" ++ String.intercalate ", " (hiddenPoints.map toString) ++ "];\n" ++
+  "    assert!((char::MIN..=char::MAX).filter(|&c| hidden(c)).map(u32::from).eq(points));\n" ++
+  "    for (age, actor, own, cases) in [\n" ++ String.intercalate "\n" cases ++
+  r#"
+    ] {
+        assert_eq!(duty_key(age, actor), own);
+        for (key, allowed) in cases {
+            assert_eq!(key_allowed(actor, key), allowed, "{actor} {key}");
+        }
+    }
+}
+
+"#
+
 def artifacts : List (String × String) := [
   ("crates/ac-cli/src/workspace/duty/generated.rs", "// Generated from workspace/duty/spec/Duty.lean.\n" ++
-    "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rustSource ++ rules.rust),
+    "pub const RULES: &str = " ++ (Lean.Json.str readable).compress ++ ";\n\n" ++ rustSource ++ bridge ++ rules.rust),
   ("crates/ac-cli/src/workspace/duty/spec/generated/DutyRules.tla", tlaSource)]
 
 def main (args : List String) : IO UInt32 := do
@@ -57,21 +85,9 @@ def main (args : List String) : IO UInt32 := do
         return 1
     return 0
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
-  | ["duty-eval"] =>
-    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
-    let cases ← IO.ofExcept parsed.getArr?
-    let results ← IO.ofExcept (cases.mapM fun item => do
-      let age ← item.getObjValAs? Nat "age"
-      let actor ← item.getObjValAs? String "actor"
-      return Json.mkObj [
-        ("key", toJson (dutyKey age actor)),
-        ("allowed", toJson (keyAllowed actor.toList (← item.getObjValAs? String "key").toList)),
-        ("hidden", toJson (hidden (← item.getObjValAs? Nat "code")))])
-    (← IO.getStdout).putStrLn (Json.arr results).compress
-    return 0
   | ["cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("duty", rules)])).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: dutyspec generate | check-generated | rules | cases | duty-eval"
+    (← IO.getStderr).putStrLn "usage: dutyspec generate | check-generated | rules | cases"
     return 2

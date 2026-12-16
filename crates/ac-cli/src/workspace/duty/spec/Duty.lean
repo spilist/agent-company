@@ -413,6 +413,18 @@ def hiddenRanges : List (Nat × Nat) := [
 
 def hidden (code : Nat) : Bool := hiddenRanges.any fun (low, high) => low ≤ code && code ≤ high
 
+/-- Independent of the Rust range emitter. This list is the exact set the compiled
+predicate must accept, even for code points between the handwritten ranges. -/
+def hiddenPoints := hiddenRanges.flatMap fun (lo, hi) => List.range' lo (hi + 1 - lo)
+
+theorem hidden_iff_listed (code : Nat) : hidden code = true ↔ code ∈ hiddenPoints := by
+  simp only [hidden, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq, hiddenPoints,
+    List.mem_flatMap, List.mem_range', Nat.one_mul]
+  constructor
+  · rintro ⟨⟨lo, hi⟩, h, hl, hu⟩
+    exact ⟨(lo, hi), h, code - lo, by dsimp at *; omega, by dsimp at *; omega⟩
+  · rintro ⟨⟨lo, hi⟩, h, i, bound, eq⟩
+    exact ⟨(lo, hi), h, by dsimp at *; omega, by dsimp at *; omega⟩
 theorem separators_overrides_and_zero_width_space_are_hidden :
     hidden 0x2028 = true ∧ hidden 0x2029 = true ∧ hidden 0x202E = true ∧ hidden 0x200B = true := by decide
 
