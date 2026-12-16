@@ -108,18 +108,12 @@ pub fn notice_kind(kind: &str) -> bool {
     (*kind == *(&"report_notice".to_owned())) || (*kind == *(&"wait_notice".to_owned()))
 }
 
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn notice_pending(kind: &str, is_main: bool, any_ack: bool) -> bool {
-    (notice_kind(kind) && is_main) && !any_ack
-}
-
 /// Notices have only the main route. Landing records stay in the workspace.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn selected_for(assigned: bool, main_answer: bool, returned_unread: bool, worker: bool, notice: bool, kind: &str) -> bool {
+pub fn selected_for(assigned: bool, main_answer: bool, returned_unread: bool, worker: bool, is_main: bool, any_ack: bool, kind: &str) -> bool {
     if notice_kind(kind) {
-        notice
+        is_main && !any_ack
     } else {
         (!(*kind == *(&"landing_review".to_owned())) && (main_answer || !worker)) && recipient_eligible(assigned, main_answer, returned_unread)
     }
@@ -603,8 +597,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "responder" => responder(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "worker_authored" => worker_authored(Case::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2])).show(),
         "notice_kind" => notice_kind(&<String>::read(&args[0])).show(),
-        "notice_pending" => notice_pending(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "selected_for" => selected_for(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), &<String>::read(&args[5])).show(),
+        "selected_for" => selected_for(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), &<String>::read(&args[6])).show(),
         "runs" => runs(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "is_idle" => is_idle(&<String>::read(&args[0])).show(),
         "receiver" => receiver(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Vec<Pane>>::read(&args[3])).show(),
