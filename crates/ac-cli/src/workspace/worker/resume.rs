@@ -101,18 +101,7 @@ pub(super) fn next_attempt(
     Ok(Some((last, if same { count + 1 } else { 1 })))
 }
 
-pub(crate) fn due(store: &Path, task: &str, report: &str, trigger: &str) -> Result<bool> {
-    let db = attempts_db(store)?;
-    let row: Option<(i64, i64)> = db.query_row("SELECT deadline,unixepoch('now') FROM retry_after WHERE task=?1 AND report=?2 AND trigger=?3", params![task,report,trigger], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
-    row.map_or(Ok(true), |(deadline, now)| {
-        Ok(generated::retry_due(
-            u64::try_from(now)?,
-            u64::try_from(deadline)?,
-        ))
-    })
-}
-
-pub(crate) fn due_deadline(
+pub(crate) fn pending_deadline(
     store: &Path,
     task: &str,
     report: &str,
@@ -121,7 +110,9 @@ pub(crate) fn due_deadline(
     let db = attempts_db(store)?;
     let row: Option<(i64, i64)> = db.query_row("SELECT deadline,unixepoch('now') FROM retry_after WHERE task=?1 AND report=?2 AND trigger=?3", params![task,report,trigger], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
     match row {
-        Some((deadline, now)) if deadline > now => Ok(Some(deadline)),
+        Some((deadline, now)) if !generated::retry_due(now.try_into()?, deadline.try_into()?) => {
+            Ok(Some(deadline))
+        }
         _ => Ok(None),
     }
 }
@@ -133,13 +124,6 @@ pub(crate) fn until_text(deadline: i64) -> String {
             format!("{} {h:02}:{m:02}:{s:02}", t.date())
         })
         .unwrap_or_else(|_| deadline.to_string())
-}
-
-pub(crate) fn backoff_reason(store: &Path, task: &str, report: &str, trigger: &str) -> String {
-    match due_deadline(store, task, report, trigger) {
-        Ok(Some(deadline)) => format!("backoff until {}", until_text(deadline)),
-        _ => "backoff".to_owned(),
-    }
 }
 
 /// Only a definite failure with no held slot can refund the reservation. Record a bounded
@@ -342,7 +326,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         });
         if generated::resume(eligible, message.is_some(), any_held, false) {
             let trigger = message.as_deref().ok_or("Missing restart trigger")?;
-            if !due(store, id, report, trigger)? {
+            if pending_deadline(store, id, report, trigger)?.is_some() {
                 continue;
             }
             let Some(name) = reserve(store, id, report, trigger, generation, &view["sessions"])?
@@ -416,38 +400,23 @@ mod tests {
             reserve(dir.path(), task, "report", "message", 1, &sessions).unwrap(),
             None
         );
-        assert_eq!(
-            reserve(dir.path(), task, "report", "new-message", 1, &sessions).unwrap(),
-            Some(format!("{prefix}12"))
-        );
-    }
-
-    #[test]
-    fn backoff_reason_names_the_deadline_and_until_text_renders_utc() {
-        assert_eq!(until_text(0), "1970-01-01 00:00:00");
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(
-            backoff_reason(dir.path(), "sample-task", "report", "message"),
-            "backoff"
-        );
-        assert!(
-            due_deadline(dir.path(), "sample-task", "report", "message")
-                .unwrap()
-                .is_none()
-        );
-        let prefix = prefix("sample-task");
-        let sessions = json!([{"id": format!("{prefix}9")}]);
-        let name = reserve(dir.path(), "sample-task", "report", "message", 1, &sessions)
+        let name = reserve(dir.path(), task, "report", "new-message", 1, &sessions)
             .unwrap()
             .unwrap();
-        failed_before_window(dir.path(), "sample-task", "report", "message", &name).unwrap();
-        assert!(!due(dir.path(), "sample-task", "report", "message").unwrap());
-        assert!(
-            due_deadline(dir.path(), "sample-task", "report", "message")
-                .unwrap()
-                .is_some()
-        );
-        let reason = backoff_reason(dir.path(), "sample-task", "report", "message");
-        assert!(reason.starts_with("backoff until "), "{reason}");
+        assert_eq!(name, format!("{prefix}12"));
+        failed_before_window(dir.path(), task, "report", "new-message", &name).unwrap();
+        let pending = |trigger| pending_deadline(dir.path(), task, "report", trigger).unwrap();
+        assert_eq!(pending("message"), None);
+        let db = attempts_db(dir.path()).unwrap();
+        // Keep the persisted deadline well beyond this test, even under load.
+        let deadline: i64 = db
+            .query_row(
+                "UPDATE retry_after SET deadline=deadline+3600 RETURNING deadline",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(pending("new-message"), Some(deadline));
+        assert_eq!(until_text(0), "1970-01-01 00:00:00");
     }
 }
