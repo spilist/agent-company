@@ -11,7 +11,7 @@ A new comment, an amendment without a matching receipt and input posted during a
 A [parked installation request](<../../../../../docs/design/reviews/Installation Notice.md>) follows the main-only report notice route.
 Each pending scan and claim checks the active report, integration, observed base, saved review and current installation choice before including it.
 Once the ac queue installs a report that main judges, the next action changes from the queue to main's assessment. The queue records one main-only notice for that change, keyed by task and report, including for a report installed before the notice existed.
-Each pending scan and claim includes it only while the report is current and installed, main is its consumer, and the Board's `assessing` holds, so a question or recorded wait still blocks it. A three-hour premortem notice on the same report is not typed once this notice exists, because it names the same action.
+Each pending scan and claim includes it only while the report is current and installed, main is its consumer, and the Board's `assessing` holds, so a question or recorded wait still blocks it. A three-hour premortem notice on the same report names the same action. It is not typed while this notice can still be delivered or after main has acknowledged it.
 
 Automatic delivery skips an unchanged duty post when the matching occurrence has ended and the author matches [duty accounting](../duty/mod.rs).
 It also skips a controller verdict when the original take on that task recorded the rejection at the post’s workspace timestamp and the task is currently accepted or cancelled.
