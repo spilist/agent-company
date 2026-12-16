@@ -6,8 +6,8 @@ use std::sync::OnceLock;
 
 /// Characters beyond ASCII that are never part of a host: all but letters, decimal
 /// digits and marks, so punctuation ("।", "،"), symbols, spaces, superscripts and
-/// circled forms ("example.com¹", "㉠") end it. Hex ranges, the same text as in
-/// web/src/url-host.ts; tests/links.test.ts derives it from Unicode.
+/// circled forms ("example.com¹", "㉠") end it. Hex ranges matching
+/// the Unicode property check in web/src/url-host.ts.
 const NOT_HOST_TEXT: &str = concat!(
     "80-a9 ab-b4 b6-b9 bb-bf d7 f7 2c2-2c5 2d2-2df 2e5-2eb 2ed 2ef-2ff 375 37e 384-385 387 3f6 482 ",
     "55a-55f 589-58f 5be 5c0 5c3 5c6 5f3-60f 61b-61f 66a-66d 6d4 6dd-6de 6e9 6fd-6fe 700-70f 7f6-7f9 ",
@@ -64,11 +64,10 @@ const UNSPACED: &[(u32, u32)] = &[
 ];
 /// What URL parsing reads as a dot, and joiners and invisible characters it keeps
 /// inside or drops from a label: a host cut there would be a different host.
-const HOST_JOINERS: &[char] = &[
-    '\u{ad}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{2061}', '\u{2062}', '\u{2063}', '\u{2064}',
-    '\u{206a}', '\u{206b}', '\u{206c}', '\u{206d}', '\u{206e}', '\u{206f}', '\u{3002}', '\u{feff}', '\u{ff0e}',
-    '\u{ff61}',
-];
+fn is_joiner(c: char) -> bool {
+    matches!(c as u32, 0xad | 0x180e | 0x200b..=0x200d | 0x2060..=0x2064 | 0x206a..=0x206f |
+        0x3002 | 0xfeff | 0xff0e | 0xff61 | 0x1bca0..=0x1bca3 | 0x1d173..=0x1d17a)
+}
 
 fn not_host() -> &'static [(u32, u32)] {
     static TABLE: OnceLock<Vec<(u32, u32)>> = OnceLock::new();
@@ -127,7 +126,7 @@ fn starts_with_userinfo(rest: &str) -> bool {
         if c == '@' {
             return true;
         }
-        if c != ':' && !is_host_char(c) {
+        if c.is_whitespace() || matches!(c, '/' | '?' | '#' | '"' | '\'' | '<' | '>') {
             return false;
         }
     }
@@ -136,7 +135,8 @@ fn starts_with_userinfo(rest: &str) -> bool {
 
 fn stops_inside_host(rest: &str, end: usize) -> bool {
     let mut after = rest[end..].chars();
-    after.next().is_some_and(|c| HOST_JOINERS.contains(&c)) && after.next().is_some_and(is_host_char)
+    rest[end..].starts_with('%')
+        || (after.next().is_some_and(is_joiner) && after.next().is_some_and(|c| is_host_char(c) || is_joiner(c)))
 }
 
 fn has_later_label(s: &str) -> bool {

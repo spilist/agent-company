@@ -536,37 +536,24 @@ test('a URL keeps an international host whole and ends before the sentence, or i
   );
 });
 
-// Both readers carry the same table of what ends a host. It must list every
-// character beyond ASCII that is not a letter, decimal digit or mark (unassigned
-// ones may go either way), or a sentence's punctuation would become a host.
-const notHostText = (): string => {
-  const isHost = /^[\p{L}\p{Nd}\p{M}]$/u,
-    unassigned = /^\p{Cn}$/u,
-    ranges: string[] = [];
-  let from = -1,
-    to = -1;
-  for (let cp = 0x80; cp <= 0x10ffff; cp++) {
-    const ch = String.fromCodePoint(cp);
-    if (unassigned.test(ch)) continue;
-    if (!isHost.test(ch)) {
-      if (from < 0) from = cp;
-      to = cp;
-    } else if (from >= 0) {
-      ranges.push(from === to ? from.toString(16) : `${from.toString(16)}-${to.toString(16)}`);
-      from = -1;
-    }
+test('recent links use the same Unicode host boundaries as the browser', () => {
+  const source = readFileSync(new URL('../src/file_state/url_host.rs', import.meta.url), 'utf8');
+  const table = source.slice(
+    source.indexOf('const NOT_HOST_TEXT'),
+    source.indexOf(');', source.indexOf('const NOT_HOST_TEXT')),
+  );
+  const excluded = new Uint8Array(0x110000);
+  for (const token of [...table.matchAll(/"([^"]*)"/g)]
+    .map((m) => m[1])
+    .join('')
+    .trim()
+    .split(/\s+/)) {
+    const [start, end = start] = token.split('-').map((s) => Number.parseInt(s, 16));
+    excluded.fill(1, start, end! + 1);
   }
-  if (from >= 0) ranges.push(from === to ? from.toString(16) : `${from.toString(16)}-${to.toString(16)}`);
-  return ranges.join(' ');
-};
-const tableIn = (path: string, open: string, close: string, quote: RegExp): string => {
-  const source = readFileSync(new URL(path, import.meta.url), 'utf8'),
-    at = source.indexOf(open);
-  return [...source.slice(at, source.indexOf(close, at)).matchAll(quote)].map((m) => m[1]!.trim()).join(' ');
-};
-
-test('both readers end a host at every character that is not a letter, digit or mark', () => {
-  const expected = notHostText();
-  assert.equal(tableIn('../web/src/url-host.ts', 'const NOT_HOST_TEXT', '].join', /'([^']*)'/g), expected);
-  assert.equal(tableIn('../src/file_state/url_host.rs', 'const NOT_HOST_TEXT', ');', /"([^"]*)"/g), expected);
+  for (let cp = 0x80; cp < excluded.length; cp++) {
+    const ch = String.fromCodePoint(cp);
+    if (/\p{Cn}/u.test(ch)) continue;
+    if (Boolean(excluded[cp]) === /[\p{L}\p{Nd}\p{M}]/u.test(ch)) assert.fail(cp.toString(16));
+  }
 });

@@ -1,4 +1,10 @@
 [
+  ["https://abc\u180e.com", []],
+  ["https://exa\u200b\u200bmple.org", []],
+  ["https://abc\u2060\u00ad.example", []],
+  ["https://example.com%2enet/path", []],
+  ["https://user+id@localhost", []],
+  ["https://user+id@localhost; https://example.org", ["https://example.org"]],
   ["see https://café.example/guide now", ["https://café.example/guide"]],
   ["https://example.com에서 확인", ["https://example.com"]],
   ["https://café.example에서 확인", ["https://café.example"]],

@@ -31,7 +31,7 @@ The workspace layout and Overlord stylesheet import the same [theme](web/src/the
 
 ## Daily exchange
 
-Reviewed upstream `b2e8dea0c40836a9b906d8920f774793a762879d` on 2026-12-16: took upstream through this commit and offered the provider fix as PR 37.
+Reviewed upstream `b2e8dea0c40836a9b906d8920f774793a762879d` on 2026-12-16: took changes through this commit and offered the provider and URL fixes as PRs 37 and 38.
 The daily published mutation observation checks the public main ref and the vendor
 files changed, apart from these notes, since this line last changed. Main compares
 both directions and checks open upstream pull requests, then advances the commit or,
@@ -50,5 +50,5 @@ The provider compatibility fix is offered separately in
 [Overlord PR 37](https://github.com/corca-ai/overlord/pull/37).
 Upstream's ASCII-only host for bare links cut `https://café.example/guide` to
 `https://caf`; the local fix in `web/src/url-host.ts` and `src/file_state/url_host.rs`
-keeps international hosts whole and leaves an ambiguous one unlinked. It carries
-no ac change, so it can be offered upstream on its own.
+keeps international hosts whole and leaves an ambiguous one unlinked. It is offered
+separately in [Overlord PR 38](https://github.com/corca-ai/overlord/pull/38).
