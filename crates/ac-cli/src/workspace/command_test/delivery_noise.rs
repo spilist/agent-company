@@ -155,12 +155,10 @@ fn progress_stays_in_history_across_assignment_and_return() {
     assert_eq!(returned["expect_session_id"], "fixture-c");
     assert!(returned["text"].as_str().unwrap().contains("> First line"));
     assert!(
-        stand.posts(200).iter().all(|p| {
-            !p["text"]
-                .as_str()
-                .unwrap()
-                .contains("progress-record")
-        }),
+        stand
+            .posts(200)
+            .iter()
+            .all(|p| !p["text"].as_str().unwrap().contains("progress-record")),
         "returned worker progress is never typed to main"
     );
     assert_eq!(w.show()["delivery"]["pending"], json!([]));
