@@ -179,26 +179,12 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
         CREATE TABLE workspace_wiki_heads(thread TEXT PRIMARY KEY, publication TEXT) STRICT;",
     )
     .unwrap();
-    db.execute(
-        "INSERT INTO workspace_sessions VALUES ('worker-a', '{\"engine\":\"codex\"}'), ('worker-b', '{\"engine\":\"codex\"}'), ('worker-c', '{\"engine\":\"codex\"}')",
-        [],
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO workspace_commissions VALUES ('m1', 'main', '{}', 0, 'worker-a', NULL, NULL)",
-        [],
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO workspace_threads VALUES ('t1', 'main', '{\"kind\":\"main\"}', 1, 1, 'worker-a', NULL)",
-        [],
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-m1', '{\"command\":{\"operation\":\"bind\",\"commission\":\"m1\",\"session\":\"worker-a\"}}', '{}')",
-        [],
-    )
-    .unwrap();
+    db.execute_batch(r#"
+        INSERT INTO workspace_sessions VALUES ('worker-a', '{"engine":"codex","provider_session":"p"}'), ('worker-b', '{"engine":"codex"}'), ('worker-c', '{"engine":"codex"}');
+        INSERT INTO workspace_commissions VALUES ('m1', 'main', '{}', 0, 'worker-a', NULL, NULL);
+        INSERT INTO workspace_threads VALUES ('t1', 'main', '{"kind":"main"}', 1, 1, 'worker-a', NULL);
+        INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-m1', '{"command":{"operation":"bind","commission":"m1","session":"worker-a"}}', '{}');
+    "#).unwrap();
     assert!(
         pending(&db, None).unwrap().is_empty(),
         "nothing is pending before the later bind"
@@ -206,26 +192,12 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     // A bind committed on the same connection moves the request log, and the
     // next message is written after the bind: it is main-authored at write
     // time only if the next scan reads the moved log.
-    db.execute(
-        "INSERT INTO workspace_commissions VALUES ('m2', 'main', '{}', 0, 'worker-b', NULL, NULL)",
-        [],
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-m2', '{\"command\":{\"operation\":\"bind\",\"commission\":\"m2\",\"session\":\"worker-b\"}}', '{}')",
-        [],
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO workspace_comments(id, thread, actor, body, recorded_at, source, digest) VALUES ('c2', 't1', 'worker-b', 'later', '2026-01-03T00:00:00Z', '{}', 'x')",
-        [],
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO workspace_requests(key, request, receipt) VALUES ('c2', '{\"command\":{\"operation\":\"comment\",\"thread\":\"t1\",\"body\":\"later\"}}', '{}')",
-        [],
-    )
-    .unwrap();
+    db.execute_batch(r#"
+        INSERT INTO workspace_commissions VALUES ('m2', 'main', '{}', 0, 'worker-b', NULL, NULL);
+        INSERT INTO workspace_requests(key, request, receipt) VALUES ('bind-m2', '{"command":{"operation":"bind","commission":"m2","session":"worker-b"}}', '{}');
+        INSERT INTO workspace_comments(id, thread, actor, body, recorded_at, source, digest) VALUES ('c2', 't1', 'worker-b', 'later', '2026-01-03T00:00:00Z', '{}', 'x');
+        INSERT INTO workspace_requests(key, request, receipt) VALUES ('c2', '{"command":{"operation":"comment","thread":"t1","body":"later"}}', '{}');
+    "#).unwrap();
     let pending = pending(&db, None).unwrap();
     assert_eq!(
         pending.len(),
@@ -252,17 +224,46 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     );
     assert!(
         plan.iter()
-            .any(|line| line.starts_with("SEARCH p USING PRIMARY KEY")),
+            .any(|line| line.starts_with("SEARCH p USING PRIMARY KEY (comment=")),
         "{plan:?}"
     );
     assert!(
         !plan.iter().any(|line| line.starts_with("SCAN ")
             && matches!(
                 line.split_whitespace().nth(1),
-                Some("r" | "a" | "d" | "workspace_requests")
+                Some("r" | "a" | "p" | "workspace_requests")
             )),
         "{plan:?}"
     );
+
+    // A successor gets only the new message. The same attempt must not be
+    // searched again for each message, even by a second statement from Rust.
+    let read = std::cell::Cell::new(false);
+    db.create_scalar_function("read_once", 1, Default::default(), move |_| {
+        if read.replace(true) {
+            return Err(rusqlite::Error::UserFunctionError(
+                "attempt read twice".into(),
+            ));
+        }
+        Ok(true)
+    })
+    .unwrap();
+    db.execute_batch(r#"
+        UPDATE workspace_commissions SET revoked_at='now' WHERE id='m1';
+        UPDATE workspace_threads SET session='worker-b', generation=2, route_role='main';
+        INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest)
+            VALUES ('held','t1','commander','old','then','{}','x'),
+                   ('also-held','t1','commander','next','then','{}','z'), ('new','t1','commander','new','now','{}','y');
+        INSERT INTO workspace_acknowledgements VALUES ('worker-a','held','then',0), ('worker-a','also-held','then',0);
+        INSERT INTO workspace_deliveries VALUES ('d','worker-a','t1',1,
+            '{"id":"d","session":"worker-a","provider_session":"p","thread":"t1","generation":1,
+             "messages":[{"id":"held","digest":"x"},{"id":"also-held","digest":"z"}]}',NULL,NULL);
+        CREATE TEMP VIEW workspace_deliveries AS SELECT * FROM main.workspace_deliveries WHERE read_once(id);
+    "#).unwrap();
+    let next = super::pending(&db, None).unwrap();
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].session, "worker-b");
+    assert_eq!(next[0].commander, ["new"]);
 }
 
 #[test]
