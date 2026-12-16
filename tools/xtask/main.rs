@@ -481,10 +481,7 @@ fn main() -> Result {
             isolation(true)?;
             verify_suites(true)
         }
-        ["ci-static"] => {
-            phase("Rust format", format_rust)?;
-            phase("Clippy", clippy)
-        }
+        ["ci-static"] => phase("Rust format", format_rust).and_then(|()| phase("Clippy", clippy)),
         ["ci-docs"] => {
             pins::bootstrap()?;
             verify_docs()
