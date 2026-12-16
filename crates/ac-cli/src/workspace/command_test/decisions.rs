@@ -48,7 +48,7 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     // The stale todo belongs to main, who re-asks: the commander sees nothing stale.
     assert_ne!(thread(&w, &task)["status"]["state"], "question_stale");
     assert_eq!(thread(&w, &task)["status"]["needs_me"], false);
-    let main_stale = show_as(&w, "worker-a")["threads"]
+    let main_stale = w.show_as("worker-a")["threads"]
         .as_array()
         .unwrap()
         .iter()
@@ -70,17 +70,6 @@ fn level_zero_lists_the_viewers_open_current_questions_oldest_first_with_their_g
     assert_eq!(standing(&main)["needs_me"], false);
 }
 
-fn show_as(w: &Workspace, actor: &str) -> Value {
-    super::super::success(
-        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "show"])
-            .arg(&w.endpoint)
-            .arg(w.credential(actor))
-            .output()
-            .unwrap(),
-    )
-}
-
 #[test]
 fn inbox_and_show_list_the_same_decisions_and_cancelled_work_asks_nothing() {
     let w = Workspace::new();
@@ -98,7 +87,7 @@ fn inbox_and_show_list_the_same_decisions_and_cancelled_work_asks_nothing() {
         ])
     );
     let theirs = json!([{"question":"elsewhere","thread":main,"goal":null,"repository":null}]);
-    assert_eq!(show_as(&w, "worker-b")["decisions"], theirs);
+    assert_eq!(w.show_as("worker-b")["decisions"], theirs);
     assert_eq!(inbox(&w, "worker-b")["decisions"], theirs);
 
     cancel(&w, "cancel", &task);
@@ -441,12 +430,12 @@ fn stale_a_question_asked_of_another_is_hidden_from_the_commander() {
             .unwrap()["status"]
             .clone()
     };
-    let respondent = standing(&show_as(&w, "worker-b"));
+    let respondent = standing(&w.show_as("worker-b"));
     assert_eq!(
         respondent,
         json!({"state":"question_stale","label":"Question must be asked again","needs_me":true,"also_needs_me":true})
     );
-    let main_view = standing(&show_as(&w, "worker-a"));
+    let main_view = standing(&w.show_as("worker-a"));
     assert_eq!(main_view["state"], "question_stale");
     assert_eq!(main_view["needs_me"], true);
     let commander = standing(&w.show());

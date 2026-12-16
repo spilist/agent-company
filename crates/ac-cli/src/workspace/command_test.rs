@@ -330,14 +330,12 @@ impl Workspace {
         }
     }
     fn show(&self) -> Value {
-        success(
-            Command::new(env!("CARGO_BIN_EXE_ac"))
-                .args(["workspace", "show"])
-                .arg(&self.endpoint)
-                .arg(self.credential("commander"))
-                .output()
-                .unwrap(),
-        )
+        self.show_as("commander")
+    }
+    fn show_as(&self, actor: &str) -> Value {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+        command.args(["workspace", "show", &self.endpoint]);
+        success(command.arg(self.credential(actor)).output().unwrap())
     }
     fn stored_proposal(&self, id: &str) -> Value {
         self.show()["wiki"]["proposals"]
