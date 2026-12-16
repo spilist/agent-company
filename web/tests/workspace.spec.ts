@@ -238,14 +238,32 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     const gate = new Promise<void>(resolve => release = resolve);
     let arrived!: () => void;
     const waiting = new Promise<void>(resolve => arrived = resolve);
+    const posted: string[] = [];
     await page.route('**/api/commands', async route => {
+      posted.push(route.request().postDataJSON().key);
       // A poll can replace the outgoing preview as soon as the command commits.
       // Hold the request across navigation and the receipt in the same-pane case.
       if (switchContext) { arrived(); await gate; await route.continue(); return; }
       const response = await route.fetch(); arrived(); await gate; await route.fulfill({ response });
     });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('The submitted message.');
-    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    const send = pane.getByRole('button', { name: 'Send', exact: true });
+    if (!switchContext) {
+      await page.evaluate(() => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (!key.startsWith('ac.pending.actor.')) return set.call(this, key, value);
+          Storage.prototype.setItem = set;
+          throw new DOMException('Full', 'QuotaExceededError');
+        };
+      });
+      await send.click();
+      const written = pane.getByRole('group', { name: 'Written message' });
+      await expect(written.getByRole('alert')).toBeVisible();
+      await expect(written.getByRole('button', { name: 'Edit' })).toBeEnabled();
+    }
+    await send.click();
     await waiting;
     const leaving = page.getByRole('article', { name: 'Outgoing message' });
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
@@ -263,7 +281,9 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
-    expect(f.show().comments.filter(c => c.thread === thread).map(c => c.body)).toEqual(['Make first use work without my help.', 'The submitted message.']);
+    const comments = f.show().comments.filter(c => c.thread === thread);
+    expect(comments.map(c => c.body)).toEqual(['Make first use work without my help.', 'The submitted message.']);
+    expect(posted).toEqual([comments[1].id]);
   } finally { await f.close(); }
 });
 

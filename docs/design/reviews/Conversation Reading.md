@@ -197,5 +197,9 @@ The composition proof distinguishes draft, queue, fetch, unknown and saved, with
 The image check follows the draft through release to one command, and the identical comments check holds the first request to see both statuses and verify the ordered keys.
 The reading jump shares the same label.
 Board posts and report replies use separate written controls, outside the conversation echo.
+A second route to a premature unknown receipt came from publishing pending state before persisting the retry record.
+A simulated full browser store exposed a retry with zero requests.
+The page now publishes pending only after storage succeeds.
+The existing newer draft check fails that write once, observes an editable draft with an error and follows the next Send to one command matching the recorded comment.
 Draft transport, batch order and the fetch deadline are unchanged.
 The runs do not cover a server restart, a suspended page, an identity change during a send or a later input kept with Ctrl+Enter during a retry.
