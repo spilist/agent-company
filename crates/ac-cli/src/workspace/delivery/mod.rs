@@ -21,3 +21,6 @@ pub(super) use store::{check_report, main_history};
 pub use store::{held, project, tick};
 pub use types::Projection;
 pub const RULES: &str = generated::RULES;
+
+#[cfg(test)]
+pub(super) use store::selected_ids;

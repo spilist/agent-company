@@ -173,35 +173,35 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
             rusqlite::params![key,body.to_string(),main.to_string(),report],
         ).unwrap();
     };
-    let both = counts();
+    let selected = || crate::workspace::delivery::selected_ids(&db, &other.task, "former");
+    let fresh = |discussion: &str, at: i64| {
+        let latest = json!([{"thread":other.task,"report":other.report,"landing_review":true,"main_at_write":true,"sequence":at}]);
+        let text = request(discussion, latest);
+        format!("review-needed-{}", storage::digest(text.as_bytes()))
+    };
+    let initial = selected();
+    let [b, a] = initial.as_slice() else {
+        panic!("{initial:?}")
+    };
     decision("other-report", "pass", "unrelated", true, "B");
     decision("worker-pass", "pass", &other.report, false, "B");
-    assert_eq!(counts(), both);
+    assert_eq!(selected(), initial);
     decision("main-pass", "pass", &other.report, true, "B");
-    assert_eq!(counts(), (before.0 + 1, before.1));
+    assert_eq!(selected().as_slice(), std::slice::from_ref(a));
     db.execute_batch("INSERT INTO workspace_amendments(id,comment,body,recorded_at,source,digest)
         SELECT 'edit-pass',id,body,recorded_at,source,digest FROM workspace_comments WHERE id='main-pass'").unwrap();
-    assert_eq!(
-        counts(),
-        both,
-        "an amended decision cannot retire a request"
-    );
+    assert_eq!(selected(), initial);
     decision("uncertain", "unknown", &other.report, true, "B");
-    assert_eq!(counts(), both);
+    assert_eq!(selected(), initial);
     decision("blocked", "blocker", &other.report, true, "B");
-    assert_eq!(counts(), (before.0 + 1, before.1));
-    let at: i64 = db
-        .query_row(
-            "SELECT sequence FROM workspace_comments WHERE id='blocked'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    let earlier = json!([{"thread":other.task,"report":other.report,"landing_review":true,"main_at_write":true,"sequence":at}]);
-    request("C", earlier);
-    assert_eq!(counts(), both, "a changed discussion must still arrive");
+    let c = fresh("C", db.last_insert_rowid());
+    assert_eq!(selected(), [a.clone(), c]);
     decision("new-pass", "pass", &other.report, true, "C");
-    assert_eq!(counts(), both, "only C has a current decision");
+    let at = db.last_insert_rowid();
+    assert_eq!(selected().as_slice(), std::slice::from_ref(a));
+    let restored = fresh("B", at);
+    assert_ne!(&restored, b);
+    assert_eq!(selected(), [a.clone(), restored]);
     db.execute_batch("ROLLBACK TO decision; RELEASE decision")
         .unwrap();
     post("former", "main text", "pass").unwrap();

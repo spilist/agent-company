@@ -37,7 +37,6 @@ pub(super) const UNREAD: &str = selected!(
     r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)
 AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR NOT EXISTS(
     SELECT 1 FROM main_reviews r WHERE r.thread=c.thread AND r.sequence>c.sequence
-    AND r.sequence=(SELECT max(sequence) FROM main_reviews WHERE thread=c.thread AND report=r.report)
     AND answered_review(c.body,c.thread,r.report,
         (SELECT max(sequence) FROM main_reviews WHERE thread=c.thread AND report=r.report AND sequence<c.sequence),
         r.body,NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment=r.id))))
