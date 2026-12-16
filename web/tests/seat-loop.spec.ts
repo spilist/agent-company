@@ -461,22 +461,21 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     expect(await (await response).text()).not.toContain('never render');
     const panel = page.getByRole('region', { name: 'Usage breakdown' });
     await expect(panel).toContainText('143 observed tokens');
-    await expect(panel).toContainText('Local AC sessions only.');
-    await expect(panel).toContainText('Remote usage unobserved.');
-    await expect(panel).toContainText('Cache read 300');
-    await expect(panel).toContainText('Input including writes 40');
-    await expect(panel).toContainText('Missing fields');
-    await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
-    await expect(panel).toContainText('No weekly readings');
     await panel.getByText(/2 accepted/).click();
     await expect(panel).toContainText('Tokens per change unavailable');
     const totals = panel.locator('.total');
-    await expect(totals.nth(0)).toContainText('main47');
-    await expect(totals.nth(1)).toContainText('worker32');
-    await expect(totals.nth(2)).toContainText('subagent32');
-    await expect(totals.nth(3)).toContainText('unknown32');
-    await expect(panel).toContainText('Of worker 32');
-    await expect(panel).toContainText('claude · anthropic / example · of worker');
+    if (width === 390) {
+      await expect(panel).toContainText('Local AC sessions only.');
+      await expect(panel).toContainText('Remote usage unobserved.');
+      await expect(panel).toContainText('Cache read 300');
+      await expect(panel).toContainText('Input including writes 40');
+      await expect(panel).toContainText('Missing fields');
+      await expect(panel).toContainText('codex · 1 source · 0 unavailable · 0 incomplete reads');
+      await expect(panel).toContainText('No weekly readings');
+      await expect(totals).toHaveText(['main47', 'worker32', 'subagent32', 'unknown32']);
+      await expect(panel).toContainText('Of worker 32');
+      await expect(panel).toContainText('claude · anthropic / example · of worker');
+    }
     await totals.nth(0).scrollIntoViewIfNeeded();
     await shot(page, info, 'roles-' + width);
     await f.stop();
@@ -535,9 +534,11 @@ for (const width of [390, 1280]) test('local usage without a quota connection at
     await panel.getByText('Local coverage').scrollIntoViewIfNeeded();
     await expect(panel.getByText(/50%/)).toBeInViewport();
     await shot(page, info, 'weekly-' + width);
-    const key = readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim();
-    const denied = await page.request.get(f.origin + '/agent-company/api/usage?hours=24', { headers: { Authorization: 'Bearer ' + key } });
-    expect(denied.status()).toBe(403);
+    if (width === 390) {
+      const key = readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim();
+      const denied = await page.request.get(f.origin + '/agent-company/api/usage?hours=24', { headers: { Authorization: 'Bearer ' + key } });
+      expect(denied.status()).toBe(403);
+    }
     await panel.getByRole('link', { name: 'Search the guide' }).click();
     await expect(page.getByText('Ruled out by opening the page.', { exact: false })).toBeVisible();
   } finally { await f.close(); }
