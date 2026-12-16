@@ -108,42 +108,35 @@ fn unreadable_fenced_owner_stops_publication() {
 
 #[test]
 fn claims_rotate_behind_waiters_and_ahead_of_later_deliveries() {
-    for arriving in [false, true] {
-        let (dir, mut db) = open();
-        let mut waiting = deliver(&db, &["A", "B"]);
-        if !arriving {
-            waiting.extend(deliver(&db, &["C"]));
-        }
-        let mut order = Vec::new();
-        for name in ["C", "D", "E", "F", "G", "H", "I", "J"] {
-            let mut items = waiting.clone();
-            items.reverse();
-            select(&db, &mut items, false, ordinary).unwrap();
-            let chosen = items.remove(0).1;
-            order.push(chosen.report.clone());
-            // A ready report fails final validation before any merge request is sent.
-            let ready = json!({"ready":true});
-            record(&db, &chosen, &json!({"check":ready})).unwrap();
-            reserve(&db, &chosen, &ready).unwrap();
-            record(
-                &db,
-                &chosen,
-                &json!({"terminal_hold":true,"hold_reason":"not mergeable"}),
-            )
-            .unwrap();
-            drop(db);
-            db = Connection::open(dir.path().join("journal.sqlite3")).unwrap();
-            if arriving {
-                waiting.extend(deliver(&db, &[name]));
-            }
-            recover(&db, &waiting, false, false).unwrap();
-        }
-        let expected = if arriving {
-            ["A", "B", "A", "C", "B", "D", "A", "E"]
-        } else {
-            ["A", "B", "C", "A", "B", "C", "A", "B"]
+    // Exercise both sides of claim_between_waiters_and_arrivals across real reopens.
+    // Deliver C and D, then stop the journal so only persisted turns break ties.
+    let (dir, mut db) = open();
+    let mut waiting = deliver(&db, &["A", "B"]);
+    let mut arrivals = ["C", "D"].into_iter();
+    for expected in ["A", "B", "A", "C", "B", "D", "A", "C"] {
+        let mut items = waiting.clone();
+        items.reverse();
+        select(&db, &mut items, false, ordinary).unwrap();
+        let [(_, chosen)] = items.as_slice() else {
+            panic!("expected one publisher")
         };
-        assert_eq!(order, expected.map(|name| format!("{name}-report")));
+        assert_eq!(chosen.report, format!("{expected}-report"));
+        // A ready report fails final validation before any merge request is sent.
+        let ready = json!({"ready":true});
+        record(&db, chosen, &json!({"check":ready})).unwrap();
+        reserve(&db, chosen, &ready).unwrap();
+        record(
+            &db,
+            chosen,
+            &json!({"terminal_hold":true,"hold_reason":"not mergeable"}),
+        )
+        .unwrap();
+        drop(db);
+        db = Connection::open(dir.path().join("journal.sqlite3")).unwrap();
+        if let Some(name) = arrivals.next() {
+            waiting.extend(deliver(&db, &[name]));
+        }
+        recover(&db, &waiting, false, false).unwrap();
     }
 }
 
