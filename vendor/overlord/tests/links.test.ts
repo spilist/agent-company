@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { cellWidth, graphemes } from '../web/src/ansi';
 import {
@@ -514,4 +515,58 @@ test('file paths followed directly by Korean or CJK particles are still recogniz
 test('URL schemes are case insensitive, including hosts without a dot', () => {
   assert.deepEqual(urls(80, 'HTTPS://localhost:8000/docs'), ['HTTPS://localhost:8000/docs']);
   assert.deepEqual(paths(80, 'HTTP://example.org/main.rs'), []);
+});
+
+// The same cases drive the recent links extractor (src/file_state/tests/links.rs).
+const bareUrlCases = JSON.parse(readFileSync(new URL('./bare-urls.json', import.meta.url), 'utf8')) as [
+  string,
+  string[],
+][];
+
+test('a URL keeps an international host whole and ends before the sentence, or is not a link', () => {
+  for (const [text, expected] of bareUrlCases) {
+    // Every kind: what is not a URL must not turn into a path either.
+    const found = textLinks(screen(120, text), 120).map((l) => l.url);
+    assert.deepEqual(found, expected, text);
+  }
+  // An address the terminal will not open (port out of range) offers no path inside it either.
+  assert.deepEqual(
+    textLinks(screen(120, 'https://a.b:99999/x.md'), 120).map((l) => l.url),
+    [],
+  );
+});
+
+// Both readers carry the same table of what ends a host. It must list every
+// character beyond ASCII that is not a letter, decimal digit or mark (unassigned
+// ones may go either way), or a sentence's punctuation would become a host.
+const notHostText = (): string => {
+  const isHost = /^[\p{L}\p{Nd}\p{M}]$/u,
+    unassigned = /^\p{Cn}$/u,
+    ranges: string[] = [];
+  let from = -1,
+    to = -1;
+  for (let cp = 0x80; cp <= 0x10ffff; cp++) {
+    const ch = String.fromCodePoint(cp);
+    if (unassigned.test(ch)) continue;
+    if (!isHost.test(ch)) {
+      if (from < 0) from = cp;
+      to = cp;
+    } else if (from >= 0) {
+      ranges.push(from === to ? from.toString(16) : `${from.toString(16)}-${to.toString(16)}`);
+      from = -1;
+    }
+  }
+  if (from >= 0) ranges.push(from === to ? from.toString(16) : `${from.toString(16)}-${to.toString(16)}`);
+  return ranges.join(' ');
+};
+const tableIn = (path: string, open: string, close: string, quote: RegExp): string => {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8'),
+    at = source.indexOf(open);
+  return [...source.slice(at, source.indexOf(close, at)).matchAll(quote)].map((m) => m[1]!.trim()).join(' ');
+};
+
+test('both readers end a host at every character that is not a letter, digit or mark', () => {
+  const expected = notHostText();
+  assert.equal(tableIn('../web/src/url-host.ts', 'const NOT_HOST_TEXT', '].join', /'([^']*)'/g), expected);
+  assert.equal(tableIn('../src/file_state/url_host.rs', 'const NOT_HOST_TEXT', ');', /"([^"]*)"/g), expected);
 });
