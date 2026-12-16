@@ -2,6 +2,85 @@ use super::{Result, output};
 use crate::docs::{mutation_succeeded, publish_mutation};
 use std::{env, fs, path::Path, process::Command};
 
+const NOTES: &str = "vendor/overlord/AC-INTEGRATION.md";
+
+fn valid(sha: &str) -> bool {
+    sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The upstream commit last reviewed, the commit that last stamped that line, and the vendor
+/// files changed since. Restamping the line acknowledges local changes while upstream stays put.
+pub(super) fn local(tree: &Path) -> Option<(String, String, usize)> {
+    let notes = fs::read_to_string(tree.join(NOTES)).ok()?;
+    let reviewed = notes.lines().find_map(|line| {
+        let (sha, _) = line.strip_prefix("Reviewed upstream `")?.split_once('`')?;
+        valid(sha).then(|| sha.to_owned())
+    })?;
+    let git = |args: &[&str]| super::review::git(tree, args).ok();
+    let base = git(&[
+        "log",
+        "-1",
+        "--format=%H",
+        "-G^Reviewed upstream `",
+        "--",
+        NOTES,
+    ])?;
+    let base = base.trim();
+    if !valid(base) {
+        return None;
+    }
+    let changed = git(&[
+        "diff",
+        "--name-only",
+        base,
+        "HEAD",
+        "--",
+        "vendor/overlord",
+        &format!(":(exclude){NOTES}"),
+    ])?;
+    Some((reviewed, base.to_owned(), changed.lines().count()))
+}
+
+pub(super) fn level(head: Option<&str>, reviewed: &str, local: usize) -> &'static str {
+    match head {
+        None => "unknown",
+        Some(h) if h != reviewed || local > 0 => "attention",
+        _ => "ok",
+    }
+}
+
+fn exchange(tree: &Path) -> Option<(&'static str, String)> {
+    let (reviewed, base, local) = local(tree)?;
+    let remote = output(
+        Command::new("timeout")
+            .current_dir(tree)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args([
+                "-k",
+                "2",
+                "15",
+                "git",
+                "ls-remote",
+                "--exit-code",
+                "https://github.com/corca-ai/overlord.git",
+                "refs/heads/main",
+            ]),
+    )
+    .ok();
+    let head = remote
+        .as_deref()
+        .and_then(|b| std::str::from_utf8(b).ok())
+        .and_then(|s| s.trim_end().strip_suffix("\trefs/heads/main"))
+        .filter(|s| valid(s));
+    Some((
+        level(head, &reviewed, local),
+        format!(
+            "corca-ai/overlord {reviewed} → {} · AC {base} 이후 변경 파일 {local}개",
+            head.unwrap_or("조회 실패")
+        ),
+    ))
+}
+
 fn suite(tree: &Path, out: &Path, publish: bool, ac: &Path) -> Result<(bool, bool, bool)> {
     if !Command::new("cargo")
         .args(["xtask", "formal"])
@@ -34,6 +113,19 @@ fn suite(tree: &Path, out: &Path, publish: bool, ac: &Path) -> Result<(bool, boo
     let fresh = request.is_file();
     let current = out.join("mutation-observe.json");
     if fresh {
+        if publish {
+            let mut batch: serde_json::Value = serde_json::from_slice(&fs::read(&request)?)?;
+            if let Some(rows) = batch["command"]["readings"]
+                .as_array_mut()
+                .filter(|rows| rows.len() < 50)
+            {
+                let (level, summary) = exchange(tree).unwrap_or_else(|| {
+                    ("unknown", "Overlord 비교 기준을 확인할 수 없습니다".into())
+                });
+                rows.push(serde_json::json!({"subject":"Overlord exchange","level":level,"summary":summary}));
+                super::atomic(&request, &serde_json::to_vec_pretty(&batch)?)?;
+            }
+        }
         fs::rename(request, &current)?;
     }
     let applied = if publish_mutation(publish, fresh) {

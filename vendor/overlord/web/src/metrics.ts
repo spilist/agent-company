@@ -35,7 +35,9 @@ export function parseMetrics(v: unknown): Metrics {
 }
 /** Appends an incremental response. A daemon restart resets seq, so its history replaces ours. */
 export function merge(old: Metrics | null, next: Metrics): Metrics {
-  if (old && next.samples.length === 0 && old.capacity === next.capacity) return old;
+  if (old && next.samples.length === 0 && old.capacity === next.capacity) {
+    return old.memTotal === next.memTotal ? old : { ...next, samples: old.samples };
+  }
   const first = next.samples[0];
   const restarted = !old || (first !== undefined && first.seq <= (old.samples.at(-1)?.seq ?? 0));
   const samples = restarted ? next.samples : [...old.samples, ...next.samples];
@@ -59,5 +61,24 @@ export function bucket(
       at = Math.floor(((s.at - start) * points) / duration);
     if (v !== null && at >= 0 && at < points) out[at] = Math.max(out[at] ?? 0, v);
   });
+  return out;
+}
+function fillLinear(out: (number | null)[], left: number, right: number): void {
+  const start = out[left];
+  const end = out[right];
+  if (start == null || end == null) return;
+  const span = right - left;
+  for (let j = left + 1; j < right; j++) out[j] = start + ((end - start) * (j - left)) / span;
+}
+/** Linearly interpolates short interior missing runs (up to `maxGap` buckets), keeping longer gaps unshaded. */
+export function interpolate(values: readonly (number | null)[], maxGap = 2): (number | null)[] {
+  const out = [...values];
+  let prev = -1;
+  for (let i = 0; i < out.length; i++) {
+    if (out[i] == null) continue;
+    const gap = i - prev - 1;
+    if (prev >= 0 && gap > 0 && gap <= maxGap) fillLinear(out, prev, i);
+    prev = i;
+  }
   return out;
 }

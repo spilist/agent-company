@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bucket, merge, parseMetrics, type Sample } from '../web/src/metrics';
+import { bucket, interpolate, merge, parseMetrics, type Sample } from '../web/src/metrics';
 import {
   bankedText,
   codexAccountNumbers,
@@ -18,6 +18,9 @@ const sample = (seq: number, cpu: number | null): Sample => ({ seq, at: seq * 50
 
 test('incremental history, restart, capacity, spike-preserving buckets', () => {
   const first = parseMetrics({ capacity: 4, mem_total: 8, samples: [sample(1, 10), sample(2, 20)] });
+  const updated = merge(first, { capacity: 4, memTotal: 16, samples: [] });
+  assert.equal(updated.memTotal, 16, 'metadata can change between samples');
+  assert.deepEqual(updated.samples, first.samples);
   const next = merge(
     first,
     parseMetrics({ capacity: 4, mem_total: 8, samples: [sample(3, 30), sample(4, 40), sample(5, 50)] }),
@@ -45,6 +48,28 @@ test('wall-clock buckets preserve sleep gaps and align hosts even while offline'
   assert.deepEqual(bucket(samples, 'cpu', 6, 6, 30000), [10, null, null, null, 90, null]);
   assert.deepEqual(bucket(samples, 'cpu', 6, 6, 40000), [null, null, 90, null, null, null]);
   assert.deepEqual(bucket(samples, 'cpu', 6, 6, 60000), [null, null, null, null, null, null]);
+});
+
+test('interpolate linearly fills short interior missing runs while preserving longer, leading, and trailing gaps', () => {
+  assert.deepEqual(interpolate([]), []);
+  assert.deepEqual(interpolate([null, null, null]), [null, null, null]);
+  assert.deepEqual(interpolate([null, 50, null]), [null, 50, null]);
+  assert.deepEqual(interpolate([10, null, null, 40, null]), [10, 20, 30, 40, null]);
+  assert.deepEqual(interpolate([10, null, null, null, 90, null]), [10, null, null, null, 90, null]);
+  assert.deepEqual(interpolate([null, 0, null, 100, null, null, 40, null, null, null, 80, null]), [
+    null,
+    0,
+    50,
+    100,
+    80,
+    60,
+    40,
+    null,
+    null,
+    null,
+    80,
+    null,
+  ]);
 });
 
 const now = 1700000000000;
