@@ -78,7 +78,7 @@
   function settle(change: () => Promise<boolean>) { reason = ''; const work = change(); settling.add(work); void work.finally(() => settling.delete(work)); return work; }
   let sending = $state(false);
   const root = resolve('/');
-  const release = new PageRelease(root, () => !!terminals.current || busy || sending || !!settling.size || !!holds.size, () => view, () => shown?.actor);
+  const release = new PageRelease(root, () => busy || sending || !!settling.size || !!holds.size, () => !!terminals.current, () => view, () => shown?.actor);
   onMount(() => release.watch());
   let connection = 0;
   let departing = $state<Departing[]>([]), saved = $state<Submission[]>([]);

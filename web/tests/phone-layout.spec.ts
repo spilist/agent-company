@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
-import { started, open, pane, message, send, kept, shot, longBoard } from './comment-fixture.ts';
+import { started, open, pane, message, send, kept, shot, longBoard, readingPosition } from './comment-fixture.ts';
 import { Fixture, OVERLORD, listed, serveEmbed, type Answer } from './workspace-fixture.ts';
 
 /** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
@@ -532,8 +532,8 @@ test.describe('terminal inside the page', () => {
       expect(address).toContain(thread);
       await message(page).fill('A draft that must survive');
       await scroller(page).evaluate(el => { el.scrollTop = 400; });
-      const scrolled = await scroller(page).evaluate(el => el.scrollTop);
-      expect(scrolled).toBeGreaterThan(0);
+      const original = await readingPosition(page, scroller(page));
+      expect(original.scroll).toBeGreaterThan(0);
       const depth = await page.evaluate(() => history.length);
 
       await choose(page, width, 'south');
@@ -548,12 +548,16 @@ test.describe('terminal inside the page', () => {
       if (width < 900) await keys.tap(); else await keys.click();
       // A release can arrive between keystrokes. The frame owns the input until the user leaves it.
       const manifest = '**/_app/version.json';
-      await page.route(manifest, route => route.fulfill({ json: { version: 'a'.repeat(40) } }));
-      await Promise.all([page.waitForResponse(r => r.url().endsWith('/_app/version.json') && r.status() === 200), page.evaluate(() => window.dispatchEvent(new Event('online')))]);
-      await keys.pressSequentially('k');
-      await expect(frame(page).locator('#out')).toHaveText('south %1 got k');
-      await page.unroute(manifest);
+      let reloads = 0;
+      page.on('request', request => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) reloads++; });
+      await page.route(manifest, route => reloads ? route.continue() : route.fulfill({ json: { version: 'a'.repeat(40) } }));
+      const changed = page.waitForResponse(r => r.url().endsWith('/_app/version.json') && r.status() === 200);
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await (await changed).finished();
+      await page.keyboard.type('k');
+      await expect(frame(page).locator('#out')).toHaveText('south %1 got k');
+      expect(reloads).toBe(0);
+      const loaded = page.waitForEvent('load');
       await page.screenshot({ path: info.outputPath(`terminal-${width}.png`) });
 
       if (width >= 900) {
@@ -566,11 +570,16 @@ test.describe('terminal inside the page', () => {
         // Overlord's own back inside the frame returns as one browser back does.
         await frame(page).getByRole('button', { name: 'Back to the board' }).tap();
       }
+      await loaded;
+      expect(reloads).toBe(1);
+      await expect(message(page)).toHaveValue('A draft that must survive');
       await expect(panel(page)).toHaveCount(0);
       await expect(page).toHaveURL(address);
       expect(await page.evaluate(() => history.length)).toBe(depth + 1);
-      await expect(message(page)).toHaveValue('A draft that must survive');
-      expect(await scroller(page).evaluate(el => el.scrollTop)).toBe(scrolled);
+      // The header can resize on reload. Keep the message at the same screen coordinate.
+      const restored = await readingPosition(page, scroller(page));
+      expect(restored.id).toBe(original.id);
+      expect(Math.abs(restored.top - original.top)).toBeLessThanOrEqual(1);
       // Only Overlord's embedded screens were asked for, each without AC's credential.
       expect(asked.map(a => a.path).filter(p => p.startsWith('/embed/'))).toEqual(width < 900 ? ['/embed/t/south/1'] : ['/embed/t/south/1', '/embed/t/north/1']);
       expect(asked.every(a => a.authorization === undefined)).toBe(true);

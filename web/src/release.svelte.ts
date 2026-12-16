@@ -106,7 +106,7 @@ export class PageRelease {
   private navigating = false;
 
   readonly version = version;
-  constructor(private root: string, private deferReload: () => boolean, private view: () => View, private actor: () => string | undefined) {}
+  constructor(private root: string, private writing: () => boolean, private terminalOpen: () => boolean, private view: () => View, private actor: () => string | undefined) {}
 
   async upload(file: File, endpoint: string, token: string): Promise<ImageRef> {
     if (file.size > 8 * 1024 * 1024) throw new Error('Use an image smaller than 8 MiB.');
@@ -151,11 +151,12 @@ export class PageRelease {
       if (!response.ok) return;
       const next = (await response.json()).version;
       if (controller.signal.aborted || document.hidden || typeof next !== 'string' || !/^[a-f0-9]{40}$/.test(next)) return;
-      this.ready = next !== this.version;
+      // Showing a pending notice on terminal close shifts the reading position before it is saved.
+      this.ready = !this.terminalOpen() && next !== this.version;
       const pair = this.version + ':' + next;
       if (sessionStorage.getItem(attemptKey) === pair) return;
       sessionStorage.removeItem(attemptKey);
-      if (!this.ready || this.pressing || this.choosing || this.uploads || this.deferReload()) return;
+      if (!this.ready || this.pressing || this.choosing || this.uploads || this.writing()) return;
       const active = document.activeElement;
       if (active && (active === this.editor || (active instanceof HTMLTextAreaElement && active.inputMode === 'none' && active.value))) return;
       if (Array.from(document.querySelectorAll('.company-settings form')).some(form => this.settingsEdits.has(form))) return;
@@ -177,7 +178,7 @@ export class PageRelease {
 
   settled(sent = false) {
     if (sent && this.editor instanceof HTMLTextAreaElement && !this.editor.value) this.editor = null;
-    if (this.ready && !this.pressing && !this.deferReload() && this.editor !== document.activeElement) void this.check();
+    if (this.ready && !this.pressing && !this.writing() && this.editor !== document.activeElement) void this.check();
   }
 
   watch() {
