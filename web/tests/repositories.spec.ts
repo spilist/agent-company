@@ -200,6 +200,21 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       await page.screenshot({ path: info.outputPath('folders.png') });
       await design.click();
       await expect(guide).toBeVisible();
+      // A stored change redraws the folders and a new version reloads the page; the reader keeps the open lists and the row.
+      await guide.evaluate(link => link.scrollIntoView({ block: 'center' }));
+      const row = (await guide.boundingBox())!.y;
+      const redrawn = page.waitForResponse(r => r.url().endsWith('/api/state') && r.request().headers()['ac-view'] === 'board' && r.status() === 200);
+      await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Change the board while it is read.' });
+      await (await redrawn).finished();
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      expect((await guide.boundingBox())?.y).toBeCloseTo(row, 0);
+      let change = true;
+      await page.route('**/_app/version.json', route => change ? route.fulfill({ json: { version: 'a'.repeat(40) } }) : route.continue());
+      const reload = page.waitForEvent('load');
+      page.once('framenavigated', () => { change = false; });
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await reload;
+      await expect.poll(async () => (await guide.boundingBox())?.y).toBeCloseTo(row, 0);
       if (phone) await guide.tap();
       else await guide.click();
       await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Checkout · ac / docs/design/Workspace Visual Language.md');
@@ -207,12 +222,18 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       await page.goBack();
       await expect(guide).toBeInViewport();
       await expect(guide).toBeFocused();
+      // Back can load the page again; the other folder the reader opened stays open too.
+      await expect(decision).toBeVisible();
       await page.screenshot({ path: info.outputPath('return.png') });
+      // A folder closed after coming back stays closed when the reader leaves again by Forward.
+      await tree.getByText('adr', { exact: true }).click();
+      await expect(decision).toBeHidden();
       await page.goForward();
       await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
       await page.goBack();
       await expect(guide).toBeInViewport();
       await expect(guide).toBeFocused();
+      await expect(decision).toBeHidden();
     } finally { await f.close(); }
   });
 });
@@ -244,6 +265,48 @@ test('modified document clicks keep their native action and leave no return targ
     await expect(tree).toBeVisible();
     await expect(file).toBeHidden();
   } finally { await f.close(); }
+});
+
+test('a version reload saved for another account restores nothing of it', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const kept = (actor: string | null) => page.evaluate(actor => sessionStorage.setItem('ac.release.position', JSON.stringify({ url: location.href, actor, view: 'links' })), actor);
+    const links = page.getByRole('region', { name: 'Links', exact: true });
+    for (const other of ['fixture-codex', null]) {
+      await kept(other);
+      await page.reload();
+      await f.whole(page);
+      await expect(links).toBeHidden();
+      expect(await page.evaluate(() => sessionStorage.getItem('ac.release.position'))).toBeNull();
+    }
+    await kept('commander');
+    await page.reload();
+    await expect(links).toBeVisible();
+  } finally { await f.close(); }
+});
+
+test('a phone first view names its account in the position kept for a version reload', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    await page.goto(f.origin + '/agent-company/');
+    await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
+    // Read the position as the reloaded page starts, before the page consumes it.
+    await page.addInitScript(() => { (window as { kept?: string | null }).kept = sessionStorage.getItem('ac.release.position'); });
+    let change = true;
+    await page.route('**/_app/version.json', route => change ? route.fulfill({ json: { version: 'a'.repeat(40) } }) : route.continue());
+    const reload = page.waitForEvent('load');
+    page.once('framenavigated', () => { change = false; });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await reload;
+    const kept = await page.evaluate(() => (window as { kept?: string | null }).kept);
+    expect(JSON.parse(kept!).actor).toBe('commander');
+  } finally { await context.close(); await f.close(); }
 });
 
 test('Back does not restore the same document address under a different account', async ({ page }) => {

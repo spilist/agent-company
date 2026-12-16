@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { beforeNavigate, snapshot } from '$app/navigation';
   import { addressOf, fileLink, placeOf, type WaitHeld, type Workspace } from './workspace.ts';
   import { documentAddress, documentPathOf } from './readerLinks.ts';
   import Publications from './Publications.svelte';
   import { browserTimings } from './browserTimings.svelte.ts';
   import { clockedStats } from './statsView.svelte.ts';
+  import { openLists, reopen } from './release.svelte.ts';
   import SNAPSHOT from './company-stats.json';
   let { data, root, endpoint, token, zoom }: { data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
   const clocked = clockedStats(() => ({ endpoint, token, actor: data.actor, board: data.stats }));
@@ -41,29 +42,31 @@
   });
   const href = (link: Workspace['links'][number]) => link.board ? addressOf(data, root, link.board) : link.page ? root + link.page : link.path ? fileLink(data, link.path, location.href) : undefined;
   const inside = (e: MouseEvent, link: Workspace['links'][number]) => { if (!link.board || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); zoom(link.board); };
-  let documents: HTMLDetailsElement;
-  type Visit = { actor: string; href: string };
+  let reading: HTMLElement, section: HTMLElement;
+  // Back may load the page again, so a saved visit also keeps the lists open when the page was left.
+  type Visit = { actor: string; href: string; open?: ReturnType<typeof openLists> };
   let opened: Visit | undefined;
   // SvelteKit reports same-tab activation, including pointer clicks that never focus the link.
   beforeNavigate(navigation => {
     if (navigation.type !== 'link') return;
     const target = navigation.event.target;
     const link = target instanceof Element && target.closest('a');
-    const href = link && documents.contains(link) && link.getAttribute('href');
+    const href = link && reading.contains(link) && link.getAttribute('href');
     opened = href ? { actor: data.actor, href } : undefined;
   });
   function restore(visit?: Visit) {
     opened = undefined;
     if (!visit || visit.actor !== data.actor) return;
-    const file = documents.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(visit.href)}"]`);
+    reopen(section, visit.open);
+    const file = reading.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(visit.href)}"]`);
     if (!file) return;
     // Forward can leave this list again without another click.
-    opened = visit;
+    opened = { actor: visit.actor, href: visit.href };
     for (let parent = file.closest('details'); parent; parent = parent.parentElement?.closest('details') ?? null) parent.open = true;
     file.focus({ preventScroll: true });
     file.scrollIntoView({ block: 'center' });
   }
-  snapshot({ id: 'document', capture: () => opened, restore });
+  snapshot({ id: 'document', capture: () => opened && { ...opened, open: openLists(section) }, restore });
   const perf = $derived(data.perf);
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
   const taskHref = (task: string) => { const thread = threadOf(task); return thread ? addressOf(data, root, placeOf(data, thread), thread.id) : undefined; };
@@ -77,17 +80,18 @@
   const holders = (held: WaitHeld) => ([['commander', held.commander], ['main', held.main], ['released', held.released], ['no record', held.unattributed]] as const).filter(([, s]) => s > 0).map(([who, s]) => `${who} ${fmt(s)}`).join(' · ');
 </script>
 <svelte:window onpageshow={event => { if (event.persisted) restore(opened); }} />
-<section class="links" aria-label="Links">
+<section class="links" aria-label="Links" data-keep-open bind:this={section}>
   <h1>Links</h1>
-  <nav aria-label="Reading" data-sveltekit-reload>
+  <nav aria-label="Reading" data-sveltekit-reload bind:this={reading}>
     <details open>
       <summary>Wiki</summary>
       <Publications {data} {root} links={groups.wiki} />
     </details>
-    <details bind:this={documents}>
+    <details>
       <summary>Documents</summary>
       {#snippet branch(label: string, node: Folder, expanded = false)}
-        <details open={expanded}>
+        <!-- Open only when first drawn: a refresh redraws the label and must not fold what the reader opened. -->
+        <details {@attach details => { details.open = untrack(() => expanded); }}>
           <summary>{label}</summary>
           <div class="children">
             {#each node.children as [name, child] (name)}
