@@ -1,7 +1,7 @@
 //! One tick on a peer: follow the worker this machine started, or reserve one ready task from
 //! the controller and start a CLI for it. Every act that needs workspace authority goes to the
 //! controller through COMMAND; the peer keeps only the started worker's own key.
-use super::{Result, network, overlord, rotation, seat, survey};
+use super::{Result, network, overlord, rotation, rules, seat, survey};
 use crate::{
     slots,
     workspace::{
@@ -15,53 +15,13 @@ use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{Read, Write},
+    io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::Arc,
-    time::{Duration, Instant},
 };
 
-const ANSWER: Duration = Duration::from_secs(120);
-
-/// Sends one request to the controller command and reads its one JSON answer.
-/// A missing or late answer changes nothing here; the same request is sent again next tick.
-fn ask(command: &[&str], request: &Value) -> Result<Value> {
-    let (program, args) = command.split_first().ok_or("Name the controller command")?;
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    child
-        .stdin
-        .take()
-        .ok_or("No controller input")?
-        .write_all(request.to_string().as_bytes())?;
-    let mut stdout = child.stdout.take().ok_or("No controller output")?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = (&mut stdout).take(1024 * 1024).read_to_end(&mut bytes);
-        bytes
-    });
-    let deadline = Instant::now() + ANSWER;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if Instant::now() > deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("The controller did not answer; nothing was changed here".into());
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    let bytes = reader.join().map_err(|_| "Controller output was lost")?;
-    if !status.success() {
-        return Err(format!("The controller refused: {status}; nothing was changed here").into());
-    }
-    Ok(serde_json::from_slice(&bytes)?)
-}
+mod transport;
+use transport::ask;
 
 fn key_path(store: &Path, name: &str) -> Result<PathBuf> {
     credentials::path(store, Some(name))
@@ -425,9 +385,7 @@ pub(in crate::workspace::worker) fn tick(
     Ok(answer)
 }
 
-/// With a free slot, asks the controller for one reservation and starts a CLI for it. A replayed
-/// reservation names a worker this peer already holds a slot for; it is being followed, so no
-/// second window opens for it (`Locked` in PeerHost.tla).
+/// Choose one local fit. Discovery also recovers a lost reply without opening a second window.
 fn start(
     store: &Path,
     endpoint: &str,
@@ -443,12 +401,52 @@ fn start(
         return Ok(hold);
     }
     let (survey, _) = survey(base)?;
-    let mapped: Vec<String> = repositories::checkouts()
-        .into_iter()
-        .filter_map(|(slug, path)| path.is_dir().then_some(slug))
-        .collect();
-    let request = json!({"op":"reserve","survey":survey,"repositories":mapped,"free_slots":free});
-    let reply = ask(command, &request)?;
+    let request = json!({"op":"discover","survey":survey,"free_slots":free});
+    let mut reply = ask(command, &request)?;
+    if reply["act"] == "offers" {
+        let local = resume::held()?;
+        let mapped = repositories::checkouts();
+        let mut blocked = None;
+        let offers = reply["offers"].as_array().ok_or("Missing peer offers")?;
+        let mut reason = rules::PeerPick::Unmapped;
+        let choice = offers.iter().find(|row| {
+            let available = row["repository"]
+                .as_str()
+                .and_then(|slug| mapped.get(slug))
+                .is_some_and(|path| path.is_dir());
+            let held = row["task"]
+                .as_str()
+                .is_none_or(|id| resume::already_held(&local, id, true));
+            reason = rules::peer_pick(available, held, blocked.is_some());
+            if reason == rules::PeerPick::Held {
+                blocked.get_or_insert(&row["task"]);
+            }
+            reason == rules::PeerPick::Select
+        });
+        let Some(choice) = choice else {
+            let mut wait = json!({"act":"idle","reason":reason,"held":reply["held"]});
+            if reason == rules::PeerPick::Held {
+                let task = blocked.ok_or("Missing held task")?;
+                wait["act"] = json!("look");
+                wait["task"] = task.clone();
+                wait["says"] = json!(format!(
+                    "Look: this peer still holds a slot for task {task}"
+                ));
+            }
+            return Ok(wait);
+        };
+        // Discovery can outlive the path it started on. Do not claim an offer on a restricted link.
+        if let Some(mut hold) = network::hold(store) {
+            hold["held"] = reply["held"].take();
+            return Ok(hold);
+        }
+        let claim = json!({"op":"reserve","choice":choice,"survey":survey,"repositories":[choice["repository"]],"free_slots":seat::free_slots()?});
+        let result = ask(command, &claim)?;
+        if result["act"] == "reserved" && result["task"] != choice["task"] {
+            return Err("Controller returned a different task".into());
+        }
+        reply = result;
+    }
     if reply["act"] != "reserved" {
         return Ok(reply);
     }
