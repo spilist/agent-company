@@ -546,8 +546,14 @@ test.describe('terminal inside the page', () => {
       expect(box.width).toBeGreaterThanOrEqual(width < 900 ? width - 1 : 600);
       const keys = frame(page).getByLabel('Keys');
       if (width < 900) await keys.tap(); else await keys.click();
+      // A release can arrive between keystrokes. The frame owns the input until the user leaves it.
+      const manifest = '**/_app/version.json';
+      await page.route(manifest, route => route.fulfill({ json: { version: 'a'.repeat(40) } }));
+      await Promise.all([page.waitForResponse(r => r.url().endsWith('/_app/version.json') && r.status() === 200), page.evaluate(() => window.dispatchEvent(new Event('online')))]);
       await keys.pressSequentially('k');
       await expect(frame(page).locator('#out')).toHaveText('south %1 got k');
+      await page.unroute(manifest);
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await page.screenshot({ path: info.outputPath(`terminal-${width}.png`) });
 
       if (width >= 900) {
