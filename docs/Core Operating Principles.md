@@ -19,6 +19,8 @@ Judge by consumer outcomes, repair causes, and achieve more useful outcomes with
 
 ## Less but better
 
+Before adding machinery, use the [design meta-patterns](<Design Meta-Patterns.md>) to identify work that can disappear and the evidence needed to remove it.
+
 - **Capabilities over features.** Prefer a few orthogonal, composable primitives that enable more useful work; for the same capability, prefer fewer features.
 - When options provide the same capabilities and meet the required quality, prefer the one that leaves us less code to maintain.
 - Given the same amount of code, prefer a greater share of open source.
