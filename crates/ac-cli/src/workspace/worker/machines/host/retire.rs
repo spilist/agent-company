@@ -47,6 +47,30 @@ fn reservation(root: &Path, name: &str) -> Result<Option<Reservation>> {
     named_row(&db, name)
 }
 
+/// Revise clears the current phase. A committed cancellation since this
+/// reservation still protects its window, but never authorizes revocation
+/// of a revised task. Revisions before this reservation belong to other runs.
+pub(in crate::workspace::worker::machines) fn cancelled(
+    db: &Connection,
+    root: &Path,
+    name: &str,
+    task: &str,
+) -> Result<bool> {
+    let Some(row) = reservation(root, name)?.filter(|r| r.task == task) else {
+        return Ok(false);
+    };
+    let revision = row.expected["revision"]
+        .as_i64()
+        .ok_or("Missing peer reservation revision")?;
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM journal WHERE object=?1
+         AND request->>'$.command.operation'='cancel'
+         AND request->>'$.command.expected.revision' >= ?2)",
+        params![task, revision],
+        |r| r.get(0),
+    )?)
+}
+
 // Registration creates exactly this scoped work grant. Missing or inconsistent
 // provenance never authorizes revocation or proves that it took effect.
 pub(in crate::workspace::worker::machines) fn revoked(

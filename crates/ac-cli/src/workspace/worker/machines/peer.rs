@@ -121,6 +121,7 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     };
     let target = format!("task:{task}");
     let revoked = retire::revoked(&tx, session, task)? == Some(true);
+    let cancelled = retire::cancelled(&tx, root, session, task)?;
     let task = retire::task_document(&tx, task)?;
     let assigned = "SELECT id FROM workspace_threads WHERE session = ?1 AND target_key = ?2";
     let registered = text(
@@ -136,9 +137,6 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
         "assigned": text(assigned, &[session, &target])?.is_some(),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
-    let cancelled = task
-        .as_ref()
-        .is_some_and(|t| t.state.phase == crate::journal::generated::Phase::Cancelled);
     if cancelled || revoked || (facts["reported"] == true && retire::active(&tx, session)?) {
         facts["retiring"] = json!(true);
     }

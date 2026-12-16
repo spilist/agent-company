@@ -182,18 +182,23 @@ impl Controller<'_> {
         client::acting_call(self.endpoint, &self.key, None, "commands", Some(&request))
     }
 
-    fn register(&self, name: &str, agent: &str, provider: &str) -> Result<Value> {
+    fn register(
+        &self,
+        journal: &Connection,
+        name: &str,
+        agent: &str,
+        provider: &str,
+    ) -> Result<Value> {
         let db = ledger(self.root)?;
         let row = named_row(&db, name)?.filter(|r| r.state != "finished");
         let owned = row.as_ref().is_some_and(|r| r.host == self.host);
         // An old controller may already have answered B before A took
         // another revision. Hold the window rather than refusing (closing) it.
         if owned && row.as_ref().is_some_and(|r| r.state == "reserved") {
-            let journal = storage::read_database(&self.root.join("journal.sqlite3"))?;
             for other in open(self.root)? {
                 if other.host == self.host
                     && other.state == "registered"
-                    && retire::occupies(&journal, &other)?
+                    && retire::occupies(journal, &other)?
                 {
                     return Err("Another worker still occupies this peer".into());
                 }
@@ -221,10 +226,10 @@ impl Controller<'_> {
         // Only a complete registration replays; a partial one passes every gate again, so a
         // conversation main moved meanwhile is never taken back.
         let grant = named(&self.view["grants"], "id", &json!(format!("{name}-grant")));
-        let cancelled = row
-            .as_ref()
-            .and_then(|r| named(&self.view["journal"]["tasks"], "id", &json!(r.task)))
-            .is_some_and(|t| t["state"]["phase"] == "cancelled");
+        let cancelled = match &row {
+            Some(row) if owned => retire::cancelled(journal, self.root, name, &row.task)?,
+            _ => false,
+        };
         if rules::peer_hold(
             owned,
             cancelled,
@@ -385,7 +390,7 @@ pub(in crate::workspace::worker) fn serve(
             name,
             agent,
             provider_session,
-        } => controller.register(&name, &agent, &provider_session),
+        } => controller.register(&db, &name, &agent, &provider_session),
         Request::Trust {
             name,
             agent,
