@@ -188,6 +188,19 @@ fn registered_sources_replay_and_partial_tail() -> Result<()> {
     assert_eq!(read()?["groups"], current["groups"]);
     writeln!(log)?;
     assert_eq!(read()?["groups"][0]["input"], 80);
+    let mut bad = count(160);
+    bad["timestamp"] = json!("invalid");
+    writeln!(log, "{bad}")?;
+    assert_eq!(read()?["groups"][0]["input"], 80);
+    writeln!(
+        log,
+        "{}\n{}\ninvalid\n{}\n{}",
+        count(180),
+        count(182),
+        count(190),
+        count(193)
+    )?;
+    assert_eq!(read()?["groups"][0]["input"], 85);
     Ok(())
 }
 

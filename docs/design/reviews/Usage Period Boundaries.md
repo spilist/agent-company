@@ -11,6 +11,10 @@ The [counter rule](../../../crates/ac-cli/src/journal/spec/Rotation/Usage.lean) 
 Updating known baselines even outside the displayed period made the same test return two outputs and unknown net input.
 The test checks the stored observation, while the browser checks presentation and changing periods with separate fixtures.
 The replay and partial-line tests cover repeated readings and delayed completion separately.
+A skipped cumulative record also breaks comparison, even when the preceding counters were complete.
+With an undated reading between 9 and 39 outputs, the period ending at 42 counted 33 instead of the known 3.
+Invalidating the baselines across that gap and unreadable lines also reduced the replay fixture’s reported fresh input from 123 to 85.
+The next dated reading restores each present baseline without charging the unknown interval.
 Claude and OpenCode report per-message quantities, so they do not subtract a prior counter.
 Weekly account changes have their own reset boundary and require two readings.
 None of these checks establishes coverage for missing remote records.

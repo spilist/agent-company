@@ -115,6 +115,14 @@ struct Cursor {
     pending: bool,
 }
 
+impl Cursor {
+    fn skip_record(&mut self) {
+        self.gaps = true;
+        // Only cumulative sources use these baselines. Keep the replay high-water marks.
+        self.missing = [true; 4];
+    }
+}
+
 pub(super) fn collect(
     db: &Connection,
     root: &Path,
@@ -225,7 +233,7 @@ impl Reader<'_> {
         let len = file.metadata()?.len();
         if len < self.cursor.offset {
             self.cursor.offset = 0;
-            self.cursor.gaps = true
+            self.cursor.skip_record()
         }
         file.seek(SeekFrom::Start(self.cursor.offset))?;
         let mut stream = BufReader::new(file.take(len - self.cursor.offset));
@@ -242,14 +250,14 @@ impl Reader<'_> {
             }
             self.cursor.offset += n as u64;
             let Ok(v) = serde_json::from_slice::<Value>(&line) else {
-                self.cursor.gaps = true;
+                self.cursor.skip_record();
                 continue;
             };
             let event = usage::record(cli, id, &v)?;
             match event {
                 Record::Skip => continue,
                 Record::Gap => {
-                    self.cursor.gaps = true;
+                    self.cursor.skip_record();
                     continue;
                 }
                 Record::Model(model) => {
@@ -262,12 +270,8 @@ impl Reader<'_> {
                 }
                 _ => {}
             }
-            let Some(at) = v["timestamp"]
-                .as_str()
-                .and_then(crate::workspace::task_time::timestamp)
-                .and_then(|t| u64::try_from(t.unix_timestamp_nanos() / 1_000_000).ok())
-            else {
-                self.cursor.gaps = true;
+            let Some(at) = v["timestamp"].as_str().and_then(millis) else {
+                self.cursor.skip_record();
                 continue;
             };
             self.observe(at, event)?;
@@ -360,5 +364,23 @@ fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
         Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?))
     })?;
     assert_eq!(row, (None, 2));
+    reader.since = 102;
+    let path = dir.path().join("usage");
+    let sample = |timestamp: &str, output| json!({"timestamp": timestamp, "type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"output_tokens":output}}}});
+    let at = "1970-01-01T00:00:00.102Z";
+    std::fs::write(
+        &path,
+        format!(
+            "{}\n{}\n{}\n",
+            sample("invalid", 15),
+            sample(at, 39),
+            sample(at, 42)
+        ),
+    )?;
+    reader.file(&path, "codex", "test")?;
+    let sum: i64 = db.query_row("SELECT sum(output) FROM events WHERE at >= 102", [], |r| {
+        r.get(0)
+    })?;
+    assert_eq!(sum, 3);
     Ok(())
 }
