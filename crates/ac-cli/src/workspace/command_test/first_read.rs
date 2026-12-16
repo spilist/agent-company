@@ -115,8 +115,18 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         "{threads:?}"
     );
     assert_eq!(row("threads", &json!(main))["done"], true);
+    // The board row carries the work made from the conversation; the first view leaves it out.
+    assert!(
+        !row("threads", &json!(main))["derived"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     for t in first["threads"].as_array().unwrap() {
-        assert_eq!(*t, row("threads", &t["id"]));
+        let mut board_row = row("threads", &t["id"]);
+        board_row.as_object_mut().unwrap().remove("derived");
+        assert_eq!(*t, board_row);
+        assert!(t.get("derived").is_none());
     }
     assert_eq!(
         first["goals"][0],
