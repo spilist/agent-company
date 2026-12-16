@@ -214,31 +214,7 @@ fn builtin_provider_flow(mode: u8) {
             if mode == 11 { "blocker" } else { "pass" },
         );
     }
-    if mode == 2 {
-        // The fake moves the head after the observation that chose the merge; only the merge
-        // operation's own reread of the pull can see it.
-        let moved = poll("head moved inside the merge operation", || {
-            let state: serde_json::Value = serde_json::from_slice(&fs::read(&state).ok()?).ok()?;
-            state["moved_at"].as_u64()
-        });
-        // The next observation starts only after that merge operation returned.
-        poll("observation after the move", || {
-            fs::read_to_string(&trace)
-                .ok()?
-                .lines()
-                .skip(moved as usize)
-                .any(|call| call.contains("\"--branch\""))
-                .then_some(())
-        });
-        assert!(
-            !attempts.exists() && !fs::read_to_string(&trace).unwrap().contains("/merge"),
-            "a head moved after the observation must not reach a merge request"
-        );
-        assert!(!count.exists(), "a moved head must not merge");
-        assert_request_phase(&w);
-        return;
-    }
-    if matches!(mode, 4 | 9 | 10 | 12) {
+    if matches!(mode, 2 | 4 | 9 | 10 | 12) {
         // Main passes every other gate, so the named reading alone must hold the merge.
         let comments = || w.show()["comments"].as_array().cloned();
         let lookups = || {
@@ -247,7 +223,9 @@ fn builtin_provider_flow(mode: u8) {
                 .matches("pulls?state=all")
                 .count()
         };
-        if mode == 4 {
+        if mode == 2 {
+            cases::merge_operation_saw_the_head_move(&state, &trace);
+        } else if mode == 4 {
             poll("red main", || {
                 w.show()["conditions"]
                     .as_array()?
@@ -294,7 +272,7 @@ fn builtin_provider_flow(mode: u8) {
         }
         assert!(!count.exists(), "held report must not merge");
         assert!(
-            !fs::read_to_string(&trace).unwrap().contains("/merge"),
+            !attempts.exists() && !fs::read_to_string(&trace).unwrap().contains("/merge"),
             "held report must not request a merge"
         );
         assert_request_phase(&w);
@@ -314,24 +292,7 @@ fn builtin_provider_flow(mode: u8) {
         });
         assert!(!count.exists(), "a retried report must not merge");
         if mode == 6 {
-            // The head moved after the last check: one request bound to the reported head,
-            // refused, and the pull observed again before the repair request.
-            let sent = fs::read_to_string(&attempts).unwrap();
-            let sent: Vec<serde_json::Value> = sent
-                .lines()
-                .map(|line| serde_json::from_str(line).unwrap())
-                .collect();
-            assert_eq!(sent.len(), 1, "one merge request: {sent:?}");
-            assert_eq!(
-                sent[0]["sha"], head,
-                "the merge must be bound to the reported head"
-            );
-            let calls = fs::read_to_string(&trace).unwrap();
-            let refused = calls.find("/merge").unwrap();
-            assert!(
-                calls[refused..].contains("pulls?state=all"),
-                "the refusal must be followed by a new observation"
-            );
+            cases::one_refused_request_for_the_reported_head(&attempts, &trace, &head);
         }
         if mode == 1 {
             assert!(
