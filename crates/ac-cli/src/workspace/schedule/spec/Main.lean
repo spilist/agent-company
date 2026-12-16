@@ -5,6 +5,7 @@ open AcSchedule Lean
 rust_module rules where
   emit_fn period
   emit_fn sameObservation
+  emit_fn datesPickup
   emit_fn risk
   emit_fn followUp
   emit_fn includeGoal
