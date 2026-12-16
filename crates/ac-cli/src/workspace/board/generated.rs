@@ -52,6 +52,13 @@ pub fn retro_due(last_due: u64, now: u64, period_secs: u64) -> bool {
     (period_secs <= now) && (last_due <= now.saturating_sub(period_secs))
 }
 
+/// Follow directly linked work until it ends, showing an acceptance once.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retro_action(phase: Phase, fresh_acceptance: bool) -> bool {
+    !finished(phase) || ((phase == Phase::Accepted) && fresh_acceptance)
+}
+
 /// Whether a journal entry was recorded before the interpretation; times are milliseconds and
 /// `none` is a time that could not be read.
 #[rustfmt::skip]
@@ -1291,6 +1298,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),
         "wip_room" => wip_room(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retro_due" => retro_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "retro_action" => retro_action(Case::read(&args[0]), Case::read(&args[1])).show(),
         "earlier" => earlier(Case::read(&args[0]), Case::read(&args[1])).show(),
         "frame_current" => frame_current(Case::read(&args[0]), Case::read(&args[1]), &<Vec<Option<u64>>>::read(&args[2])).show(),
         "named" => named(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), &<Vec<(String, String)>>::read(&args[3])).show(),

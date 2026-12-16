@@ -172,10 +172,6 @@ fn returned(task: &Task, report: &Report) -> Returned {
         gate: report.gate.as_ref().map(|g| g.status),
         resume_when: report.resume_when.clone(),
         current: task.latest_report.as_ref() == Some(&report.id),
-        verdict: task
-            .assessments
-            .iter()
-            .rfind(|a| a.report == report.id)
-            .map(judged),
+        verdict: task.assessment_for(report).map(judged),
     }
 }
