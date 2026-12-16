@@ -41,19 +41,15 @@ theorem ineligible_question_keeps_earlier (earlier : Option Bool)
 
 def captureRoom (entries : Nat) : Bool := entries < 4
 
-def capturedTree (expected actual : Option String) : Bool :=
-  expected.isNone || expected == actual
+def capturedTree (expected actual : Option String) : Bool := expected.isNone || expected == actual
 
 def screenPath (web markdown workspaceTest : Bool) : Bool := web && !markdown && !workspaceTest
 
-def screensReady (web : Bool) (changed : Option Bool) : Bool :=
-  !web || changed.isSome
+def screensReady (web : Bool) (changed : Option Bool) : Bool := !web || changed.isSome
 
-def illustrated (changed : Option Bool) (attached : Bool) : Bool :=
-  !(changed == some true) || attached
+def illustrated (changed : Option Bool) (attached : Bool) : Bool := !(changed == some true) || attached
 
-def decisionClear (pending screen requested approved : Bool) : Bool :=
-  !pending && (!(screen || requested) || approved)
+def decisionClear (pending screen requested approved : Bool) : Bool := !pending && (!(screen || requested) || approved)
 
 /-- Main may decide only on its own question, written as main, with grounds, on this report,
 and with no commander message after the question. -/
@@ -130,8 +126,12 @@ theorem changed_pixels_need_a_choice (pending requested held unsettled : Bool) :
     installClear pending true requested held unsettled none none = false := by
   simp [installClear, decisionClear, installDecision]
 
-theorem routine_without_records_is_clear :
-    installClear false false false false false none none = true := by rfl
+theorem latest_screen_answer (prior main : Option Bool) (pending req held openQ attached chose : Bool) :
+    installClear pending true req held openQ
+      (latestDecision prior true false true true (illustrated (some true) attached && chose)) main =
+    (!pending && (attached && chose)) := by rfl
+
+theorem routine_without_records_is_clear : installClear false false false false false none none = true := by rfl
 
 /-- A hold is itself a choice. Only an outstanding installation choice without
 a pending question or a commander reservation belongs to main. -/
