@@ -180,9 +180,26 @@ The four runs take 22 to 24 seconds in sequence, 17 of them the real timer.
 
 That timer run used to check only a lower bound, so a deadline twice as long passed.
 It now also requires Receipt unknown within two seconds after the deadline counted from the commands fetch; a deadline 1.2 times as long fails, and the observed lag was 37 to 78 milliseconds.
-Sending… starts earlier than that fetch.
-The page marks every message in a send as active from Send onward, through the composer's turn, the draft save, open edits and the earlier messages' own requests.
-With the draft save held 14 seconds, Receipt unknown appeared 29.46 seconds after Send.
-A second message written before Send still showed Sending… after 10 seconds without a request of its own.
-Every step has a deadline and ends by clearing the departing messages, so no Sending… stays without end.
+The original lower bound counted from the button, so slow preparation could hide an early deadline.
+The phone run marks the click and the first commands fetch on the browser clock, reports preparation separately and checks both bounds from fetch to visible recovery.
+
+### Before the request
+
+With the draft save held 14 seconds, Receipt unknown once appeared 29.46 seconds after Send.
+A second message still showed Sending… after 10 seconds without a request of its own.
+A temporary browser fixture in an isolated checkout with a disposable home and a path limited to Node and system binaries reproduced both labels by holding the draft write and then the first command.
+The conversation showed one active message with zero commands, then two with one command.
+The page put both the posting draft and the whole batch in the departing list, and the outgoing projection treated every entry as active.
+The image check even required the sending label during the draft write, while the identical comments check first looked after both commands had arrived.
+
+The page now tags the posting draft and supplies the active request identity.
+The composition proof distinguishes draft, queue, fetch, unknown and saved, with observation removing the echo and receipt facts taking precedence over batch membership.
+The image check follows the draft through release to one command, and the identical comments check holds the first request to see both statuses and verify the ordered keys.
+The reading jump shares the same label.
+Board posts and report replies use separate written controls, outside the conversation echo.
+A second route to a premature unknown receipt came from publishing pending state before persisting the retry record.
+A simulated full browser store exposed a retry with zero requests.
+The page now publishes pending only after storage succeeds.
+The existing newer draft check fails that write once, observes an editable draft with an error and follows the next Send to one command matching the recorded comment.
+Draft transport, batch order and the fetch deadline are unchanged.
 The runs do not cover a server restart, a suspended page, an identity change during a send or a later input kept with Ctrl+Enter during a retry.
