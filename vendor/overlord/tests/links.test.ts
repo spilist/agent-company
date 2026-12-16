@@ -72,6 +72,11 @@ test('URLs are read without the punctuation and brackets of the sentence around 
     'https://ko.wikipedia.org/wiki/러스트_(프로그래밍_언어)?q=한글#개요',
   ]);
   assert.deepEqual(
+    urls(80, '우선 http://dev:8787에서 재생하고 https://example.com을 확인'),
+    ['http://dev:8787', 'https://example.com'],
+    'Korean particles after a host or port terminate the authority without breaking URL parsing',
+  );
+  assert.deepEqual(
     urls(80, 'https:// http://. ftp://example.com file:///etc/passwd javascript:alert(1) example.com'),
     [],
   );
@@ -504,4 +509,9 @@ test('file paths followed directly by Korean or CJK particles are still recogniz
     found.map((l) => [l.url, l.line]),
     [['src/main.rs', 42]],
   );
+});
+
+test('URL schemes are case insensitive, including hosts without a dot', () => {
+  assert.deepEqual(urls(80, 'HTTPS://localhost:8000/docs'), ['HTTPS://localhost:8000/docs']);
+  assert.deepEqual(paths(80, 'HTTP://example.org/main.rs'), []);
 });

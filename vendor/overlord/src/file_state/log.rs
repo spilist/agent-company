@@ -174,7 +174,7 @@ impl Log {
             return;
         };
         self.questions.observe(&v);
-        if let Some(raw) = assistant_raw_text(&v) {
+        if let Some(raw) = assistant_raw_text(&v, true) {
             push_recent(&mut self.recent_links, extract_from_text(&raw), MAX_TRACKED_LINKS);
         }
         if v["isSidechain"] != true && v["isMeta"] != true {
@@ -243,9 +243,10 @@ impl Log {
 
     fn read_forward(&mut self, f: &mut File, len: u64, single_chunk: bool) -> std::io::Result<Vec<u8>> {
         f.seek(SeekFrom::Start(self.offset))?;
+        let chunk_cap = if single_chunk { TAIL } else { CHUNK as u64 };
         let mut bytes = Vec::new();
         loop {
-            let want = len.saturating_sub(self.offset).min(CHUNK as u64);
+            let want = len.saturating_sub(self.offset).min(chunk_cap);
             bytes.clear();
             (&mut *f).take(want).read_to_end(&mut bytes)?;
             self.feed(&bytes);
