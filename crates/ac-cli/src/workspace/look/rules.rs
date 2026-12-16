@@ -196,103 +196,64 @@ pub(super) fn report(origin: &str, out: &Path, input: &Path) -> Result<Vec<Strin
 
 #[test]
 fn each_rule_fails_on_its_own_reading_and_a_clean_screen_passes() {
-    let dir = tempfile::tempdir().unwrap();
-    let control = |size: f64| json!({"size":size,"width":size,"height":size,"minWidth":"0px","minHeight":"0px","display":"block","name":"x"});
     use serde_json::Value;
-    let screen = |screen: &str,
-                  size: &str,
-                  overflow: i64,
-                  chrome: &str,
-                  squares: &[&str],
-                  duplicate: bool,
-                  counts: Value,
-                  smallest: f64| {
-        json!({"screen":screen,"size":size,"file":"f.png","overflow":overflow,"chrome":chrome,"squares":squares,"duplicateThread":duplicate,"boardCounts":counts,"smallestControls":[control(smallest)]})
-    };
-    let readings = json!([
-        screen(
-            "level0",
-            "390x844-touch",
-            0,
-            "74 reported · 18/74\nproof 3 met",
-            &["■", "□"],
-            false,
-            json!([{"count":2,"drawn":2}]),
-            44.
-        ),
-        screen(
-            "goal-board",
-            "390x844-touch",
-            3,
-            "◆ 3/7\n2 more conditions\nOpen board to write\n목표of 3 met",
-            &["◇"],
-            true,
-            json!([{"count":3,"drawn":2}]),
-            30.
-        ),
-        screen(
-            "goal-board",
-            "1280x800",
-            0,
-            "of 3 met입니다",
-            &[],
-            false,
-            json!([]),
-            10.
-        ),
-        screen(
-            "goal-board",
-            "1280x800",
-            0,
-            "proof 3 met",
-            &[],
-            false,
-            json!([]),
-            10.
-        ),
-    ]);
+    let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("measurements.json");
-    fs::write(&input, readings.to_string()).unwrap();
-    let failed = report("http://o", dir.path(), &input).unwrap();
-    assert!(
-        !failed.iter().any(|f| f.starts_with("FAIL level0 ")),
-        "{failed:?}"
-    );
-    let phone: Vec<_> = failed
-        .iter()
-        .filter(|f| f.starts_with("FAIL goal-board 390x844-touch: "))
-        .map(|f| {
-            f["FAIL goal-board 390x844-touch: ".len()..]
-                .split(' ')
-                .next()
-                .unwrap()
-        })
-        .collect();
-    assert_eq!(
-        phone,
-        [
-            "no-horizontal-overflow",
-            "squares-only",
+    let control = |size: f64| json!([{"size":size,"width":size,"height":size,"minWidth":"0px","minHeight":"0px","display":"block","name":"x"}]);
+    // A clean phone goal board; each case below changes exactly one field.
+    let clean = json!({"screen":"goal-board","size":"390x844-touch","file":"f.png","overflow":0,
+        "chrome":"74 reported · 18/74\nproof 3 met","squares":["■","□"],"duplicateThread":false,
+        "boardCounts":[{"count":2,"drawn":2}],"smallestControls":control(44.)});
+    let run = |field: &str, value: Value| {
+        let mut reading = clean.clone();
+        if !field.is_empty() {
+            reading[field] = value;
+        }
+        fs::write(&input, json!([reading]).to_string()).unwrap();
+        let failed = report("http://o", dir.path(), &input).unwrap();
+        failed
+            .iter()
+            .map(|f| {
+                f.split(": ")
+                    .nth(1)
+                    .unwrap()
+                    .split(' ')
+                    .next()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(run("", json!(null)).is_empty());
+    for (field, value, rule) in [
+        ("overflow", json!(3), "no-horizontal-overflow"),
+        ("chrome", json!("◆"), "squares-only"),
+        ("squares", json!(["◇"]), "squares-only"),
+        (
+            "chrome",
+            json!("3 reported · 18/74"),
             "no-unsourced-numbers",
-            "no-duplicate-conversation",
+        ),
+        ("chrome", json!("2 more conditions"), "no-unsourced-numbers"),
+        ("duplicateThread", json!(true), "no-duplicate-conversation"),
+        (
+            "boardCounts",
+            json!([{"count":3,"drawn":2}]),
             "board-counts-match",
-            "no-boilerplate",
-            "touch-targets-44px",
-            "condition-lines-only",
-        ]
-    );
-    // The desktop reading has no touch rule; only the trailing Hangul case fails.
-    let desktop: Vec<_> = failed.iter().filter(|f| f.contains("1280x800")).collect();
-    assert_eq!(desktop.len(), 1, "{failed:?}");
-    assert!(desktop[0].contains("condition-lines-only"));
+        ),
+        ("chrome", json!("Open board to write"), "no-boilerplate"),
+        ("smallestControls", control(30.), "touch-targets-44px"),
+        // ASCII word boundaries, as in the browser rule, on either side of Hangul.
+        ("chrome", json!("목표of 3 met"), "condition-lines-only"),
+        ("chrome", json!("of 3 met입니다"), "condition-lines-only"),
+    ] {
+        assert_eq!(run(field, value.clone()), [rule], "{field} {value}");
+    }
     let written: Value =
         serde_json::from_slice(&fs::read(dir.path().join("rules.json")).unwrap()).unwrap();
-    assert_eq!(written["screens"].as_array().unwrap().len(), 4);
-    assert!(
-        fs::read_to_string(dir.path().join("rules.md"))
-            .unwrap()
-            .contains("- FAIL squares-only")
-    );
+    assert_eq!(written["screens"].as_array().unwrap().len(), 1);
+    let md = fs::read_to_string(dir.path().join("rules.md")).unwrap();
+    assert!(md.contains("- FAIL condition-lines-only"));
     fs::write(&input, "[]").unwrap();
     assert!(report("http://o", dir.path(), &input).is_err());
 }

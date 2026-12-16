@@ -168,7 +168,7 @@ fn violations(path: &str, executable: bool, bytes: &[u8]) -> Result<u64> {
     }
     let svelte = ((path.starts_with("web/src/") || path.starts_with("vendor/overlord/web/src/"))
         && matches!(ext, "svelte" | "ts" | "css")
-        && !text.contains("node:child_process")
+        && !text.contains("child_process")
         && !text.contains("from 'node:")
         && !text.contains("from \"node:"))
         || matches!(
@@ -180,7 +180,7 @@ fn violations(path: &str, executable: bool, bytes: &[u8]) -> Result<u64> {
                 | "vendor/overlord/web/design.html"
         )
         // The Svelte renderer stays exempt only while it starts no process.
-        || (path == "web/render.ts" && !text.contains("node:child_process"));
+        || (path == "web/render.ts" && !text.contains("child_process"));
     let formal = matches!(ext, "lean" | "tla" | "cfg") && path.contains("/spec/");
     if source_allowed(ext == "rs", formal, false, svelte) {
         return Ok(if ext == "rs" { rust_calls(&text) } else { 0 });
@@ -407,4 +407,8 @@ fn workflow_only_accepts_direct_build_calls_and_the_install_exception_is_exact()
         violations("web/render.ts", false, spawn.as_bytes()).unwrap(),
         1
     );
+    let bare = "import { spawn } from 'child_process';\n";
+    for path in ["web/render.ts", "web/src/a.ts"] {
+        assert_eq!(violations(path, false, bare.as_bytes()).unwrap(), 1);
+    }
 }
