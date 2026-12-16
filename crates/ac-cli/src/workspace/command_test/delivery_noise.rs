@@ -1,11 +1,11 @@
 use super::*;
 
-fn consume_first(w: &Workspace, stand: &Overlord) -> Value {
+fn consume_first(w: &Workspace, stand: &Overlord, session: &str) -> Value {
     let first = stand.post(200, 0);
     stand.set(vec![pane(
         "%1",
         "codex",
-        OWN,
+        session,
         "idle",
         json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
     )]);
@@ -30,7 +30,7 @@ fn key(w: &Workspace, id: &str) {
 fn worker_progress_comments_stay_in_the_conversation_and_never_reach_a_pane() {
     let (w, stand, thread) = started(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
     key(&w, "worker-a");
-    consume_first(&w, &stand);
+    consume_first(&w, &stand, OWN);
     w.apply(
         "progress-one",
         "worker-a",
@@ -108,30 +108,16 @@ fn main_and_worker(w: &Workspace, thread: &str) -> Value {
 }
 
 #[test]
-fn a_successor_worker_does_not_receive_a_predecessors_progress_backlog() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
+fn progress_stays_in_history_across_assignment_and_return() {
+    // selected_exactly covers the Boolean combinations. Exercise both SQL routes
+    // with the backlog present before the successor's pane becomes available.
+    let (w, stand, thread) = started(vec![]);
     main_and_worker(&w, &thread);
-    w.apply(
-        "progress-one",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"predecessor progress record"}),
-    );
-    let first = stand.post(200, 0);
-    assert!(
-        !first["text"]
-            .as_str()
-            .unwrap()
-            .contains("predecessor progress record"),
-        "the first text already carries the commander line only"
-    );
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
+    say(&w, "worker-a", &thread, "predecessor-progress-record");
+    stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
+    let first = consume_first(&w, &stand, "fixture-b");
+    assert!(first["text"].as_str().unwrap().contains("> First line"));
+    assert!(!first["text"].as_str().unwrap().contains("progress-record"));
     stand.rounds();
     assert_eq!(
         stand.posts(200).len(),
@@ -148,28 +134,10 @@ fn a_successor_worker_does_not_receive_a_predecessors_progress_backlog() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|c| c["body"] == "predecessor progress record"),
+            .any(|c| c["body"] == "predecessor-progress-record"),
         "the record stays readable in the conversation"
     );
-}
-#[test]
-fn a_returned_thread_does_not_type_worker_progress_to_main() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
-    w.apply(
-        "progress-one",
-        "worker-b",
-        json!({"operation":"comment","thread":thread,"body":"returned progress record"}),
-    );
+    say(&w, "worker-b", &thread, "returned-progress-record");
     let t = w.show()["threads"][0].clone();
     w.apply(
         "return-main",
@@ -191,7 +159,7 @@ fn a_returned_thread_does_not_type_worker_progress_to_main() {
             !p["text"]
                 .as_str()
                 .unwrap()
-                .contains("returned progress record")
+                .contains("progress-record")
         }),
         "returned worker progress is never typed to main"
     );
@@ -201,7 +169,7 @@ fn a_returned_thread_does_not_type_worker_progress_to_main() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|c| c["body"] == "returned progress record"),
+            .any(|c| c["body"] == "returned-progress-record"),
         "the record stays readable in the conversation"
     );
 }
@@ -210,15 +178,7 @@ fn a_returned_thread_does_not_type_worker_progress_to_main() {
 fn a_reported_worker_is_not_woken_by_progress_and_still_gets_the_commander() {
     let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
     main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
+    consume_first(&w, &stand, "fixture-b");
     let picked = w.apply(
         "pickup-b",
         "worker-b",
@@ -276,15 +236,7 @@ fn a_reported_worker_is_not_woken_by_progress_and_still_gets_the_commander() {
 fn an_answer_to_the_current_main_question_types_but_a_non_main_question_does_not() {
     let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
     main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
+    consume_first(&w, &stand, "fixture-b");
     let asked = w.apply(
         "main-asks",
         "worker-c",
