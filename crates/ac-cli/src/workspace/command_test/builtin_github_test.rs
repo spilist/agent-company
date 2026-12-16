@@ -245,7 +245,8 @@ fn builtin_provider_flow(mode: u8) {
             let seen = lookups();
             poll("later passes", || (lookups() >= seen + 3).then_some(()));
         } else {
-            // The verdict the supervisor acted on, with only this boundary unread.
+            // The verdict the supervisor acted on, with only this boundary unread. That an
+            // unknown verdict waits is landing/tests.rs's and Lean shaAction's to show.
             let (cause, other) = match mode {
                 9 => ("검토자 실행 실패", "Main passed"),
                 10 => ("구조화된 JSON이 아님", "Main passed"),
@@ -296,6 +297,7 @@ fn builtin_provider_flow(mode: u8) {
         } else {
             assert!(
                 repair.contains("독립 검토가 막았습니다")
+                    && repair.contains("관찰된 주장")
                     && repair.contains(if mode == 8 {
                         "fake reviewer blocker"
                     } else {
@@ -320,9 +322,11 @@ fn builtin_provider_flow(mode: u8) {
     }
     if mode == 3 {
         // Installing the merged commit is mode 0's check; here one rerun must lead to one merge of the reported head.
-        poll("merge after one rerun", || count.exists().then_some(()));
-        let observed: serde_json::Value =
-            serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+        // The fake counts before it saves; read the state once that save is complete.
+        let observed: serde_json::Value = poll("merge after one rerun", || {
+            let state: serde_json::Value = serde_json::from_slice(&fs::read(&state).ok()?).ok()?;
+            (count.exists() && state["prs"]["1"]["merged"] == true).then_some(state)
+        });
         assert_eq!(observed["reruns"], 1, "infra failure reruns once");
         assert_eq!(observed["prs"]["1"]["head"], head);
         assert!(
