@@ -4,6 +4,7 @@
 //! fanout and each acknowledgement are committed independently. An attempted handoff is recorded as uncertain before sending; ambiguous outcomes
 //! are not retried and expire after one day. A push service accepting a request is not a receipt from the phone.
 use super::{devices, direct::Direct};
+use crate::workspace::delivery::generated::{PushOutcome as Outcome, push_receipt, push_status};
 use crate::{
     storage,
     workspace::{Result, store, types::View},
@@ -97,50 +98,19 @@ fn finished(db: &Connection, event: i64, device: &str) -> Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Outcome {
-    Delivered,
-    Retry,
-    Rejected,
-    Uncertain,
+fn http_outcome(direct: bool, status: u16) -> Outcome {
+    let code = u64::from(status);
+    push_status(direct, code / 100, code)
 }
 
-fn direct_status(status: u16) -> Outcome {
-    match status {
-        200..=299 => Outcome::Delivered,
-        429 => Outcome::Retry,
-        400..=499 => Outcome::Rejected,
-        _ => Outcome::Uncertain,
-    }
-}
-
-fn overlord_result(status: u16, body: &serde_json::Value) -> Outcome {
-    if (400..500).contains(&status) {
-        return Outcome::Rejected;
-    }
-    if !(200..300).contains(&status) {
-        return Outcome::Uncertain;
-    }
-    // Old adapters report only `sent`; zero gives no information about whether
-    // the service accepted a request. Never retry without an explicit partition.
-    if body["sent"].as_u64() == Some(1) {
-        return Outcome::Delivered;
-    }
-    let counts = ["sent", "rejected", "unknown", "not_attempted"];
-    if counts.iter().any(|k| body[*k].as_u64().is_none()) {
-        return Outcome::Uncertain;
-    }
-    let get = |key| body[key].as_u64().unwrap_or(0);
-    if counts.iter().map(|k| get(*k)).sum::<u64>() != 1 {
-        return Outcome::Uncertain;
-    }
-    if get("not_attempted") == 1 {
-        Outcome::Retry
-    } else if get("rejected") == 1 {
-        Outcome::Rejected
-    } else {
-        Outcome::Uncertain
-    }
+fn overlord_receipt(body: &serde_json::Value) -> Outcome {
+    let count = |key: &str| body[key].as_u64();
+    push_receipt(
+        count("sent"),
+        count("rejected"),
+        count("unknown"),
+        count("not_attempted"),
+    )
 }
 
 fn record_outcome(db: &Connection, event: i64, device: &str, outcome: Outcome) -> Result<()> {
@@ -193,12 +163,10 @@ fn overlord_send(base: &str, endpoint: &str, payload: &serde_json::Value) -> Res
         .post(format!("{}/api/push/send", base.trim_end_matches('/')))
         .header("X-Overlord", "1")
         .send_json(input)?;
-    let status = response.status().as_u16();
-    if !(200..300).contains(&status) {
-        return Ok(overlord_result(status, &serde_json::Value::Null));
+    match http_outcome(false, response.status().as_u16()) {
+        Outcome::Delivered => Ok(overlord_receipt(&response.body_mut().read_json()?)),
+        other => Ok(other),
     }
-    let value: serde_json::Value = response.body_mut().read_json()?;
-    Ok(overlord_result(status, &value))
 }
 
 /// Return promptly for unfanned or due work, at the next known retry or expiry,
@@ -270,7 +238,7 @@ pub(in crate::workspace) fn tick(
     let outcome = match device.route {
         devices::Route::Ac => direct
             .send(endpoint, &serde_json::to_vec(&payload)?)
-            .map_or(Outcome::Uncertain, direct_status),
+            .map_or(Outcome::Uncertain, |status| http_outcome(true, status)),
         devices::Route::Overlord => match overlord {
             Some(base) if loopback_base(base) => {
                 overlord_send(base, endpoint, &payload).unwrap_or(Outcome::Uncertain)
@@ -300,7 +268,9 @@ mod tests {
         )
         .unwrap();
         let status = || super::super::delivery_status(&db, None).unwrap();
-        record_outcome(&db, 1, "phone", Outcome::Retry).unwrap();
+        record_outcome(&db, 1, "phone", http_outcome(true, 429)).unwrap();
+        let invalid = json!({"sent":0,"rejected":u64::MAX,"unknown":1,"not_attempted":1});
+        record_outcome(&db, 1, "tablet", overlord_receipt(&invalid)).unwrap();
         db.execute(
             "UPDATE workspace_push_delivery SET next_attempt=1 WHERE device='phone'",
             [],
@@ -308,9 +278,14 @@ mod tests {
         .unwrap();
         assert_eq!(status()["retrying"], 1);
         assert_eq!(status()["uncertain"], 1);
-        record_outcome(&db, 1, "phone", Outcome::Rejected).unwrap();
+        record_outcome(&db, 1, "phone", http_outcome(false, 429)).unwrap();
         assert_eq!(status()["retrying"], 0);
         assert_eq!(status()["rejected"], 1);
+        let unsent = json!({"sent":0,"rejected":0,"unknown":0,"not_attempted":1});
+        record_outcome(&db, 1, "tablet", overlord_receipt(&unsent)).unwrap();
+        assert_eq!(status()["retrying"], 1);
+        assert_eq!(overlord_receipt(&json!({"sent":0})), Outcome::Uncertain);
+        assert_eq!(overlord_receipt(&json!({"sent":1})), Outcome::Delivered);
     }
     #[test]
     fn wake_time_tracks_ready_retries_and_uncertain_expiry() {
@@ -330,38 +305,6 @@ mod tests {
         )
         .unwrap();
         assert!((4..=6).contains(&next_delay(&db).unwrap().as_secs()));
-    }
-    #[test]
-    fn rejects_are_distinct_from_ambiguous_handoffs_and_known_nonattempts_retry() {
-        use Outcome::*;
-        assert_eq!(direct_status(201), Delivered);
-        assert_eq!(direct_status(429), Retry);
-        assert_eq!(direct_status(410), Rejected);
-        assert_eq!(direct_status(503), Uncertain);
-        assert_eq!(overlord_result(200, &json!({"sent":0})), Uncertain);
-        assert_eq!(
-            overlord_result(
-                200,
-                &json!({"sent":0,"rejected":0,"unknown":0,"not_attempted":1})
-            ),
-            Retry
-        );
-        assert_eq!(
-            overlord_result(
-                200,
-                &json!({"sent":0,"rejected":1,"unknown":0,"not_attempted":0})
-            ),
-            Rejected
-        );
-        assert_eq!(
-            overlord_result(
-                200,
-                &json!({"sent":0,"rejected":0,"unknown":1,"not_attempted":0})
-            ),
-            Uncertain
-        );
-        assert_eq!(overlord_result(503, &json!({})), Uncertain);
-        assert_eq!(overlord_result(400, &json!({})), Rejected);
     }
     #[test]
     fn no_targets_discards_events_and_fanout_acknowledges_each_device() {
