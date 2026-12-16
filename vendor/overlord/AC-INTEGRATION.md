@@ -52,3 +52,8 @@ Upstream's ASCII-only host for bare links cut `https://café.example/guide` to
 `https://caf`; the local fix in `web/src/url-host.ts` and `src/file_state/url_host.rs`
 keeps international hosts whole and leaves an ambiguous one unlinked. It is offered
 separately in [Overlord PR 38](https://github.com/corca-ai/overlord/pull/38).
+
+The local push watcher keeps a fixed 12-second idle poll and 4-second active poll.
+Upstream's idle backoff can span a silent task and miss its completion transition;
+keep this difference until upstream provides an equivalent observation guarantee.
+See the [silent completion diagnosis](<../../docs/design/reviews/Overlord Silent Completion.md>).
