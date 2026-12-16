@@ -31,11 +31,11 @@ The workspace layout and Overlord stylesheet import the same [theme](web/src/the
 
 ## Daily exchange
 
-Reviewed upstream `b2e8dea0c40836a9b906d8920f774793a762879d` on 2026-12-16.
+Reviewed upstream `b2e8dea0c40836a9b906d8920f774793a762879d` on 2026-12-16: took upstream through this commit and offered the provider fix as PR 37.
 The daily published mutation observation checks the public main ref and the vendor
-files changed, apart from these notes, since this line was last stamped. Main compares
-both directions and checks open upstream pull requests, then advances the commit or
-restamps the date; a new date acknowledges local changes that stay here.
+files changed, apart from these notes, since this line last changed. Main compares
+both directions and checks open upstream pull requests, then advances the commit or,
+when local changes stay here, rewrites the date and short reason after the commit.
 Keep the marker on a line of its own.
 Record what was taken, already present, deliberately left out and offered back.
 No automatic pull, push or installation follows a ref change.

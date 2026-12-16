@@ -339,7 +339,7 @@ fn overlord_exchange_counts_vendor_changes_until_the_reviewed_line_is_restamped(
     let stamped = commit(
         dir,
         &[
-            (notes_path, Some(&notes("2026-12-16", ""))),
+            (notes_path, Some(&notes("took upstream", ""))),
             ("vendor/overlord/src/a.rs", Some("fn a() {}\n")),
         ],
     );
@@ -349,7 +349,7 @@ fn overlord_exchange_counts_vendor_changes_until_the_reviewed_line_is_restamped(
         dir,
         &[
             ("src/other.rs", Some("fn b() {}\n")),
-            (notes_path, Some(&notes("2026-12-16", "Taken: x.\n"))),
+            (notes_path, Some(&notes("took upstream", "Taken: x.\n"))),
         ],
     );
     assert_eq!(daily::local(dir), Some((up.into(), stamped.clone(), 0)));
@@ -357,7 +357,10 @@ fn overlord_exchange_counts_vendor_changes_until_the_reviewed_line_is_restamped(
     assert_eq!(daily::local(dir), Some((up.into(), stamped, 1)));
     let restamped = commit(
         dir,
-        &[(notes_path, Some(&notes("2026-12-17", "Taken: x.\n")))],
+        &[(
+            notes_path,
+            Some(&notes("kept the AC embed tweak", "Taken: x.\n")),
+        )],
     );
     assert_eq!(daily::local(dir), Some((up.into(), restamped, 0)));
     let moved = "c".repeat(40);
