@@ -134,13 +134,32 @@ pub fn peer_start(current: bool, fit: bool, mapped: bool, unoccupied: bool) -> b
     peer_candidate(current, fit, mapped, true, true, unoccupied)
 }
 
-/// Whether one open reservation keeps its host from another. A reserved row is still being
-/// started; a registered worker works until it reported its task, after which its standing only
-/// leads to the exit (`Worker.lean`), so it keeps its slot on the peer but no longer its host.
+/// A peer session works one task until its first report or recall. A manual
+/// worker can take a revision. Request replay precedes this decision.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn peer_occupies(registered: bool, reported: bool) -> bool {
-    !registered || !reported
+pub fn peer_can_take(peer: bool, reported: bool, revoked: bool) -> bool {
+    !peer || !(reported || revoked)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_recall(registered: bool, cancelled: bool, exact_grant: bool, own_route: bool, reported: bool) -> bool {
+    (((registered && cancelled) && exact_grant) && own_route) && !reported
+}
+
+/// Both observations are necessary even if only one prevents a new take.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_recalled(revoked: bool, returned: bool, authorized: bool) -> bool {
+    (revoked && returned) && !authorized
+}
+
+/// An older controller may already have let a reported worker take again.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_occupies(active: bool, reported: bool, recalled: bool) -> bool {
+    active || !(reported || recalled)
 }
 
 /// What a host's `reserve` gets, over all of its open rows. A row still reserved is replayed, so a
@@ -158,14 +177,14 @@ pub enum PeerReserve {
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn peer_reserve(any_reserved: bool, any_occupying: bool, nominated: bool) -> PeerReserve {
-    if any_reserved {
+    if any_occupying {
+        PeerReserve::Busy
+    } else if any_reserved {
         if nominated {
             PeerReserve::Stale
         } else {
             PeerReserve::Replay
         }
-    } else if any_occupying {
-        PeerReserve::Busy
     } else {
         PeerReserve::Fresh
     }
@@ -234,13 +253,21 @@ pub fn peer_pick(mapped: bool, held: bool, prior_hold: bool) -> PeerPick {
 }
 
 /// What the controller does with a reserved peer's registration. A registration that already
-/// happened is replayed before any gate, so a lost reply never strands a started worker.
+/// happened replays before switch and CLI checks unless peerHold protects the live pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PeerRegister {
     Refuse,
     Replay,
     Register,
+}
+
+/// Refusal tells even older peers to close the window. A changed provider
+/// or missing registration reply gives no evidence that the window is safe to close.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_hold(owned: bool, cancelled: bool, revoked: bool) -> bool {
+    owned && (cancelled || revoked)
 }
 
 #[rustfmt::skip]
@@ -675,11 +702,15 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "offer_current" => offer_current(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_candidate" => peer_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "peer_start" => peer_start(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "peer_occupies" => peer_occupies(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "peer_can_take" => peer_can_take(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "peer_recall" => peer_recall(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "peer_recalled" => peer_recalled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "peer_occupies" => peer_occupies(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_reserve" => peer_reserve(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_phase" => peer_phase(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "peer_idle" => peer_idle(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "peer_pick" => peer_pick(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "peer_hold" => peer_hold(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_register" => peer_register(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_finish" => peer_finish(Case::read(&args[0]), Case::read(&args[1])).show(),
         "attributed" => attributed(&<Delivery>::read(&args[0])).show(),

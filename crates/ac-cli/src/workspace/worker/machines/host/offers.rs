@@ -1,6 +1,6 @@
 //! Discovery is advisory. Only a fresh nomination can consume an attempt.
 use super::super::{
-    now, peer,
+    now,
     pull::{on_roster, policy},
 };
 use super::{
@@ -87,19 +87,23 @@ impl Controller<'_> {
         let peers = open(self.root)?;
         let mine: Vec<_> = peers.iter().filter(|r| r.host == self.host).collect();
         let reserved = mine.iter().find(|r| r.state == "reserved");
-        // A replay needs no journal read, so a lost reply is recovered whatever the tasks hold.
+        for row in &mine {
+            if row.state == "registered" {
+                self.recall(journal, row)?;
+            }
+        }
+        // Keep journal writers out through the ledger insert. Never call the
+        // workspace service under this lock. The seat lock pins the ledger.
+        let mut writer = crate::storage::database(&self.root.join("journal.sqlite3"))?;
+        let guard = writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let journal = &*guard;
         let mut occupying = None;
-        for row in mine.iter().filter(|_| reserved.is_none()) {
-            let registered = row.state != "reserved";
-            let reported =
-                peer::reported(peer::task_document(journal, &row.task)?.as_ref(), &row.name);
-            if rules::peer_occupies(registered, reported) {
+        for row in &mine {
+            if row.state == "registered" && super::retire::occupies(journal, row)? {
                 occupying = Some(row);
                 break;
             }
         }
-        // A lost reply is recovered by asking again; a worker that reported only retires, so it
-        // keeps its peer slot but leaves the host to the next reservation.
         match rules::peer_reserve(
             reserved.is_some(),
             occupying.is_some(),
