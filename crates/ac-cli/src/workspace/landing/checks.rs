@@ -10,6 +10,22 @@ use std::{
     path::Path,
 };
 
+/// Pre-upgrade reports without a recorded turn retain their journal delivery position.
+pub(super) fn prepare_turns(db: &Connection) -> Result<()> {
+    for (column, ty) in [
+        ("attempts", "INTEGER NOT NULL DEFAULT 0"),
+        ("after_sequence", "INTEGER"),
+        ("turn", "INTEGER"),
+    ] {
+        if !db.column_exists(None, "landing_progress", column)? {
+            db.execute_batch(&format!(
+                "ALTER TABLE landing_progress ADD COLUMN {column} {ty}"
+            ))?;
+        }
+    }
+    Ok(())
+}
+
 pub(in crate::workspace) fn prepare(db: &Connection) -> Result<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS landing_checks(report TEXT PRIMARY KEY, snapshot TEXT NOT NULL) STRICT;
         DELETE FROM landing_checks WHERE report NOT IN (SELECT report FROM landing_progress WHERE status='active');")?;
@@ -45,13 +61,15 @@ pub(super) fn publish(db: &Connection, work: &Work) -> Result<()> {
     Ok(())
 }
 
-/// A claim is a real publication attempt, so rotation counts claims, never elapsed passes.
+/// Under the supervisor writer transaction, append behind all known deliveries and claims.
 pub(super) fn claim(db: &Connection, work: &Work) -> Result<()> {
     publish(db, work)?;
-    // A delivered report starts its own count; repeated claims of the same report rotate it.
     db.execute(
-        "INSERT INTO landing_progress(task,report,status,attempts) VALUES(?1,?2,'active',1)
+        "INSERT INTO landing_progress(task,report,status,attempts,after_sequence,turn)
+         VALUES(?1,?2,'active',1,(SELECT max(sequence) FROM journal),
+                (SELECT coalesce(max(turn),0)+1 FROM landing_progress))
          ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='active',
+           after_sequence=excluded.after_sequence, turn=excluded.turn,
            attempts=CASE WHEN landing_progress.report=excluded.report
              THEN landing_progress.attempts+1 ELSE 1 END",
         params![work.task, work.report],
@@ -74,15 +92,15 @@ pub(super) fn yield_lane(db: &Connection, work: &Work) -> Result<()> {
     Ok(())
 }
 
-fn attempts(db: &Connection, work: &Work) -> Result<u64> {
-    let count: Option<i64> = db
-        .query_row(
-            "SELECT attempts FROM landing_progress WHERE task=?1 AND report=?2",
-            params![work.task, work.report],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(count.unwrap_or(0).max(0) as u64)
+fn position(db: &Connection, work: &Work) -> Result<(u64, u64)> {
+    let (seq, turn): (i64, i64) = db.query_row(
+        "SELECT coalesce(p.after_sequence,j.sequence), coalesce(p.turn,0)
+         FROM journal j LEFT JOIN landing_progress p ON p.task=?1 AND p.report=j.key
+         WHERE j.key=?2",
+        params![work.task, work.report],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok((seq.try_into()?, turn.try_into()?))
 }
 
 pub(super) fn reserve(tx: &Connection, work: &Work, check: &Value) -> Result<bool> {
@@ -319,7 +337,7 @@ pub(super) fn recover(
 ///
 /// A fence owner keeps its lane through installation. Otherwise the recorded publication lane is
 /// resumed, a parked report yields it, and a ready report precedes a current answer.
-/// Claim consumes an answer's snapshot, so failures rotate by attempts and delivery order.
+/// Only a new claim moves a report to the back of its priority group.
 pub(super) fn select(
     db: &Connection,
     candidates: &mut Vec<(String, Work)>,
@@ -396,7 +414,7 @@ pub(super) fn select(
         }
     }
     let mut choice = None;
-    let (mut prior_rank, mut prior_attempts) = (0, 0);
+    let (mut prior_rank, mut prior_seq, mut prior_turn) = (0, 0, 0);
     for (index, (_, work)) in candidates.iter().enumerate() {
         // Only a candidate's own decode error is local. Storage failures and the
         // fenced owner above must still stop publication.
@@ -413,17 +431,16 @@ pub(super) fn select(
         };
         let priority = priority(work, &check);
         let rank = priority.unwrap_or_default();
-        let count = attempts(db, work)?;
+        let (seq, turn) = position(db, work)?;
         if generated::serial_prefer(
             priority.is_none(),
             choice.is_none(),
             rank,
             prior_rank,
-            count,
-            prior_attempts,
+            generated::serial_earlier(seq, turn, prior_seq, prior_turn),
         ) {
             choice = Some(index);
-            (prior_rank, prior_attempts) = (rank, count);
+            (prior_rank, prior_seq, prior_turn) = (rank, seq, turn);
         }
     }
     let Some(index) = choice else {
