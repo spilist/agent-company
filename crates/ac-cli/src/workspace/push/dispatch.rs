@@ -281,6 +281,8 @@ mod tests {
         record_outcome(&db, 1, "phone", http_outcome(false, 429)).unwrap();
         assert_eq!(status()["retrying"], 0);
         assert_eq!(status()["rejected"], 1);
+        let rejected = json!({"sent":0,"rejected":1,"unknown":0,"not_attempted":0});
+        assert_eq!(overlord_receipt(&rejected), Outcome::Rejected);
         let unsent = json!({"sent":0,"rejected":0,"unknown":0,"not_attempted":1});
         record_outcome(&db, 1, "tablet", overlord_receipt(&unsent)).unwrap();
         assert_eq!(status()["retrying"], 1);
