@@ -306,14 +306,11 @@ fn verify_suites(hosted: bool) -> Result {
     main_receiver::cases()?;
     phase("Hook tests", || hook::test(hosted))?;
     phase("Context hook", context)?;
-    if hosted {
-        phase("Rust format", format_rust)?;
-    }
-    phase("Clippy", clippy)?;
     let rust = || phase("Rust tests", || rust_tests(&[], hosted));
     if hosted {
         rust()?;
     } else {
+        phase("Clippy", clippy)?;
         web::checks()?;
         let browser = || web::playwright(false);
         if env::var_os("RUST_TEST_THREADS").is_none()
@@ -483,6 +480,10 @@ fn main() -> Result {
         ["ci-rust"] => {
             isolation(true)?;
             verify_suites(true)
+        }
+        ["ci-static"] => {
+            phase("Rust format", format_rust)?;
+            phase("Clippy", clippy)
         }
         ["ci-docs"] => {
             pins::bootstrap()?;
