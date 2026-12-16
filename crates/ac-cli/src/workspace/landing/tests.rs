@@ -160,6 +160,50 @@ fn review_replay_rejects_worker_comments_changed_verdicts_and_mismatched_receipt
     request("A", unknown.clone());
     request("A", unknown);
     assert_eq!(counts(), (before.0 + 2, before.1));
+    // A busy main can decide from the board before its next typed delivery.
+    // Keep the other discussion and the conversation history, even across a new poll.
+    db.execute_batch("SAVEPOINT decision").unwrap();
+    let decision = |key: &str, verdict: &str, report: &str, main: bool, discussion: &str| {
+        let body =
+            json!({"review":{"reference":"review","observation":discussion},"verdict":verdict});
+        db.execute(
+            "INSERT INTO workspace_comments(id,thread,actor,body,recorded_at,source,digest,report)
+             SELECT ?1,thread,'former',?2,recorded_at,json_set(source,'$.kind','landing_review','$.record.main',json(?3)),digest,?4
+             FROM workspace_comments WHERE id='other'",
+            rusqlite::params![key,body.to_string(),main.to_string(),report],
+        ).unwrap();
+    };
+    let selected = || crate::workspace::delivery::selected_ids(&db, &other.task, "former");
+    let fresh = |discussion: &str, at: i64| {
+        let latest = json!([{"thread":other.task,"report":other.report,"landing_review":true,"main_at_write":true,"sequence":at}]);
+        let text = request(discussion, latest);
+        format!("review-needed-{}", storage::digest(text.as_bytes()))
+    };
+    let initial = selected();
+    let [b, a] = initial.as_slice() else {
+        panic!("{initial:?}")
+    };
+    decision("other-report", "pass", "unrelated", true, "B");
+    decision("worker-pass", "pass", &other.report, false, "B");
+    assert_eq!(selected(), initial);
+    decision("main-pass", "pass", &other.report, true, "B");
+    assert_eq!(selected().as_slice(), std::slice::from_ref(a));
+    db.execute_batch("INSERT INTO workspace_amendments(id,comment,body,recorded_at,source,digest)
+        SELECT 'edit-pass',id,body,recorded_at,source,digest FROM workspace_comments WHERE id='main-pass'").unwrap();
+    assert_eq!(selected(), initial);
+    decision("uncertain", "unknown", &other.report, true, "B");
+    assert_eq!(selected(), initial);
+    decision("blocked", "blocker", &other.report, true, "B");
+    let c = fresh("C", db.last_insert_rowid());
+    assert_eq!(selected(), [a.clone(), c]);
+    decision("new-pass", "pass", &other.report, true, "C");
+    let at = db.last_insert_rowid();
+    assert_eq!(selected().as_slice(), std::slice::from_ref(a));
+    let restored = fresh("B", at);
+    assert_ne!(&restored, b);
+    assert_eq!(selected(), [a.clone(), restored]);
+    db.execute_batch("ROLLBACK TO decision; RELEASE decision")
+        .unwrap();
     post("former", "main text", "pass").unwrap();
     assert!(
         crate::workspace::owed::all(&db)

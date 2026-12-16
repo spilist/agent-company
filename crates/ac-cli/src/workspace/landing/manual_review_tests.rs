@@ -321,10 +321,19 @@ fn silence_requires_two_internal_passes_and_a_fresh_main_judgment() {
     let evidence = crate::workspace::landing::absence::collect(&gh, dir, &work, 7, HEAD, BASE)
         .unwrap()
         .evidence;
+    let (_, notice) = external::Receipt {
+        evidence: evidence.clone(),
+    }
+    .verdict(&json!({"comments":[]}), "task", "report");
     for passes in [json!(null), json!(["one", " one "]), json!(["one", "two"])] {
         view["comments"][1]["body"] =
             json!(json!({"verdict":"pass","review":evidence,"internal_passes":passes}).to_string());
         let actual = run(&view).unwrap();
+        let body = view["comments"][1]["body"].as_str().unwrap();
+        assert_eq!(
+            external::answered(&notice, "task", "report", None, body, true),
+            passes == json!(["one", "two"])
+        );
         if passes == json!(["one", "two"]) {
             assert_eq!(actual["ready"], true, "{actual}");
         } else {

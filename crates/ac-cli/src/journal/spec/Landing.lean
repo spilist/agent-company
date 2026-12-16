@@ -194,6 +194,7 @@ def infraFailure (ci : Option String) : Bool :=
 def testFailure (ci : Option String) : Bool := ci == some "failure"
 def reviewBlocked (review : Option String) : Bool := review == some "blocker"
 def reviewPassed (review : Option String) : Bool := review == some "pass"
+def reviewAnswered (choice : Option String) : Bool := reviewPassed choice || reviewBlocked choice
 def rerunAllowed (attempts : Nat) : Bool := attempts < 1
 def conflictResumeAllowed (rounds : Nat) : Bool := rounds < 3
 def reviewAllowed (rounds : Nat) : Bool := rounds < 2
@@ -473,6 +474,7 @@ rust_module rules where
   emit_fn testFailure
   emit_fn reviewBlocked
   emit_fn reviewPassed
+  emit_fn reviewAnswered
   emit_fn rerunAllowed
   emit_fn conflictResumeAllowed
   emit_fn reviewAllowed
