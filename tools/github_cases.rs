@@ -125,12 +125,9 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
                 json!([{"headSha":base,"status":"completed","conclusion":if mode==4{"failure"}else{"success"},"databaseId":999}])
             } else {
                 let head = flag(args, "--commit");
-                if single {
+                // Mode 2 lets a merge operation ask about the head it was given, as GitHub would answer.
+                if single && mode != 2 {
                     assert_eq!(state["prs"]["1"]["head"], head);
-                    if mode == 2 {
-                        state["prs"]["1"]["head"] = scenario["changed"].clone();
-                        save(&state);
-                    }
                 }
                 let first = if single {
                     merges.keys().next().unwrap().as_str()
@@ -160,6 +157,20 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
             ..,
         ] => {
             let path = path.strip_prefix("repos/owner/repo/").unwrap();
+            // Mode 2: an observation chose the merge, ending on the review comments it read; the
+            // head moves before the merge operation's own lookup, so only that reread sees it.
+            if mode == 2 && path.starts_with("pulls?") && state["moved_at"].is_null() {
+                let trace = fs::read_to_string(root.join("builtin-gh-trace")).unwrap();
+                let calls: Vec<&str> = trace.lines().collect();
+                if calls.len() >= 2
+                    && calls[calls.len() - 2].contains("/comments")
+                    && state["prs"]["1"]["merged"] == false
+                {
+                    state["prs"]["1"]["head"] = scenario["changed"].clone();
+                    state["moved_at"] = json!(calls.len());
+                    save(&state);
+                }
+            }
             let find = |branch: &str| {
                 state["prs"]
                     .as_object()
@@ -170,10 +181,15 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
             match (*method, path) {
                 ("GET", p) if p.starts_with("issues/") && p.contains("/comments") => {
                     let number = p.split('/').nth(1).unwrap();
-                    if matches!(mode, 9 | 12) || state["prs"][number].is_null() {
+                    if mode == 12 || state["prs"][number].is_null() {
                         json!([])
                     } else {
-                        let head = state["prs"][number]["head"].as_str().unwrap();
+                        // Mode 2's review stays on the head that was reviewed before it moved.
+                        let head = if mode == 2 {
+                            merges.keys().next().unwrap().as_str()
+                        } else {
+                            state["prs"][number]["head"].as_str().unwrap()
+                        };
                         let note = if mode == 11 {
                             "- **Blocker: external must fix.** No answer yet."
                         } else {
@@ -211,36 +227,42 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
                 ("GET", p) if p.starts_with("pulls/") => pull(&state["prs"][&p[6..]]),
                 ("GET", p) if p.starts_with("compare/") => json!({"status":"ahead"}),
                 ("PUT", p) if p.ends_with("/merge") => {
-                    let pr = &mut state["prs"][p.split('/').nth(1).unwrap()];
+                    let number = p.split('/').nth(1).unwrap();
                     let request = body();
-                    assert_eq!(request["sha"], pr["head"]);
-                    assert_eq!(request["merge_method"], "merge");
-                    if mode == 6 || mode == 7 && pr["head"] != scenario["changed"] {
-                        if mode == 7 {
-                            pr["head"] = scenario["changed"].clone();
-                        }
+                    // Record every request before GitHub's answer or any assertion.
+                    writeln!(
+                        super::append(&root.join("builtin-merge-attempts")),
+                        "{request}"
+                    )
+                    .unwrap();
+                    if mode == 6 {
+                        // The head moves after the provider's last check.
+                        state["prs"][number]["head"] = scenario["changed"].clone();
                         save(&state);
+                    }
+                    let pr = &mut state["prs"][number];
+                    // As GitHub: a named sha that is no longer the head is refused; without one,
+                    // whatever the head now is would merge.
+                    if !request["sha"].is_null() && request["sha"] != pr["head"] {
                         eprintln!(
-                            "{}",
-                            if mode == 6 {
-                                "Method Not Allowed (HTTP 405)"
-                            } else {
-                                "Conflict (HTTP 409)"
-                            }
+                            "Head branch was modified. Review and try the merge again. (HTTP 409)"
                         );
                         exit(1);
                     }
-                    assert!(
-                        matches!(mode, 0 | 3),
-                        "failed, red, conflict or changed CI must not merge"
-                    );
-                    assert_eq!(pr["merged"], false, "double merge");
+                    // Count before judging, so a forbidden merge is visible to the test, not just an unknown outcome.
                     if single {
                         fs::File::create_new(root.join("builtin-merge-count"))
                             .unwrap()
                             .write_all(b"1")
                             .unwrap();
                     }
+                    assert_eq!(request["sha"], pr["head"]);
+                    assert_eq!(request["merge_method"], "merge");
+                    assert!(
+                        matches!(mode, 0 | 3),
+                        "failed, red, conflict or blocked review must not merge"
+                    );
+                    assert_eq!(pr["merged"], false, "double merge");
                     let sha = merges[pr["head"].as_str().unwrap()].as_str().unwrap();
                     pr["merged"] = json!(true);
                     save(&state);
