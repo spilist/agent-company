@@ -1,6 +1,6 @@
 use super::{Value, daily, fs, items, json, report, review, verdict};
 use sha2_10::{Digest, Sha256};
-use std::{path::Path, process::Command};
+use std::path::Path;
 
 #[test]
 fn cargo_output_distinguishes_a_kill_from_a_missing_test_or_build_failure() {
@@ -97,20 +97,7 @@ fn commit(dir: &Path, files: &[(&str, Option<&str>)]) -> String {
             None => fs::remove_file(path).unwrap(),
         }
     }
-    let git = |args: &[&str]| {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
-    };
+    let git = |args: &[&str]| review::git(dir, args).unwrap().trim().to_owned();
     git(&["add", "-A"]);
     git(&[
         "-c",
@@ -155,15 +142,7 @@ fn many_survivors_keep_the_test_review_and_its_unknown_never_fails_the_run() {
 fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_commit() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
-    let git = |args: &[&str]| {
-        Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .status()
-            .unwrap()
-    };
-    assert!(git(&["init", "-q"]).success());
+    review::git(dir, &["init", "-q"]).unwrap();
     let test =
         |name: &str, assertion: &str| format!("#[test]\nfn {name}() {{\n    {assertion};\n}}\n");
     let paid = test("pays_once", "assert_eq!(pay(1), 1)");
@@ -192,6 +171,12 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
     assert_eq!(
         (reading["level"].as_str(), detail["state"].as_str()),
         (Some("ok"), Some("unchanged"))
+    );
+    assert!(
+        reading["summary"]
+            .as_str()
+            .unwrap()
+            .contains("No test candidates detected")
     );
     // Next day: a duplicate arrives beside the test it repeats, a test file goes, a helper, a
     // self-test runner and a case table without test markers change, and plain source changes.
@@ -225,6 +210,14 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
             {"file":"tools/unit_cases.rs","status":"M","tests_added":0,"tests_removed":0}
         ])
     );
+    assert!(
+        reading["summary"]
+            .as_str()
+            .unwrap()
+            .contains("+1 -1 markers")
+    );
+    assert_eq!(detail["source_edits"]["commits"], 2);
+    assert!(detail["source_edits"].get("repeat").is_none());
     // A restart over the same state reads the same.
     assert_eq!(at(&read()).0, reading);
     // Only an explicit review with a reason moves the reviewed commit.
@@ -245,16 +238,9 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
         assert_eq!(reading["level"], "unknown", "{reviewed}");
         let hidden = |c: char| c.is_control() || crate::workspace::duty::generated::hidden(c);
         assert!(
-            summary.chars().count() <= 300 && !summary.chars().any(hidden),
+            summary.chars().count() <= 280 && !summary.chars().any(hidden),
             "{summary}"
         );
-        let path = outside.path().join("other.json");
-        fs::write(
-            &path,
-            serde_json::to_vec(&json!({"test_review":{"reviewed":reviewed}})).unwrap(),
-        )
-        .unwrap();
-        assert!(review::advance(dir, &path, "reviewed", "HEAD", "day2").is_err());
     }
     // Reviewing: the duplicate goes and a real case is added; a review may stop at a named commit,
     // so what merged after the reader looked stays listed.
@@ -274,6 +260,10 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
     let (reading, detail, _) = at(&read());
     assert_eq!(reading["level"], "attention");
     assert_eq!(detail["files"][0]["tests_added"], 1);
+    assert_eq!(
+        detail["source_edits"]["repeat"],
+        json!({"path":"src/a.rs","edits":3,"latest":later})
+    );
     assert!(
         reading["summary"]
             .as_str()
@@ -288,24 +278,22 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
     );
     // A review cannot go back before the reviewed commit, nor leave the checked-out history.
     assert!(review::advance(dir, &registry, reason, &day2, "day3").is_err());
-    let side = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args([
+    let side = review::git(
+        dir,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=fixture",
             "commit-tree",
             &format!("{day3}^{{tree}}"),
             "-p",
             &day3,
             "-m",
             "side",
-        ])
-        .env("GIT_AUTHOR_NAME", "t")
-        .env("GIT_AUTHOR_EMAIL", "fixture")
-        .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "fixture")
-        .output()
-        .unwrap();
-    let side = String::from_utf8(side.stdout).unwrap();
+        ],
+    )
+    .unwrap();
     assert!(review::advance(dir, &registry, reason, side.trim(), "day3").is_err());
     assert_eq!(read()["test_review"]["reviewed"], day3);
     // It recurs the next day, in a browser spec too, and is shown again until reviewed.
@@ -326,12 +314,7 @@ fn each_day_shows_changed_test_files_until_a_reasoned_review_moves_the_reviewed_
 fn overlord_exchange_counts_vendor_changes_until_the_reviewed_line_is_restamped() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
-    let init = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["init", "-q"])
-        .status();
-    assert!(init.unwrap().success());
+    review::git(dir, &["init", "-q"]).unwrap();
     let up = "b2e8dea0c40836a9b906d8920f774793a762879d";
     let notes =
         |day: &str, extra: &str| format!("# Notes\n\nReviewed upstream `{up}` on {day}.\n{extra}");

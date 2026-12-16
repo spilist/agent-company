@@ -94,6 +94,9 @@ for (const width of [390, 1280]) {
       await f.apply('fixture-codex', { operation: 'withdraw_question', thread, question: replacement.key, reason: 'Scheduled already.' });
       if (width !== 390) await ask('Still pending?');
 
+      // Count only reads caused by connecting and opening History.
+      await page.clock.install();
+      await page.clock.pauseAt(new Date(Date.now() + 1000));
       let projected = true;
       const reads: string[] = [];
       const delay = Promise.withResolvers<void>();
