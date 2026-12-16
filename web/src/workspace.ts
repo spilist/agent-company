@@ -163,19 +163,24 @@ export interface Submission { key: string; command: Record<string, unknown> }
 export interface Draft { id: string; revision: number; command: Record<string, unknown> & { operation: 'comment' | 'discuss'; body: string; thread?: string; target?: Target; images?: string[]; report?: string }; written_at: string; revised_at: string }
 /** The conversation or board a draft was written in. */
 export const contextOf = (command: Draft['command']) => command.thread ? `thread.${command.thread}${command.report ? `.report.${command.report}` : ''}` : `board.${targetKey(command.target!)}`;
+export interface Departing extends Submission { saving?: boolean }
 export interface Outgoing { id: string; command: Draft['command']; label: string }
 /** Project only outstanding conversation comments. The request key becomes the recorded comment ID. */
-export function outgoingComments(data: Workspace, saved: Submission[], departing: Submission[], pending: SavedSubmission | null, busy: boolean): Outgoing[] {
-  const rows = new Map<string, Outgoing>();
-  function show({ key, command }: Submission, committed: boolean, active: boolean) {
-    if (command.operation !== 'comment' || command.report || typeof command.body !== 'string') return;
-    const label = echo(data.comments.some(c => c.id === key), committed, active);
-    if (label) rows.set(key, { id: key, command: command as Draft['command'], label });
+export function outgoingComments(data: Workspace, saved: Submission[], departing: Departing[], pending: SavedSubmission | null, activeSubmission: string): Outgoing[] {
+  const rows = new Map<string, Departing>();
+  for (const item of saved) rows.set(item.key, item);
+  for (const item of departing) rows.set(item.key, item);
+  const local = pending?.actor === data.actor ? pending : null;
+  if (local) rows.set(local.input.key, local.input);
+  const result: Outgoing[] = [];
+  for (const { key, command, saving } of rows.values()) {
+    if (command.operation !== 'comment' || command.report || typeof command.body !== 'string') continue;
+    const requested = local?.input.key === key;
+    const committed = saved.some(item => item.key === key) || (requested && !!local?.committed);
+    const label = echo(data.comments.some(c => c.id === key), committed, requested, activeSubmission === `${data.actor}:${key}`, !!saving);
+    if (label) result.push({ id: key, command: command as Draft['command'], label });
   }
-  for (const item of saved) show(item, true, false);
-  for (const item of departing) show(item, false, true);
-  if (pending?.actor === data.actor) show(pending.input, !!pending.committed, busy);
-  return [...rows.values()];
+  return result;
 }
 
 /** What a key press in a text input asks for. */
