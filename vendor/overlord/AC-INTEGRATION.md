@@ -48,3 +48,7 @@ board embedding, access checks and input adapters. Upstream's size-optimized rel
 profile is left out until main compares its install build time with the current one.
 The provider compatibility fix is offered separately in
 [Overlord PR 37](https://github.com/corca-ai/overlord/pull/37).
+Upstream's ASCII-only host for bare links cut `https://café.example/guide` to
+`https://caf`; the local fix in `web/src/url-host.ts` and `src/file_state/url_host.rs`
+keeps international hosts whole and leaves an ambiguous one unlinked. It carries
+no ac change, so it can be offered upstream on its own.
