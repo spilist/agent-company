@@ -319,7 +319,7 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
                 exit(1);
             }
             fs::create_dir_all("target/debug").unwrap();
-            std::os::unix::fs::symlink(root.join("screen-ac"), "target/debug/ac").unwrap();
+            fs::copy(root.join("screen-ac"), "target/debug/ac").unwrap();
         }
         ("npm", ["ci", "--ignore-scripts"]) => (),
         ("npm", ["run", "workspace"]) => {
