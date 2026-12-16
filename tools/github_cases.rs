@@ -184,7 +184,12 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
                     if mode == 12 || state["prs"][number].is_null() {
                         json!([])
                     } else {
-                        let head = state["prs"][number]["head"].as_str().unwrap();
+                        // Mode 2's review stays on the head that was reviewed before it moved.
+                        let head = if mode == 2 {
+                            merges.keys().next().unwrap().as_str()
+                        } else {
+                            state["prs"][number]["head"].as_str().unwrap()
+                        };
                         let note = if mode == 11 {
                             "- **Blocker: external must fix.** No answer yet."
                         } else {
