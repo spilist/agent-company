@@ -240,6 +240,11 @@ test('a typing burst shares one draft save and leaving the conversation flushes 
     });
     await expect(field).toHaveValue('aaaaaa');
     await expect.poll(() => writes.jsonValue()).toEqual(['aaaaaa']);
+    // Refresh the conversation between edits. Even a page hide must not replay the first save.
+    await f.apply('fixture-codex', { operation: 'comment', thread: f.show().comments[0].thread, body: 'A reply during the pause.' });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(pane(page).getByText('A reply during the pause.', { exact: true })).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     await key('Switch language · hold or swipe up for Emoji / Math').tap();
     await key('ㅎ').tap();
     await expect(field).toHaveValue('aaaaaaㅎ');

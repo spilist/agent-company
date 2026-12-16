@@ -39,19 +39,8 @@ fn run(root: &Path, program: &str, args: &[&str], automatic: bool) -> Result<()>
     Ok(())
 }
 
-fn build(repo: &Path, out: &Path, revision: &str, automatic: bool) -> Result<()> {
-    let claim = slots::claim(repo, &format!("screens-{revision}"), revision)?;
-    let token = claim["token"].as_str().ok_or("Missing screen slot token")?;
-    let built = stage(&claim, out, automatic);
-    slots::release(token, true).map_err(|e| format!("Release screen slot {token}: {e}"))?;
-    built
-}
-
-fn stage(claim: &Value, out: &Path, automatic: bool) -> Result<()> {
-    let root = Path::new(claim["tree"].as_str().ok_or("Missing screen checkout")?);
-    if root.join("web/node_modules").is_symlink() {
-        return Err("Screen build needs private web dependencies".into());
-    }
+// Build in the comparison's own clone so the queue never waits for a work slot.
+fn build(root: &Path, out: &Path, automatic: bool) -> Result<()> {
     run(
         root,
         "cargo",
@@ -172,9 +161,12 @@ fn compare(repo: &Path, pair: &Pair, automatic: bool) -> Result<Value> {
     fs::write(repository.join("README.md"), "First use\n")?;
     let repositories = root.join("repositories.json");
     fs::write(&repositories, json!({"ac":repository}).to_string())?;
+    let source = root.join("source");
+    let origin = repo.to_str().ok_or("The checkout path must be UTF-8")?;
+    slots::line(&root, &["clone", "-q", "-n", "--shared", origin, "source"])?;
     for (side, revision) in [("before", pair.base), ("after", pair.merge)] {
-        let checkout = root.join(side);
-        build(repo, &checkout, revision, automatic)?;
+        slots::line(&source, &["checkout", "-q", "-f", "--detach", revision])?;
+        build(&source, &root.join(side), automatic)?;
     }
     seed(&store)?;
     for side in ["before", "after"] {

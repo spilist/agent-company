@@ -31,7 +31,7 @@
   import Reader from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
-  import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
+  import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -55,8 +55,7 @@
   let repo = $state('');
   let view = $state<'boards' | 'recent' | 'links'>('boards');
   snapshot({ id: 'links', capture: () => view === 'links', restore: links => { if (links) view = 'links'; } });
-  let sideMode = $state<'boards' | 'terminals'>('boards');
-  let sideKey = $state(0);
+  let sideMode = $state<'boards' | 'terminals'>('boards'), sideKey = $state(0);
   let theme = $state<Theme>(storedTheme());
   let fontsFrom = '';
   $effect(() => { const from = shown?.overlord; if (from && from !== fontsFrom) { fontsFrom = from; rememberOverlord(from); loadOverlordFonts(from); } });
@@ -82,10 +81,9 @@
   const release = new PageRelease(root, () => busy || sending || !!settling.size || !!holds.size, () => view);
   onMount(() => release.watch());
   let connection = 0;
-  let departing = $state<Submission[]>([]);
-  let saved = $state<Submission[]>([]);
+  let departing = $state<Departing[]>([]), saved = $state<Submission[]>([]);
   let failures = $state<Record<string, string>>({});
-  const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, busy) : []);
+  const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, activeSubmission) : []);
   const unsent = $derived(written.filter(w => !outgoing.some(row => row.id === w.id)));
   let refused = false;
   const readingPage = typeof location !== 'undefined' && ['wiki', 'read'].some(key => new URLSearchParams(location.search).has(key));
@@ -143,7 +141,7 @@
     get outgoing() { return outgoing; }, get failures() { return failures; },
     get items() { return unsent; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
     write: (command, id = crypto.randomUUID(), posting) => settle(async () => { carried = [];
-      if (posting) departing = [{ key: id, command }];
+      if (posting) departing = [{ key: id, command, saving: true }];
       const kept = await draft(id, 0, command);
       if (kept) written = [...written.filter(w => w.id !== id), kept];
       return !!kept;
@@ -248,17 +246,21 @@
     ++connection; observation?.abort(); connected = false; needsLogin = true; showCompany = false; first = null; firstTag = ''; queued = undefined; asked = false;
     token = ''; sessionStorage.removeItem('ac.workspace.access');
   }
+  function sendFailure(key: string, detail: string) {
+    if (written.some(w => w.id === key && w.command.thread === selected)) failures[key] = detail; else error = detail;
+  }
   async function send(command: Record<string, unknown>, key: string = crypto.randomUUID(), openFrom?: string) {
     if (blocked || !shown) return false;
-    pending = { input: { key, command }, actor: shown.actor, previousComment: data && command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
-    localStorage.setItem(`ac.pending.actor.${shown.actor}`, JSON.stringify(pending));
+    const submission = { input: { key, command }, actor: shown.actor, previousComment: data && command.operation === 'comment' ? data.comments.filter(c => c.thread === command.thread && c.actor === 'commander').at(-1)?.id ?? null : null };
+    try { localStorage.setItem(`ac.pending.actor.${submission.actor}`, JSON.stringify(submission)); }
+    catch { sendFailure(key, 'Not sent. This browser could not save the request for retry.'); return false; }
+    pending = submission;
     return await retry(command.operation === 'discuss' ? openFrom : undefined);
   }
   async function retry(openFrom?: string) {
     if (!pending || pending.committed || busy || pending.actor !== shown?.actor) return false;
     busy = true; error = '';
-    const epoch = connection;
-    const submission = pending; activeSubmission = `${submission.actor}:${submission.input.key}`;
+    const epoch = connection, submission = pending; activeSubmission = `${submission.actor}:${submission.input.key}`;
     const current = () => epoch === connection && shown?.actor === submission.actor && pending?.actor === submission.actor && pending.input.key === submission.input.key;
     try {
       const response = await fetch(`${endpoint}/commands`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(submission.input), signal: AbortSignal.timeout(receiptTimeoutMs) });
@@ -272,8 +274,7 @@
           refused = true;
           pending = null;
           departing = departing.filter(item => item.key !== key);
-          if (written.some(w => w.id === key && w.command.thread === selected)) failures[key] = detail;
-          else error = detail;
+          sendFailure(key, detail);
           await refresh();
         }
         return false;

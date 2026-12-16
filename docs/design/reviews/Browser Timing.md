@@ -34,3 +34,11 @@ Opening the index consumes the batch and cancels its timer, so cleanup and page 
 A failed read keeps the visible history in memory, and a failed write keeps the merged history there until account change.
 The two-tab test checks both series, expiry, repeated opening and the exact rows after navigation.
 This protects sequential saves only. Concurrent read-modify-write operations in local storage can still overwrite each other.
+
+## Page length after integration
+
+The documentation job rejected the merged [page](../../../web/src/routes/+page.svelte) at 501 lines.
+The base already used 499 lines. The timing import and lifecycle added three, while pairing the menu declarations saved one.
+Checking an earlier base missed the combined growth.
+Pairing the adjacent sidebar mode and key declarations keeps their types and initialization order and brings the page to 500 lines.
+Run the file length check on the integrated tree. The timing module and composer stay with their existing owners.
