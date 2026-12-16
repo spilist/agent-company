@@ -64,6 +64,7 @@ test('an untouched seat form follows another writer but an older edit cannot rep
     const saved = page.waitForResponse('**/api/commands');
     await save.click();
     expect((await saved).ok()).toBe(true);
+    await expect(seatHead(page)).toContainText(/On, skipping muse/);
     expect(fixture.show().seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
 
     // This time the other writer acts after the local edit.
