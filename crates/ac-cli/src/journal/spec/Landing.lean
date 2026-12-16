@@ -192,8 +192,7 @@ def mainRed (mainCi : Option String) : Bool := mainCi == some "failure"
 def infraFailure (ci : Option String) : Bool :=
   ci == some "cancelled" || ci == some "startup_failure" || ci == some "timed_out"
 
-theorem infraFailure_iff (ci : Option String) :
-    infraFailure ci = true ↔
+theorem infraFailure_iff (ci : Option String) : infraFailure ci = true ↔
       ci = some "cancelled" ∨ ci = some "startup_failure" ∨ ci = some "timed_out" := by
   simp [infraFailure, or_assoc]
 
