@@ -86,7 +86,7 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
             state["queue_state"] = json!("unqueued");
         }
         "open" => state = opened,
-        "rerun" if kind == "case-unit" => {}
+        "rerun" if kind == "case-unit" => write!(super::append(&dir.join("reruns")), "1").unwrap(),
         "enqueue" => {
             assert_eq!(r["expected_head"], head);
             write!(super::append(&dir.join("queue-count")), "1").unwrap();
