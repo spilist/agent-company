@@ -13,7 +13,7 @@ Invalidating queued callbacks covers the frame case but misses the earlier event
 The test exercises both interruption orders, then verifies one foreground sample at Company index even when the storage write fails.
 A final visibility check alone would miss both orders.
 Virtual previews start at the edit callback, so only subsequent intervals are observable there.
-A hidden launch disqualifies the board opening, while sign-in and return navigation are separate exclusions.
+A hidden launch disqualifies the first view, while sign-in and return navigation are separate exclusions.
 These browser tests exercise scheduling and the displayed result without measuring physical paint.
 Independent review covers input scope and lifecycle ordering.
 
@@ -26,7 +26,7 @@ The disconnect test checks the stored rows before loading the other account, so 
 
 ## Two tabs
 
-After one tab saved a board opening, saving an edit from an older tab left the reopened index with one edit and zero openings.
+After one tab saved a first view, saving an edit from an older tab left the reopened index with one edit and zero first views.
 Each tab treated its entire displayed history as its own batch.
 On account load, index open and batch flush, read the current account history and append only this tab’s pending samples.
 Order by timestamp before limiting each series, keeping even identical measurements distinct.

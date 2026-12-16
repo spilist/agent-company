@@ -565,7 +565,7 @@ test.describe('Browser timings', () => {
 		test.setTimeout(60000);
 		const f = await started(page);
 		try {
-			await expect(await index(page)).toContainText('Board open · 0 samples');
+			await expect(await index(page)).toContainText('First view · 0 samples');
 			const reads: string[] = [];
 			let delay = 0;
 			await page.route('**/api/state', async route => {
@@ -613,7 +613,7 @@ test.describe('Browser timings', () => {
 			await expect(field).toHaveValue('abh');
 			await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
 			const panel = await index(page);
-			await expect(panel).toContainText('Board open · 2 samples');
+			await expect(panel).toContainText('First view · 2 samples');
 			await expect(panel).toContainText('Comment edit · 3 samples');
 			await panel.screenshot({ path: info.outputPath('timings.png') });
 			await page.goto(root + '?links');
@@ -675,7 +675,7 @@ test.describe('Browser timings', () => {
 			await frames(peer);
 			const panel = await index(peer);
 			await expect(panel).toContainText('Comment edit · 4 samples');
-			await expect(panel).toContainText('Board open · 1 sample');
+			await expect(panel).toContainText('First view · 1 sample');
 			const saved = await read();
 			expect(saved.board).toEqual(board.slice(1));
 			expect(saved.comment.slice(0, 3)).toEqual(batch.comment);
@@ -688,7 +688,7 @@ test.describe('Browser timings', () => {
 			await page.getByText('Company index', { exact: true }).click();
 			const revisited = page.getByRole('region', { name: 'Browser timings' });
 			await expect(revisited).toContainText('Comment edit · 4 samples');
-			await expect(revisited).toContainText('Board open · 1 sample');
+			await expect(revisited).toContainText('First view · 1 sample');
 			expect(await read()).toEqual(saved);
 		} finally { await peer.close(); await f.close(); }
 	});
