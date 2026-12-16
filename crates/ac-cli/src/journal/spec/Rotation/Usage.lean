@@ -64,8 +64,8 @@ def freshInput (inputs reads : Nat) : Nat := inputs - reads
 theorem cache_is_disjoint (inputs reads : Nat) (h : reads ≤ inputs) :
     freshInput inputs reads + reads = inputs := by unfold freshInput; omega
 
-/-- A gap consumes its baseline. The first complete sample after it only
-re-establishes the baseline for that counter. -/
+/-- A gap consumes its baseline. The first complete sample past the high mark only
+re-establishes the baseline for that counter; an equal one may be a replay. -/
 def comparableCounter (previous sample : Nat) (known present : Bool) : Bool :=
   known && present && previous ≤ sample
 

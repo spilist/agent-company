@@ -1,6 +1,6 @@
 // Generated from journal/spec/Rotation.lean.
-/// A gap consumes its baseline. The first complete sample after it only
-/// re-establishes the baseline for that counter.
+/// A gap consumes its baseline. The first complete sample past the high mark only
+/// re-establishes the baseline for that counter; an equal one may be a replay.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn comparable_counter(previous: u64, sample: u64, known: bool, present: bool) -> bool {
