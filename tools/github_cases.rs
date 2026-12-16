@@ -127,10 +127,6 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
                 let head = flag(args, "--commit");
                 if single {
                     assert_eq!(state["prs"]["1"]["head"], head);
-                    if mode == 2 {
-                        state["prs"]["1"]["head"] = scenario["changed"].clone();
-                        save(&state);
-                    }
                 }
                 let first = if single {
                     merges.keys().next().unwrap().as_str()
@@ -170,7 +166,7 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
             match (*method, path) {
                 ("GET", p) if p.starts_with("issues/") && p.contains("/comments") => {
                     let number = p.split('/').nth(1).unwrap();
-                    if matches!(mode, 9 | 12) || state["prs"][number].is_null() {
+                    if mode == 12 || state["prs"][number].is_null() {
                         json!([])
                     } else {
                         let head = state["prs"][number]["head"].as_str().unwrap();
@@ -213,34 +209,24 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
                 ("PUT", p) if p.ends_with("/merge") => {
                     let pr = &mut state["prs"][p.split('/').nth(1).unwrap()];
                     let request = body();
-                    assert_eq!(request["sha"], pr["head"]);
-                    assert_eq!(request["merge_method"], "merge");
-                    if mode == 6 || mode == 7 && pr["head"] != scenario["changed"] {
-                        if mode == 7 {
-                            pr["head"] = scenario["changed"].clone();
-                        }
-                        save(&state);
-                        eprintln!(
-                            "{}",
-                            if mode == 6 {
-                                "Method Not Allowed (HTTP 405)"
-                            } else {
-                                "Conflict (HTTP 409)"
-                            }
-                        );
+                    if mode == 6 {
+                        eprintln!("Method Not Allowed (HTTP 405)");
                         exit(1);
                     }
-                    assert!(
-                        matches!(mode, 0 | 3),
-                        "failed, red, conflict or changed CI must not merge"
-                    );
-                    assert_eq!(pr["merged"], false, "double merge");
+                    // Count before judging, so a forbidden merge is visible to the test, not just an unknown outcome.
                     if single {
                         fs::File::create_new(root.join("builtin-merge-count"))
                             .unwrap()
                             .write_all(b"1")
                             .unwrap();
                     }
+                    assert_eq!(request["sha"], pr["head"]);
+                    assert_eq!(request["merge_method"], "merge");
+                    assert!(
+                        matches!(mode, 0 | 3),
+                        "failed, red, conflict or blocked review must not merge"
+                    );
+                    assert_eq!(pr["merged"], false, "double merge");
                     let sha = merges[pr["head"].as_str().unwrap()].as_str().unwrap();
                     pr["merged"] = json!(true);
                     save(&state);
