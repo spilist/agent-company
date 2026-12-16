@@ -24,6 +24,10 @@ fn review(w: &Workspace, key: &str, valid: u64, summary: &str) {
     );
 }
 
+fn follow_up(body: &str) -> &str {
+    body.split_once("열린 목표").unwrap().0
+}
+
 fn next_retro(w: &mut Workspace) -> String {
     let first = w.show()["retro"]["latest"]["id"].clone();
     w.stop();
@@ -168,8 +172,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     );
     assert!(body.contains(latest["next_proposal"].as_str().unwrap()));
 
-    w.stop();
-    w.start();
+    std::thread::sleep(std::time::Duration::from_secs(6));
     let view = w.show();
     assert_eq!(view["retro"]["latest"]["id"], latest["id"]);
     let other = view["boards"]["list"]
@@ -256,13 +259,14 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         second.contains("마지막 보고 ws-trial-result (worker-a) · 반려 ws-retry-trial"),
         "{second}"
     );
-    assert!(
-        !second
-            .split("열린 목표")
-            .next()
-            .unwrap()
-            .contains("ws-smooth-task")
-    );
+    assert!(!follow_up(&second).contains("ws-smooth-task"));
+    let assigned = |body: &str, owner: &str| {
+        body.lines()
+            .any(|row| row.contains(&open) && row.contains(&format!("담당 {owner}")))
+    };
+    assert!(assigned(&second, "worker-a"), "{second}");
+    let route = super::conversation::thread(&w, &open);
+    w.apply("reroute","commander",json!({"operation":"assign","thread":open,"generation":route["generation"],"expected":route["basis"]["task"]["expected"],"session":"worker-b","reason":"Transfer comparison"}));
     deliver(&w, "comparison");
     assert!(second.contains("- attention ("), "{second}");
     assert!(
@@ -317,15 +321,17 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     assert_eq!(counts(), 1);
     let fourth = next_retro(&mut w);
     assert!(
-        fourth.contains("과제 수락")
+        follow_up(&fourth).contains("과제 수락")
             && fourth.contains("수락 ws-approve-trial")
             && fourth.contains("효과 미확인"),
         "{fourth}"
     );
     let fifth = next_retro(&mut w);
-    let follow = fifth.split("열린 목표").next().unwrap();
+    let follow = follow_up(&fifth);
     assert!(
-        !follow.contains(&task) && follow.matches(&open).count() == 1,
+        !follow.contains(&task)
+            && follow.matches(&open).count() == 1
+            && assigned(follow, "worker-b"),
         "{fifth}"
     );
     let view = w.show();

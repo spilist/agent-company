@@ -1,26 +1,30 @@
 use super::{Connection, Result, Task};
 use crate::journal::{Verdict, generated::Phase};
 use crate::workspace::board::generated::retro_action;
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 /// Only called inside the due post's transaction. Use the actual previous post,
 /// not a rolling day. Both timestamps are UTC milliseconds. Include ties since
 /// an assessment can commit just after the post within the same millisecond.
 pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
     let mut query = db.prepare(
-        "SELECT json_extract(i.document,'$.object')
+        "SELECT json_extract(i.document,'$.object'), t.session
          FROM workspace_retros r JOIN workspace_interpretations i ON i.thread=r.thread
+         LEFT JOIN workspace_threads t ON t.id=json_extract(i.document,'$.object')
          WHERE json_extract(i.document,'$.kind')='work'",
     )?;
-    let ids = query
-        .query_map([], |r| r.get(0))?
-        .collect::<rusqlite::Result<HashSet<String>>>()?;
+    let routes = query
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<HashMap<String, Option<String>>>>()?;
     let previous: Option<String> =
         db.query_row("SELECT max(created_at) FROM workspace_retros", [], |r| {
             r.get(0)
         })?;
     let mut body = String::from("이전 회고 후속 과제 · 개선 효과 미확인");
-    let mut linked: Vec<_> = tasks.iter().filter(|t| ids.contains(&t.id)).collect();
+    let mut linked: Vec<_> = tasks
+        .iter()
+        .filter(|t| routes.contains_key(&t.id))
+        .collect();
     // Fresh decisions have only one opportunity to appear. Preserve ID order within each group.
     linked.sort_by_key(|t| t.state.phase != Phase::Accepted);
     if linked.is_empty() {
@@ -44,11 +48,7 @@ pub(super) fn summary(db: &Connection, tasks: &[Task]) -> Result<String> {
             Phase::Accepted => "과제 수락",
             Phase::Cancelled => unreachable!(),
         };
-        let owner = task
-            .sorties
-            .last()
-            .filter(|s| Some(&s.id) == task.current_sortie.as_ref())
-            .map_or("미지정", |s| s.owner.as_str());
+        let owner = routes[&task.id].as_deref().unwrap_or("미지정");
         let title = task.requirements().title.lines().next().unwrap_or_default();
         let mut line = format!(
             "\n- {} · {title:.48} · {phase} · 담당 {owner} · 비교 요청 {}",
