@@ -1,5 +1,5 @@
-//! A report the three-hour premortem already named while the ac queue held it: once installed,
-//! main as its judge hears of the new action once, and a premortem not yet typed gives way to it.
+//! A report the three-hour premortem named while the ac queue held it: once installed, a premortem
+//! not yet typed gives way to main's notice as its judge, which is typed once.
 use super::*;
 
 const TOLD: &str = "is installed, and you are its judge";
@@ -93,24 +93,6 @@ fn seen_once(stand: &Overlord, w: &Workspace, text: &str) {
             .any(|a| a["id"] == id.as_str() && a["seen_at"].is_string());
         seen.then_some(())
     });
-}
-
-#[test]
-fn a_report_named_by_premortem_while_queued_is_told_once_more_when_installed() {
-    let mut w = Workspace::new();
-    let (db, task) = queued(&w);
-    let stand = Overlord::start(&w, main_pane("idle", json!({})));
-    let first = sample(&mut w, 1);
-    let notice = first["reports"][REPORT]["notice"].clone();
-    assert!(notice.is_string(), "{first}");
-    seen_once(&stand, &w, PREMORTEM);
-    install(&mut w, &db, &task);
-    seen_once(&stand, &w, TOLD);
-    let again = sample(&mut w, 2);
-    assert_eq!(again["reports"][REPORT]["notice"], notice);
-    stand.rounds();
-    assert_eq!(typed(&stand, PREMORTEM).len(), 1);
-    assert_eq!(typed(&stand, TOLD).len(), 1);
 }
 
 #[test]

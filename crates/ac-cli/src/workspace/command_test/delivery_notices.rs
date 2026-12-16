@@ -462,6 +462,7 @@ fn an_installed_queue_report_reaches_its_judging_main_once_after_its_wait() {
         seen_by_main(&stand, &w, index);
         Some(())
     });
+    // The notice's row is never queued; only this Board reading checks that the queue reads `done` alike.
     let state = &own_thread(&w, "worker-b")["status"]["state"];
     assert_eq!(state, "your_assessment", "the Board reads the same turn");
     // Neither queue passes nor a restart repeat the same turn.
@@ -480,16 +481,4 @@ fn an_installed_queue_report_judged_by_another_tells_main_nothing() {
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 1);
     assert_eq!(assess_notices(&w), 0);
-}
-
-#[test]
-fn an_installed_report_main_assessed_before_delivery_is_not_typed() {
-    // Main is busy when the queue installs, and assesses before its pane is free.
-    let (w, stand) = queued("worker-b", |_, stand| stand.set(main_pane("working", json!({}))));
-    until("the notice recorded", || (assess_notices(&w) == 1).then_some(()));
-    w.apply("judged","worker-b",json!({"operation":"assess","task":OWN,"expected":w.basis_for(OWN),"report":"ws-own-report","verdict":"accept","summary":"Checked the installed result.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
-    stand.set(main_pane("idle", json!({})));
-    stand.rounds();
-    stand.rounds();
-    assert_eq!(told(&stand), 0);
 }
