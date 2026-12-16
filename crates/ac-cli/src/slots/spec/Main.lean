@@ -20,15 +20,8 @@ def artifacts : List (String × String) := [
 
 def main (args : List String) : IO UInt32 := do
   match args with
-  | ["generate"] =>
-    for (path, content) in artifacts do IO.FS.writeFile path content
-    return 0
-  | ["check-generated"] =>
-    for (path, content) in artifacts do
-      if (← IO.FS.readFile path) != content then
-        (← IO.getStderr).putStrLn s!"{path}: must match its specification. Run cargo xtask generate."
-        return 1
-    return 0
+  | ["generate"] => Translate.generate artifacts
+  | ["check-generated"] => Translate.checkGenerated artifacts
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
   | ["cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("slots", rules)])).compress
