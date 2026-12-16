@@ -236,7 +236,9 @@ fn routine_integration_needs_the_illustrated_answer_for_changed_pixels() {
     view["comments"][0]["body"] = json!(format!("Install {TRIAL}"));
     blocked(&view);
     view["comments"][0]["body"] = json!(format!("Install {HEAD}"));
-    assert_eq!(submit_view(&view).unwrap()["screens"], evidence);
+    let result = submit_view(&view).unwrap();
+    assert_eq!(result["merged"], MERGED);
+    assert_eq!(result["screens"], evidence);
 }
 
 #[test]
