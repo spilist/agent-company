@@ -150,7 +150,7 @@ pub trait Agent: Sync {
     /// tool context and one Stop continuation.
     fn hook_warning(&self, hook: &Hook, event: &Value, reason: &str) -> String {
         let action = format!(
-            "AC hook: {reason} Check workspace delivery and owed replies. Report any gap. Do not replay an uncertain send."
+            "AC hook: {reason} Check workspace delivery and owed replies. Report any gap and leave repair commands to the operator. Do not replay an uncertain send."
         );
         match hook.moment {
             Moment::Stop if !hook.subagent && event["stop_hook_active"] == false => {

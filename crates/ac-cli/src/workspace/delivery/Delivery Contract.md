@@ -144,7 +144,9 @@ This includes a matched pending event whose verified executable cannot start.
 A continuation carries the failure stage and a request to check delivery without resending uncertain work.
 The reply limit itself never asks for another continuation.
 Only the reply-check failure has change memory, so another persisting fault repeats its context at each supported tool boundary and costs one continuation per turn.
-A Claude main receives a reply-check failure first at PreToolUse, which carries no context, so its model learns of it at the next first Stop.
+A Claude main usually receives a reply-check failure first at PreToolUse, which carries no context, so its model learns of it at the next first Stop.
+A failure of a launch hook without a matched pending event, at SessionStart or UserPromptSubmit, still reaches only the operator.
+Main owns these three gaps and revisits them when operation shows a repeated report, a Claude main, or a capture-only launch failure.
 
 Codex uses the same Stop and PreToolUse decisions where its local hook interface supports them.
 Before a supported tool call, a trusted Codex hook for the bound main adds a short instruction to read `owed_replies` as main and reply on the workspace page.

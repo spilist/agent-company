@@ -78,6 +78,8 @@ fn check_warning(child: Child, text: &str) {
             .is_some_and(|message| message.contains(text)),
         "expected warning about {text}, got {output}"
     );
+    let only_message = output["decision"].is_null() && output["hookSpecificOutput"].is_null();
+    assert!(only_message, "warning outside a first Stop: {output}");
 }
 
 fn handed(w: &Workspace) -> String {

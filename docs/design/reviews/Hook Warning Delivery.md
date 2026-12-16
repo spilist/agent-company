@@ -20,9 +20,9 @@ No terminal text is treated as a command.
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| Request input by hook only for an adapter with a mid-turn limit | [Lean](../../../crates/ac-cli/src/journal/spec/Delivery.lean) `hooked`, as the controller's marker already uses it | | |
-| Continue Stop once, only for a non-subagent event whose stop_hook_active is explicitly false | [Adapter](../../../crates/ac-agents/src/lib.rs) `hook_warning` | stop_hook_active is a CLI wire field, and ac-agents cannot depend on the generated delivery module | Stop false, then true, in the process test's Codex case; the hook entry case |
-| Add the diagnostic as context only at PostToolBatch or at a PreToolUse with tool context | Adapter `hook_warning` | The output shape is each CLI's hook protocol; the capability is the same pre_tool_context that Lean trackReplies receives | PreToolUse context in the process test's Codex case |
+| Request input by hook only for an adapter with a mid-turn limit | [Lean](../../../crates/ac-cli/src/journal/spec/Delivery.lean) `hooked` with the author assumed to be the commander, since the hook cannot know it and the controller's claim decides the rest | | |
+| Continue Stop once, only for a non-subagent event whose stop_hook_active is explicitly false | [Adapter](../../../crates/ac-agents/src/lib.rs) `hook_warning` | It renders each CLI's hook protocol from a wire field. It restates Lean `momentary` for the subagent instead of adding a predicate and a parameter for one condition | Stop false, then true, in the process test's Codex case; the hook entry case; no decision for a missing field in every Claude warning case |
+| Add the diagnostic as context only at PostToolBatch or at a PreToolUse with tool context | Adapter `hook_warning` | The output shape is each CLI's hook protocol; the capability is the same pre_tool_context that Lean trackReplies receives | PreToolUse context in the process test's Codex case; no context at a Claude PreToolUse warning. PostToolBatch context is untested |
 
 The smaller alternative, skipping the input claim alone, removed the 409 but left real failures visible only to the operator.
 
