@@ -120,7 +120,7 @@ fn docs() -> Result {
 
 fn structural() -> Result {
     pins::doctor()?;
-    run(command("nose").args(["query", "crates", "all"]))?;
+    run(command(pins::nose()?.as_deref().unwrap_or("nose")).args(["query", "crates", "all"]))?;
     cargo(&["shear", "--locked", "--deny-warnings", "."])?;
     cargo(&[
         "deny",
