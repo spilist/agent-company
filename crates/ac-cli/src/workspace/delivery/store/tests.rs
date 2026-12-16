@@ -231,8 +231,20 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
         !plan.iter().any(|line| line.starts_with("SCAN ")
             && matches!(
                 line.split_whitespace().nth(1),
-                Some("r" | "a" | "p" | "workspace_requests")
+                Some("r" | "a" | "p" | "t" | "workspace_requests")
             )),
+        "{plan:?}"
+    );
+    // A judged report reads one task's verdicts, reached through its report request key.
+    let judged: Vec<_> = plan
+        .windows(3)
+        .filter(|w| w[2].starts_with("SCAN j "))
+        .collect();
+    assert!(
+        judged.len() == 1
+            && judged[0][0]
+                .starts_with("SEARCH r USING INDEX sqlite_autoindex_workspace_requests_1 (key=?)")
+            && judged[0][1].starts_with("SEARCH t USING INDEX sqlite_autoindex_tasks_1 (id=?)"),
         "{plan:?}"
     );
 
