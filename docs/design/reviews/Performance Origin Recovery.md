@@ -26,7 +26,8 @@ Independent review identified a second ordering case. The isolated upgrade test 
 The preflight in `perf/incident.rs` stopped at the first deliverable event. Classification in `perf.rs` then reused the invalid active baseline, and later retirement discarded the corrected evidence with that group. The active opening must pass the same receipt-first check as delivery before classification, wherever it sits in the queue. An unavailable receipt lookup defers classification through the existing validation retry. The retry test restores a missing database and observes the corrected opening ID. The installation test observes both the earlier task with its recovery and the corrected task by exact ID.
 A 175 ms lock hold could not bound the measured recovery below 1.5x the baseline under machine load.
 That test now stores the earlier opening and recovery as fixed measurements on the recovery sample's row.
-It still drives the invalid-origin and corrected upgrades and the controller's delivery. Delivery remains ordered, committed work retains attribution and a read-only board never retires events.
+It still drives the invalid-origin and corrected upgrades and the controller's delivery.
+Delivery remains ordered, committed work retains attribution and a read-only board never retires events.
 
 The corrected-origin fixture could fail before its second measurement. In the previous test, `command_test/performance.rs:32` used the delay as the revision. Two 850 ms installs therefore shared prefix `000000000352`. The backup name in `upgrade.rs:211–215` also uses whole seconds. Creating the backup root twice succeeds, but copying its existing credentials directory at `upgrade.rs:53` fails. The assertion at `performance.rs:41` discarded the child's error, so the original CI exit cannot be attributed with certainty.
 

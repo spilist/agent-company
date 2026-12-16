@@ -296,18 +296,31 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     };
     let unread = format!("SELECT COUNT(*) {UNREAD}");
     assert_eq!(opened(&unread, &["t1", "worker-a"], &["table", "index"]), 0);
-    assert_eq!(opened(super::prior::COLLECT, &[], &["table"]), 1);
-    // One cursor can still be searched once per message, so attempts must drive their branch.
-    let collect: Vec<String> = db
+    assert_eq!(opened(super::prior::COLLECT, &[], &["table", "index"]), 1);
+    // One cursor can still loop once per message, so attempts must be the first loop of their
+    // branch and outside any correlated subquery.
+    let collect: Vec<(i64, i64, String)> = db
         .prepare(&format!("EXPLAIN QUERY PLAN {}", super::prior::COLLECT))
         .unwrap()
-        .query_map([], |row| row.get(3))
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(3)?)))
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap();
-    assert!(collect.iter().any(|line| line == "SCAN d"), "{collect:?}");
+    let (id, parent, _) = collect
+        .iter()
+        .find(|row| row.2 == "SCAN d")
+        .expect("SCAN d");
+    let looped =
+        |row: &&(i64, i64, String)| row.2.starts_with("SCAN ") || row.2.starts_with("SEARCH ");
+    let first = collect.iter().filter(looped).find(|row| row.1 == *parent);
+    let mut above = std::iter::successors(Some(*parent), |p| {
+        collect.iter().find(|row| row.0 == *p).map(|row| row.1)
+    });
+    assert!(first.is_some_and(|row| row.0 == *id), "{collect:?}");
     assert!(
-        !collect.iter().any(|line| line.starts_with("SEARCH d ")),
+        !above.any(|p| collect
+            .iter()
+            .any(|row| row.0 == p && row.2.starts_with("CORRELATED"))),
         "{collect:?}"
     );
 }
