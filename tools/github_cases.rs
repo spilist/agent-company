@@ -125,7 +125,8 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
                 json!([{"headSha":base,"status":"completed","conclusion":if mode==4{"failure"}else{"success"},"databaseId":999}])
             } else {
                 let head = flag(args, "--commit");
-                if single {
+                // Mode 2 lets a merge operation ask about the head it was given, as GitHub would answer.
+                if single && mode != 2 {
                     assert_eq!(state["prs"]["1"]["head"], head);
                 }
                 let first = if single {
@@ -156,6 +157,20 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
             ..,
         ] => {
             let path = path.strip_prefix("repos/owner/repo/").unwrap();
+            // Mode 2: an observation chose the merge, ending on the review comments it read; the
+            // head moves before the merge operation's own lookup, so only that reread sees it.
+            if mode == 2 && path.starts_with("pulls?") && state["moved_at"].is_null() {
+                let trace = fs::read_to_string(root.join("builtin-gh-trace")).unwrap();
+                let calls: Vec<&str> = trace.lines().collect();
+                if calls.len() >= 2
+                    && calls[calls.len() - 2].contains("/comments")
+                    && state["prs"]["1"]["merged"] == false
+                {
+                    state["prs"]["1"]["head"] = scenario["changed"].clone();
+                    state["moved_at"] = json!(calls.len());
+                    save(&state);
+                }
+            }
             let find = |branch: &str| {
                 state["prs"]
                     .as_object()
@@ -207,10 +222,26 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
                 ("GET", p) if p.starts_with("pulls/") => pull(&state["prs"][&p[6..]]),
                 ("GET", p) if p.starts_with("compare/") => json!({"status":"ahead"}),
                 ("PUT", p) if p.ends_with("/merge") => {
-                    let pr = &mut state["prs"][p.split('/').nth(1).unwrap()];
+                    let number = p.split('/').nth(1).unwrap();
                     let request = body();
+                    // Record every request before GitHub's answer or any assertion.
+                    writeln!(
+                        super::append(&root.join("builtin-merge-attempts")),
+                        "{request}"
+                    )
+                    .unwrap();
                     if mode == 6 {
-                        eprintln!("Method Not Allowed (HTTP 405)");
+                        // The head moves after the provider's last check.
+                        state["prs"][number]["head"] = scenario["changed"].clone();
+                        save(&state);
+                    }
+                    let pr = &mut state["prs"][number];
+                    // As GitHub: a named sha that is no longer the head is refused; without one,
+                    // whatever the head now is would merge.
+                    if !request["sha"].is_null() && request["sha"] != pr["head"] {
+                        eprintln!(
+                            "Head branch was modified. Review and try the merge again. (HTTP 409)"
+                        );
                         exit(1);
                     }
                     // Count before judging, so a forbidden merge is visible to the test, not just an unknown outcome.

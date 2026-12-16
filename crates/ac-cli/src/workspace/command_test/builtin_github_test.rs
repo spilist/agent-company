@@ -158,18 +158,20 @@ fn builtin_provider_flow(mode: u8) {
         w.apply("foreign-report", "worker-a", json!({"operation":"report","task":"ws-foreign-task","expected":expected(),"sortie":"ws-foreign-pickup","summary":"Foreign","commit":"f".repeat(40),"evidence":[{"reference":"fixture","observation":"Done"}]}));
     }
     let root = w.directory.path().canonicalize().unwrap();
-    let (repo, [base, head, merged]) = checkout(&root, ["base", "head", "merged"]);
+    let (repo, [base, head, changed, merged]) =
+        checkout(&root, ["base", "head", "changed", "merged"]);
     github_fixture(
         &root,
         &repo,
         &base,
         &head,
-        json!({"mode":mode,"merges":{(head.clone()):merged}}),
+        json!({"mode":mode,"changed":changed,"merges":{(head.clone()):merged}}),
     );
     let bin = root.join("builtin-bin");
     let state = root.join("builtin-state.json");
     let count = root.join("builtin-merge-count");
     let trace = root.join("builtin-gh-trace");
+    let attempts = root.join("builtin-merge-attempts");
     fs::write(root.join("builtin-landing"), "").unwrap();
     w.stop();
     w.start();
@@ -203,7 +205,7 @@ fn builtin_provider_flow(mode: u8) {
         json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
     );
     w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
-    if matches!(mode, 0 | 1 | 3 | 4 | 6 | 9 | 10 | 11) {
+    if matches!(mode, 0 | 1 | 2 | 3 | 4 | 6 | 9 | 10 | 11) {
         decide(
             &w,
             "ws-request-task",
@@ -211,6 +213,30 @@ fn builtin_provider_flow(mode: u8) {
             "worker-b",
             if mode == 11 { "blocker" } else { "pass" },
         );
+    }
+    if mode == 2 {
+        // The fake moves the head after the observation that chose the merge; only the merge
+        // operation's own reread of the pull can see it.
+        let moved = poll("head moved inside the merge operation", || {
+            let state: serde_json::Value = serde_json::from_slice(&fs::read(&state).ok()?).ok()?;
+            state["moved_at"].as_u64()
+        });
+        // The next observation starts only after that merge operation returned.
+        poll("observation after the move", || {
+            fs::read_to_string(&trace)
+                .ok()?
+                .lines()
+                .skip(moved as usize)
+                .any(|call| call.contains("\"--branch\""))
+                .then_some(())
+        });
+        assert!(
+            !attempts.exists() && !fs::read_to_string(&trace).unwrap().contains("/merge"),
+            "a head moved after the observation must not reach a merge request"
+        );
+        assert!(!count.exists(), "a moved head must not merge");
+        assert_request_phase(&w);
+        return;
     }
     if matches!(mode, 4 | 9 | 10 | 12) {
         // Main passes every other gate, so the named reading alone must hold the merge.
@@ -278,12 +304,35 @@ fn builtin_provider_flow(mode: u8) {
         // A retry asks the reported work for repair through main's comment. The restart that
         // comment triggers names no cause; worker_resume_test runs it at the reported commit.
         let repair: String = poll("repair request", || {
+            if count.exists() {
+                return Some(String::new());
+            }
             w.show()["comments"].as_array()?.iter().find_map(|c| {
                 (c["thread"] == "ws-request-task" && c["id"].as_str()?.starts_with("repair-"))
                     .then(|| c["body"].as_str().unwrap_or("").to_owned())
             })
         });
         assert!(!count.exists(), "a retried report must not merge");
+        if mode == 6 {
+            // The head moved after the last check: one request bound to the reported head,
+            // refused, and the pull observed again before the repair request.
+            let sent = fs::read_to_string(&attempts).unwrap();
+            let sent: Vec<serde_json::Value> = sent
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            assert_eq!(sent.len(), 1, "one merge request: {sent:?}");
+            assert_eq!(
+                sent[0]["sha"], head,
+                "the merge must be bound to the reported head"
+            );
+            let calls = fs::read_to_string(&trace).unwrap();
+            let refused = calls.find("/merge").unwrap();
+            assert!(
+                calls[refused..].contains("pulls?state=all"),
+                "the refusal must be followed by a new observation"
+            );
+        }
         if mode == 1 {
             assert!(
                 repair.contains("20") && repair.contains("run tests"),

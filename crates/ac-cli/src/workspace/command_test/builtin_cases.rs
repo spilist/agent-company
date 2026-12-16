@@ -9,6 +9,10 @@ fn builtin_ci_failure_names_failed_jobs_and_run() {
     builtin_provider_flow(1);
 }
 #[test]
+fn head_moved_after_the_merge_choice_sends_no_merge() {
+    builtin_provider_flow(2);
+}
+#[test]
 fn builtin_cancelled_ci_reruns_once_then_merges() {
     builtin_provider_flow(3);
 }
@@ -21,7 +25,7 @@ fn builtin_conflict_asks_the_owner_to_repair() {
     builtin_provider_flow(5);
 }
 #[test]
-fn builtin_rejected_merge_asks_the_owner_to_repair() {
+fn head_moved_after_the_last_check_is_refused_and_repaired() {
     builtin_provider_flow(6);
 }
 #[test]
