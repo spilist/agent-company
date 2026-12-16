@@ -52,6 +52,33 @@ fn main_and_worker(w: &Workspace, thread: &str) -> Value {
     );
     t
 }
+
+fn rotate_main(w: &Workspace, during_vacancy: impl FnOnce()) {
+    w.apply(
+        "register-e",
+        "commander",
+        json!({"operation":"register","session":"worker-e","engine":"codex","provider_session":"fixture-e","label":"worker-e"}),
+    );
+    key(w, "worker-e");
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply(
+        "revoke-main-duty",
+        "commander",
+        json!({"operation":"revoke_commission","commission":"main-duty","reason":"Rotate main"}),
+    );
+    during_vacancy();
+    w.apply(
+        "commission-e",
+        "commander",
+        json!({"operation":"commission","role":"main","sessions":["worker-e"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"New main"}),
+    );
+    w.apply(
+        "bind-e",
+        "worker-e",
+        json!({"operation":"bind","commission":"commission-e","generation":0,"session":"worker-e","reason":"New main active","evidence":[{"reference":"fixture","observation":"Registered"}]}),
+    );
+}
+
 #[test]
 fn a_pending_report_while_main_absent_reaches_the_next_main_once() {
     let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
@@ -88,28 +115,7 @@ fn a_pending_report_while_main_absent_reaches_the_next_main_once() {
         "pending survives vacancy"
     );
     // Rotate main: pending goes to new main once.
-    w.apply(
-        "register-e",
-        "commander",
-        json!({"operation":"register","session":"worker-e","engine":"codex","provider_session":"fixture-e","label":"worker-e"}),
-    );
-    key(&w, "worker-e");
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "revoke-main-duty",
-        "commander",
-        json!({"operation":"revoke_commission","commission":"main-duty","reason":"Rotate main"}),
-    );
-    w.apply(
-        "commission-e",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":["worker-e"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"New main"}),
-    );
-    w.apply(
-        "bind-e",
-        "worker-e",
-        json!({"operation":"bind","commission":"commission-e","generation":0,"session":"worker-e","reason":"New main active","evidence":[{"reference":"fixture","observation":"Registered"}]}),
-    );
+    rotate_main(&w, || {});
     stand.set(vec![pane("%1", "codex", "fixture-e", "idle", json!({}))]);
     let typed = stand.post(200, 1);
     assert!(

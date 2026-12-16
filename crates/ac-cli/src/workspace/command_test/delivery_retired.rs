@@ -87,3 +87,66 @@ fn reconnect_keeps_fresh_input_beside_retired_notices() {
         json!([{"session":"worker-c","thread":thread,"count":1}])
     );
 }
+
+#[test]
+fn a_report_main_judged_on_the_board_retires_beside_newer_reports_and_input() {
+    for in_office in [false, true] {
+        check_assessment_order(in_office);
+    }
+}
+
+fn check_assessment_order(in_office: bool) {
+    let (w, stand, thread) = started(vec![]);
+    main_and_worker(&w, &thread);
+    let take = |key: &str| {
+        w.apply(key, "worker-b", json!({"operation":"take","task":thread,"expected":w.basis()}))["result"]["key"].clone()
+    };
+    let report = |sortie: Value, key: &str| {
+        w.apply(key,"worker-b",json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Attempt.","evidence":[{"reference":"fixture","observation":"Checked."}]}));
+    };
+    let reject = |judge: &str, report: &str| {
+        w.apply(&format!("judge-{report}"),judge,json!({"operation":"assess","task":thread,"expected":w.basis(),"report":format!("ws-{report}"),"verdict":"reject","summary":"Review.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
+    };
+    // The commander's verdict does not tell main, so that notice stays.
+    report(take("first"), "commander-judged");
+    reject("commander", "commander-judged");
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("main-assesses","commander",json!({"operation":"grant","session":"worker-c","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["assess"],"source":source,"reason":"Main judges on the board"}));
+    w.apply("main-consumes","commander",json!({"operation":"revise","task":thread,"expected":w.basis(),"title":"Main judges","requirements":"Check again.","consumer":"worker-c","reason":"Main consumes"}));
+    report(take("second"), "main-judged");
+    let judge = || reject("worker-c", "main-judged");
+    if in_office {
+        judge();
+    }
+    rotate_main(&w, || {
+        if !in_office {
+            judge();
+        }
+    });
+    let held = take("third");
+    w.apply("hold","worker-b",json!({"operation":"wait","task":thread,"expected":w.basis(),"sortie":held,"reason":"Held","resume_when":"Resumed","uncertain":false}));
+    let generation = w.show()["threads"][0]["generation"].clone();
+    w.apply("resume","commander",json!({"operation":"assign","thread":thread,"generation":generation,"expected":w.basis(),"session":null,"reason":"Resume"}));
+    report(take("fourth"), "replacement");
+    w.apply("return-main","worker-e",json!({"operation":"return_thread","thread":thread,"generation":w.show()["threads"][0]["generation"],"session":"worker-b"}));
+    say(&w, "commander", &thread, "Fresh-input");
+    stand.set(vec![pane("%1", "codex", "fixture-e", "idle", json!({}))]);
+    let text = stand.post(200, 0)["text"].as_str().unwrap().to_owned();
+    for kept in ["report:ws-commander-judged", "report:ws-replacement", "Waiting task:", "Fresh-input"] {
+        assert!(text.contains(kept), "{kept} missing from {text}");
+    }
+    assert_eq!(text.contains("report:ws-main-judged"), !in_office, "{text}");
+    if !in_office {
+        return; // Ordinary delivery may now acknowledge this notice.
+    }
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let acknowledged: i64 = db
+        .query_row("SELECT COUNT(*) FROM workspace_acknowledgements WHERE comment='main-judged'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(acknowledged, 0, "retirement records no read");
+    let pending = || w.show()["delivery"]["pending"].clone();
+    until("the typed batch counted", || (pending() == json!([])).then_some(()));
+    // An amendment is a correction, so the retired notice is selected again.
+    w.apply("amend-judged","worker-b",json!({"operation":"amend","thread":thread,"comment":"main-judged","body":"Corrected attempt."}));
+    assert_eq!(pending(), json!([{"session":"worker-e","thread":thread,"count":1}]));
+}
