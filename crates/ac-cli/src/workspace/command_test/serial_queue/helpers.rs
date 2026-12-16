@@ -1,5 +1,8 @@
 use super::{Workspace, run};
+#[path = "silence.rs"]
+mod silence;
 use serde_json::{Value, json};
+pub(super) use silence::{elapsed, judge_silence};
 use std::{
     fs,
     path::Path,
@@ -441,4 +444,31 @@ pub(super) fn check_repair(w: &Workspace) {
         1
     );
     check_wait(&w.show(), "ws-first-task", "Awaiting judgement", false);
+}
+
+pub(super) fn green(save: impl Fn(&str, Value), sha: &str) {
+    save(
+        "original-jobs",
+        json!({"total_count":1,"jobs":[{"name":"verify","run_id":8,"run_attempt":1,"head_sha":sha,"conclusion":"success"}]}),
+    );
+    let original = json!({"id":8,"run_attempt":1,"event":"push","name":"Verify","head_sha":sha,
+                "head_branch":"main","status":"completed","conclusion":"success"});
+    save("main", json!({"workflow_runs":[original]}));
+    save("original", original);
+}
+
+pub(super) fn running(save: impl Fn(&str, Value), head: &str, pr: &Value, status: &str) {
+    save(
+        "ci",
+        json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":head,
+                "status":status,"conclusion":null,"pull_requests":[pr]}]}),
+    );
+}
+
+pub(super) fn pending(root: &Path, head: &str) -> usize {
+    fs::read_to_string(root.join("server.stderr"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.contains(head) && line.contains("status in_progress"))
+        .count()
 }
