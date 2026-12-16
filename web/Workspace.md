@@ -38,7 +38,7 @@ An imported image by itself cannot establish the release at capture.
 ## Writing
 
 On a phone at the workspace root, **New request** works alongside Decisions before the full board loads.
-A confirmed request shows **Request received** and keeps the next text in place. **Open goals and conversations** loads the full board.
+A confirmed request shows **Request received** and keeps the next text in place. **Open full board** loads the full board.
 The page also loads it to recover previously saved work or check an uncertain delivery. Retry uses the original request key.
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, and a whiteboard has only **New post-it**, which opens an input inside that whiteboard; an answer to a decision takes pasted or attached images like any message, and they stay with the recorded answer.
@@ -180,6 +180,7 @@ Open **History** beside **Decisions** to read past answers, withdrawals and repl
 For a choice recognized from a comment, the decision closes when the choice is recorded.
 A later question explicitly replacing an answered question leaves the original decision time intact.
 History uses the questions and answer comments on the full board. On a phone’s first visit, tapping **History** loads that board and opens the list even when no decision is waiting.
+**Go to goals** beside **History** moves focus past the decisions to the displayed goals. It uses the goals already on the phone or full board, including closed goals with pending decisions, without another read.
 Expand a question to see its outcome and grounds. **Open in conversation** goes to the original question, including attached evidence.
 **Commander** includes choices recognized from a commander comment. **Main** appears when at least one answer qualifies and includes only answers whose linked comment records the respondent as main when written (`main_at_write: true`).
 Answers without that evidence remain under **All** with their respondent. History never adds to the waiting count or grants approval.

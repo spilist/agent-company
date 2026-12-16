@@ -336,7 +336,6 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     const decisions = touch.getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const card = decisions.locator(`[data-decision="${id}"]`);
     await expect(card).toBeVisible();
-    await expect(touch.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible();
     await expect(touch.getByRole('form', { name: 'New request composer', exact: true })).toBeInViewport({ ratio: 1 });
     await expect(touch).toHaveTitle('(1) Agent Company');
     await touch.screenshot({ path: info.outputPath('first-390x844.png') });
@@ -386,6 +385,47 @@ test('a phone first reads only its decisions and boards, and the rest when it is
   } finally { await phone.close(); await f.close(); }
 });
 
+test('one tap past a long list of decisions reaches the goals from the phone first read and on the desktop board', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    await f.start();
+    const setup = await desk.newPage();
+    await f.connect(setup);
+    const thread = await f.say(setup, 'Make first use work without my help.');
+    await f.enroll();
+    const source = f.show().comments[0].source;
+    const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object as string;
+    await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: null });
+    // Ten decisions, each on its own conversation, make the list longer than any first screen.
+    for (let n = 1; n <= 10; n++) {
+      const own = (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title: `Choice ${n}`, requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object as string;
+      await f.apply('fixture-codex', { operation: 'question', thread: own, basis: f.thread(own).basis, body: `Decision ${n}: which of the two installation paths should the company keep once the failed caller is retained and the cause is named?`, options: ['Keep the first', 'Keep the second'], respondent: 'commander', affects: [], supersedes: null });
+    }
+
+    for (const context of [phone, desk]) {
+      const page = await context.newPage();
+      const reads: string[] = [];
+      page.on('request', r => { if (r.url().endsWith('/api/state')) reads.push(r.headers()['ac-view'] ?? 'full'); });
+      await login(page, f);
+      await expect(cards(page)).toHaveCount(10);
+      const jump = region(page).getByRole('button', { name: 'Go to goals', exact: true });
+      const goals = page.getByRole('main').getByRole('region', { name: 'Goals', exact: true });
+      const first = goals.getByRole('link', { name: 'First use works', exact: true });
+      await expect(jump).toBeInViewport();
+      await expect(cards(page).first()).toBeInViewport();
+      if (context === phone) await jump.tap();
+      else { await jump.focus(); await page.keyboard.press('Enter'); }
+      await expect(goals).toBeFocused();
+      await expect(goals.getByText('Goals', { exact: true }).first()).toBeInViewport({ ratio: 1 });
+      await expect(first).toBeInViewport({ ratio: 1 });
+      if (context === phone) expect([...new Set(reads)]).toEqual(['first']);
+    }
+  } finally { await phone.close(); await desk.close(); await f.close(); }
+});
+
 test('a widened screen reads the full board, a failed read recovers, and a refused key leaves nothing for another identity', async ({ browser }) => {
   test.setTimeout(90000);
   const f = new Fixture();
@@ -426,7 +466,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
       await route.continue();
     });
     await login(tapped, f);
-    await tapped.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
+    await f.fullBoardButton(tapped).tap();
     await expect(tapped.getByRole('status').filter({ hasText: 'Loading the full board…' })).toBeVisible();
     await tapped.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
     pass();
@@ -470,7 +510,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
       await after;
       await route.continue();
     });
-    await failed.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
+    await f.fullBoardButton(failed).tap();
     await expect(failed.getByRole('status').filter({ hasText: 'The full board could not be read' })).toBeVisible();
     await failed.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
     await expect(failed.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^Close/ })).toBeVisible();
@@ -508,7 +548,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
       await retry;
       await route.continue();
     });
-    await browsing.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
+    await f.fullBoardButton(browsing).tap();
     await expect(browsing.getByRole('status').filter({ hasText: 'The full board could not be read' })).toBeVisible();
     await browsing.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
     await expect(browsing.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^Close/ })).toBeVisible();
@@ -531,7 +571,7 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
       if (route.request().headers()['ac-view'] === 'board') await opening;
       await route.continue();
     });
-    await both.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
+    await f.fullBoardButton(both).tap();
     const link = (decision: string, name: RegExp) => both.locator(`[data-decision="${decision}"]`).getByRole('link', { name });
     await link(id, /^(Read grounds|Open decision)/).tap();
     await link(next, /^(Read grounds|Open decision)/).tap();
@@ -587,7 +627,6 @@ test('searching conversations or text kept by a composer on this phone reads the
     await page.goto('about:blank');
     const reads = recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible();
     await expectState(reads, 'first');
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await expect(page.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
@@ -657,7 +696,6 @@ test('a decision card reads its wait, a long repository and its goal on one row 
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();
       await login(page, f);
-      if (width <= 390) await expect(page.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible();
       await expect(cards(page)).toHaveCount(6);
       const card = (id: string) => region(page).locator(`[data-decision="${id}"]`);
       await expect(card(mending).locator('.facts b')).toContainText('Redoing with');

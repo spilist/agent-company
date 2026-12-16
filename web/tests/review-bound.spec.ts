@@ -159,7 +159,7 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
       await checkTitles();
       await shot(page, info, 'p390-landing-first');
       expect([...new Set(reads)]).toEqual(['first']);
-      await page.getByRole('button', { name: /goals and conversations/i }).click();
+      await page.getByRole('button', { name: 'Open full board', exact: true }).click();
     }
     await checkTitles();
     await page.getByRole('region', { name: 'ac repository', exact: true }).getByRole('link', { name: 'ac', exact: true }).click();

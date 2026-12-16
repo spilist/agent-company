@@ -277,7 +277,7 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     await page.goto('about:blank');
     const views = recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
-    const rest = page.getByRole('button', { name: 'Open goals and conversations', exact: true });
+    const rest = f.fullBoardButton(page);
     await expect(rest).toBeVisible();
     const early = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
     await expect(early.locator(`[data-goal="${large}"] [data-last]`)).toContainText(/^4 of 11 accepted · last accepted \d+m ago by You — Accepted part \d ↗$/);
