@@ -7,9 +7,9 @@ use std::{
 };
 
 const TASK: &str = "ws-request-task";
-const AGENT: &str = "#!/bin/sh\npwd > seen\nprintf '%s\\n' \"$@\" >> seen\nenv | cut -d= -f1 > seen.env\nn=0\nwhile [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\nexit 7\n";
+pub(in super::super) const AGENT: &str = "#!/bin/sh\npwd > seen\nprintf '%s\\n' \"$@\" >> seen\nenv | cut -d= -f1 > seen.env\nn=0\nwhile [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\nexit 7\n";
 
-fn git(project: &Path, args: &[&str]) {
+pub(in super::super) fn git(project: &Path, args: &[&str]) {
     let identity = ["-c", "user.name=F", "-c", "user.email=f@example.test"];
     let mut git = Command::new("git");
     git.arg("-C").arg(project).args(identity).args(args);
@@ -39,7 +39,7 @@ fn worker(w: &Workspace, tmux_pane: &str, args: &[&str]) -> Command {
     command
 }
 
-const STARTER: &str = "z-main";
+pub(in super::super) const STARTER: &str = "z-main";
 
 fn begin(w: &Workspace, name: &str, agent: &str, target: &str) -> Command {
     let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
@@ -80,7 +80,7 @@ fn pass(w: &Workspace) -> Value {
     standing["standing"].clone()
 }
 
-fn register_starter(w: &Workspace) {
+pub(in super::super) fn register_starter(w: &Workspace) {
     w.apply("starter", "commander", json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}));
     let keyed = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["workspace", "key", w.store.to_str().unwrap(), STARTER])

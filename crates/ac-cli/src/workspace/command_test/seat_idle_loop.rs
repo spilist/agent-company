@@ -83,47 +83,8 @@ fn the_loop_starts_nothing_without_takeable_work_and_notes_it() {
     std::fs::write(root.join("resume-enabled"), "").unwrap();
     let stand = Overlord::start(&w, vec![]);
     w.start();
-    w.apply(
-        "starter",
-        "commander",
-        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
-    );
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(STARTER)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    w.apply(
-        "request",
-        "commander",
-        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
-    );
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "manage",
-        "commander",
-        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
-    );
-    w.apply(
-        "commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
-    );
-    w.apply(
-        "bind",
-        STARTER,
-        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
-    w.apply(
-        "seat-on",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
-    );
+    seat_loop::ready_task(&w);
+    seat_loop::enable(&w);
     std::thread::sleep(std::time::Duration::from_secs(3));
     assert!(
         stand.posts(201).is_empty(),
