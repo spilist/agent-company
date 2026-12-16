@@ -316,7 +316,7 @@
   $effect(() => { if ((wide || view !== 'boards') && first && !data) need(undefined, wide && view === 'boards'); });
   const readings = new Map<string, { id: string }>(), readingOf = (id: string) => readings.get(id) ?? readings.set(id, { id }).get(id)!; // A card read first opens once at its grounds, like a conversation opened at a decision.
   let inlinePanel = $state<RailPanel>();
-  $effect(() => { if ((inlinePanel === 'Tokens' && !shown?.overlord) || (inlinePanel === 'Machines' && !shown?.seat?.machines)) inlinePanel = undefined; });
+  $effect(() => { if ((inlinePanel === 'Tokens' && !shown?.overlord && shown?.actor !== 'commander') || (inlinePanel === 'Machines' && !shown?.seat?.machines)) inlinePanel = undefined; });
   const popover = () => document.querySelector<HTMLElement>('.side :popover-open');
   function dismissPanel() { inlinePanel = undefined; popover()?.hidePopover(); }
   function togglePanel(panel: RailPanel) { inlinePanel = inlinePanel === panel ? undefined : panel; }

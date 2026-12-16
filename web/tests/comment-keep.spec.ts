@@ -147,6 +147,7 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
       await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes } });
     });
     const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+    await expect(page.getByRole('button', { name: 'Terminals', exact: true })).toBeVisible();
     await expect(tokens).toBeVisible();
     await expect(link).toHaveCount(0);
     const before = (await owner.boundingBox())!;
