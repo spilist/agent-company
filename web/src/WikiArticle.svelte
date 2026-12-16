@@ -1,6 +1,7 @@
 <script lang="ts">
   import { documentAddress, readDecision, readThread, type readerLinks } from './readerLinks.ts';
   import { repositoryRequest } from './repositoryRequest.ts';
+  import CopyMarkdown from './CopyMarkdown.svelte';
   import ReaderRecord from './ReaderRecord.svelte';
   import WikiContents from './WikiContents.svelte';
   import { publicationLabel, rememberReading } from './publicationReading.ts';
@@ -8,15 +9,15 @@
   import { conversation, publication, wikiAddress } from './wikiLinks.ts';
   import type { Workspace } from './workspace.ts';
   let { root, data, id, download, disabled, reader }: {
-    root: string; data: Workspace; id: string; download: (id: string, title: string) => Promise<void>; disabled: boolean; reader?: {
+    root: string; data: Workspace | null; id: string; download: (id: string, title: string) => Promise<void>; disabled: boolean; reader?: {
       url: URL; links: ReturnType<typeof readerLinks>; token: string; loadImage: (id: string) => Promise<string>; ready: (el: HTMLElement) => void | (() => void);
       back: boolean; forward: boolean;
     };
   } = $props();
-  const page = $derived(publication(data, id));
   const full = $derived(!!reader);
   const query = $derived(reader?.url.searchParams);
   const isFile = $derived(query?.get('read') === 'file');
+  const page = $derived(data && !isFile ? publication(data, id) : undefined);
   const path = $derived(query?.get('path') ?? '');
   const repo = $derived(query?.get('repo') ?? '');
   const citation = $derived(query?.get('source'));
@@ -25,10 +26,11 @@
   let file = $state.raw<{ html?: string; text?: string; error?: string }>();
   const title = $derived(isFile ? path.split('/').at(-1)?.replace(/\.md$/i, '') : page?.title);
   const html = $derived(isFile ? file?.html : page?.observation === 'matching' ? page.html : null);
+  let selectedLinks = $state.raw<ReturnType<typeof readerLinks>>();
   const content = $derived(html && reader
-    ? (isFile ? reader.links.render(html, { repo, path }) : reader.links.article(html)).html : html);
+    ? (isFile ? (selectedLinks ?? reader.links).render(html, { repo, path }) : reader.links.article(html)).html : html);
   const token = $derived(reader?.token);
-  const unreadDigest = $derived(token && !query?.has('read') && content && !data.read_publications?.includes(id) && page?.digest);
+  const unreadDigest = $derived(token && !query?.has('read') && content && !data?.read_publications?.includes(id) && page?.digest);
   $effect(() => {
     if (token && unreadDigest) return rememberReading(root, token, id, unreadDigest);
   });
@@ -42,12 +44,24 @@
     const controller = new AbortController();
     const { signal } = controller;
     void repositoryRequest(root, token, repo, 'repo-file', { path }, signal).then(result => {
-      if (!signal.aborted) file = { html: String(result.html ?? ''), text: String(result.text ?? '') };
+      if (!signal.aborted) file = { html: String(result.html ?? ''), text: typeof result.text === 'string' ? result.text : undefined };
     }).catch(cause => {
       if (!signal.aborted) file = { error: cause instanceof Error ? cause.message : String(cause) };
     });
     return () => controller.abort();
   });
+
+  // Keep the rendered passage stable during selection, even if the board adds links.
+  function preserveSelection(article: HTMLElement) {
+    if (!isFile) return;
+    function changed() {
+      const selection = document.getSelection();
+      if (selection && !selection.isCollapsed && selection.containsNode(article, true)) selectedLinks ??= reader?.links;
+      else selectedLinks = undefined;
+    }
+    document.addEventListener('selectionchange', changed);
+    return () => document.removeEventListener('selectionchange', changed);
+  }
 
   function outline(article: HTMLElement) {
     if (!full) return;
@@ -92,7 +106,7 @@
   {/if}
   {#snippet markdown()}
     {#if content}
-      {#key content}<div class="markdown" {@attach outline} {@attach diagrams}>{@html content}</div>{/key}
+      {#key content}<div class="markdown" {@attach preserveSelection} {@attach outline} {@attach diagrams}>{@html content}</div>{/key}
     {/if}
   {/snippet}
   {#if reader && isFile}
@@ -102,14 +116,15 @@
         <a href={citation}>Cited version on GitHub ↗</a>
       {/if}
       <h1>{title}</h1>
+      {#if file?.text !== undefined}<CopyMarkdown source={file.text} />{/if}
       {#if !file}<p role="status">Loading…</p>
       {:else if file.error}<p role="alert">{file.error}</p>
       {:else if content}{@render markdown()}
       {:else}<pre>{file.text}</pre>{/if}
     </article>
-  {:else if reader && query?.has('read')}
+  {:else if reader && data && query?.has('read')}
     <article tabindex="-1" {@attach reader.ready}><ReaderRecord {data} {root} url={reader.url} links={reader.links} loadImage={reader.loadImage} /></article>
-  {:else if page}
+  {:else if data && page}
     <article class="publication" aria-label="Published conclusion" tabindex="-1" {@attach reader?.ready}>
       {#if full && page.head}
         {#if !page.current || page.progress}<p class="status" class:warning={!page.current}>{publicationLabel(page)}</p>{/if}
@@ -137,7 +152,7 @@
       <button disabled={disabled || page.observation !== 'matching'} onclick={() => void download(page.id, page.title)}>Download Markdown ↗</button>
     </article>
   {:else}
-    <p role="status">Published page not found.</p>
+    <p role="status">{data ? 'Published page not found.' : 'Loading…'}</p>
   {/if}
   {#if incoming.length}
     <section aria-label="Linked from" class="incoming">
