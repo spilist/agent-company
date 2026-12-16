@@ -55,9 +55,9 @@
       "verdict": "keep"
     },
     {
-      "reason": "Translates provider_kind, absent from cases; kills its mutants alone until converted.",
+      "reason": "Checks every compiled provider step and the length, order and acceptance wrapper.",
       "solo_kills": 3,
-      "test": "workspace::model_tests::provider_kind_matches_lean_for_boundaries_and_all_ascii_pairs",
+      "test": "workspace::provider::generated::provider_kind_refines_lean",
       "verdict": "keep"
     },
     {
