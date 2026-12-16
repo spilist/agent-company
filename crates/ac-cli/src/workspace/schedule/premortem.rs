@@ -30,6 +30,32 @@ fn pickup(task: &str, revision: u64, generation: u64) -> String {
     )
 }
 
+fn pickup_since(task: &crate::journal::types::Task) -> &str {
+    task.assessments
+        .last()
+        .filter(|a| {
+            generated::dates_pickup(
+                a.verdict == crate::journal::Verdict::Reject,
+                a.basis.revision == task.state.revision,
+                a.basis.generation == task.state.generation,
+            )
+        })
+        .map_or(&task.requirements().recorded_at, |a| &a.recorded_at)
+}
+
+fn pickup_age(since: &str, observed: &str) -> Option<u64> {
+    // Subtract before truncating so a fractional second cannot trigger an early notice.
+    let elapsed = task_time::timestamp(observed)? - task_time::timestamp(since)?;
+    elapsed.whole_seconds().try_into().ok()
+}
+
+#[test]
+fn pickup_age_counts_only_complete_seconds() {
+    let since = "2026-01-01T00:00:00.501Z";
+    assert_eq!(pickup_age(since, "2026-01-01T03:00:00.500Z"), Some(10799));
+    assert_eq!(pickup_age(since, "2026-01-01T03:00:00.501Z"), Some(10800));
+}
+
 fn pause(
     db: &Connection,
     threads: &[Thread],
@@ -166,13 +192,12 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                     let Some(at) = prior["at"].as_str() else {
                         continue;
                     };
-                    // Preserve the first observation through missed routes or short intervals.
-                    (
-                        "checks",
-                        event,
-                        prior["checks"][event]["since"].as_str().unwrap_or(at),
-                        "",
-                    )
+                    let since = if ready {
+                        pickup_since(task)
+                    } else {
+                        prior["checks"][event]["since"].as_str().unwrap_or(at)
+                    };
+                    ("checks", event, since, "")
                 }
                 _ => continue,
             };
@@ -190,9 +215,13 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
             } else {
                 report_pause
             };
-            let age = task_time::seconds(since)
-                .and_then(|at| u64::try_from(at).ok())
-                .and_then(|at| now.checked_sub(at));
+            let age = if ready {
+                pickup_age(since, &journal.observed_at)
+            } else {
+                task_time::seconds(since)
+                    .and_then(|at| u64::try_from(at).ok())
+                    .and_then(|at| now.checked_sub(at))
+            };
             let mut state = generated::risk(
                 age.unwrap_or_default(),
                 paused.is_some(),
@@ -227,11 +256,11 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                     .map_or_else(|| "unknown".into(), |n| n.to_string());
                 let observation = if let Some(start) = work.start.as_ref().filter(|_| ready) {
                     format!(
-                        "is ready but held by an earlier start ({}) since the {since} sample",
+                        "is ready but held by an earlier start ({}), ready since {since}",
                         start.grounds
                     )
                 } else if ready {
-                    format!("is still ready without a take since the {since} sample")
+                    format!("has been ready without a take since {since}")
                 } else if report.is_empty() {
                     format!(
                         "sortie {event} owned by {} still running without a report since the {since} sample",
