@@ -1,21 +1,12 @@
 use super::Workspace;
+use super::delivery::worker::{AGENT, STARTER, git, register_starter};
 use super::delivery::{Overlord, pane, until};
+use super::seat_loop;
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
 use std::process::Command;
 
 const TASK: &str = "ws-request-task";
-const STARTER: &str = "z-main";
-const AGENT: &str = "#!/bin/sh\npwd > seen\nprintf '%s\\n' \"$@\" >> seen\nenv | cut -d= -f1 > seen.env\nn=0\nwhile [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\nexit 7\n";
-
-fn git(project: &Path, args: &[&str]) {
-    let identity = ["-c", "user.name=F", "-c", "user.email=f@example.test"];
-    let mut git = Command::new("git");
-    git.arg("-C").arg(project).args(identity).args(args);
-    assert!(git.status().unwrap().success());
-}
-
 #[test]
 fn a_refused_window_refunds_and_retries_with_backoff() {
     let mut w = Workspace::empty();
@@ -52,47 +43,8 @@ fn a_refused_window_refunds_and_retries_with_backoff() {
     std::fs::write(root.join("seat-target-bad"), "").unwrap();
     let stand = Overlord::start(&w, vec![]);
     w.start();
-    w.apply(
-        "starter",
-        "commander",
-        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
-    );
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(STARTER)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    w.apply(
-        "request",
-        "commander",
-        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
-    );
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "manage",
-        "commander",
-        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
-    );
-    w.apply(
-        "commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
-    );
-    w.apply(
-        "bind",
-        STARTER,
-        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
-    w.apply(
-        "seat-on",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
-    );
+    seat_loop::ready_task(&w);
+    seat_loop::enable(&w);
     until("refused starts refund with backoff", || {
         let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).ok()?;
         let row: Option<(i64, i64)> = db
@@ -174,47 +126,8 @@ fn a_broken_skip_mirror_blocks_the_start() {
     std::fs::write(root.join("resume-enabled"), "").unwrap();
     let stand = Overlord::start(&w, vec![]);
     w.start();
-    w.apply(
-        "starter",
-        "commander",
-        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
-    );
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(STARTER)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    w.apply(
-        "request",
-        "commander",
-        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
-    );
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "manage",
-        "commander",
-        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
-    );
-    w.apply(
-        "commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
-    );
-    w.apply(
-        "bind",
-        STARTER,
-        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
-    w.apply(
-        "seat-on",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
-    );
+    seat_loop::ready_task(&w);
+    seat_loop::enable(&w);
     std::thread::sleep(std::time::Duration::from_secs(5));
     assert!(
         stand.posts(201).is_empty(),
@@ -263,21 +176,7 @@ fn the_loop_follows_a_main_rotation_through_the_store_credential() {
     std::fs::write(root.join("resume-enabled"), "").unwrap();
     let stand = Overlord::start(&w, vec![]);
     w.start();
-    w.apply(
-        "starter",
-        "commander",
-        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
-    );
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(STARTER)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    register_starter(&w);
     w.apply(
         "request",
         "commander",
@@ -326,11 +225,7 @@ fn the_loop_follows_a_main_rotation_through_the_store_credential() {
         "running",
         json!({"pid":77,"started":5,"cwd":root.join("slots/1")}),
     )]);
-    w.apply(
-        "seat-on",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
-    );
+    seat_loop::enable(&w);
     let (created, _record) = super::delivery::worker_helpers::worker_record(&stand, TASK);
     assert!(
         !created["record"].as_str().unwrap().is_empty(),
