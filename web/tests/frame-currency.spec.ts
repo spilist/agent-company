@@ -251,7 +251,7 @@ for (const width of [390, 1280]) {
     await expect(usage).toBeHidden();
     await expect(panel).toBeHidden();
     await machines.click();
-    await expect(panel).toBeInViewport();
+    await expect(peer).toBeInViewport();
     await tokens.click();
     await expect(panel).toBeHidden();
     await expect(usage).toBeInViewport();
