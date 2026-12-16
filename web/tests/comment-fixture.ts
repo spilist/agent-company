@@ -130,3 +130,18 @@ export async function readingPosition(page: Page, box: Locator) {
     return { scroll: el.scrollTop, id: message.dataset.entry, top: message.getBoundingClientRect().top };
   });
 }
+
+// Request interception runs later than fetch. Measure both intervals on the page clock.
+export function markSend(page: Page) {
+  return send(page).evaluate(button => {
+    button.addEventListener('click', () => performance.mark('send'), { once: true });
+    const fetch = window.fetch;
+    window.fetch = (...args) => {
+      if (String(args[0]).endsWith('/api/commands')) {
+        performance.mark('command');
+        window.fetch = fetch;
+      }
+      return fetch(...args);
+    };
+  });
+}

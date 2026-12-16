@@ -51,18 +51,8 @@ The [automatic queue](Landing.md#automatic-queue-handoff) for ac is off by defau
 
 ## Prepare your repository
 
-1. Give the repository at least one commit, because a worker's slot is a worktree at `HEAD` [step 13].
-2. Copy the member skill from the ac clone and commit it, because a worker's prompt names it inside the repository [steps 21 and 22].
-
-```sh
-mkdir -p .agents/skills
-cp -r AC_CLONE/.agents/skills/member .agents/skills/
-git add .agents
-git commit -m "Add the member skill"
-```
-
-The skill tells a worker to verify as `docs/Development.md` says, with `cargo xtask verify`.
-A repository without those has no check, and a worker says so in its report; name the check you want in each task's requirements.
+Give the repository at least one commit, because a worker's slot is a worktree at `HEAD` [step 13].
+The worker's prompt sends it to the repository's own `AGENTS.md` (or README) for how to work, verify and publish, so say there which check a change must pass; nothing of ac needs to be copied in.
 
 The store serves every repository of the company, so a second repository is registered once by the commander or main, and each machine maps the repository to its own checkout, which the page and `ac worker start` read and no other directory:
 

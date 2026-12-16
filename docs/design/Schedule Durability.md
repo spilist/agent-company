@@ -13,7 +13,7 @@ The legacy runtime at `~/.cache/ceal-orchestration` (read only, not run for this
 Its scheduled and event wakes were `legacy:bin/main_watch_runner.py` calling `main_scheduled.py`, `main-watch.sh` and `wake_gate.py`, with systemd tick timers; the observed scheduled task file was empty.
 Taken from it: a wake that is recorded before it is delivered, and one timer per deploy rather than one per attempt.
 Not taken: its gate kept an outdated list of kinds and lines that matched no kind went to a reject log nobody read.
-In ac today, `ac workspace watch` checks report standing readings with occurrences, and the controller runs `duty::tick` every second; neither records a next due or a last run, and the company index automatic-device list (`web/src/Links.svelte`, `web/scripts/company-stats.mjs`) is a static snapshot with no next or last field.
+In ac today, `ac workspace watch` checks report standing readings with occurrences, and the controller runs `duty::tick` every second; neither records a next due or a last run, and the company index automatic-device list (`web/src/Links.svelte`, `web/src/company-stats.json`) is a static snapshot with no next or last field.
 
 ## Comparison
 

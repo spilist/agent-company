@@ -12,7 +12,7 @@ pub(super) fn key(w: &Workspace, id: &str) {
             .success()
     );
 }
-fn main_and_worker(w: &Workspace, thread: &str) -> Value {
+pub(super) fn bind_main(w: &Workspace) {
     key(w, "worker-a");
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(
@@ -31,6 +31,11 @@ fn main_and_worker(w: &Workspace, thread: &str) -> Value {
         "worker-c",
         json!({"operation":"bind","commission":"main-duty","generation":0,"session":"worker-c","reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
     );
+}
+
+fn main_and_worker(w: &Workspace, thread: &str) -> Value {
+    bind_main(w);
+    let source = w.show()["comments"][0]["source"].clone();
     w.apply(
         "register-b",
         "commander",

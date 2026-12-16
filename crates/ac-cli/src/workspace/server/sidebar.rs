@@ -54,3 +54,30 @@ pub(super) async fn quotas(
     })
     .await
 }
+
+#[derive(serde::Deserialize)]
+pub(super) struct Interval {
+    hours: u64,
+}
+
+pub(super) async fn usage(
+    State(app): State<Arc<App>>,
+    Extension(Actor(actor)): Extension<Actor>,
+    super::Query(interval): super::Query<Interval>,
+) -> ApiResult {
+    if actor != "commander" {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({"error":"Commander only"})),
+        ));
+    }
+    blocking(move || {
+        super::super::worker::usage::report(
+            &app.root,
+            interval.hours,
+            app.overlord.as_ref().map(|(base, _)| base.as_str()),
+        )
+        .map_err(|_| "Usage unavailable".into())
+    })
+    .await
+}

@@ -1,5 +1,5 @@
 // Generated from workspace/schedule/spec/Schedule.lean.
-pub const RULES: &str = "A periodic device is due once the clock reaches its next due time. A due device starts only when no run for it is dangling; a dangling run is uncertain and never refires. A finished run advances the next due by the stored interval. A duplicate record of the same due names the same run key and creates no second run. A restarted controller keeps the stored record, so a missed due fires once when no run is dangling or stays uncertain when one is. The goal premortem samples accepted work every three hours. An unpaused report waiting at least three hours gets one notice to main. The same unclaimed revision and generation or running sortie observed at least three hours apart gets one progress check unless paused. Posting is not assessment.\n";
+pub const RULES: &str = "A periodic device is due once the clock reaches its next due time. A due device starts only when no run for it is dangling; a dangling run is uncertain and never refires. A finished run advances the next due by the stored interval. A duplicate record of the same due names the same run key and creates no second run. A restarted controller keeps the stored record, so a missed due fires once when no run is dangling or stays uncertain when one is. The goal premortem samples accepted work every three hours. An unpaused report waiting at least three hours gets one notice to main. An unpaused task still ready at two observations gets one pickup check after three hours from its current revision or matching rejection. The same running sortie observed at least three hours apart gets one progress check unless paused. Posting is not assessment.\n";
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -12,6 +12,13 @@ pub fn period() -> u64 {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn same_observation(same_phase: bool, same_event: bool) -> bool {
     same_phase && same_event
+}
+
+/// Only rejection of this generation on this revision reopens pickup without a revision.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn dates_pickup(rejected: bool, same_revision: bool, same_generation: bool) -> bool {
+    (rejected && same_revision) && same_generation
 }
 
 /// A progress check or report stays outstanding through a hold, delivery or receipt.
@@ -145,6 +152,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "period" => period().show(),
         "same_observation" => same_observation(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "dates_pickup" => dates_pickup(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "risk" => risk(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "follow_up" => follow_up(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3])).show(),
         "include_goal" => include_goal(Case::read(&args[0]), Case::read(&args[1])).show(),

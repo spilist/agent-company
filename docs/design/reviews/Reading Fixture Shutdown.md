@@ -28,18 +28,17 @@ The unchanged response in reading is computed before registration and needs no s
 Keep ordinary close available for fixtures without page routes.
 Independent review focused on release order and on distinguishing successful navigation from a swallowed handler failure.
 
-## Terminal state polls
+## Embedded terminal checks
 
-The terminal tests in [phone layout](../../../web/tests/phone-layout.spec.ts) kept a state route active after the last assertion.
-At a0d685f7, line 510 fetched live state while lines 587 and 631 could stop the server immediately.
-The CI failure was `route.fetch: socket hang up (ECONNRESET)` on that GET.
-The log did not record the order of shutdown and fetch.
+The [terminal tests](../../../web/tests/phone-layout.spec.ts) share a routed board read.
+After returning to the conversation, the page can poll again while the fixture shuts down.
+The delayed terminal check failed with `route.fetch: socket hang up (ECONNRESET)` on that read.
+A temporary Chromium probe started an authenticated board fetch in the handler and began teardown one millisecond later.
+Immediate shutdown reset one request and refused two connections.
+Waiting for active routes returned HTTP 200 three times.
+This demonstrates the failure mechanism without establishing the exact timing of the original reset.
+Both callers now use the existing routed cleanup so the final terminal assertion can finish independently of the poll.
 
-A temporary isolated Chromium probe paused the fixture process, started a routed state fetch, began teardown and resumed the process.
-Direct close reproduced `route.fetch: read ECONNRESET`.
-With `closeRouted`, the browser received the expected Overlord value from the rewritten JSON.
-This forced overlap detects a failure that a successful final UI assertion can miss.
-
-The same live state rewrites in the terminal command, workspace, repository files and seat loop tests need the same drain.
-Routes serving fixed responses need no server, and the phone keyboard tests already wait.
-Keep the existing cleanup helper and leave fetch errors visible.
+A second Chromium probe paused the fixture process during a routed state fetch, began teardown and resumed the process.
+Direct close reset the connection, while routed cleanup delivered the rewritten board value.
+The terminal command, workspace, repository files and seat loop checks also drain live state rewrites before shutdown.

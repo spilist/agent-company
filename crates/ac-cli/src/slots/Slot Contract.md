@@ -19,7 +19,7 @@ A holder that keeps writing after its claim was released can still disturb the n
 ## What is tested
 
 The count, size, step, release and choice rules are translated from their Lean definitions and compared with them over every sample by the domain's single rule comparison.
-Process tests cover what the model cannot reach: Git worktrees, ignored files surviving reuse, the scratch folder, a record from the earlier version, a change of repository, a damaged worktree or record, a failed preparation, simultaneous claims from separate processes, and ended-row stamping: two roots on one board keeping each other's live rows with different names and with the same name, and `state.json` staying small after many claims.
+Process tests cover what the model cannot reach: Git worktrees, ignored files surviving reuse, the scratch folder, a record from the earlier version, a change of repository through a linked slot root that retires a sealed context hook without following links out of the slot, a damaged worktree or record, a failed preparation, simultaneous claims from separate processes, and ended-row stamping: two roots on one board keeping each other's live rows with different names and with the same name, and `state.json` staying small after many claims.
 The [review](<../../../../docs/design/reviews/Work Slots.md>) records the findings on the first version and their dispositions.
 
 ## Storage and bounds

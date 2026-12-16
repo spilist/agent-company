@@ -12,7 +12,7 @@
         {
           "name": "Browser source cannot depend on test or build entry points",
           "pattern": "src/**",
-          "deny": ["tests/**", "*.mjs", "*.config.ts"]
+          "deny": ["tests/**", "render.ts", "*.config.ts"]
         }
       ]
     }

@@ -310,6 +310,7 @@ fn build(program: &str, args: &[&str]) {
     }
 }
 
+const READING: &str = r#"[{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]}]"#;
 fn screen(root: &Path, program: &str, args: &[&str]) {
     match (program, args) {
         ("cargo", ["build", ..]) => {
@@ -318,7 +319,7 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
                 exit(1);
             }
             fs::create_dir_all("target/debug").unwrap();
-            std::os::unix::fs::symlink(root.join("screen-ac"), "target/debug/ac").unwrap();
+            fs::copy(root.join("screen-ac"), "target/debug/ac").unwrap();
         }
         ("npm", ["ci", "--ignore-scripts"]) => (),
         ("npm", ["run", "workspace"]) => {
@@ -328,7 +329,7 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
         ("node", [driver]) => {
             assert_eq!(
                 Path::new(driver),
-                root.join("builtin-checkout/web/look.mjs")
+                root.join("builtin-checkout/web/playwright.config.ts")
             );
             let out = std::path::PathBuf::from(env::var_os("AC_LOOK_OUTDIR").unwrap());
             if root.join("pause-driver").exists() {
@@ -336,9 +337,8 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
                 eprintln!("fixture browser unavailable");
                 exit(1);
             }
-            fs::create_dir_all(&out).unwrap();
-            for file in fs::read_dir(root.join("photos")).unwrap() {
-                let file = file.unwrap();
+            fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), READING).unwrap();
+            for file in fs::read_dir(root.join("photos")).unwrap().flatten() {
                 fs::copy(file.path(), out.join(file.file_name())).unwrap();
             }
             if out.ends_with("after") {

@@ -287,6 +287,7 @@ fn premortem_has_no_baseline_or_wake_from_an_empty_timer_receipt() {
             .count(),
         1
     );
+    w.read_message("worker-a", "release", "Installation");
     w.apply("progress","worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":"ws-begin","summary":"Delivered.","evidence":[{"reference":"test","observation":"Observed."}],"commit":"0123456789abcdef0123456789abcdef01234567"}));
     assert_eq!(main_pending(&w) + 1, pending_before_report);
     let progressed = sample(&mut w, 6);

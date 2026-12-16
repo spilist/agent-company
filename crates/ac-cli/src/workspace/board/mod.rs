@@ -1,3 +1,4 @@
+mod derived;
 pub(super) mod generated;
 mod waiting;
 pub(super) use waiting::queue_steps;
@@ -243,6 +244,7 @@ pub fn threads(
         .map(|w| (&w.task, w))
         .collect();
     let journal = works(sources.journal);
+    let made = derived::Index::new(sources.interpretations, sources.journal);
     let decided: Vec<String> = deciding(sources.journal, &threads, sources.questions)
         .map(|(_, thread)| thread.id.clone())
         .collect();
@@ -316,6 +318,7 @@ pub fn threads(
                     also_needs_me: generated::also_needs_me(&facts),
                 },
                 interpretation,
+                derived: made.of(&thread.id, &by_task),
                 thread,
             })
         })

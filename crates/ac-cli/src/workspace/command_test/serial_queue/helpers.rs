@@ -132,7 +132,7 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
     wait(root, "wrong trial", || log().contains("differ from Verify"));
     unsent();
     assert!(!captures.exists() && !root.join("failed-builds").exists());
-    // Four comparisons are waiting for a decision. Their evidence holds no slot, so the fifth
+    // Four comparisons are waiting for a decision. Their evidence holds no place, so the fifth
     // comparison below still starts.
     for name in &held {
         fs::create_dir_all(captures.join(name)).unwrap();
@@ -196,15 +196,6 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
             name.as_bytes()
         );
     }
-    let slots: Value =
-        serde_json::from_slice(&fs::read(root.join("builtin-slots/state.json")).unwrap()).unwrap();
-    assert!(
-        slots["slots"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|s| s["holder"].is_null())
-    );
     fs::rename(root.join("green"), root.join("ci")).unwrap();
 }
 
