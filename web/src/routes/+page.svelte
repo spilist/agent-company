@@ -78,7 +78,7 @@
   function settle(change: () => Promise<boolean>) { reason = ''; const work = change(); settling.add(work); void work.finally(() => settling.delete(work)); return work; }
   let sending = $state(false);
   const root = resolve('/');
-  const release = new PageRelease(root, () => busy || sending || !!settling.size || !!holds.size, () => view);
+  const release = new PageRelease(root, () => busy || sending || !!settling.size || !!holds.size, () => view, () => data?.actor);
   onMount(() => release.watch());
   let connection = 0;
   let departing = $state<Departing[]>([]), saved = $state<Submission[]>([]);
@@ -223,7 +223,7 @@
         forget(pending);
         pending = null;
       }
-      if (!data) release.restore(v => view = v);
+      if (!data) release.restore(snapshot.actor, v => view = v);
       restoring = false; data = snapshot; connected = true; needsLogin = false; connectionError = ''; first = null; firstTag = '';
       const kept = carried.at(-1); carried = []; if (queued) { const { actor, run } = queued; queued = undefined; if (actor === snapshot.actor) void tick().then(run); } else if (kept?.actor === snapshot.actor && view === 'boards' && !(menu && !wide) && !inlinePanel && !terminals.current && !showCompany) void tick().then(() => open(kept.thread, kept.id));
     } catch (cause) {
