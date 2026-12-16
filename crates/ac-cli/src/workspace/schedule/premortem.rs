@@ -69,16 +69,7 @@ fn pause(
         let (reason, by) = threads::hold_detail(db, task)?.unwrap_or_default();
         return Ok(Some(json!({"hold":reason,"by":by})));
     }
-    landing::manual::report_wait(questions, task, report, || {
-        let selected = threads
-            .iter()
-            .filter(|t| t.id == task)
-            .cloned()
-            .collect::<Vec<_>>();
-        Ok(json!(crate::workspace::store::read_comments(
-            db, &selected
-        )?))
-    })
+    board::recorded_wait(db, questions, task, report)
 }
 
 pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, String)> {
