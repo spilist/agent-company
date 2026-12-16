@@ -5,17 +5,6 @@ fn decisions(w: &Workspace) -> Value {
     w.show()["decisions"].clone()
 }
 
-fn show_as(w: &Workspace, actor: &str) -> Value {
-    super::super::success(
-        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "show"])
-            .arg(&w.endpoint)
-            .arg(w.credential(actor))
-            .output()
-            .unwrap(),
-    )
-}
-
 #[test]
 fn decisions_survive_main_commander_and_retro_replies_and_answer() {
     let w = Workspace::new();
@@ -228,7 +217,7 @@ fn stale_is_visible_to_main_when_reported() {
     let commander = standing(&w.show());
     assert_ne!(commander["state"], "question_stale");
     for actor in ["worker-a", "worker-b"] {
-        let main_view = standing(&show_as(&w, actor));
+        let main_view = standing(&w.show_as(actor));
         assert_eq!(main_view["state"], "question_stale", "{actor}");
         assert_eq!(main_view["needs_me"], true, "{actor}");
         assert_eq!(main_view["also_needs_me"], true, "{actor}");
