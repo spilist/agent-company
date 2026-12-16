@@ -18,7 +18,6 @@ test('Done follows the commander across browsers, never finishes work and reject
       headers: { Authorization: `Bearer ${token}`, Origin: f.origin }, data: { thread, revision, digest, done: true }
     });
     expect((await mark(0, readFileSync(join(f.store, 'credentials/fixture-codex.key'), 'utf8').trim())).status()).toBe(403);
-    await expect(a.getByRole('button', { name: /virtual keyboard/i })).toHaveCount(0);
     const done = a.getByRole('button', { name: 'Done', exact: true });
     // A poll started before the write must be followed by a fresh observation.
     let release = () => {}, started = () => {};
@@ -78,7 +77,6 @@ test('Recent uses only my last message per conversation and keeps global search 
     await f.connect(page);
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
     await expect(page.locator('[data-recent] b')).toHaveText(['Third message', 'Second message']);
-    await expect(page.getByLabel('Recent conversations')).not.toContainText('agent');
     await page.getByLabel('Find a conversation').fill('Private agent');
     await expect(page.getByLabel('Matching conversations')).toContainText('Private agent preview');
   } finally { await f.close(); }

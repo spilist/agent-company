@@ -218,7 +218,7 @@ pub fn project(
             let ordered = rows
                 .windows(2)
                 .all(|pair| pair[0].sequence < pair[1].sequence);
-            let covered = !thread.coverage.digest.is_empty();
+            let covered = !thread.context.coverage.digest.is_empty();
             for row in &rows {
                 let (id, original_body, original_digest, recorded_at, sequence) = (
                     &row.id,

@@ -13,8 +13,9 @@
 //! clears it. A slot count is not in the journal;
 //! `ac workspace look` reads it locally and shows no number without a source.
 
-use super::board::{Goal, ThreadView, generated};
+use super::board::{Goal, generated};
 use super::task_time;
+use super::types::Thread;
 use crate::journal::generated::Phase;
 use crate::journal::types::{Journal, Outcome, Task};
 use serde::Serialize;
@@ -108,18 +109,18 @@ fn idle_since(journal: &Journal, mission: &str) -> Option<(String, Option<u64>)>
     Some((report.recorded_at.clone(), seconds))
 }
 
-pub fn project(
+pub fn project<'a, C: 'a>(
+    tx: &rusqlite::Connection,
     journal: &Journal,
-    threads: &[ThreadView],
+    threads: impl IntoIterator<Item = &'a Thread<C>>,
     board: &[Goal],
-    holds: &HashMap<String, (String, String)>,
-) -> IdleOffer {
+) -> super::Result<IdleOffer> {
     let starts: HashMap<&str, _> = board
         .iter()
         .flat_map(|goal| &goal.work)
         .filter_map(|work| Some((work.task.as_str(), work.start.as_ref()?)))
         .collect();
-    let mut held_seconds: HashMap<&str, u64> = HashMap::new();
+    let mut holds = HashMap::new();
     let available: std::collections::HashSet<_> = board
         .iter()
         .flat_map(|g| &g.work)
@@ -127,8 +128,10 @@ pub fn project(
         .map(|w| w.task.as_str())
         .collect();
     for thread in threads {
-        if let Some(id) = super::threads::own_task(&thread.thread) {
-            held_seconds.insert(id, thread.thread.hold_seconds);
+        if let Some(id) = super::threads::own_task(thread)
+            && thread.hold_seconds > 0
+        {
+            holds.insert(id, super::threads::hold_detail(tx, &thread.id)?);
         }
     }
     let mut goals: Vec<GoalOffer> = Vec::new();
@@ -173,11 +176,9 @@ pub fn project(
                 continue;
             }
             let taken = task.current_sortie.is_some();
-            let held_flag = held_seconds.get(task.id.as_str()).copied().unwrap_or(0) > 0;
-            if held_flag {
-                let (reason, actor) = holds
-                    .get(&task.id)
-                    .cloned()
+            if let Some(detail) = holds.get(task.id.as_str()) {
+                let (reason, actor) = detail
+                    .clone()
                     .unwrap_or_else(|| ("기록 없음".to_owned(), "기록 없음".to_owned()));
                 held.push(HeldWork {
                     kind: "hold",
@@ -203,7 +204,7 @@ pub fn project(
                     report: String::new(),
                 });
             }
-            let held_flag = held_flag || starts.contains_key(task.id.as_str());
+            let held_flag = starts.contains_key(task.id.as_str());
             let predecessor = !available.contains(task.id.as_str());
             let ready = task.state.phase == Phase::Ready;
             if generated::offerable(idle, true, ready, taken, held_flag, predecessor) {
@@ -225,9 +226,9 @@ pub fn project(
         }
     }
     held.sort_by(|a, b| a.task.cmp(&b.task));
-    IdleOffer {
+    Ok(IdleOffer {
         observed_at: journal.observed_at.clone(),
         goals,
         held,
-    }
+    })
 }

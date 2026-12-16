@@ -82,7 +82,11 @@ fn screen_files(gh: &GitHub, number: u64, pr: &Value) -> Result<bool> {
             web |= [Some(name), previous].into_iter().flatten().any(|path| {
                 let web_input =
                     path.starts_with("web/") || path.starts_with("vendor/overlord/web/");
-                generated::screen_path(web_input, path.ends_with(".md"))
+                generated::screen_path(
+                    web_input,
+                    path.ends_with(".md"),
+                    path.starts_with("web/tests/"),
+                )
             });
             paths.insert(name.to_owned());
         }
@@ -216,8 +220,24 @@ pub(super) fn submit(
     {
         return Err("Integration no longer matches this report and base".into());
     }
+    let tested = verify(gh, head, Some((number, base)), &red);
+    // Spend a pending poll on the review instead of listing files. This notice
+    // grants nothing. The successful path reads the whole discussion again.
+    if integration.is_some()
+        && let Err(error) = &tested
+        && let Some(mut facts) = ci_facts(&**error)
+        && facts["ci"] == "pending"
+        && let Ok(review) = receipt(gh, number, head, &pr)
+    {
+        let (verdict, detail) = review.verdict(&first, task, field(original, "id")?);
+        if verdict == "unknown" {
+            facts["review_request"] = json!(detail);
+            facts["hold_reason"] = json!(error.to_string());
+            return Ok(facts);
+        }
+    }
+    let tested = tested?.ok_or("Missing tested merge")?;
     let screen = screen_files(gh, number, &pr)?;
-    let tested = verify(gh, head, Some((number, base)), &red)?.ok_or("Missing tested merge")?;
     if integration.is_some_and(|i| i.tree != tested.tree) {
         return Err("Verify tree differs from the reviewed integration".into());
     }

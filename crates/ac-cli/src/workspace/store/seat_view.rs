@@ -1,0 +1,96 @@
+//! Inputs to seat::available, reservation replay and peer offers. Read them together on
+//! each request, without projecting comment bodies, wiki publications or audit history.
+use super::{Result, Value, journal, json, storage};
+use crate::workspace::{board, conversation, threads, worker};
+use std::path::Path;
+
+pub(in crate::workspace) fn seat_view(root: &Path, viewer: &str) -> Result<Value> {
+    let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let tx = db.transaction()?;
+    super::schema(&tx)?;
+    let journal = journal::store::current_in(&tx, root, None)?;
+    let sessions = super::sessions(&tx)?;
+    let threads = threads::read(&tx, |_, target| {
+        let expected = match target {
+            crate::workspace::types::Target::Task { id } => {
+                let task = journal
+                    .tasks
+                    .iter()
+                    .find(|t| &t.id == id)
+                    .ok_or("Missing task")?;
+                let mission = journal
+                    .missions
+                    .iter()
+                    .find(|m| m.id == task.mission)
+                    .ok_or("Missing mission")?;
+                Some(task.basis(mission.current().revision))
+            }
+            _ => None,
+        };
+        Ok(json!({"basis":{"task":{"expected":expected}}}))
+    })?;
+    let questions = conversation::questions(&tx, &threads, Some(viewer))?;
+    let goals = board::goals(
+        &journal,
+        &threads,
+        &questions,
+        Default::default(),
+        worker::holdings::starts(root, &journal),
+    );
+    let offers = crate::workspace::idle_offer::project(&tx, &journal, threads.iter(), &goals)?;
+    let status = worker::seat::status(root, &tx);
+    let machines = worker::machines::project(root, &journal, &sessions, &status);
+
+    let tasks: Vec<_> = journal.tasks.iter().map(task_view).collect();
+    let missions: Vec<_> = journal
+        .missions
+        .iter()
+        .map(|m| json!({"id":m.id,"repository":m.repository}))
+        .collect();
+    let questions: Vec<_> = questions
+        .iter()
+        .map(|q| {
+            json!({
+                "thread":q.question.thread, "affects":q.question.affects,
+                "answer":q.answer, "current":q.current
+            })
+        })
+        .collect();
+    let goals: Vec<_> = goals
+        .iter()
+        .map(|g| {
+            let work: Vec<_> = g
+                .work
+                .iter()
+                .map(|w| json!({"task":w.task,"undecided":w.undecided}))
+                .collect();
+            json!({"mission":g.mission,"work":work})
+        })
+        .collect();
+    Ok(json!({
+        "journal":{"tasks":tasks,"missions":missions}, "sessions":sessions,
+        "threads":threads, "questions":questions, "goals":goals,
+        "seat":{"machines":machines}, "idle_offer":{"held":offers.held}
+    }))
+}
+
+fn task_view(task: &journal::types::Task) -> Value {
+    let reports: Vec<_> = task
+        .reports
+        .iter()
+        .map(|r| json!({"actor":r.actor}))
+        .collect();
+    let mut row = json!({
+        "id":task.id, "mission":task.mission, "repository":task.repository, "state":task.state,
+        "current_sortie":task.current_sortie, "latest_report":task.latest_report,
+        "sorties":task.sorties, "reports":reports
+    });
+    // Even a replay after the task moved needs the rejection and its original requirements.
+    if let Some(last) = task.assessments.last()
+        && last.verdict == journal::Verdict::Reject
+    {
+        row["assessments"] = json!([last]);
+        row["revisions"] = json!(task.revisions);
+    }
+    row
+}
