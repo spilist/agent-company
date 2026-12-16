@@ -17,6 +17,9 @@ A product has enduring [areas of responsibility](Areas.yaml), a mission has a fi
 A quiet product needs no invented activity.
 Count an outcome once even when several repositories deliver it.
 
+To qualify [delivery](<design/Live CLI Delivery Qualification.md>), follow local and remote input through busy sessions, interactive questions, disconnection during submission and reassignment of main.
+Before retiring a hook, timer or service, verify the new owner, delivery and recovery, then confirm the old trigger stops.
+
 ## One memory across conversations
 
 Grok Bot is the intended first daily conversation.
@@ -61,6 +64,7 @@ The order below guides investment, without imposing a serial release train.
    Then admit a scoped write, replay it after losing the acknowledgement and check the original speaker and scope on the board.
    An unresolved identity, missing interval or changed scope must be visible before action.
 4. Repeat across [relief](<design/Relief.md>) with the real client and return the product evidence there.
+   Without a briefing, the successor must show who corrected what, in which order, and how the correction changed the delivered result.
    A simulation qualifies only the boundary it exercised.
 
 ## How the unit operates
@@ -85,6 +89,23 @@ The order below guides investment, without imposing a serial release train.
   Recheck the exact revision, review, replies and authority before integration.
   Apply the [landing rules](Landing.md) to reviewer silence and preserve hard stops.
   Capture recurring PR friction, review unnecessary tests daily and verify the fix on the next occurrence.
+
+## Remaining checks within missions
+
+- **Presentation.** On a slow connection, compare first view, direct entry mid-deck, advance and return before and after loading media on demand.
+  Separate public comments and moderation from private editing and anchored feedback.
+  Follow a change through reordering, side-by-side comparison and HTML and PDF export.
+- **Conversation recovery.** Have a person judge interactive handoff in both directions between providers and trace the result to archived event identities.
+  Check human origin for both providers, rewound branches, cross-machine recovery and conflicting decisions across relief.
+  For [stored sources](<../crates/ac-cli/src/conversations/Conversation Contract.md#stored-sources>), check restore at log length three, tie Lean agreement to the recorded digest and model migration, rebuild and container numbering.
+- **Board.** Recheck the [page review](<design/reviews/Page Renders.md>) against current server records, especially whether an answered request still appears under Needs me.
+  Verify that comments composed across pages reach main together and that the original author and posting authority survive delivery.
+- **Operations.** Connect the [structure view](../web/Structure.md) to observed host and member state.
+  Review a week of ownerless [occurrences](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) before deciding how to handle them automatically.
+  Trace review findings through disposition to the result.
+- **Verification.** Check [issue admission](<../crates/ac-cli/src/issues/Issue Contract.md>) across credential boundaries and reconcile external edits.
+  Qualify shared runner budgets under contention and extend the journal model to distributed ownership.
+  Trace input through receipt, uncertainty and recovery with explicit timing and suspension assumptions.
 
 ## What 100 times better means
 
@@ -122,5 +143,6 @@ A changed requirement needs its own revision and fresh evidence.
 
 The [coverage map](<Operating Coverage.md>) tracks narrower responsibilities.
 The [development guide](Development.md) and [tool qualifications](<design/Development Tool Qualification.md>) record implementation constraints.
-Review browser choices on the same job across Linux and macOS before retiring a harness.
+Check the Aside CLI separately from its browser host on Linux and macOS.
+Compare Aside, Playwright and agent-browser on the same task before retiring a harness.
 The [workspace delivery observations](<design/Workspace Delivery Qualification.md>), [session recovery design](<design/Session Recovery.md>) and [Overlord adoption](<design/Overlord Adoption.md>) document earlier boundaries.

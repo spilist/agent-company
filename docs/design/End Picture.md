@@ -121,7 +121,10 @@ Left to step 11, since the main board holds such conversations today.
 
 ## Recommendation
 
-Adopt the link, and make the two pages one product by the way back, the header entry and the shared look.
+This historical recommendation has been superseded for terminal control.
+See the [current direction](../Roadmap.md#how-the-unit-operates) and [how to control a terminal inside the board](../../web/Workspace.md#the-terminal-inside-the-page).
+
+The original proposal joined the two pages with a link, a way back, a header entry and a shared look.
 
 1. A record that meets a live pane or a file links to overlord in the same tab: a post-it's session, its terminal, a stored path.
 2. Overlord stays its own origin and its own product; what it lacks goes to it, and only its sidebar and back behaviour are adjusted on our branch.
