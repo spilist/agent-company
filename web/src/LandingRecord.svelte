@@ -1,15 +1,17 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import MessageImage from './MessageImage.svelte';
   import { actorName, type Comment, type Workspace } from './workspace.ts';
   // Where the surrounding view draws message pictures, load draws this record's too.
-  let { data, record, load }: { data: Workspace; record: Comment; load?: (id: string) => Promise<string> } = $props();
+  let { data, record, load, controls, editing = false }: { data: Workspace; record: Comment; controls?: Snippet<[Comment]>; editing?: boolean; load?: (id: string) => Promise<string> } = $props();
   const at = $derived(new Date(record.recorded_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }));
 </script>
 <details class="landing-record" data-comment={record.id}>
   <summary><span>Landing review record · {actorName(data, record.actor)}{record.main_at_write ? ' · written as main' : ''} · <time datetime={record.recorded_at}>{at}</time>{record.amended ? ' · Edited' : ''}</span></summary>
   <p class="note">A record for the landing check. It is not install approval, the current merge state or a Wiki review.</p>
   <!-- The record is shown exactly as written; its conclusion is judged by the landing rules, not here. -->
-  <pre>{record.body}</pre>
+  {@render controls?.(record)}
+  {#if !editing}<pre>{record.body}</pre>{/if}
   {#if load}{#each record.images ?? [] as image}<MessageImage {image} {load} />{/each}{/if}
   {#if record.amended}<p class="note">Original</p><pre>{record.amended.original}</pre>{/if}
 </details>

@@ -125,6 +125,9 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
       data.comments.push(said(6 + i * 2, 'reviewer', 'Review only', { thread, landing_review: true }));
       if (title) data.comments.push(said(7 + i * 2, 'reviewer', title, { thread }));
     }
+    const record = data.comments[4]!;
+    const original = record.body;
+    const corrected = 'Corrected evidence — no Independent review for this head';
     const reads: string[] = [];
     await page.route('https://workspace.test/agent-company/**', async route => {
       const path = new URL(route.request().url()).pathname.slice('/agent-company/'.length);
@@ -133,6 +136,13 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
         reads.push(view);
         await route.fulfill({ json: view === 'first' ? { ...data, view, written: 0, comments: openings } : data });
       } else if (path === 'api/identity') await route.fulfill({ status: 404 });
+      else if (path === 'api/commands') {
+        const { key, command } = route.request().postDataJSON();
+        expect(command).toEqual({ operation: 'amend', thread: 'work', comment: record.id, body: corrected });
+        record.body = command.body;
+        record.amended = { id: key, at: record.recorded_at, digest: 'amended-5', original };
+        await route.fulfill({ json: { key, actor: data.actor, result: { thread: 'work', comment: record.id, amendment: key } } });
+      }
       else if (path === 'api/images/record-image') await route.fulfill({ contentType: 'image/png', body: Buffer.from(pixel, 'base64') });
       else if (path.startsWith('api/')) await route.fulfill({ status: 405 });
       else await route.fulfill({ path: resolve('dist/workspace', path.startsWith('_app/') ? path : 'index.html') });
@@ -193,12 +203,35 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     await expect(conversation.locator('article.message')).toHaveCount(1);
     await expect(conversation.locator('article.message')).toContainText('written before records were marked');
     await expect(conversation.locator('details.landing-record')).toHaveCount(1);
-    await expect(conversation.locator('details.landing-record summary')).not.toContainText('main');
-    await expect(conversation.locator('details.landing-record pre')).toBeHidden();
-    await conversation.locator('details.landing-record summary').click();
-    await expect(conversation.locator('details.landing-record pre')).toHaveText('보고 report의 독립 검토 (unknown): no Independent review for this head');
-    await conversation.locator('details.landing-record').scrollIntoViewIfNeeded();
+    await expect(records.locator('.edit')).toHaveCount(0);
+    const own = conversation.locator(`details[data-comment="${record.id}"]`);
+    const summary = own.locator(':scope > summary');
+    await expect(summary).not.toContainText('main');
+    await expect(own.locator('pre')).toBeHidden();
+    await summary.click();
+    await expect(own.locator('pre')).toHaveText(original);
+    await own.scrollIntoViewIfNeeded();
     await shot(page, info, `${name}-landing-conversation`);
+    const options = own.getByLabel('Message options');
+    await options.click();
+    await expect(own.locator('.source code')).toHaveText([record.id, record.source.snapshot]);
+    await own.locator('.source').scrollIntoViewIfNeeded();
+    for (const field of await own.locator('.source code').all()) await expect(field).toBeInViewport({ ratio: 1 });
+    await shot(page, info, `${name}-landing-source`);
+    await options.click();
+    await own.getByRole('button', { name: 'Edit', exact: true }).click();
+    const editor = own.getByLabel('Edit message', { exact: true });
+    await expect(editor).toHaveValue(original);
+    await editor.fill(corrected);
+    await own.getByRole('button', { name: 'Save edit' }).click();
+    await expect(own.locator('pre')).toHaveText([corrected, original]);
+    await page.reload();
+    await expect(own).not.toHaveAttribute('open');
+    await summary.click();
+    await expect(own.locator('pre')).toHaveText([corrected, original]);
+    await expect(conversation.locator('article.message')).toHaveCount(1);
+    await shot(page, info, `${name}-landing-corrected`);
+    const conversationUrl = page.url();
     // Recent conversations show the last ordinary message, not the record written after it.
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await page.getByRole('button', { name: 'Recent', exact: true }).click();
@@ -218,6 +251,12 @@ for (const [name, width, height] of [['p390', 390, 844], ['d1280', 1280, 800]] a
     await expect(page.locator('details.landing-record pre').first()).toBeHidden();
     await page.locator('details.landing-record').first().locator('summary').click();
     await expect(page.locator('details.landing-record').first().getByRole('img', { name: 'Attached to this message' })).toBeVisible();
+    await expect(page.locator('details.landing-record .edit')).toHaveCount(0);
     await shot(page, info, `${name}-landing-reader`);
+    data.actor = 'another';
+    await page.goto(conversationUrl);
+    await summary.click();
+    await expect(own.locator('pre')).toHaveText([corrected, original]);
+    await expect(own.locator('.edit')).toHaveCount(0);
   });
 }
