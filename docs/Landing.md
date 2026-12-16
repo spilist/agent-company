@@ -169,7 +169,9 @@ The queue knows main only from the primary checkout's last fetch, so a move made
 An unreadable fetched main keeps every such wait and appears in the logged holds.
 A ready report goes first.
 An explicit installation choice for the latest report with a current review and base gets one recheck before new reports.
-Within each group the supervisor picks the report with the fewest attempts, breaking ties by delivery order.
+Within each group a new or replacement report joins in journal order.
+A claim moves that report behind all current waiters and ahead of later arrivals.
+Resuming a publication after restart keeps its position. Reports without a saved position start at their original delivery.
 Claiming the recheck consumes the saved decision snapshot.
 The supervisor repeats verification, review and approval checks under the installation fence.
 Watch the task conversation and the journal for the integrated PR number and head.
@@ -177,7 +179,7 @@ Check that the PR head has current main and the report commit as parents.
 The queue sends main a report notice for the integration.
 [Record the review decision](#review-decision) on that head and base.
 Check the Verify tree stamp against the integration tree.
-For web inputs the queue fetches the PR merge after green Verify and a complete Ready review.
+For [screen inputs](#decision-and-merge) the queue fetches the PR merge after green Verify and a complete Ready review.
 It checks the merge ID, parents and tree before using the same comparison as `worker screens`.
 The next pass checks Verify and review again and validates the saved evidence.
 With identical stills and a clear routine report, the queue continues through installation on its own.
@@ -375,7 +377,9 @@ Resolve any open questions on or affecting the task first.
 Asking a new question replaces the open question on that thread, except that only a question for the commander can replace the commander's question.
 Check both current and previous filenames.
 The workspace builds from `web/` and imports shared components, styles and viewport logic from `vendor/overlord/web/`.
-Markdown documentation (`.md`) under either tree alone needs no screen decision.
+Skip Markdown documentation (`.md`) in either tree and workspace tests under `web/tests/` when selecting inputs for automatic comparison.
+The [browser import boundary](../web/.rev-dep.config.json) keeps tests out of the product, and the [capture script](../web/look.mjs) runs independently of the test fixtures.
+Revisit this exclusion if either starts consuming tests. Verify and review still apply.
 For any other file in or moved out of either tree, compare the screens **before asking**.
 Main can also use the same comparison for effects outside those directories.
 
@@ -614,11 +618,12 @@ test "$(git rev-parse HEAD)" = "$merged"
 AC_UPGRADE_REVISION="$merged" ./install.sh
 test "$(cat "$STORE/runtime/current/revision")" = "$merged"
 "$AC" workspace look "$ENDPOINT" "$KEY"
-CAPTURES=$(mktemp -d)
-"$AC" workspace look "$STORE" "$CAPTURES"
 ```
 
-Inspect the [installed photographs](Development.md#looking-at-the-installed-build) and confirm the consumer outcome.
+Confirm the consumer outcome on the installed revision where the change takes effect.
+For visible changes, inspect the affected views at phone and desktop widths and exercise risky interactions or states.
+Use the [installed photographs](Development.md#looking-at-the-installed-build) when the risk spans views or the scope is unclear.
+For changes outside the UI, check the affected behavior directly without repeating the screen suite.
 Use `"$AC" workspace describe assess` and the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli) with the current task expectation, report ID, verdict, summary and observed evidence.
 Only the named consumer assesses.
 To accept, use the [journal evidence convention](<../crates/ac-cli/src/journal/Journal Contract.md#consumer-assessment>) to record how the delivered behavior rules out the counterexample.
