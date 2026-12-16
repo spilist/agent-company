@@ -383,6 +383,18 @@ pub(in crate::workspace) fn refresh(
         {
             continue;
         }
+        // An installed report's own notice, still deliverable or read by main, names the same action.
+        if !report.is_empty()
+            && db
+                .prepare(
+                    "SELECT 1 FROM live_assessments WHERE id=?1 UNION ALL
+                    SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m
+                    ON m.session=a.session AND m.role='main' WHERE a.comment=?1",
+                )?
+                .exists([landing::notice::assess_key(task, report)])?
+        {
+            continue;
+        }
         if questions.is_none() {
             questions = Some(conversation::questions(db, threads, None)?);
         }

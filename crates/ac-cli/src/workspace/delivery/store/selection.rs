@@ -45,6 +45,7 @@ AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR 
         r.body,NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment=r.id))))
 AND (c.actor<>'controller' OR c.id NOT GLOB 'install-needed-*' OR EXISTS(SELECT 1 FROM live_installs i WHERE i.id=c.id))
 AND (c.actor<>'controller' OR c.id NOT GLOB 'premortem-*' OR EXISTS(SELECT 1 FROM live_premortems p WHERE p.id=c.id))
+AND (c.actor<>'controller' OR c.id NOT GLOB 'assess-due-*' OR EXISTS(SELECT 1 FROM live_assessments a WHERE a.id=c.id))
 AND NOT retire_notice(c.latest<>0,
     EXISTS(SELECT 1 FROM workspace_requests r WHERE r.key=c.id AND json_extract(r.request,'$.command.request_reply')=1),
     EXISTS(SELECT 1 FROM ended_posts e WHERE e.id=c.id),
