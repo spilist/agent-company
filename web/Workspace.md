@@ -60,7 +60,10 @@ In that editor every save key saves the edit and sends nothing else, Escape leav
 A conversation opens at its latest message unless a decision link names the reading position.
 At the bottom it follows messages and images as they arrive.
 Scroll up to keep reading in place and use **New messages** to return to the bottom.
-When you send a conversation message, its text and image previews appear there immediately as **Sending…**, then **Saved** until the workspace shows the matching comment.
+When you send a conversation message, its text and image previews appear there as **Saving draft…** while the workspace keeps your text.
+**Waiting for earlier messages…** means the message is queued behind another submission.
+**Sending…** begins when its own request starts, and **Saved** lasts until the workspace shows the matching comment.
+The 15-second receipt deadline starts with that request.
 While reading above the bottom you can jump to the outgoing message with its status button.
 These labels describe the submission only.
 The delivery indicator reports what the receiver has seen.

@@ -30,7 +30,7 @@
   import Reader from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
-  import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, narrow } from '../workspace.ts';
+  import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, narrow } from '../workspace.ts';
   const dock = setContext(KeyboardDock, new KeyboardDock(() => wide));
   let data = $state<Workspace | null>(null);
   // A phone at the company's own address first reads only its decisions and boards; what needs the full board asks for it once, and the first read is never drawn after it.
@@ -82,10 +82,10 @@
   const release = new PageRelease(root, () => busy || sending || !!settling.size || !!holds.size, () => view);
   onMount(() => release.watch());
   let connection = 0;
-  let departing = $state<Submission[]>([]);
+  let departing = $state<Departing[]>([]);
   let saved = $state<Submission[]>([]);
   let failures = $state<Record<string, string>>({});
-  const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, busy) : []);
+  const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, activeSubmission) : []);
   const unsent = $derived(written.filter(w => !outgoing.some(row => row.id === w.id)));
   let refused = false;
   const readingPage = typeof location !== 'undefined' && ['wiki', 'read'].some(key => new URLSearchParams(location.search).has(key));
@@ -143,7 +143,7 @@
     get outgoing() { return outgoing; }, get failures() { return failures; },
     get items() { return unsent; }, get locked() { return pending && !pending.committed ? pending.input.key : null; }, get sending() { return sending; }, get online() { return !blocked; }, get reason() { return reason; },
     write: (command, id = crypto.randomUUID(), posting) => settle(async () => {
-      if (posting) departing = [{ key: id, command }];
+      if (posting) departing = [{ key: id, command, saving: true }];
       const kept = await draft(id, 0, command);
       if (kept) written = [...written.filter(w => w.id !== id), kept];
       return !!kept;

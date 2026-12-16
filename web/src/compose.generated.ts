@@ -14,9 +14,9 @@ export type Amending = typeof amendings[number];
 export function amending(answer: boolean, blank: boolean, unchanged: boolean): Amending {
   return amendings[Number(answer) * 4 + Number(blank) * 2 + Number(unchanged)]!;
 }
-const echoes = ['Receipt unknown', 'Sending…', 'Saved', 'Saved', '', '', '', ''] as const;
-export function echo(observed: boolean, committed: boolean, active: boolean) {
-  return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;
+const echoes = ['Waiting for earlier messages…', 'Saving draft…', 'Waiting for earlier messages…', 'Saving draft…', 'Receipt unknown', 'Receipt unknown', 'Sending…', 'Sending…', 'Saved', 'Saved', 'Saved', 'Saved', 'Saved', 'Saved', 'Saved', 'Saved', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''] as const;
+export function echo(observed: boolean, committed: boolean, pending: boolean, active: boolean, saving: boolean) {
+  return echoes[Number(observed) * 16 + Number(committed) * 8 + Number(pending) * 4 + Number(active) * 2 + Number(saving)]!;
 }
 /** Whether this page reads the first view: a phone at the root, nothing written or saved, nothing asked. */
 export function firstRead(narrow: boolean, root: boolean, written: boolean, saved: boolean, asked: boolean): boolean {
