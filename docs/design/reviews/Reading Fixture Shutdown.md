@@ -27,3 +27,19 @@ The [keyboard tests](../../../web/tests/phone-keyboard.spec.ts) already wait for
 The unchanged response in reading is computed before registration and needs no server in the callback.
 Keep ordinary close available for fixtures without page routes.
 Independent review focused on release order and on distinguishing successful navigation from a swallowed handler failure.
+
+## Terminal state polls
+
+The terminal tests in [phone layout](../../../web/tests/phone-layout.spec.ts) kept a state route active after the last assertion.
+At a0d685f7, line 510 fetched live state while lines 587 and 631 could stop the server immediately.
+The CI failure was `route.fetch: socket hang up (ECONNRESET)` on that GET.
+The log did not record the order of shutdown and fetch.
+
+A temporary isolated Chromium probe paused the fixture process, started a routed state fetch, began teardown and resumed the process.
+Direct close reproduced `route.fetch: read ECONNRESET`.
+With `closeRouted`, the browser received the expected Overlord value from the rewritten JSON.
+This forced overlap detects a failure that a successful final UI assertion can miss.
+
+The same live state rewrites in the terminal command, workspace, repository files and seat loop tests need the same drain.
+Routes serving fixed responses need no server, and the phone keyboard tests already wait.
+Keep the existing cleanup helper and leave fetch errors visible.

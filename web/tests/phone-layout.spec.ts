@@ -462,9 +462,7 @@ test.describe('phone workspace', () => {
       await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
       await expect(stage).toHaveCSS('overflow-y', 'auto');
       expect(await scroll(stage)).toBe(behind);
-    } finally {
-      try { await page.unrouteAll({ behavior: 'wait' }); } finally { await f.close(); }
-    }
+    } finally { await f.closeRouted(page); }
   });
 });
 
@@ -584,7 +582,7 @@ test.describe('terminal inside the page', () => {
         await expect(page).toHaveURL(address);
         await expect(panel(page)).toHaveCount(0);
       }
-    } finally { await f.close(); }
+    } finally { await f.closeRouted(page); }
   });
 
   test('a terminal that does not open, starts late, shows another pane or is gone says so, and back still returns once', async ({ page }) => {
@@ -628,6 +626,6 @@ test.describe('terminal inside the page', () => {
       await expect(panel(page)).toHaveCount(0);
       await expect(page).toHaveURL(address);
       expect(thread).toBeTruthy();
-    } finally { await f.close(); }
+    } finally { await f.closeRouted(page); }
   });
 });
