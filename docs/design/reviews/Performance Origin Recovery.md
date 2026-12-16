@@ -23,7 +23,12 @@ The old count assertion could not locate a missing transition. The test now chec
 
 Independent review identified a second ordering case. The isolated upgrade test queued a valid opening and recovery ahead of a legacy invalid active opening, corrected the setting and installed another slow build before starting the controller. The queue drained but the task named by the corrected sample was absent. The previous test drained the invalid event before correction and checked for any task with the right origin, so an older task could satisfy it.
 
-The preflight in `perf/incident.rs` stopped at the first deliverable event. Classification in `perf.rs` then reused the invalid active baseline, and later retirement discarded the corrected evidence with that group. The active opening must pass the same receipt-first check as delivery before classification, wherever it sits in the queue. An unavailable receipt lookup defers classification through the existing validation retry. The retry test restores a missing database and observes the corrected opening ID. The installation test observes both the earlier task with its recovery and the corrected task by exact ID.
+The preflight in `perf/incident.rs` stopped at the first deliverable event.
+Classification in `perf.rs` then reused the invalid active baseline, and later retirement discarded the corrected evidence with that group.
+The active opening must pass the same receipt-first check as delivery before classification, wherever it sits in the queue.
+An unavailable receipt lookup defers classification through the existing validation retry.
+The retry test restores a missing database and observes the corrected opening ID.
+The installation test observes both the earlier task with its recovery and the corrected task by exact ID.
 A 175 ms lock hold could not bound the measured recovery below 1.5x the baseline under machine load.
 That test now stores the earlier opening and recovery as fixed measurements on the recovery sample's row.
 It still drives the invalid-origin and corrected upgrades and the controller's delivery.
@@ -33,4 +38,9 @@ The corrected-origin fixture could fail before its second measurement. In the pr
 
 For the isolated `installed_regression_bad_origin_then_corrected` experiment, holding only the backup second constant and tracing directory creation reproduced exit 2 before the measured read, with the credentials destination already present and error 17 (file exists). Under the same clock constraint, assigning a sequence number per install produced eight distinct backup prefixes across the three scenarios. The test observed the corrected sample's task and source conversation in each. The clock override and trace were removed.
 
-Each simulated build needs its own 12-digit prefix even when delays repeat. The test now compares the two saved revisions independently of wall time and collects status and stderr on premature exit. Other delayed installations share the helper; the change of origin after a pause is now a fixed-sample unit test. The zero-delay path still checks completion directly. The production backup naming contract and the separate same-revision pending measurement test are unchanged. Independent review covers both the diagnostic and the final task assertion.
+Each simulated build needs its own 12-digit prefix even when delays repeat.
+The test now compares the two saved revisions independently of wall time and collects status and stderr on premature exit.
+Other delayed installations share the helper; the change of origin after a pause is now a fixed-sample unit test.
+The zero-delay path still checks completion directly.
+The production backup naming contract and the separate same-revision pending measurement test are unchanged.
+Independent review covers both the diagnostic and the final task assertion.

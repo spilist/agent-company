@@ -14,4 +14,4 @@ The fixture baseline is now 550 ms, so a regression needs more than 825 ms.
 The 850 ms hold still exceeds that bound, and machine load can only lengthen it.
 The rotation case still expects an undelayed upgrade to measure as a recovery, below 825 ms.
 It measured 35.6 and 43.5 ms here.
-In CI run #5598 the 175 ms hold measured 452.7 ms, so the read itself took about 230–280 ms under that load, about a third of the bound.
+Under the load of CI run #5598 the read itself took under 280 ms, about a third of the bound.

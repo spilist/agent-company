@@ -241,7 +241,7 @@ fn prepare(w: &mut Workspace) -> std::path::PathBuf {
         .as_secs();
     fs::write(
         &series,
-        // An 850 ms hold stays above 1.5x and an undelayed read below it under heavy load.
+        // An 850 ms hold stays above 1.5x; an undelayed read (35-45 ms here) stays far below it.
         format!("{}\n", json!({"rev":"previous","ms":550,"at":now})),
     )
     .unwrap();

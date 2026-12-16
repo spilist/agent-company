@@ -309,7 +309,7 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
     let (id, parent, _) = collect
         .iter()
         .find(|row| row.2 == "SCAN d")
-        .expect("SCAN d");
+        .unwrap_or_else(|| panic!("{collect:?}"));
     let looped =
         |row: &&(i64, i64, String)| row.2.starts_with("SCAN ") || row.2.starts_with("SEARCH ");
     let first = collect.iter().filter(looped).find(|row| row.1 == *parent);

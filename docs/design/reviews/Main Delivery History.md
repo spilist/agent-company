@@ -59,7 +59,7 @@ The [handoff tests](../../../crates/ac-cli/src/workspace/command_test/handoff.rs
 The [controller test](../../../crates/ac-cli/src/workspace/command_test/delivery_relief.rs) records an attempt, rotates through vacancy and checks the stand-in receiver's second text.
 The [browser test](../../../web/tests/input-status.spec.ts) checks the original receipt, visible reply obligation, later reply and renewed waiting after an edit.
 The SQL plan test checks indexed reads of request history and collected delivery evidence inside the selection.
-It also requires that the compiled selection opens no delivery cursor and the collection opens the delivery table once.
+It also requires that the compiled selection opens no delivery cursor and the collection opens one delivery cursor.
 These fixtures establish producer and consumer behavior in isolation.
 They do not establish live pane identity, hook trust, model comprehension or the semantic adequacy of a response.
 Independent critique is warranted before landing because missing a real input would be worse than a duplicate.
@@ -79,7 +79,7 @@ The previous query also looked inside every candidate delivery document for each
 An index on session, thread and generation could not narrow this search when all three were shared.
 The new scan collects one entry per previously held message in a connection-local temporary table and refreshes it even if the request log has not moved, since an undo writes only delivery state.
 The stress fixture used 1,500 automated posts and 1,500 earlier attempts in one conversation under a real successor bind.
-It also checked that contradictory attempt IDs, thread IDs, session IDs, provider IDs, generations and text digests leave input eligible.
+It also checks that contradictory attempt IDs, thread IDs, session IDs, provider IDs, generations and text digests leave input eligible.
 Three isolated debug CLI reads on that workload took a median 17.92 seconds at `17129801` and 0.94 seconds with the new query.
 Both runs left the single unread commander message pending.
 Its three-second bound later failed under machine load at 3.101 seconds with the query unchanged.
