@@ -460,9 +460,7 @@ test.describe('phone workspace', () => {
       await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
       await expect(stage).toHaveCSS('overflow-y', 'auto');
       expect(await scroll(stage)).toBe(behind);
-    } finally {
-      try { await page.unrouteAll({ behavior: 'wait' }); } finally { await f.close(); }
-    }
+    } finally { await f.closeRouted(page); }
   });
 });
 
