@@ -36,7 +36,10 @@ jq --arg t TASK '([.journal.tasks[] | select(.id == $t) | .reference | select(ty
 Leave `.worker/.ac/` to the controller. Write each request as a file in `.worker/` and send it with `AC workspace apply ENDPOINT KEY FILE`; an identical request replays its receipt.
 
 1. `take` the task; `result.key` of its receipt is your sortie.
-2. Before work, use one plan `comment` to say how each condition serves the goal and how you will check it.
+2. In one plan `comment`, start each condition with the consumer outcome and proof obligation.
+   Use [safe omission](<../../../docs/Design Meta-Patterns.md#6-safe-omission-and-reusable-evidence>) and the [verification prompt](<../../../docs/Lean and TLA+ Verification Prompt.md>) even for test-only work.
+   Trace the theorem or bounded property through generation or checked correspondence to execution, naming gaps.
+   Identify checks the proof replaces and the unique fault each new or retained handwritten check exposes.
    Cite the commander's original words and name one counterexample, a result that meets the written task yet violates those words.
    Identify the existing implementation you will reuse and what it replaces, or show why it cannot serve.
    If the task's counterexample misses the intent, resolve that conflict on the thread before building.
@@ -44,7 +47,7 @@ Leave `.worker/.ac/` to the controller. Write each request as a file in `.worker
    Give two fresh read-only reviewers the originals from `show`, the plan and the design for [critique](../critique/SKILL.md).
    Record each verdict on the thread and resolve any contradiction or unjustified duplication before building.
    Keep the reviews as [review records](<../../../crates/ac-cli/src/workspace/wiki/Wiki Contract.md#delivered-review-and-parent-disposition>): `propose` the plan and design on the task's thread with `critique` `required` 2, post each reviewer's delivered result verbatim as a `comment`, and send `review` with that comment's ID as `receipt`, one receipt per review; then `dispose` every finding.
-   Run any claim that can be run; what cannot be run is not a pass.
+   Run executable claims.
    A fix of one line that changes no behaviour may pass on your own word, with the reason named.
    A terminal statement that `show` does not hold yet is read from the requirements' verbatim quote, or from main's transcription on the thread; name that source in the report and build, since a missing record is no block.
 
@@ -96,7 +99,7 @@ A report needs your explicit acknowledgement of each selected main or commander 
    Keep them as review records the same way, on a proposal of the plan and diff summary, each `review` naming in `commit` the full head the reviewer read; dispose every finding, citing the fixing commit in an Act Before Ship resolution.
    The report card shows a pass only when that head is the reported commit and no finding of any earlier head or plan stays unresolved, so review again after a later fix instead of reporting an earlier review.
    These proposals carry reviews only; never publish them, and propose a knowledge conclusion separately.
-   Run any claim that can be run; what cannot be run is not a pass.
+   Run executable claims. Remove covered checks, replay the same fault before and after, restore lost detection and report handwritten and runtime costs.
 3. What slowed this PR down and how did you reproduce it? For manual and automatic publication, use the optional [private friction comment](../../../docs/Landing.md#pr-friction) once before reporting. Skip repeats on repair.
 4. `report` with `commit` set only for repository changes to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, `gate` with `status` `pass`/`fail`/`not_run` and its `observation`, and a `summary` that names any condition left unmet.
 5. End the turn and take no other work; the pass that follows closes the session and releases the slot.
