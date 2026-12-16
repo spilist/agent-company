@@ -381,7 +381,16 @@ fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
             sample(at, 42)
         ),
     )?;
-    reader.file(&path, "codex", "test")?;
+    let cumulative = |id: &&str| {
+        matches!(
+            usage::record(id, "test", &sample(at, 1)),
+            Ok(Record::Cumulative(_))
+        )
+    };
+    let cli = ac_agents::ids()
+        .find(cumulative)
+        .ok_or("no cumulative adapter")?;
+    reader.file(&path, cli, "test")?;
     let sum: i64 = db.query_row("SELECT sum(output) FROM events WHERE at >= 102", [], |r| {
         r.get(0)
     })?;
@@ -391,7 +400,7 @@ fn missing_read_at_period_boundary_cannot_charge_old_input() -> Result<()> {
     let later = "1970-01-01T00:00:00.103Z";
     let replay = [sample("invalid", 60), sample(at, 42), sample(later, 70)];
     writeln!(log, "{}\n{}\n{}", replay[0], replay[1], replay[2])?;
-    reader.file(&path, "codex", "test")?;
+    reader.file(&path, cli, "test")?;
     let sum: i64 = db.query_row("SELECT sum(output) FROM events WHERE at >= 102", [], |r| {
         r.get(0)
     })?;
