@@ -108,31 +108,35 @@ fn discovery_keeps_the_cursor_across_exhaustion_and_login_loss() {
     quotas["accounts"][3]["windows"] = json!([
         {"label":"5h","remaining":10},{"label":"7d","remaining":12},{"label":"month","remaining":20}
     ]);
-    let pick = |snapshot: &Value, skip: &[String], missing: &str| {
+    let pick = |snapshot: &Value, skip: &[String], absent: &str, failed: &str| {
         choose_with(
             dir.path(),
             &path,
             snapshot,
             || Ok(skip.to_vec()),
-            |entry| entry.agent != missing,
+            |entry| entry.agent != failed,
             |_| false,
-            |name| Some(name.to_string()),
+            |name| (name != absent).then(|| name.to_string()),
         )
         .map(|(c, _)| c)
     };
-    assert_eq!(pick(&quotas, &[], "").unwrap(), "codex");
-    assert_eq!(pick(&quotas, &[], "").unwrap(), "claude");
-    assert!(pick(&json!({"accounts":[]}), &[], "").is_err());
-    assert_eq!(pick(&quotas, &[], "muse").unwrap(), "opencode");
-    assert_eq!(pick(&quotas, &["codex".into()], "claude").unwrap(), "muse");
+    assert_eq!(pick(&quotas, &[], "", "").unwrap(), "codex");
+    assert_eq!(pick(&quotas, &[], "", "").unwrap(), "claude");
+    assert!(pick(&json!({"accounts":[]}), &[], "", "").is_err());
+    // Claude is still the cursor without a binding. Muse has quota but fails verification.
+    assert_eq!(pick(&quotas, &[], "claude", "muse").unwrap(), "opencode");
+    assert_eq!(
+        pick(&quotas, &["codex".into()], "claude", "").unwrap(),
+        "muse"
+    );
     quotas["accounts"][3]["id"] = json!("pi-account");
-    assert_eq!(pick(&quotas, &["codex".into()], "").unwrap(), "claude");
+    assert_eq!(pick(&quotas, &["codex".into()], "", "").unwrap(), "claude");
     quotas["accounts"][2]["windows"][0]["remaining"] = json!(0);
     quotas["accounts"][3]["id"] = json!("opencode");
-    assert_eq!(pick(&quotas, &[], "").unwrap(), "opencode");
+    assert_eq!(pick(&quotas, &[], "", "").unwrap(), "opencode");
     quotas["accounts"][2]["windows"][0]["remaining"] = json!(10);
     assert_eq!(
-        pick(&quotas, &["codex".into(), "claude".into()], "").unwrap(),
+        pick(&quotas, &["codex".into(), "claude".into()], "", "").unwrap(),
         "muse"
     );
     assert!(!path.exists());
