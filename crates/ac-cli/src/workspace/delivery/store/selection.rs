@@ -34,7 +34,8 @@ AND incoming(c.route_role IS 'main' AND c.receiver IS ?2,c.main_author,
 // Reverse the verdict key for an indexed lookup, then verify the complete key,
 // task and workspace timestamp. A later take can reuse an older post.
 // A report notice's id is its report request key: probe that unique key first, then
-// the task row, and retire it only on main's verdict on that exact report.
+// the task row. Reverse the assessment key to check the last bind before the
+// verdict. Its upper bound also excludes judgments during a vacancy.
 pub(super) const UNREAD: &str = selected!(
     r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)
 AND (c.actor<>'controller' OR c.id NOT GLOB 'install-needed-*' OR EXISTS(SELECT 1 FROM live_installs i WHERE i.id=c.id))
@@ -53,11 +54,19 @@ AND NOT retire_notice(c.latest<>0,
     ) END,
     CASE WHEN json_extract(c.source,'$.kind')='report_notice' THEN EXISTS(
         SELECT 1 FROM workspace_requests r CROSS JOIN tasks t CROSS JOIN json_each(t.document,'$.assessments') j
+        CROSS JOIN workspace_requests judge CROSS JOIN main_binds b
         WHERE r.key=c.id AND t.id=c.thread
         AND json_extract(r.request,'$.command.operation')='report'
         AND json_extract(r.request,'$.command.task')=c.thread AND json_extract(r.request,'$.actor')=c.actor
         AND json_extract(j.value,'$.report')='ws-'||c.id
-        AND json_extract(j.value,'$.consumer') IN (SELECT session FROM workspace_commissions WHERE role='main')
+        AND judge.key=substr(json_extract(j.value,'$.id'),1+length('ws-'))
+        AND json_extract(j.value,'$.id')='ws-'||judge.key
+        AND json_extract(judge.request,'$.command.operation')='assess'
+        AND json_extract(judge.request,'$.command.task')=c.thread
+        AND json_extract(judge.request,'$.command.report')='ws-'||c.id
+        AND json_extract(judge.request,'$.actor')=json_extract(j.value,'$.consumer')
+        AND b.sequence=(SELECT MAX(sequence) FROM main_binds WHERE sequence<judge.sequence)
+        AND judge.sequence<b.until AND b.session=json_extract(j.value,'$.consumer')
     ) ELSE 0 END)"#
 );
 

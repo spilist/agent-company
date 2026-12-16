@@ -14,7 +14,10 @@ Each pending scan and claim checks the active report, integration, observed base
 Automatic delivery skips an unchanged duty post when the matching occurrence has ended and the author matches [duty accounting](../duty/mod.rs).
 It also skips a controller verdict when the original take on that task recorded the rejection at the post’s workspace timestamp and the task is currently accepted or cancelled.
 Reopening the task restores ordinary selection. Missing evidence, amendments and requests for replies keep ordinary selection too.
-It also skips a worker's report notice once a main session recorded the verdict on that exact report, matched by the report request whose key is the notice's ID on the same task; reopening does not restore it, and another report on the task stays selected.
+It skips a [worker's report notice](<../../../../../docs/design/reviews/Report Judgment.md>) when the consumer held main duty at the instant of assessing that exact report.
+The notice and assessment IDs locate their requests on the same task.
+The assessment request sequence must fall inside the consumer's recorded main tenure.
+A handoff or reopening preserves that judgment. Missing proof, a judgment during a vacancy or a different report keeps the notice eligible.
 None of these exclusions records a read or changes what a worker must acknowledge before reporting.
 
 The [recipient rules](../../journal/spec/Delivery/Recipient.lean) use [binding history](main_history.sql) in request order.
