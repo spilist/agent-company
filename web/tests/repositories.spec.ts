@@ -272,13 +272,15 @@ test('a version reload saved for another account restores nothing of it', async 
   try {
     await f.start();
     await f.connect(page);
-    const kept = (actor: string) => page.evaluate(actor => sessionStorage.setItem('ac.release.position', JSON.stringify({ url: location.href, actor, view: 'links' })), actor);
+    const kept = (actor: string | null) => page.evaluate(actor => sessionStorage.setItem('ac.release.position', JSON.stringify({ url: location.href, actor, view: 'links' })), actor);
     const links = page.getByRole('region', { name: 'Links', exact: true });
-    await kept('fixture-codex');
-    await page.reload();
-    await f.whole(page);
-    await expect(links).toBeHidden();
-    expect(await page.evaluate(() => sessionStorage.getItem('ac.release.position'))).toBeNull();
+    for (const other of ['fixture-codex', null]) {
+      await kept(other);
+      await page.reload();
+      await f.whole(page);
+      await expect(links).toBeHidden();
+      expect(await page.evaluate(() => sessionStorage.getItem('ac.release.position'))).toBeNull();
+    }
     await kept('commander');
     await page.reload();
     await expect(links).toBeVisible();

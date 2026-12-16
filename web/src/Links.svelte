@@ -42,7 +42,7 @@
   });
   const href = (link: Workspace['links'][number]) => link.board ? addressOf(data, root, link.board) : link.page ? root + link.page : link.path ? fileLink(data, link.path, location.href) : undefined;
   const inside = (e: MouseEvent, link: Workspace['links'][number]) => { if (!link.board || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); zoom(link.board); };
-  let documents: HTMLDetailsElement, section: HTMLElement;
+  let reading: HTMLElement, section: HTMLElement;
   // Back may load the page again, so a saved visit also keeps the lists open when the page was left.
   type Visit = { actor: string; href: string; open?: ReturnType<typeof openLists> };
   let opened: Visit | undefined;
@@ -51,14 +51,14 @@
     if (navigation.type !== 'link') return;
     const target = navigation.event.target;
     const link = target instanceof Element && target.closest('a');
-    const href = link && documents.contains(link) && link.getAttribute('href');
+    const href = link && reading.contains(link) && link.getAttribute('href');
     opened = href ? { actor: data.actor, href } : undefined;
   });
   function restore(visit?: Visit) {
     opened = undefined;
     if (!visit || visit.actor !== data.actor) return;
     reopen(section, visit.open);
-    const file = documents.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(visit.href)}"]`);
+    const file = reading.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(visit.href)}"]`);
     if (!file) return;
     // Forward can leave this list again without another click.
     opened = { actor: visit.actor, href: visit.href };
@@ -82,12 +82,12 @@
 <svelte:window onpageshow={event => { if (event.persisted) restore(opened); }} />
 <section class="links" aria-label="Links" data-keep-open bind:this={section}>
   <h1>Links</h1>
-  <nav aria-label="Reading" data-sveltekit-reload>
+  <nav aria-label="Reading" data-sveltekit-reload bind:this={reading}>
     <details open>
       <summary>Wiki</summary>
       <Publications {data} {root} links={groups.wiki} />
     </details>
-    <details bind:this={documents}>
+    <details>
       <summary>Documents</summary>
       {#snippet branch(label: string, node: Folder, expanded = false)}
         <!-- Open only when first drawn: a refresh redraws the label and must not fold what the reader opened. -->

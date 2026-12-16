@@ -218,7 +218,8 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await expect(page.locator('.publication')).toContainText('no longer matches');
 		await page.goBack();
 		await expect(first).toHaveAccessibleName('Earlier 5');
-		await list.getByText('Archive', { exact: true }).click();
+		// Back from an article keeps the lists the reader had open: the archive and the documents.
+		await expect(page.getByRole('navigation', { name: 'Reading' }).getByText('ac / docs', { exact: true })).toBeVisible();
 		const unavailable = list.getByRole('link', { name: 'Architecture' });
 		await expect(unavailable).not.toContainText('Unread');
 		await expect(unavailable).toContainText('Verified text unavailable');
