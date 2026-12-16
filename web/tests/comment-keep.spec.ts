@@ -56,6 +56,16 @@ test('a slow write shows its text as being written at once, keeps what is typed 
     await page.goto(`${f.origin}/agent-company/main/${alpha}`);
     await expect(kept(page)).toHaveCount(2);
     await expect(message(page), 'one it never kept does, before what was typed since').toHaveValue('Asked and never answered\ntyped after');
+    await page.unroute('**/api/drafts/**');
+    await pane(page).getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await open(page, 'Beta plan');
+    await pane(page).getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await open(page, 'Alpha plan');
+    await expect(message(page)).toHaveValue('Asked and never answered\ntyped after');
+    await message(page).press('Control+End');
+    await message(page).pressSequentially(' edited');
+    await send(page).click();
+    await expect.poll(() => f.show().comments.filter(c => c.body === 'Asked and never answered\ntyped after edited').map(c => c.thread)).toEqual([alpha]);
   } finally { await f.close(); }
 });
 
