@@ -41,6 +41,7 @@ Dropped because a crash mid-run then looks identical to a run that never fired, 
 | A dangling run stays visible across a controller restart | TLA+ | | |
 | Ordering an uncertain device ahead of a waiting one, and formatting next and last for the index | Handwritten | It is one ordering over stored rows with no branch to prove. | The process test that a dangling device shows uncertain first in the snapshot and the index line |
 | How old a due is and how the next due is computed in stored time formats, which SQL date arithmetic supplies | Handwritten | It is date arithmetic that supplies the facts the Lean rules decide on. | The process tests for due, duplicate and restart |
+| When nothing starts, the controller rests until the earliest due of a device not yet due, or until a journal change when none is; a due device whose run dangles ends no rest, and only a due device reads its run history | Handwritten | Lean decides one device and TLA+ has no sleep or wake, so no model checks that the clock never sleeps past a due that can start. | `a_due_device_whose_run_dangles_ends_no_rest` |
 | Writing the run row before execution and advancing the due in the same transaction | Handwritten | Transaction and file behavior is outside the model. | The process test that a crash after start but before finish leaves an uncertain row and no second run |
 
 ## Recommendation

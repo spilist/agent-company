@@ -189,4 +189,10 @@ fn a_due_device_whose_run_dangles_ends_no_rest() {
         rest(&db, 1000, &devices).unwrap(),
         Some(Duration::from_secs(60))
     );
+    // Before any due no run history is read: this connection has no tables at all.
+    let bare = Connection::open_in_memory().unwrap();
+    assert_eq!(
+        rest(&bare, 1000, &devices[1..]).unwrap(),
+        Some(Duration::from_secs(60))
+    );
 }
