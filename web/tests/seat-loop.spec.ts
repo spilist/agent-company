@@ -79,6 +79,8 @@ test('an untouched seat form follows another writer but an older edit cannot rep
     const response = await refused;
     expect(response.request().postDataJSON().command).toMatchObject({ operation: 'seat_loop', expected: 2, enabled: false });
     expect(response.status()).toBe(409);
+    await expect(page.getByText(/Seat loop changed since this page loaded/)).toBeVisible();
+    await page.waitForEvent('requestfinished', request => request.url().endsWith('/api/state'));
     await expect(seatHead(page)).toContainText(/On, skipping codex/);
     expect(fixture.show().seat).toMatchObject({ enabled: true, skip: ['codex'], version: 3 });
   } finally {
