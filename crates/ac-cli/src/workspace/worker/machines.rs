@@ -16,6 +16,7 @@ use std::{
 mod facts;
 mod history;
 pub(super) mod host;
+pub(in crate::workspace) use host::retire;
 pub(super) mod network;
 pub(super) mod peer;
 pub(super) mod pull;

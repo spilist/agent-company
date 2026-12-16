@@ -9,21 +9,20 @@ fn typed(peer: &Peer, session: &str) -> usize {
     peer.stand.posts(200).iter().filter(|p| p["expect_session_id"] == session).count()
 }
 
-fn take_and_report(w: &Workspace, name: &str, task: &str) {
-    w.apply(&format!("{name}-take"), name, json!({"operation":"take","task":task,"expected":w.basis_for(task)}));
+pub(super) fn report(w: &Workspace, name: &str, task: &str) {
     // An OpenCode worker reports only after acknowledging the task's opening words.
     let view = w.show();
     let comments = view["comments"].as_array().unwrap();
     let original = comments.iter().find(|c| c["thread"] == task).unwrap();
     w.apply(&format!("{name}-read"), name, json!({"operation":"acknowledge","thread":task,"comment":original["id"],"digest":original["source"]["snapshot"]}));
-    let tasks = w.show()["journal"]["tasks"].clone();
+    let tasks = &view["journal"]["tasks"];
     let sortie = tasks.as_array().unwrap().iter().find(|t| t["id"] == task).unwrap()["current_sortie"].clone();
     w.apply(&format!("{name}-report"), name, json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":"Reported and committed.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
 }
 
 #[test]
 fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_work() {
-    let w = controller(&["fixture"], &["second"]);
+    let mut w = controller(&["fixture"], &["second"]);
     let peer = Peer::new(&w);
     switch(&w, "on", true, &["codex"], 0);
     let tree = |n: u32| peer.root.join(format!("slots/{n}/tree"));
@@ -36,21 +35,19 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
     let started = peer.step(&w)["reserve"].clone();
     assert_eq!((started["act"].clone(), started["task"].clone(), started["agent"].clone()), (json!("started"), json!(TASK), json!("opencode")), "{started}");
     let a = started["name"].as_str().unwrap().to_owned();
-    // The next tick follows A and is answered A's replayed reservation: no second window or slot.
-    let replay = peer.step(&w);
-    assert_eq!((entry(&replay, &a)["act"].clone(), replay["reserve"]["act"].clone()), (json!("wait"), json!("following")), "{replay}");
-    assert_eq!(peer.stand.posts(201).len(), 1);
-    assert_eq!(ledger(&w).len(), 1);
     fs::write(tree(1).join(".worker/.ac/agent"), "180").unwrap();
     peer.stand.set(vec![opencode("%5", 180, 1, "running", false)]);
     let registered = peer.step(&w);
-    assert_eq!((entry(&registered, &a)["act"].clone(), registered["reserve"]["act"].clone()), (json!("register"), json!("busy")), "{registered}");
-    // A reports and commits; main revises the task and takes its conversation back, and then
+    assert_eq!(entry(&registered, &a)["act"], "register", "{registered}");
+    // A reports and commits; main revises the task while A still has the conversation, and then
     // Overlord cannot read A's input box.
-    take_and_report(&w, &a, TASK);
+    let original = json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)});
+    w.apply("take", &a, original.clone());
+    report(&w, &a, TASK);
     w.apply("revise", "commander", json!({"operation":"revise","task":TASK,"expected":w.basis_for(TASK),"title":"Peer work","requirements":"Reports again.","consumer":"commander","reason":"Main revised it"}));
-    let mine = thread(&w.show(), TASK);
-    w.apply("back", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":mine["generation"],"session":a}));
+    let retake = json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)});
+    w.reject("before", &a, retake.clone());
+    restart(&mut w);
     peer.stand.set(vec![opencode("%5", 180, 1, "idle", true), shell("%5", 81, 2)]);
     let before = typed(&peer, "native-180");
     // With every slot taken the peer asks for nothing.
@@ -66,6 +63,8 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
     assert_eq!((held["act"].clone(), held["standing"].clone(), held["reported"].clone()), (json!("wait"), json!("finishing"), json!(true)), "the hold stays visible: {next}");
     let b_start = next["reserve"].clone();
     assert_eq!((b_start["act"].clone(), b_start["task"].clone()), (json!("started"), json!(SECOND)), "{next}");
+    w.apply("take", &a, original);
+    w.reject("after", &a, retake);
     let b = b_start["name"].as_str().unwrap().to_owned();
     // A's reservation still fences its revised task: nothing on the controller can start it.
     let hand = Command::new(env!("CARGO_BIN_EXE_ac")).args(["worker", "start"]).arg(&w.store).arg(&w.endpoint).arg(w.credential(MAIN))
@@ -123,4 +122,39 @@ fn a_reported_worker_held_on_unreadable_input_blocks_neither_its_peer_nor_new_wo
     assert!(!lost.status.success(), "{lost_tick}");
     assert_eq!((entry(&lost_tick, &b)["act"].clone(), lost_tick["reserve"]["act"].clone(), lost_tick["reserve"]["task"].clone()), (json!("look"), json!("look"), json!(SECOND)), "{lost_tick}");
     assert_eq!(peer.stand.posts(201).len(), windows, "no second window for one task");
+}
+
+#[test]
+fn cancellation_returns_authority_but_keeps_the_live_slot() {
+    let mut w = controller(&["fixture"], &["second"]);
+    let peer = Peer::new(&w);
+    switch(&w, "on", true, &[], 0);
+    peer.stand.set(vec![peer.shell()]);
+    let start = peer.step(&w);
+    let name = start["reserve"]["name"].as_str().unwrap();
+    let files = peer.slot().join("tree/.worker/.ac");
+    fs::write(files.join("agent"), "123").unwrap();
+    let pane = |state: &str| pane("%5", "codex", "native-a", state, json!({"pid":123,"started":6,"cwd":peer.slot(),"task":{"finished_at":1}}));
+    peer.stand.set(vec![pane("running")]);
+    assert_eq!(peer.follow(&w)["act"], "register");
+    w.apply("take",name,json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
+    w.apply("cancel","commander",json!({"operation":"cancel","task":TASK,"expected":w.basis_for(TASK),"reason":"Stop this task"}));
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("extra","commander",json!({"operation":"grant","session":name,"scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Independent work grant"}));
+    peer.stand.set(vec![pane("idle")]);
+    let held = peer.step(&w);
+    assert_eq!(held["reserve"]["act"], "busy", "{held}");
+    assert_eq!(thread(&w.show(),TASK)["session"], MAIN);
+    w.apply("remove","commander",json!({"operation":"revoke","grant":"extra","reason":"No remaining authority"}));
+    restart(&mut w);
+    peer.stand.set(vec![pane("idle"), super::pane("%5","shell","","running",json!({"pid":78,"started":7,"cwd":peer.root.join("slots/2/tree")}))]);
+    let next = peer.step(&w);
+    assert_eq!(next["reserve"]["task"], SECOND, "{next}");
+    assert_eq!(entry(&next,name)["act"], "wait");
+    assert_eq!(typed(&peer, "native-a"), 0);
+    assert!(files.exists());
+    peer.stand.set(vec![]);
+    fs::write(files.join("status"), "0").unwrap();
+    let released: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
+    assert_eq!(entry(&released,name)["act"], "release", "{released}");
 }

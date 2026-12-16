@@ -1,7 +1,7 @@
 //! One tick on a peer: follow the worker this machine started, or reserve one ready task from
 //! the controller and start a CLI for it. Every act that needs workspace authority goes to the
 //! controller through COMMAND; the peer keeps only the started worker's own key.
-use super::{Result, network, overlord, rotation, rules, seat, survey};
+use super::{Result, network, overlord, retire, rotation, rules, seat, survey};
 use crate::{
     slots,
     workspace::{
@@ -101,25 +101,6 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
     Ok(())
 }
 
-/// TASK's journal document, absent for an unknown task.
-pub(super) fn task_document(
-    db: &rusqlite::Connection,
-    task: &str,
-) -> Result<Option<crate::journal::types::Task>> {
-    let document: Option<String> = db
-        .query_row("SELECT document FROM tasks WHERE id = ?1", [task], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    Ok(document.map(|d| serde_json::from_str(&d)).transpose()?)
-}
-
-/// Whether SESSION reported TASK. The peer's `follow` and the controller's `reserve` read this one
-/// fact, so they cannot disagree on whether a worker only retires.
-pub(super) fn reported(task: Option<&crate::journal::types::Task>, session: &str) -> bool {
-    task.is_some_and(|t| t.reports.iter().any(|r| r.actor == session))
-}
-
 /// What `follow` reads about its own worker, served as `/worker-facts?task=TASK` for the session
 /// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
 /// the answer stays about a hundred bytes however many tasks and comments the workspace holds.
@@ -139,7 +120,8 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
             .flatten())
     };
     let target = format!("task:{task}");
-    let task = task_document(&tx, task)?;
+    let revoked = retire::revoked(&tx, session, task)? == Some(true);
+    let task = retire::task_document(&tx, task)?;
     let assigned = "SELECT id FROM workspace_threads WHERE session = ?1 AND target_key = ?2";
     let registered = text(
         "SELECT document FROM workspace_sessions WHERE id = ?1",
@@ -150,10 +132,19 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     let mut facts = json!({
         "grant": text("SELECT id FROM workspace_grants WHERE id = ?1", &[&format!("{session}-grant")])?.is_some(),
         "taken": task.as_ref().is_some_and(|t| t.sorties.iter().any(|s| s.owner == session)),
-        "reported": reported(task.as_ref(), session),
+        "reported": retire::reported(task.as_ref(), session),
         "assigned": text(assigned, &[session, &target])?.is_some(),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
+    let cancelled = task
+        .as_ref()
+        .is_some_and(|t| t.state.phase == crate::journal::generated::Phase::Cancelled);
+    if cancelled
+        || revoked
+        || (facts["reported"] == true && task.as_ref().is_some_and(|t| retire::active(t, session)))
+    {
+        facts["retiring"] = json!(true);
+    }
     if registered.is_some_and(|s| s.engine == "opencode") {
         facts["sortie"] = json!(outcome::active(&serde_json::to_value(&task)?, session));
         if let Some(task) = task {
@@ -173,17 +164,24 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
 #[derive(serde::Deserialize)]
 pub(in crate::workspace) struct Observed {
     task: String,
+    retirement: Option<bool>,
 }
 
 /// GET handler for `/worker-facts`: [`own_facts`] of the presented key's session, never another's.
 pub(in crate::workspace) async fn serve_facts(
     State(app): State<Arc<App>>,
     Extension(Actor(actor)): Extension<Actor>,
-    Query(Observed { task }): Query<Observed>,
+    Query(Observed { task, retirement }): Query<Observed>,
 ) -> ApiResult {
     blocking(move || {
         crate::journal::store::validate_key(&task)?;
-        own_facts(&app.root, &actor, &task)
+        let facts = own_facts(&app.root, &actor, &task)?;
+        // Older peers might type exit into an idle cancelled worker, or
+        // release its slot on a missed listing. They still run discovery.
+        if facts["retiring"] == true && retirement != Some(true) {
+            return Err("Update the peer before cleaning up this cancelled worker".into());
+        }
+        Ok(facts)
     })
     .await
 }
@@ -209,7 +207,8 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         true => {
             let task = record["task"].as_str().unwrap_or_default();
             crate::journal::store::validate_key(task)?;
-            client::json_call(endpoint, &key, &format!("worker-facts?task={task}"), None)?
+            let route = format!("worker-facts?task={task}&retirement=true");
+            client::json_call(endpoint, &key, &route, None)?
         }
         false => Value::Null,
     };
@@ -228,7 +227,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         assigned: seen["assigned"] == true,
         alive: agent.is_some(),
     };
-    let standing = generated::stand(&facts);
+    let standing = generated::peer_stand(&facts, seen["retiring"] == true);
     outcome::Check {
         record: &record,
         agent,

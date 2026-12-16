@@ -183,6 +183,7 @@ pub enum Standing {
     Unseen,
     Finished,
     Finishing,
+    Retiring,
     Quit,
     Stalled,
     Working,
@@ -244,6 +245,26 @@ pub fn stand(f: &Facts) -> Standing {
         Standing::Stalled
     } else {
         Standing::Working
+    }
+}
+
+/// Cancellation never authorizes input. Only a recorded exit and a missing
+/// pane together can release the recalled peer, subject to the clean tree check.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_stand(f: &Facts, retiring: bool) -> Standing {
+    if retiring {
+        if !f.gone {
+            Standing::Retiring
+        } else if !f.exited {
+            Standing::Vanished
+        } else if f.dirty {
+            Standing::LeftWork
+        } else {
+            Standing::Released
+        }
+    } else {
+        stand(f)
     }
 }
 
@@ -313,6 +334,7 @@ pub fn standing_act(x: Standing) -> Act {
         Standing::Finished => Act::Exit,
         Standing::Unseen => Act::Wait,
         Standing::Finishing => Act::Wait,
+        Standing::Retiring => Act::Wait,
         Standing::Working => Act::Wait,
         _ => Act::Look,
     }
@@ -332,6 +354,7 @@ pub fn standing_says(x: Standing) -> String {
         Standing::Seen => "Registering the session overlord reports".to_owned(),
         Standing::Unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same".to_owned(),
         Standing::Finished => "Typing the exit text: the work is reported or nothing was taken".to_owned(),
+        Standing::Retiring => "Waiting: the peer keeps its slot until its agent exits".to_owned(),
         Standing::Finishing => "Waiting: the work is reported and the agent is still in its turn".to_owned(),
         Standing::ExitPending => "Look: exit reserved, child exit unconfirmed. Check the worker before acting.".to_owned(),
         Standing::Quit => "Look: the agent exited without a report".to_owned(),
@@ -385,6 +408,7 @@ impl crate::test_lean::Case for Standing {
             "Unseen" => Self::Unseen,
             "Finished" => Self::Finished,
             "Finishing" => Self::Finishing,
+            "Retiring" => Self::Retiring,
             "Quit" => Self::Quit,
             "Stalled" => Self::Stalled,
             "Working" => Self::Working,
@@ -405,6 +429,7 @@ impl crate::test_lean::Case for Standing {
             Self::Unseen => serde_json::json!(["Unseen"]),
             Self::Finished => serde_json::json!(["Finished"]),
             Self::Finishing => serde_json::json!(["Finishing"]),
+            Self::Retiring => serde_json::json!(["Retiring"]),
             Self::Quit => serde_json::json!(["Quit"]),
             Self::Stalled => serde_json::json!(["Stalled"]),
             Self::Working => serde_json::json!(["Working"]),
@@ -461,6 +486,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "displaced" => displaced(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "trust_alert" => trust_alert(&<Facts>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "stand" => stand(&<Facts>::read(&args[0])).show(),
+        "peer_stand" => peer_stand(&<Facts>::read(&args[0]), Case::read(&args[1])).show(),
         "restart_standing" => restart_standing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "limit_alert" => limit_alert(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<String>::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "limit_notice" => limit_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),

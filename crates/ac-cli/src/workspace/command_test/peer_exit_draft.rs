@@ -10,11 +10,6 @@ use super::super::super::delivery::worker_helpers::peer_entry as entry;
 
 #[test]
 fn a_reported_opencode_worker_keeps_its_slot_until_a_person_quits_it() {
-    check_quit(false);
-    check_quit(true);
-}
-
-fn check_quit(returned: bool) {
     let w = controller(&["fixture"], &[]);
     let peer = Peer::new(&w);
     switch(&w, "on", true, &["codex"], 0);
@@ -39,20 +34,16 @@ fn check_quit(returned: bool) {
     assert_eq!(before["act"], "look", "{before}");
     assert!(before["says"].as_str().is_some_and(|s| !s.trim().is_empty()), "{before}");
     assert_eq!(peer.stand.posts(409).len(), 0, "nothing is asked to be typed before the report");
-    let view = w.show();
-    let original = view["comments"].as_array().unwrap().iter().find(|c| c["thread"] == TASK).unwrap().clone();
-    w.apply("read", &name, json!({"operation":"acknowledge","thread":TASK,"comment":original["id"],"digest":original["source"]["snapshot"]}));
-    let tasks = w.show()["journal"]["tasks"].clone();
-    let sortie = tasks.as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["current_sortie"].clone();
-    w.apply("report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"Reported.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
-    if returned {
-        // Main takes the conversation back, as after every report it reviews.
-        w.apply("revise", "commander", json!({"operation":"revise","task":TASK,"expected":w.basis_for(TASK),"title":"Peer work","requirements":"Reports again.","consumer":"commander","reason":"Main revised it"}));
-        let mine = thread(&w.show(), TASK);
-        w.apply("back", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":mine["generation"],"session":name}));
-    }
-    // After it, every tick asks for the exit, is refused, types nothing and keeps the slot.
+    super::retire::report(&w, &name, TASK);
+    // Exercise the missing listing on both sides of the route change in one session.
     for tick in 1..=2 {
+        if tick == 2 {
+            // Main takes the conversation back, as after every report it reviews.
+            w.apply("revise", "commander", json!({"operation":"revise","task":TASK,"expected":w.basis_for(TASK),"title":"Peer work","requirements":"Reports again.","consumer":"commander","reason":"Main revised it"}));
+            let mine = thread(&w.show(), TASK);
+            w.apply("back", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":mine["generation"],"session":name}));
+        }
+        peer.stand.set(vec![opencode("idle")]);
         let held = peer.tick(&w);
         let tick_json: Value = serde_json::from_slice(&held.stdout).unwrap();
         assert!(!held.status.success(), "a held worker needs a person: {tick_json}");
@@ -63,17 +54,17 @@ fn check_quit(returned: bool) {
         // Each exit asked Overlord's guard, which is what keeps a draft: the real daemon refuses it.
         let asked = peer.stand.posts(409).last().cloned().unwrap();
         assert_eq!((asked["expect_session_id"].clone(), asked["expect_idle"].clone()), (json!("native-180"), json!(true)), "{asked}");
+        assert!(!files.join("exit").exists());
+        assert_eq!(ledger(&w).iter().map(|(_, _, s)| s.clone()).collect::<Vec<_>>(), ["registered"]);
+        // A listing without the pane, as a tmux error gives while OpenCode still runs, releases nothing.
+        assert_eq!(thread(&w.show(), TASK)["session"], if tick == 2 { MAIN } else { name.as_str() });
+        peer.stand.set(vec![]);
+        let missing: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
+        assert_eq!(entry(&missing, &name)["reported"], true, "{missing}");
+        assert_eq!(entry(&missing, &name).get("status"), Some(&Value::Null), "{missing}");
+        assert_eq!(entry(&missing, &name)["says"], "Look: the pane is gone and no exit was typed", "{missing}");
+        assert_eq!(ledger(&w).iter().map(|(_, _, s)| s.clone()).collect::<Vec<_>>(), ["registered"]);
     }
-    assert!(!files.join("exit").exists());
-    assert_eq!(ledger(&w).iter().map(|(_, _, s)| s.clone()).collect::<Vec<_>>(), ["registered"]);
-    // A listing without the pane, as a tmux error gives while OpenCode still runs, releases nothing.
-    assert_eq!(thread(&w.show(), TASK)["session"], if returned { MAIN } else { name.as_str() });
-    peer.stand.set(vec![]);
-    let missing: Value = serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
-    assert_eq!(entry(&missing, &name)["reported"], true, "{missing}");
-    assert_eq!(entry(&missing, &name).get("status"), Some(&Value::Null), "{missing}");
-    assert_eq!(entry(&missing, &name)["says"], "Look: the pane is gone and no exit was typed", "{missing}");
-    assert_eq!(ledger(&w).iter().map(|(_, _, s)| s.clone()).collect::<Vec<_>>(), ["registered"]);
     // The person quits OpenCode with work left in the slot: `enter` writes the status and the
     // window, which runs it by exec, ends with it. The slot is held and the look says why.
     fs::write(files.join("status"), "0").unwrap();
