@@ -409,11 +409,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 },
             )
         }
-        Command::ReturnThread {
-            thread,
-            generation,
-            session,
-        } => threads::return_to_main(db, thread, *generation, session),
+        Command::ReturnThread { .. } => threads::return_to_main(db, root, &request.command),
         Command::Assign {
             thread,
             generation,

@@ -162,6 +162,25 @@ pub(in crate::workspace) fn check_recall(
     Err("Peer cancellation or assignment changed".into())
 }
 
+/// A revision between Revoke and ReturnThread preserves the route generation.
+/// Check the task again in the return transaction before moving its conversation.
+pub(in crate::workspace) fn check_return(
+    db: &Connection,
+    root: &Path,
+    name: &str,
+    thread: &str,
+) -> Result<()> {
+    if let Some(row) = reservation(root, name)?
+        && row.task == thread
+        && revoked(db, name, thread)? == Some(true)
+        && let Some(task) = task_document(db, thread)?
+        && eligible(db, &row, &task)?
+    {
+        return Ok(());
+    }
+    Err("Peer cancellation or revocation changed".into())
+}
+
 impl Controller<'_> {
     pub(super) fn recall(&self, db: &Connection, row: &Reservation) -> Result<()> {
         let Some(task) = task_document(db, &row.task)? else {
@@ -178,7 +197,7 @@ impl Controller<'_> {
         }
         if let Some(generation) = generation {
             self.command(format!("{name}-cancel-return-{generation}"),
-                json!({"operation":"return_thread","thread":row.task,"session":name,"generation":generation}))?;
+                json!({"operation":"return_thread","thread":row.task,"session":name,"generation":generation,"peer_recall":true}))?;
         }
         Ok(())
     }

@@ -97,6 +97,7 @@ Revoke(t) == /\ row[t] = "registered" /\ phase[t] = "cancelled" /\ ~reported[t]
              /\ grant' = [grant EXCEPT ![t] = "revoked"]
              /\ UNCHANGED peer /\ UNCHANGED <<reported, phase, routed>>
 Unroute(t) == /\ row[t] = "registered" /\ grant[t] = "revoked" /\ routed[t]
+              /\ phase[t] = "cancelled"
               /\ routed' = [routed EXCEPT ![t] = FALSE]
               /\ UNCHANGED peer /\ UNCHANGED <<reported, phase, grant>>
 Regrant(t) == /\ row[t] = "registered" /\ grant[t] = "revoked"
