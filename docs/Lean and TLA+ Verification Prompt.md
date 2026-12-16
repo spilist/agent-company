@@ -1,0 +1,120 @@
+Use this prompt when designing a feature, changing a protocol or deciding which tests to delete.
+Copy the whole file into a design review and supply the user outcome, the implementation revision and the tests under consideration.
+
+## Start with a claim someone can disprove
+
+Describe what the user must observe and give one failure that could still produce a green build.
+Trace the request from input through storage, retries, external effects and the result a second session sees.
+Name the component that decides each step and the component that performs it.
+State what is unknown and what would resolve it.
+
+Give each rule one executable definition.
+Generate the implementation, reference tables and examples from it where practical.
+Derive documentation from the same source or link each claim to its precise definition and assumptions.
+Keep the human statement of intent independently reviewable so a mistaken rule cannot validate itself.
+Make stale generated output fail the build.
+
+## Divide the proof obligations
+
+| Question | Evidence to produce | Limit to state |
+| --- | --- | --- |
+| Which inputs permit this action? | A Lean 4 definition and an equivalence theorem over all valid inputs | How raw inputs become typed values |
+| Which event orders are safe? | A TLA+ initial state, next-state relation and safety invariants | Which crashes, retries and other actors are modeled |
+| Who eventually makes progress? | A temporal property with explicit scheduling and environment assumptions | Which runs fairness excludes |
+| Does the shipped program follow those rules? | A refinement argument, generated code or a checked correspondence at the adapter | Remaining handwritten translations and runtime assumptions |
+| What does the user actually receive? | The smallest real execution that can falsify an uncovered assumption | Platform, revision and observable effect |
+
+A closed inductive type excludes other constructors inside Lean.
+Malformed bytes can still reach a decoder.
+An unproved proposition remains open.
+Report a TLC model check with its constants, bounds, constraints and checked properties.
+A successful finite run covers the explored model instance.
+State separately which claims have proofs for arbitrary inputs or system sizes.
+
+## Connect one step across both models and the program
+
+Write down a mapping from concrete records to abstract state, including version, owner, time unit and request identity.
+For every legal initial record show that its image satisfies Init.
+For each implementation step show that its image takes an allowed Next step or leaves the abstract state unchanged.
+Explain why invisible steps cannot continue forever when claiming progress.
+Check that every external action the implementation can emit has the same precondition and effect in the model.
+Split a write and a remote call wherever a crash can separate them.
+
+Use the same transition definition to generate both sides when possible.
+Otherwise compare enabled actions and resulting states over a shared finite domain and record the remaining proof gap.
+Test a deliberately changed guard in one consumer to make sure the comparison detects drift.
+
+## Make time, resources and external failures explicit
+
+Write an assume-guarantee contract for each boundary.
+Quantify over every trace allowed by the assumptions.
+Include delayed, duplicated, reordered and lost replies, restarts and storage failures.
+State the safety property that survives an outage and the extra assumption needed to resume.
+
+- **Time.** Identify the clock, observation interval, reset event and deadline.
+  Eventual scheduling alone gives no numerical deadline.
+  If eligibility starts at T, observations are at most P apart and processing takes at most C, show why the response occurs by T + P + C while eligibility persists.
+  Include queueing in the bound or expose it as unbounded.
+- **Resources.** Define a cost function over input size, live entries and retries.
+  Prove bounds on steps, peak live bytes or calls, including cleanup.
+  Separate amortized cost from worst-case latency.
+  Claim worst-case execution time (WCET) only with a justified machine and scheduling model.
+- **Encoding.** Prove `decode (encode x) = some x` for valid values.
+  Specify how to handle malformed, oversized and older inputs.
+  If canonical bytes matter, prove the reverse direction on accepted canonical encodings.
+- **Effects.** After a lost reply, distinguish unknown completion from confirmed failure.
+  Require a durable idempotency key honored by the receiver or reconcile the effect before retrying.
+  If neither is possible, stop and name the evidence needed to resume.
+
+List the trusted computing base (TCB) for each claim.
+Inspect Lean theorem dependencies with `#print axioms`, reject `sorry` and explain each accepted axiom.
+Identify where the kernel, generators, compiler, runtime, foreign calls, OS, storage or hardware enter the argument.
+Keep an independent check at each material gap.
+A measured latency can refute a proposed bound but cannot establish a universal one.
+
+## Try to break the argument
+
+Suppose a fallback becomes eligible after twenty minutes of uninterrupted silence on the same version.
+Let `empty` mean that all required reads succeeded and returned no discussion throughout the interval.
+A failed read breaks the evidence for silence.
+
+Proving that approval requires sufficient elapsed time and showing that exactly twenty minutes works still permits a faulty equality check.
+It rejects the first observation one millisecond late.
+Require both directions of the rule.
+
+```lean
+def eligible (same empty : Bool) (ms : Nat) : Bool :=
+  same && empty && decide (ms ≥ 1200000)
+
+theorem eligible_iff (same empty : Bool) (ms : Nat) :
+    eligible same empty ms = true ↔
+      same = true ∧ empty = true ∧ ms ≥ 1200000 := by
+  simp [eligible, and_assoc]
+
+#print axioms eligible_iff
+```
+
+Change the implementation threshold to equality and verify that the proof fails.
+Then let the TLA+ environment replace the version, lose a reply or insert a comment between reads.
+Check that the observation window resets and that a stable eligible request can progress.
+If observations are intermittent, explain how an intervening edit is detected or narrow the guarantee to observed silence.
+Keep a real adapter check that a failed read cannot become an empty result.
+The Boolean theorem assumes its inputs are truthful.
+
+## Decide what to delete
+
+For each test, name the fault it catches and the exact theorem, model property or boundary observation that would catch the same fault after deletion.
+Remove duplicated examples when the stronger claim covers their domain, the implementation is connected to that claim and the replacement detects the fault.
+Keep the smallest witness for any remaining gap, including a mismatch between intent and specification.
+Run the fault against the reduced suite and restore coverage if it escapes.
+Reopen the decision when the rule, translation, environment or shipped revision changes.
+
+## Return a decision another engineer can audit
+
+- **Outcome and revision** — What must the user see, and which build was checked?
+- **Claim and owner** — Where is the rule defined, and which artifacts consume it?
+- **Evidence** — Which theorems, model bounds, assumptions, commands and real observations support the claim?
+- **Counterexample** — Which mutation or event ordering failed, and what detected it?
+- **Deletion** — Which checks disappeared, which remain and what fault would escape without each one?
+- **Cost** — Compare elapsed time, machine work, handwritten lines, false alarms and missed faults on the same workload.
+- **Open boundary** — What remains unknown, who can act and what observation allows progress?
