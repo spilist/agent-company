@@ -17,7 +17,7 @@ Smaller operating answers that workers would otherwise stop to ask are kept as [
 The [discussion summary](<design/Initial Design Discussion.md>) records the choices and corrections; it is not a verbatim transcript.
 Each decision links its specific basis; typed relationships in frontmatter connect decisions, while claim-level evidence can use rich links under the [relation contract](<../crates/ac-cli/src/docs/Relation Contract.md>).
 Use `ac docs graph --json docs` for the derived relationships and their originating declarations.
-The [roadmap](Roadmap.md) owns upcoming work; [development](Development.md) describes executable tools.
+The [roadmap](Roadmap.md) owns the end picture and mission order; [development](Development.md) describes executable tools.
 
 ## Implementation language
 

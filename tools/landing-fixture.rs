@@ -8,7 +8,6 @@ use std::{
     path::Path,
     process::exit,
 };
-
 fn append(path: &Path) -> fs::File {
     fs::OpenOptions::new()
         .create(true)
@@ -16,7 +15,6 @@ fn append(path: &Path) -> fs::File {
         .open(path)
         .unwrap()
 }
-
 fn record_request(dir: &Path, name: &str) -> ! {
     let path = dir.join(name);
     let pending = path.with_extension("pending");
@@ -28,7 +26,6 @@ fn record_request(dir: &Path, name: &str) -> ! {
     fs::rename(pending, path).unwrap();
     exit(1);
 }
-
 fn github(dir: &Path, args: &[&str]) {
     let [
         "api",
@@ -53,6 +50,8 @@ fn github(dir: &Path, args: &[&str]) {
         exit(1);
     }
     let key = match (*method, path, rest) {
+        ("GET", "pulls/7/reviews?per_page=1", []) => "reviews",
+        ("GET", "pulls/7/comments?per_page=1", []) => "inline",
         ("GET", query, []) if queue && query.starts_with("pulls?") => {
             let branch = query
                 .split_once("%3A")
@@ -114,17 +113,17 @@ fn github(dir: &Path, args: &[&str]) {
         ("GET", "actions/runs/8/attempts/1/jobs?per_page=100", []) => "original-jobs",
         ("GET", "actions/runs/8/jobs?per_page=100", []) => "push",
         ("PUT", "pulls/7/merge", ["--input", "-"]) => {
-            let hold = if queue {
-                "builtin-checkout/.git/ac-landing-pending"
-            } else {
-                "hold"
-            };
+            let pending = "builtin-checkout/.git/ac-landing-pending";
+            let hold = if queue { pending } else { "hold" };
             assert!(dir.join(hold).metadata().unwrap().len() > 0);
             record_request(dir, "sent");
         }
         _ => panic!("unexpected gh request {args:?}"),
     };
     print!("{}", fs::read_to_string(dir.join(key)).unwrap());
+    if key == "inline" && dir.join("sent").exists() {
+        writeln!(append(&dir.join("inline-reads")), "read").unwrap();
+    }
     if key == "comments" && dir.join("next-comments").exists() {
         fs::rename(dir.join("next-comments"), dir.join(key)).unwrap();
     }
@@ -311,6 +310,7 @@ fn build(program: &str, args: &[&str]) {
     }
 }
 
+const READING: &str = r#"[{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]}]"#;
 fn screen(root: &Path, program: &str, args: &[&str]) {
     match (program, args) {
         ("cargo", ["build", ..]) => {
@@ -319,7 +319,7 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
                 exit(1);
             }
             fs::create_dir_all("target/debug").unwrap();
-            std::os::unix::fs::symlink(root.join("screen-ac"), "target/debug/ac").unwrap();
+            fs::copy(root.join("screen-ac"), "target/debug/ac").unwrap();
         }
         ("npm", ["ci", "--ignore-scripts"]) => (),
         ("npm", ["run", "workspace"]) => {
@@ -329,7 +329,7 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
         ("node", [driver]) => {
             assert_eq!(
                 Path::new(driver),
-                root.join("builtin-checkout/web/look.mjs")
+                root.join("builtin-checkout/web/playwright.config.ts")
             );
             let out = std::path::PathBuf::from(env::var_os("AC_LOOK_OUTDIR").unwrap());
             if root.join("pause-driver").exists() {
@@ -337,9 +337,8 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
                 eprintln!("fixture browser unavailable");
                 exit(1);
             }
-            fs::create_dir_all(&out).unwrap();
-            for file in fs::read_dir(root.join("photos")).unwrap() {
-                let file = file.unwrap();
+            fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), READING).unwrap();
+            for file in fs::read_dir(root.join("photos")).unwrap().flatten() {
                 fs::copy(file.path(), out.join(file.file_name())).unwrap();
             }
             if out.ends_with("after") {

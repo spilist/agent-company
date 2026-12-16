@@ -70,3 +70,21 @@ The long-field probe also found a 242 px text area inside 166 visible pixels wit
 Only a capped editor needs to follow appends to the bottom.
 The browser test now checks the scroll position as well as the height.
 In a separate control with content sizing disabled, both engines grew from 42 to 108 px internally, shrank to 42 px and rewrapped from 63 to 85 px when narrowed.
+
+## A refresh between edits
+
+After a typing burst the [conversation test](../../../web/tests/mobile-conversation.spec.ts) sometimes saw the same six letters saved twice before the next letter.
+On 20e5194e, receiving a reply between edits and flushing on page hide reproduced the extra storage write.
+A second Chromium tab saved “Other” during the pause. The idle editor replaced it with “aaaaaa”.
+
+[Composer](../../../web/src/Composer.svelte) read the thread prop directly in its save effect.
+Refreshing the thread could schedule that effect without an edit.
+The editor now derives the boolean that controls batching, so replacing the thread with the same kind of destination does not schedule a save.
+The storage key still distinguishes conversations and reports.
+The existing write count caught this only when a refresh happened during the test. The test now waits for a reply and flushes before the next edit.
+This browser scheduling boundary needs a real storage observer. It adds no domain rule or timer.
+
+With the change the burst saved once before the second edit and the idle editor preserved “Other”.
+The separate two-tab probe used the same thread key and a new page in the same browser context.
+Both ran in a slot with isolated HOME /tmp/home and PATH /guard:/usr/bin:/bin.
+This covers a mounted editor, including the shared save path for report replies. Initial restoration, concurrent edits and interrupted sends have separate ordering concerns.

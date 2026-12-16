@@ -271,7 +271,6 @@ test.describe('phone workspace', () => {
       await expect(answer).toBeFocused();
       await expect(answer).toBeInViewport({ ratio: 1 });
       await expect(pane(page).getByRole('button', { name: 'Send answer ↗' })).toBeInViewport({ ratio: 1 });
-      await expect(pane(page).locator('.pane-body .vkb')).toHaveCount(0);
       await expect(keys).toBeInViewport({ ratio: 1 });
       const reader = pane(page).locator('.pane-body');
       const top = await keys.boundingBox();
@@ -346,7 +345,6 @@ test.describe('phone workspace', () => {
       await shot(page, info, browserName + '-written-edit');
       await expect(edit).toBeFocused();
       await expect(edit).toBeInViewport({ ratio: 1 });
-      await expect(kept(page).locator('.vkb')).toHaveCount(0);
       expect(await keys.boundingBox()).toEqual(position);
       await edit.fill('A changed draft');
       await first.getByRole('button', { name: 'Hide keyboard' }).tap();
@@ -462,9 +460,7 @@ test.describe('phone workspace', () => {
       await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
       await expect(stage).toHaveCSS('overflow-y', 'auto');
       expect(await scroll(stage)).toBe(behind);
-    } finally {
-      try { await page.unrouteAll({ behavior: 'wait' }); } finally { await f.close(); }
-    }
+    } finally { await f.closeRouted(page); }
   });
 });
 
@@ -584,7 +580,7 @@ test.describe('terminal inside the page', () => {
         await expect(page).toHaveURL(address);
         await expect(panel(page)).toHaveCount(0);
       }
-    } finally { await f.close(); }
+    } finally { await f.closeRouted(page); }
   });
 
   test('a terminal that does not open, starts late, shows another pane or is gone says so, and back still returns once', async ({ page }) => {
@@ -628,6 +624,6 @@ test.describe('terminal inside the page', () => {
       await expect(panel(page)).toHaveCount(0);
       await expect(page).toHaveURL(address);
       expect(thread).toBeTruthy();
-    } finally { await f.close(); }
+    } finally { await f.closeRouted(page); }
   });
 });

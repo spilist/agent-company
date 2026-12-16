@@ -995,21 +995,12 @@ body.split-resizing iframe {
 .markdown li.task > p {
   display: inline;
 }
-.markdown a,
-.markdown .md-wikilink {
+.markdown a {
   color: var(--ink-84-60);
   text-decoration: underline;
   text-decoration-color: var(--ink-70-60-a32);
   text-underline-offset: 3px;
   text-decoration-thickness: 1px;
-}
-.markdown .md-wikilink {
-  display: inline;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  cursor: pointer;
 }
 .markdown hr {
   width: 48px;

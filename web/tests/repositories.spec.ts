@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { products } from '../src/products.ts';
 import { Fixture } from './workspace-fixture.ts';
 
@@ -158,6 +160,48 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
   const phone = width === 390;
   test.use({ viewport: { width, height: phone ? 844 : 800 }, hasTouch: phone, isMobile: phone, colorScheme: phone ? 'dark' : 'light' });
 
+  test('reconnect a reader after its first board request fails', async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      await f.connect(page);
+      const thread = await f.say(page, 'Read this conversation.');
+      await f.enroll();
+      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
+        title: 'Reader guide', markdown: 'Read this guide.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
+      const wiki = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+      const question = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis,
+        body: 'Read this decision?', options: ['Yes'], respondent: 'commander', affects: [], supersedes: null });
+      // A polling tick must never make an inert Reconnect button pass.
+      await page.clock.install();
+      await page.clock.pauseAt(new Date(Date.now() + 1000));
+      for (const [query, content] of [
+        [`read=thread&id=${thread}`, 'Read this conversation.'],
+        [`wiki=${wiki.key}`, 'Read this guide.'],
+        [`read=decision&id=${question.key}`, 'Read this decision?'],
+      ]) {
+        const url = f.origin + '/agent-company/?' + query;
+        const credentials: string[] = [];
+        await page.route('**/api/state', route => {
+          credentials.push(route.request().headers().authorization);
+          return credentials.length === 1 ? route.fulfill({ status: 503 }) : route.continue();
+        });
+        await page.goto(url);
+        const notice = page.getByRole('status').filter({ hasText: 'Workspace unavailable (503).' });
+        await expect(notice).toBeVisible();
+        await expect(page.getByText(/Loading…|showing last observation/)).toHaveCount(0);
+        const key = 'Bearer ' + f.token;
+        expect(credentials).toEqual([key]);
+        await notice.getByRole('button', { name: 'Reconnect' }).click();
+        await expect(page.getByRole('article')).toContainText(content);
+        expect(credentials).toEqual([key, key]);
+        await expect(page).toHaveURL(url);
+        await expect(notice).toHaveCount(0);
+        await page.unroute('**/api/state');
+      }
+    } finally { await f.close(); }
+  });
+
   test('open a nested design and return to its row', async ({ page }, info) => {
     const f = new Fixture();
     try {
@@ -200,6 +244,21 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       await page.screenshot({ path: info.outputPath('folders.png') });
       await design.click();
       await expect(guide).toBeVisible();
+      // A stored change redraws the folders and a new version reloads the page; the reader keeps the open lists and the row.
+      await guide.evaluate(link => link.scrollIntoView({ block: 'center' }));
+      const row = (await guide.boundingBox())!.y;
+      const redrawn = page.waitForResponse(r => r.url().endsWith('/api/state') && r.request().headers()['ac-view'] === 'board' && r.status() === 200);
+      await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Change the board while it is read.' });
+      await (await redrawn).finished();
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      expect((await guide.boundingBox())?.y).toBeCloseTo(row, 0);
+      let change = true;
+      await page.route('**/_app/version.json', route => change ? route.fulfill({ json: { version: 'a'.repeat(40) } }) : route.continue());
+      const reload = page.waitForEvent('load');
+      page.once('framenavigated', () => { change = false; });
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await reload;
+      await expect.poll(async () => (await guide.boundingBox())?.y).toBeCloseTo(row, 0);
       if (phone) await guide.tap();
       else await guide.click();
       await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Checkout · ac / docs/design/Workspace Visual Language.md');
@@ -207,12 +266,111 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       await page.goBack();
       await expect(guide).toBeInViewport();
       await expect(guide).toBeFocused();
+      // Back can load the page again; the other folder the reader opened stays open too.
+      await expect(decision).toBeVisible();
       await page.screenshot({ path: info.outputPath('return.png') });
+      // A folder closed after coming back stays closed when the reader leaves again by Forward.
+      await tree.getByText('adr', { exact: true }).click();
+      await expect(decision).toBeHidden();
       await page.goForward();
       await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
       await page.goBack();
       await expect(guide).toBeInViewport();
       await expect(guide).toBeFocused();
+      await expect(decision).toBeHidden();
+    } finally { await f.close(); }
+  });
+});
+
+test.describe('checkout reader', () => {
+  const path = '/agent-company/?read=file&repo=overlord&path=docs%2FPanes.md';
+  const source = '# Panes\n\nA **passage** with [relative](Install.md) and `Reading list`.  \n\n## Next\n\n## Details\n\n' + 'More details.\n\n'.repeat(80);
+
+  async function documents(f: Fixture) {
+    await f.start();
+    await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'Second checkout' });
+    const docs = join(f.directory, 'overlord', 'docs');
+    await writeFile(join(docs, 'Panes.md'), source);
+    await writeFile(join(docs, 'Install.md'), 'Other passage.');
+  }
+
+  test('read and copy while the board is held, then gain links without losing the passage', async ({ page, context }) => {
+    const f = new Fixture();
+    const board = Promise.withResolvers<void>();
+    try {
+      await documents(f);
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await f.connect(page);
+      const thread = await f.say(page, 'Review the reading list.');
+      await f.enroll();
+      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
+        title: 'Reading list', markdown: '[Panes](' + path + ')', critique: { required: 0, reason: 'Routine fixture', exception: null } });
+      await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+      let reads = 0;
+      page.on('request', request => { if (request.url().includes('/api/repo-file?')) reads++; });
+      await page.route('**/api/state', async route => { await board.promise; await route.continue(); });
+      await page.goto(f.origin + path);
+      await expect(page.getByRole('navigation', { name: 'Contents' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'relative' })).toHaveAttribute('href', path.replace('Panes', 'Install'));
+      await page.getByRole('button', { name: 'Copy Markdown' }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(source);
+      const stage = page.locator('.reader-stage');
+      const scroll = await stage.evaluate(el => {
+        getSelection()!.selectAllChildren(el.querySelector('.markdown p')!);
+        el.scrollTop = 200;
+        return el.scrollTop;
+      });
+      expect(scroll).toBeGreaterThan(0);
+      board.resolve();
+      await expect(page.getByRole('region', { name: 'Linked from' })).toContainText('Reading list');
+      expect(await page.evaluate(() => getSelection()?.toString())).toContain('passage');
+      expect(await stage.evaluate(el => el.scrollTop)).toBe(scroll);
+      await page.evaluate(() => getSelection()!.removeAllRanges());
+      await expect(page.locator('.markdown code a')).toHaveText('Reading list');
+      expect(reads).toBe(1);
+    } finally { board.resolve(); await f.close(); }
+  });
+
+  test('manual copy and pending denial belong only to the open authorized file', async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await documents(f);
+      await f.connect(page);
+      await page.goto(f.origin + path);
+      const copy = page.getByRole('button', { name: 'Copy Markdown' });
+      const field = page.getByLabel('Markdown source');
+      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: () => Promise.reject(new Error('Denied'))
+      }, configurable: true }));
+      await copy.click();
+      await expect(field).toHaveValue(source);
+      expect(await field.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(source);
+      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: () => new Promise((_, reject) => window.addEventListener('deny', () => reject(new Error('Denied')), { once: true }))
+      } }));
+      await copy.click();
+      await page.getByRole('link', { name: 'relative' }).click();
+      await expect(page.locator('.markdown')).toHaveText('Other passage.');
+      await page.evaluate(() => window.dispatchEvent(new Event('deny')));
+      await expect(field).toHaveCount(0);
+      await copy.click();
+      await page.route('**/api/state', route => route.fulfill({ status: 401 }));
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      const login = page.getByLabel('Access key', { exact: true });
+      await expect(login).toBeVisible();
+      await page.evaluate(() => window.dispatchEvent(new Event('deny')));
+      await expect(field.or(copy).or(page.locator('.markdown'))).toHaveCount(0);
+      await page.unroute('**/api/state');
+      let reads = 0;
+      await page.route('**/api/repo-file?*', route => { reads++; return route.fulfill({ status: 403 }); });
+      await login.fill(f.token);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(login).toBeVisible();
+      expect(reads).toBe(0);
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await expect(page.getByRole('alert')).toContainText('403');
+      await expect(field.or(copy).or(page.locator('.markdown'))).toHaveCount(0);
     } finally { await f.close(); }
   });
 });
@@ -244,6 +402,48 @@ test('modified document clicks keep their native action and leave no return targ
     await expect(tree).toBeVisible();
     await expect(file).toBeHidden();
   } finally { await f.close(); }
+});
+
+test('a version reload saved for another account restores nothing of it', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const kept = (actor: string | null) => page.evaluate(actor => sessionStorage.setItem('ac.release.position', JSON.stringify({ url: location.href, actor, view: 'links' })), actor);
+    const links = page.getByRole('region', { name: 'Links', exact: true });
+    for (const other of ['fixture-codex', null]) {
+      await kept(other);
+      await page.reload();
+      await f.whole(page);
+      await expect(links).toBeHidden();
+      expect(await page.evaluate(() => sessionStorage.getItem('ac.release.position'))).toBeNull();
+    }
+    await kept('commander');
+    await page.reload();
+    await expect(links).toBeVisible();
+  } finally { await f.close(); }
+});
+
+test('a phone first view names its account in the position kept for a version reload', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    await page.goto(f.origin + '/agent-company/');
+    await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
+    // Read the position as the reloaded page starts, before the page consumes it.
+    await page.addInitScript(() => { (window as { kept?: string | null }).kept = sessionStorage.getItem('ac.release.position'); });
+    let change = true;
+    await page.route('**/_app/version.json', route => change ? route.fulfill({ json: { version: 'a'.repeat(40) } }) : route.continue());
+    const reload = page.waitForEvent('load');
+    page.once('framenavigated', () => { change = false; });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await reload;
+    const kept = await page.evaluate(() => (window as { kept?: string | null }).kept);
+    expect(JSON.parse(kept!).actor).toBe('commander');
+  } finally { await context.close(); await f.close(); }
 });
 
 test('Back does not restore the same document address under a different account', async ({ page }) => {

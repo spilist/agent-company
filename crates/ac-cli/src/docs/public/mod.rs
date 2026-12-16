@@ -161,7 +161,6 @@ impl<'a> Check<'a> {
         };
         let mut result = Snapshot::default();
         let mut pending = Vec::new();
-        let mut requests = tempfile::tempfile()?;
         let mut files = Vec::new();
         let mut size = 0;
         for row in std::str::from_utf8(&rows)?.split_terminator('\0') {
@@ -190,7 +189,6 @@ impl<'a> Check<'a> {
                 } else if let Some(hits) = self.cache.get(oid) {
                     result.add(path, hits);
                 } else {
-                    writeln!(requests, "{oid}")?;
                     pending.push((path, oid));
                 }
             } else {
@@ -217,32 +215,8 @@ impl<'a> Check<'a> {
         }
         result.scan_files(&mut self.scanner, &mut files);
         if !pending.is_empty() {
-            requests.rewind()?;
-            let output = Command::new("git")
-                .current_dir(self.root)
-                .args(["cat-file", "--batch"])
-                .stdin(requests)
-                .output()?;
-            if !output.status.success() {
-                return Err("cannot read Git objects".into());
-            }
-            let mut bytes = output.stdout.as_slice();
-            let mut blobs = Vec::with_capacity(pending.len());
-            for (_, oid) in &pending {
-                let end = bytes
-                    .iter()
-                    .position(|b| *b == b'\n')
-                    .ok_or("missing blob")?;
-                let size = std::str::from_utf8(&bytes[..end])?
-                    .strip_prefix(&format!("{oid} blob "))
-                    .ok_or("unexpected Git object")?
-                    .parse()?;
-                let (blob, rest) = bytes[end + 1..]
-                    .split_at_checked(size)
-                    .ok_or("truncated blob")?;
-                bytes = rest.strip_prefix(b"\n").ok_or("truncated Git response")?;
-                blobs.push(blob);
-            }
+            let data = read_objects(self.root, &pending)?;
+            let blobs = split_objects(&data, &pending)?;
             for ((path, oid), hits) in pending.into_iter().zip(self.scanner.batch(&blobs)) {
                 result.add(path, &hits);
                 self.cache.insert(oid.into(), hits);
@@ -325,4 +299,43 @@ pub(super) fn hook() -> Result<bool> {
         }
     }
     Ok(true)
+}
+
+pub(super) fn read_objects(root: &Path, pending: &[(&str, &str)]) -> Result<Vec<u8>> {
+    let mut requests = tempfile::tempfile()?;
+    for (_, oid) in pending {
+        writeln!(requests, "{oid}")?;
+    }
+    requests.rewind()?;
+    let output = Command::new("git")
+        .current_dir(root)
+        .args(["cat-file", "--batch"])
+        .stdin(requests)
+        .output()?;
+    if !output.status.success() {
+        return Err("cannot read Git objects".into());
+    }
+    Ok(output.stdout)
+}
+pub(super) fn split_objects<'a>(
+    mut bytes: &'a [u8],
+    pending: &[(&str, &str)],
+) -> Result<Vec<&'a [u8]>> {
+    let mut blobs = Vec::with_capacity(pending.len());
+    for (_, oid) in pending {
+        let end = bytes
+            .iter()
+            .position(|b| *b == b'\n')
+            .ok_or("missing blob")?;
+        let size = std::str::from_utf8(&bytes[..end])?
+            .strip_prefix(&format!("{oid} blob "))
+            .ok_or("unexpected Git object")?
+            .parse()?;
+        let (blob, rest) = bytes[end + 1..]
+            .split_at_checked(size)
+            .ok_or("truncated blob")?;
+        bytes = rest.strip_prefix(b"\n").ok_or("truncated Git response")?;
+        blobs.push(blob);
+    }
+    Ok(blobs)
 }

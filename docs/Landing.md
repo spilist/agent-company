@@ -109,7 +109,7 @@ Use one trusted local checkout shared with workers and one writer to main.
 Finish manual landings first and resolve existing holds, reservations and old provider attempts.
 Ensure the service can run Git, authenticated gh, Cargo, Node, npm and the user service manager with its configured PATH.
 Queue only trusted changes since the service builds both revisions locally for web comparisons.
-Keep one work slot available and prepare the [browser dependencies](Development.md#looking-at-the-installed-build) in the primary checkout or set `AC_LOOK_WEB_DIR` in the service environment to a trusted driver directory.
+Prepare the [browser dependencies](Development.md#looking-at-the-installed-build) in the primary checkout or set `AC_LOOK_WEB_DIR` in the service environment to a trusted driver directory.
 Confirm the repository's external reviewer covers ready PRs from `ac-report-*` branches.
 The [provider](../crates/ac-cli/src/workspace/landing/Provider.md) has only been exercised against doubles for GitHub and systemd.
 Run **Start or resume** through the board check in the primary checkout.
@@ -181,7 +181,7 @@ Check that the PR head has current main and the report commit as parents.
 The queue sends main a report notice for the integration.
 [Record the review decision](#review-decision) on that head and base.
 Check the Verify tree stamp against the integration tree.
-For [screen inputs](#decision-and-merge) the queue fetches the PR merge after green Verify and a complete Ready review.
+For [screen inputs](#decision-and-merge) the queue fetches the PR merge after green Verify and either a complete Ready review or the [queue silence interval](#queue-silence-interval).
 It checks the merge ID, parents and tree before using the same comparison as `worker screens`.
 The next pass checks Verify and review again and validates the saved evidence.
 With identical stills and a clear routine report, the queue continues through installation on its own.
@@ -210,9 +210,9 @@ Only after assessment remove the local worker branch and comparison folder and c
 
 The service logs the current set of holds when it changes.
 Polling continues and a restart logs the current hold again.
-An unavailable slot or failed build leaves the comparison pending.
+A failed build leaves the comparison pending.
 Each automatic Cargo or npm step has fifteen minutes and each browser run has five minutes.
-Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned slot.
+Inspect failed or interrupted comparisons as under **Decision and merge**, including the four-running-comparison limit and any abandoned staging directory.
 Pause the queue before manual recovery with `ac worker screens` on the exact trusted trial.
 The queue never replaces an existing comparison.
 
@@ -337,14 +337,36 @@ Resolve conflicts, run `cargo xtask generate` if needed and repeat verification 
 When only review was missing and the exact commit is unchanged, recover the review on the original PR and report its evidence.
 For changed work use a fresh PR and report, then main closes the superseded PR after confirming the replacement contains the work.
 
+## Queue silence interval
+
+Only the serial AC queue can request internal review after twenty minutes of observed external silence.
+After Verify, the controller samples issue comments, pull reviews and inline comments.
+All three must be empty at the start and on each recheck. A failed discussion read or any entry clears the sample.
+A complete external review takes its usual path. Other entries keep the queue waiting.
+The controller uses monotonic time on the same Linux boot for the same repository, task, report, source commit, PR, head and base.
+It keeps the first sample under `.git/ac-review-wait-*`. Losing the sample starts the interval again.
+A poll that finds the integration's Verify pending again clears the sample, so a rerun seen pending by a poll restarts the interval.
+The receipt binds the monotonic start to the boot and revision so a repeated UTC timestamp cannot restore an old decision.
+The timer starts at observation, regardless of PR age. It never authorizes a merge.
+
+When the notice says “Internal review required after external silence”, save its exact evidence as below.
+Check all three GitHub channels and obtain two independent reviews of that integration, including the diff against the named base.
+Read both, check their scope, resolve every finding and retain each result under a distinct reference.
+Main attests to their independence and contents. The controller checks the two references for presence and distinctness after trimming.
+For this pass only, replace the inner jq object below with
+`{review:.,verdict:$verdict,internal_passes:[$first,$second]}` and supply `--arg first "$FIRST" --arg second "$SECOND"`.
+Use the ordinary blocker or unknown record if needed.
+Review checks run again before merge and installation. A late entry invalidates the silence receipt.
+Keep the separate installation decision and screen checks. Manual land and worker review still require the external review.
+
 ## Review decision
 
 Main judges the external review independently of the worker and any installation approval.
 For a manual PR use the report receipt. For the queue use the receipt in the main notice for the integration.
 Save that exact JSON evidence object as `review.json` outside the checkout.
-Read the linked review and all later issue comments, checking authors, edit times, each finding and whether the evidence answers it.
+For an external review, read the linked review and all later issue comments, checking authors, edit times, each finding and whether the evidence answers it.
 Independently check the diff against the task requirements, tests and worker evidence on that revision.
-For ac, compare `"$AC" worker review "$PR" "$head"` with the saved object before and after reading.
+For an external review on ac, compare `"$AC" worker review "$PR" "$head"` with the saved object before and after reading.
 If anything differs, start again from the new evidence.
 Never attach a previous judgment to newly collected evidence.
 Choose `pass` only if every blocking concern is resolved, `blocker` for unresolved findings and `unknown` for uncertainty.
@@ -380,7 +402,7 @@ Asking a new question replaces the open question on that thread, except that onl
 Check both current and previous filenames.
 The workspace builds from `web/` and imports shared components, styles and viewport logic from `vendor/overlord/web/`.
 Skip Markdown documentation (`.md`) in either tree and workspace tests under `web/tests/` when selecting inputs for automatic comparison.
-The [browser import boundary](../web/.rev-dep.config.json) keeps tests out of the product, and the [capture script](../web/look.mjs) runs independently of the test fixtures.
+The [browser import boundary](../web/.rev-dep.config.json) keeps tests out of the product, and the [capture script](../web/playwright.config.ts) runs independently of the test fixtures.
 Revisit this exclusion if either starts consuming tests. Verify and review still apply.
 For any other file in or moved out of either tree, compare the screens **before asking**.
 Main can also use the same comparison for effects outside those directories.
@@ -395,13 +417,12 @@ MODE=routine
 
 For a comparison, inspect the changes first.
 The command runs both revisions' Rust and web builds locally, so only run it on trusted code.
-It claims one free work slot at a time and releases each disposable build after staging it.
-If interrupted, inspect `ac slot list` for the `screens-<revision>` holder.
-After confirming the process has stopped, release its disposable slot with `ac slot release TOKEN --discard`.
-Inspect and clear any abandoned staging directory under `.git/ac-screens`.
+It builds both revisions in a private clone inside its staging directory under `.git/ac-screens`, so it needs no free work slot, and removes the builds when it finishes or fails.
+Cargo also reads the primary checkout's `.cargo/config.toml` for these builds, so keep it at the committed version.
+An interrupted run leaves that staging directory, with its builds of about 2 GB, and the command names it as unfinished.
+Confirm that no Cargo, npm or browser process still runs under it before you remove it.
 The command stops at four running comparisons to bound the disk each build needs and never replaces existing photographs.
-A completed comparison keeps its evidence without taking a slot, so a decision or install still waiting on it does not block the next one.
-An abandoned staging directory keeps its slot until it is inspected and removed.
+A completed comparison keeps only its evidence, so a decision or install still waiting on it does not block the next one.
 After assessment, remove completed evidence as described below.
 Use the primary checkout with the [browser dependencies](Development.md#looking-at-the-installed-build) and the same trusted capture driver for both builds.
 
@@ -512,7 +533,7 @@ The successful tree recording step must also name this PR, the event's base and 
 If either check fails or the run predates this step format, follow **Repair after release** and push a new head incorporating current main for fresh CI, review and report.
 Rerunning an old event cannot establish a new base.
 After refreshing the PR, land reads the discussion again and then refreshes the workspace to check the report and latest decision together.
-Both readings must be complete Ready reviews by the recognized account for the tested head and base.
+Both readings must be complete Ready reviews by the recognized account for the tested head and base, except for the [queue silence interval](#queue-silence-interval).
 Both live receipts must agree exactly with the evidence main judged.
 A change to the PR, head, base, review identity, body or any subsequent issue comment requires a new decision.
 For manual submission the worker report must also contain the exact receipt.

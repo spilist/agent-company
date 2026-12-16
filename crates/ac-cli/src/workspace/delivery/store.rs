@@ -480,4 +480,19 @@ fn serve(
 }
 
 #[cfg(test)]
+pub(in crate::workspace) fn selected_ids(
+    db: &Connection,
+    thread: &str,
+    session: &str,
+) -> Vec<String> {
+    pending(db, Some(session)).unwrap();
+    db.prepare(&format!("SELECT c.id {UNREAD} ORDER BY c.sequence"))
+        .unwrap()
+        .query_map([thread, session], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+#[cfg(test)]
 mod tests;

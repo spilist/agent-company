@@ -4,7 +4,7 @@ use crate::{
     storage,
     workspace::{Result, client, credentials, store},
 };
-use ac_agents::{Agent, Hook};
+use ac_agents::{Agent, Hook, Moment};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{
@@ -49,19 +49,16 @@ fn reply_routes(db: &Connection, root: &Path, endpoint: &str) -> Result<()> {
     let mut wanted = BTreeMap::new();
     if let Some(main) = main {
         let credential = credentials::file(root, &main)?;
-        let threads = crate::workspace::threads::all(db)?;
-        let assigned = threads
-            .iter()
-            .filter(|t| t.session.as_ref() == Some(&main))
-            .map(|t| &t.id);
-        let owed = crate::workspace::owed::project(db, &threads)?;
+        let assigned = db
+            .prepare("SELECT id FROM workspace_threads WHERE session=?1")?
+            .query_map([&main], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let owed = crate::workspace::owed::all(db)?;
         let requests = owed.iter().filter(|r| r.session == main).map(|r| &r.thread);
-        for thread in assigned.chain(requests) {
+        let route = format!("{endpoint}\n{}\n", credential.display());
+        for thread in assigned.iter().chain(requests) {
             validate_key(thread)?;
-            wanted.insert(
-                thread.clone(),
-                format!("{endpoint}\n{}\n", credential.display()),
-            );
+            wanted.insert(thread.clone(), route.clone());
         }
     }
     for entry in fs::read_dir(&directory)? {
@@ -151,7 +148,8 @@ pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
 }
 
 pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> Result<Value> {
-    let db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let conn = storage::read_database(&root.join("journal.sqlite3"))?;
+    let db = conn.unchecked_transaction()?;
     let session = store::load_session(&db, actor)?;
     if session.provider_session != provider {
         return Err("The hook session does not match this credential".into());
@@ -287,11 +285,8 @@ fn stop_limit(session: &str, identity: &str) -> bool {
     count < 3
 }
 
-fn warning(reason: &str) -> String {
-    format!("{}\n", json!({"systemMessage":reason}))
-}
-
 pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
+    let warning = |reason: &str| agent.hook_warning(hook, event, reason);
     let run = || {
         let carried = generated::momentary(hook.subagent);
         validate_key(&hook.session).ok().filter(|()| carried)?;
@@ -305,43 +300,41 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 "Workspace reply gate disabled: the ac on PATH cannot perform reply and resolve. Upgrade it before relying on the hook.",
             ));
         }
-        let failure = || {
-            if is_main {
-                warning(
-                    "Workspace reply gate disabled: the controller or credential is unavailable.",
-                )
-            } else {
-                String::new()
-            }
-        };
         // Lock before reading the list so a slower hook cannot restore an older snapshot.
         // Contention skips only the hint. Every hook must still check overdue replies.
-        let hint = if hook.moment == ac_agents::Moment::PreTool
+        let hint = if hook.moment == Moment::PreTool
             && generated::track_replies(is_main, agent.pre_tool_context())
         {
             reply_file("reply-hint", &hook.session).filter(|file| file.try_lock().is_ok())
         } else {
             None
         };
-        let query = || -> Option<Value> {
-            let (http, url, key) =
-                client::connection(endpoint, credential.as_ref(), "hook-replies", 2).ok()?;
-            let mut response = http
-                .post(&url)
-                .header("authorization", &key)
-                .send_json(json!({"session":hook.session,"peer_replies":true}))
-                .ok()?;
-            if !response.status().is_success() {
-                return None;
+        let query = |route, payload| client::hook(endpoint, credential.as_ref(), route, payload);
+        let response = query(
+            "hook-replies",
+            json!({"session":hook.session,"peer_replies":true}),
+        )
+        .and_then(|r| {
+            if r["owed"].is_array() {
+                Ok(r)
+            } else {
+                Err("Controller response lacks a reply list.".into())
             }
-            response.body_mut().read_json().ok()
+        });
+        // Suppress only repeated notices. Every call still checks for replies.
+        let changed = is_main
+            && reply_file("reply-error", &hook.session)
+                .filter(|f| f.try_lock().is_ok())
+                .and_then(|f| remember(f, response.as_ref().err().map_or("", String::as_str)).ok())
+                .unwrap_or(true);
+        let response = match response {
+            Ok(r) => r,
+            Err(reason) if is_main && (changed || hook.moment == Moment::Stop) => {
+                return Some(warning(&format!("Reply check skipped. {reason}")));
+            }
+            Err(_) => return Some(String::new()),
         };
-        let Some(response) = query() else {
-            return Some(failure());
-        };
-        let Some(owed) = response["owed"].as_array() else {
-            return Some(failure());
-        };
+        let owed = response["owed"].as_array()?;
         let routes_work = owed.iter().all(|item| {
             let Some(thread) = item["thread"].as_str() else {
                 return false;
@@ -391,13 +384,15 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 .collect();
             Some(storage::digest(&serde_json::to_vec(&identities).ok()?))
         };
-        if hook.moment == ac_agents::Moment::Stop {
+        if hook.moment == Moment::Stop {
             let identity = identity()?;
             if owed.is_empty() {
                 let _ = stop_limit(&hook.session, &identity);
             } else if !stop_limit(&hook.session, &identity) {
-                return Some(warning(
-                    "Workspace replies remain on the dashboard; Stop limit reached.",
+                return Some(agent.render(
+                    hook.moment,
+                    Some("Workspace replies remain on the dashboard; Stop limit reached."),
+                    None,
                 ));
             } else {
                 return Some(format!(
@@ -406,7 +401,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 ));
             }
         }
-        if hook.moment == ac_agents::Moment::PreTool {
+        if hook.moment == Moment::PreTool {
             if owed.iter().any(|item| {
                 item["old"] == true && item["actor"].as_str().is_none_or(|a| a == "commander")
             }) {
@@ -436,14 +431,15 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             }
             return Some(String::new());
         }
-        let (http, url, key) =
-            client::connection(endpoint, credential.as_ref(), "hook-claims", 2).ok()?;
-        let mut answer = http
-            .post(&url)
-            .header("authorization", &key)
-            .send_json(json!({"session":hook.session}))
-            .ok()?;
-        let answer: Value = answer.body_mut().read_json().ok()?;
+        if !generated::hooked(true, agent.limit().is_some()) {
+            return Some(String::new());
+        }
+        let answer = match query("hook-claims", json!({"session":hook.session})) {
+            Ok(r) => r,
+            Err(reason) => {
+                return Some(warning(&format!("Workspace input check failed. {reason}")));
+            }
+        };
         Some(answer["text"].as_str().map_or_else(String::new, |text| {
             agent.render(hook.moment, None, Some(text))
         }))

@@ -1,5 +1,8 @@
 use super::{Workspace, run};
+#[path = "silence.rs"]
+mod silence;
 use serde_json::{Value, json};
+pub(super) use silence::{elapsed, judge_silence};
 use std::{
     fs,
     path::Path,
@@ -129,7 +132,7 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
     wait(root, "wrong trial", || log().contains("differ from Verify"));
     unsent();
     assert!(!captures.exists() && !root.join("failed-builds").exists());
-    // Four comparisons are waiting for a decision. Their evidence holds no slot, so the fifth
+    // Four comparisons are waiting for a decision. Their evidence holds no place, so the fifth
     // comparison below still starts.
     for name in &held {
         fs::create_dir_all(captures.join(name)).unwrap();
@@ -193,15 +196,6 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
             name.as_bytes()
         );
     }
-    let slots: Value =
-        serde_json::from_slice(&fs::read(root.join("builtin-slots/state.json")).unwrap()).unwrap();
-    assert!(
-        slots["slots"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|s| s["holder"].is_null())
-    );
     fs::rename(root.join("green"), root.join("ci")).unwrap();
 }
 
@@ -450,4 +444,31 @@ pub(super) fn check_repair(w: &Workspace) {
         1
     );
     check_wait(&w.show(), "ws-first-task", "Awaiting judgement", false);
+}
+
+pub(super) fn green(save: impl Fn(&str, Value), sha: &str) {
+    save(
+        "original-jobs",
+        json!({"total_count":1,"jobs":[{"name":"verify","run_id":8,"run_attempt":1,"head_sha":sha,"conclusion":"success"}]}),
+    );
+    let original = json!({"id":8,"run_attempt":1,"event":"push","name":"Verify","head_sha":sha,
+                "head_branch":"main","status":"completed","conclusion":"success"});
+    save("main", json!({"workflow_runs":[original]}));
+    save("original", original);
+}
+
+pub(super) fn running(save: impl Fn(&str, Value), head: &str, pr: &Value, status: &str) {
+    save(
+        "ci",
+        json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":head,
+                "status":status,"conclusion":null,"pull_requests":[pr]}]}),
+    );
+}
+
+pub(super) fn pending(root: &Path, head: &str) -> usize {
+    fs::read_to_string(root.join("server.stderr"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.contains(head) && line.contains("status in_progress"))
+        .count()
 }

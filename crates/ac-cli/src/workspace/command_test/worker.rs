@@ -214,7 +214,7 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
         typed
     };
     let prompt = std::fs::read_to_string(format!("{files}/prompt.txt")).unwrap();
-    assert!(prompt.contains("push your own worker branch") && prompt.contains("Reviewed head, Blocker count"));
+    assert!(prompt.contains("push your own worker branch") && prompt.contains("Reviewed head, Blocker count") && prompt.contains("member skill, .agents/skills/member/SKILL.md"));
     assert!(!prompt.contains("commander.key") && prompt.contains("credentials/w5.key"));
     assert_eq!(
         worker(&w, "%9", &["enter", "w5"]).status().unwrap().code(),
@@ -407,38 +407,29 @@ fn a_worker_is_recorded_before_its_window_entered_once_in_its_pane_and_followed_
     refused(begin(&w, "w7", "codex", "%1"), "already holds a slot");
 }
 
-#[test]
-fn a_task_of_another_repository_starts_its_worker_in_that_checkout_from_any_directory() {
-    let (w, stand, root) = fixture();
+fn product(w: &Workspace, root: &Path, engine: &str) -> (PathBuf, PathBuf, PathBuf) {
     let (project, elsewhere, bin) = (
         root.join("project"),
         root.join("elsewhere"),
         root.join("bin"),
     );
-    for folder in [&project, &elsewhere, &bin] {
-        std::fs::create_dir_all(folder).unwrap();
-    }
+    std::fs::create_dir_all(&bin).unwrap();
     for folder in [&project, &elsewhere] {
+        std::fs::create_dir_all(folder).unwrap();
         git(folder, &["init", "--quiet"]);
-        git(
-            folder,
-            &["commit", "--quiet", "--allow-empty", "--message", "First"],
-        );
+        git(folder, &["commit", "--quiet", "--allow-empty", "--message", "First"]);
     }
-    std::fs::write(bin.join("codex"), AGENT).unwrap();
-    std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::write(bin.join(engine), AGENT).unwrap();
+    std::fs::set_permissions(bin.join(engine), PermissionsExt::from_mode(0o755)).unwrap();
     w.apply(
         "repository",
         "commander",
         json!({"operation":"repository","slug":"overlord","remote":null,"reason":"Fixture"}),
     );
-    let refused_open = w.command("unknown", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander","repository":"nowhere"})).output().unwrap();
-    assert!(
-        String::from_utf8_lossy(&refused_open.stderr)
-            .contains("Repository nowhere is not registered")
-    );
-    w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander","repository":"overlord"}));
-    register_starter(&w);
+    let open = |repo: &str| json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander","repository":repo});
+    refused(w.command("unknown", "commander", open("nowhere")), "Repository nowhere is not registered");
+    w.apply("request", "commander", open("overlord"));
+    register_starter(w);
     let view = w.show();
     assert_eq!(view["goals"][0]["repository"], "overlord");
     assert_eq!(view["goals"][0]["work"][0]["repository"], "overlord");
@@ -449,6 +440,22 @@ fn a_task_of_another_repository_starts_its_worker_in_that_checkout_from_any_dire
         json!({"ac": project, "overlord": elsewhere}).to_string(),
     )
     .unwrap();
+    (project, elsewhere, hosted)
+}
+
+fn product_prompt(prompt: &str) {
+    for word in [TASK, "AGENTS.md", "keep your work inside", "workspace show", "describe take comment report wait acknowledge", "comments", "amended.digest", "source.snapshot", "immediately before reporting"] {
+        assert!(prompt.contains(word), "Missing {word} in {prompt}");
+    }
+    for local in [".agents/skills", "xtask", "Landing.md", "spilist/"] {
+        assert!(!prompt.contains(local), "Unexpected {local} in {prompt}");
+    }
+}
+
+#[test]
+fn a_task_of_another_repository_starts_its_worker_in_that_checkout_from_any_directory() {
+    let (w, stand, root) = fixture();
+    let (project, elsewhere, hosted) = product(&w, &root, "codex");
     let slot = format!("{}/slots/1", root.display());
     stand.set(vec![pane(
         "%5",
@@ -463,21 +470,12 @@ fn a_task_of_another_repository_starts_its_worker_in_that_checkout_from_any_dire
         "{}",
         String::from_utf8_lossy(&started.stderr)
     );
-    let common = |tree: &Path| {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(tree)
-            .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
-            .output()
-            .unwrap();
-        String::from_utf8(output.stdout).unwrap().trim().to_owned()
-    };
-    assert_eq!(
-        common(&Path::new(&slot).join("tree")),
-        format!("{}/.git", elsewhere.display())
-    );
+    let tree = Path::new(&slot).join("tree");
+    let common = Command::new("git").arg("-C").arg(&tree)
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"]).output().unwrap();
+    assert_eq!(String::from_utf8(common.stdout).unwrap().trim(), format!("{}/.git", elsewhere.display()));
     let prompt = std::fs::read_to_string(format!("{slot}/tree/.worker/.ac/prompt.txt")).unwrap();
-    assert!(prompt.contains(TASK), "{prompt}");
+    product_prompt(&prompt);
     // A machine that does not map the repository starts nothing.
     std::fs::write(&hosted, json!({"ac": project}).to_string()).unwrap();
     refused(

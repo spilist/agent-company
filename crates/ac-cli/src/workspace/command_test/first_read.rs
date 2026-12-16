@@ -115,8 +115,18 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
         "{threads:?}"
     );
     assert_eq!(row("threads", &json!(main))["done"], true);
+    // The board row carries the work made from the conversation; the first view leaves it out.
+    assert!(
+        !row("threads", &json!(main))["derived"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     for t in first["threads"].as_array().unwrap() {
-        assert_eq!(*t, row("threads", &t["id"]));
+        let mut board_row = row("threads", &t["id"]);
+        board_row.as_object_mut().unwrap().remove("derived");
+        assert_eq!(*t, board_row);
+        assert!(t.get("derived").is_none());
     }
     assert_eq!(
         first["goals"][0],
@@ -156,6 +166,27 @@ fn a_first_read_carries_the_decisions_and_boards_as_the_board_has_them_and_only_
     assert_eq!(theirs["written"], 0);
     assert_eq!(theirs["questions"].as_array().unwrap().len(), 1);
     journal.execute_batch("ROLLBACK").unwrap();
+
+    // Exercise a stored record before any ordinary message, including a record-only thread.
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_comments SET source=json_set(source,'$.kind','landing_review') WHERE thread=?1",
+        [&main],
+    ).unwrap();
+    let opening = || {
+        let (_, _, bytes) = state("commander", "first", "none");
+        serde_json::from_slice::<Value>(&bytes).unwrap()["comments"].clone()
+    };
+    assert_eq!(opening(), json!([]));
+    let body = r#"{"verdict":"unmarked"}"#;
+    for (key, text) in [("ordinary", body), ("later", "Later reply")] {
+        w.apply(
+            key,
+            "worker-a",
+            json!({"operation":"comment","thread":main,"body":text}),
+        );
+    }
+    assert_eq!(opening(), json!([{"thread":main,"body":body}]));
 }
 
 #[test]

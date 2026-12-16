@@ -8,6 +8,11 @@
   import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
   let { recovery, context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {}, grouped = false }: { recovery?: Snippet; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void; grouped?: boolean } = $props();
   let body = $state('');
+  import { browserTimings } from './browserTimings.svelte.ts';
+  const timings = browserTimings();
+  function edit(start?: number) {
+    if (thread) timings?.measure('comment', start, editor);
+  }
   const dock = keyboardDock();
   const keyboardOpen = $derived(dock.current?.flush === finishInput);
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -43,6 +48,7 @@
   // Only the pending range differs from the draft. A cancelled contact restores the selected text.
   function display(text: string) {
     if (inline === text || !editor) return;
+    if (text) edit();
     const end = inline ? cursorStart + inline.length : cursorEnd;
     editor.setRangeText(text || body.slice(cursorStart, cursorEnd), cursorStart, end, 'end');
     inline = text;
@@ -66,6 +72,7 @@
     if (text.includes('\x1b') || !editor) return;
     text = limited(text);
     if (!text || text !== inline) {
+      if (text || inline || cursorStart !== cursorEnd) edit();
       editor.setRangeText(text, cursorStart, inline ? cursorStart + inline.length : cursorEnd, 'end');
     }
     if (text) followEnd();
@@ -160,6 +167,7 @@
   let keeping = $state<Held | null>(null);
   let unkept = $state('');
   let input: HTMLInputElement;
+  const conversationDraft = $derived(Boolean(thread));
   const key = $derived(outbox.actor === 'commander' ? `ac.compose.${context}` : `ac.compose.actor.${outbox.actor}.${context}`);
   const previewed = (id: string) => outbox.outgoing.some(item => item.id === id);
   const mine = $derived(outbox.items.filter(item => contextOf(item.command) === context));
@@ -228,7 +236,7 @@
       else localStorage.setItem(storage, record);
       if (unchanged) initial.original = record;
     };
-    if (!thread || empty || keeping !== previousKeep) flushDraft();
+    if (!conversationDraft || empty || keeping !== previousKeep) flushDraft();
     else saveTimer ??= setTimeout(flushDraft, 180);
     previousKeep = keeping;
   });
@@ -336,7 +344,7 @@
   </div>{/if}
   {@render recovery?.()}
   <textarea class="text" aria-label={label} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
-    onbeforeinput={finishInput} oninput={e => { body = e.currentTarget.value; rememberCursor(); }}
+    onbeforeinput={finishInput} oninput={e => { if (e.isTrusted) edit(e.timeStamp); body = e.currentTarget.value; rememberCursor(); }}
     onpointerdown={e => {
       finishInput();
       touch = e.pointerType === 'touch';

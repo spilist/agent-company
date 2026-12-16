@@ -1,3 +1,4 @@
+import Landing.Review
 import Lean
 import Translate
 
@@ -20,16 +21,6 @@ def ciSuccess (current : Bool) (ci : Option String) : Bool := current && ci == s
 
 /-- Main must be green on its original push attempt, including the aggregate job. -/
 def originalPush (attempt jobAttempt : Nat) : Bool := attempt == 1 && jobAttempt == 1
-
-/-- Scan newest first. A stale or malformed decision supersedes earlier passes. -/
-def reviewSlot (sameTask sameReport wasMain : Bool) : Bool :=
-  sameTask && sameReport && wasMain
-
-def reviewCurrent (original sameReceipt : Bool) : Bool := original && sameReceipt
-
-theorem review_requires_exact_evidence (original same : Bool)
-    (h : reviewCurrent original same = true) : original = true ∧ same = true := by
-  simpa [reviewCurrent] using h
 
 def blocksLanding (related superseded unanswered current mending : Bool) : Bool :=
   related && !superseded && unanswered && (current || mending)
@@ -203,6 +194,7 @@ def infraFailure (ci : Option String) : Bool :=
 def testFailure (ci : Option String) : Bool := ci == some "failure"
 def reviewBlocked (review : Option String) : Bool := review == some "blocker"
 def reviewPassed (review : Option String) : Bool := review == some "pass"
+def reviewAnswered (choice : Option String) : Bool := reviewPassed choice || reviewBlocked choice
 def rerunAllowed (attempts : Nat) : Bool := attempts < 1
 def conflictResumeAllowed (rounds : Nat) : Bool := rounds < 3
 def reviewAllowed (rounds : Nat) : Bool := rounds < 2
@@ -482,9 +474,12 @@ rust_module rules where
   emit_fn testFailure
   emit_fn reviewBlocked
   emit_fn reviewPassed
+  emit_fn reviewAnswered
   emit_fn rerunAllowed
   emit_fn conflictResumeAllowed
   emit_fn reviewAllowed
+  emit_fn continueSilence
+  emit_fn alternativeReview
   emit_type Facts
   emit_type Action "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn serialAction

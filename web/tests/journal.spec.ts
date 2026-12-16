@@ -47,7 +47,7 @@ function fixture() {
     const input = join(directory, 'projection.json');
     const output = join(directory, 'journal.html');
     writeFileSync(input, json);
-    execFileSync(process.execPath, ['journal.mjs', input, output]);
+    execFileSync(process.execPath, ['render.ts', 'journal', input, output]);
     return { data: JSON.parse(json) as Journal, url: pathToFileURL(output).href };
   }
   return { directory, task, expected, apply, render };
