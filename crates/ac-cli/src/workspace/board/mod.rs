@@ -203,7 +203,7 @@ fn interpretation(
     Ok(Some(Interpretation {
         frame: frame.id.clone(),
         current: generated::frame_current(
-            frame.basis == thread.basis,
+            frame.basis == thread.context.basis,
             times.millis(&frame.recorded_at)?,
             &entries,
         ),
@@ -389,9 +389,9 @@ pub fn decisions(
         .collect()
 }
 
-pub fn goals(
+pub fn goals<C>(
     journal: &Journal,
-    threads: &[Thread],
+    threads: &[Thread<C>],
     questions: &[QuestionView],
     mut placements: HashMap<String, placement::Placement>,
     mut starts: HashMap<String, StartHold>,

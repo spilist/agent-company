@@ -178,23 +178,36 @@ fn unset_origin_keeps_measurements_and_pauses_the_queue() {
     tick(root, "unused", &mut None).unwrap();
     assert!(head(&rows()).is_none());
     append(root, "same", 1200., None).unwrap();
-    let series = rows();
-    let state = series.last().unwrap().state.as_ref().unwrap();
-    assert_eq!(state.pending.len(), 2);
-    assert_eq!(state.pending[0].baseline.origin.as_deref(), Some("first"));
-    assert!(state.pending[1].recovered);
-    assert_eq!(state.pending[1].baseline.origin.as_deref(), Some("first"));
+    let paused = rows();
+    assert!(head(&paused).is_none());
+    let sample = paused.last().unwrap();
+    let queued = &sample.state.as_ref().unwrap().pending;
+    assert_eq!(queued.len(), 2);
+    assert!(queued[1].recovered);
+
     append(root, "same", 3000., Some("second")).unwrap();
     let series = rows();
-    let active = series
-        .last()
-        .unwrap()
-        .state
-        .as_ref()
-        .unwrap()
-        .active
-        .as_ref()
-        .unwrap();
+    let latest = series.last().unwrap();
+    let state = latest.state.as_ref().unwrap();
+    let [first, recovery, second] = state.pending.as_slice() else {
+        panic!("unexpected incident queue: {:?}", state.pending);
+    };
+    assert_eq!(head(&series).unwrap().id, queued[0].id);
+    assert_eq!(first.baseline.origin.as_deref(), Some("first"));
+    assert_eq!(first.baseline.id, first.id);
+    assert!(!first.recovered);
+    assert_eq!(recovery.id, sample.id);
+    assert_ne!(recovery.id, first.id);
+    assert!(recovery.recovered);
+    assert_eq!(recovery.baseline.id, first.id);
+    assert_eq!(recovery.baseline.origin.as_deref(), Some("first"));
+    assert_ne!(second.id, first.id);
+    assert_eq!(second.id, latest.id);
+    assert_eq!(second.baseline.id, second.id);
+    assert_eq!(second.baseline.origin.as_deref(), Some("second"));
+    assert!(!second.recovered);
+    let active = state.active.as_ref().unwrap();
+    assert_eq!(active.id, second.id);
     assert_eq!(active.origin.as_deref(), Some("second"));
 }
 

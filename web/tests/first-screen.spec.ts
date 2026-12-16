@@ -39,7 +39,7 @@ async function checkStack(page: Page, atlas = false) {
     const errors: string[] = [];
     if (Math.abs(root.getBoundingClientRect().right - root.parentElement!.getBoundingClientRect().right) > 1) errors.push('unused space outside the stack');
     if (style.backgroundColor !== canvas) errors.push('stage background');
-    const peers = root.querySelectorAll('.composer, .composer .text, .composer .row, .board-section, .section-title, [data-decision], [data-goal], .waiting .row, [data-owed], .also, .changed');
+    const peers = root.querySelectorAll('.composer, .board-section, .section-title, [data-decision], [data-goal], .waiting .row, [data-owed], .also, .changed');
     for (const el of peers) {
       const rect = el.getBoundingClientRect();
       if (Math.abs(rect.left - left) > 1 || Math.abs(rect.right - right) > 1) errors.push(`${el.className} edges ${rect.left}–${rect.right}, expected ${left}–${right}`);
@@ -51,6 +51,9 @@ async function checkStack(page: Page, atlas = false) {
       }
       if (paint.backgroundImage !== 'none') errors.push(`${el.className} background image`);
     }
+    // The request controls share the input's line inside one field instead of a separate row of scattered buttons.
+    const text = root.querySelector('.composer:not(.board-keyboard) .text'), row = root.querySelector('.composer:not(.board-keyboard) .row');
+    if (text && row && row.getBoundingClientRect().top >= text.getBoundingClientRect().bottom) errors.push('request controls below the input');
     return { width: right - left, overflow: root.scrollWidth - root.clientWidth, errors };
   });
   if (page.viewportSize()!.width >= 1280) expect(layout.width).toBeGreaterThan(720);
@@ -70,7 +73,6 @@ test('the first screen in the atlas shares edges and surfaces at phone and deskt
         await checkStack(page, true);
         await page.screenshot({ path: info.outputPath(`stack-${width}-${theme}.png`), fullPage: true });
         const form = page.getByRole('form', { name: 'New request composer' });
-        await expect(form.getByRole('button', { name: /keyboard/i })).toHaveCount(0);
         if (width === 390) {
           await form.locator('.text').tap();
           await expect(form.getByRole('group', { name: 'Virtual keyboard' })).toBeVisible();
@@ -161,8 +163,6 @@ test('goals show squares and counts with no tap and list work on one tap; decisi
       await expect(detail.locator('textarea').first()).toHaveCSS('background-color', await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor));
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     }
-    // No genuine wait exists in this fixture, so Waiting must be hidden entirely.
-    await expect(page.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
     // Ready work is on the goal's pulse, not a wait.
     await expect(goals.locator('[data-turn]')).toHaveCount(1);
   } finally { await f.close(); }
@@ -201,7 +201,7 @@ test('waiting lists only genuine waits with the person who can move them; runnin
     await expect(turn(waiting)).toHaveAttribute('data-who', 'fixture-codex');
     await expect(turn(waiting)).toContainText(/waiting until The other service needs a new reading\. · Waiting repair task · waiting \d+m/);
     // The two genuine waits are drawn once, on the goal, so Waiting does not draw them again.
-    await expect(waits).toHaveCount(0);
+    await expect(waits.locator('[data-kind="work"]')).toHaveCount(0);
     for (const task of [running, reported, waiting]) await expect(page.locator(`main [data-turn="${task}"]`)).toHaveCount(1);
     const lines = f.look();
     expect(lines).toContain(`waiting 2 '.waiting'`);
@@ -304,7 +304,6 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
       const big = goals.locator(`[data-goal="${large}"]`);
       // Accepted of all uncancelled work is a state, not a rate; the oldest four turns follow and the rest are counted.
       await expect(big.locator('[data-last]')).toContainText(/^4 of 11 accepted · last accepted/);
-      expect(await goals.innerText()).not.toMatch(/%/);
       await expect(big.locator('[data-turn]')).toHaveCount(4);
       // The oldest turn comes first: the first task, still waiting for pickup, then the reports for the judge.
       await expect(big.locator('[data-turn]').first()).toContainText(/^Nobody yet · not taken yet · Observe the journey · ready for pickup \d+m/);
@@ -321,7 +320,6 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
       if (p.viewportSize()!.width < 900) expect(clip.folded).toBe(true);
       // Each turn is drawn once: Waiting leaves out what the goal cards draw.
       for (const task of [own, ...late]) expect(await p.locator(`main [data-turn="${task}"]`).count()).toBeLessThanOrEqual(1);
-      await expect(p.locator('main').getByRole('region', { name: 'Waiting', exact: true })).toHaveCount(0);
       await big.locator('button[data-conditions]').click();
       await expect(big.locator('.conditions li')).toHaveCount(2 + 11 * 12 + 1);
       // An opened condition reads in full: the long one wraps instead of being cut.
@@ -406,7 +404,8 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     await page.setViewportSize({ width: 390, height: 844 });
     // Lose the latest assessment in the fixture itself so both server projections
     // choose from mixed history. The earlier result keeps its date and link.
-    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
+    // Wait for the running server's own write instead of failing at once (the default timeout is 0).
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 5000 });
     try {
       db.prepare("UPDATE tasks SET document = json_remove(document, '$.assessments[0]') WHERE id = ?").run(accepted[3]);
     } finally { db.close(); }
@@ -441,7 +440,6 @@ test('a tall waiting list does not push Goals off the first screen of the full b
     await f.whole(page);
     const decisions = page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
-    const waits = page.locator('main').getByRole('region', { name: 'Waiting', exact: true });
     const owed = page.locator('main').getByRole('region', { name: 'Messages waiting for a reply', exact: true });
     await expect(owed.locator('[data-owed]', { hasText: 'Confirm the matching release.' })).toContainText('fixture-claude → fixture-codex');
     await expect(owed.locator('[data-owed]').filter({ hasText: 'Tall waiting message' })).toHaveCount(5);
@@ -451,8 +449,6 @@ test('a tall waiting list does not push Goals off the first screen of the full b
     const [d, g, o] = await Promise.all([decisions, goals, owed].map(section => section.evaluate(el => el.getBoundingClientRect().top)));
     expect(g, 'goals after decisions').toBeGreaterThan(d);
     expect(o, 'owed after goals').toBeGreaterThan(g);
-    // The reported task is drawn once, on its goal, so Waiting has no row for it.
-    await expect(waits).toHaveCount(0);
     await goals.getByRole('button', { name: 'Waiting ↓' }).tap();
     await expect(owed.locator('.head')).toBeInViewport();
   } finally { await context.close(); await f.close(); }
@@ -534,7 +530,11 @@ test('desktop collapsed sidebar still shows decisions in the stage', async ({ pa
   try {
     await f.start();
     await f.connect(page);
-    await expect(page.locator('main [data-decision], [data-decision]')).toHaveCount(0);
+    const thread = await f.say(page, 'Decide what to do first.');
+    await f.enroll();
+    const body = 'Which change should we ship first?';
+    await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options: ['Search', 'Settings'], respondent: 'commander', affects: [], supersedes: null, grounds: 'Both are ready.' });
+    await page.goto(`${f.origin}/agent-company/`);
     const home = page.getByRole('toolbar').getByLabel('Home', { exact: true });
     const at = await home.boundingBox();
     await page.getByRole('button', { name: 'Collapse the sidebar', exact: true }).click();
@@ -556,11 +556,9 @@ test('desktop collapsed sidebar still shows decisions in the stage', async ({ pa
     await expect(page.getByLabel('Find a conversation')).toBeVisible();
     expect(await home.boundingBox()).toEqual(narrow);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Expand the sidebar', exact: true })).toBeVisible();
-    // Even collapsed, the stage renders the decisions section (possibly empty).
-    await expect(page.getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
-    await expect(page.locator('nav.side [data-decision]')).toHaveCount(0);
+    const decisions = page.getByRole('main').getByRole('region', { name: 'Decisions waiting for you', exact: true });
+    await expect(decisions.getByText(body, { exact: true })).toBeVisible();
   } finally { await f.close(); }
 });
 

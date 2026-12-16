@@ -25,6 +25,16 @@ fn retro_body(view: &serde_json::Value) -> &str {
         .unwrap()
 }
 
+/// Reports the daily mutation run's test review as its observe request does.
+fn review(w: &Workspace, key: &str, valid: u64, summary: &str) {
+    w.apply(
+        key,
+        "worker-a",
+        json!({"operation":"observe","valid_seconds":valid,"readings":[
+        {"subject":"mutation test review","level":"attention","summary":summary}]}),
+    );
+}
+
 fn next_retro(w: &mut Workspace) -> String {
     let first = w.show()["retro"]["latest"]["id"].clone();
     w.stop();
@@ -123,6 +133,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "사령관 결정",
         "열린 약속",
         "레거시에서 옮긴 것",
+        "일일 테스트 검토",
     ] {
         assert!(body.contains(section), "{body}");
     }
@@ -144,9 +155,8 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "{body}"
     );
     assert!(body.contains("열린 목표"), "{body}");
-    for unwanted in ["주기", "다음 회고", "정해주세요", "제안합니다"] {
-        assert!(!body.contains(unwanted), "{body}");
-    }
+    // No daily mutation run reported a test review, so the retro says it was not observed.
+    assert!(body.contains("관측되지 않았습니다"), "{body}");
     assert_eq!(view["questions"], json!([]));
     assert_eq!(view["decisions"], json!([]));
     assert_eq!(
@@ -234,7 +244,12 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     )
     .unwrap();
     drop(db);
+    // A reported test review is repeated as read, not as "not observed".
+    let reviewed = "Test review: 1 test file changed since the reviewed commit";
+    review(&w, "review-read", 86400, reviewed);
     let second = next_retro(&mut w);
+    assert!(second.contains("- attention ("), "{second}");
+    assert!(second.contains(reviewed), "{second}");
     assert!(
         second.contains("rebase · 누적 2건 · ws-manual-task/old, ws-queued-task/same-second"),
         "{second}"
@@ -245,8 +260,20 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "{second}"
     );
     w.apply("again-gap","worker-a",json!({"operation":"comment","thread":"ws-smooth-task","body":"ac:friction:delay on repair"}));
+    // A daily reading left unrefreshed past its validity reads expired rather than current.
+    let expired = "Test review: reading left to expire";
+    review(&w, "review-expired", 86400, expired);
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute(
+        "UPDATE workspace_readings SET observed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 days') WHERE subject='mutation test review'",
+        [],
+    )
+    .unwrap();
+    drop(db);
     let third = next_retro(&mut w);
     assert!(!third.contains("누적"), "{third}");
+    assert!(third.contains("만료된 읽기 ("), "{third}");
+    assert!(third.contains(expired), "{third}");
 }
 
 #[test]

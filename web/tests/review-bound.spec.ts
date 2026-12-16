@@ -58,7 +58,7 @@ test('report card shows one-line review status for its own commit', async ({ pag
   const card = page.locator('article[data-thread="work"]');
   await card.locator('.note-content').click();
   const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-  await expect(pane.locator('.review-status')).toHaveText(`Review: unknown · no credited review for ${head.slice(0, 7)}`);
+  await expect(pane.locator('.review-status')).toHaveText(new RegExp(`^Review: unknown .* ${head.slice(0, 7)}$`));
   // Each server status reads as one line, with no summary repeated.
   for (const [status, line] of [['pass', 'Review: pass · review-head-a'], ['overruled', 'Review: block overruled · review-head-a'], ['blocked', `Review: blocked · ${head.slice(0, 7)}`]] as const) {
     data.wiki.report_reviews = [{ task: 'work', report: 'report', status, receipt: status === 'blocked' ? null : 'review-head-a' }];

@@ -125,21 +125,8 @@ fn run(root: &std::path::Path, key: &str, command: serde_json::Value) -> serde_j
     crate::workspace::store::apply(root, &request, "authenticated_workspace").unwrap()
 }
 
-/// The state route's selection over the sources its view takes tasks and threads from, in one
-/// transaction, with every goal decided, no question and no route. `store::show` itself also reads
-/// the host's repository file, which a unit test may not, so the process test covers the route.
 fn state_candidates(root: &std::path::Path) -> Vec<String> {
-    let mut db = crate::storage::read_database(&root.join("journal.sqlite3")).unwrap();
-    let tx = db.transaction().unwrap();
-    let journal = crate::journal::store::show_in(&tx, root, None).unwrap();
-    let threads = crate::workspace::threads::all(&tx).unwrap();
-    let goals: Vec<serde_json::Value> = journal
-        .tasks
-        .iter()
-        .map(|t| json!({"mission": t.mission, "work": [{"task": t.id, "undecided": false}]}))
-        .collect();
-    let view = json!({"journal": {"tasks": journal.tasks}, "threads": threads, "questions": [],
-        "sessions": [], "goals": goals});
+    let view = crate::workspace::store::seat_view(root, "main").unwrap();
     super::super::seat::candidates(&view, "main")
 }
 

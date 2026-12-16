@@ -24,7 +24,12 @@ pub(super) fn step(
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     {
         let tx = journal::store::begin(&mut db)?;
-        tx.execute("INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'active') ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='active'", params![work.task, work.report])?;
+        tx.execute(
+            "INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'active')
+             ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='active',
+             attempts=0,after_sequence=NULL,turn=NULL WHERE landing_progress.report<>excluded.report",
+            params![work.task, work.report],
+        )?;
         tx.commit()?;
     }
     let mut observed = if serial {

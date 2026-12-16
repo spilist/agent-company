@@ -22,6 +22,15 @@ pub(super) fn collect(gh: &GitHub, number: u64, head: &str, base: &str) -> Resul
     snapshot(gh.repository, number, head, base, &items)
 }
 
+// The reviewer sometimes renders both commit IDs as Markdown code spans.
+fn revision(value: &str) -> &str {
+    let value = value.trim();
+    value
+        .strip_prefix('`')
+        .and_then(|s| s.strip_suffix('`'))
+        .unwrap_or(value)
+}
+
 pub(super) fn snapshot(
     repo: &str,
     number: u64,
@@ -43,14 +52,17 @@ pub(super) fn snapshot(
         if lines.next() == Some("Independent review · Ready")
             && lines
                 .next()
-                .and_then(|s| s.strip_prefix("Reviewed head:"))
-                .is_some_and(|h| h.trim().eq_ignore_ascii_case(head))
+                .and_then(|s| {
+                    s.strip_prefix("Reviewed head:")
+                        .or_else(|| s.strip_prefix("Head:"))
+                })
+                .is_some_and(|h| revision(h).eq_ignore_ascii_case(head))
         {
             selected = (author == "spilist"
                 && lines
                     .next()
                     .and_then(|s| s.strip_prefix("Base:"))
-                    .map(str::trim)
+                    .map(revision)
                     == Some(base)
                 && lines.any(|s| !s.trim().is_empty()))
             .then(|| (id, digest(body.as_bytes())));

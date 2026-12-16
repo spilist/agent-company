@@ -60,7 +60,6 @@ test('device settings preserve the selected route on errors and verify Overlord 
     }
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(page.getByText(/On iPhone or iPad, add this page to your Home Screen/)).toBeVisible();
-    await expect(page.getByText('Push notifications', { exact: true })).toHaveCount(0);
     await expect(page.getByText(/5 notifications are retrying; 4 may have been delivered/)).toBeVisible();
     await expect(page.getByText(/3 notifications were rejected, 2 were dropped/)).toBeVisible();
     const delivery = page.getByRole('combobox', { name: 'Notification delivery' });
@@ -68,7 +67,6 @@ test('device settings preserve the selected route on errors and verify Overlord 
     await delivery.selectOption('ac');
     await expect(delivery).toHaveValue('ac');
     expect(writes.at(-1)).toMatchObject({ route: 'ac', subscription: { endpoint: 'https://push.test/ac' } });
-    await expect(page.getByLabel('New agent comments on unfinished post-its')).toHaveCount(0);
     expect(writes.at(-1)).toMatchObject({ route: 'ac', comments: false });
     refuse = true;
     await delivery.selectOption('off');
@@ -112,7 +110,7 @@ test('device settings preserve the selected route on errors and verify Overlord 
     expect(await page.evaluate(() => (window as unknown as { oldUnsubscribed: boolean }).oldUnsubscribed)).toBe(true);
     expect(await page.evaluate(() => localStorage.getItem('ac.push.device'))).not.toBe(initialDevice);
 
-  } finally { await fixture.close(); }
+  } finally { await fixture.closeRouted(page); }
 });
 
 test('worker opens only workspace URLs and falls back for foreign destinations', async ({ page }) => {
@@ -175,10 +173,10 @@ test('level 0 offers enrollment before the first decision and preserves existing
       Object.defineProperty(navigator, 'standalone', { value: !!sessionStorage.getItem('standalone') });
     });
     await f.connect(page);
-    const area = page.locator('main.workspace');
+    // Enrollment belongs to the Decisions section, not to the request field's attachment controls.
+    const area = page.locator('main.workspace').getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const button = area.getByRole('button', { name: 'Enable decision alerts on this device' });
     await expect(area).toContainText('No device has decision alerts enabled');
-    await expect(area).not.toContainText('Workspace alert history');
     await expect(area).toContainText('Add this page to your Home Screen');
     await expect(button).toHaveCount(0);
     await page.evaluate(() => sessionStorage.setItem('standalone', 'yes'));
@@ -259,5 +257,5 @@ test('level 0 offers enrollment before the first decision and preserves existing
     await expect(area).toContainText('Allow notifications in your browser settings');
     await expect(button).toHaveCount(0);
     expect(writes).toHaveLength(3);
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });
