@@ -8,12 +8,10 @@ rust_module rules where
 def main (args : List String) : IO UInt32 := do
   let path := "crates/ac-cli/src/company/generated.rs"
   let source := "// Generated from company/spec/Contract.lean.\n" ++ rules.rust
+  let artifacts := [(path, source)]
   match args with
-  | ["generate"] => IO.FS.writeFile path source; return 0
-  | ["check-generated"] =>
-    if (← IO.FS.readFile path) == source then return 0
-    (← IO.getStderr).putStrLn s!"{path}: must match its specification. Run cargo xtask generate."
-    return 1
+  | ["generate"] => Translate.generate artifacts
+  | ["check-generated"] => Translate.checkGenerated artifacts
   | ["cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("company", rules)])).compress
     return 0
