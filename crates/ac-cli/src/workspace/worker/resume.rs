@@ -404,15 +404,22 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(name, format!("{prefix}12"));
+        let db = attempts_db(dir.path()).unwrap();
+        // Extend only a future deadline, using the insert's own SQLite clock.
+        db.execute_batch(
+            "CREATE TRIGGER extend_wait AFTER INSERT ON retry_after
+             WHEN NEW.deadline > unixepoch('now') BEGIN
+               UPDATE retry_after SET deadline=deadline+3600 WHERE task=NEW.task;
+             END;",
+        )
+        .unwrap();
         failed_before_window(dir.path(), task, "report", "new-message", &name).unwrap();
         let pending = |trigger| pending_deadline(dir.path(), task, "report", trigger).unwrap();
         assert_eq!(pending("message"), None);
-        let db = attempts_db(dir.path()).unwrap();
-        // Keep the persisted deadline well beyond this test, even under load.
         let deadline: i64 = db
             .query_row(
-                "UPDATE retry_after SET deadline=deadline+3600 RETURNING deadline",
-                [],
+                "SELECT deadline FROM retry_after WHERE task=?1",
+                [task],
                 |row| row.get(0),
             )
             .unwrap();

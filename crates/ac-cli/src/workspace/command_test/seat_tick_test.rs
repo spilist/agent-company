@@ -297,15 +297,22 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     std::thread::sleep(std::time::Duration::from_secs(7));
     assert!(stand.posts(201).is_empty(), "no window during the outage");
     let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    let count: Option<i64> = db
-        .query_row("SELECT count FROM attempts WHERE task=?1", [TASK], |r| {
-            r.get(0)
-        })
-        .ok();
-    assert_eq!(count, Some(0), "pre-slot failure refunded: {count:?}");
-    let reason = w.show()["seat"]["reason"].as_str().unwrap_or("").to_owned();
+    let (count, backoff, cooldown): (i64, String, String) = db
+        .query_row(
+            "SELECT count, datetime(deadline,'unixepoch'),
+                    datetime(json_extract(value,'$.deadline'),'unixepoch')
+             FROM attempts JOIN retry_after USING(task)
+             JOIN seat_state ON key='backoff:' || task WHERE task=?1",
+            [TASK],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(count, 0, "pre-slot failure refunded");
+    let view = w.show();
+    let reason = view["seat"]["reason"].as_str().unwrap();
     assert!(
-        reason.starts_with("backoff until ") || reason.starts_with("cooldown until "),
+        reason.starts_with(&format!("backoff until {backoff} (at "))
+            || reason.starts_with(&format!("cooldown until {cooldown} (at ")),
         "waiting names its deadline: {reason}"
     );
     std::fs::write(
