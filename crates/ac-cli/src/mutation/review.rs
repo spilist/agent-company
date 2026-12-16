@@ -6,7 +6,7 @@ use std::{path::Path, process::Command};
 
 const MARKERS: [&str; 3] = ["#[test]", "#[tokio::test", "test("];
 
-fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+pub(super) fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)

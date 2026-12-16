@@ -102,6 +102,34 @@ fn extracts_korean_particle_suffixed_files_claude_pr_link_and_codex_apply_patch(
 }
 
 #[test]
+fn extracts_urls_before_korean_particles_and_from_codex_commentary() {
+    let text = "우선 http://dev:8787에서 재생하고 (http://xx:5187/app)에서 확인, https://example.com을 봅니다.";
+    let links = extract_from_text(text);
+    assert_eq!(
+        links,
+        vec![
+            link("url", "http://dev:8787"),
+            link("url", "http://xx:5187/app"),
+            link("url", "https://example.com"),
+        ]
+    );
+
+    let mut log = crate::file_state::log::Log::default();
+    let commentary = json!({
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "role": "assistant",
+            "phase": "commentary",
+            "content": [{"type": "output_text", "text": "우선 http://dev:8787에서 재생할 수 있게 하겠습니다."}]
+        }
+    });
+    log.event(commentary.to_string().as_bytes());
+    assert_eq!(log.recent_links, vec![link("url", "http://dev:8787")]);
+    assert_eq!(log.latest_response, None);
+}
+
+#[test]
 fn sanitize_links_validates_files_urls_dedups_and_caps_at_ten() {
     let dir = std::env::temp_dir().join(format!("overlord-links-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -124,4 +152,19 @@ fn sanitize_links_validates_files_urls_dedups_and_caps_at_ten() {
     assert!(cleaned.iter().all(|l| !l.target.starts_with("javascript:")));
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bare_urls_keep_international_hosts_whole_and_end_before_the_sentence() {
+    // The same cases drive the terminal's links (tests/links.test.ts).
+    let cases: Vec<(String, Vec<String>)> =
+        serde_json::from_str(include_str!("../../../tests/bare-urls.json")).expect("bare-urls.json");
+    for (text, expected) in cases {
+        let found: Vec<String> = extract_from_text(&text)
+            .into_iter()
+            .filter(|l| l.kind == "url")
+            .map(|l| l.target)
+            .collect();
+        assert_eq!(found, expected, "{text}");
+    }
 }
