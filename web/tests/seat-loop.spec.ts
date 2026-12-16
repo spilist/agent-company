@@ -48,7 +48,7 @@ test('commander turns the seat loop on with a skip list, then off again', async 
 });
 
 
-test('another writer updates the open form and the save applies on top of it', async ({ page }) => {
+test('an untouched seat form follows another writer but an older edit cannot replace their change', async ({ page }) => {
   const fixture = new Fixture();
   try {
     await fixture.start();
@@ -60,10 +60,30 @@ test('another writer updates the open form and the save applies on top of it', a
     const form = await seatForm(page);
     await expect(form.getByLabel('On', { exact: true })).toBeChecked();
     await form.getByLabel('Reason').fill('On top of latest');
-    await form.getByRole('button', { name: 'Save seat loop' }).click();
+    const save = form.getByRole('button', { name: 'Save seat loop' });
+    const saved = page.waitForResponse('**/api/commands');
+    await save.click();
+    expect((await saved).ok()).toBe(true);
     await expect(seatHead(page)).toContainText(/On, skipping muse/);
-    const state = fixture.show();
-    expect(state.seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
+    expect(fixture.show().seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
+
+    // This time the other writer acts after the local edit.
+    await page.reload();
+    await openSettings(page);
+    await expect(seatHead(page)).toContainText(/On, skipping muse/);
+    await form.getByLabel('On', { exact: true }).uncheck();
+    await form.getByLabel('Reason').fill('Turn it off from here');
+    await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['codex'], reason: 'From phone', expected: 2 });
+    await expect(seatHead(page)).toContainText(/On, skipping codex/, { timeout: 15000 });
+    const refused = page.waitForResponse('**/api/commands');
+    await save.click();
+    const response = await refused;
+    expect(response.request().postDataJSON().command).toMatchObject({ operation: 'seat_loop', expected: 2, enabled: false });
+    expect(response.status()).toBe(409);
+    await expect(page.getByText(/Seat loop changed since this page loaded/)).toBeVisible();
+    await page.waitForEvent('requestfinished', request => request.url().endsWith('/api/state'));
+    await expect(seatHead(page)).toContainText(/On, skipping codex/);
+    expect(fixture.show().seat).toMatchObject({ enabled: true, skip: ['codex'], version: 3 });
   } finally {
     await fixture.close();
   }
@@ -88,30 +108,6 @@ test('an idle tab loaded while On keeps Off after editing only the skip list', a
     await expect(seatHead(page)).toContainText(/^Off, skipping muse/);
     const state = fixture.show();
     expect(state.seat).toMatchObject({ enabled: false, skip: ['muse'], version: 3 });
-  } finally {
-    await fixture.close();
-  }
-});
-
-test('an edit started before another writer saves is refused and keeps the other change', async ({ page }) => {
-  const fixture = new Fixture();
-  try {
-    await fixture.start();
-    await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'On first', expected: 0 });
-    await fixture.connect(page);
-    await openSettings(page);
-    await expect(seatHead(page)).toContainText(/^On/);
-    const form = await seatForm(page);
-    // This tab starts editing: On turns dirty at version 1.
-    await form.getByLabel('On', { exact: true }).uncheck();
-    await form.getByLabel('Reason').fill('Turn it off from here');
-    // Another device saves On with a skip while this tab is dirty.
-    await fixture.apply('commander', { operation: 'seat_loop', enabled: true, skip: ['muse'], reason: 'From phone', expected: 1 });
-    await form.getByRole('button', { name: 'Save seat loop' }).click();
-    // The save with the stale revision is refused; the other change stands.
-    await expect(seatHead(page)).toContainText(/On, skipping muse/, { timeout: 15000 });
-    const state = fixture.show();
-    expect(state.seat).toMatchObject({ enabled: true, skip: ['muse'], version: 2 });
   } finally {
     await fixture.close();
   }
