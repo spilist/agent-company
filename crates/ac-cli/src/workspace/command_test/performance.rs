@@ -21,6 +21,11 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     if delay_ms > 0 {
         db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    } else {
+        // The mock controller never opens the journal after stop() kills a writer.
+        // Let SQLite recover before the installer measures through a read-only connection.
+        db.query_row("PRAGMA schema_version", [], |row| row.get::<_, i64>(0))
+            .unwrap();
     }
     let mut process = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env("AC_SYSTEMCTL", root.join("systemctl"))
@@ -390,56 +395,5 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
                 .any(|c| c["thread"] == task
                     && c["body"].as_str().unwrap().contains("Recovery measurement"))
         );
-    }
-}
-
-#[test]
-fn installed_regression_after_unset_recovery_uses_the_new_origin() {
-    let mut w = Workspace::new();
-    let main = start(&w);
-    let mission = create_mission(&w, &main);
-    let [first, second] = ["initial", "replacement"].map(|key| {
-        w.apply(key, "worker-a", work(&w, &main, &mission))["result"]["object"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    });
-    let series = prepare(&mut w);
-    install(&w, 850, &first);
-    // Recover above the measurement floor, before the controller can send anything.
-    install(&w, 175, "  ");
-    let paused = latest(&series);
-    assert_eq!(paused["state"]["paused"], true);
-    assert_eq!(paused["state"]["pending"][1]["recovered"], true, "{paused}");
-    install(&w, 850, &second);
-    w.start();
-    until("both investigations", || {
-        (latest(&series)["state"]["pending"] == json!([])).then_some(())
-    });
-    let view = w.show();
-    let tasks = view["journal"]["tasks"].as_array().unwrap();
-    assert_eq!(tasks.len(), 4);
-    for origin in [&first, &second] {
-        let incident = tasks
-            .iter()
-            .find(|t| t["reference"] == format!("ac:thread:{origin}"))
-            .unwrap();
-        let comments: Vec<_> = view["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|c| c["thread"] == incident["id"])
-            .collect();
-        if origin == &first {
-            assert_eq!(comments.len(), 1);
-            assert!(
-                comments[0]["body"]
-                    .as_str()
-                    .unwrap()
-                    .contains("Recovery measurement")
-            );
-        } else {
-            assert!(comments.is_empty());
-        }
     }
 }

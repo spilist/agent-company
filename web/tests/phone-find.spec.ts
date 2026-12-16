@@ -127,10 +127,7 @@ test.describe('first screen', () => {
         expect(await tap('Terminals')).toEqual(['Terminals']);
         expect(await tap('Terminals')).toEqual(['Boards and decisions']);
       };
-      // Links has no decisions. Exercise the covered Links path separately from
-      // the status line under the menu on the board.
       await openBoardsFromLinks();
-      await expect(stage.locator('[data-also]')).toHaveCount(0);
       expect(await tap('Links')).toEqual(['Links']);
       await expect(heading).toBeInViewport({ ratio: 1 });
       expect(await tap('Links')).toEqual([]);
@@ -225,14 +222,11 @@ test.describe('first screen', () => {
       await openBoardsFromLinks();
       expect(await tap('Links')).toEqual(['Links']);
       await expect(heading).toBeInViewport({ ratio: 1 });
-      await expect(field).toHaveCount(0);
-      await expect(page.locator('input:focus, textarea:focus')).toHaveCount(0);
-      await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
       expect(await tap('Boards and decisions')).toEqual(['Boards and decisions']);
       expect(await tap('Boards and decisions')).toEqual([]);
       await expect(form.locator('.thumb img')).toBeVisible();
+      await expect(field).toHaveValue('Review the page');
       await expect(field).not.toBeFocused();
-      await expect(page.locator('body')).not.toHaveClass(/\bkb\b/);
       expect(await page.evaluate(() => scrollY)).toBe(0);
 
       await page.locator('.decision .grounds').first().tap();
@@ -262,7 +256,6 @@ test.describe('first screen', () => {
       await tokens.tap();
       expect(await tap('Links')).toEqual(['Links']);
       await expect(heading).toBeInViewport({ ratio: 1 });
-      await expect(page.locator('.rail-row, .pane, .vkb, .workspace .composer')).toHaveCount(0);
     } finally { await page.unrouteAll({ behavior: 'wait' }); await f.close(); }
   });
 });

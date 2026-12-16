@@ -49,7 +49,7 @@ fn photos(dir: &Path, changed: bool) -> Value {
 }
 
 #[test]
-fn markdown_under_web_lands_but_moving_code_out_needs_photographs() {
+fn web_docs_and_workspace_tests_land_but_moving_code_out_needs_photographs() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     fake(dir);
@@ -57,6 +57,8 @@ fn markdown_under_web_lands_but_moving_code_out_needs_photographs() {
     approve(&mut view);
     for (new, old) in [
         ("docs/Guide.md", "web/page.svelte"),
+        ("web/tests/page.ts", "web/src/page.ts"),
+        ("web/src/page.ts", "web/tests/page.ts"),
         ("web/page.svelte", "web/Guide.md"),
     ] {
         store(
@@ -70,7 +72,11 @@ fn markdown_under_web_lands_but_moving_code_out_needs_photographs() {
     }
     files(
         dir,
-        &["web/Journal.md", "web/Structure.md", "web/Workspace.md"],
+        &[
+            "web/Journal.md",
+            "web/tests/phone-layout.spec.ts",
+            "web/tests/comment-fixture.ts",
+        ],
     );
     let result = run(dir, &workspace()).unwrap();
     assert_eq!(result["merged"], MERGED);
