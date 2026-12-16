@@ -33,6 +33,8 @@ AND incoming(c.route_role IS 'main' AND c.receiver IS ?2,c.main_author,
 
 // Reverse the verdict key for an indexed lookup, then verify the complete key,
 // task and workspace timestamp. A later take can reuse an older post.
+// A report notice's id is its report request key: probe that unique key first, then
+// the task row, and retire it only on main's verdict on that exact report.
 pub(super) const UNREAD: &str = selected!(
     r#"outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2),c.latest)
 AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR NOT EXISTS(
@@ -53,7 +55,15 @@ AND NOT retire_notice(c.latest<>0,
           AND json_extract(r.request,'$.command.task')=c.thread
           AND json_extract(r.receipt,'$.recorded_at')=c.recorded_at
           AND json_extract(r.receipt,'$.result.verdict.verdict')='reject'
-    ) END)"#
+    ) END,
+    CASE WHEN json_extract(c.source,'$.kind')='report_notice' THEN EXISTS(
+        SELECT 1 FROM workspace_requests r CROSS JOIN tasks t CROSS JOIN json_each(t.document,'$.assessments') j
+        WHERE r.key=c.id AND t.id=c.thread
+        AND json_extract(r.request,'$.command.operation')='report'
+        AND json_extract(r.request,'$.command.task')=c.thread AND json_extract(r.request,'$.actor')=c.actor
+        AND json_extract(j.value,'$.report')='ws-'||c.id
+        AND json_extract(j.value,'$.consumer') IN (SELECT session FROM workspace_commissions WHERE role='main')
+    ) ELSE 0 END)"#
 );
 
 const UNCONFIRMED: &str = selected!(
@@ -146,7 +156,7 @@ pub(super) fn rules(db: &Connection) -> Result<()> {
     ))?;
     db.create_scalar_function(
         "retire_notice",
-        4,
+        5,
         FunctionFlags::SQLITE_DETERMINISTIC,
         |c| {
             let phase = c.get::<Option<String>>(3)?;
@@ -160,6 +170,7 @@ pub(super) fn rules(db: &Connection) -> Result<()> {
                 c.get(2)?,
                 phase.is_some(),
                 finished,
+                c.get(4)?,
             ))
         },
     )?;

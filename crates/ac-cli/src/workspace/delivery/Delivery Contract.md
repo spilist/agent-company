@@ -14,7 +14,8 @@ Each pending scan and claim checks the active report, integration, observed base
 Automatic delivery skips an unchanged duty post when the matching occurrence has ended and the author matches [duty accounting](../duty/mod.rs).
 It also skips a controller verdict when the original take on that task recorded the rejection at the post’s workspace timestamp and the task is currently accepted or cancelled.
 Reopening the task restores ordinary selection. Missing evidence, amendments and requests for replies keep ordinary selection too.
-Neither exclusion records a read or changes what a worker must acknowledge before reporting.
+It also skips a worker's report notice once a main session recorded the verdict on that exact report, matched by the report request whose key is the notice's ID on the same task; reopening does not restore it, and another report on the task stays selected.
+None of these exclusions records a read or changes what a worker must acknowledge before reporting.
 
 The [recipient rules](../../journal/spec/Delivery/Recipient.lean) use [binding history](main_history.sql) in request order.
 For a text still held by a former main, the evidence is either a hand acknowledgement of its exact digest during that tenure or a retained attempt on the same main route.

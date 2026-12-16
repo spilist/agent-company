@@ -77,10 +77,11 @@ pub fn incoming(follows_main: bool, own_post: bool, receipt: bool) -> bool {
 }
 
 /// Retirement affects automatic delivery alone. Corrections and requests still need attention.
+/// `judgedReport`: a main session recorded the verdict on the exact report this notice announces.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn retire_notice(amended: bool, requested: bool, ended_duty: bool, verdict: bool, finished: bool) -> bool {
-    (!amended && !requested) && (ended_duty || (verdict && finished))
+pub fn retire_notice(amended: bool, requested: bool, ended_duty: bool, verdict: bool, finished: bool, judged_report: bool) -> bool {
+    (!amended && !requested) && ((ended_duty || (verdict && finished)) || judged_report)
 }
 
 /// Replies and resolutions belong to the holder at the time of the response.
@@ -592,7 +593,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "same_route" => same_route(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "prior_evidence" => prior_evidence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "incoming" => incoming(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "retire_notice" => retire_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "retire_notice" => retire_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "responder" => responder(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "worker_authored" => worker_authored(Case::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2])).show(),
         "notice_kind" => notice_kind(&<String>::read(&args[0])).show(),
