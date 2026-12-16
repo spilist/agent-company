@@ -536,7 +536,7 @@ body.split-resizing iframe {
 .terminal-opening {
   position: absolute;
   top: 12px;
-  left: 12px;
+  left: calc(var(--sl) + 12px);
   pointer-events: none;
 }
 #screen.remote {
