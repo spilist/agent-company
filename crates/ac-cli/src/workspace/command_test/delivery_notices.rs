@@ -1,108 +1,26 @@
 use super::*;
+use super::delivery_relief::{key, rotate_main, taken_by_b};
 
-fn key(w: &Workspace, id: &str) {
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(id)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-}
-fn main_and_worker(w: &Workspace, thread: &str) -> Value {
-    key(w, "worker-a");
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "register-c",
-        "commander",
-        json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-c","label":"worker-c"}),
-    );
-    key(w, "worker-c");
-    w.apply(
-        "main-duty",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":["worker-c"],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main handles returned work"}),
-    );
-    w.apply(
-        "main-binding",
-        "worker-c",
-        json!({"operation":"bind","commission":"main-duty","generation":0,"session":"worker-c","reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
-    w.apply(
-        "register-b",
-        "commander",
-        json!({"operation":"register","session":"worker-b","engine":"codex","provider_session":"fixture-b","label":"worker-b"}),
-    );
-    key(w, "worker-b");
-    let grant = json!({"operation":"grant","session":"worker-b","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["work"],"source":source,"reason":"Started as a worker for this task"});
-    w.apply("worker-b-grant", "commander", grant);
-    let t = w.show()["threads"][0].clone();
-    w.apply(
-        "assign-b",
-        "worker-c",
-        json!({"operation":"assign","thread":thread,"generation":t["generation"],"expected":t["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker starts"}),
-    );
-    t
+fn notice_to_main(stand: &Overlord, details: &[&str]) -> Value {
+    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
+    let typed = stand.post(200, 1);
+    let text = typed["text"].as_str().unwrap();
+    assert!(text.len() < 20000, "notice is {} bytes", text.len());
+    for detail in ["title:Deliver", "worker:worker-b"].iter().chain(details) {
+        assert!(text.contains(*detail), "missing {detail} in {text}");
+    }
+    typed
 }
 
 #[test]
 fn a_worker_report_types_once_to_the_current_main() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
-    let picked = w.apply(
-        "pickup-b",
-        "worker-b",
-        json!({"operation":"take","task":thread,"expected":w.basis()}),
-    );
-    let after = w.show()["journal"]["tasks"][0]["state"].clone();
-    let expected =
-        json!({"mission_revision":1,"revision":after["revision"],"generation":after["generation"]});
-    w.apply(
-        "report-b",
-        "worker-b",
-        json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"summary":"Fixture done.","commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Checked."}]}),
-    );
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let typed = stand.post(200, 1);
-    assert!(
-        typed["text"]
-            .as_str()
-            .unwrap()
-            .contains(&format!("Report task:{thread}")),
-        "report notice types to main with task id"
-    );
-    assert!(
-        typed["text"].as_str().unwrap().contains("Fixture done."),
-        "report notice carries the summary"
-    );
-    assert!(
-        typed["text"].as_str().unwrap().contains("pass/blocker/unknown"),
-        "report notice requires main review before merge"
-    );
-    assert!(
-        typed["text"].as_str().unwrap().contains("fixture:Checked."),
-        "report notice carries evidence details"
-    );
-    assert!(
-        typed["text"].as_str().unwrap().contains("title:"),
-        "report notice carries task title so one text suffices to decide"
-    );
-    assert!(
-        typed["text"].as_str().unwrap().contains("gate:"),
-        "report notice carries gate so one text suffices to decide"
-    );
+    let (w, stand, thread, sortie) = taken_by_b();
+    let report = json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Fixture done.","commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Checked."}]});
+    w.apply("report-b", "worker-b", report.clone());
+    notice_to_main(&stand, &[
+        &format!("Report task:{thread}"), "Fixture done.", "pass/blocker/unknown",
+        "fixture:Checked.", "gate:not_run", "report:ws-report-b",
+    ]);
     // Plan comments still never type to main.
     w.apply(
         "plan-b",
@@ -121,100 +39,35 @@ fn a_worker_report_types_once_to_the_current_main() {
         "no pending after delivery"
     );
     // Double-apply is idempotent: notice is one row.
-    w.apply("report-b", "worker-b", json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"summary":"Fixture done.","commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Checked."}]}));
+    w.apply("report-b", "worker-b", report);
     let notices: i64 = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap().query_row("SELECT COUNT(*) FROM workspace_comments WHERE thread=?1 AND json_extract(source,'$.kind')='report_notice'", [&thread], |r| r.get(0)).unwrap();
     assert_eq!(notices, 1, "one report notice row after double-apply");
 }
 #[test]
 fn a_worker_wait_types_once_to_the_current_main() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
-    let picked = w.apply(
-        "pickup-b",
-        "worker-b",
-        json!({"operation":"take","task":thread,"expected":w.basis()}),
-    );
-    let after = w.show()["journal"]["tasks"][0]["state"].clone();
-    let expected =
-        json!({"mission_revision":1,"revision":after["revision"],"generation":after["generation"]});
+    let (w, stand, thread, sortie) = taken_by_b();
     w.apply(
         "wait-b",
         "worker-b",
-        json!({"operation":"wait","task":thread,"expected":expected,"sortie":picked["result"]["key"],"reason":"Blocked on decision","resume_when":"main decides","uncertain":false}),
+        json!({"operation":"wait","task":thread,"expected":w.basis(),"sortie":sortie,"reason":"Blocked on decision","resume_when":"main decides","uncertain":false}),
     );
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let typed = stand.post(200, 1);
-    assert!(
-        typed["text"]
-            .as_str()
-            .unwrap()
-            .contains(&format!("Waiting task:{thread}")),
-        "wait notice types to main with task id"
-    );
-    assert!(
-        typed["text"]
-            .as_str()
-            .unwrap()
-            .contains("Blocked on decision"),
-        "wait notice carries the reason"
-    );
-    assert!(
-        typed["text"]
-            .as_str()
-            .unwrap()
-            .contains("resume_when:main decides"),
-        "wait notice carries resume_when"
-    );
-    assert!(
-        typed["text"].as_str().unwrap().contains("uncertain:false"),
-        "wait notice carries uncertain"
-    );
-    assert!(
-        typed["text"].as_str().unwrap().contains("commit:none"),
-        "wait notice carries commit"
-    );
+    notice_to_main(&stand, &[
+        &format!("Waiting task:{thread}"), "Blocked on decision", "resume_when:main decides",
+        "uncertain:false", "commit:none",
+    ]);
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 2, "one wait notice only");
     assert_eq!(w.show()["delivery"]["pending"], json!([]));
 }
 #[test]
 fn a_report_notice_is_not_retyped_to_a_new_main_and_never_to_the_reporter_or_successor() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
-    let picked = w.apply(
-        "pickup-b",
-        "worker-b",
-        json!({"operation":"take","task":thread,"expected":w.basis()}),
-    );
-    let after = w.show()["journal"]["tasks"][0]["state"].clone();
-    let expected =
-        json!({"mission_revision":1,"revision":after["revision"],"generation":after["generation"]});
+    let (w, stand, thread, sortie) = taken_by_b();
     w.apply(
         "report-b",
         "worker-b",
-        json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"summary":"Done once.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
+        json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Done once.","gate":{"status":"fail","observation":"make verify failed at docs check"},"evidence":[{"reference":"fixture","observation":"Checked."}]}),
     );
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let first_main = stand.post(200, 1);
-    assert!(first_main["text"].as_str().unwrap().contains("Done once."));
+    let first_main = notice_to_main(&stand, &["Done once.", "gate:fail", "make verify failed at docs check"]);
     stand.set(vec![pane(
         "%1",
         "codex",
@@ -262,27 +115,9 @@ fn a_report_notice_is_not_retyped_to_a_new_main_and_never_to_the_reporter_or_suc
         "successor and reporter do not get the notice, successor gets opening"
     );
     // A new main must not retype an already delivered notice.
-    w.apply(
-        "register-e",
-        "commander",
-        json!({"operation":"register","session":"worker-e","engine":"codex","provider_session":"fixture-e","label":"worker-e"}),
-    );
-    key(&w, "worker-e");
-    w.apply(
-        "revoke-main-duty",
-        "commander",
-        json!({"operation":"revoke_commission","commission":"main-duty","reason":"Rotate main"}),
-    );
-    w.apply(
-        "commission-e",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":["worker-e"],"scope":{"kind":"company"},"capabilities":["manage"],"source":source,"reason":"New main"}),
-    );
-    w.apply(
-        "bind-e",
-        "worker-e",
-        json!({"operation":"bind","commission":"commission-e","generation":0,"session":"worker-e","reason":"New main active","evidence":[{"reference":"fixture","observation":"Registered"}]}),
-    );
+    rotate_main(&w, || {});
+    // Inspect selection before the new pane can consume a stray notice.
+    assert_eq!(w.show()["delivery"]["pending"], json!([]), "already acknowledged before handoff");
     stand.set(vec![pane("%1", "codex", "fixture-e", "idle", json!({}))]);
     stand.rounds();
     assert_eq!(
@@ -294,56 +129,17 @@ fn a_report_notice_is_not_retyped_to_a_new_main_and_never_to_the_reporter_or_suc
 }
 #[test]
 fn a_long_valid_report_still_types_once_to_main_with_excerpt_and_report_id() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
-    let picked = w.apply(
-        "pickup-b",
-        "worker-b",
-        json!({"operation":"take","task":thread,"expected":w.basis()}),
-    );
-    let after = w.show()["journal"]["tasks"][0]["state"].clone();
-    let expected =
-        json!({"mission_revision":1,"revision":after["revision"],"generation":after["generation"]});
+    let (w, stand, thread, sortie) = taken_by_b();
     let summary = format!("LONGHEAD {}", "x".repeat(70000));
     let observation = "y".repeat(70000);
     w.apply(
         "report-b",
         "worker-b",
-        json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"gate":{"status":"pass","observation":observation},"summary":summary,"evidence":[{"reference":"fixture","observation":"z".repeat(70000)}]}),
+        json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"gate":{"status":"pass","observation":observation},"summary":summary,"evidence":[{"reference":"fixture","observation":"z".repeat(70000)}]}),
     );
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let typed = stand.post(200, 1);
-    let text = typed["text"].as_str().unwrap();
-    assert!(
-        text.contains(&format!("Report task:{thread}")),
-        "a long report still types to main: {text}"
-    );
-    assert!(
-        text.contains("report:ws-report-b"),
-        "the typed text names the report id: {text}"
-    );
-    assert!(
-        text.contains("LONGHEAD"),
-        "the typed text carries the summary head: {text}"
-    );
-    assert!(
-        text.contains("gate:pass"),
-        "the typed text keeps the gate status: {text}"
-    );
-    assert!(
-        text.len() < 20000,
-        "the typed text is an excerpt, not the whole report: {} bytes",
-        text.len()
-    );
+    notice_to_main(&stand, &[
+        &format!("Report task:{thread}"), "report:ws-report-b", "LONGHEAD", "gate:pass",
+    ]);
     let body: String = rusqlite::Connection::open(w.store.join("journal.sqlite3"))
         .unwrap()
         .query_row(
