@@ -96,6 +96,18 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
         sibling
     );
     let spoken = messages(&w, &main);
+    // Delivery of the original conversation; the report notice to main on the task's own
+    // conversation is the existing route and is not this conversation's input.
+    let here = |w: &Workspace| -> Vec<Value> {
+        w.show()["delivery"]["pending"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["thread"] == main)
+            .cloned()
+            .collect()
+    };
+    let pending = here(&w);
 
     // Another session takes one of them; the other stays untaken.
     let source = w.show()["comments"][0]["source"].clone();
@@ -142,6 +154,33 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     assert_eq!(held["phase"], "waiting");
     // Takes, reports and holds reached the reader without one more message in its conversation.
     assert_eq!(messages(&w, &main), spoken);
+    assert_eq!(here(&w), pending);
+    // The session the conversation is routed to reads the same rows in its narrowed inbox, though
+    // its own journal leaves out the task routed elsewhere.
+    let inbox = super::inbox(&w, "worker-a");
+    let routed = inbox["threads"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == main)
+        .unwrap();
+    assert_eq!(derived(routed), rows);
+    assert!(
+        inbox["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["id"] != edition)
+    );
+    // Moving the held task to another session reopens it: the take stays the session that took it,
+    // not the conversation's new receiver.
+    let route = super::thread(&w, &reader);
+    w.apply("move","worker-a",json!({"operation":"assign","thread":reader,"generation":route["generation"],"expected":route["basis"]["task"]["expected"],"session":"worker-b","reason":"The other machine has the version."}));
+    let moved = derived(&read_as(&w, "worker-c", &main));
+    let moved = one(&moved, "Reader links open the same slide");
+    assert_eq!(super::thread(&w, &reader)["session"], "worker-b");
+    assert_eq!(moved["take"]["by"], "worker-a");
+    assert_eq!(moved["take"]["current"], false);
 
     // Rework clears the task's owner, yet who took it and what came back stay readable.
     w.apply("reject","worker-a",json!({"operation":"assess","task":edition,"expected":w.basis_for(&edition),"report":"ws-report","verdict":"reject","summary":"Needs the restore path.","evidence":[{"reference":"fixture","observation":"Restore path unchecked."}]}));
@@ -163,6 +202,23 @@ fn a_participant_reads_who_took_work_made_from_the_conversation_and_what_came_ba
     assert_eq!(reopened["result"]["outcome"], "waiting");
     assert_eq!(reopened["result"]["current"], false);
     assert_eq!(rows.len(), 2);
+
+    // Taken again and accepted: both stay current, and the result names the take it came from.
+    w.apply(
+        "retake",
+        "worker-b",
+        json!({"operation":"take","task":edition,"expected":w.basis_for(&edition)}),
+    );
+    w.apply("report-again","worker-b",json!({"operation":"report","task":edition,"expected":w.basis_for(&edition),"sortie":"ws-retake","summary":"Restore path sealed too.","evidence":[{"reference":"fixture","observation":"Restore checked."}]}));
+    w.apply("accept","worker-a",json!({"operation":"assess","task":edition,"expected":w.basis_for(&edition),"report":"ws-report-again","verdict":"accept","summary":"Both paths sealed.","evidence":[{"reference":"fixture","observation":"Counterexample: Today's image in a past scene.\nRuled out by replaying the past scene."}]}));
+    let rows = derived(&read_as(&w, "worker-c", &main));
+    let done = one(&rows, "Edition scenes keep their images");
+    assert_eq!(done["phase"], "accepted");
+    assert_eq!(done["take"]["sortie"], "ws-retake");
+    assert_eq!(done["take"]["current"], true);
+    assert_eq!(done["result"]["sortie"], "ws-retake");
+    assert_eq!(done["result"]["current"], true);
+    assert_eq!(done["result"]["verdict"]["verdict"], "accept");
 
     // The bridge a participant connects to the conversation reads the same rows.
     let results = super::mcp::run(

@@ -296,10 +296,11 @@ Lean proves that what needs the reader is such a conversation or one that `also_
 Every `label` and `status` word here is display wording and may change; `state`, `mark` and `note` are the stable keys.
 Each conversation also carries its `interpretation`: the latest `frame` and whether it is still `current`.
 Each conversation carries `derived` when `work` made tasks from it, so its participants find who took that work and what came back without a message in the conversation.
-The tasks are those Lean `named` gives over the `work` interpretations alone; `concerned` is not used, since it widens to every task of a named goal and would show a sibling task this conversation never produced.
+The tasks are those Lean `named` gives over the `work` interpretations alone; `concerned` is not used, since it widens to every task of a named goal and would show a sibling task this conversation never produced, and a task that only references the conversation is not listed either.
 Each entry gives the task's `title` and current `revision`, its `interpretation` with who made it, when, and `read_up_to`, the conversation's extent then, which is not the message the work came from: no record links a peer's message to the work made after it.
 `phase`, `label`, `standing`, `since`, `why` and `accepted` are copied from the task's row under its goal in the same snapshot.
-`take` is the task's last sortie, by its owner, with the revision it was taken against, and `result` the last report or wait with its outcome, commit, gate status, resume condition and the consumer's last verdict on it; `current` says whether each is still the task's own, since rework, a revision, cancellation or a changed goal ends both without erasing them.
+`take` is the task's last sortie, by its owner, with the revision it was taken against, and `result` the last report or wait with its outcome, commit, gate status, resume condition and the consumer's last verdict on it; `current` says whether each is still the task's own, since rework, a revision, cancellation or a changed goal ends both without erasing them, while acceptance keeps both; `result` names the `sortie` it came from.
+The phone's first view leaves `derived` out of its conversation rows.
 A narrowed session view reads these from the whole journal, so an entry can name a task its own journal leaves out.
 An interpretation stops being current when the conversation's basis changes or a journal entry about what it concerns is recorded at or after it; a time that cannot be read never establishes currency.
 It concerns its conversation's target, its links and the goals and work that conversation was interpreted into, with each such task's mission and each such mission's tasks.

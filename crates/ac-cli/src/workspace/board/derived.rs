@@ -55,6 +55,8 @@ pub struct Take {
 #[derive(Debug, Serialize)]
 pub struct Returned {
     pub report: String,
+    /// The take this report or wait came from, which a later take does not replace.
+    pub sortie: String,
     pub by: String,
     pub at: String,
     pub outcome: Outcome,
@@ -113,6 +115,8 @@ impl<'a> Index<'a> {
             .filter_map(|id| {
                 let record = self.records.get(&(thread, id.as_str()))?;
                 let task = self.tasks.get(id.as_str())?;
+                // Every task has a row under its goal: goals are built from every mission's tasks
+                // before any narrowing, so this drops nothing a reader could otherwise see.
                 Some(entry(task, goals.get(&task.id)?, record))
             })
             .collect()
@@ -160,6 +164,7 @@ fn returned(task: &Task, report: &Report) -> Returned {
     };
     Returned {
         report: report.id.clone(),
+        sortie: report.sortie.clone(),
         by: report.actor.clone(),
         at: report.recorded_at.clone(),
         outcome: report.outcome,
