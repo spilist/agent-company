@@ -98,7 +98,11 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
             threads.extend(text(&thread["id"]));
         }
     }
-    let threads = kept(&view["threads"], "id", &threads);
+    let mut threads = kept(&view["threads"], "id", &threads);
+    // The phone's first screen draws no conversation's derived work; the board read carries it.
+    for thread in &mut threads {
+        thread.as_object_mut().map(|row| row.remove("derived"));
+    }
     targets.extend(threads.iter().map(|t| t["target"].clone()));
 
     let mut tasks: BTreeSet<String> = worked;

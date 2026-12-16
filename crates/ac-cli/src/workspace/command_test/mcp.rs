@@ -4,7 +4,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn run(w: &Workspace, thread: &str, actor: &str, calls: &[Value]) -> Vec<Value> {
+pub(super) fn run(w: &Workspace, thread: &str, actor: &str, calls: &[Value]) -> Vec<Value> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["workspace", "mcp", &w.endpoint])
         .arg(w.credential(actor))
@@ -53,7 +53,7 @@ fn run(w: &Workspace, thread: &str, actor: &str, calls: &[Value]) -> Vec<Value> 
         .collect()
 }
 
-fn data(result: &Value) -> Value {
+pub(super) fn data(result: &Value) -> Value {
     assert_eq!(result["isError"], false, "{result}");
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
 }

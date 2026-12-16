@@ -77,7 +77,7 @@ Every call uses the ordinary authenticated HTTP client and rejects commander and
 The bridge reads the workspace snapshot locally and returns only the selected thread's records.
 Connect a client only when it may read the full thread and post as that session.
 
-- `status` reads the thread, frames and interpretations.
+- `status` reads the thread, with its `derived` work, frames and interpretations.
   `evidence` reads the messages in order with sources, amendments and acknowledgements.
   `decisions` pairs each question with its recorded answer and actor if present.
 - `record_statement` posts a session comment labeled as an unverified quote with the supplied provider-qualified `conversation`, `event`, `revision` and verbatim `text`.
@@ -295,6 +295,13 @@ Lean proves that what needs the reader is such a conversation or one that `also_
 `state` is one of `your_decision`, `question_stale`, `your_assessment`, `new_input`, `knowledge_stale`, `needs_owner`, `your_attention`, `commander_attention`, `main_to_resolve`, `awaiting`, `conversation` or `work`, decided in that order of precedence except that finished work reads as `work` before `needs_owner`. A reported task's stale question reads `question_stale` before `your_assessment`, so the commander is told to fix the question before judging the report.
 Every `label` and `status` word here is display wording and may change; `state`, `mark` and `note` are the stable keys.
 Each conversation also carries its `interpretation`: the latest `frame` and whether it is still `current`.
+Each conversation carries `derived` when `work` made tasks from it, so its participants find who took that work and what came back without a message in the conversation.
+The tasks are those Lean `named` gives over the `work` interpretations alone; `concerned` is not used, since it widens to every task of a named goal and would show a sibling task this conversation never produced, and a task that only references the conversation is not listed either.
+Each entry gives the task's `title` and current `revision`, its `interpretation` with who made it, when, and `read_up_to`, the conversation's extent then, which is not the message the work came from: no record links a peer's message to the work made after it.
+`phase`, `label`, `standing`, `since`, `why` and `accepted` are copied from the task's row under its goal in the same snapshot.
+`take` is the task's last sortie, by its owner, with the revision it was taken against, and `result` the last report or wait with its outcome, commit, gate status, resume condition and the consumer's last verdict on it; `current` says whether each is still the task's own, since rework, a revision, a reassignment, cancellation or a changed goal ends both without erasing them, while acceptance keeps both; `result` names the `sortie` it came from.
+The phone's first view leaves `derived` out of its conversation rows.
+A narrowed session view takes the tasks, takes and results from the whole journal, so an entry can name a task its own journal leaves out, while the copied standing is the one that view computes for the task's goal row, which the view may not list, so a hold decided in a conversation outside the view is not reflected there.
 An interpretation stops being current when the conversation's basis changes or a journal entry about what it concerns is recorded at or after it; a time that cannot be read never establishes currency.
 It concerns its conversation's target, its links and the goals and work that conversation was interpreted into, with each such task's mission and each such mission's tasks.
 `goals` lists each mission as closed once it has work and all of it is accepted or cancelled, with how much of that work is `met`, accepted by its consumer, and how much `dropped`, cancelled; each piece of work lists its `conditions`, the numbered lines of its task's requirements, or its title when it has none, each with a `square` that is its task's state: met when accepted, dropped when cancelled, undecided while a question leaves it open, and otherwise unmet.
