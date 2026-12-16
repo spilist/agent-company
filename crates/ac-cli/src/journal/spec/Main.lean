@@ -52,16 +52,10 @@ def main (args : List String) : IO UInt32 := do
         return 1
     return 0
   | ["rules"] => (← IO.getStdout).putStr readable; return 0
-  | ["provider-eval"] =>
-    let parsed ← IO.ofExcept (Json.parse (← (← IO.getStdin).readToEnd))
-    let cases ← IO.ofExcept parsed.getArr?
-    let results ← IO.ofExcept (cases.mapM fun item => do return toJson (AcProvider.valid (← item.getStr?)))
-    (← IO.getStdout).putStrLn (Json.arr results).compress
-    return 0
   | ["cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("journal", translated), ("origin", AcSourceOrigin.rules), ("board", AcBoard.rules), ("workspace", AcWorkspace.rules), ("promise", AcPromise.rules),
       ("delivery", AcDelivery.rules), ("wiki", AcPublication.rules), ("worker", AcWorker.rules), ("landing", AcLanding.rules), ("rotation", AcRotation.rules), ("compose", AcCompose.rules), ("repository", AcRepository.rules)])).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: journalspec generate | check-generated | rules | cases | provider-eval"
+    (← IO.getStderr).putStrLn "usage: journalspec generate | check-generated | rules | cases"
     return 2
