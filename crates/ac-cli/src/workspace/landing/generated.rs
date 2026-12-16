@@ -46,8 +46,8 @@ pub fn review_slot(same_task: bool, same_report: bool, was_main: bool) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn review_current(original: bool, same_receipt: bool) -> bool {
-    original && same_receipt
+pub fn review_current(original: bool, same_receipt: bool, internal: bool, passing: bool, distinct_refs: bool) -> bool {
+    (original && same_receipt) && (!(internal && passing) || distinct_refs)
 }
 
 #[rustfmt::skip]
@@ -294,6 +294,19 @@ pub fn conflict_resume_allowed(rounds: u64) -> bool {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn review_allowed(rounds: u64) -> bool {
     rounds < 2
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn continue_silence(same_revision: bool, utc_ordered: bool, tick_ordered: bool) -> bool {
+    (same_revision && utc_ordered) && tick_ordered
+}
+
+/// Alternative review opens after twenty minutes of empty results on the same revision.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn alternative_review(same_revision: bool, all_empty: bool, elapsed_millis: u64) -> bool {
+    (same_revision && all_empty) && (elapsed_millis >= 1200000)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -548,7 +561,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "ci_success" => ci_success(Case::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "original_push" => original_push(Case::read(&args[0]), Case::read(&args[1])).show(),
         "review_slot" => review_slot(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "review_current" => review_current(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "review_current" => review_current(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "blocks_landing" => blocks_landing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "latest_decision" => latest_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "capture_room" => capture_room(Case::read(&args[0])).show(),
@@ -582,6 +595,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "rerun_allowed" => rerun_allowed(Case::read(&args[0])).show(),
         "conflict_resume_allowed" => conflict_resume_allowed(Case::read(&args[0])).show(),
         "review_allowed" => review_allowed(Case::read(&args[0])).show(),
+        "continue_silence" => continue_silence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "alternative_review" => alternative_review(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "serial_action" => serial_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), &<Option<String>>::read(&args[6])).show(),
         "sha_action" => sha_action(&<ShaFacts>::read(&args[0])).show(),
         "action" => action(&<Facts>::read(&args[0])).show(),
