@@ -106,7 +106,7 @@ export class PageRelease {
   private navigating = false;
 
   readonly version = version;
-  constructor(private root: string, private writing: () => boolean, private view: () => View, private actor: () => string | undefined) {}
+  constructor(private root: string, private writing: () => boolean, private terminalOpen: () => boolean, private view: () => View, private actor: () => string | undefined) {}
 
   async upload(file: File, endpoint: string, token: string): Promise<ImageRef> {
     if (file.size > 8 * 1024 * 1024) throw new Error('Use an image smaller than 8 MiB.');
@@ -151,7 +151,8 @@ export class PageRelease {
       if (!response.ok) return;
       const next = (await response.json()).version;
       if (controller.signal.aborted || document.hidden || typeof next !== 'string' || !/^[a-f0-9]{40}$/.test(next)) return;
-      this.ready = next !== this.version;
+      // Showing a pending notice on terminal close shifts the reading position before it is saved.
+      this.ready = !this.terminalOpen() && next !== this.version;
       const pair = this.version + ':' + next;
       if (sessionStorage.getItem(attemptKey) === pair) return;
       sessionStorage.removeItem(attemptKey);
