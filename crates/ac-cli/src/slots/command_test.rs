@@ -34,6 +34,9 @@ fn git(directory: &Path, args: &[&str]) -> String {
 impl Fixture {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
+        // The configured slot root is reached through an ordinary link, as a home can be.
+        fs::create_dir(root.path().join("real")).unwrap();
+        std::os::unix::fs::symlink("real", root.path().join("slots")).unwrap();
         let fixture = Self { root };
         fixture.repository("project");
         fixture
@@ -43,7 +46,7 @@ impl Fixture {
         let path = self.root.path().join(name);
         fs::create_dir(&path).unwrap();
         git(&path, &["init", "--quiet", "--initial-branch=main"]);
-        fs::write(path.join(".gitignore"), "cache/\n").unwrap();
+        fs::write(path.join(".gitignore"), "cache/\n/.tools\n").unwrap();
         fs::write(path.join("source.txt"), "first\n").unwrap();
         git(&path, &["add", "--all"]);
         git(&path, &["commit", "--quiet", "--message", "First"]);
@@ -229,16 +232,39 @@ fn a_held_slot_is_never_taken_and_an_earlier_record_is_read() {
 
 #[test]
 fn a_slot_moves_to_another_repository_and_back() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let fixture = Fixture::new();
     let other = fixture.repository("other");
     fs::write(other.join("only-here.txt"), "other\n").unwrap();
     git(&other, &["add", "--all"]);
     git(&other, &["commit", "--quiet", "--message", "Other"]);
     let first = fixture.claim("worker");
+    // A sealed context hook, as the launcher publishes it, and a sealed one outside the slot.
+    let outside = fixture.root.path().join("outside");
+    let foreign = outside.join("context-generations/gen.c");
+    fs::create_dir_all(&foreign).unwrap();
+    fs::write(foreign.join("ac-context"), "kept\n").unwrap();
+    let tools = path(&first["tree"]).join(".tools");
+    let sealed = tools.join("context-generations/gen.a");
+    fs::create_dir_all(&sealed).unwrap();
+    fs::write(sealed.join("ac-context"), "").unwrap();
+    std::os::unix::fs::symlink(&foreign, tools.join("context-generations/gen.b")).unwrap();
+    std::os::unix::fs::symlink("context-generations/gen.a", tools.join("context-current")).unwrap();
+    for dir in [&sealed, &foreign] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o555)).unwrap();
+    }
+    let untouched = || {
+        assert_eq!(fs::metadata(&foreign).unwrap().mode() & 0o777, 0o555);
+        assert_eq!(fs::read(foreign.join("ac-context")).unwrap(), b"kept\n");
+    };
     fixture.ok(&["release", first["token"].as_str().unwrap()]);
     let moved = fixture.ok(&["claim", other.to_str().unwrap(), "worker"]);
     assert_eq!(moved["slot"], 1);
     assert!(path(&moved["tree"]).join("only-here.txt").exists());
+    assert!(!tools.exists());
+    untouched();
+    // Nothing below the slot root is followed, not even a whole `.tools` link.
+    std::os::unix::fs::symlink(&outside, path(&moved["tree"]).join(".tools")).unwrap();
     fixture.ok(&["release", moved["token"].as_str().unwrap()]);
     let back = fixture.claim("third worker");
     assert_eq!(back["slot"], 1);
@@ -249,6 +275,8 @@ fn a_slot_moves_to_another_repository_and_back() {
             .count(),
         2
     );
+    untouched();
+    fs::set_permissions(&foreign, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 #[test]
@@ -320,7 +348,7 @@ fn trust_setup_records_decisions_and_revocation_preserves_other_entries() {
     fs::create_dir(&home).unwrap();
     fs::create_dir(home.join(".codex")).unwrap();
     // Trust records use the canonical slot root, including macOS's /private/var.
-    let slots = fs::canonicalize(fixture.root.path()).unwrap().join("slots");
+    let slots = fs::canonicalize(fixture.slots()).unwrap();
     let preexisting = slots.join("1");
     fs::write(
         home.join(".codex/config.toml"),
