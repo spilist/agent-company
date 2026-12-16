@@ -78,6 +78,8 @@ fn check_warning(child: Child, text: &str) {
             .is_some_and(|message| message.contains(text)),
         "expected warning about {text}, got {output}"
     );
+    let only_message = output["decision"].is_null() && output["hookSpecificOutput"].is_null();
+    assert!(only_message, "warning outside a first Stop: {output}");
 }
 
 fn handed(w: &Workspace) -> String {
@@ -222,7 +224,7 @@ fn the_hook_entry_starts_nothing_without_a_marker_naming_its_session() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir(tmp.path().join(".git")).unwrap();
     let folder = tmp.path().join("agent-company/pending");
-    let event = r#"{"session_id":"mine","hook_event_name":"Stop"}"#;
+    let event = r#"{"session_id":"mine","hook_event_name":"Stop","stop_hook_active":false}"#;
     let run = || {
         let mut entry = Command::new(env!("CARGO_BIN_EXE_ac"));
         entry
@@ -236,7 +238,9 @@ fn the_hook_entry_starts_nothing_without_a_marker_naming_its_session() {
     std::fs::write(folder.join("other"), "").unwrap();
     assert_eq!(run(), "", "another session's marker");
     std::fs::write(folder.join("mine"), "").unwrap();
-    assert!(run().contains("unavailable"));
+    let failed: Value = serde_json::from_str(&run()).unwrap();
+    assert_eq!(failed["decision"], "block");
+    assert!(failed["reason"].as_str().unwrap().contains("unavailable"));
 }
 
 fn bind_main(w: &Workspace) {
@@ -300,7 +304,32 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
     assert_eq!(view["comments"][0]["acknowledged_by"], json!([]));
     assert_eq!(view["owed_replies"][0]["body"], "Private edit");
     say(&w, "worker-a", &thread, "answered");
+    assert_eq!(said(codex("Stop", json!({"stop_hook_active":false}))), "");
     assert_eq!(said(pre()), "");
+    let broken = w.directory.path().join("broken");
+    let pending = broken.join("agent-company/pending");
+    std::fs::create_dir_all(&pending).unwrap();
+    std::fs::write(
+        pending.join(OWN),
+        format!("{}\n/missing\nmain\n", w.endpoint),
+    )
+    .unwrap();
+    let failed = |event, fields| -> Value {
+        serde_json::from_str(&said(hook_for(&w, event, fields, &broken, "codex"))).unwrap()
+    };
+    let tool = failed("PreToolUse", json!({"tool_name":"Read"}));
+    let context = &tool["hookSpecificOutput"]["additionalContext"];
+    assert!(
+        context
+            .as_str()
+            .unwrap()
+            .contains(tool["systemMessage"].as_str().unwrap())
+    );
+    let stop = failed("Stop", json!({"stop_hook_active":false}));
+    assert_eq!(stop["decision"], "block");
+    assert_eq!(stop["reason"], *context);
+    let again = failed("Stop", json!({"stop_hook_active":true}));
+    assert_eq!(again, json!({"systemMessage":stop["systemMessage"]}));
     say(&w, "commander", &thread, "another");
     let file = std::fs::File::open(runtime.join("agent-company/reply-hint").join(OWN)).unwrap();
     file.lock().unwrap();

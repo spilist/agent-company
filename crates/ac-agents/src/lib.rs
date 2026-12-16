@@ -146,6 +146,29 @@ pub trait Agent: Sync {
     fn pre_tool_context(&self) -> bool {
         false
     }
+    /// Keep diagnostics visible to the operator and let the agent investigate through supported
+    /// tool context and one Stop continuation.
+    fn hook_warning(&self, hook: &Hook, event: &Value, reason: &str) -> String {
+        let action = format!(
+            "AC hook: {reason} Check workspace delivery and owed replies. Report any gap and leave repair commands to the operator. Do not replay an uncertain send."
+        );
+        match hook.moment {
+            Moment::Stop if !hook.subagent && event["stop_hook_active"] == false => {
+                format!(
+                    "{}\n",
+                    json!({"systemMessage":reason,"decision":"block","reason":action})
+                )
+            }
+            Moment::Boundary | Moment::PreTool
+                if !hook.subagent
+                    && (hook.moment == Moment::Boundary || self.pre_tool_context()) =>
+            {
+                self.render(hook.moment, Some(reason), Some(&action))
+            }
+            _ => self.render(hook.moment, Some(reason), None),
+        }
+    }
+
     /// The hook output for this agent's CLI: a message shown to the person and context for the
     /// model, never a decision.
     fn render(&self, moment: Moment, message: Option<&str>, context: Option<&str>) -> String {
