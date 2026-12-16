@@ -7,7 +7,7 @@ The [roadmap](../Roadmap.md) owns the current end picture, including later corre
 
 ## One memory across conversations
 
-The [daily conversation and continuity goal](../Roadmap.md#one-memory-across-conversations) supersedes the client and staffing assumptions below.
+The [daily conversation and continuity goal](../Roadmap.md#one-memory-across-conversations) and [staffing criteria](../Roadmap.md#smallest-company) supersede the assumptions below.
 
 ## Original board proposal
 
@@ -72,6 +72,8 @@ Three corrections to main's reply `reply-end-picture-20261210`, read as an opini
 - "Overlord's design system as an atlas" needs no pull request: overlord serves `/design`, an atlas of its real components from fixtures (`web/src/DesignAtlas.svelte`); what is missing is the board's own specimens.
 
 ## Comparison
+
+This comparison predates the [embedded terminal](../../web/Workspace.md#the-terminal-inside-the-page).
 
 Overlord's frontend is Svelte 5 with Vite and no SvelteKit, 86 files and about 19,900 lines embedded in the daemon, with one hand-written router, root-absolute paths throughout and no base path.
 
@@ -192,6 +194,9 @@ He said in `4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512` that he does not know yet; sho
 The assumption most likely to change this is that a same look and a way back are enough to feel like one product; if he still meets a seam on the phone, name it and repair that joint before considering the frame again.
 
 ## Acceptance
+
+These historical checks predate the [current conversation test](../Roadmap.md#first-conversation-to-qualify) and [embedded terminal controls](../../web/Workspace.md#the-terminal-inside-the-page).
+The same-tab and framing requirements below no longer apply to terminal control.
 
 - Leave main occupied while a side conversation proposes an action, revises it and settles on a different direction.
   A successor finds the latest intent and original evidence from the relevant goal, explains the change and identifies the next work without asking for a recap.

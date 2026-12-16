@@ -10,6 +10,7 @@ The human commander sets direction, decides exceptions and can inspect or correc
 One replaceable operations officer (main) keeps the whole picture, resolves conflicts and accounts for the outcome across products.
 Members see the same situation, choose useful work and methods within their authority, and report what changed for the consumer.
 The controller preserves evidence, runs routine checks and recovers interrupted work.
+Measure response delays and idle cost before changing whether main is continuously staffed.
 Relief changes the officer, never the unit’s memory or the scope of an order.
 
 Set priorities once across products.
@@ -75,7 +76,7 @@ The order below guides investment, without imposing a serial release train.
   Distinguish an emulated viewport, desktop WebKit and a physical phone.
 - **Independent members.** Each host considers its stable capabilities and current connection, quota, load, free disk, tools and permissions before pulling work.
   A mobile host on a metered link defers large transfers.
-  A reservation alone proves neither work nor delivery.
+  Reserve work once and show host readiness, actual start, delivered report and consumer acceptance separately.
   Transfer the exact candidate to a capable host when verification requires it.
 - **Shared environments.** Let an authorized member request the capability to use a repository, file, browser or release credential from any suitable host.
   Keep secrets out of conversation history.
