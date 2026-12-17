@@ -13,6 +13,19 @@ pub fn finished(x: Phase) -> bool {
     }
 }
 
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn phases() -> Vec<Phase> {
+    vec![Phase::Ready, Phase::Running, Phase::Waiting, Phase::Reported, Phase::Accepted, Phase::Cancelled]
+}
+
+/// Terminal phases used by the CLI summary and by its filters on later snapshots.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn finished_phases() -> Vec<Phase> {
+    (&phases()).iter().filter(|&&a| finished(a)).cloned().collect::<Vec<_>>()
+}
+
 /// A configured decision route needs an endpoint and explicit consent.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -1300,6 +1313,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     use crate::test_lean::Case;
     Some(match name {
         "finished" => finished(Case::read(&args[0])).show(),
+        "phases" => phases().show(),
+        "finished_phases" => finished_phases().show(),
         "decision_enabled" => decision_enabled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "decision_push" => decision_push(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),
