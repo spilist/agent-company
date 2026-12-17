@@ -59,16 +59,11 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
         return Ok(false);
     }
     let jobs = get(&format!("actions/runs/{id}/jobs?per_page=100"))?;
-    let mut aggregates = jobs["jobs"]
-        .as_array()
-        .ok_or("Missing jobs")?
-        .iter()
-        .filter(|j| j["name"] == "verify");
-    let job = aggregates.next().ok_or("Missing aggregate")?;
-    if aggregates.next().is_some() || job["conclusion"] != "success" {
-        return Ok(false);
-    }
-    let steps = job["steps"].as_array().ok_or("Missing steps")?;
+    let attempt = latest["run_attempt"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or("Invalid Verify attempt")?;
+    let steps = successful_steps(&jobs, "verify", id, attempt, sha)?;
     let same = unique_step(steps, "Verified tree ") == Some(tree)
         && unique_step(steps, "Record tree for PR ")
             .and_then(|stamp| stamp.strip_prefix(&format!("#{number} base {base} merge ")))
@@ -87,20 +82,32 @@ fn unique_step<'a>(steps: &'a [Value], prefix: &str) -> Option<&'a str> {
     }
 }
 
-fn requested(data: &Value, id: u64, head: &str) -> Result<bool> {
+fn successful_steps<'a>(
+    data: &'a Value,
+    name: &str,
+    id: u64,
+    attempt: u64,
+    head: &str,
+) -> Result<&'a [Value]> {
     let jobs = data["jobs"].as_array().ok_or("Missing jobs")?;
-    let mut plans = jobs.iter().filter(|job| job["name"] == "plan");
-    let plan = plans.next().ok_or("Missing plan")?;
+    let mut matching = jobs.iter().filter(|job| job["name"] == name);
+    let job = matching.next().ok_or("Missing job")?;
     if data["total_count"] != jobs.len()
-        || plans.next().is_some()
-        || plan["run_id"] != id
-        || plan["run_attempt"] != 1
-        || plan["head_sha"] != head
-        || plan["conclusion"] != "success"
+        || matching.next().is_some()
+        || job["run_id"] != id
+        || job["run_attempt"] != attempt
+        || job["head_sha"] != head
+        || job["conclusion"] != "success"
     {
-        return Err("No matching original push plan".into());
+        return Err(
+            format!("No unique successful {name} for {id} attempt {attempt} at {head}").into(),
+        );
     }
-    let steps = plan["steps"].as_array().ok_or("Missing plan steps")?;
+    Ok(job["steps"].as_array().ok_or("Missing steps")?)
+}
+
+fn requested(data: &Value, id: u64, head: &str) -> Result<bool> {
+    let steps = successful_steps(data, "plan", id, 1, head)?;
     Ok(unique_step(steps, "Scope self-test") == Some(" (seed Lean)"))
 }
 

@@ -69,6 +69,9 @@ pub fn cases() -> Result {
     assert!(requested(&response, 8, &spec)?);
     assert!(requested(&response, 9, &spec).is_err());
     assert!(requested(&response, 8, &code).is_err());
+    response["total_count"] = json!(2);
+    assert!(requested(&response, 8, &spec).is_err());
+    response["total_count"] = json!(1);
     for steps in [
         json!([]),
         json!([{"name":"Scope self-test","conclusion":"success"}]),
@@ -81,7 +84,7 @@ pub fn cases() -> Result {
     response["jobs"][0]["run_attempt"] = json!(2);
     assert!(requested(&response, 8, &spec).is_err());
     let verify = |id: u64, number: u64, result: &str| {
-        json!({"name":"Verify","head_sha":code,"id":id,"status":"completed",
+        json!({"name":"Verify","head_sha":code,"id":id,"run_attempt":1,"status":"completed",
             "conclusion":result,"pull_requests":[{"number":number}]})
     };
     let green = verify(1, 7, "success");
@@ -98,13 +101,18 @@ pub fn cases() -> Result {
             } else if path == "actions/runs/1/jobs?per_page=100"
                 || path == "actions/runs/3/jobs?per_page=100"
             {
-                let recorded = if path.starts_with("actions/runs/3/") {
-                    format!("Record tree for PR #8 base {base} merge {other}")
+                let (id, recorded) = if path.starts_with("actions/runs/3/") {
+                    (
+                        3,
+                        format!("Record tree for PR #8 base {base} merge {other}"),
+                    )
                 } else {
-                    stamp.to_owned()
+                    (1, stamp.to_owned())
                 };
                 Ok(
-                    json!({"jobs":[{"name":"verify","conclusion":"success","steps":[
+                    json!({"total_count":1,"jobs":[{"name":"verify","conclusion":"success",
+                        "run_id":id,
+                        "run_attempt":1,"head_sha":code,"steps":[
                         {"name":format!("Verified tree {seen}"),"conclusion":"success"},
                         {"name":recorded,"conclusion":"success"}
                     ]}]}),
@@ -116,6 +124,9 @@ pub fn cases() -> Result {
     };
     let stamp = format!("Record tree for PR #7 base {base} merge {other}");
     assert!(probe(json!([green]), &tree, &stamp)?);
+    let mut rerun = green.clone();
+    rerun["run_attempt"] = json!(2);
+    assert!(probe(json!([rerun]), &tree, &stamp).is_err());
     assert!(!probe(json!([green]), &base, &stamp)?);
     assert!(!probe(json!([green]), "", &stamp)?);
     assert!(!probe(json!([green, failed]), &tree, &stamp)?);

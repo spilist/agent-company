@@ -38,10 +38,13 @@ The [tool archive recipes](../tools/xtask/pins.rs) pin versions and SHA-256 dige
 Cargo-deny has no upstream Intel macOS archive for the selected release, so that recipe installs the exact locked crate release into `.tools`.
 Rust and Lean versions come from their repository toolchain files.
 Linux and macOS archive recipes cover x86_64 and ARM64; the verified host and CI runner are Linux x86_64.
-The [CI workflow](../.github/workflows/verify.yml) classifies the change first (`tools/xtask/ci.rs`, fail-closed), then runs the verification parts in parallel jobs — formal proofs, Rust with native observers, documentation, and web — behind one `verify` aggregate; a plan job skips draft pull requests, docs-only pull requests run only the documentation job, and a main push whose merged tree is the exact tree its green pull-request run verified runs nothing again while a differing tree runs full CI. The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
+The [CI workflow](../.github/workflows/verify.yml) classifies changes before running formal proofs, Rust with native observers, documentation and web in parallel. The `verify` job checks their results.
+Draft pull requests skip the suites. Documentation-only pull requests run the documentation job.
+A push to main still runs the plan and aggregate. It skips the four suites only when the successful pull request run identifies the same merged tree and base. Missing or inconsistent evidence runs full CI.
+The [CI speed design](<design/CI Speed.md>) records the timing baseline behind this split.
 On full runs the documentation job also runs `cargo xtask ci-static` for Rust formatting, context hook preparation and Clippy alongside the Rust test job.
 The hook build reuses the local executable built for documentation. Rust process tests prepare their own hook fixtures.
-Run `cargo xtask ci-test` for the local scope, aggregate and cache cases.
+Run `cargo xtask-meta ci-test` for the same scope, aggregate and cache cases as the plan job.
 The [verification efficiency design](<design/Verification Efficiency.md>) records its timing, cache and model scheduling choices.
 Local verification checks Rust formatting for the workspace and tools after isolation and slot setup.
 It runs the documentation and structural checks right after the tool doctor, so a document, source language or file length error fails before the Lean build, models and test suites.
@@ -209,7 +212,9 @@ The separate public disclosure check still requires its exact exceptions.
 
 The scanner reads tracked and nonignored untracked files, including executable modes, shebangs and unknown file types.
 It counts whole scripts, Make files and SQL files by path, and recognizes workflow steps, package scripts, hook and unit commands, literal interpreter calls and script fixtures embedded in Rust.
-Repository workflows and composite actions can invoke the Rust runner directly through `cargo xtask`.
+Repository workflows and composite actions invoke the Rust runner directly through `cargo xtask`.
+Only `ci-plan`, `ci-test`, `ci-aggregate` and `ci-record` may use `cargo xtask-meta`, which builds the same runner without its TLS client feature or debug information.
+GitHub requests in those commands still use `gh`.
 The two executable Git hooks dispatch directly to Cargo.
 Formal specifications and their checked outputs feed the existing generation checks.
 Svelte components, their referenced TypeScript, route and build entry points are separate from standalone Node tools and browser tests.
