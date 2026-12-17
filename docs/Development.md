@@ -49,7 +49,9 @@ The [verification efficiency design](<design/Verification Efficiency.md>) record
 Local verification checks Rust formatting for the workspace and tools after isolation and slot setup.
 It runs the documentation and structural checks right after the tool doctor, so a document, source language or file length error fails before the Lean build, models and test suites.
 On Linux with at least ten available CPUs and no explicit `RUST_TEST_THREADS`, local verification overlaps the model checks with hook tests, Clippy and web preparation after Lean and generated freshness pass.
-Both sides must finish successfully before Rust tests and Playwright run concurrently. An explicit thread setting keeps both pairs serial.
+Both sides must finish successfully before Rust tests and Playwright run concurrently.
+Local verification reserves four browser workers and uses [six to twelve Rust test threads](<design/Verification Efficiency.md#local-verification>) according to the available CPUs.
+An explicit thread setting keeps both pairs serial.
 A successful local run starting and ending on the same clean Git tree records the full tree ID and elapsed milliseconds in the shared Git directory under `ac-verify/`.
 The first two hex digits select one of 256 files. Installation reads the last successful local measurement only when the full tree matches. A collision leaves the displaced tree unmeasured.
 It measures the checks inside xtask and excludes Cargo startup and building xtask itself.

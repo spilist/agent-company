@@ -203,11 +203,15 @@ fn suite(program: &str, hosted: bool) -> Result<Command> {
 }
 
 fn rust_tests(args: &[&str], hosted: bool) -> Result {
-    tools("build", &["--bin", "landing-fixture"])?;
-    test_with_runner(args, hosted, &[])
+    run(rust_suite(hosted)?.args(args))
 }
 
-fn test_with_runner(args: &[&str], hosted: bool, wrapper: &[&str]) -> Result {
+fn rust_suite(hosted: bool) -> Result<Command> {
+    tools("build", &["--bin", "landing-fixture"])?;
+    test_command(hosted, &[])
+}
+
+fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     let mut cmd = command("cargo");
     cmd.args(["test", "--locked"]);
     if !hosted {
@@ -230,12 +234,9 @@ fn test_with_runner(args: &[&str], hosted: bool, wrapper: &[&str]) -> Result {
     } else if env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
         return Err("Direct test execution requires GitHub Actions".into());
     }
-    run(cmd
-        .env(
-            "RUST_TEST_THREADS",
-            env::var("RUST_TEST_THREADS").unwrap_or_else(|_| "6".into()),
-        )
-        .args(args))
+    let threads = env::var("RUST_TEST_THREADS").unwrap_or_else(|_| "6".into());
+    cmd.env("RUST_TEST_THREADS", threads);
+    Ok(cmd)
 }
 
 fn tools(action: &str, args: &[&str]) -> Result {
@@ -307,12 +308,13 @@ fn verify_suites(hosted: bool) -> Result {
             web::checks()
         };
         let browser = || web::playwright(false);
-        if env::var_os("RUST_TEST_THREADS").is_none()
-            && std::thread::available_parallelism().is_ok_and(|n| n.get() >= 10)
-        {
+        let cpus = std::thread::available_parallelism().map_or(0, |n| n.get() as u64);
+        let threads = generated::parallel_rust(cpus);
+        if generated::overlap_suites(env::var_os("RUST_TEST_THREADS").is_some(), threads) {
             // TLC reads checked-in models and has private scratch space per JVM.
             together(checks, models)?;
-            together(rust, browser)?;
+            let suite = || run(rust_suite(false)?.env("RUST_TEST_THREADS", threads.to_string()));
+            together(|| phase("Rust tests", suite), browser)?;
         } else {
             models()?;
             checks()?;

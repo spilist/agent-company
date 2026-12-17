@@ -50,6 +50,9 @@ rust_module buildRules where
   emit_fn docsOnly
   emit_fn jobPasses
   emit_fn dashboardFits
+  emit_fn browserWorkers
+  emit_fn parallelRust
+  emit_fn overlapSuites
   emit_fn pruneCache
 
 def buildPath := "tools/xtask/generated.rs"

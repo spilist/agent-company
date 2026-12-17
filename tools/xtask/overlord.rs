@@ -104,8 +104,7 @@ pub fn prepare(hosted: bool) -> Result {
     dashboard()?;
     let manifest = ["--manifest-path", "vendor/overlord/Cargo.toml"];
     let home = "/tmp/home";
-    super::test_with_runner(
-        &manifest,
+    let mut tests = super::test_command(
         hosted,
         &[
             "env",
@@ -113,6 +112,7 @@ pub fn prepare(hosted: bool) -> Result {
             &format!("OVERLORD_CONFIG_DIR={home}/fixture"),
         ],
     )?;
+    run(tests.args(manifest))?;
     run(command("cargo").args(["build", "--locked"]).args(manifest))
 }
 
