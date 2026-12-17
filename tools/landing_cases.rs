@@ -8,26 +8,46 @@ use std::{
     time::Duration,
 };
 
-pub fn run(kind: &str, dir: &Path, args: &[&str]) {
-    if kind == "case-systemd-run" {
-        use std::os::unix::process::CommandExt;
-        let mut job = std::process::Command::new(args[6]);
-        for setting in &args[3..6] {
-            let (name, value) = setting
-                .strip_prefix("--setenv=")
-                .unwrap()
-                .split_once('=')
+/// Only dispatch belongs to the launcher's deadline. The unit has its own lifetime.
+pub fn launch(dir: &Path, args: &[&str]) {
+    use std::os::unix::process::CommandExt;
+    let mut job = std::process::Command::new(args[6]);
+    let mut names = Vec::new();
+    for setting in &args[3..6] {
+        let (name, value) = setting
+            .strip_prefix("--setenv=")
+            .unwrap()
+            .split_once('=')
+            .unwrap();
+        names.push(name);
+        job.env(name, value);
+    }
+    names.sort_unstable();
+    assert_eq!(names, ["AC_SETTINGS", "AC_STORE", "PATH"]);
+    let store = dir.join("store");
+    let launches = dir.join("launches");
+    let gate = store.join("serial");
+    let previous =
+        (gate.is_file() && launches.exists()).then(|| fs::read_to_string(&launches).unwrap());
+    // Record attempts before rejecting an overlap. The caller may recover and retry.
+    writeln!(super::append(&launches), "{}", args.last().unwrap()).unwrap();
+    if let Some(previous) = previous {
+        let receipt: Value =
+            serde_json::from_slice(&fs::read(store.join("landing-github-installed.json")).unwrap())
                 .unwrap();
-            job.env(name, value);
-        }
-        panic!("{}", job.args(&args[7..]).exec());
+        assert_eq!(receipt["report"], fs::read_to_string(gate).unwrap());
+        assert_eq!(receipt["commit"], previous.trim());
+        assert!(!store.join("runtime/upgrade-pending").exists());
     }
-    if kind == "case-systemctl" {
-        println!(
-            "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainStatus=0"
-        );
-        return;
-    }
+    #[expect(clippy::zombie_processes, reason = "emulate detached systemd launch")]
+    job.args(&args[7..])
+        .process_group(0)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+}
+
+pub fn run(kind: &str, dir: &Path) {
     let r: Value = serde_json::from_reader(io::stdin()).unwrap();
     let op = r["operation"].as_str().unwrap();
     let task = r["work"]["task"].as_str().unwrap();

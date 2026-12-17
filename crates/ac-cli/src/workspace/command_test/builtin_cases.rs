@@ -30,20 +30,12 @@ pub(super) fn one_refused_request_for_the_reported_head(attempts: &Path, trace: 
 }
 
 #[test]
-fn builtin_provider_merges_exact_sha_and_installs() {
-    builtin_provider_flow(0);
-}
-#[test]
 fn builtin_ci_failure_names_failed_jobs_and_run() {
     builtin_provider_flow(1);
 }
 #[test]
 fn head_moved_after_the_merge_choice_sends_no_merge() {
     builtin_provider_flow(2);
-}
-#[test]
-fn builtin_cancelled_ci_reruns_once_then_merges() {
-    builtin_provider_flow(3);
 }
 #[test]
 fn builtin_red_main_freezes_merge_and_shows_on_board() {

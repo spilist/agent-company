@@ -192,6 +192,10 @@ fn build(program: &str, args: &[&str]) {
     match (program, args) {
         ("cargo", ["xtask", "upgrade"]) => {
             let rev = env::var("AC_INSTALL_REVISION").unwrap();
+            let gate = store.join("serial");
+            if gate.is_file() {
+                fs::File::open(gate).unwrap().lock().unwrap();
+            }
             let pending = store.join("runtime/upgrade-pending");
             assert!(
                 fs::read_to_string(&pending)
@@ -215,16 +219,6 @@ fn build(program: &str, args: &[&str]) {
                     Path::new(&env::var_os("AC_SETTINGS").unwrap()),
                     store.parent().unwrap().join("nondefault-settings.env")
                 );
-            }
-            if store.join("serial").is_file() {
-                let gate = store.parent().unwrap().join("builtin2-install-gate");
-                for _ in 0..600 {
-                    if gate.exists() {
-                        break;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-                assert!(gate.exists());
             }
             fs::create_dir_all(store.join("runtime/current")).unwrap();
             fs::write(store.join("runtime/current/revision"), rev).unwrap();
@@ -365,7 +359,7 @@ fn main() {
         let dir = path.parent().unwrap();
         return match kind.split_once('-').unwrap().0 {
             "github" => github_cases::run(&kind, dir, &args),
-            "case" => landing_cases::run(&kind, dir, &args),
+            "case" => landing_cases::run(&kind, dir),
             "unit" => unit_cases::run(&kind, dir, &args),
             _ => panic!("unknown fixture {kind}"),
         };
@@ -445,6 +439,13 @@ fn main() {
             fs::write("../ran", env::var("AC_UPGRADE_REVISION").unwrap()).unwrap();
         }
         "systemd-run" => fs::write(path.with_file_name("args"), args.join("\n")).unwrap(),
+        "unit-status"
+            if path
+                .with_file_name("store/runtime/upgrade-pending")
+                .is_file() =>
+        {
+            println!("ActiveState=activating")
+        }
         "unit-status" => println!(
             "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainStatus=0"
         ),
@@ -460,22 +461,7 @@ fn main() {
                 .code()
                 .unwrap(),
         ),
-        "fake-systemd-run" => {
-            use std::os::unix::process::CommandExt;
-            writeln!(
-                append(&path.with_file_name("launches")),
-                "{}",
-                args.last().unwrap()
-            )
-            .unwrap();
-            #[expect(clippy::zombie_processes, reason = "emulate detached systemd launch")]
-            std::process::Command::new(args[6])
-                .args(&args[7..])
-                .process_group(0)
-                .stdout(std::process::Stdio::null())
-                .spawn()
-                .unwrap();
-        }
+        "fake-systemd-run" => landing_cases::launch(path.parent().unwrap(), &args),
         "gh-response" => {
             let dir = path.parent().unwrap();
             fs::write(dir.join("args"), args.join(" ")).unwrap();
