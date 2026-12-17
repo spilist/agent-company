@@ -335,7 +335,7 @@ fn two_builtin_prs_merge_concurrently_and_install_serially() {
     let pending = w.store.join("runtime/upgrade-pending");
     fs::write(root.join("builtin-landing"), "").unwrap();
     w.stop();
-    w.start();
+    // Isolate the foreign request from the server's routine main checks.
     let bin = root.join("builtin-bin");
     let mut child = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["workspace", "landing-github-provider"])
@@ -357,7 +357,11 @@ fn two_builtin_prs_merge_concurrently_and_install_serially() {
         !output.status.success(),
         "foreign report was accepted at the provider boundary"
     );
-    assert!(!state.exists(), "foreign report touched the GitHub fixture");
+    assert!(
+        !trace.try_exists().unwrap(),
+        "foreign report reached GitHub"
+    );
+    w.start();
     w.apply(
         "builtin2-pickup",
         "worker-a",

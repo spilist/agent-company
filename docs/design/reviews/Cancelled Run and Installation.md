@@ -14,6 +14,15 @@ The [GitHub fixture](../../../tools/github_cases.rs) now derives the conclusion 
 The same fault again prevented the second merge.
 The green and main runs had no failed jobs, the failed runner disappeared after the rerun, and the ordinary failure case still reported its test job.
 
+## Refusal before lookup
+
+A foreign report must be rejected before any GitHub request.
+Omitting the [repository check](../../../crates/ac-cli/src/workspace/landing/github_provider.rs) still passed the test because the [publisher](../../../crates/ac-cli/src/workspace/landing/github_publish.rs) looked up the pull request and then failed to resolve the synthetic commit.
+The provider returned a generic error and the read left no saved pull request.
+The fixture logs each call before reading pull requests, so the test now requires an untouched trace while the [supervisor](../../../crates/ac-cli/src/workspace/landing/supervisor.rs) is stopped to exclude its routine main checks.
+The same omission failed on the first lookup.
+After the server starts, the task phase and absence of landing rows independently check queue isolation.
+
 ## Installation order
 
 Pausing the synthetic driver for 20 seconds after the second approval left both heads merged with no installed revision.
