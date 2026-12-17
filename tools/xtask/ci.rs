@@ -2,6 +2,10 @@ use super::{Result, command, env, fs, generated::*, git, output, run};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, io::Write, path::Path, process::Stdio};
 
+#[path = "../../crates/ac-cli/src/workspace/landing/verify_job.rs"]
+mod verify_job;
+use verify_job::{complete_list, recorded_pair, successful_job, unique_step, verified_tree};
+
 fn api(path: &str) -> Result<Value> {
     let repo = env::var("GITHUB_REPOSITORY")?;
     Ok(serde_json::from_str(&output(
@@ -13,16 +17,6 @@ fn oid(text: &str) -> bool {
     text.len() == 40
         && text.bytes().all(|b| b.is_ascii_hexdigit())
         && text.bytes().any(|b| b != b'0')
-}
-
-fn complete_list<'a>(data: &'a Value, key: &str) -> Result<&'a [Value]> {
-    let rows = data[key]
-        .as_array()
-        .ok_or_else(|| format!("Missing {key}"))?;
-    if data["total_count"] != rows.len() {
-        return Err(format!("Incomplete {key}").into());
-    }
-    Ok(rows)
 }
 
 fn latest_verify<'a>(data: &'a Value, sha: &str, number: u64) -> Result<(u64, &'a Value)> {
@@ -87,25 +81,9 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
         .ok_or("Invalid Verify attempt")?;
     let jobs = get(&format!("actions/runs/{id}/jobs?per_page=100"))?;
     let steps = successful_steps(&jobs, "verify", id, attempt, sha)?;
-    let same = unique_step(steps, "Verified tree ") == Some(tree)
-        && unique_step(steps, "Record tree for PR ")
-            .and_then(|stamp| stamp.strip_prefix(&format!("#{number} base {base} merge ")))
-            .is_some_and(oid);
+    let same = verified_tree(steps, sha) == Some(tree)
+        && recorded_pair(steps, number, sha).is_some_and(|(tested_base, _)| tested_base == base);
     Ok(ci_reusable(green, same))
-}
-
-fn unique_step<'a>(steps: &'a [Value], prefix: &str) -> Option<&'a str> {
-    let mut matches = steps.iter().filter_map(|s| {
-        let value = s["name"].as_str()?.strip_prefix(prefix)?;
-        Some((
-            value,
-            s["status"] == "completed" && s["conclusion"] == "success",
-        ))
-    });
-    match (matches.next(), matches.next()) {
-        (Some((value, true)), None) => Some(value),
-        _ => None,
-    }
 }
 
 fn successful_steps<'a>(
@@ -115,20 +93,7 @@ fn successful_steps<'a>(
     attempt: u64,
     head: &str,
 ) -> Result<&'a [Value]> {
-    let jobs = complete_list(data, "jobs")?;
-    let mut matching = jobs.iter().filter(|job| job["name"] == name);
-    let job = matching.next().ok_or("Missing job")?;
-    if matching.next().is_some()
-        || job["run_id"] != id
-        || job["run_attempt"] != attempt
-        || job["head_sha"] != head
-        || job["status"] != "completed"
-        || job["conclusion"] != "success"
-    {
-        return Err(
-            format!("No unique successful {name} for {id} attempt {attempt} at {head}").into(),
-        );
-    }
+    let job = successful_job(data, name, id, head, |a| a == attempt)?;
     Ok(job["steps"].as_array().ok_or("Missing steps")?)
 }
 

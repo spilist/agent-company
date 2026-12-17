@@ -2,6 +2,14 @@ namespace AcLanding
 
 /-! Review decisions: whose verdict counts and when the queue may ask main for internal review. -/
 
+/-- Rerunning failed jobs can retain a successful docs job from the same run. -/
+def docsAttempt (current job : Nat) : Bool := 0 < job && job ≤ current
+
+theorem docs_attempt_is_positive_and_not_future (current job : Nat) :
+    docsAttempt current job = true ↔ 1 ≤ job ∧ job ≤ current := by
+  simp [docsAttempt]
+  omega
+
 /-- Scan newest first. A stale or malformed decision supersedes earlier passes. -/
 def reviewSlot (sameTask sameReport wasMain : Bool) : Bool :=
   sameTask && sameReport && wasMain

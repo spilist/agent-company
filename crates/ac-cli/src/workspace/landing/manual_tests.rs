@@ -92,7 +92,7 @@ fn push_run(sha: &str, attempt: u64, result: &str) -> Value {
 
 fn push_jobs(sha: &str, attempt: u64) -> Value {
     json!({"total_count":1,"jobs":[{"name":"verify","run_id":8,"run_attempt":attempt,
-        "head_sha":sha,"conclusion":"success"}]})
+        "head_sha":sha,"status":"completed","conclusion":"success"}]})
 }
 
 fn original_push(dir: &Path, sha: &str) {
@@ -144,10 +144,11 @@ fn fake(dir: &Path) {
     store(
         dir,
         "jobs",
-        json!({"total_count":2,"jobs":[{"name":"verify","head_sha":HEAD,"conclusion":"success",
+        json!({"total_count":2,"jobs":[{"name":"verify","head_sha":HEAD,"status":"completed","conclusion":"success",
         "run_id":9,"run_attempt":1,"started_at":"2026-12-11T00:00:32Z","completed_at":"2026-12-11T00:00:37Z",
-        "steps":[{"name":format!("Record tree for PR #7 base {BASE} merge {TRIAL}"),"conclusion":"success"},{"name":format!("Verified tree {TREE}"),"conclusion":"success"}]},
-        {"name":"docs","head_sha":HEAD,"conclusion":"success",
+        "steps":[{"name":format!("Record tree for PR #7 base {BASE} merge {TRIAL}"),"status":"completed","conclusion":"success"},
+        {"name":format!("Verified tree {TREE}"),"status":"completed","conclusion":"success"}]},
+        {"name":"docs","head_sha":HEAD,"status":"completed","conclusion":"success",
         "run_id":9,"run_attempt":1,"started_at":"2026-12-11T00:00:03Z","completed_at":"2026-12-11T00:00:30Z"}]}),
     );
 }
@@ -178,6 +179,21 @@ fn unchanged_head_requires_the_base_tested_by_verify() {
         (
             "jobs",
             "/jobs/0/steps/0/name",
+            json!(format!(
+                "Record tree for PR #7 base {BASE} merge {}",
+                "0".repeat(40)
+            )),
+            "tested base",
+        ),
+        (
+            "jobs",
+            "/jobs/0/steps/1/name",
+            json!(format!("Verified tree {}", "5".repeat(64))),
+            "unique Verified tree",
+        ),
+        (
+            "jobs",
+            "/jobs/0/steps/0/name",
             json!("Record the verified tree"),
             "tested base",
         ),
@@ -187,6 +203,21 @@ fn unchanged_head_requires_the_base_tested_by_verify() {
             json!("skipped"),
             "tested base",
         ),
+        (
+            "jobs",
+            "/jobs/0/steps/1/status",
+            json!("in_progress"),
+            "unique Verified tree",
+        ),
+        ("jobs", "/jobs/0/run_attempt", json!(2), "successful verify"),
+        (
+            "ci",
+            "/workflow_runs/0/run_attempt",
+            json!(2),
+            "successful verify",
+        ),
+        ("jobs", "/jobs/1/run_id", json!(8), "successful docs"),
+        ("jobs", "/jobs/1/run_attempt", json!(2), "successful docs"),
         ("pr", "/base/sha", json!(MERGED), "base verified=false"),
     ] {
         let tmp = tempfile::tempdir().unwrap();
@@ -249,14 +280,6 @@ fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
         ),
         ("main", json!({"workflow_runs":[{"conclusion":"failure"}]})),
         ("main", json!({"workflow_runs":[]})),
-        (
-            "jobs",
-            json!({"total_count":1,"jobs":[{"name":"verify","head_sha":HEAD,"conclusion":"success"}]}),
-        ),
-        (
-            "jobs",
-            json!({"total_count":1,"jobs":[{"name":"other","head_sha":HEAD,"conclusion":"success"}]}),
-        ),
         ("files", json!([])),
     ] {
         store(dir, key, bad);
@@ -265,12 +288,33 @@ fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
         fake(dir);
     }
     let mut jobs: Value = serde_json::from_slice(&fs::read(dir.join("jobs")).unwrap()).unwrap();
-    jobs["jobs"][1]["run_attempt"] = json!(2);
+    // Keep the surviving job valid so it cannot mask the missing one.
+    for job in jobs["jobs"].as_array().unwrap() {
+        store(dir, "jobs", json!({"total_count":1,"jobs":[job]}));
+        let err = run(&view).unwrap_err().to_string();
+        assert!(err.contains("Missing job"), "{err}");
+        assert!(!dir.join("sent").exists() && !dir.join("hold").exists());
+    }
+    jobs["jobs"][1]["started_at"] = Value::Null;
     store(dir, "jobs", jobs);
     let trial = verify(&gh, HEAD, Some((7, BASE)), &dir.join("red"))
         .unwrap()
         .unwrap();
     assert!(trial.ci.is_none());
+    // Only failed jobs and their dependants ran again. The earlier docs success still counts.
+    fake(dir);
+    for (key, pointer) in [("ci", "/workflow_runs/0"), ("jobs", "/jobs/0")] {
+        let mut data: Value = serde_json::from_slice(&fs::read(dir.join(key)).unwrap()).unwrap();
+        data.pointer_mut(pointer).unwrap()["run_attempt"] = json!(2);
+        store(dir, key, data);
+    }
+    assert!(
+        verify(&gh, HEAD, Some((7, BASE)), &dir.join("red"))
+            .unwrap()
+            .unwrap()
+            .ci
+            .is_none()
+    );
     fake(dir);
     let reads = std::cell::Cell::new(0);
     assert!(

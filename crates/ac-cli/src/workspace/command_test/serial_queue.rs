@@ -294,13 +294,14 @@ fn exercise_queue(close_first: bool) {
         }
         save(
             "jobs",
-            json!({"total_count":2,"jobs":[{"name":"verify","head_sha":head,"conclusion":"success",
-            "steps":[{"name":format!("Record tree for PR #7 base {base} merge {merged}"),"conclusion":"success"},{"name":format!("Verified tree {tree}"),"conclusion":"success"}]},
-            {"name":"docs","head_sha":head,"conclusion":"success"}]}),
+            json!({"total_count":2,"jobs":[{"name":"verify","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success",
+            "steps":[{"name":format!("Record tree for PR #7 base {base} merge {merged}"),"status":"completed","conclusion":"success"},
+            {"name":format!("Verified tree {tree}"),"status":"completed","conclusion":"success"}]},
+            {"name":"docs","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success"}]}),
         );
         save(
             "ci",
-            json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":head,
+            json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
             "status":"completed","conclusion":"success","pull_requests":[pr]}]}),
         );
         if turn == 2 {

@@ -1,6 +1,10 @@
-use super::{GitHub, Path, Result, Value, field, generated, get, oid, reserve, rows};
+use super::{GitHub, Path, Result, Value, field, generated, get, reserve, rows};
 
 use crate::workspace::{perf::Ci, task_time::timestamp};
+
+#[path = "verify_job.rs"]
+mod verify_job;
+use verify_job::{recorded_pair, successful_job, verified_tree};
 
 fn timing(run: &Value, jobs: &[Value], pr: u64) -> Option<Ci> {
     if run["run_attempt"] != 1 {
@@ -95,14 +99,8 @@ impl std::fmt::Display for CiHold {
 impl std::error::Error for CiHold {}
 
 fn tested_pair(ci: Option<Ci>, job: &Value, number: u64, head: &str, base: &str) -> Result<Trial> {
-    let prefix = format!("Record tree for PR #{number} base ");
-    let mut stamps = rows(job, "steps")?.iter().filter_map(|step| {
-        let name = step["name"].as_str()?.strip_prefix(&prefix)?;
-        (step["conclusion"] == "success").then_some(name)
-    });
-    if let Some((tested_base, merge)) = stamps.next().and_then(|s| s.split_once(" merge "))
-        && stamps.next().is_none()
-        && oid(merge)
+    let steps = rows(job, "steps")?;
+    if let Some((tested_base, merge)) = recorded_pair(steps, number, head)
         && generated::current_test(
             &Some(head.into()),
             &Some(base.into()),
@@ -111,14 +109,7 @@ fn tested_pair(ci: Option<Ci>, job: &Value, number: u64, head: &str, base: &str)
             &Some(merge.into()),
         )
     {
-        let mut trees = rows(job, "steps")?.iter().filter_map(|step| {
-            let tree = step["name"].as_str()?.strip_prefix("Verified tree ")?;
-            (step["conclusion"] == "success").then_some(tree)
-        });
-        let tree = trees
-            .next()
-            .filter(|s| oid(s) && trees.next().is_none())
-            .ok_or("Missing unique Verified tree")?;
+        let tree = verified_tree(steps, head).ok_or("Missing unique Verified tree")?;
         return Ok(Trial {
             ci,
             merge: merge.into(),
@@ -214,22 +205,6 @@ fn require_success(
     Ok(())
 }
 
-fn passed<'a>(data: &'a Value, id: u64, sha: &str, name: &str) -> Result<&'a Value> {
-    let jobs = rows(data, "jobs")?;
-    if data["total_count"] != jobs.len() {
-        return Err(format!("Incomplete jobs for Verify run {id}").into());
-    }
-    let mut candidates = jobs.iter().filter(|j| j["name"] == name);
-    candidates
-        .next()
-        .filter(|j| {
-            j["conclusion"] == "success" && j["head_sha"] == sha && candidates.next().is_none()
-        })
-        .ok_or_else(|| {
-            format!("Verify run {id} lacks a unique successful {name} job for {sha}").into()
-        })
-}
-
 pub(super) fn verify(
     gh: &GitHub,
     sha: &str,
@@ -261,11 +236,17 @@ pub(super) fn verify(
     }
     require_success(gh, run, event, sha, pr.is_none().then_some(red))?;
     let id = run["id"].as_u64().ok_or("Missing Verify run ID")?;
+    let attempt = run["run_attempt"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or("Missing Verify attempt")?;
     let path = format!("actions/runs/{id}");
     if let Some((number, base)) = pr {
         let data = get(gh, &format!("{path}/jobs?per_page=100"))?;
-        let aggregate = passed(&data, id, sha, "verify")?;
-        passed(&data, id, sha, "docs")?;
+        let aggregate = successful_job(&data, "verify", id, sha, |a| a == attempt)?;
+        successful_job(&data, "docs", id, sha, |a| {
+            generated::docs_attempt(attempt, a)
+        })?;
         return Ok(Some(tested_pair(
             timing(run, rows(&data, "jobs")?, number),
             aggregate,
@@ -275,31 +256,20 @@ pub(super) fn verify(
         )?));
     }
 
-    let attempt = run["run_attempt"]
-        .as_u64()
-        .filter(|n| *n > 0)
-        .ok_or("Missing Verify push attempt")?;
     if attempt > 1 {
         let latest = get(gh, &format!("{path}/jobs?per_page=100"))?;
-        let job = passed(&latest, id, sha, "verify")?;
-        if job["run_id"] != id || job["run_attempt"] != attempt {
-            return Err(format!("Mismatched Verify job for run {id} attempt {attempt}").into());
-        }
+        successful_job(&latest, "verify", id, sha, |a| a == attempt)?;
     }
     // The latest success is a prerequisite. Only the original attempt supplies proof.
     let first = format!("{path}/attempts/1");
     let original = get(gh, &first)?;
     require_success(gh, &original, "push", sha, None)?;
     let data = get(gh, &format!("{first}/jobs?per_page=100"))?;
-    let aggregate = passed(&data, id, sha, "verify")?;
-    if original["id"] != id
-        || aggregate["run_id"] != id
-        || !generated::original_push(
-            original["run_attempt"].as_u64().unwrap_or_default(),
-            aggregate["run_attempt"].as_u64().unwrap_or_default(),
-        )
-    {
+    if original["id"] != id {
         return Err(format!("Missing original Verify push proof for {sha} on run {id}").into());
     }
+    successful_job(&data, "verify", id, sha, |a| {
+        generated::original_push(original["run_attempt"].as_u64().unwrap_or_default(), a)
+    })?;
     Ok(None)
 }
