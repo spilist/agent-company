@@ -28,6 +28,11 @@ At 3 MiB visible, both releases went straight to the full clean and warned when 
 With a complete initial scan, a partial failure under `target/` or an unreadable second scan triggered the full clean even when only small files remained.
 Restoring access before that full clean let Git finish without a warning.
 
+Comparing the Git calls with `ac slot --help` and `ac slot rules` exposed an error in both descriptions.
+They promised a targeted clean first even when the initial scan was incomplete and already showed an excess.
+The [generator](../../../crates/ac-cli/src/slots/spec/Main.lean) copies the rule text verbatim, so checking that generated files match cannot detect this mistake.
+Both commands now distinguish the direct full clean from the targeted attempt.
+
 ## What the next claim sees
 
 I released a slot after preparing one revision and reclaimed it for a change to a Lean rule and generated Rust.

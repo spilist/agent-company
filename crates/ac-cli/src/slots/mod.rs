@@ -38,9 +38,12 @@ slot is released. release leaves the worktree detached, so a branch that was che
 slot can be deleted or checked out elsewhere.
 
 Slots live in AC_SLOTS, by default ~/.cache/agent-company/slots; AC_SLOT_COUNT sets how many,
-three by default. Above AC_SLOT_MEGABYTES (3072 MiB by default), release trims ignored files
-under the root target/ first. If it cannot confirm the rest fits, it asks Git to clear all
-ignored files. `ac slot rules` prints the claim rules.";
+three by default. Release trims ignored files only when the visible size in whole MiB
+exceeds AC_SLOT_MEGABYTES (3072 by default). An incomplete first scan warns and gives a
+lower bound. If that bound exceeds the limit, release asks Git to clear all ignored files
+directly. If a complete scan shows an excess, Git tries the root target/ first. Release
+skips the full clean only if that succeeds and a complete second scan fits the limit.
+`ac slot rules` prints the claim rules.";
 
 #[derive(Serialize, Deserialize)]
 struct Holder {
