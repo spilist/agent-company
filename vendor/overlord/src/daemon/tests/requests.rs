@@ -5,8 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use tiny_http::{HTTPVersion, Header, Request, TestRequest};
 
-use super::super::http_util::{board_origin, header};
-use super::super::routes::new_view_key;
+use super::super::http_util::{board_origin, header, new_view_key};
 use super::super::scan::ScanCache;
 use super::super::seen::IdleSettle;
 use super::super::{Config, Http, peer};

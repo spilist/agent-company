@@ -58,6 +58,71 @@ pub(super) fn query(url: &str) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
+/// What a GET under `/view/` or `/ext/` asks for. A previewed document runs in a
+/// sandbox, so its requests for its own files carry `Origin: null` (or no origin), a
+/// cross-site label and no referrer: exactly what a sandboxed frame on any other
+/// site sends. The address therefore has to carry the proof. Each of these paths
+/// starts with this daemon's key, which a page learns only by being navigated to:
+/// the redirect answers nothing but a navigation, whose answer the page that
+/// started it cannot read, and relative links in the document then keep the key.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Sandboxed<'a> {
+    /// `<pane>/<absolute path>` of a file to preview.
+    View(&'a str),
+    /// `<extension id>/<asset path>` of a previewer extension.
+    Ext(&'a str),
+    /// The shared stylesheet, the same for everyone and linked by an absolute path.
+    Theme,
+    /// A navigation to an address without the key: where to send it.
+    Redirect(String),
+    Refused,
+}
+
+fn is_view_key(segment: &str) -> bool {
+    segment.len() == 32 && segment.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn same_key(segment: &str, key: &str) -> bool {
+    segment.len() == key.len() && segment.bytes().zip(key.bytes()).fold(0, |diff, (a, b)| diff | (a ^ b)) == 0
+}
+
+pub(super) fn sandboxed<'a>(url: &'a str, key: &str, navigating: bool) -> Sandboxed<'a> {
+    let (path, query) = url.find('?').map_or((url, ""), |at| url.split_at(at));
+    if path == "/ext/theme.css" {
+        return Sandboxed::Theme;
+    }
+    let Some(prefix) = ["/view/", "/ext/"].into_iter().find(|prefix| path.starts_with(prefix)) else {
+        return Sandboxed::Refused;
+    };
+    let rest = &path[prefix.len()..];
+    match rest.split_once('/') {
+        Some((segment, tail)) if same_key(segment, key) => {
+            if prefix == "/view/" {
+                Sandboxed::View(tail)
+            } else {
+                Sandboxed::Ext(tail)
+            }
+        }
+        _ if !navigating => Sandboxed::Refused,
+        // A key from before a restart is replaced, so an open preview can be reloaded. A pane
+        // is a number and never has this shape; an extension id can, so `/ext/` keeps it.
+        Some((segment, tail)) if prefix == "/view/" && is_view_key(segment) => {
+            Sandboxed::Redirect(format!("{prefix}{key}/{tail}{query}"))
+        }
+        _ => Sandboxed::Redirect(format!("{prefix}{key}/{rest}{query}")),
+    }
+}
+
+/// 128 random bits in hex, new at every start.
+pub(super) fn new_view_key() -> String {
+    let mut bytes = [0u8; 16];
+    if let Err(e) = getrandom::getrandom(&mut bytes) {
+        eprintln!("overlord: no random source for the preview key: {e}");
+        std::process::exit(1);
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 pub(super) fn add_header<R: Read>(resp: &mut Response<R>, name: &str, value: &str) {
     if let Ok(h) = Header::from_bytes(name, value) {
         resp.add_header(h);
