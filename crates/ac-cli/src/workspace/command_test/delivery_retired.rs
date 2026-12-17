@@ -4,18 +4,13 @@ use super::*;
 fn reconnect_keeps_fresh_input_beside_retired_notices() {
     let (w, stand, thread) = started(vec![]);
     main_and_worker(&w, &thread);
-    for (take, report, verdict) in [("first", "attempt", "reject"), ("retry", "fixed", "accept")] {
-        let picked = w.apply(
-            take,
-            "worker-b",
-            json!({"operation":"take","task":thread,"expected":w.basis()}),
-        );
-        if take == "retry" {
-            assert_eq!(picked["result"]["verdict"]["verdict"], "reject");
-        }
-        w.apply(report,"worker-b",json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":picked["result"]["key"],"summary":"Attempt.","evidence":[{"reference":"fixture","observation":"Checked."}]}));
-        w.apply(&format!("judge-{take}"),"commander",json!({"operation":"assess","task":thread,"expected":w.basis(),"report":format!("ws-{report}"),"verdict":verdict,"summary":"Review.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
-    }
+    wait_and_resume(&w, &thread, "before");
+    submit(&w, &thread, "first", "attempt");
+    assess(&w, &thread, "commander", "attempt", "reject");
+    main_consumes(&w, &thread);
+    let retry = submit(&w, &thread, "retry", "fixed");
+    assert_eq!(retry["verdict"]["verdict"], "reject");
+    assess(&w, &thread, "worker-c", "fixed", "accept");
     w.apply("return-main","worker-c",json!({"operation":"return_thread","thread":thread,"generation":w.show()["threads"][0]["generation"],"session":"worker-b"}));
     // A historical controller outage, followed by real reporter posts on the same route.
     sql(&w, "INSERT INTO workspace_occurrences(key,kind,source,subject,cause,began_at,ended_at)
@@ -63,11 +58,11 @@ fn reconnect_keeps_fresh_input_beside_retired_notices() {
         "{text}"
     );
     assert!(
-        !text.contains("> Ended") && !text.contains("ws-retry-verdict"),
+        !text.contains("Waiting task:") && !text.contains("> Ended") && !text.contains("ws-retry-verdict"),
         "{text}"
     );
     let view = w.show();
-    for id in ["ws-retry-verdict", "duty-occurrence-1-controller"] {
+    for id in ["hold", "ws-retry-verdict", "duty-occurrence-1-controller"] {
         let row = view["comments"]
             .as_array()
             .unwrap()
@@ -78,13 +73,13 @@ fn reconnect_keeps_fresh_input_beside_retired_notices() {
             !row["acknowledged_by"]
                 .as_array()
                 .unwrap()
-                .contains(&json!("worker-c"))
+                .contains(&json!("worker-c")), "{id}"
         );
     }
     w.apply("reopen","commander",json!({"operation":"revise","task":thread,"expected":w.basis(),"title":"Reopened","requirements":"Check again.","consumer":"commander","reason":"New work"}));
     assert_eq!(
         w.show()["delivery"]["pending"],
-        json!([{"session":"worker-c","thread":thread,"count":1}])
+        json!([{"session":"worker-c","thread":thread,"count":2}])
     );
 }
 
@@ -98,23 +93,12 @@ fn a_report_main_judged_on_the_board_retires_beside_newer_reports_and_input() {
 fn check_assessment_order(in_office: bool) {
     let (w, stand, thread) = started(vec![]);
     main_and_worker(&w, &thread);
-    let take = |key: &str| {
-        w.apply(key, "worker-b", json!({"operation":"take","task":thread,"expected":w.basis()}))["result"]["key"].clone()
-    };
-    let report = |sortie: Value, key: &str| {
-        w.apply(key,"worker-b",json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Attempt.","evidence":[{"reference":"fixture","observation":"Checked."}]}));
-    };
-    let reject = |judge: &str, report: &str| {
-        w.apply(&format!("judge-{report}"),judge,json!({"operation":"assess","task":thread,"expected":w.basis(),"report":format!("ws-{report}"),"verdict":"reject","summary":"Review.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
-    };
     // The commander's verdict does not tell main, so that notice stays.
-    report(take("first"), "commander-judged");
-    reject("commander", "commander-judged");
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply("main-assesses","commander",json!({"operation":"grant","session":"worker-c","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["assess"],"source":source,"reason":"Main judges on the board"}));
-    w.apply("main-consumes","commander",json!({"operation":"revise","task":thread,"expected":w.basis(),"title":"Main judges","requirements":"Check again.","consumer":"worker-c","reason":"Main consumes"}));
-    report(take("second"), "main-judged");
-    let judge = || reject("worker-c", "main-judged");
+    submit(&w, &thread, "first", "commander-judged");
+    assess(&w, &thread, "commander", "commander-judged", "reject");
+    main_consumes(&w, &thread);
+    submit(&w, &thread, "second", "main-judged");
+    let judge = || assess(&w, &thread, "worker-c", "main-judged", "reject");
     if in_office {
         judge();
     }
@@ -123,11 +107,8 @@ fn check_assessment_order(in_office: bool) {
             judge();
         }
     });
-    let held = take("third");
-    w.apply("hold","worker-b",json!({"operation":"wait","task":thread,"expected":w.basis(),"sortie":held,"reason":"Held","resume_when":"Resumed","uncertain":false}));
-    let generation = w.show()["threads"][0]["generation"].clone();
-    w.apply("resume","commander",json!({"operation":"assign","thread":thread,"generation":generation,"expected":w.basis(),"session":null,"reason":"Resume"}));
-    report(take("fourth"), "replacement");
+    wait_and_resume(&w, &thread, "third");
+    submit(&w, &thread, "fourth", "replacement");
     w.apply("return-main","worker-e",json!({"operation":"return_thread","thread":thread,"generation":w.show()["threads"][0]["generation"],"session":"worker-b"}));
     say(&w, "commander", &thread, "Fresh-input");
     stand.set(vec![pane("%1", "codex", "fixture-e", "idle", json!({}))]);
@@ -149,4 +130,31 @@ fn check_assessment_order(in_office: bool) {
     // An amendment is a correction, so the retired notice is selected again.
     w.apply("amend-judged","worker-b",json!({"operation":"amend","thread":thread,"comment":"main-judged","body":"Corrected attempt."}));
     assert_eq!(pending(), json!([{"session":"worker-e","thread":thread,"count":1}]));
+}
+
+fn main_consumes(w: &Workspace, thread: &str) {
+    let source = w.show()["comments"][0]["source"].clone();
+    w.apply("main-assesses","commander",json!({"operation":"grant","session":"worker-c","scope":{"kind":"target","key":format!("task:{thread}")},"capabilities":["assess"],"source":source,"reason":"Main judges on the board"}));
+    w.apply("main-consumes","commander",json!({"operation":"revise","task":thread,"expected":w.basis(),"title":"Main judges","requirements":"Check again.","consumer":"worker-c","reason":"Main consumes"}));
+}
+
+fn wait_and_resume(w: &Workspace, thread: &str, key: &str) {
+    let held = take(w, thread, key)["key"].clone();
+    w.apply("hold","worker-b",json!({"operation":"wait","task":thread,"expected":w.basis(),"sortie":held,"reason":"Held","resume_when":"Resumed","uncertain":false}));
+    let generation = w.show()["threads"][0]["generation"].clone();
+    w.apply("resume","commander",json!({"operation":"assign","thread":thread,"generation":generation,"expected":w.basis(),"session":null,"reason":"Resume"}));
+}
+
+fn take(w: &Workspace, thread: &str, key: &str) -> Value {
+    w.apply(key, "worker-b", json!({"operation":"take","task":thread,"expected":w.basis()}))["result"].clone()
+}
+
+fn submit(w: &Workspace, thread: &str, pick: &str, key: &str) -> Value {
+    let picked = take(w, thread, pick);
+    w.apply(key,"worker-b",json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":picked["key"],"summary":"Attempt.","evidence":[{"reference":"fixture","observation":"Checked."}]}));
+    picked
+}
+
+fn assess(w: &Workspace, thread: &str, judge: &str, report: &str, verdict: &str) {
+    w.apply(&format!("judge-{report}"),judge,json!({"operation":"assess","task":thread,"expected":w.basis(),"report":format!("ws-{report}"),"verdict":verdict,"summary":"Review.","evidence":[{"reference":"fixture","observation":"Counterexample: Lost input.\nRuled out by checking input."}]}));
 }

@@ -57,18 +57,34 @@ AND NOT retire_notice(c.latest<>0,
           AND json_extract(r.receipt,'$.recorded_at')=c.recorded_at
           AND json_extract(r.receipt,'$.result.verdict.verdict')='reject'
     ) END,
-    CASE WHEN json_extract(c.source,'$.kind')='report_notice' THEN EXISTS(
-        SELECT 1 FROM workspace_requests r CROSS JOIN tasks t CROSS JOIN json_each(t.document,'$.assessments') j
+    CASE WHEN json_extract(c.source,'$.kind') IN ('report_notice','wait_notice') THEN EXISTS(
+        SELECT 1 FROM workspace_requests r CROSS JOIN tasks t
+        -- Only the final assessment can establish current acceptance. Reports keep their history.
+        CROSS JOIN json_each(CASE json_extract(c.source,'$.kind')
+          WHEN 'wait_notice' THEN jsonb_array(jsonb_extract(t.document,'$.assessments[#-1]'))
+          ELSE jsonb_extract(t.document,'$.assessments') END) j
         CROSS JOIN workspace_requests judge CROSS JOIN main_binds b
         WHERE r.key=c.id AND t.id=c.thread
-        AND json_extract(r.request,'$.command.operation')='report'
         AND json_extract(r.request,'$.command.task')=c.thread AND json_extract(r.request,'$.actor')=c.actor
-        AND json_extract(j.value,'$.report')='ws-'||c.id
+        AND CASE json_extract(c.source,'$.kind')
+          WHEN 'report_notice' THEN json_extract(r.request,'$.command.operation')='report'
+            AND json_extract(j.value,'$.report')='ws-'||c.id
+          WHEN 'wait_notice' THEN json_extract(r.request,'$.command.operation')='wait'
+            AND json_extract(r.request,'$.command.worker_limit') IS NULL
+            AND json_extract(j.value,'$.report')=json_extract(t.document,'$.latest_report')
+            AND json_extract(j.value,'$.report')=json_extract(t.document,'$.reports[#-1].id')
+            AND settled_wait(json_type(r.request,'$.command.uncertain') IS 'false',
+              json_extract(r.request,'$.command.commit') IS NULL OR
+                json_extract(r.request,'$.command.commit') IS json_extract(t.document,'$.reports[#-1].commit'),
+              json_extract(t.document,'$.state.phase') IS 'accepted',
+              json_extract(j.value,'$.verdict') IS 'accept')
+        END
+        AND (json_extract(c.source,'$.kind')='report_notice' OR judge.sequence>r.sequence)
         AND judge.key=substr(json_extract(j.value,'$.id'),1+length('ws-'))
         AND json_extract(j.value,'$.id')='ws-'||judge.key
         AND json_extract(judge.request,'$.command.operation')='assess'
         AND json_extract(judge.request,'$.command.task')=c.thread
-        AND json_extract(judge.request,'$.command.report')='ws-'||c.id
+        AND json_extract(judge.request,'$.command.report')=json_extract(j.value,'$.report')
         AND json_extract(judge.request,'$.actor')=json_extract(j.value,'$.consumer')
         AND b.sequence=(SELECT MAX(sequence) FROM main_binds WHERE sequence<judge.sequence)
         AND judge.sequence<b.until AND b.session=json_extract(j.value,'$.consumer')
@@ -183,6 +199,7 @@ pub(super) fn rules(db: &Connection) -> Result<()> {
             ))
         },
     )?;
+    #[rustfmt::skip] db.create_scalar_function("settled_wait",4,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::settled_wait(c.get(0)?,c.get(1)?,c.get(2)?,c.get(3)?)))?;
     let held = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
     #[rustfmt::skip] db.create_scalar_function("session_actor",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(ws_generated::session_actor(&c.get::<String>(0)?,c.get::<bool>(1)?)))?;
     #[rustfmt::skip] db.create_scalar_function("worker_authored",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::worker_authored(c.get::<bool>(0)?,c.get::<bool>(1)?,&c.get::<String>(2)?)))?;
