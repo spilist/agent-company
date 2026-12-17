@@ -50,6 +50,28 @@ Each marker must be unique, completed and successful.
 In the same local replay, an unfinished or absent status on either receipt step produced `run=true` in both outputs, and on the seed step it produced `seed=false`.
 Completed successes retained reuse and seeding.
 
+## Before merge
+
+The [landing reader](../../../crates/ac-cli/src/workspace/landing/verify.rs) checked the run and head but used job identity mainly for timing.
+It filtered out unsuccessful steps before testing uniqueness.
+The manual fixture even treated a docs job from a future attempt as a reason to omit timings and proceed.
+The CI planner checked the same fields separately.
+
+In an isolated manual submission with a fake GitHub executable, ten malformed replies reached the simulated merge and left a reservation.
+These included an active or missing step status, a different job run or attempt, and a failed second marker beside a successful one.
+Truncating the list and changing the head already stopped submission.
+The [shared reader](../../../crates/ac-cli/src/workspace/landing/verify_job.rs) now checks the complete job list, job identity and both markers.
+All twelve malformed replies stopped before reservation and send.
+An ordinary success and a retry retaining earlier docs both reached the simulated merge.
+These were constructed responses. No invalid live merge was observed.
+
+The [retry rule](../../../crates/ac-cli/src/journal/spec/Landing/Review.lean) allows a docs attempt between one and the current attempt, inclusive.
+GitHub [retains outputs of jobs omitted from a retry](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
+The [manual cases](../../../crates/ac-cli/src/workspace/landing/manual_tests.rs) separate a missing timestamp from a conflicting attempt.
+The current aggregate still needs the exact attempt.
+Push recovery still checks the original attempt and any later rerun, and Lean seeding still reads attempt one.
+The planner selects from a run history. Landing asks for one latest run. Only job lists share the completeness check across both readers.
+
 ## Cost of a match
 
 In the push run for 831 the plan and aggregate commands took 30 and 33 seconds even with all four suites skipped.

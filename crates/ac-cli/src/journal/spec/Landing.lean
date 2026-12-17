@@ -441,6 +441,7 @@ rust_module rules where
   emit_fn ciFailure
   emit_fn ciSuccess
   emit_fn originalPush
+  emit_fn docsAttempt
   emit_fn reviewSlot
   emit_fn reviewCurrent
   emit_fn blocksLanding
