@@ -171,6 +171,11 @@ fn default_rank(check: &Value) -> u64 {
     generated::serial_priority(check["ready"] == true, false, false, false)
 }
 
+pub(super) enum Priority {
+    Parked(Option<u64>),
+    Eligible(u64),
+}
+
 impl Pass {
     /// An unreadable fetched main is reported, and the wait is kept.
     fn base(&self, check: &Value) -> Result<Base> {
@@ -239,7 +244,7 @@ impl Pass {
         Some(awaiting)
     }
 
-    /// None keeps the check parked. A rank grants only a new publication attempt.
+    /// A parked check may carry the age of its outstanding installation notice.
     pub fn priority(
         &self,
         db: Option<&Connection>,
@@ -247,8 +252,8 @@ impl Pass {
         actor: &str,
         work: &Work,
         check: &Value,
-    ) -> Result<Option<u64>> {
-        let ordinary = Some(default_rank(check));
+    ) -> Result<Priority> {
+        let ordinary = Priority::Eligible(default_rank(check));
         if check["ready"] != false {
             return Ok(ordinary);
         }
@@ -275,15 +280,15 @@ impl Pass {
             && status.base == Base::Current
             && let Some(db) = db
         {
-            super::notice::tell(db, view, work, check, &self.main)?;
+            return super::notice::tell(db, view, work, check, &self.main).map(Priority::Parked);
         }
         if parked {
-            return Ok(None);
+            return Ok(Priority::Parked(None));
         }
         let current = status.clear
             && status.approved
             && super::notice::current(check, view, work, &self.main)?;
-        Ok(Some(generated::serial_priority(
+        Ok(Priority::Eligible(generated::serial_priority(
             false,
             status.clear,
             status.approved,
@@ -342,7 +347,7 @@ pub(super) fn select(
     db: &Connection,
     candidates: &mut Vec<(String, Work)>,
     guarded: bool,
-    mut priority: impl FnMut(&Work, &Value) -> Option<u64>,
+    mut priority: impl FnMut(&Work, &Value) -> Priority,
 ) -> Result<Vec<String>> {
     let mut holds = Vec::new();
     let owners: Vec<(String, String)> = {
@@ -390,7 +395,12 @@ pub(super) fn select(
             .position(|(_, work)| &work.report == report)
         {
             let check = snapshot(db, &candidates[position].1)?;
-            if check["ready"] == false && priority(&candidates[position].1, &check).is_none() {
+            if check["ready"] == false
+                && matches!(
+                    priority(&candidates[position].1, &check),
+                    Priority::Parked(_)
+                )
+            {
                 yield_lane(db, &candidates[position].1)?;
             } else {
                 let chosen = candidates.remove(position);
@@ -413,6 +423,7 @@ pub(super) fn select(
             )?;
         }
     }
+    let mut youngest = None;
     let mut choice = None;
     let (mut prior_rank, mut prior_seq, mut prior_turn) = (0, 0, 0);
     for (index, (_, work)) in candidates.iter().enumerate() {
@@ -429,11 +440,16 @@ pub(super) fn select(
             }
             Err(error) => return Err(error),
         };
-        let priority = priority(work, &check);
-        let rank = priority.unwrap_or_default();
+        let (parked, rank) = match priority(work, &check) {
+            Priority::Eligible(rank) => (false, rank),
+            Priority::Parked(age) => {
+                youngest = youngest.into_iter().chain(age).min();
+                (true, 0)
+            }
+        };
         let (seq, turn) = position(db, work)?;
         if generated::serial_prefer(
-            priority.is_none(),
+            parked,
             choice.is_none(),
             rank,
             prior_rank,
@@ -443,7 +459,9 @@ pub(super) fn select(
             (prior_rank, prior_seq, prior_turn) = (rank, seq, turn);
         }
     }
-    let Some(index) = choice else {
+    let Some(index) =
+        choice.filter(|_| !youngest.is_some_and(|age| generated::serial_yield(prior_rank, age)))
+    else {
         candidates.clear();
         return Ok(holds);
     };

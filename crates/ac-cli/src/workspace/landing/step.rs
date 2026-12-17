@@ -106,7 +106,7 @@ pub(super) fn step(
         tx.commit()?;
         if !owner {
             let parked = match pass.priority(None, root, actor, work, &check) {
-                Ok(rank) => rank.is_none(),
+                Ok(rank) => matches!(rank, checks::Priority::Parked(_)),
                 Err(error) => {
                     release_lane(root, work)?;
                     return Err(error);
