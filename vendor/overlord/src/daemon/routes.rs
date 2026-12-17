@@ -310,13 +310,19 @@ impl Http {
     }
 
     fn route_get(&self, path: &str, url: &str, req: &Request) -> Resp {
-        let navigating = header(req, "Sec-Fetch-Mode") == Some("navigate");
         if is_embed(path) && self.board_origin.is_none() {
             return err(404, "no board is configured to show this terminal");
         }
         if let Some(resp) = serve_web_asset(path).or_else(|| serve_static(path)) {
             return resp;
         }
+        if path.starts_with("/view/") || path.starts_with("/ext/") {
+            return self.serve_sandboxed(url, header(req, "Sec-Fetch-Mode") == Some("navigate"));
+        }
+        self.api_get(path, url, req)
+    }
+
+    fn api_get(&self, path: &str, url: &str, req: &Request) -> Resp {
         match path {
             "/api/file" => self.api_file(url),
             "/api/git-status" => self.api_git_status(url),
@@ -342,7 +348,6 @@ impl Http {
             "/api/settings" => json_resp(200, &json!(crate::settings::get())),
             "/api/sessions" => self.api_sessions_get(req, url),
             "/api/screen" => self.api_screen(url),
-            p if p.starts_with("/view/") || p.starts_with("/ext/") => self.serve_sandboxed(url, navigating),
             _ => err(404, "not found"),
         }
     }

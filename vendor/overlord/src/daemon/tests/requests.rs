@@ -246,14 +246,24 @@ fn only_the_embedded_terminal_may_be_framed_and_only_by_the_board() {
     assert!(!embedded.contains("X-Frame-Options"), "{embedded}");
     assert!(!embedded.contains("frame-ancestors 'none'"), "{embedded}");
     // The dashboard, its terminal and file pages and the API keep refusing every frame.
-    for path in ["/", "/t/test/3", "/f/test?file=/tmp/x", "/api/peers", "/embed", "/embedded/t/test/3"] {
+    for path in [
+        "/",
+        "/t/test/3",
+        "/f/test?file=/tmp/x",
+        "/api/peers",
+        "/embed",
+        "/embedded/t/test/3",
+    ] {
         let answer = get(&http, path, &[NAVIGATE]);
         assert!(answer.contains("\r\nX-Frame-Options: DENY\r\n"), "{path}: {answer}");
         assert!(
             answer.contains("\r\nContent-Security-Policy: frame-ancestors 'none'\r\n"),
             "{path}: {answer}"
         );
-        assert!(!answer.contains("frame-ancestors https://board.example"), "{path}: {answer}");
+        assert!(
+            !answer.contains("frame-ancestors https://board.example"),
+            "{path}: {answer}"
+        );
     }
 }
 
