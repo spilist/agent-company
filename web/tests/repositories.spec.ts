@@ -259,10 +259,12 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
       await reload;
       await expect.poll(async () => (await guide.boundingBox())?.y).toBeCloseTo(row, 0);
+      const start = await page.evaluate(() => performance.timeOrigin);
       if (phone) await guide.tap();
       else await guide.click();
       await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Checkout · ac / docs/design/Workspace Visual Language.md');
       await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(start);
       await page.goBack();
       await expect(guide).toBeInViewport();
       await expect(guide).toBeFocused();
@@ -274,6 +276,7 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       await expect(decision).toBeHidden();
       await page.goForward();
       await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(start);
       await page.goBack();
       await expect(guide).toBeInViewport();
       await expect(guide).toBeFocused();

@@ -10,7 +10,7 @@
   import type { Workspace } from './workspace.ts';
   let { root, data, id, download, disabled, reader }: {
     root: string; data: Workspace | null; id: string; download: (id: string, title: string) => Promise<void>; disabled: boolean; reader?: {
-      url: URL; links: ReturnType<typeof readerLinks>; token: string; boardFailed: boolean; loadImage: (id: string) => Promise<string>; ready: (el: HTMLElement) => void | (() => void);
+      url: URL; origin?: 'Files' | 'Links' | 'Back'; depth: number; links: ReturnType<typeof readerLinks>; token: string; boardFailed: boolean; loadImage: (id: string) => Promise<string>; ready: (el: HTMLElement) => void | (() => void);
       back: boolean; forward: boolean;
     };
   } = $props();
@@ -34,6 +34,7 @@
   $effect(() => {
     if (token && unreadDigest) return rememberReading(root, token, id, unreadDigest);
   });
+  let source = $state(false);
   let headings = $state.raw<HTMLElement[]>([]);
   $effect(() => {
     if (!isFile || !token) return;
@@ -93,7 +94,15 @@
 <div data-sveltekit-reload class:board-stack={full} class:reader={full} class:outlined={headings.length > 1}>
   {#if reader}
     <nav aria-label="Wiki navigation">
-      <a data-sveltekit-reload href={root + '?links'}>← Links</a>
+      {#if reader.origin && reader.origin !== 'Links'}
+        <button onclick={() => history.go(-1 - (reader?.depth ?? 0))}>← {reader.origin}</button>
+      {:else if reader.origin}
+        <a href={root + '?links'} onclick={e => {
+          if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          history.go(-1 - (reader?.depth ?? 0));
+        }}>← Links</a>
+      {:else}<a data-sveltekit-reload href={root + '?links'}>← Links</a>{/if}
       {#if reader.back || reader.forward}
         <div>
           <button aria-label="Back" title="Back" disabled={!reader.back} onclick={() => history.back()}>←</button>
@@ -117,9 +126,11 @@
       {/if}
       <h1>{title}</h1>
       {#if file?.text !== undefined}<CopyMarkdown source={file.text} />{/if}
+      {#if content && file?.text !== undefined}<button onclick={() => source = !source}>{source ? 'Preview' : 'Source'}</button>{/if}
+      {#if reader.origin === 'Files' && data?.files}<a href={data.files}>변경사항 보기</a>{/if}
       {#if !file}<p role="status">Loading…</p>
       {:else if file.error}<p role="alert">{file.error}</p>
-      {:else if content}{@render markdown()}
+      {:else if content && !source}{@render markdown()}
       {:else}<pre>{file.text}</pre>{/if}
     </article>
   {:else if reader && data && query?.has('read')}

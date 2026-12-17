@@ -526,7 +526,7 @@ Overlord refuses source and data types such as `.json` and `.log` on a dot-path 
 List the store's `evidence` folder there when installing overlord, for example `OVERLORD_FILE_ROOTS=$HOME/.local/share/agent-company/evidence scripts/install.sh`, which writes it into the overlord unit.
 The link opens only on a device that can reach overlord's page, which on this tailnet waits for the host tag.
 Remove `AC_FILES_CONFIG` from `~/.config/agent-company/workspace.env` and delete the JSON file it named; nothing reads either.
-Diff is in overlord: the file explorer here is commander-only and draws only its own search, text, sanitized-markdown and raster-image previews from the registered checkout, and its **변경사항 보기** link opens overlord's file screen for that host (`/f/HOST`) in the same tab when overlord is configured, where changes and diff are shown in the pane drawer for the pane in that checkout; nothing here renders changes or diff, and SVG, PDF and images over 1 MiB have no preview.
+Diff is in overlord: the file explorer here is commander-only and provides search, text and raster-image previews from the registered checkout, and its **변경사항 보기** link opens overlord's file screen for that host (`/f/HOST`) in the same tab when overlord is configured, where changes and diff are shown in the pane drawer for the pane in that checkout; nothing here renders changes or diff, and SVG, PDF and images over 1 MiB have no preview.
 
 ## Open a receiver's terminal
 
@@ -603,7 +603,7 @@ Wiki opens with the latest current publication and its opening line.
 **Earlier publications** holds the remaining current pages, newest first.
 **Archive** holds outdated, historical and unavailable pages.
 Expand **Documents** to browse each repository’s `docs` folder and its listed subfolders. A single repository opens automatically. On phones the list shows filenames without preview lines.
-The commander can open a document in the reader and use the browser’s Back button to return to its row. The file opens as soon as the checkout authorizes the read. References and **Linked from** can arrive later with the board.
+Links and Files open checkout Markdown in the same reader without reloading the app. Back returns to the selected row. **Source** and **Preview** switch views of the same response. The file opens as soon as the checkout authorizes the read. References and **Linked from** can arrive later with the board.
 Choose **Copy Markdown** to copy the complete source, including formatting. If the browser blocks clipboard access, copy the selected source manually.
 Use **Files** to explore the rest of the checkout.
 **Other links** holds the remaining groups and the company index.
@@ -616,7 +616,7 @@ The workspace remembers the publication for this account across devices. Previou
 Select a published title in **Knowledge**, **Links** or the goal’s recent work to read it.
 For articles with multiple section headings, **Contents** follows the section in view and lets you jump to another.
 On a phone, tap **Contents** to expand it.
-Use **← Links** from any reader view to open the list, including after a direct visit.
+Use **← Files** or **← Links** to return to the list you opened. A direct visit offers **← Links**. If you close the file drawer and go forward to the document, **← Back** returns to the workspace.
 Share the browser address `/agent-company/?wiki=PUBLICATION_ID` to keep that revision, including after a later publication.
 Follow a link in the article to read another publication, a repository document, a conversation or a decision in the same column.
 A unique title or document path in inline code opens the same way.
@@ -629,7 +629,7 @@ Use **Back** and **Forward** in the reader or your browser to return to the prev
 |---|---|---|
 | Follow an explicit destination and infer only a unique title | [Repository.inferPage](../crates/ac-cli/src/journal/spec/Repository.lean) and the [reader index](src/readerLinks.ts) | The index counts distinct published heads and listed document addresses. An explicit publication ID keeps its revision. |
 | Interpret a whole inline code span | [Repository.codeReference](../crates/ac-cli/src/journal/spec/Repository.lean) and the reader index | A published path identifies its revision. Other indexed names use the unique title rule without retrying their parts. Checkout paths start at the repository root unless an explicit `./` or `../` uses the source directory. Unlisted public paths can still reach the file service. |
-| Browse and leave the reader | [Links](src/Links.svelte) and [reader navigation](src/WikiArticle.svelte) | Native disclosures group the server’s document rows by checkout and folder. A static link opens the list independently of browser history. |
+| Browse and leave the reader | [Links](src/Links.svelte) and [reader navigation](src/WikiArticle.svelte) | Native disclosures group the server’s document rows by checkout and folder. A direct visit keeps a static link to the list. |
 | Resolve references and backlinks | The [Rust renderer](../crates/ac-cli/src/workspace/wiki/view.rs) preserves relative Markdown targets as inert data. The reader matches browser URLs and text in the sanitized DOM. | The commander can follow Markdown and YAML paths in registered checkouts. A GitHub document link opens the working copy and keeps the cited URL available. Code blocks and unrelated sites stay unchanged. |
 | Restore a visit | [Browser history](src/Reader.svelte) and [layout measurements](src/release.svelte.ts) | The [reader test](tests/company-stats.spec.ts) and [history review](<../docs/design/reviews/Reader History.md>) cover separate visits, late file responses, repeated titles and diagrams. |
 Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.
