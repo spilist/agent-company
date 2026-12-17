@@ -202,6 +202,8 @@ pub fn focused(domain: &str) -> Result {
             .copied()
             .filter(|other| *other != domain)
             .try_for_each(lake)?;
+        // Journal's files under workspace are checked by its own spec.
+        each("check-generated")?;
         // Journal's provider table carries its own refinement test.
         let lib = [
             "--lib",
@@ -212,20 +214,20 @@ pub fn focused(domain: &str) -> Result {
         ];
         super::rust_tests(&lib, false)?;
     }
-    // Process tests belong to the folder that holds their source, or to its module file.
+    // A process test runs with each folder around its source and inside its module file.
     let manifest = fs::read_to_string("crates/ac-cli/Cargo.toml")?;
-    let (folder, module) = (
-        format!("path = \"src/{domain}/"),
-        format!("path = \"src/{domain}.rs\""),
-    );
+    let folder = format!("{domain}/");
     let (mut name, mut tests) = ("", vec![]);
     for line in manifest.lines() {
         if line.starts_with('[') {
             name = "";
         } else if let Some(value) = line.strip_prefix("name = \"") {
             name = value.trim_end_matches('"');
-        } else if line.starts_with(&folder) || line == module {
-            tests.extend(["--test", name]);
+        } else if let Some(path) = line.strip_prefix("path = \"src/") {
+            let module = format!("{}/", path.trim_end_matches(".rs\""));
+            if module.starts_with(&folder) || folder.starts_with(&module) {
+                tests.extend(["--test", name]);
+            }
         }
     }
     if !tests.is_empty() {
