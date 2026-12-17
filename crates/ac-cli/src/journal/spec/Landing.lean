@@ -51,11 +51,6 @@ def illustrated (changed : Option Bool) (attached : Bool) : Bool := !(changed ==
 
 def decisionClear (pending screen requested approved : Bool) : Bool := !pending && (!(screen || requested) || approved)
 
-/-- Main may decide only on its own question, written as main, with grounds, on this report,
-and with no commander message after the question. -/
-def mainEligible (selfAsked askedAsMain answeredAsMain grounded quiet : Bool) : Bool :=
-  selfAsked && askedAsMain && answeredAsMain && grounded && quiet
-
 /-- An unanswered commander question leaves the decision to the commander unless the commander
 settled it, or it belongs to an older report and was withdrawn. A stale question still counts. -/
 def commanderUnsettled (forCommander related answered settled thisReport outstanding : Bool) : Bool :=
@@ -456,7 +451,8 @@ rust_module rules where
   emit_fn screensReady
   emit_fn illustrated
   emit_fn decisionClear
-  emit_fn mainEligible
+  emit_type MainChoice
+  emit_fn mainChoice
   emit_fn carriedBy
   emit_fn commanderUnsettled
   emit_fn installDecision

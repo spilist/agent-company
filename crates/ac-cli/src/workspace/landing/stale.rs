@@ -19,6 +19,7 @@ pub(super) struct Status {
     pub clear: bool,
     pub approved: bool,
     pub needs_main: bool,
+    pub open_offer: bool,
     /// The check carries the verified review receipt of a current version.
     pub reviewed: bool,
     pub base: Base,

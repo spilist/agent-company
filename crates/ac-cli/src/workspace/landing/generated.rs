@@ -104,12 +104,28 @@ pub fn decision_clear(pending: bool, screen: bool, requested: bool, approved: bo
     !pending && (!(screen || requested) || approved)
 }
 
-/// Main may decide only on its own question, written as main, with grounds, on this report,
-/// and with no commander message after the question.
+/// A current unanswered offer can preserve the original grace period, never approve a merge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MainChoice {
+    Ignore,
+    OpenOffer,
+    Answered,
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn main_eligible(self_asked: bool, asked_as_main: bool, answered_as_main: bool, grounded: bool, quiet: bool) -> bool {
-    (((self_asked && asked_as_main) && answered_as_main) && grounded) && quiet
+pub fn main_choice(self_asked: bool, asked_as_main: bool, answered_as_main: bool, grounded: bool, quiet: bool, pending: bool) -> MainChoice {
+    if ((self_asked && asked_as_main) && grounded) && quiet {
+        if answered_as_main {
+            MainChoice::Answered
+        } else if pending {
+            MainChoice::OpenOffer
+        } else {
+            MainChoice::Ignore
+        }
+    } else {
+        MainChoice::Ignore
+    }
 }
 
 /// A replacement carries a commander question only when it is also for the commander and, for an
@@ -501,6 +517,26 @@ pub fn release_fence(queue: bool, merged: bool, a: Action) -> bool {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for MainChoice {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Ignore" => Self::Ignore,
+            "OpenOffer" => Self::OpenOffer,
+            "Answered" => Self::Answered,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Ignore => serde_json::json!(["Ignore"]),
+            Self::OpenOffer => serde_json::json!(["OpenOffer"]),
+            Self::Answered => serde_json::json!(["Answered"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Facts {
     fn read(value: &serde_json::Value) -> Self {
         Self { present: crate::test_lean::Case::read(&value[0]), matching: crate::test_lean::Case::read(&value[1]), failed: crate::test_lean::Case::read(&value[2]), tested: crate::test_lean::Case::read(&value[3]), merged: crate::test_lean::Case::read(&value[4]), installed: crate::test_lean::Case::read(&value[5]) }
@@ -583,7 +619,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "screens_ready" => screens_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "illustrated" => illustrated(Case::read(&args[0]), Case::read(&args[1])).show(),
         "decision_clear" => decision_clear(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "main_eligible" => main_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "main_choice" => main_choice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "carried_by" => carried_by(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "commander_unsettled" => commander_unsettled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "install_decision" => install_decision(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

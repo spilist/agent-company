@@ -30,13 +30,7 @@ pub(super) fn elsewhere(w: &Workspace) -> String {
 /// Another conversation's question holds the task it affects, before merge and before install.
 pub(super) fn pause(w: &Workspace, task: &str, key: &str, main: &str) {
     let thread = elsewhere(w);
-    let basis = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()["basis"]
-        .clone();
+    let basis = &crate::conversation::thread(w, &thread)["basis"];
     w.apply(key, main, json!({"operation":"question","thread":thread,"basis":basis,"body":"Install now?","options":[],"respondent":"commander","affects":[{"kind":"task","id":task}],"supersedes":null}));
 }
 
@@ -316,8 +310,17 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
     wait(root, "queue scan after restart", || {
         !db.prepare(stale).unwrap().exists([]).unwrap()
     });
+    let basis = &crate::conversation::thread(w, task)["basis"];
+    // The supervisor may scan between main asking and answering its own choice.
+    w.apply("own-choice","worker-b",json!({"operation":"question","thread":task,"basis":basis,
+        "body":"Install now?","grounds":"Observed both paths.","options":[format!("Install {head}"),"Hold"],"respondent":"worker-b","affects":[],"supersedes":null}));
+    db.execute(marker, []).unwrap();
+    wait(root, "scan with open main choice", || {
+        !db.prepare(stale).unwrap().exists([]).unwrap()
+    });
     assert_eq!(notice_time(), original);
     expire(db, false);
+    w.apply("withdraw-own","worker-b",json!({"operation":"withdraw_question","thread":task,"question":"own-choice","reason":"Defer to commander"}));
     let repo = root.join("builtin-checkout");
     let origin = "refs/remotes/origin/main";
     let base = run(&repo, &["rev-parse", origin]);
@@ -328,13 +331,7 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
     assert_eq!(pending(w), 0, "a changed base retires both delayed notices");
     run(&repo, &["update-ref", origin, &base]);
     assert_eq!(pending(w), 2);
-    let view = w.show();
-    let basis = &view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()["basis"];
+    let basis = &crate::conversation::thread(w, task)["basis"];
     let asked = w.apply("hold-second","worker-b",json!({"operation":"question","thread":task,"basis":basis,
         "body":"Install now?","options":[format!("Install {head}"),"Hold"],"respondent":"commander","affects":[],"supersedes":null}));
     assert_eq!(pending(w), 1);
