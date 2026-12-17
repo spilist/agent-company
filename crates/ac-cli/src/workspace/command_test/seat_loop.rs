@@ -1,5 +1,43 @@
 use super::Workspace;
-use serde_json::json;
+use super::delivery::worker::{STARTER, register_starter};
+use serde_json::{Value, json};
+
+pub(super) fn ready_task(w: &Workspace) {
+    register_starter(w);
+    w.apply(
+        "request",
+        "commander",
+        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
+    );
+    let source = w.show()["comments"][0]["source"].clone();
+    bind_main(w, source);
+}
+
+pub(super) fn bind_main(w: &Workspace, source: Value) {
+    w.apply(
+        "manage",
+        "commander",
+        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
+    );
+    w.apply(
+        "commission",
+        "commander",
+        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
+    );
+    w.apply(
+        "bind",
+        STARTER,
+        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
+    );
+}
+
+pub(super) fn enable(w: &Workspace) {
+    w.apply(
+        "seat-on",
+        "commander",
+        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
+    );
+}
 
 fn setting(w: &Workspace, key: &str) -> i64 {
     rusqlite::Connection::open(w.store.join("journal.sqlite3"))

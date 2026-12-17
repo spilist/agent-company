@@ -1,19 +1,10 @@
 use super::Workspace;
+use super::delivery::worker::{AGENT, STARTER, git, register_starter};
 use super::delivery::{Overlord, until};
+use super::seat_loop;
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
 use std::process::Command;
-
-const STARTER: &str = "z-main";
-const AGENT: &str = "#!/bin/sh\npwd > seen\nprintf '%s\\n' \"$@\" >> seen\nenv | cut -d= -f1 > seen.env\nn=0\nwhile [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\nexit 7\n";
-
-fn git(project: &Path, args: &[&str]) {
-    let identity = ["-c", "user.name=F", "-c", "user.email=f@example.test"];
-    let mut git = Command::new("git");
-    git.arg("-C").arg(project).args(identity).args(args);
-    assert!(git.status().unwrap().success());
-}
 
 #[test]
 fn landing_ready_reports_block_starts_at_the_tick() {
@@ -32,25 +23,10 @@ fn landing_ready_reports_block_starts_at_the_tick() {
     std::fs::write(root.join("resume-enabled"), "").unwrap();
     let stand = Overlord::start(&w, vec![]);
     w.start();
-    w.apply(
-        "starter",
-        "commander",
-        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
-    );
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(STARTER)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    let mut opened: Vec<String> = Vec::new();
+    register_starter(&w);
     let mut source: Option<serde_json::Value> = None;
     for i in 1..=3 {
-        w.apply(
+        let opened = w.apply(
             &format!("request-{i}"),
             "commander",
             json!({"operation":"open","title":format!("Land {i}"),"body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
@@ -58,16 +34,7 @@ fn landing_ready_reports_block_starts_at_the_tick() {
         if source.is_none() {
             source = Some(w.show()["comments"][0]["source"].clone());
         }
-        let id = w.show()["journal"]["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|t| t["id"].as_str().unwrap().to_owned())
-            .filter(|id| !opened.contains(id))
-            .collect::<Vec<_>>();
-        assert_eq!(id.len(), 1, "one new task per open");
-        let task = id[0].clone();
-        opened.push(task.clone());
+        let task = opened["result"]["object"].as_str().unwrap();
         let worker = format!("land-{i}");
         w.apply(
             &format!("register-{i}"),
@@ -89,28 +56,16 @@ fn landing_ready_reports_block_starts_at_the_tick() {
             "commander",
             json!({"operation":"grant","session":worker,"scope":{"kind":"company"},"capabilities":["work"],"source":source.clone().unwrap(),"reason":"Landing fixture"}),
         );
-        w.apply(
+        let taken = w.apply(
             &format!("take-{i}"),
             worker.as_str(),
-            json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+            json!({"operation":"take","task":task,"expected":w.basis_for(task)}),
         );
-        let sortie = w.show()["journal"]["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["id"] == task)
-            .unwrap()["sorties"]
-            .as_array()
-            .unwrap()
-            .last()
-            .unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_owned();
+        let sortie = &taken["result"]["key"];
         w.apply(
             &format!("report-{i}"),
             worker.as_str(),
-            json!({"operation":"report","task":task,"expected":w.basis_for(&task),"sortie":sortie,"summary":format!("Landed {i}"),"commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Reported"}]}),
+            json!({"operation":"report","task":task,"expected":w.basis_for(task),"sortie":sortie,"summary":format!("Landed {i}"),"commit":"a".repeat(40),"evidence":[{"reference":"fixture","observation":"Reported"}]}),
         );
     }
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
@@ -119,32 +74,19 @@ fn landing_ready_reports_block_starts_at_the_tick() {
         CREATE TABLE landing_install_fence(task TEXT,report TEXT);
         INSERT INTO landing_progress SELECT id,json_extract(document,'$.latest_report'),'active' FROM tasks;
         INSERT INTO landing_checks SELECT report,'{\"ready\":true}' FROM landing_progress;").unwrap();
+    assert_eq!(
+        db.changes(),
+        3,
+        "exactly three reports ready before the tick"
+    );
     w.apply(
         "request-4",
         "commander",
         json!({"operation":"open","title":"Fresh","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
     );
-    w.apply(
-        "manage",
-        "commander",
-        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source.clone().unwrap(),"reason":"Main manages"}),
-    );
-    w.apply(
-        "commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source.clone().unwrap(),"reason":"Main owns returned conversations"}),
-    );
-    w.apply(
-        "bind",
-        STARTER,
-        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
+    seat_loop::bind_main(&w, source.unwrap());
     assert!(w.show()["seat"]["reason"].is_null());
-    w.apply(
-        "seat-on",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
-    );
+    seat_loop::enable(&w);
     // Wait only for a decision. A later landing hold must not mask a wrong start.
     let reason = until("the first enabled seat tick", || {
         let view = w.show();
@@ -211,42 +153,7 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
     let fillers: Vec<_> = (0..5).map(|i| claim(&format!("filler-{i}"))).collect();
     let stand = Overlord::start(&w, vec![]);
     w.start();
-    w.apply(
-        "starter",
-        "commander",
-        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
-    );
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(STARTER)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    w.apply(
-        "request",
-        "commander",
-        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
-    );
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "manage",
-        "commander",
-        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
-    );
-    w.apply(
-        "commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
-    );
-    w.apply(
-        "bind",
-        STARTER,
-        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
+    seat_loop::ready_task(&w);
     let token = std::fs::read_to_string(w.credential(STARTER)).unwrap();
     std::fs::write(
         root.join("seat.key"),
@@ -255,11 +162,7 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
     .unwrap();
     w.stop();
     w.start();
-    w.apply(
-        "seat-on",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
-    );
+    seat_loop::enable(&w);
     std::thread::sleep(std::time::Duration::from_secs(5));
     let reason = w.show()["seat"]["reason"].as_str().unwrap().to_owned();
     assert!(
