@@ -293,14 +293,7 @@ pub(super) fn checked_version(store: &Path) -> Option<u64> {
 }
 
 pub(super) fn free_slots() -> Result<usize> {
-    let capacity = slots::capacity()?;
-    Ok(slots::list()?["slots"]
-        .as_array()
-        .ok_or("Missing slot inventory")?
-        .iter()
-        .take(capacity)
-        .filter(|s| s["owner"].is_null())
-        .count())
+    slots::availability().map(|(free, _)| free)
 }
 
 fn tick(

@@ -332,21 +332,17 @@ pub fn run(args: &[String]) -> Result<()> {
         ["look", endpoint, credential] => {
             let view = client::call(endpoint, Path::new(credential), "state", None)?;
             let offer = &view["idle_offer"];
-            let slots = crate::slots::list().ok();
-            let free = slots
-                .as_ref()
-                .and_then(|s| s["slots"].as_array())
-                .map(|slots| slots.iter().filter(|s| s["owner"].is_null()).count());
+            let capacity = crate::slots::availability().ok();
             let mut lines = board_text::board_lines(&view, endpoint, credential);
             let offer_drill = "'.idle_offer'";
-            match free {
-                Some(count) => {
-                    lines.push(format!("empty slots {count} (ac slot list, this machine)"))
+            lines.push(match capacity {
+                Some((free, limit)) => {
+                    format!("empty slots {free} of {limit} (this CLI, ac slot list)")
                 }
-                None => lines.push("empty slots 기록 없음 (ac slot list unreadable)".to_owned()),
-            }
-            let slot_free = free.is_some_and(|count| count > 0);
-            let slot_known = free.is_some();
+                None => "empty slots unknown (this CLI, check ac slot list)".to_owned(),
+            });
+            let availability =
+                crate::slots::generated::vacancy_note(capacity.map(|(free, _)| free as u64));
             match offer["goals"].as_array() {
                 Some(goals) if !goals.is_empty() => {
                     for goal in goals {
@@ -354,23 +350,13 @@ pub fn run(args: &[String]) -> Result<()> {
                             .as_u64()
                             .map_or("기록 없음".to_owned(), |n| format!("{n} seconds"));
                         for candidate in goal["candidates"].as_array().into_iter().flatten() {
-                            if slot_known && !slot_free {
-                                lines.push(format!(
-                                    "candidate {} {} withheld: no empty slot on this machine idle {seconds} since {} goal {} {offer_drill}",
-                                    candidate["task"].as_str().unwrap_or("?"),
-                                    candidate["title"].as_str().unwrap_or(""),
-                                    goal["idle_since"].as_str().unwrap_or("기록 없음"),
-                                    goal["goal"].as_str().unwrap_or("?"),
-                                ));
-                            } else {
-                                lines.push(format!(
-                                    "candidate {} {} idle {seconds} since {} goal {} {offer_drill}",
-                                    candidate["task"].as_str().unwrap_or("?"),
-                                    candidate["title"].as_str().unwrap_or(""),
-                                    goal["idle_since"].as_str().unwrap_or("기록 없음"),
-                                    goal["goal"].as_str().unwrap_or("?"),
-                                ));
-                            }
+                            lines.push(format!(
+                                "candidate {} {}{availability} idle {seconds} since {} goal {} {offer_drill}",
+                                candidate["task"].as_str().unwrap_or("?"),
+                                candidate["title"].as_str().unwrap_or(""),
+                                goal["idle_since"].as_str().unwrap_or("기록 없음"),
+                                goal["goal"].as_str().unwrap_or("?"),
+                            ));
                         }
                     }
                 }
