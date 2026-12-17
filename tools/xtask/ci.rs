@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, io::Write, path::Path, process::Stdio};
 
 #[path = "../../crates/ac-cli/src/workspace/landing/verify_job.rs"]
 mod verify_job;
-use verify_job::{complete_list, successful_job, unique_step};
+use verify_job::{complete_list, recorded_pair, successful_job, unique_step, verified_tree};
 
 fn api(path: &str) -> Result<Value> {
     let repo = env::var("GITHUB_REPOSITORY")?;
@@ -81,10 +81,8 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
         .ok_or("Invalid Verify attempt")?;
     let jobs = get(&format!("actions/runs/{id}/jobs?per_page=100"))?;
     let steps = successful_steps(&jobs, "verify", id, attempt, sha)?;
-    let same = unique_step(steps, "Verified tree ") == Some(tree)
-        && unique_step(steps, "Record tree for PR ")
-            .and_then(|stamp| stamp.strip_prefix(&format!("#{number} base {base} merge ")))
-            .is_some_and(oid);
+    let same = verified_tree(steps, sha) == Some(tree)
+        && recorded_pair(steps, number, sha).is_some_and(|(tested_base, _)| tested_base == base);
     Ok(ci_reusable(green, same))
 }
 

@@ -1,10 +1,10 @@
-use super::{GitHub, Path, Result, Value, field, generated, get, oid, reserve, rows};
+use super::{GitHub, Path, Result, Value, field, generated, get, reserve, rows};
 
 use crate::workspace::{perf::Ci, task_time::timestamp};
 
 #[path = "verify_job.rs"]
 mod verify_job;
-use verify_job::{successful_job, unique_step};
+use verify_job::{recorded_pair, successful_job, verified_tree};
 
 fn timing(run: &Value, jobs: &[Value], pr: u64) -> Option<Ci> {
     if run["run_attempt"] != 1 {
@@ -100,10 +100,7 @@ impl std::error::Error for CiHold {}
 
 fn tested_pair(ci: Option<Ci>, job: &Value, number: u64, head: &str, base: &str) -> Result<Trial> {
     let steps = rows(job, "steps")?;
-    if let Some((tested_base, merge)) = unique_step(steps, "Record tree for PR ")
-        .and_then(|stamp| stamp.strip_prefix(&format!("#{number} base ")))
-        .and_then(|stamp| stamp.split_once(" merge "))
-        && oid(merge)
+    if let Some((tested_base, merge)) = recorded_pair(steps, number, head)
         && generated::current_test(
             &Some(head.into()),
             &Some(base.into()),
@@ -112,9 +109,7 @@ fn tested_pair(ci: Option<Ci>, job: &Value, number: u64, head: &str, base: &str)
             &Some(merge.into()),
         )
     {
-        let tree = unique_step(steps, "Verified tree ")
-            .filter(|s| oid(s))
-            .ok_or("Missing unique Verified tree")?;
+        let tree = verified_tree(steps, head).ok_or("Missing unique Verified tree")?;
         return Ok(Trial {
             ci,
             merge: merge.into(),

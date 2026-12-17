@@ -54,3 +54,28 @@ pub(super) fn unique_step<'a>(steps: &'a [Value], prefix: &str) -> Option<&'a st
         _ => None,
     }
 }
+
+// All objects in the receipt use the head's hash format. A null ID names no object.
+fn marker_oid(value: &str, head: &str) -> bool {
+    matches!(value.len(), 40 | 64)
+        && value.len() == head.len()
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && value.bytes().any(|b| b != b'0')
+}
+
+pub(super) fn recorded_pair<'a>(
+    steps: &'a [Value],
+    number: u64,
+    head: &str,
+) -> Option<(&'a str, &'a str)> {
+    let (base, merge) = unique_step(steps, "Record tree for PR ")?
+        .strip_prefix(&format!("#{number} base "))?
+        .split_once(" merge ")?;
+    (marker_oid(base, head) && marker_oid(merge, head)).then_some((base, merge))
+}
+
+pub(super) fn verified_tree<'a>(steps: &'a [Value], head: &str) -> Option<&'a str> {
+    unique_step(steps, "Verified tree ").filter(|tree| marker_oid(tree, head))
+}

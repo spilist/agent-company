@@ -179,6 +179,21 @@ fn unchanged_head_requires_the_base_tested_by_verify() {
         (
             "jobs",
             "/jobs/0/steps/0/name",
+            json!(format!(
+                "Record tree for PR #7 base {BASE} merge {}",
+                "0".repeat(40)
+            )),
+            "tested base",
+        ),
+        (
+            "jobs",
+            "/jobs/0/steps/1/name",
+            json!(format!("Verified tree {}", "5".repeat(64))),
+            "unique Verified tree",
+        ),
+        (
+            "jobs",
+            "/jobs/0/steps/0/name",
             json!("Record the verified tree"),
             "tested base",
         ),
@@ -195,6 +210,12 @@ fn unchanged_head_requires_the_base_tested_by_verify() {
             "unique Verified tree",
         ),
         ("jobs", "/jobs/0/run_attempt", json!(2), "successful verify"),
+        (
+            "ci",
+            "/workflow_runs/0/run_attempt",
+            json!(2),
+            "successful verify",
+        ),
         ("jobs", "/jobs/1/run_id", json!(8), "successful docs"),
         ("jobs", "/jobs/1/run_attempt", json!(2), "successful docs"),
         ("pr", "/base/sha", json!(MERGED), "base verified=false"),

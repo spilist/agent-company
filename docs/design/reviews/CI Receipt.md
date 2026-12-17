@@ -72,6 +72,23 @@ The current aggregate still needs the exact attempt.
 Push recovery still checks the original attempt and any later rerun, and Lean seeding still reads attempt one.
 The planner selects from a run history. Landing asks for one latest run. Only job lists share the completeness check across both readers.
 
+## Reading the tree markers
+
+Sharing the step check still left each caller to interpret the object IDs.
+At `90bf84fa`, [landing](../../../crates/ac-cli/src/workspace/landing/verify.rs) accepted either hash length and an all-zero value.
+The [planner](../../../tools/xtask/ci.rs) rejected both a null ID and a 64-digit ID on a 40-digit head, but accepted an uppercase merge ID that landing rejected.
+The [shared reader](../../../crates/ac-cli/src/workspace/landing/verify_job.rs) now extracts the tested base, merge and tree as nonzero lowercase hexadecimal IDs of the same length as the head.
+The caller still compares the result with the expected base and, where available, the actual tree.
+
+In a private test home, changing just the merge or tree marker to a null ID or the other hash length produced four reservations and four merge requests at the GitHub double.
+The replay now produces none, and the uppercase merge makes the planner run the suites.
+Consistent 40- and 64-digit examples still pass the landing parser.
+These checks establish the format of the receipt without querying Git for object existence.
+
+Two deliberately broken readers passed the previous tests.
+Discarding failed steps before counting duplicates allowed both reuse and seeding, and applying the docs retry rule to the aggregate allowed submission with a stale job.
+The [seed cases](../../../tools/xtask/ci_tests.rs) now catch the first change and the [submission cases](../../../crates/ac-cli/src/workspace/landing/manual_tests.rs) catch the second.
+
 ## Cost of a match
 
 In the push run for 831 the plan and aggregate commands took 30 and 33 seconds even with all four suites skipped.
