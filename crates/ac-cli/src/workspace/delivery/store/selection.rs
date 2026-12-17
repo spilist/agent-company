@@ -20,10 +20,9 @@ AND selected(
         AND outstanding((SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=x.session),c.latest)),
     worker_authored(session_actor(c.actor,EXISTS(SELECT 1 FROM workspace_sessions WHERE id=c.actor)), c.main_author,
         COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')),
-    notice_pending(COALESCE(json_extract(c.source,'$.kind'),'message'),
-        EXISTS(SELECT 1 FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL AND session=?2),
-        EXISTS(SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m ON m.session=a.session
-            AND m.role='main' WHERE a.comment=c.id)),
+    EXISTS(SELECT 1 FROM workspace_commissions WHERE role='main' AND revoked_at IS NULL AND session=?2),
+    EXISTS(SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m ON m.session=a.session
+        AND m.role='main' WHERE a.comment=c.id),
     COALESCE(json_extract(c.source,'$.kind'),'message'))
 AND incoming(c.route_role IS 'main' AND c.receiver IS ?2,c.main_author,
     EXISTS(SELECT 1 FROM prior_main p WHERE p.comment=c.id AND p.digest=c.latest_digest))
@@ -187,8 +186,7 @@ pub(super) fn rules(db: &Connection) -> Result<()> {
     let held = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
     #[rustfmt::skip] db.create_scalar_function("session_actor",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(ws_generated::session_actor(&c.get::<String>(0)?,c.get::<bool>(1)?)))?;
     #[rustfmt::skip] db.create_scalar_function("worker_authored",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::worker_authored(c.get::<bool>(0)?,c.get::<bool>(1)?,&c.get::<String>(2)?)))?;
-    #[rustfmt::skip] db.create_scalar_function("notice_pending",3,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::notice_pending(&c.get::<String>(0)?,c.get::<bool>(1)?,c.get::<bool>(2)?)))?;
-    #[rustfmt::skip] db.create_scalar_function("selected",6,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::selected_for(c.get::<bool>(0)?,c.get::<bool>(1)?,c.get::<bool>(2)?,c.get::<bool>(3)?,c.get::<bool>(4)?,&c.get::<String>(5)?)))?;
+    #[rustfmt::skip] db.create_scalar_function("selected",7,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::selected_for(c.get::<bool>(0)?,c.get::<bool>(1)?,c.get::<bool>(2)?,c.get::<bool>(3)?,c.get::<bool>(4)?,c.get::<bool>(5)?,&c.get::<String>(6)?)))?;
     #[rustfmt::skip] db.create_scalar_function("not_own",2,FunctionFlags::SQLITE_DETERMINISTIC,|c| Ok(generated::not_own(&c.get::<String>(0)?,&c.get::<String>(1)?)))?;
     db.create_scalar_function(
         "outstanding",
@@ -200,4 +198,19 @@ pub(super) fn rules(db: &Connection) -> Result<()> {
         },
     )?;
     main_history::ensure(db)
+}
+
+#[cfg(test)]
+pub(in crate::workspace) fn selected_ids(
+    db: &Connection,
+    thread: &str,
+    session: &str,
+) -> Vec<String> {
+    super::pending(db, Some(session)).unwrap();
+    db.prepare(&format!("SELECT c.id {UNREAD} ORDER BY c.sequence"))
+        .unwrap()
+        .query_map([thread, session], |r| r.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
 }

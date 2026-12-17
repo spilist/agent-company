@@ -59,6 +59,10 @@ pub(in crate::workspace::worker::machines) fn cancelled(
     let Some(row) = reservation(root, name)?.filter(|r| r.task == task) else {
         return Ok(false);
     };
+    cancelled_since(db, &row)
+}
+
+fn cancelled_since(db: &Connection, row: &Reservation) -> Result<bool> {
     let revision = row.expected["revision"]
         .as_i64()
         .ok_or("Missing peer reservation revision")?;
@@ -66,7 +70,7 @@ pub(in crate::workspace::worker::machines) fn cancelled(
         "SELECT EXISTS(SELECT 1 FROM journal WHERE object=?1
          AND request->>'$.command.operation'='cancel'
          AND request->>'$.command.expected.revision' >= ?2)",
-        params![task, revision],
+        params![row.task, revision],
         |r| r.get(0),
     )?)
 }
@@ -88,6 +92,17 @@ pub(in crate::workspace::worker::machines) fn revoked(
             |r| r.get(0),
         )
         .optional()?)
+}
+
+/// Read the original reservation under the delivery transaction, including for hook input.
+pub(in crate::workspace) fn silent(db: &Connection, root: &Path, name: &str) -> Result<bool> {
+    let Some(row) = reservation(root, name)? else {
+        return Ok(false);
+    };
+    Ok(rules::peer_silent(
+        cancelled_since(db, &row)?,
+        revoked(db, name, &row.task)? == Some(true),
+    ))
 }
 
 /// Inside the same transaction as Claim. The ledger's name/task binding
