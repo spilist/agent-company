@@ -444,11 +444,26 @@ pub fn partition_destination(kind: &str, found: bool, empty_unknown: bool, has_r
     }
 }
 
-/// A reconstructed historical source stands only when its entire saved coverage agrees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoricalSource {
+    Unknown,
+    Dated,
+    Reusable,
+}
+
+/// A matching prefix can be reused across work times only if no row has any amendment.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn historical_source_known(count: bool, last: bool, digest: bool) -> bool {
-    (count && last) && digest
+pub fn historical_source(count: bool, last: bool, digest: bool, edited: bool) -> HistoricalSource {
+    if (count && last) && digest {
+        if edited {
+            HistoricalSource::Dated
+        } else {
+            HistoricalSource::Reusable
+        }
+    } else {
+        HistoricalSource::Unknown
+    }
 }
 
 /// Where the proxy says a forwarded request began: on this machine, on another, or without one
@@ -716,6 +731,26 @@ impl crate::test_lean::Case for ReviewFacts {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for HistoricalSource {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Unknown" => Self::Unknown,
+            "Dated" => Self::Dated,
+            "Reusable" => Self::Reusable,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Unknown => serde_json::json!(["Unknown"]),
+            Self::Dated => serde_json::json!(["Dated"]),
+            Self::Reusable => serde_json::json!(["Reusable"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Source {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -788,7 +823,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "partition_span" => partition_span(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "partition_complete" => partition_complete(Case::read(&args[0]), Case::read(&args[1])).show(),
         "partition_destination" => partition_destination(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
-        "historical_source_known" => historical_source_known(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "historical_source" => historical_source(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "identity" => identity(Case::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         _ => return None,
     })
