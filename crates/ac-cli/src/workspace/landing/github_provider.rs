@@ -15,6 +15,7 @@ struct Config {
     store: PathBuf,
     gh: PathBuf,
     git: PathBuf,
+    reviewer: Option<PathBuf>,
 }
 
 impl Config {
@@ -34,6 +35,9 @@ impl Config {
             git: std::env::var_os("AC_LANDING_GITHUB_GIT")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| "git".into()),
+            reviewer: std::env::var_os("AC_LANDING_REVIEW_CMD")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from),
         })
     }
 
@@ -141,10 +145,7 @@ impl Config {
         if let Ok(Some((verdict, detail))) = self.cached_review(work) {
             return (verdict, detail);
         }
-        let reviewer = std::env::var_os("AC_LANDING_REVIEW_CMD")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from);
-        let Some(reviewer) = reviewer else {
+        let Some(reviewer) = &self.reviewer else {
             return (
                 "unknown".into(),
                 "검토 없음: AC_LANDING_REVIEW_CMD 미설정으로 검토자를 부를 수 없음".into(),
@@ -170,74 +171,9 @@ impl Config {
             "diff": diff,
             "instruction": "요구사항의 조건마다 diff와 검증 기록으로 의도가 아닌 관찰된 주장을 보고 pass/blocker와 근거 한 줄을 구조화해 답하세요. verdict는 pass, blocker, unknown 중 하나, detail은 한 줄 요약, conditions는 condition, verdict, basis를 가진 목록으로 답하세요."
         });
-        let command = Command::new(&reviewer);
-        match super::bounded_nested(
-            command,
-            &serde_json::to_vec(&input).unwrap_or_default(),
-            Duration::from_secs(55),
-        ) {
-            Ok(bytes) => {
-                let out: Value = match serde_json::from_slice(&bytes) {
-                    Ok(v) => v,
-                    Err(_) => {
-                        return (
-                            "unknown".into(),
-                            "검토 없음: 검토자 출력이 구조화된 JSON이 아님".into(),
-                        );
-                    }
-                };
-                let verdict = out["verdict"].as_str().unwrap_or("");
-                if !matches!(verdict, "pass" | "blocker" | "unknown") {
-                    return (
-                        "unknown".into(),
-                        "검토 없음: 검토자 verdict가 pass/blocker/unknown 중 하나가 아님".into(),
-                    );
-                }
-                let mut conditions_text = String::new();
-                let mut any_blocker = false;
-                if let Some(conds) = out["conditions"].as_array() {
-                    for c in conds {
-                        let cv = c["verdict"].as_str().unwrap_or("unknown");
-                        let cond = c["condition"].as_str().unwrap_or("조건");
-                        let basis = c["basis"].as_str().unwrap_or("");
-                        if cv == "blocker" {
-                            any_blocker = true;
-                        }
-                        if !conditions_text.is_empty() {
-                            conditions_text.push_str("; ");
-                        }
-                        conditions_text.push_str(&format!("{cond} {cv} ({basis})"));
-                    }
-                }
-                let final_verdict = if verdict == "blocker" || any_blocker {
-                    "blocker"
-                } else if verdict == "pass" {
-                    "pass"
-                } else {
-                    "unknown"
-                };
-                let extra = out["detail"].as_str().unwrap_or("");
-                let detail = if conditions_text.is_empty() {
-                    if extra.is_empty() {
-                        format!("독립 검토 {final_verdict}")
-                    } else {
-                        format!("독립 검토 {final_verdict}: {extra}")
-                    }
-                } else if extra.is_empty() {
-                    format!("독립 검토 {final_verdict}: {conditions_text}")
-                } else {
-                    format!("독립 검토 {final_verdict}: {extra} / {conditions_text}")
-                };
-                if matches!(final_verdict, "pass" | "blocker") {
-                    let _ = self.cache_review(work, final_verdict, &detail);
-                }
-                (final_verdict.into(), detail)
-            }
-            Err(e) => (
-                "unknown".into(),
-                format!("검토 없음: 검토자 실행 실패 ({e})"),
-            ),
-        }
+        let (verdict, detail) = run_reviewer(reviewer, &input);
+        let _ = self.cache_review(work, &verdict, &detail);
+        (verdict, detail)
     }
     fn review_inputs(&self, work: &Work) -> Result<(String, Value)> {
         use rusqlite::OptionalExtension;
@@ -410,6 +346,55 @@ impl Config {
             crate::slots::release(&token, false)?;
         }
         Ok(())
+    }
+}
+
+/// One reviewer run. Only the reading of its exit, bytes and conditions is handwritten: the
+/// verdict is Lean `reviewerVerdict`, so a failed run or unparsable output is never a pass and a
+/// blocked condition is never a wait.
+pub(super) fn run_reviewer(reviewer: &Path, input: &Value) -> (String, String) {
+    let output = super::bounded_nested(
+        Command::new(reviewer),
+        &serde_json::to_vec(input).unwrap_or_default(),
+        Duration::from_secs(55),
+    );
+    let (answer, cause) = match output.map(|bytes| serde_json::from_slice::<Value>(&bytes)) {
+        Err(e) => (None, Some(format!("검토자 실행 실패 ({e})"))),
+        Ok(Err(_)) => (None, Some("검토자 출력이 구조화된 JSON이 아님".to_owned())),
+        Ok(Ok(out)) => (Some(out), None),
+    };
+    let out = answer.unwrap_or(Value::Null);
+    let stated = out["verdict"].as_str().map(str::to_owned);
+    let mut conditions = Vec::new();
+    let mut blocked = false;
+    for c in out["conditions"].as_array().into_iter().flatten() {
+        let cv = c["verdict"].as_str().unwrap_or("unknown");
+        blocked |= cv == "blocker";
+        conditions.push(format!(
+            "{} {cv} ({})",
+            c["condition"].as_str().unwrap_or("조건"),
+            c["basis"].as_str().unwrap_or("")
+        ));
+    }
+    let verdict =
+        super::generated::reviewer_verdict(&stated, blocked).unwrap_or_else(|| "unknown".into());
+    let cause = cause.or_else(|| {
+        (!matches!(stated.as_deref(), Some("pass" | "blocker" | "unknown")))
+            .then(|| "검토자 verdict가 pass/blocker/unknown 중 하나가 아님".to_owned())
+    });
+    if let Some(cause) = cause {
+        return (verdict, format!("검토 없음: {cause}"));
+    }
+    let extra = out["detail"].as_str().unwrap_or("");
+    let detail = [extra.to_owned(), conditions.join("; ")]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" / ");
+    if detail.is_empty() {
+        (verdict.clone(), format!("독립 검토 {verdict}"))
+    } else {
+        (verdict.clone(), format!("독립 검토 {verdict}: {detail}"))
     }
 }
 

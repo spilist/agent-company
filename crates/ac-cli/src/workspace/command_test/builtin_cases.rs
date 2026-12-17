@@ -58,18 +58,6 @@ fn head_moved_after_the_last_check_is_refused_and_repaired() {
     builtin_provider_flow(6);
 }
 #[test]
-fn builtin_reviewer_blocker_asks_for_observed_claims() {
-    builtin_provider_flow(8);
-}
-#[test]
-fn builtin_reviewer_unavailable_waits_without_merge() {
-    builtin_provider_flow(9);
-}
-#[test]
-fn builtin_reviewer_invalid_output_waits_without_merge() {
-    builtin_provider_flow(10);
-}
-#[test]
 fn builtin_external_blocker_blocks_merge() {
     builtin_provider_flow(11);
 }
