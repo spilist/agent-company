@@ -99,7 +99,16 @@ fn failed_install_survives_restart_until_a_verified_upgrade() {
     let revision = w.store.join("runtime/current/revision");
     fs::create_dir_all(revision.parent().unwrap()).unwrap();
     fs::write(&revision, "previous").unwrap();
-    for outcome in ["compiler", "dependency", "revision", "error", "wrong"] {
+    for outcome in [
+        "compiler",
+        "dependency",
+        "formal",
+        "release",
+        "assets",
+        "revision",
+        "error",
+        "wrong",
+    ] {
         if outcome == "revision" {
             install.env(
                 "AC_UPGRADE_REVISION",
