@@ -218,7 +218,8 @@ Open questions retain the full original comment as `choice`.
 The answer points to the comment itself and locks both messages against amendment.
 The question records the interpreting actor, request key, choice, optional rationale, source digest and time in `recognition`.
 The suggestion leaves the brief when the question leaves the active decisions.
-A repeated request key with the same content replays the original receipt with its basis and supersedes choice left out of the comparison.
+A repeated request key replays the original receipt for identical bytes, and for a question from the same actor whose only differing fields are the basis and the supersedes choice it read again.
+The [rule](../journal/spec/Workspace/Requests.lean) decides from the names of the differing fields; any other change, including null against absent, refuses the key.
 A new key with the same text after an answer posts a new decision. Scheduled retros leave all decisions unchanged.
 Answer origin derives from the authenticated actor, so a registered session's answer cannot become preserved human intent.
 An unrelated sibling thread does not invalidate the question, and neither does new input (including an amendment) in its own thread.
