@@ -75,6 +75,24 @@ The fixture now reports invalid readiness, an expired deadline and stdout closin
 With twelve simultaneous listeners, all twelve authenticated reads succeeded and all twelve crossed keys failed.
 A fixed address with a separate browser origin worked across restarts. A different origin was denied.
 
+## The client must accept the address
+
+At 514628dd the [server](../../../crates/ac-cli/src/workspace/server.rs) accepted any IP loopback address (lines 65–68).
+The [client](../../../crates/ac-cli/src/workspace/client.rs) sent credentials over HTTP only to `localhost`, `127.0.0.1` or `[::1]` (lines 209–218).
+The fixture always used 127.0.0.1, so a successful bind could still leave a main unreachable.
+On 127.0.0.2 with both fixed and kernel-assigned ports, the marker matched readiness and an authenticated HTTP read succeeded.
+The CLI rejected the address, Stop did not block and the store recorded zero answers.
+
+Startup now applies the client's existing URL check to the bound endpoint before initializing the journal.
+Both alias launches exited before readiness and named the supported addresses.
+The four tracked paths stayed absent on a fresh store and all twelve files matched on restart.
+The client still refused an older server on that alias.
+Browser origin checks remain separate.
+On `127.0.0.1` and `[::1]`, fixed and kernel-assigned ports worked through Stop, reply and retry.
+Restarting on `[::1]` retired an earlier owned alias route and kept the other store's bytes.
+Stop warned while both stores claimed the conversation.
+After separation it blocked until the reply, and a retry left one answer in the intended store and zero in the other.
+
 ## Related boundaries
 
 - Same layer. Startup also used to discover an invalid proxy user ID or unreadable page policy after four writes. Both rejected inputs left zero of the four paths after preflight. The store lock file may still exist.

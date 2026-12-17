@@ -200,12 +200,7 @@ fn send(
     }
 }
 
-pub fn connection(
-    endpoint: &str,
-    credential: &Path,
-    route: &str,
-    seconds: u64,
-) -> Result<(ureq::Agent, String, String)> {
+pub(super) fn validate_endpoint(endpoint: &str) -> Result<()> {
     let uri: axum::http::Uri = endpoint.parse()?;
     if endpoint.contains(['@', '#', '?'])
         || uri.authority().is_none()
@@ -216,6 +211,16 @@ pub fn connection(
     {
         return Err("Endpoint must be HTTPS or loopback HTTP ending in /agent-company, without credentials, query or fragment".into());
     }
+    Ok(())
+}
+
+pub fn connection(
+    endpoint: &str,
+    credential: &Path,
+    route: &str,
+    seconds: u64,
+) -> Result<(ureq::Agent, String, String)> {
+    validate_endpoint(endpoint)?;
     let token = fs::read_to_string(credential)?;
     let authorization = format!("Bearer {}", token.trim());
     let agent: ureq::Agent = ureq::Agent::config_builder()

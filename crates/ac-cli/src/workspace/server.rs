@@ -93,6 +93,10 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         .build()?;
     let listener = runtime.block_on(tokio::net::TcpListener::bind(address))?;
     let address = listener.local_addr()?;
+    let local = format!("http://{address}/agent-company");
+    // Some loopback aliases can bind but cannot receive credentials from local clients.
+    super::client::validate_endpoint(&local)
+        .map_err(|_| "Bind to 127.0.0.1 or [::1] so workspace clients can connect")?;
     store::initialize(root)?;
     let installed = root.join("reply-hook-installed");
     if !installed.exists() {
@@ -118,7 +122,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         push_generation: std::sync::atomic::AtomicU64::new(0),
         direct: std::sync::Mutex::new(None),
     });
-    let local = format!("http://{address}/agent-company");
     refresh_markers(&state.root, &local, Mark::Startup)?;
     every(
         1,
