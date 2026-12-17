@@ -12,6 +12,7 @@ mod unread;
 pub(super) use hook::mark;
 
 pub(super) enum Mark<'a> {
+    Startup,
     Refresh,
     Dispatch(Option<&'a str>),
 }

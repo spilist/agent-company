@@ -156,7 +156,10 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
         "http://127.0.0.1:1/agent-company\n/key\n",
     )
     .unwrap();
-    std::fs::write(folder.join("stale"), format!("{}\n/key\n", w.endpoint)).unwrap();
+    let other = folder.join("other-store");
+    let foreign = format!("{}\n/other/credentials/worker-a.key\nmain\n", w.endpoint);
+    std::fs::write(&other, &foreign).unwrap();
+    std::fs::write(folder.join("stale"), named).unwrap();
     until("its own markers removed", || {
         (!marker.exists() && !folder.join("stale").exists()).then_some(())
     });
@@ -164,6 +167,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
         folder.join("another").exists(),
         "another controller's marker stays"
     );
+    assert_eq!(std::fs::read_to_string(other).unwrap(), foreign);
     let side = json!({"operation":"open","title":"Side","body":"second","requirements":"Handed.","session":"worker-a","consumer":"commander"});
     let side = w.apply("side", "commander", side)["result"]["object"].clone();
     until("a marker", || marker.exists().then_some(()));
@@ -347,7 +351,7 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
 
 #[test]
 fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
-    let (w, _stand, thread) = begun(
+    let (mut w, _stand, thread) = begun(
         "claude",
         vec![pane("%1", "claude", OWN, "working", json!({}))],
     );
@@ -357,10 +361,9 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         .path()
         .join("run/agent-company/pending")
         .join(OWN);
-    assert!(
-        marker.exists(),
-        "binding writes the main marker before returning"
-    );
+    assert!(marker.exists(), "binding writes the main marker");
+    w.stop();
+    w.start();
     let _ = handed(&w);
     let blocked: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
     assert_eq!(blocked["decision"], "block");
