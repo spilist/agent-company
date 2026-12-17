@@ -131,7 +131,7 @@ fn build_http(cfg: Config, states: States) -> Arc<Http> {
         allowed_origins,
         board_origin: board.as_deref().and_then(http_util::board_origin),
         board,
-        view_key: routes::new_view_key(),
+        view_key: http_util::new_view_key(),
     })
 }
 

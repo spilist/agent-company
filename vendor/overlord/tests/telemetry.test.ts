@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bucket, interpolate, merge, parseMetrics, type Sample } from '../web/src/metrics';
+import { createHost } from '../web/src/host-state';
+import { bucket, diskGauge, diskLabel, interpolate, merge, parseMetrics, type Sample } from '../web/src/metrics';
+import { MetricsPoller } from '../web/src/metrics-poll';
 import {
   bankedText,
   codexAccountNumbers,
@@ -18,7 +20,7 @@ const sample = (seq: number, cpu: number | null): Sample => ({ seq, at: seq * 50
 
 test('incremental history, restart, capacity, spike-preserving buckets', () => {
   const first = parseMetrics({ capacity: 4, mem_total: 8, samples: [sample(1, 10), sample(2, 20)] });
-  const updated = merge(first, { capacity: 4, memTotal: 16, samples: [] });
+  const updated = merge(first, { disk: null, capacity: 4, memTotal: 16, samples: [] });
   assert.equal(updated.memTotal, 16, 'metadata can change between samples');
   assert.deepEqual(updated.samples, first.samples);
   const next = merge(
@@ -113,6 +115,18 @@ test('shared quotas remain visible across host addresses without changing the ho
   assert.deepEqual(codexAccountNumbers({ local: restored }, now), { local: 2 });
   assert.equal(quotaRows([restored], now).find((row) => row.label === 'Google')!.account!.id, 'google');
   assert.equal(quotaRows([restored], now).find((row) => row.label === 'Go')!.account!.id, 'go');
+});
+
+test('a newer peer provider cannot hide a known quota with the same account id', () => {
+  const parsed = parseQuotas({
+    updated_at: now,
+    accounts: [account('one')],
+    shared_accounts: [account('one', 'future', now + 1)],
+  });
+  const restored = parseQuotas(JSON.parse(JSON.stringify(parsed)));
+  assert.deepEqual(restored, parsed);
+  assert.equal(quotaRows([restored], now).find((row) => row.account)?.account?.provider, 'codex');
+  assert.throws(() => snapshot([{ ...account('bad'), provider: 42 }]));
 });
 
 test('host account badges use the same account numbering as the quota header, including shared and cached identities', () => {
@@ -225,4 +239,100 @@ test('pace colors classify into three discrete steps: fast, on-pace, and slow', 
   const end = Date.UTC(2026, 2, 31) / 1000;
   const start = Date.UTC(2026, 1, 28);
   assert.equal(quotaHeadroom({ label: 'month', remaining: 100, resetsAt: end }, start), 1);
+});
+
+test('disk free space updates without new samples and clears on older peers', () => {
+  const read = (disk?: unknown) => parseMetrics({ capacity: 4, mem_total: 8, samples: [], disk });
+  const first = { ...read({ available: 40, total: 100 }), samples: [sample(1, 50)] };
+  const next = merge(first, read({ available: 0, total: 100 }));
+  assert.deepEqual(next.disk, { available: 0, total: 100 });
+  assert.equal(next.samples, first.samples);
+  assert.equal(merge(next, read()).disk, null);
+  for (const value of [null, [], 'free', { available: 0 }, { total: 100 }, { available: '0', total: 100 }]) {
+    assert.equal(read(value).disk, null);
+  }
+  for (const invalid of [NaN, Infinity, -1, 0.5, 1e37]) {
+    assert.equal(read({ available: invalid, total: 100 }).disk, null);
+    assert.equal(read({ available: 0, total: invalid }).disk, null);
+  }
+  assert.equal(read({ available: 2, total: 1 }).disk, null);
+  assert.equal(read({ available: 0, total: 0 }).disk, null);
+  assert.deepEqual([0, 42, 500e6, 7.25e9, 642e9, 1.54e12, 997e15, 1e19].map(diskLabel), [
+    '0 B',
+    '<1 MB',
+    '500 MB',
+    '7.2 GB',
+    '642 GB',
+    '1.5 TB',
+    '997 PB',
+    '10 EB',
+  ]);
+});
+
+test('home gauge fills unavailable space and shares quota colors according to remaining space', () => {
+  const gauge = (available: number) => diskGauge({ available, total: 100 });
+  assert.deepEqual(diskGauge(null), { fill: 0, color: 'transparent' });
+  assert.deepEqual(gauge(0), { fill: 100, color: 'var(--quota-low)' });
+  assert.deepEqual(gauge(10), { fill: 90, color: gauge(0).color });
+  assert.deepEqual(gauge(20), { fill: 80, color: 'var(--quota-even)' });
+  assert.deepEqual(gauge(25), { fill: 75, color: 'var(--quota-high)' });
+  assert.deepEqual(gauge(100), { fill: 0, color: gauge(25).color });
+});
+
+test('failed or interrupted polls clear only the disk and cannot revive it on resume', async () => {
+  const { host } = createHost({ name: 'local', url: '' });
+  const metrics = new MetricsPoller(
+    () => true,
+    () => true,
+  );
+  const original = globalThis.fetch;
+  const paths: string[] = [];
+  const disk = { available: 8, total: 100 };
+  const reading = (...samples: Sample[]) => Response.json({ capacity: 4, mem_total: 8, samples, disk });
+  const current = () => metrics.readings.get(host.name);
+  let response = reading(sample(17, 12));
+  try {
+    globalThis.fetch = async (url) => {
+      paths.push(String(url));
+      return response;
+    };
+    await metrics.poll(host);
+    assert.deepEqual(current()?.disk, disk);
+    host.error = 'offline';
+    host.fails = 3;
+    metrics.invalidate(host);
+    response = reading(sample(18, 80));
+    await metrics.poll(host);
+    assert.equal(current()?.disk, null);
+    assert.deepEqual(current()?.samples, [sample(17, 12), sample(18, 80)]);
+    host.error = null;
+    host.fails = 0;
+    response = reading();
+    await metrics.poll(host);
+    assert.deepEqual(current()?.disk, disk);
+    response = reading(sample(19, 55));
+    const pending = metrics.poll(host);
+    metrics.pause(host);
+    const pausedDisk = current()?.disk;
+    await metrics.poll(host);
+    await pending;
+    assert.equal(pausedDisk, null);
+    assert.equal(current()?.disk, null);
+    assert.deepEqual(current()?.samples, [sample(17, 12), sample(18, 80), sample(19, 55)]);
+    response = reading();
+    await metrics.poll(host);
+    assert.deepEqual(current()?.disk, disk);
+    const previous = current()?.samples;
+    response = new Response(null, { status: 503 });
+    await metrics.poll(host);
+    assert.equal(current()?.disk, null);
+    assert.equal(current()?.samples, previous);
+    assert.deepEqual(
+      paths,
+      [0, 17, 18, 18, 19, 19].map((seq) => `/api/metrics?since=${seq}`),
+    );
+  } finally {
+    metrics.pause(host);
+    globalThis.fetch = original;
+  }
 });

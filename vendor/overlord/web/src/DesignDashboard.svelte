@@ -1,7 +1,7 @@
 <script lang="ts">
   import PaneTree from './PaneTree.svelte';
   import QuotaBar from './QuotaBar.svelte';
-  import Spark from './Spark.svelte';
+  import MachineStats from './MachineStats.svelte';
   import { ATLAS_METRICS, ATLAS_NOW, ATLAS_PEERS, ATLAS_QUOTAS, ATLAS_ROWS } from './design-fixtures';
 
   interface Props {
@@ -31,9 +31,7 @@
         oncreate={noop}
       >
         {#snippet machineStats(peer)}
-          {#each [['CPU', 'cpu'], ['GPU', 'gpu'], ['MEM', 'mem']] as const as [label, key] (key)}
-            <Spark {label} {key} now={ATLAS_NOW} showLabel={true} metrics={ATLAS_METRICS[peer.name] ?? null} stale={peer.name === 'mac-mini'} />
-          {/each}
+          <MachineStats now={ATLAS_NOW} metrics={ATLAS_METRICS[peer.name] ?? null} stale={peer.name === 'mac-mini'} />
         {/snippet}
         {#snippet machineStatus(peer)}
           {#if peer.name === 'mac-mini'}<span>offline</span>{/if}
