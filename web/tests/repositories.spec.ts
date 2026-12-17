@@ -482,35 +482,32 @@ test('Back does not restore the same document address under a different account'
 async function skewed(f: Fixture) {
   for (const slug of ['overlord', 'terminal-kit', 'blog']) await f.apply('commander', { operation: 'repository', slug, remote: null, reason: 'Another product of the company.' });
   const open = async (title: string) => (await f.apply('commander', { operation: 'open', title, body: title, requirements: '1. It reads.', session: null, consumer: 'commander' })).result.object as string;
-  // Work is added in the conversation that opened its goal.
-  const opener = (task: string) => f.show().comments.find(c => c.body === f.show().journal.tasks.find(t => t.id === task)!.revisions[0].title)!.thread;
   const board = await open('Keep the board readable');
   await f.enroll();
   const phone = await open('Find my turn on the phone');
-  const missionOf = (task: string) => f.show().journal.tasks.find(t => t.id === task)!.mission;
-  const work = async (task: string, title: string, repository: string, consumer = 'commander') => {
-    const thread = opener(task);
-    return (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: missionOf(task), mission_revision: 1, repository, title, requirements: '1. It holds.', consumer, session: null })).result.object as string;
-  };
+  // Every new task belongs to the phone goal. Only its conversation basis can change here.
+  const mission = f.show().journal.tasks.find(t => t.id === phone)!.mission;
+  const work = async (title: string, repository: string, consumer = 'commander') =>
+    (await f.apply('fixture-codex', { operation: 'work', thread: phone, basis: f.thread(phone).basis, mission, mission_revision: 1, repository, title, requirements: '1. It holds.', consumer, session: null })).result.object as string;
   const report = async (task: string) => {
     const take = await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected });
     return (await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Delivered.', evidence: [{ reference: 'fixture', observation: 'Observed.' }] })).result.key as string;
   };
   const accept = async (task: string) => { const reported = await report(task); return f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: reported, verdict: 'accept', summary: 'Inspected.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Nothing changed.\nRuled out by reading the result.' }] }); };
   const ask = (thread: string, body: string) => f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null });
-  const contrast = await work(phone, 'Terminal contrast in light mode', 'overlord');
-  const upstream = await work(phone, 'Upstream the security fix', 'overlord');
-  const lag = await work(phone, 'Measure overlord input lag', 'overlord', 'fixture-claude');
-  const asked = await work(phone, 'Choose the overlord keyboard', 'overlord');
-  const kit = [await work(phone, 'Kit colours', 'terminal-kit'), await work(phone, 'Kit fonts', 'terminal-kit')];
+  const contrast = await work('Terminal contrast in light mode', 'overlord');
+  const upstream = await work('Upstream the security fix', 'overlord');
+  const lag = await work('Measure overlord input lag', 'overlord', 'fixture-claude');
+  const asked = await work('Choose the overlord keyboard', 'overlord');
+  const kit = [await work('Kit colours', 'terminal-kit'), await work('Kit fonts', 'terminal-kit')];
   await accept(contrast); await accept(upstream); for (const task of kit) await accept(task);
   // A goal closed with its question still open stays in the overview.
   await ask(board, 'Keep the old board address?'); await accept(board);
-  for (const title of ['Fold the retro', 'Name the areas', 'Keep links']) await accept(await work(phone, title, 'ac'));
+  for (const title of ['Fold the retro', 'Name the areas', 'Keep links']) await accept(await work(title, 'ac'));
   await report(lag);
   // This conversation needs the viewer's attention while a different session judges it.
   await f.apply('fixture-codex', { operation: 'frame', thread: lag, basis: f.thread(lag).basis, title: 'Input lag', summary: 'Review the measurement.', next: 'Check the timing.', attention: 'commander', links: [], evidence: [] });
-  const mine = await work(phone, 'Review terminal focus', 'overlord');
+  const mine = await work('Review terminal focus', 'overlord');
   await report(mine);
   await ask(asked, 'Which keyboard does the terminal keep?');
   for (let i = 1; i <= 6; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Retro ${i}`, session: 'fixture-codex' });
@@ -526,6 +523,7 @@ test('the company shows each product with its decisions, owners, linked work and
     await f.start();
     const t = await skewed(f);
     const view = f.show();
+    expect(new Set(view.interpretations.filter(i => i.kind === 'work').map(i => i.thread))).toEqual(new Set([t.phone]));
     // Each goal stays with ac; the work run elsewhere is counted once, where it ran.
     expect(view.goals.map(g => g.repository)).toEqual(['ac', 'ac']);
     expect(view.goals.find(g => g.title === 'Find my turn on the phone')!.met).toBe(7);

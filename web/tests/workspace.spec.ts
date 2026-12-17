@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, wake } from './workspace-fixture.ts';
 
 test('HTTP authority, origin and static path boundaries reject unauthorized changes', async ({ request }) => {
   const fixture = new Fixture();
@@ -157,6 +157,7 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
       '\n```text\nflowchart TD\nC --> D\n```',
     ].join('\n');
     const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis, title: 'Reusable installation judgment', markdown, critique: { required: 2, reason: 'Exercise both independent perspectives', exception: null } });
+    await wake(page);
     await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
     await expect(page.getByText('Reusable installation judgment · Independent critique incomplete', { exact: true })).toBeVisible();
     await page.getByText('Reusable installation judgment · Independent critique incomplete', { exact: true }).click();
@@ -165,13 +166,16 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
     const record = (context: string, lens: string, blocked = false) => ({ operation: 'review', thread, proposal: proposal.key, review: { digest: proposal.result.digest, basis, context, lens, verdict: blocked ? 'block' : 'pass', complete: true, available: true, unread: 'Real provider and human acceptance excluded', evidence: [{ reference: 'fixture-reviewed-subject', observation: 'Read the exact content and complete prefix' }], findings: blocked ? [{ id: 'late-finding', description: 'A newly delivered blocker must remain visible.', evidence: [{ reference: 'fixture-blocker', observation: 'The open pane must update its review evidence.' }] }] : [] } });
     await f.apply('fixture-codex', record('independent-intent','intent'));
     await f.apply('fixture-codex', record('independent-state','state'));
+    await wake(page);
     await expect(page.getByText('Reusable installation judgment · Ready for adoption', { exact: true })).toBeVisible();
+    // The open proposal must still pick up a late blocker on the real poll.
     const blocked = await f.apply('fixture-codex', record('independent-recovery','recovery', true));
     await expect(page.getByText('Reusable installation judgment · Independent critique incomplete', { exact: true })).toBeVisible();
     await page.getByText('recovery · delivered block · complete · available', { exact: true }).click();
     await expect(page.getByText('A newly delivered blocker must remain visible.', { exact: false })).toBeVisible();
     await f.apply('fixture-codex', { operation: 'dispose', thread, review: blocked.key, dispositions: [{ finding: 'late-finding', decision: 'act_before_ship', reason: 'Retain the live observation', resolution: [{ reference: 'fixture-resolution', observation: 'Observed the new blocker in the open pane before adoption' }] }] });
     const published = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+    await wake(page);
     await expect(page.getByText('Current · verified', { exact: true })).toBeVisible();
     const article = page.getByRole('article', { name: 'Published conclusion' });
     await expect(article.getByRole('img')).toHaveCount(2);
@@ -185,8 +189,9 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
     expect(await readFile((await downloaded.path())!, 'utf8')).toContain('canonical instruction');
     await f.reply(page, 'A new installer contradicts the previous conclusion.');
     await expect(page.getByText('Outdated · input or evidence changed', { exact: true })).toBeVisible();
-    expect(f.show().journal.tasks).toHaveLength(0);
-    expect(f.show().wiki.publications[0].id).toBe(published.key);
+    const view = f.show();
+    expect(view.journal.tasks).toHaveLength(0);
+    expect(view.wiki.publications[0].id).toBe(published.key);
     await page.setViewportSize({ width: 390, height: 1000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const figure = article.locator('pre').first();
