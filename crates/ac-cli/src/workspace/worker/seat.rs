@@ -211,6 +211,9 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
             continue;
         };
         let held = thread["hold_seconds"].as_u64().unwrap_or(0) > 0;
+        if !generated::seat_possible(ready, taken, held) {
+            continue;
+        }
         let predecessor = questions.iter().any(|q| {
             q["current"] == true
                 && q["answer"].is_null()
