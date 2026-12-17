@@ -31,35 +31,25 @@ pub fn cases() -> Result {
     };
     let base = commit("src/code.rs", "docs/input.md")?;
     let code = commit("src/new.rs", "code")?;
+    // The only referenced path sorts between two independent notes.
+    fs::create_dir(dir.join("docs"))?;
+    fs::write(dir.join("docs/a.md"), "text")?;
     let docs = commit("docs/plain notes.md", "text")?;
     let input = commit("docs/input.md", "contract")?;
     let spec = commit("crates/ac-cli/src/docs/spec/Rules.lean", "rules")?;
     let toolchain = commit("lean-toolchain", "toolchain")?;
     let other = commit("crates/ac-cli/src/docs/spec/readme.txt", "other")?;
     let tree = git(&["rev-parse", "HEAD^{tree}"])?;
-    let pull =
-        |draft, a: &str, b: &str| classify(dir, "pull_request", draft, a, b, Proof::default());
+    let pull = |draft, a: &str, b: &str| classify(dir, "pull_request", draft, a, b, false);
     assert_eq!(pull(true, &base, &code)["run"], false);
     assert_eq!(pull(false, &base, &code)["profile"], "full");
     assert_eq!(pull(false, &code, &docs)["profile"], "docs-only");
-    assert_eq!(pull(false, &docs, &input)["profile"], "full");
+    assert_eq!(pull(false, &code, &input)["profile"], "full");
     assert_eq!(pull(false, &code, &code)["profile"], "full");
     assert_eq!(pull(false, &input, &docs)["profile"], "full");
     assert_eq!(pull(false, "bad", &docs)["profile"], "full");
     assert_eq!(pull(false, &input, &spec)["seed"], false);
-    let push = |a: &str, b: &str, verified| {
-        classify(
-            dir,
-            "push",
-            false,
-            a,
-            b,
-            Proof {
-                green: verified,
-                same: true,
-            },
-        )
-    };
+    let push = |a: &str, b: &str, verified| classify(dir, "push", false, a, b, verified);
     assert_eq!(
         push(&base, &code, true),
         json!({"profile":"full","run":false,"skip":true,"seed":false})
@@ -68,7 +58,10 @@ pub fn cases() -> Result {
     assert_eq!(push(&spec, &toolchain, true)["seed"], true);
     assert_eq!(push(&toolchain, &other, true)["seed"], false);
     assert_eq!(push(&base, &spec, false)["seed"], false);
-    assert_eq!(push(&code, &docs, false)["profile"], "full");
+    assert_eq!(
+        push(&code, &docs, false),
+        json!({"profile":"full","run":true,"skip":false,"seed":false})
+    );
     assert_eq!(push("unknown", &other, true)["seed"], true);
     let marked = json!({"name":"Scope self-test (seed Lean)","conclusion":"success"});
     let mut response = json!({"total_count":1,"jobs":[{"name":"plan","run_id":8,
@@ -95,7 +88,7 @@ pub fn cases() -> Result {
     let failed = verify(2, 7, "failure");
     let foreign = verify(3, 8, "success");
     let probe = |runs: Value, seen: &str, stamp: &str| {
-        let evidence = proof(&other, &base, &tree, |path| {
+        proof(&other, &base, &tree, |path| {
             if path.starts_with("pulls?") {
                 Ok(
                     json!([{"number":7,"merge_commit_sha":other,"merged_at":"now","base":{"ref":"main"},"head":{"sha":code}}]),
@@ -119,10 +112,7 @@ pub fn cases() -> Result {
             } else {
                 Err("Unexpected GitHub call".into())
             }
-        })?;
-        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(
-            classify(dir, "push", false, &base, &other, evidence)["skip"] == true,
-        )
+        })
     };
     let stamp = format!("Record tree for PR #7 base {base} merge {other}");
     assert!(probe(json!([green]), &tree, &stamp)?);

@@ -1,7 +1,19 @@
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn ci_skip(push: bool, latest_green: bool, same_tree: bool) -> bool {
-    (push && latest_green) && same_tree
+pub fn ci_reusable(latest_green: bool, same_tree: bool) -> bool {
+    latest_green && same_tree
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn ci_skip(push: bool, verified: bool) -> bool {
+    push && verified
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn ci_inspect(pull: bool, run: bool, skip: bool) -> bool {
+    (pull && run) || skip
 }
 
 #[rustfmt::skip]
@@ -18,8 +30,8 @@ pub fn ci_seed(skip: bool, changed_or_unknown: bool) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn docs_only(pull: bool, known: bool, nonempty: bool, plain: bool) -> bool {
-    ((pull && known) && nonempty) && plain
+pub fn docs_only(pull: bool, run: bool, known: bool, nonempty: bool, plain: bool) -> bool {
+    (((pull && run) && known) && nonempty) && plain
 }
 
 #[rustfmt::skip]
@@ -45,10 +57,12 @@ pub fn prune_cache(main: bool, lean: bool, verify: bool, closed_pull: bool, newe
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
-        "ci_skip" => ci_skip(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "ci_reusable" => ci_reusable(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "ci_skip" => ci_skip(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "ci_inspect" => ci_inspect(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "ci_run" => ci_run(Case::read(&args[0]), Case::read(&args[1])).show(),
         "ci_seed" => ci_seed(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "docs_only" => docs_only(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "docs_only" => docs_only(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "job_passes" => job_passes(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "dashboard_fits" => dashboard_fits(Case::read(&args[0])).show(),
         "prune_cache" => prune_cache(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
