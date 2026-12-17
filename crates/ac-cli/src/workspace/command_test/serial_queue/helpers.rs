@@ -208,35 +208,25 @@ pub(super) fn parked(
     head: &str,
 ) {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let parked = "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.ready')=0";
     wait(root, "decision parked", || {
-        db.query_row(
-            "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.ready')=0",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .unwrap()
-            == count as i64
+        db.query_row(parked, [], |row| row.get::<_, usize>(0))
+            .unwrap()
+            == count
     });
     wait(root, "installation notice", || notified(w, task, head));
     if deliver {
         receive(w, root, &db, task, head);
     } else {
-        expire(&db);
+        expire(&db, count == 1);
     }
 }
 
-fn expire(db: &rusqlite::Connection) {
-    // The real queue must leave fresh reports unclaimed while main can still answer.
-    assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.publishing')=1",
-            [],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap(),
-        0
-    );
-    db.execute("UPDATE workspace_comments SET recorded_at=datetime('now','-90 seconds') WHERE id GLOB 'install-needed-*'", []).unwrap();
+fn expire(db: &rusqlite::Connection, malformed: bool) {
+    let claimed = "SELECT 1 FROM landing_checks WHERE json_extract(snapshot,'$.publishing')=1";
+    assert!(!db.prepare(claimed).unwrap().exists([]).unwrap());
+    db.execute("UPDATE workspace_comments SET recorded_at=CASE WHEN ?1 THEN 'now'
+        ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 seconds') END WHERE id GLOB 'install-needed-*'", [malformed]).unwrap();
 }
 
 fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str, head: &str) {
@@ -249,6 +239,10 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
             .unwrap()
     };
     let original = notice_time();
+    // Only a committed queue scan removes stale progress.
+    let marker =
+        "INSERT INTO landing_progress(task,report,status) VALUES('obsolete','old','active')";
+    db.execute(marker, []).unwrap();
     // Use the same parked report for the board and the next scheduled observation.
     assert_eq!(
         db.execute(
@@ -317,8 +311,12 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
             .count()
     };
     wait(root, "refusal undone", || pending(w) == 2);
+    let stale = "SELECT 1 FROM landing_progress WHERE task='obsolete'";
+    wait(root, "queue scan after restart", || {
+        !db.prepare(stale).unwrap().exists([]).unwrap()
+    });
     assert_eq!(notice_time(), original);
-    expire(db);
+    expire(db, false);
     let repo = root.join("builtin-checkout");
     let origin = "refs/remotes/origin/main";
     let base = run(&repo, &["rev-parse", origin]);

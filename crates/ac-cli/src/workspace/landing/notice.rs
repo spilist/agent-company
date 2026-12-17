@@ -57,29 +57,32 @@ pub(super) fn tell(
     main: &Main,
 ) -> Result<Option<u64>> {
     let id = key(work, check);
-    // Subtract before rounding to the precision of repair::notice.
-    let age_ms = db
-        .query_row(
-            "SELECT CAST(round((julianday('now') - julianday(recorded_at)) * 86400000) AS INTEGER)
-             FROM workspace_comments WHERE id=?1",
-            [&id],
-            |r| r.get::<_, Option<i64>>(0),
-        )
-        .optional()?;
     if !current(check, view, work, main)? {
         return Ok(None);
     }
-    if age_ms.is_none() {
+    let Some(recorded) = db
+        .query_row(
+            "SELECT recorded_at FROM workspace_comments WHERE id=?1",
+            [&id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+    else {
         let text = format!(
             "Installation decision required for {} report {}. Review passed for integration {} on base {}. Check the evidence and record the separate installation choice per docs/Landing.md (Who decides).",
             work.task, work.report, check["head"], check["base"]
         );
         repair::notice(db, work, id, &text)?;
-    }
-    Ok(age_ms
-        .unwrap_or(Some(0))
-        .and_then(|n| u64::try_from(n).ok())
-        .map(|ms| ms / 1000))
+        return Ok(Some(0));
+    };
+    // Relative SQLite times such as "now" would renew the wait on every pass.
+    Ok(
+        crate::workspace::task_time::timestamp(&recorded).and_then(|at| {
+            std::time::Duration::try_from(time::OffsetDateTime::now_utc() - at)
+                .ok()
+                .map(|age| age.as_secs())
+        }),
+    )
 }
 
 // As for ended duty posts, suppress obsolete notices before reserving delivery.
