@@ -84,7 +84,7 @@ The request is the commander's founding instruction to use Lean 4 and TLA+ so th
 ## Acceptance
 
 `make verify` passes with fewer test lines and fewer emitter text lines than `e3a6812`: comparison files went from 1,304 to 617 lines and lines of emitter text in the journal and conversation specs from 290 to 155.
-With the later domains the comparison files hold 279 lines, and handwritten Rust, Rust test and Lean lines together went from 28,837 at `bc9f724` to 28,453.
+With the later domains the comparison files hold 234 lines, and handwritten Rust, Rust test and Lean lines together went from 28,837 at `bc9f724` to 28,453.
 Changing one operator in a generated function fails the comparison, and so does changing a Lean definition without regenerating; where a theorem pins the definition, the change fails the Lean build first.
 Every deleted test is listed below with what covers it; each is covered by the comparison rows of the named functions, and by the named theorem where there is one.
 
