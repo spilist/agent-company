@@ -4,7 +4,12 @@ use rusqlite::{Connection, OpenFlags};
 use std::path::Path;
 
 /// Map each required Go usage meter to its label in the daemon snapshot.
-pub const GO_METERS: [(&str, &str); 3] = [("rolling", "5h"), ("weekly", "7d"), ("monthly", "month")];
+pub const GO_METERS: [(&str, &str); 3] = [
+    // The daemon emits windows in this order.
+    ("rolling", "5h"),
+    ("weekly", "7d"),
+    ("monthly", "month"),
+];
 
 pub(super) enum Profile {
     Legacy,
@@ -15,6 +20,10 @@ pub(super) enum Profile {
 
 pub(super) fn profile(home: &Path) -> Profile {
     read(home).unwrap_or(Profile::Unverified)
+}
+
+fn valid_key(key: &str) -> bool {
+    !key.is_empty() && key.bytes().all(|b| b.is_ascii_graphic())
 }
 
 fn read(home: &Path) -> Result<Profile, Box<dyn std::error::Error>> {
@@ -42,7 +51,7 @@ fn read(home: &Path) -> Result<Profile, Box<dyn std::error::Error>> {
     }
     match value["type"].as_str() {
         Some("key") => match value["key"].as_str() {
-            Some(key) if !key.is_empty() && key.bytes().all(|b| b.is_ascii_graphic()) => Ok(Profile::Key(key.into())),
+            Some(key) if valid_key(key) => Ok(Profile::Key(key.into())),
             _ => Ok(Profile::Unverified),
         },
         Some("oauth" | "external") => Ok(Profile::Unsupported),

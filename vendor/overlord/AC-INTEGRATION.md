@@ -31,7 +31,7 @@ The workspace layout and Overlord stylesheet import the same [theme](web/src/the
 
 ## Daily exchange
 
-Reviewed upstream `d126b98c4eeaf99c0420e7ff3cff52b926a2fcf5` on 2026-12-18 for home filesystem availability and the three merged fixes.
+Reviewed upstream `d126b98c4eeaf99c0420e7ff3cff52b926a2fcf5` on 2026-12-18 for home filesystem availability, three merged fixes and the local shared Go meter adapter.
 The daily published mutation observation checks the public main ref and the vendor
 files changed, apart from these notes, since this line last changed. Main compares
 both directions and checks open upstream pull requests, then advances the commit or,
