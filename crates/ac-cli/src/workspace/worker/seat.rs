@@ -174,11 +174,18 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
         (Some(reason), None) => Some(reason),
         _ => None,
     };
+    // The latest claim's preparation failures, from the record as last saved.
+    let list = slots::peek().unwrap_or_default();
+    let failed = list["slots"].as_array().into_iter().flatten();
+    let notes = failed.filter(|slot| slot["prepare_failed"] == true);
+    let notes = notes.map(|slot| format!("Slot {} failed its last preparation", slot["slot"]));
+    let reason = current.or(stored).into_iter().chain(notes);
+    let reason = reason.reduce(|a, b| format!("{a}. {b}"));
     Status {
         enabled: seat.enabled,
         skip: seat.skip,
         version: seat.version,
-        reason: current.or(stored),
+        reason,
     }
 }
 
@@ -399,13 +406,13 @@ fn tick(
         let basis = task["latest_report"].as_str().unwrap_or("").to_owned();
         let wait = resume::pending_deadline(store, task_id, &basis, TRIGGER)
             .map_err(|error| fail(store, "check backoff", error))?
-            .map(|until| ("backoff", until))
-            .or_else(|| seat_cooldown(store, task_id, &basis).map(|until| ("cooldown", until)));
-        if let Some((reason, deadline)) = wait {
+            .map(|until| ("backoff", until, String::new()))
+            .or_else(|| seat_cooldown(store, task_id, &basis).map(|(t, c)| ("cooldown", t, c)));
+        if let Some((reason, deadline, cause)) = wait {
             if !reasoned {
                 set_reason(
                     store,
-                    &format!("{reason} until {}", resume::until_text(deadline)),
+                    &format!("{reason} until {}{cause}", resume::until_text(deadline)),
                 );
                 reasoned = true;
             }
@@ -449,7 +456,7 @@ fn tick(
             Err(error) => {
                 if resume::held()?.iter().all(|(owner, _)| owner != &name) {
                     resume::failed_before_window(store, task_id, &basis, TRIGGER, &name)?;
-                    seat_backoff_set(store, task_id, &basis);
+                    seat_backoff_set(store, task_id, &basis, &error.to_string());
                 }
                 problems.push(format!("{task_id}: {error}"));
                 set_reason(store, &format!("start_failed: {error}"));

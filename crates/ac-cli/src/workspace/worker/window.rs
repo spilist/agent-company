@@ -114,7 +114,6 @@ pub(super) fn window(
     let tree =
         fs::canonicalize(claim["tree"].as_str().unwrap_or_default()).map_err(StartFailure::held)?;
     let files = tree.join(".worker");
-    let _ = fs::remove_dir_all(&files);
     fs::create_dir(&files).map_err(StartFailure::held)?;
     fs::write(files.join(".gitignore"), "*\n").map_err(StartFailure::held)?;
     let ac = std::env::current_exe().map_err(StartFailure::held)?;

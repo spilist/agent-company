@@ -49,13 +49,14 @@ struct Holder {
 struct Slot {
     generation: u64,
     holder: Option<Holder>,
+    #[serde(default)]
+    prepare_failed: bool,
 }
 
 #[derive(Serialize, Deserialize, Default)]
 struct State {
     slots: Vec<Slot>,
-    /// This inventory's identity, stamped on every worker board row. One
-    /// random value per slot root; `None` is a legacy file.
+    /// One identity per root stamped on worker rows. Legacy files have none.
     #[serde(default)]
     inventory: Option<String>,
 }
@@ -161,7 +162,6 @@ fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T
     if state.slots.len() < count {
         state.slots.resize_with(count, Slot::default);
     }
-    // One inventory identity per slot root, fixed at the first write.
     if state.inventory.is_none() {
         state.inventory = Some(new_inventory()?);
     }
@@ -205,13 +205,7 @@ fn prepare(
     directory: &Path,
     commit: &str,
 ) -> Result<()> {
-    if tracked_worker_commit(repository, commit)? {
-        return Err(format!(
-            "Slot preparation refused: repository tracks .worker at {}; the slot would delete tracked content and return a dirty tree",
-            commit
-        )
-        .into());
-    }
+    fs::create_dir_all(directory)?;
     let tree = directory.join("tree");
     if tree.join(".git").exists() && shared(&tree).ok().as_deref() == Some(shared_directory) {
         let private = PathBuf::from(line(&tree, &["rev-parse", "--absolute-git-dir"])?);
@@ -235,10 +229,12 @@ fn prepare(
         let tree = tree.to_str().ok_or("The slot path must be UTF-8")?;
         git(repository, &["worktree", "add", "--detach", tree, commit])?;
     }
-    // A new holder never inherits the earlier holder's worker record.
-    // Only untracked worker metadata is deleted; a tracked .worker was refused above,
-    // so deleting it here never makes a clean checkout dirty.
-    let _ = fs::remove_dir_all(tree.join(".worker"));
+    // Git clean may leave ignored metadata. Never pass it to another holder.
+    if let Err(e) = fs::remove_dir_all(tree.join(".worker"))
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(e.into());
+    }
     empty(&directory.join("scratch"))
 }
 
@@ -254,50 +250,57 @@ pub(crate) fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Va
         return Err("OWNER is one line of at most 80 characters".into());
     }
     let shared_directory = shared(repository)?;
-    let commit = line(
-        repository,
-        &["rev-parse", "--verify", &format!("{revision}^{{commit}}")],
-    )?;
+    let checked = format!("{revision}^{{commit}}");
+    let commit = line(repository, &["rev-parse", "--verify", &checked])?;
+    if tracked_worker_commit(repository, &commit)? {
+        return Err(
+            format!("Slot preparation refused: repository tracks .worker at {commit}").into(),
+        );
+    }
     let root = root()?;
     let count = count()?;
     locked(&root, |state| {
+        // The flags show what this claim observes; an untried slot's older failure is not shown.
+        for slot in &mut state.slots {
+            slot.prepare_failed = false;
+        }
         let slots = &mut state.slots[..count];
-        let held: Vec<_> = slots.iter().map(|slot| slot.holder.is_some()).collect();
-        let Some(index) = generated::choose(&held).map(|index| index as usize) else {
-            let holders: Vec<_> = slots
-                .iter()
-                .zip(1..)
-                .filter_map(|(slot, number)| {
-                    Some(format!(
-                        "slot {number} is held by {}",
-                        slot.holder.as_ref()?.owner
-                    ))
-                })
-                .collect();
-            return Err(format!(
-                "No work slot is free: {}. Ask a holder to release; `ac slot list` shows each token, and a clean tree does not show that its holder has stopped, so confirm with the holder or its delegator before releasing another's claim.",
-                holders.join("; ")
-            )
-            .into());
-        };
-        let number = index + 1;
-        let directory = root.join(number.to_string());
-        fs::create_dir_all(&directory)?;
-        prepare(repository, &shared_directory, &directory, &commit).map_err(|error| {
-            format!("Slot {number} could not be prepared and stays free: {error}")
-        })?;
-        let slot = &mut slots[index];
-        slot.generation += 1;
-        slot.holder = Some(Holder {
-            owner: owner.into(),
-        });
-        Ok(json!({
-            "slot": number,
-            "token": format!("{number}.{}", slot.generation),
-            "tree": directory.join("tree"),
-            "scratch": directory.join("scratch"),
-            "commit": commit,
-        }))
+        let mut unavailable: Vec<_> = slots.iter().map(|s| s.holder.is_some()).collect();
+        let mut errors = Vec::new();
+        while let Some(index) = generated::choose(&unavailable).map(|i| i as usize) {
+            let slot = &mut slots[index];
+            let number = index + 1;
+            let directory = root.join(number.to_string());
+            if let Err(error) = prepare(repository, &shared_directory, &directory, &commit) {
+                unavailable[index] = true;
+                slot.prepare_failed = true;
+                errors.push(format!(
+                    "Slot {number} could not be prepared and stays free: {error}"
+                ));
+                continue;
+            }
+            errors.iter().for_each(|error| eprintln!("{error}"));
+            slot.generation += 1;
+            slot.holder = Some(Holder {
+                owner: owner.into(),
+            });
+            return Ok(json!({
+                "slot": number, "token": format!("{number}.{}", slot.generation),
+                "tree": directory.join("tree"), "scratch": directory.join("scratch"), "commit": commit,
+            }));
+        }
+        if !errors.is_empty() {
+            return Err(errors.join("\n").into());
+        }
+        let holders: Vec<_> = slots
+            .iter()
+            .zip(1..)
+            .filter_map(|(s, n)| Some(format!("slot {n} is held by {}", s.holder.as_ref()?.owner)))
+            .collect();
+        Err(format!(
+            "No work slot is free: {}. Ask a holder to release; `ac slot list` shows each token, and a clean tree does not show that its holder has stopped, so confirm with the holder or its delegator before releasing another's claim.",
+            holders.join("; ")
+        ).into())
     })
 }
 
@@ -350,11 +353,7 @@ pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
         if trimmed {
             let _ = git(&tree, &["clean", "--force", "--force", "-d", "-X"]);
         }
-        // The released tree never keeps the earlier holder's worker record, under the same
-        // lock that frees the slot, so the next holder never shares it. A tracked .worker is
-        // never deleted, so a clean checkout is not made dirty; that content was refused at
-        // claim, and what remains is only generated metadata. A git error is treated as
-        // tracked (fail closed) so a damaged tree is not wiped.
+        // Leave tracked or unreadable metadata alone. Preparation checks cleanup before reuse.
         let tracked = tree.exists() && tree_has_tracked_worker(&tree).unwrap_or(true);
         if !tracked {
             let _ = fs::remove_dir_all(tree.join(".worker"));
@@ -456,6 +455,7 @@ fn read(root: &Path) -> Result<Value> {
             let holder = slot.and_then(|slot| slot.holder.as_ref());
             json!({
                 "slot": number,
+                "prepare_failed": slot.is_some_and(|s| s.prepare_failed),
                 "owner": holder.map(|holder| &holder.owner),
                 "token": slot.filter(|_| holder.is_some()).map(|slot| format!("{number}.{}", slot.generation)),
                 "tree": root.join(number.to_string()).join("tree"),

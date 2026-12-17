@@ -60,6 +60,8 @@ Dropped because a late release from an earlier holder would then free the next h
 |---|---|---|---|
 | A claim takes a free slot and never a held one; a release needs the token of the slot's current claim | Lean | | |
 | The slot to claim is the first free one | Lean | | |
+| Skipping a slot that fails to prepare never chooses a held slot and tries each slot at most once | Lean | | |
+| A slot that fails to prepare is skipped for this claim, flagged until the next claim, and tried again by it | Handwritten | Preparation is Git and filesystem work outside the model. | `a_damaged_worktree_or_a_failed_claim_does_not_block_its_slot` in `slots/command_test.rs`. |
 | A release drops work only with a discard | Lean | | |
 | A released slot over its size limit drops ignored files | Lean | | |
 | A holder keeps its claim and its content until it releases, and a release with an earlier token changes nothing | TLA+ | | |

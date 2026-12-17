@@ -204,6 +204,24 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
             .to_string(),
     )
     .unwrap();
+    // A claim that skips an unpreparable slot 1 adds its note after the tick's own reason; the
+    // outage's ticks fail before claiming, so the note stays until the reason is read.
+    let first = root.join("slots/1");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::set_permissions(&first, PermissionsExt::from_mode(0o500)).unwrap();
+    let slot = |args: &[&str]| -> Value {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+        command
+            .arg("slot")
+            .args(args)
+            .env("AC_SLOTS", root.join("slots"))
+            .env("AC_SLOT_COUNT", "5");
+        serde_json::from_slice(&command.output().unwrap().stdout).unwrap()
+    };
+    let probe = slot(&["claim", project.to_str().unwrap(), "probe"]);
+    assert_eq!(probe["slot"], 2);
+    slot(&["release", probe["token"].as_str().unwrap(), "--discard"]);
+    std::fs::set_permissions(&first, PermissionsExt::from_mode(0o700)).unwrap();
     let stand = Overlord::start(&w, vec![]);
     w.start();
     seat_loop::ready_task(&w);
@@ -226,8 +244,12 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     let reason = view["seat"]["reason"].as_str().unwrap();
     assert!(
         reason.starts_with(&format!("backoff until {backoff} (at "))
-            || reason.starts_with(&format!("cooldown until {cooldown} (at ")),
-        "waiting names its deadline: {reason}"
+            || reason.starts_with(&format!("cooldown until {cooldown} after: No ")),
+        "waiting names its deadline and the failure behind it: {reason}"
+    );
+    assert!(
+        reason.ends_with(" UTC). Slot 1 failed its last preparation"),
+        "{reason}"
     );
     std::fs::write(
         &agents,
@@ -247,6 +269,8 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
         !created["record"].as_str().unwrap().is_empty(),
         "same task starts after the outage heals"
     );
+    let reason = w.show()["seat"]["reason"].as_str().unwrap().to_owned();
+    assert!(!reason.contains("failed its last preparation"), "{reason}");
     w.apply(
         "seat-skip",
         "commander",
