@@ -335,7 +335,7 @@ pub(super) fn build() -> Result<()> {
     {
         return Ok(());
     }
-    let size = Command::new("du").args(["-sm", "target"]).output()?;
+    let size = Command::new("du").args(["-sm", "target/debug"]).output()?;
     if String::from_utf8_lossy(&size.stdout)
         .split_whitespace()
         .next()

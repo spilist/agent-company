@@ -283,7 +283,7 @@ A build keeps the three newest generations, turns each older one into a link to 
 The hook verifies the selected executable before running it, hashing it once and again only when its size, time or inode differs from the record in `.tools/context-verified`; while sources differ, it uses a compatible last verified executable for prompt capture and labeled recovery, and reports the stale state until rebuilt.
 An absent or unverified executable is not run, and the hook reports that capture may be incomplete without blocking user input.
 A hook that fails while running is reported the same way in both CLIs.
-Before building, it drops the crate's accumulated build output once `target` passes six gibibytes.
+Before building, it drops the crate's accumulated build output once `target/debug` passes six gibibytes.
 On the first switch from the shell hooks, main should stage `cargo xtask install` from the candidate checkout and check `ac conversations --help` in both CLI environments before updating the active checkout.
 Keep the previous checkout and binary available for rollback.
 Finish or pause sessions that cached the old commands before removing the old paths, run `cargo xtask context-hook-build` in each updated checkout and reload both CLIs.
