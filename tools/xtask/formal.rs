@@ -1,5 +1,10 @@
 use super::{Result, command, fs, pins, run};
-use std::{path::Path, sync::Mutex, thread};
+use std::{
+    io::{self, Write},
+    path::Path,
+    sync::Mutex,
+    thread,
+};
 
 const DOMAINS: &[&str] = &[
     "docs",
@@ -81,10 +86,13 @@ fn model(Model { dir, name, variant }: Model) -> Result {
         .ok_or_else(|| format!("Missing expected invariant in {dir}/{config}"))?;
     let result = tlc.args(["-config", &config]).arg(path).output()?;
     let message = format!("Invariant {expected} is violated");
-    if ![result.stdout, result.stderr]
+    let streams = [result.stdout, result.stderr];
+    if !streams
         .iter()
         .any(|stream| String::from_utf8_lossy(stream).contains(&message))
     {
+        // TLC's own output is the evidence of what it found instead.
+        io::stderr().write_all(&streams.concat())?;
         return Err(format!("{dir}/{config}: TLC did not report {message}").into());
     }
     println!("{variant}: {message} as required");
@@ -182,7 +190,8 @@ pub fn focused(domain: &str) -> Result {
         domain_models(domain)?.into_iter().try_for_each(model)?;
     }
     let filter = format!("{}::", domain.replace('/', "::"));
-    // Journal emits into workspace. Keep the broad comparison for shared or unknown owners.
+    // Journal emits into workspace, as mutation/items.rs also maps it. Keep the broad
+    // comparison for shared or unknown owners.
     if DOMAINS.contains(&domain) && domain != "journal" {
         super::rust_tests(&["--lib", "--", &filter], false)?;
     } else {
@@ -191,14 +200,29 @@ pub fn focused(domain: &str) -> Result {
             .copied()
             .filter(|other| *other != domain)
             .try_for_each(lake)?;
-        super::rust_tests(&["--lib", "--", &filter, "every_translated_rule"], false)?;
+        // Journal's provider table carries its own refinement test.
+        let lib = [
+            "--lib",
+            "--",
+            &filter,
+            "every_translated_rule",
+            "refines_lean",
+        ];
+        super::rust_tests(&lib, false)?;
     }
-    let test = format!("{domain}-command");
-    if fs::read_to_string("crates/ac-cli/Cargo.toml")?
-        .lines()
-        .any(|line| line == format!("name = \"{test}\""))
-    {
-        super::rust_tests(&["--test", &test], false)?;
+    // Process tests belong to the folder that holds their source.
+    let manifest = fs::read_to_string("crates/ac-cli/Cargo.toml")?;
+    let folder = format!("path = \"src/{domain}/");
+    let (mut name, mut tests) = ("", vec![]);
+    for line in manifest.lines() {
+        if let Some(value) = line.strip_prefix("name = \"") {
+            name = value.trim_end_matches('"');
+        } else if line.starts_with(&folder) {
+            tests.extend(["--test", name]);
+        }
+    }
+    if !tests.is_empty() {
+        super::rust_tests(&tests, false)?;
     }
     Ok(())
 }
@@ -237,9 +261,16 @@ pub fn models() -> Result {
                 })
             })
             .collect();
+        let mut failed = 0;
         for worker in workers {
-            worker.join().expect("TLC worker")?;
+            if let Err(error) = worker.join().expect("TLC worker") {
+                eprintln!("{error}");
+                failed += 1;
+            }
         }
-        Ok(())
+        match failed {
+            0 => Ok(()),
+            n => Err(format!("{n} TLC workers stopped on the failures above").into()),
+        }
     })
 }
