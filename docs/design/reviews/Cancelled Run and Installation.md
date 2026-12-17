@@ -1,5 +1,5 @@
-The [built-in provider test](../../../crates/ac-cli/src/workspace/command_test/builtin_github_test.rs) must rerun cancelled run 20 once even when a runner job failed.
-A final revision alone cannot show which run was retried or how many installation requests were sent.
+The [built-in provider](../../../crates/ac-cli/src/workspace/landing/Provider.md) retries a cancelled run once even when a runner job failed.
+The [process test](../../../crates/ac-cli/src/workspace/command_test/builtin_github_test.rs) checks the retry of run 20 and counts installation requests because the final revision alone cannot establish either fact.
 
 ## Cancellation with a failed job
 
