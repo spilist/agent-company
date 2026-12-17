@@ -34,10 +34,15 @@ Slots live under `AC_SLOTS`, by default `~/.cache/agent-company/slots`, as `N/tr
 `AC_SLOT_COUNT` bounds the number of slots, three by default and at most sixteen.
 A worktree shares the repository's objects, so a slot costs its checked-out files and whatever ignored build output its work produces.
 Release counts regular files in whole MiB after emptying scratch, without following symlinks.
-Above `AC_SLOT_MEGABYTES` (3072 by default) Git first removes ignored output under the root `target/`.
-Only a successful clean and complete scans showing that the rest fits can spare other caches.
-Otherwise Git attempts to remove all ignored files as before.
-The release result gives the original measurement in `megabytes` and whether trimming began in `caches_dropped`.
-An incomplete initial scan reports a lower bound. An unreadable tree or failed cleanup can leave the slot over budget and produces a warning.
+The result gives the initial count in `megabytes` and whether trimming began in `caches_dropped`.
+Trimming starts only when that count exceeds `AC_SLOT_MEGABYTES` (3072 by default).
+An incomplete first scan warns and gives a lower bound.
+At or below the limit, release leaves caches alone even if the slot may be oversized.
+The same count can hide [one byte or 4 MiB](<../../../../docs/design/reviews/Slot Cache.md#incomplete-scans>).
+
+Once the count exceeds the limit, an incomplete first scan leads directly to a full clean of ignored files.
+If a complete scan establishes the excess, Git starts by cleaning ignored output under the root `target/`.
+Only a successful clean and a complete second scan within budget let release skip the full clean.
+If the full clean fails, release warns and the slot may remain over budget.
 Build output is kept per slot, not shared: two checkouts writing the same output path would replace each other's executables.
 The scratch folder is emptied at release and at the next claim.

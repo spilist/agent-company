@@ -6,7 +6,7 @@ With the default 3,072 MiB limit, every such release asked Git to clear all igno
 
 ## What survives
 
-The [rule](../../../crates/ac-cli/src/slots/spec/Slots.lean) allows the second clean to be skipped exactly for a known remainder within budget.
+After the visible count exceeds the limit, the [rule](../../../crates/ac-cli/src/slots/spec/Slots.lean) allows the full clean to be skipped exactly for a known remainder within budget.
 Treating an unknown remainder as small broke the proof.
 The [filesystem adapter](../../../crates/ac-cli/src/slots/cache.rs) records an unknown remainder if either scan is incomplete or cleaning the ignored paths under the root `target/` fails.
 The original measurement remains a lower bound when a path cannot be read.
@@ -14,8 +14,19 @@ Neither the proof nor a successful release guarantees that Git could delete a pr
 
 An isolated Linux run left a tracked file inside `target/` and the destination of an outside symlink intact.
 It retained a nested build when it fit.
-An unreadable directory and a sealed output directory both triggered the full cleanup attempt and a warning.
 The work guard still refused a dirty release before touching output.
+
+## Incomplete scans
+
+With a 2 MiB limit, an unreadable directory hid either one byte or 4 MiB in otherwise identical slots.
+At visible counts of 0 and 2 MiB, both releases warned, reported `caches_dropped=false` and ran no Git clean.
+The next claimant could read the independent cache file in both cases.
+Restoring access at the 2 MiB boundary let the next release measure 2 and 6 MiB respectively.
+Cleaning on the warning alone would discard a fitting build to catch the hidden overage.
+
+At 3 MiB visible, both releases went straight to the full clean and warned when Git could not remove the unreadable directory.
+With a complete initial scan, a partial failure under `target/` or an unreadable second scan triggered the full clean even when only small files remained.
+Restoring access before that full clean let Git finish without a warning.
 
 ## What the next claim sees
 
