@@ -41,7 +41,7 @@ pub(in crate::workspace::worker::machines) fn active(db: &Connection, name: &str
 }
 
 fn reservation(root: &Path, name: &str) -> Result<Option<Reservation>> {
-    let Some(db) = read_ledger(root)? else {
+    let Some(db) = read_ledger(root, true)? else {
         return Ok(None);
     };
     named_row(&db, name)
@@ -96,7 +96,15 @@ pub(in crate::workspace::worker::machines) fn revoked(
 
 /// Read the original reservation under the delivery transaction, including for hook input.
 pub(in crate::workspace) fn silent(db: &Connection, root: &Path, name: &str) -> Result<bool> {
-    let Some(row) = reservation(root, name)? else {
+    // Only resume::reserve names peer starts. Never wait for a ledger writer
+    // while holding the journal for delivery. A busy peer retries next tick.
+    if !name.starts_with(super::resume::AUTOMATIC) {
+        return Ok(false);
+    }
+    let Some(ledger) = read_ledger(root, false)? else {
+        return Ok(false);
+    };
+    let Some(row) = named_row(&ledger, name)? else {
         return Ok(false);
     };
     Ok(rules::peer_silent(
