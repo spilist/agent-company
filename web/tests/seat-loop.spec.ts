@@ -139,6 +139,7 @@ for (const width of [390, 1280]) {
       const laptop = { host: 'laptop', checked_at, agents: { codex, opencode } };
       const server = { host: 'server', checked_at, agents: { codex, opencode: missing } };
       write('worker-peers.json', { laptop, server });
+      await page.clock.install();
       await f.connect(page);
       await f.say(page);
       await f.enroll();
@@ -160,9 +161,8 @@ for (const width of [390, 1280]) {
       const other = cell('laptop OpenCode');
       const local = cell('local Codex');
       const detail = page.getByRole('region', { name: 'CLI details' });
-      await expect(code).toHaveAccessibleName(/Ready, Test only/, { timeout: 15000 });
       // A peer has no remote-only verdict: it reads the same Auto label as this machine.
-      await expect(code).toHaveAccessibleName(/Test only, Auto off$/, { timeout: 1500 });
+      await expect(code).toHaveAccessibleName(/Ready, Test only, Auto off$/, { timeout: 15000 });
       await expect(code.locator('time')).toHaveCount(0);
       await expect(table.getByRole('columnheader').first()).toHaveText('Auto off');
       await expect(other).toHaveText('Config');
@@ -212,17 +212,18 @@ for (const width of [390, 1280]) {
       write('worker-peers.json', { laptop: refreshed, server });
       write('worker-runs.json', [{ ...run, test: false }]);
       const reported = f.show().journal.tasks.find(t => t.id === task)!.reports.at(-1)!.recorded_at;
-      await expect(code.locator('time')).toHaveAttribute('datetime', reported, { timeout: 15000 });
+      await page.clock.fastForward(3000);
+      await expect(code.locator('time')).toHaveAttribute('datetime', reported);
       await expect(code.locator('time')).toBeInViewport();
       await expect(code.locator('time')).toHaveText(/\d+\/\d+/);
-      await expect(code).not.toHaveAccessibleName(/Test only/);
-      await expect(code).toHaveAccessibleName(/Last report [^·]+, Auto off$/);
+      await expect(code).toHaveAccessibleName(/^laptop Codex, Ready, Last report [^·]+, Auto off$/);
       await expect(code.locator('.auto')).toHaveCount(0);
       // The controller registered this peer start, so the report is marked as automatic.
       const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'));
       ledger.exec("CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;");
       ledger.prepare("INSERT INTO peer_starts VALUES(?, ?, 'laptop', '{}', 1, 1, 'codex', 'finished')").run(session, task);
       ledger.close();
+      await page.clock.fastForward(3000);
       await expect(code).toHaveAccessibleName(/ · Automatic, Auto off$/, { timeout: 15000 });
       await expect(code.locator('time')).toHaveText(/^↻\d+\/\d+$/);
       await expect(other).toHaveAccessibleName(/Ready/);
@@ -237,8 +238,10 @@ for (const width of [390, 1280]) {
       await shot(page, info, `machines-${width}`);
       // No starter executable or history for agy anywhere. Only this peer's
       // current daemon failure can make its row visible, even with Auto off.
-      const failure = { ...missing, missing_cli_at: Date.now() - 1_193_000 };
-      write('worker-peers.json', { laptop: { ...refreshed, agents: { ...refreshed.agents, agy: failure } }, server });
+      const reportMissingCli = (checked_at: number, missing_cli_at: number) => write('worker-peers.json', {
+        laptop: { ...refreshed, checked_at, agents: { ...refreshed.agents, agy: { ...missing, missing_cli_at } } }, server
+      });
+      reportMissingCli(checked_at, Date.now() - 1_193_000);
       const problem = cell('laptop agy');
       await expect(problem).toHaveText('CLI error');
       await expect(cell('local agy')).toHaveText('Missing');
@@ -257,24 +260,24 @@ for (const width of [390, 1280]) {
       await shot(page, info, `missing-cli-${width}`);
       await expect(problem).toHaveCount(0, { timeout: 15000 });
       await expect(detail).toHaveCount(0);
-      write('worker-peers.json', { laptop: { ...refreshed, agents: { ...refreshed.agents, agy: { ...missing, missing_cli_at: Date.now() } } }, server });
+      // The returning error proves the board read this near-expiry sample before it went stale.
+      const now = Date.now();
+      reportMissingCli(now - 1_193_000, now);
+      await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
+      await page.clock.fastForward(3000);
       await expect(problem).toHaveAttribute('aria-pressed', 'false');
       await code.click();
-      await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
       await expect(code).toHaveAccessibleName(/Ready, Last report .* · Automatic, Auto unconfirmed$/);
       await expect(detail.locator('.meta')).toContainText('Auto unconfirmed');
       await shot(page, info, `peer-auto-${width}`);
-      const expires = Date.now() + 7000;
-      write('worker-peers.json', { laptop: { ...refreshed, checked_at: expires - 1_200_000 }, server });
-      await expect(code).toHaveAccessibleName(/Ready/);
       // With the exact same file and journal, the open board must age out.
-      await expect(code).toHaveAccessibleName(/Stale/, { timeout: 15000 });
+      await expect(code).toHaveAccessibleName(/^laptop Codex, Stale,/, { timeout: 15000 });
       await expect(detail).toContainText('laptop · Codex · Stale');
       await shot(page, info, `stale-${width}`);
       await expect(code.locator('time')).toHaveAttribute('datetime', reported);
       await expect(other).toHaveCount(0);
-      await expect(code).not.toHaveAccessibleName(/Ready/);
       write('worker-peers.json', { server });
+      await page.clock.fastForward(3000);
       await expect(table.getByRole('button', { name: 'laptop No reading' })).toBeVisible();
       await expect(code.locator('time')).toHaveAttribute('datetime', reported);
       await expect(detail).toContainText('No current CLI check');
@@ -284,6 +287,7 @@ for (const width of [390, 1280]) {
       cleared.exec('DELETE FROM peer_starts');
       cleared.close();
       write('worker-runs.json', [{ ...run, host: 'local', test: false }]);
+      await page.clock.fastForward(3000);
       await expect(local.locator('time')).toHaveAttribute('datetime', reported, { timeout: 15000 });
       await expect(code).toHaveCount(0);
       await local.click();

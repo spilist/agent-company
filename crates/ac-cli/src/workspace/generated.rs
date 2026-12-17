@@ -331,19 +331,25 @@ pub fn compatible_review(options: &[String], later: &str, choice: &str) -> bool 
     !options.iter().any(|candidate| *candidate == *later) || (*later == *choice)
 }
 
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn review_eligible(subject: bool, independent: bool, complete: bool, available: bool, disposed: bool, blockers: bool) -> bool {
-    ((((subject && independent) && complete) && available) && disposed) && !blockers
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewFacts {
+    pub subject: bool,
+    pub independent: bool,
+    pub complete: bool,
+    pub available: bool,
+    pub disposed: bool,
+    pub blockers: bool,
+    pub commit_matches: bool,
+    pub expects_head: bool,
+    pub receipt_present: bool,
 }
 
-/// A review is bound when its exact head matches the report head it is shown for and its
-/// receipt pointer is present, over a credited source. An uncredited source or a missing receipt
-/// cannot stand as approval.
+/// A review counts only for the same subject and the commit the task's report expects. When no
+/// report expects a head and the review names none, no receipt is needed.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn review_bound(credited: bool, commit_matches: bool, receipt_present: bool) -> bool {
-    (credited && commit_matches) && receipt_present
+pub fn review_eligible(r: &ReviewFacts) -> bool {
+    ((((((r.subject && r.independent) && r.complete) && r.available) && r.disposed) && !r.blockers) && r.commit_matches) && (!r.expects_head || r.receipt_present)
 }
 
 #[rustfmt::skip]
@@ -699,6 +705,17 @@ impl crate::test_lean::Case for Facts {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for ReviewFacts {
+    fn read(value: &serde_json::Value) -> Self {
+        Self { subject: crate::test_lean::Case::read(&value[0]), independent: crate::test_lean::Case::read(&value[1]), complete: crate::test_lean::Case::read(&value[2]), available: crate::test_lean::Case::read(&value[3]), disposed: crate::test_lean::Case::read(&value[4]), blockers: crate::test_lean::Case::read(&value[5]), commit_matches: crate::test_lean::Case::read(&value[6]), expects_head: crate::test_lean::Case::read(&value[7]), receipt_present: crate::test_lean::Case::read(&value[8]) }
+    }
+    fn show(&self) -> serde_json::Value {
+        serde_json::json!([crate::test_lean::Case::show(&self.subject), crate::test_lean::Case::show(&self.independent), crate::test_lean::Case::show(&self.complete), crate::test_lean::Case::show(&self.available), crate::test_lean::Case::show(&self.disposed), crate::test_lean::Case::show(&self.blockers), crate::test_lean::Case::show(&self.commit_matches), crate::test_lean::Case::show(&self.expects_head), crate::test_lean::Case::show(&self.receipt_present)])
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Source {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -758,8 +775,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "recognizes" => recognizes(&<Vec<String>>::read(&args[0]), &<String>::read(&args[1]), &<String>::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "installation_bound" => installation_bound(&<Vec<String>>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "compatible_review" => compatible_review(&<Vec<String>>::read(&args[0]), &<String>::read(&args[1]), &<String>::read(&args[2])).show(),
-        "review_eligible" => review_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
-        "review_bound" => review_bound(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "review_eligible" => review_eligible(&<ReviewFacts>::read(&args[0])).show(),
         "review_ready" => review_ready(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "disposer" => disposer(Case::read(&args[0]), Case::read(&args[1])).show(),
         "review_commit_recordable" => review_commit_recordable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

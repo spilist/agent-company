@@ -425,7 +425,6 @@ rust_module rules where
   emit_fn responder
   emit_fn workerAuthored
   emit_fn noticeKind
-  emit_fn noticePending
   emit_fn selectedFor
   emit_fn runs
   emit_fn isIdle

@@ -19,12 +19,16 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime},
 };
-use tower_http::{compression::CompressionLayer, services::ServeDir};
+use tower_http::{
+    compression::{Compression, CompressionLayer},
+    services::ServeDir,
+};
 
 mod clock;
 mod drafts;
 mod first;
 mod fold;
+mod headers;
 pub(super) mod identity;
 mod push;
 use clock::every;
@@ -36,6 +40,8 @@ mod terminal;
 
 pub(super) struct App {
     pub(super) root: PathBuf,
+    monitor: std::sync::Mutex<rusqlite::Connection>,
+    empty: std::sync::Mutex<Option<(i64, String, String, bool)>>,
     origin: String,
     commander_login: Option<String>,
     proxy_uid: u32,
@@ -77,6 +83,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     super::credentials::key(root, None)?;
     super::credentials::key(root, Some("administration"))?;
     let state = Arc::new(App {
+        monitor: clock::monitor(root)?,
+        empty: Default::default(),
         root: root.canonicalize()?,
         origin: origin.into(),
         commander_login: std::env::var("AC_COMMANDER_LOGIN")
@@ -100,7 +108,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     });
     every(
         1,
-        state.root.clone(),
+        state.clone(),
         "settle occurrences and run due schedules",
         move |store| {
             let settled = super::duty::tick(store)?;
@@ -111,12 +119,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             }
         },
     );
-    every(
-        5,
-        state.root.clone(),
-        "write daily retros",
-        super::retro::tick,
-    );
+    every(5, state.clone(), "write daily retros", super::retro::tick);
     let overlord: Option<String> = std::env::var("AC_OVERLORD").ok().filter(|b| !b.is_empty());
     if let Some((base, _)) = state.overlord.clone() {
         let app = state.clone();
@@ -133,7 +136,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let mut idle_series = None;
     every(
         2,
-        state.root.clone(),
+        state.clone(),
         "deliver installation evidence",
         move |store| {
             super::perf::tick(store, &perf_endpoint, &mut idle_series)?;
@@ -141,25 +144,22 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         },
     );
     super::worker::machines::start(&state.root, overlord.as_deref());
-    clock::delivery(&state.root, overlord, local);
+    clock::delivery(&state, overlord, local);
     push::start(state.clone());
     let worker_endpoint = format!("http://{address}/agent-company");
     let resume_endpoint = worker_endpoint.clone();
-    every(
-        2,
-        state.root.clone(),
-        "resume waiting workers",
-        move |store| super::worker::resume::configured(store, &resume_endpoint),
-    );
-    clock::landing(&state.root);
+    every(2, state.clone(), "resume waiting workers", move |store| {
+        super::worker::resume::configured(store, &resume_endpoint)
+    });
+    clock::landing(&state);
     let seat_endpoint = worker_endpoint.clone();
     every(
         2,
-        state.root.clone(),
+        state.clone(),
         "start workers for fresh work",
         move |store| super::worker::seat::configured(store, &seat_endpoint),
     );
-    let policy = HeaderValue::from_str(&policy(&state.overlord, &script_hashes(&assets)?))?;
+    let policy = headers::policy_for(&assets, &state.overlord)?;
     let api = Router::new()
         .route(
             "/state",
@@ -201,13 +201,11 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         )
         .with_state(state);
     let index = std::fs::read(assets.join("index.html"))?;
+    let files = ServeDir::new(assets).fallback(get(move |headers| page(index.clone(), headers)));
     let app = Router::new()
         .nest("/agent-company/api", api)
-        .nest_service(
-            "/agent-company",
-            ServeDir::new(&assets).fallback(get(move |headers| page(index.clone(), headers))),
-        )
-        .layer(middleware::from_fn_with_state(policy, headers));
+        .nest_service("/agent-company", Compression::new(files))
+        .layer(middleware::from_fn_with_state(policy, headers::apply));
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
@@ -257,69 +255,6 @@ async fn authenticate(
 pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
     !headers.contains_key("origin")
         || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
-}
-
-/// The page's security policy; fonts come from the page itself and from overlord's origin, when one is configured.
-fn script_hashes(assets: &Path) -> std::io::Result<String> {
-    let mut hashes = Vec::new();
-    for page in ["index.html", "design/index.html"] {
-        let html = match std::fs::read_to_string(assets.join(page)) {
-            Ok(html) => html,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound && page != "index.html" => {
-                continue;
-            }
-            Err(error) => return Err(error),
-        };
-        if let Some((_, rest)) = html.split_once("content=\"script-src ")
-            && let Some((directives, _)) = rest.split_once('"')
-        {
-            for word in directives.split_whitespace() {
-                if let Some(hash) = word
-                    .strip_prefix("'sha256-")
-                    .and_then(|s| s.strip_suffix('\''))
-                    && hash.len() == 44
-                    && hash
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
-                {
-                    hashes.push(format!(" 'sha256-{hash}'"));
-                }
-            }
-        }
-    }
-    Ok(hashes.concat())
-}
-
-fn policy(overlord: &Option<(String, String)>, hashes: &str) -> String {
-    // Overlord's page may lend its fonts and show its embedded terminal in a frame; nothing else is loaded from it.
-    let overlord = match overlord {
-        Some((_, page)) if !page.is_empty() => {
-            format!("font-src 'self' {page}; frame-src {page}; ")
-        }
-        _ => String::new(),
-    };
-    format!(
-        "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {overlord}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
-    )
-}
-
-async fn headers(
-    State(policy): State<HeaderValue>,
-    request: HttpRequest<Body>,
-    next: Next,
-) -> Response {
-    let mut response = next.run(request).await;
-    let headers = response.headers_mut();
-    for (name, value) in [
-        ("cache-control", "no-store"),
-        ("x-content-type-options", "nosniff"),
-        ("referrer-policy", "no-referrer"),
-        ("x-frame-options", "DENY"),
-    ] {
-        headers.insert(name, HeaderValue::from_static(value));
-    }
-    headers.insert("content-security-policy", policy);
-    response
 }
 
 async fn page(index: Vec<u8>, headers: axum::http::HeaderMap) -> Response {
@@ -384,7 +319,7 @@ async fn hook_replies(
 ) -> ApiResult {
     let provider = claim["session"].as_str().unwrap_or_default().to_owned();
     let peer_replies = claim["peer_replies"] == true;
-    blocking(move || super::delivery::replies(&app.root, &actor.0, &provider, peer_replies)).await
+    blocking(move || app.replies(actor.0, provider, peer_replies)).await
 }
 
 #[derive(serde::Deserialize)]
@@ -491,6 +426,3 @@ async fn image_read(
             .into_response(),
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -100,14 +100,18 @@ fn look_copies_the_store_without_the_runtime_backups_or_captures() {
     ] {
         std::fs::create_dir_all(from.join(dir)).unwrap();
     }
-    std::fs::write(from.join("journal.sqlite3"), "journal").unwrap();
+    let source = rusqlite::Connection::open(from.join("journal.sqlite3")).unwrap();
+    source.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE sample(v); INSERT INTO sample VALUES (42); BEGIN; DELETE FROM sample").unwrap();
     std::fs::write(from.join("credentials/commander.key"), "secret").unwrap();
     std::fs::write(from.join("runtime/releases/x/ac"), "ac").unwrap();
     let to = directory.path().join("copy");
     ac_cli::workspace::look::copy_store(&from, &to).unwrap();
     assert_eq!(
-        std::fs::read(to.join("journal.sqlite3")).unwrap(),
-        b"journal"
+        rusqlite::Connection::open(to.join("journal.sqlite3"))
+            .unwrap()
+            .query_row("SELECT v FROM sample", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        42
     );
     assert_eq!(
         std::fs::read(to.join("credentials/commander.key")).unwrap(),

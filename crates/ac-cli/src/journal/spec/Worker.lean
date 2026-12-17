@@ -22,6 +22,32 @@ def retryAllowed (sameBasis : Bool) (attempts : Nat) : Bool :=
 def retryDelay (failures : Nat) : Nat :=
   if failures < 2 then 2 else 8
 
+/-- Per-task seat cooldown, independent of no-window resume attempts. -/
+inductive SeatRetry where
+  | first | second | third | capped
+  deriving DecidableEq, Repr
+
+def seatRetry (n : Nat) : SeatRetry :=
+  if n == 1 then .first else if n == 2 then .second else if n == 3 then .third else .capped
+
+def seatSeconds : SeatRetry → Nat
+  | .first => 8
+  | .second => 60
+  | .third => 300
+  | .capped => 900
+
+def seatDelay (n : Nat) := seatSeconds (seatRetry n)
+
+theorem seat_delay_schedule (n : Nat) (positive : 0 < n) :
+    (seatDelay n = 8 ↔ n = 1) ∧ (seatDelay n = 60 ↔ n = 2) ∧
+    (seatDelay n = 300 ↔ n = 3) ∧ (seatDelay n = 900 ↔ 4 ≤ n) ∧
+    seatDelay (min n 4) = seatDelay n ∧ seatDelay n ≤ 900 := by
+  by_cases h : n ≤ 3
+  · have : n = 1 ∨ n = 2 ∨ n = 3 := by omega
+    rcases this with rfl | rfl | rfl <;> decide
+  · simp [seatDelay, seatRetry, seatSeconds, show min n 4 = 4 by omega,
+      show n ≠ 1 by omega, show n ≠ 2 by omega, show n ≠ 3 by omega, show 4 ≤ n by omega]
+
 def retryDue (now deadline : Nat) : Bool := deadline ≤ now
 
 theorem retry_waits_exactly_until_the_deadline (now deadline : Nat) :
@@ -376,6 +402,9 @@ rust_module rules where
   emit_fn resume
   emit_fn retryAllowed
   emit_fn retryDelay
+  emit_type SeatRetry
+  emit_fn seatRetry
+  emit_fn seatSeconds
   emit_fn retryDue
   emit_fn seatCandidate
   emit_type SeatAct "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
