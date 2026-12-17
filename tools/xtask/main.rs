@@ -280,12 +280,21 @@ fn phase(name: &str, f: impl FnOnce() -> Result) -> Result {
     result
 }
 
+fn together(first: impl FnOnce() -> Result, second: impl FnOnce() -> Result + Send) -> Result {
+    std::thread::scope(|scope| {
+        let other = scope.spawn(second);
+        first().and(other.join().expect("Verification worker"))
+    })
+}
+
 fn verify_suites(hosted: bool) -> Result {
     main_receiver::cases()?;
     phase("Hook tests", || hook::test(hosted))?;
     let rust = || phase("Rust tests", || rust_tests(&[], hosted));
+    let daemon = || phase("Native daemon", || overlord::prepare(hosted));
     if hosted {
-        rust()?;
+        // Separate Cargo workspaces. Only the ignored seat tests below need both builds.
+        together(rust, daemon)?;
     } else {
         phase("Context hook", context)?;
         phase("Clippy", clippy)?;
@@ -294,14 +303,12 @@ fn verify_suites(hosted: bool) -> Result {
         if env::var_os("RUST_TEST_THREADS").is_none()
             && std::thread::available_parallelism().is_ok_and(|n| n.get() >= 10)
         {
-            std::thread::scope(|scope| {
-                let web = scope.spawn(browser);
-                rust().and(web.join().expect("Playwright worker"))
-            })?;
+            together(rust, browser)?;
         } else {
             rust()?;
             browser()?;
         }
+        daemon()?;
     }
     phase("Native worker observers", || overlord::observers(hosted))
 }
@@ -409,7 +416,7 @@ fn main() -> Result {
         ["install-overlord", prefix @ ..] if prefix.len() <= 1 => {
             overlord::stage(prefix.first().copied())
         }
-        ["worker-observers"] => overlord::observers(false),
+        ["worker-observers"] => overlord::prepare(false).and_then(|()| overlord::observers(false)),
         ["upgrade"] => prepare::upgrade(),
         ["tools-share"] => prepare::tools_share(),
         ["web-share"] => prepare::share(),
