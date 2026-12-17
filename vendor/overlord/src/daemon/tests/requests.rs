@@ -194,6 +194,7 @@ fn no_other_origin_or_path_is_opened_to_the_board() {
         ("/vendor/inconsolata-3.5.1/OFL.txt", "https://board.example"),
         ("/assets/Regular-abc.woff2", "https://board.example"),
         ("/api/sessions", "https://board.example"),
+        ("/api/metrics?since=0", "https://board.example"),
         ("/", "https://board.example"),
     ] {
         let answer = get(&http, path, &[("Origin", origin)]);
