@@ -251,6 +251,13 @@ theorem an_old_offer_cannot_reserve (ageMs aheadMs : Nat) (old : 30000 ≤ ageMs
     peerStart (offerCurrent ageMs aheadMs) fit mapped unoccupied = false := by
   simp [peerStart, peerCandidate, offerCurrent, Nat.not_lt.mpr old]
 
+/-- Reassigning a thread cannot turn a cancelled or recalled window into an input target. -/
+def peerSilent (cancelled revoked : Bool) : Bool := cancelled || revoked
+
+theorem peer_input_requires_both (cancelled revoked : Bool) :
+    peerSilent cancelled revoked = false ↔ cancelled = false ∧ revoked = false := by
+  simp [peerSilent]
+
 /-- A peer session works one task until its first report or recall. A manual
 worker can take a revision. Request replay precedes this decision. -/
 def peerCanTake (peer reported revoked : Bool) : Bool :=
@@ -427,6 +434,7 @@ rust_module rules where
   emit_fn offerCurrent
   emit_fn peerCandidate
   emit_fn peerStart
+  emit_fn peerSilent
   emit_fn peerCanTake
   emit_fn peerRecall
   emit_fn peerRecalled

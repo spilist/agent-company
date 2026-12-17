@@ -33,7 +33,7 @@ pub(super) fn bind_main(w: &Workspace) {
     );
 }
 
-fn main_and_worker(w: &Workspace, thread: &str) -> Value {
+fn main_and_worker(w: &Workspace, thread: &str) {
     bind_main(w);
     let source = w.show()["comments"][0]["source"].clone();
     w.apply(
@@ -50,10 +50,30 @@ fn main_and_worker(w: &Workspace, thread: &str) -> Value {
         "worker-c",
         json!({"operation":"assign","thread":thread,"generation":t["generation"],"expected":t["basis"]["task"]["expected"],"session":"worker-b","reason":"Worker starts"}),
     );
-    t
 }
 
-fn rotate_main(w: &Workspace, during_vacancy: impl FnOnce()) {
+/// The assigned worker has received the opening and holds this task's sortie.
+pub(super) fn taken_by_b() -> (Workspace, Overlord, String, Value) {
+    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
+    main_and_worker(&w, &thread);
+    let first = stand.post(200, 0);
+    stand.set(vec![pane(
+        "%1",
+        "codex",
+        "fixture-b",
+        "idle",
+        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
+    )]);
+    until("the first text seen", || seen(&w, 0).then_some(()));
+    let picked = w.apply(
+        "pickup-b",
+        "worker-b",
+        json!({"operation":"take","task":thread,"expected":w.basis()}),
+    );
+    (w, stand, thread, picked["result"]["key"].clone())
+}
+
+pub(super) fn rotate_main(w: &Workspace, during_vacancy: impl FnOnce()) {
     w.apply(
         "register-e",
         "commander",
@@ -81,31 +101,13 @@ fn rotate_main(w: &Workspace, during_vacancy: impl FnOnce()) {
 
 #[test]
 fn a_pending_report_while_main_absent_reaches_the_next_main_once() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
-    let picked = w.apply(
-        "pickup-b",
-        "worker-b",
-        json!({"operation":"take","task":thread,"expected":w.basis()}),
-    );
-    let after = w.show()["journal"]["tasks"][0]["state"].clone();
-    let expected =
-        json!({"mission_revision":1,"revision":after["revision"],"generation":after["generation"]});
+    let (w, stand, thread, sortie) = taken_by_b();
     // Old main pane absent: report pends.
     stand.set(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
     w.apply(
         "report-b",
         "worker-b",
-        json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"summary":"Pending through vacancy.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
+        json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Pending through vacancy.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
     );
     stand.rounds();
     assert_eq!(stand.posts(200).len(), 1, "no typing while main absent");
@@ -130,67 +132,12 @@ fn a_pending_report_while_main_absent_reaches_the_next_main_once() {
 }
 
 #[test]
-fn a_gated_report_types_title_and_gate_to_main() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
-    let picked = w.apply(
-        "pickup-b",
-        "worker-b",
-        json!({"operation":"take","task":thread,"expected":w.basis()}),
-    );
-    let after = w.show()["journal"]["tasks"][0]["state"].clone();
-    let expected =
-        json!({"mission_revision":1,"revision":after["revision"],"generation":after["generation"]});
-    w.apply(
-        "report-g",
-        "worker-b",
-        json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"summary":"Gated fail.","gate":{"status":"fail","observation":"make verify failed at docs check"},"evidence":[{"reference":"fixture","observation":"Checked."}]}),
-    );
-    stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
-    let typed = stand.post(200, 1);
-    let text = typed["text"].as_str().unwrap();
-    assert!(text.contains("gate:fail"), "gate status in notice");
-    assert!(
-        text.contains("make verify failed at docs check"),
-        "gate observation in notice"
-    );
-    assert!(text.contains("title:"), "title in notice");
-}
-
-#[test]
 fn a_report_notice_amend_does_not_retype() {
-    let (w, stand, thread) = started(vec![pane("%1", "codex", "fixture-b", "idle", json!({}))]);
-    main_and_worker(&w, &thread);
-    let first = stand.post(200, 0);
-    stand.set(vec![pane(
-        "%1",
-        "codex",
-        "fixture-b",
-        "idle",
-        json!({"latest_request": format!("Agent Company delivery {}", first["id"].as_str().unwrap())}),
-    )]);
-    until("the first text seen", || seen(&w, 0).then_some(()));
-    let picked = w.apply(
-        "pickup-b",
-        "worker-b",
-        json!({"operation":"take","task":thread,"expected":w.basis()}),
-    );
-    let after = w.show()["journal"]["tasks"][0]["state"].clone();
-    let expected =
-        json!({"mission_revision":1,"revision":after["revision"],"generation":after["generation"]});
+    let (w, stand, thread, sortie) = taken_by_b();
     w.apply(
         "report-b",
         "worker-b",
-        json!({"operation":"report","task":thread,"expected":expected,"sortie":picked["result"]["key"],"summary":"Original summary.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
+        json!({"operation":"report","task":thread,"expected":w.basis(),"sortie":sortie,"summary":"Original summary.","evidence":[{"reference":"fixture","observation":"Checked."}]}),
     );
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
     let _typed = stand.post(200, 1);

@@ -66,17 +66,15 @@ theorem responder_exactly (followsMain bound assigned : Bool) :
 def workerAuthored (session main : Bool) (engine : String) : Bool := session && !main && !automated engine
 theorem worker_authored_exactly (session main : Bool) (engine : String) : workerAuthored session main engine = true ↔ session = true ∧ main = false ∧ automated engine = false := by simp [workerAuthored]; cases session <;> cases main <;> cases automated engine <;> simp_all
 def noticeKind (kind : String) : Bool := kind == "report_notice" || kind == "wait_notice"
-def noticePending (kind : String) (isMain anyAck : Bool) : Bool := noticeKind kind && isMain && !anyAck
-theorem notice_pending_exactly (kind : String) (isMain anyAck : Bool) : noticePending kind isMain anyAck = true ↔ noticeKind kind = true ∧ isMain = true ∧ anyAck = false := by simp [noticePending]; cases noticeKind kind <;> cases isMain <;> cases anyAck <;> simp
 /-- Notices have only the main route. Landing records stay in the workspace. -/
-def selectedFor (assigned mainAnswer returnedUnread worker notice : Bool) (kind : String) : Bool :=
-  if noticeKind kind then notice
+def selectedFor (assigned mainAnswer returnedUnread worker isMain anyAck : Bool) (kind : String) : Bool :=
+  if noticeKind kind then isMain && !anyAck
   else !(kind == "landing_review") && (mainAnswer || !worker) &&
     recipientEligible assigned mainAnswer returnedUnread
 
-theorem selected_exactly (assigned mainAnswer returnedUnread worker notice : Bool) (kind : String) :
-    selectedFor assigned mainAnswer returnedUnread worker notice kind = true ↔
-      (noticeKind kind = true ∧ notice = true) ∨
+theorem selected_exactly (assigned mainAnswer returnedUnread worker isMain anyAck : Bool) (kind : String) :
+    selectedFor assigned mainAnswer returnedUnread worker isMain anyAck kind = true ↔
+      (noticeKind kind = true ∧ isMain = true ∧ anyAck = false) ∨
       (noticeKind kind = false ∧ kind ≠ "landing_review" ∧
        (mainAnswer = true ∨ (worker = false ∧ (assigned = true ∨ returnedUnread = true)))) := by
   by_cases h : noticeKind kind = true

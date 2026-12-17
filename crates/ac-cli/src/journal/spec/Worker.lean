@@ -24,6 +24,10 @@ def retryDelay (failures : Nat) : Nat :=
 
 def retryDue (now deadline : Nat) : Bool := deadline ≤ now
 
+theorem retry_waits_exactly_until_the_deadline (now deadline : Nat) :
+    retryDue now deadline = false ↔ now < deadline := by
+  simp [retryDue]
+
 /-- A ready task may be picked by the seat loop exactly when it is untaken, unheld and
 has no open predecessor question or automatic installation incident. No idle worker is required: a fresh mission with only
 ready work may still be picked. -/

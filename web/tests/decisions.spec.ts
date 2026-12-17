@@ -9,6 +9,7 @@ const SIZES = [[390, 664], [1280, 800]] as const;
 const LONG = 'Delete_at_once_without_keeping_anything_at_all_even_when_a_failure_was_reported_in_between_runs';
 const region = (page: Page) => page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
 const cards = (page: Page) => region(page).locator('[data-decision]');
+const shortcut = (page: Page) => region(page).getByRole('button', { name: 'Go to goals', exact: true });
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
 test('level 0 starts with the decisions waiting for the commander, answers and refusals stay in the full view', async ({ page, browser }, info) => {
@@ -29,10 +30,15 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await touch.evaluate(() => scrollTo(0, 0)); await touch.screenshot({ path: info.outputPath(`decisions-${name}-390x844-touch.png`) });
   }
   try {
-    await f.start(); await f.connect(page);
+    await f.start();
+    for (const view of [page, touch]) {
+      await login(view, f);
+      await expect(region(view)).toBeVisible();
+      await expect(shortcut(view)).toBeHidden();
+      await f.whole(view);
+    }
     const first = await f.say(page, 'Make first use work without my help.');
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-    await f.connect(touch);
     await f.enroll(); await f.frame(first);
     const source = f.show().comments[0].source;
     const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'Original installation mission', intent: 'Own installation failures.', source, reason: 'Interpret the original request' });
@@ -412,7 +418,7 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
       page.on('request', r => { if (r.url().endsWith('/api/state')) reads.push(r.headers()['ac-view'] ?? 'full'); });
       await login(page, f);
       await expect(cards(page)).toHaveCount(10);
-      const jump = region(page).getByRole('button', { name: 'Go to goals', exact: true });
+      const jump = shortcut(page);
       if (context === phone) { await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible(); }
       const goals = page.getByRole('main').getByRole('region', { name: 'Goals', exact: true });
       const first = goals.getByRole('link', { name: 'First use works', exact: true });
@@ -442,7 +448,7 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
         await page.goto(`${f.origin}/agent-company/`);
         const oldDriver = page.getByRole('button', { name: /^Open (new request, )?goals and conversations$/ });
         await expect(oldDriver).toHaveCount(1);
-        await expect(region(page).getByRole('button', { name: 'Go to goals', exact: true })).toBeVisible();
+        await expect(jump).toBeVisible();
         let release: () => void = () => {};
         const held = new Promise<void>(resolve => { release = resolve; });
         const before = reads.length;
@@ -451,9 +457,8 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
           await route.continue();
         });
         await oldDriver.click();
-        const jumpWhileLoading = region(page).getByRole('button', { name: 'Go to goals', exact: true });
-        await jumpWhileLoading.click();
-        await jumpWhileLoading.click();
+        await jump.click();
+        await jump.click();
         expect(reads.slice(before)).toEqual(['board']);
         release();
         await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
@@ -465,20 +470,6 @@ test('one tap past a long list of decisions reaches the goals from the phone fir
       }
     }
   } finally { await phone.close(); await desk.close(); await f.close(); }
-});
-
-test('without goals the shortcut is hidden on phone and desktop', async ({ browser }) => {
-  const f = new Fixture();
-  try {
-    await f.start();
-    for (const width of [390, 1280]) {
-      const context = await browser.newContext({ viewport: { width, height: 844 } });
-      const page = await context.newPage();
-      await login(page, f);
-      await expect(region(page).getByRole('button', { name: 'Go to goals', exact: true })).toBeHidden();
-      await context.close();
-    }
-  } finally { await f.close(); }
 });
 
 test('a widened screen reads the full board, a failed read recovers, and a refused key leaves nothing for another identity', async ({ browser }) => {
