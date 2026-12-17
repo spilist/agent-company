@@ -91,8 +91,10 @@ fn model(Model { dir, name, variant }: Model) -> Result {
         .iter()
         .any(|stream| String::from_utf8_lossy(stream).contains(&message))
     {
-        // TLC's own output is the evidence of what it found instead.
-        io::stderr().write_all(&streams.concat())?;
+        // TLC's own output, under the variant's name, is the evidence of what it found instead.
+        let mut stderr = io::stderr().lock();
+        writeln!(stderr, "{dir}/{config}: TLC output follows")?;
+        stderr.write_all(&streams.concat())?;
         return Err(format!("{dir}/{config}: TLC did not report {message}").into());
     }
     println!("{variant}: {message} as required");
@@ -210,14 +212,19 @@ pub fn focused(domain: &str) -> Result {
         ];
         super::rust_tests(&lib, false)?;
     }
-    // Process tests belong to the folder that holds their source.
+    // Process tests belong to the folder that holds their source, or to its module file.
     let manifest = fs::read_to_string("crates/ac-cli/Cargo.toml")?;
-    let folder = format!("path = \"src/{domain}/");
+    let (folder, module) = (
+        format!("path = \"src/{domain}/"),
+        format!("path = \"src/{domain}.rs\""),
+    );
     let (mut name, mut tests) = ("", vec![]);
     for line in manifest.lines() {
-        if let Some(value) = line.strip_prefix("name = \"") {
+        if line.starts_with('[') {
+            name = "";
+        } else if let Some(value) = line.strip_prefix("name = \"") {
             name = value.trim_end_matches('"');
-        } else if line.starts_with(&folder) {
+        } else if line.starts_with(&folder) || line == module {
             tests.extend(["--test", name]);
         }
     }
@@ -268,9 +275,13 @@ pub fn models() -> Result {
                 failed += 1;
             }
         }
+        let left = queue.lock().unwrap().len();
         match failed {
             0 => Ok(()),
-            n => Err(format!("{n} TLC workers stopped on the failures above").into()),
+            n => Err(format!(
+                "{n} of 4 TLC workers stopped on the failures above; {left} jobs did not run"
+            )
+            .into()),
         }
     })
 }

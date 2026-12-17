@@ -65,7 +65,7 @@ This design introduces or changes no decision, transition or selection.
 
 Reuse Lake artifacts on CI with the Lean toolchain and sources in the key, and leave freshness validation to Lake.
 Run the full searches first and let the next free worker take the next model or broken variant. Each run has its own metadata and JVM temporary directory.
-On a shared 36-core host under a load average near nine, `cargo xtask model-check` took 69.58 and 77.66 seconds with fixed groups and 39.51 and 42.12 seconds with four workers sharing the work. User CPU stayed between 398 and 429 seconds.
+On a shared 36-core host, `cargo xtask model-check` took 69.58 and 77.66 seconds with fixed groups and 39.51 and 42.12 seconds with four workers sharing the work. User CPU stayed between 398 and 429 seconds.
 All four runs observed the same 24 models, state counts and 63 expected invariant violations. This measures the model phase alone, and a hosted runner with fewer cores may differ.
 With warm caches, `cargo xtask test slots` took 13.3 to 13.4 seconds with all eight Lean builds and 4.5 to 4.6 seconds with just its own build and comparison. Both ran the ten process tests.
 A failing broken variant prints TLC's output, and every worker's failure is printed before the run fails.

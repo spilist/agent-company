@@ -155,7 +155,7 @@ The files profile limits each handwritten source file to 500 physical lines and 
 Verification prints physical line totals by category without gating those totals.
 Reuse passing evidence while its subject and assumptions remain unchanged, and run full verification once the integrated candidate is ready; further repairs require the affected checks again.
 `cargo xtask test slots` runs one domain, a folder of `crates/ac-cli/src`: its Lean build, generated freshness, TLA+ models, and its Rust unit and process tests.
-A nested domain is named by its path, as in `cargo xtask test workspace/duty`. A process test runs with the folder that holds its source, so `cargo xtask test workspace` also runs vault's, and the duty and schedule process tests under `workspace/command_test/` run only with `workspace`.
+A nested domain is named by its path, as in `cargo xtask test workspace/duty`. A process test runs with each folder enclosing its Cargo.toml `path` and with the folder named like that file, so `cargo xtask test workspace` also runs vault's, and the process tests under `workspace/command_test/` run only with `workspace` or `workspace/command_test`.
 A path names what a file is: `generated.rs` and `spec/generated/` are emitted from the Lean model in `spec/` and never edited by hand.
 `tests.rs` holds unit tests, and `command_test.rs` with its `command_test/` folder runs the built `ac` as a separate process.
 A `model_tests.rs` compares hand-emitted Rust with a Lean evaluator and remains only in a domain that has not moved to [translated rules](<design/Proofs Replace Tests.md>).
