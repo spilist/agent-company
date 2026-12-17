@@ -155,7 +155,8 @@ The files profile limits each handwritten source file to 500 physical lines and 
 Verification prints physical line totals by category without gating those totals.
 Reuse passing evidence while its subject and assumptions remain unchanged, and run full verification once the integrated candidate is ready; further repairs require the affected checks again.
 `cargo xtask test slots` runs one domain, a folder of `crates/ac-cli/src`: its Lean build, generated freshness, TLA+ models, and its Rust unit and process tests.
-A nested domain is named by its path, as in `cargo xtask test workspace/duty`. A process test runs with each folder enclosing its Cargo.toml `path`, and with the folder named like that file and the folders inside it. So `cargo xtask test workspace` also runs vault's, and the process tests under `workspace/command_test/` run with `workspace`, `workspace/command_test` or a folder inside it.
+A nested domain is named by its path, as in `cargo xtask test workspace/duty`. Focused runs check TLA+ models directly in the selected folder’s `spec/`. Use `cargo xtask verify` for all nested models and shared helpers in `testing/`.
+A process test runs with each folder enclosing its Cargo.toml `path`, and with the folder named like that file and the folders inside it. So `cargo xtask test workspace` also runs vault's, and the process tests under `workspace/command_test/` run with `workspace`, `workspace/command_test` or a folder inside it.
 A path names what a file is: `generated.rs` and `spec/generated/` are emitted from the Lean model in `spec/` and never edited by hand.
 `tests.rs` holds unit tests, and `command_test.rs` with its `command_test/` folder runs the built `ac` as a separate process.
 A `model_tests.rs` compares hand-emitted Rust with a Lean evaluator and remains only in a domain that has not moved to [translated rules](<design/Proofs Replace Tests.md>).
@@ -163,7 +164,7 @@ A `model_tests.rs` compares hand-emitted Rust with a Lean evaluator and remains 
 Daily mutant runs run separately from per-change verification; only one separate run mutates each translated rule once and records survivors, as described in [Mutation Checking](<design/Mutation Checking.md>).
 A deliberately broken variant of a TLA+ model is a config named `MODEL-VARIANT.cfg` beside it whose first line is `\* violates INVARIANT`.
 `cargo xtask model-check` and `cargo xtask test DOMAIN` fail unless TLC reports that invariant violated for it, so an invariant that stops rejecting its variant fails the gate.
-Generated freshness is checked there once per formal domain.
+Full verification and focused tests check generated freshness once per Lean domain they build.
 A spec lists its rules under `rust_module`, and the [translator](../crates/ac-cli/spec/Translate.lean) emits their Rust from the Lean definitions; it is not proved, so one test per spec, `every_translated_rule_matches_its_lean_definition_on_every_sample`, compares every translated rule with its definition over samples the spec's `cases` command enumerates.
 A new rule is added to that list, not typed into an emitter, and needs no test of its own.
 The translator has an arm only for what a converted rule uses, so a rule that needs another construct adds its arm in the same change.

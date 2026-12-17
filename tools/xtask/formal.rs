@@ -183,27 +183,23 @@ pub fn focused(domain: &str) -> Result {
     {
         return Err("Expected a domain such as slots or workspace/duty".into());
     }
-    if DOMAINS.contains(&domain) {
+    // Journal emits into workspace, as mutation/items.rs also maps it.
+    let local = DOMAINS.contains(&domain) && domain != "journal";
+    if local {
         lake(domain)?;
         check(domain, "check-generated")?;
+    } else {
+        build()?;
+        each("check-generated")?;
     }
     if Path::new(&spec(domain)).is_dir() {
         pins::tlc()?;
         domain_models(domain)?.into_iter().try_for_each(model)?;
     }
     let filter = format!("{}::", domain.replace('/', "::"));
-    // Journal emits into workspace, as mutation/items.rs also maps it. Keep the broad
-    // comparison for shared or unknown owners.
-    if DOMAINS.contains(&domain) && domain != "journal" {
+    if local {
         super::rust_tests(&["--lib", "--", &filter], false)?;
     } else {
-        DOMAINS
-            .iter()
-            .copied()
-            .filter(|other| *other != domain)
-            .try_for_each(lake)?;
-        // Journal's files under workspace are checked by its own spec.
-        each("check-generated")?;
         // Journal's provider table carries its own refinement test.
         let lib = [
             "--lib",
