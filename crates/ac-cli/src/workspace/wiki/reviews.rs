@@ -110,7 +110,7 @@ fn eligible(proposal: &Proposal, entry: &RecordedReview, want: &Option<String>) 
         receipt_present: receipt_key(review).is_some_and(|r| !r.is_empty()),
     })
 }
-pub fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> {
+fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> {
     let mut entries: Vec<RecordedReview> = journal::store::query(
         db,
         "SELECT document FROM workspace_reviews WHERE proposal=?1 ORDER BY rowid",
@@ -155,18 +155,29 @@ fn credited<'a>(
         .collect()
 }
 pub fn ready(db: &Connection, proposal: &Proposal) -> Result<bool> {
-    let Some(critique) = &proposal.critique else {
+    if proposal.critique.is_none() {
         return Ok(false);
+    }
+    Ok(assessed(db, proposal)?.0)
+}
+
+/// Read the history once so the proposal and its status use the same rows.
+pub(super) fn assessed(
+    db: &Connection,
+    proposal: &Proposal,
+) -> Result<(bool, Vec<RecordedReview>)> {
+    let Some(critique) = &proposal.critique else {
+        return Ok((false, recorded(db, &proposal.id)?));
     };
     selection(critique)?;
     let entries = recorded(db, &proposal.id)?;
     let want = expected_commit(db, proposal)?;
-    let blockers = entries.iter().any(blocking);
-    Ok(generated::review_ready(
+    let ready = generated::review_ready(
         u64::from(critique.required),
         credited(proposal, &entries, &want).len() as u64,
-        blockers,
-    ))
+        entries.iter().any(blocking),
+    );
+    Ok((ready, entries))
 }
 /// The status one report card shows for its own commit, from the reviews recorded with exactly
 /// that commit on the proposals of the task's conversations, and the receipt of the first credited one.

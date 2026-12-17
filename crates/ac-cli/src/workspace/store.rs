@@ -39,6 +39,9 @@ pub fn initialize(root: &Path) -> Result<()> {
         "CREATE INDEX IF NOT EXISTS workspace_request_operation
          ON workspace_requests(json_extract(request,'$.command.operation'))",
     )?;
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_dispositions_by_review ON workspace_dispositions(review)",
+    )?;
     // The first retro follows the first scheduled KST time after install, so
     // the install time is fixed here, before the controller starts ticking.
     tx.execute(

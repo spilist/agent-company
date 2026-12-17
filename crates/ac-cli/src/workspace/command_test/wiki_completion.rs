@@ -45,10 +45,9 @@ fn accept_creates_one_wiki_obligation_and_publish_clears_it() {
     w.apply("ask", "commander", json!({"operation":"question","thread":task,"basis":qbasis,"body":"Which bytes survived restart?\n\nAnswered: a label in the question","options":[],"respondent":"worker-a","supersedes":null,"affects":[]}));
     let abasis = basis(&w, task);
     w.apply("answer", "worker-a", json!({"operation":"answer","thread":task,"basis":abasis,"question":"ask","body":"Fresh bytes match the original."}));
-    assert_eq!(
-        w.show()["wiki"]["decisions_made"].as_array().unwrap().len(),
-        1
-    );
+    let answered = w.show();
+    let decisions = &answered["wiki"]["decisions_made"];
+    assert_eq!(decisions.as_array().unwrap().len(), 1);
     w.apply("proposal", "worker-a", json!({"operation":"propose","thread":task,"basis":basis(&w, task),"title":"Conclusion","markdown":"The conclusion survives restart.\n\n## Decisions Made\n\nstub without answers","critique":{"required":0,"reason":"Routine fixture conclusion","exception":null}}));
     let after_propose = w.show();
     let owed2: Vec<&Value> = after_propose["wiki"]["owed"]
@@ -63,35 +62,14 @@ fn accept_creates_one_wiki_obligation_and_publish_clears_it() {
         "current proposal hides the action"
     );
     let stored = &after_propose["wiki"]["proposals"][0];
-    assert!(
-        stored["content"]
-            .as_str()
-            .unwrap()
-            .contains("## Decisions Made"),
-        "stored content has the section"
-    );
-    assert!(
-        !stored["content"]
-            .as_str()
-            .unwrap()
-            .contains("stub without answers"),
-        "an author stub is replaced, not trusted"
-    );
-    assert!(
-        stored["content"].as_str().unwrap().contains("ask"),
-        "stored content names the question"
-    );
-    assert!(
-        stored["content"].as_str().unwrap().contains("answer"),
-        "stored content names the answer"
-    );
-    assert!(
-        stored["content"].as_str().unwrap().contains("Fresh bytes"),
-        "stored content carries the answer text"
-    );
-    assert_eq!(stored["decisions"].as_array().unwrap().len(), 1);
-    // grant publish and adopt
-    let source = w.show()["comments"][0]["source"].clone();
+    let content = stored["content"].as_str().unwrap();
+    assert!(!content.contains("stub without answers"));
+    assert!(content.contains("## Decisions Made"));
+    assert!(content.contains("Fresh bytes"));
+    let source_line = format!("Source: thread {task} · question ask · answer answer");
+    assert_eq!(content.lines().last(), Some(source_line.as_str()));
+    assert_eq!(&stored["decisions"], decisions);
+    let source = &after_propose["comments"][0]["source"];
     w.apply("grant-publish", "commander", json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["publish"],"source":source,"reason":"Fixture publish authority"}));
     let digest = stored["digest"].clone();
     w.apply(
@@ -108,8 +86,10 @@ fn accept_creates_one_wiki_obligation_and_publish_clears_it() {
             .all(|o| o["thread"] != task),
         "publish clears the obligation"
     );
-    assert_eq!(after_publish["wiki"]["publications"][0]["current"], true);
+    // Adopting the page supersedes the proposal's previous head.
+    assert_eq!(after_publish["wiki"]["proposals"][0]["current"], false);
     let page = &after_publish["wiki"]["publications"][0];
+    assert_eq!(page["current"], true);
     assert!(!page["html"].as_str().unwrap().contains("Decisions Made"));
     assert_eq!(page["decisions"], stored["decisions"]);
     assert_eq!(

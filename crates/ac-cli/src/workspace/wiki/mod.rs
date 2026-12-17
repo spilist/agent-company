@@ -229,7 +229,16 @@ pub fn current(
     let Some(basis) = basis else {
         return Ok(false);
     };
-    let observed = threads::basis(db, thread)?;
+    current_at(db, thread, basis, standing, &threads::basis(db, thread)?)
+}
+
+fn current_at(
+    db: &Connection,
+    thread: &str,
+    basis: &Basis,
+    standing: Standing,
+    observed: &Basis,
+) -> Result<bool> {
     let accepted = match threads::target(db, thread)? {
         Target::Task { id } => {
             let task: Task =
