@@ -320,8 +320,11 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     stand.draft("human is typing");
     stand.set(with(vec![idle(json!({}))]));
     assert_ne!(stand.post(409, 0)["id"], stand.post(409, 1)["id"]);
-    let view = w.show();
-    assert_eq!(view["delivery"]["attempts"], json!([]));
+    // The stand records the refusal before the client rolls back its claim.
+    let view = until("the refused attempt to be taken back", || {
+        let view = w.show();
+        (view["delivery"]["attempts"] == json!([])).then_some(view)
+    });
     assert_eq!(view["delivery"]["pending"][0]["count"], 1);
     assert_eq!(view["comments"][0]["acknowledged_by"], json!([]));
     let waiting = receiver(&w, "ready");
