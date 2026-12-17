@@ -40,4 +40,26 @@ theorem yield_only_fresh (priority age : Nat) :
     serialYield priority age = true ↔ priority = 0 ∧ age < 90 := by
   simp [serialYield]
 
+/-- A current unanswered offer can preserve the original grace period, never approve a merge. -/
+inductive MainChoice where
+  | ignore | openOffer | answered
+  deriving DecidableEq, Repr
+
+def mainChoice (selfAsked askedAsMain answeredAsMain grounded quiet pending : Bool) : MainChoice :=
+  if selfAsked && askedAsMain && grounded && quiet then
+    if answeredAsMain then .answered else if pending then .openOffer else .ignore
+  else .ignore
+
+theorem answer_eligibility_unchanged (s q a g quiet pending : Bool) :
+    mainChoice s q a g quiet pending = .answered ↔
+      (s && q && a && g && quiet) = true := by
+  unfold mainChoice
+  split <;> simp_all <;> split <;> simp_all <;> grind
+
+theorem only_an_unanswered_offer_keeps_the_clock (s q a g quiet pending : Bool) :
+    mainChoice s q a g quiet pending = .openOffer ↔
+      (s && q && !a && g && quiet && pending) = true := by
+  unfold mainChoice
+  split <;> simp_all <;> split <;> simp_all <;> grind
+
 end AcLanding

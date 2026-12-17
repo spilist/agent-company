@@ -219,6 +219,7 @@ impl Pass {
             clear: choice.clear,
             approved: choice.approved,
             needs_main: choice.needs_main,
+            open_offer: choice.open_offer,
             reviewed: check.get("review").is_some(),
             base,
         }))
@@ -275,12 +276,12 @@ impl Pass {
         let other = status.base != Base::Moved || other_awaiting(self.awaiting(view), &work.report);
         let parked = status.parked(other);
         if parked
-            && status.needs_main
             && status.reviewed
-            && status.base == Base::Current
+            && (status.open_offer || status.needs_main && status.base == Base::Current)
             && let Some(db) = db
         {
-            return super::notice::tell(db, view, work, check, &self.main).map(Priority::Parked);
+            return super::notice::tell(db, view, work, check, &self.main, status.needs_main)
+                .map(Priority::Parked);
         }
         if parked {
             return Ok(Priority::Parked(None));

@@ -175,6 +175,7 @@ An unreadable fetched main keeps every such wait and appears in the logged holds
 A ready report goes first.
 An explicit installation choice for the latest report with a current review and base gets one recheck before new reports.
 For the first 90 seconds after a still-current installation request to main, only fresh starts yield.
+Main opening its own grounded question for that report and head preserves the original deadline. Only a valid answer can grant approval.
 The queue reuses the original notice time across restarts. A missing, invalid or future timestamp grants no wait.
 This gives main time to inspect the comparison without starting another Verify that can invalidate it. No approval is inferred.
 Within each group a new or replacement report joins in journal order.
