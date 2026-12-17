@@ -310,11 +310,8 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
     }
     assert_eq!(stand.posts(200).len() + stand.posts(409).len(), 0);
     let markers = w.directory.path().join("run/agent-company/pending");
-    assert_eq!(
-        std::fs::read_dir(markers).unwrap().count(),
-        0,
-        "an agent without the channel"
-    );
+    let count = std::fs::read_dir(markers).unwrap().count();
+    assert_eq!(count, 0, "an agent without the channel");
     assert_eq!(w.show()["delivery"]["pending"][0]["count"], 1);
 
     stand.draft("human is typing");
