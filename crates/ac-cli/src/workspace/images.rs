@@ -20,11 +20,15 @@ pub(super) fn mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-pub fn upload(root: &Path, actor: &str, bytes: &[u8]) -> Result<Value> {
+pub(super) fn validate(bytes: &[u8]) -> Result<&'static str> {
     if bytes.is_empty() || bytes.len() > LIMIT {
         return Err("An image must contain at most 8 MiB".into());
     }
-    let mime = mime(bytes).ok_or("Use a PNG, JPEG, GIF or WebP image")?;
+    mime(bytes).ok_or_else(|| "Use a PNG, JPEG, GIF or WebP image".into())
+}
+
+pub fn upload(root: &Path, actor: &str, bytes: &[u8]) -> Result<Value> {
+    let mime = validate(bytes)?;
     let id = storage::digest(bytes);
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     let tx = journal::store::begin(&mut db)?;
