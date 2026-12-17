@@ -164,6 +164,9 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
     const f = new Fixture();
     try {
       await f.start();
+      // Freeze polling before the first workspace mounts, including the page we leave.
+      await page.clock.install();
+      await page.clock.pauseAt(new Date(Date.now() + 1000));
       await f.connect(page);
       const thread = await f.say(page, 'Read this conversation.');
       await f.enroll();
@@ -172,9 +175,6 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       const wiki = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
       const question = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis,
         body: 'Read this decision?', options: ['Yes'], respondent: 'commander', affects: [], supersedes: null });
-      // A polling tick must never make an inert Reconnect button pass.
-      await page.clock.install();
-      await page.clock.pauseAt(new Date(Date.now() + 1000));
       for (const [query, content] of [
         [`read=thread&id=${thread}`, 'Read this conversation.'],
         [`wiki=${wiki.key}`, 'Read this guide.'],

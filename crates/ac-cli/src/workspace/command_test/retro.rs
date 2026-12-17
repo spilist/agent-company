@@ -1,17 +1,5 @@
-use super::Workspace;
+use super::{Workspace, duty::until};
 use serde_json::json;
-use std::time::{Duration, Instant};
-
-fn until(seconds: u64, mut done: impl FnMut() -> bool) {
-    let started = Instant::now();
-    while !done() {
-        assert!(
-            started.elapsed() < Duration::from_secs(seconds),
-            "timed out waiting for the retro"
-        );
-        std::thread::sleep(Duration::from_millis(200));
-    }
-}
 
 fn retro_body(view: &serde_json::Value) -> &str {
     let thread = &view["retro"]["latest"]["thread"];
@@ -36,12 +24,16 @@ fn review(w: &Workspace, key: &str, valid: u64, summary: &str) {
     );
 }
 
+fn follow_up(body: &str) -> &str {
+    body.split_once("열린 목표").unwrap().0
+}
+
 fn next_retro(w: &mut Workspace) -> String {
     let first = w.show()["retro"]["latest"]["id"].clone();
     w.stop();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     // Retro IDs have second precision. Advance past the previous ID before restarting.
-    until(5, || {
+    until("the previous ID expires", 5, || {
         db.query_row(
             "SELECT strftime('%s','now') > strftime('%s',max(window_end)) FROM workspace_retros",
             [],
@@ -56,7 +48,9 @@ fn next_retro(w: &mut Workspace) -> String {
     .unwrap();
     drop(db);
     w.start();
-    until(90, || w.show()["retro"]["latest"]["id"] != first);
+    until("the retro appears", 90, || {
+        w.show()["retro"]["latest"]["id"] != first
+    });
     retro_body(&w.show()).to_owned()
 }
 
@@ -109,6 +103,11 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         w.apply(key, "worker-a", json!({"operation":"comment","thread":format!("ws-{task}-task"),"body":format!("ac:friction:{note}")}));
     }
     w.stop();
+    // A decision device makes the controller capture pushes like the
+    // push_events fixture does.
+    let devices = rusqlite::Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
+    devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
+    drop(devices);
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute(
         "UPDATE workspace_settings SET value = CAST(strftime('%s','now','-2 days') AS INTEGER) WHERE key='retro_install_unix'",
@@ -122,7 +121,9 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     .unwrap();
     drop(db);
     w.start();
-    until(90, || !w.show()["retro"]["latest"].is_null());
+    until("the retro appears", 90, || {
+        !w.show()["retro"]["latest"].is_null()
+    });
 
     let view = w.show();
     let latest = view["retro"]["latest"].clone();
@@ -134,7 +135,10 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         "사령관 결정",
         "열린 약속",
         "레거시에서 옮긴 것",
-        "일일 테스트 검토",
+        "직접 연결된 과제 미확인",
+        "해당 기록 없음",
+        "이관 원장이 없어 확인할 수 없습니다",
+        "열린 목표",
     ] {
         assert!(body.contains(section), "{body}");
     }
@@ -148,14 +152,6 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     );
     assert!(!body.contains("rebase"), "{body}");
     assert!(!body.contains("private-sentinel"), "{body}");
-    // Empty sections stay empty and the
-    // migration count stays unknown without a ledger.
-    assert!(body.contains("해당 기록 없음"), "{body}");
-    assert!(
-        body.contains("이관 원장이 없어 확인할 수 없습니다"),
-        "{body}"
-    );
-    assert!(body.contains("열린 목표"), "{body}");
     // No daily mutation run reported a test review or an exchange, so each says it was not observed.
     assert!(
         body.contains(
@@ -176,8 +172,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     );
     assert!(body.contains(latest["next_proposal"].as_str().unwrap()));
 
-    // Only one retro posts for the period, drawn first on its board.
-    std::thread::sleep(Duration::from_secs(6));
+    std::thread::sleep(std::time::Duration::from_secs(6));
     let view = w.show();
     assert_eq!(view["retro"]["latest"]["id"], latest["id"]);
     let other = view["boards"]["list"]
@@ -209,7 +204,7 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
         .collect();
     assert_eq!(replies, [change, outcome]);
 
-    // The schedule itself is commander-set and readable.
+    // A schedule update before the period ends must not post twice.
     w.apply(
         "retro-schedule",
         "commander",
@@ -219,16 +214,22 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     assert_eq!(view["retro"]["time_kst"], json!("00:00"));
     assert_eq!(view["retro"]["latest"]["id"], latest["id"]);
 
-    let basis = &view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread)
-        .unwrap()["basis"];
-    let revised = w.apply("follow-up", "commander", json!({"operation":"question","thread":thread,"basis":basis,"body":"Keep this schedule?","options":[],"respondent":"commander","affects":[],"supersedes":null}));
-    assert_eq!(revised["result"]["supersedes"], json!(null));
-    w.apply("confirmed","commander",json!({"operation":"answer","thread":thread,"question":"follow-up","basis":revised["result"]["response_basis"],"body":"Keep it"}));
-    assert_eq!(w.show()["decisions"], json!([]));
+    let mission = &view["journal"]["missions"][0]["id"];
+    let linked = |key: &str| {
+        w.apply(key,"commander",json!({"operation":"work","thread":thread,"basis":super::delegation::basis(&w,&thread),"mission":mission,"mission_revision":1,"title":key,"requirements":"Compare the next run","consumer":"commander","session":"worker-a"}))["result"]["object"].as_str().unwrap().to_owned()
+    };
+    let task = linked("experiment");
+    let open = linked("ongoing");
+    let deliver = |w: &Workspace, key: &str| {
+        w.apply(
+            key,
+            "worker-a",
+            json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+        );
+        w.apply(&format!("{key}-result"),"worker-a",json!({"operation":"report","task":task,"expected":w.basis_for(&task),"sortie":format!("ws-{key}"),"summary":"Measured","evidence":[{"reference":"run","observation":"Timing recorded"}]}));
+    };
+    deliver(&w, "trial");
+    w.apply("retry-trial","commander",json!({"operation":"assess","task":task,"expected":w.basis_for(&task),"report":"ws-trial-result","verdict":"reject","summary":"Missing baseline","evidence":[{"reference":"run","observation":"Only one sample"}]}));
 
     // Straddle the body within one second, then record a cause during a delayed tick's gap.
     for (key, task, note) in [
@@ -254,6 +255,20 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     let reviewed = "Test review: 1 test file changed since the reviewed commit";
     review(&w, "review-read", 86400, reviewed);
     let second = next_retro(&mut w);
+    assert!(
+        second.contains("마지막 보고 ws-trial-result (worker-a) · 반려 ws-retry-trial"),
+        "{second}"
+    );
+    assert!(!follow_up(&second).contains("ws-smooth-task"));
+    let assigned = |body: &str, owner: &str| {
+        body.lines().any(|row| {
+            row.contains(&open) && row.contains(&format!("담당 {owner} · 비교 요청 commander"))
+        })
+    };
+    assert!(assigned(&second, "worker-a"), "{second}");
+    let route = super::conversation::thread(&w, &open);
+    w.apply("reroute","commander",json!({"operation":"assign","thread":open,"generation":route["generation"],"expected":route["basis"]["task"]["expected"],"session":"worker-b","reason":"Transfer comparison"}));
+    deliver(&w, "comparison");
     assert!(second.contains("- attention ("), "{second}");
     assert!(
         second.contains("Overlord 양방향 점검\n- unknown (")
@@ -285,40 +300,15 @@ fn the_controller_writes_a_grounded_retro_at_the_top_once_per_period() {
     assert!(!third.contains("누적"), "{third}");
     assert!(third.contains("만료된 읽기 ("), "{third}");
     assert!(third.contains(expired), "{third}");
-}
-
-#[test]
-fn two_retros_preserve_a_real_question_without_adding_decisions_or_pushes() {
-    let mut w = Workspace::new();
-    w.apply(
-        "retro-early",
-        "commander",
-        json!({"operation":"retro","hour":0,"minute":0,"period_hours":24,"reason":"Make the first retro due at any wall clock"}),
+    assert!(
+        third.contains("마지막 보고 ws-comparison-result") && !third.contains("반려"),
+        "{third}"
     );
-    w.stop();
-    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
-    db.execute(
-        "UPDATE workspace_settings SET value = CAST(strftime('%s','now','-2 days') AS INTEGER) WHERE key='retro_install_unix'",
-        [],
-    )
-    .unwrap();
-    drop(db);
-    // A decision device makes the controller capture pushes like the
-    // push_events fixture does.
-    let devices = rusqlite::Connection::open(w.store.join("push-devices.sqlite3")).unwrap();
-    devices.execute_batch("CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, route TEXT NOT NULL, endpoint TEXT UNIQUE, decisions INTEGER NOT NULL, comments INTEGER NOT NULL); INSERT INTO devices(id,route,endpoint,decisions,comments) VALUES ('test_device_123456','overlord','https://push.example.test/sub',1,1);").unwrap();
-    drop(devices);
-    w.start();
-    until(90, || !w.show()["retro"]["latest"].is_null());
-    let view = w.show();
-    let thread = &view["retro"]["latest"]["thread"];
-    let basis = &view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == *thread)
-        .unwrap()["basis"];
-    w.apply("real-choice","commander",json!({"operation":"question","thread":thread,"basis":basis,"body":"Which release?","options":["A","B"],"respondent":"commander","affects":[],"supersedes":null}));
+    w.apply("approve-trial","commander",json!({"operation":"assess","task":task,"expected":w.basis_for(&task),"report":"ws-comparison-result","verdict":"accept","summary":"Baseline recorded","evidence":[{"reference":"run","observation":"Counterexample: missing baseline.\nRuled out by both timings."}]}));
+    let snapshot = w.show();
+    let thread = snapshot["retro"]["latest"]["thread"].as_str().unwrap();
+    let revised = w.apply("follow-up","commander",json!({"operation":"question","thread":thread,"basis":super::delegation::basis(&w,thread),"body":"Keep this schedule?","options":["Keep","Change"],"respondent":"commander","affects":[],"supersedes":null}));
+    assert_eq!(revised["result"]["supersedes"], json!(null));
     let path = w.store.join("journal.sqlite3");
     let counts = || {
         let db = rusqlite::Connection::open(&path).unwrap();
@@ -329,13 +319,28 @@ fn two_retros_preserve_a_real_question_without_adding_decisions_or_pushes() {
         )
         .unwrap()
     };
-    let before = counts();
-    assert_eq!(before, 1);
-    next_retro(&mut w);
+    assert_eq!(counts(), 1);
+    let fourth = next_retro(&mut w);
+    assert!(
+        follow_up(&fourth).contains("과제 수락")
+            && fourth.contains("수락 ws-approve-trial")
+            && fourth.contains("효과 미확인"),
+        "{fourth}"
+    );
+    let fifth = next_retro(&mut w);
+    let follow = follow_up(&fifth);
+    assert!(
+        !follow.contains(&task)
+            && follow.matches(&open).count() == 1
+            && assigned(follow, "worker-b"),
+        "{fifth}"
+    );
     let view = w.show();
     assert_eq!(view["questions"].as_array().unwrap().len(), 1);
-    assert_eq!(view["questions"][0]["id"], "real-choice");
+    assert_eq!(view["questions"][0]["id"], "follow-up");
     assert_eq!(view["questions"][0]["current"], true);
-    assert_eq!(view["decisions"][0]["question"], "real-choice");
-    assert_eq!(counts(), before);
+    assert_eq!(view["decisions"][0]["question"], "follow-up");
+    assert_eq!(counts(), 1);
+    w.apply("confirmed","commander",json!({"operation":"answer","thread":thread,"question":"follow-up","basis":revised["result"]["response_basis"],"body":"Keep"}));
+    assert_eq!(w.show()["decisions"], json!([]));
 }

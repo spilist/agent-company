@@ -24,6 +24,10 @@ def retryDelay (failures : Nat) : Nat :=
 
 def retryDue (now deadline : Nat) : Bool := deadline ≤ now
 
+theorem retry_waits_exactly_until_the_deadline (now deadline : Nat) :
+    retryDue now deadline = false ↔ now < deadline := by
+  simp [retryDue]
+
 /-- A ready task may be picked by the seat loop exactly when it is untaken, unheld and
 has no open predecessor question or automatic installation incident. No idle worker is required: a fresh mission with only
 ready work may still be picked. -/
@@ -216,7 +220,7 @@ theorem no_trust_alert_without_a_detected_dialog (f : Facts) (child : Bool) :
 /-- Where a session stands. -/
 inductive Standing where
   | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished
-  | finishing | quit | stalled | working | exitPending
+  | finishing | retiring | quit | stalled | working | exitPending
   deriving Repr, DecidableEq
 
 /-- An unmarked reported worker needs a recorded exit even while assigned.
@@ -250,8 +254,32 @@ def Standing.act : Standing → Act
   | .finished => .exit
   | .unseen => .wait
   | .finishing => .wait
+  | .retiring => .wait
   | .working => .wait
   | _ => .look
+
+/-- Cancellation never authorizes input. Only a recorded exit and a missing
+pane together can release the recalled peer, subject to the clean tree check.
+The same exit evidence permits finish after a lost registration reply. -/
+def peerStand (f : Facts) (retiring : Bool) : Standing :=
+  if retiring || (!f.registered && f.gone && f.exited) then
+    if !f.gone then .retiring
+    else if !f.exited then .vanished
+    else if f.dirty then .leftWork else .released
+  else stand f
+
+theorem recalled_peer_release (f : Facts) :
+    (peerStand f true).act = .release ↔ f.gone = true ∧ f.exited = true ∧ f.dirty = false := by
+  unfold peerStand
+  grind [Standing.act]
+
+theorem lost_reply_cleanup (f : Facts) (unconfirmed : f.registered = false)
+    (gone : f.gone = true) (exited : f.exited = true) (clean : f.dirty = false) :
+    (peerStand f false).act = .release := by
+  simp [peerStand, unconfirmed, gone, exited, clean, Standing.act]
+
+theorem cancelled_peer_holds_live_pane (f : Facts) (live : f.gone = false) :
+    (peerStand f true).act = .wait := by simp [peerStand, live, Standing.act]
 
 /-- Losing an assignment says nothing about a draft in the running CLI. -/
 def restartStanding (gone exited rested pending : Bool) : Standing :=
@@ -277,6 +305,7 @@ def Standing.says : Standing → String
   | .seen => "Registering the session overlord reports"
   | .unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same"
   | .finished => "Typing the exit text: the work is reported or nothing was taken"
+  | .retiring => "Waiting: the peer keeps its slot until its agent exits"
   | .finishing => "Waiting: the work is reported and the agent is still in its turn"
   | .exitPending => "Look: exit reserved, child exit unconfirmed. Check the worker before acting."
   | .quit => "Look: the agent exited without a report"
@@ -362,6 +391,7 @@ rust_module rules where
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand
+  emit_fn peerStand
   emit_fn restartStanding
   emit_fn limitAlert
   emit_fn limitNotice

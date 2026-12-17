@@ -356,7 +356,47 @@ theorem standing_is_valid_exactly_when_ordered_covered_neither_superseded_nor_la
 def readable : String :=
   "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A session on another machine is addressed the same way through overlord's peers: input is sent only to the one answering host that holds the session, it waits while its host does not answer, and two hosts holding it reads as ambiguous with nothing sent. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. An unread commander message takes precedence over an idle reminder to main. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. An acknowledgement made by hand names the text that was read and never lowers what the receiver holds, and a refused attempt takes back only the text it gave, never a text the receiver acknowledged by hand. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. A worker session's comment is a conversation record: it is never typed to any session and stays readable in the conversation, except a report or wait notice identified by its structured source kind which is typed once to the current main; a worker asks through its report or wait notice, an open promise (show only), or an answer; only the commander's, the current main's, automated, non-session system comments, and report or wait notices to main are typed, with an answer to the current main's question preempting suppression. On a main route a new holder inherits main’s exact delivery receipts and responses. A receipt alone leaves a reply owed. Resolving a reply preserves the instruction. Typing, work completion and knowledge incorporation are distinct.\n"
 
+/-- The direct service can explicitly throttle. An adapter's HTTP success still needs
+a receipt before the event can be acknowledged. -/
+inductive PushOutcome where
+  | delivered | retry | rejected | uncertain
+  deriving Repr, DecidableEq
+
+def pushStatus (direct : Bool) (family status : Nat) : PushOutcome :=
+  if family == 2 then .delivered
+  else if direct && status == 429 then .retry
+  else if family == 4 then .rejected
+  else .uncertain
+
+theorem push_status_exact (direct : Bool) (n : Nat) :
+    (pushStatus direct (n / 100) n = .delivered ↔ 200 ≤ n ∧ n < 300) ∧
+    (pushStatus direct (n / 100) n = .retry ↔ direct = true ∧ n = 429) ∧
+    (pushStatus direct (n / 100) n = .rejected ↔ 400 ≤ n ∧ n < 500 ∧ ¬ (direct = true ∧ n = 429)) := by
+  cases direct <;> simp [pushStatus] <;> grind
+
+/-- One endpoint. Legacy adapters may report only sent. Compare each count directly
+so no machine-width sum can turn malformed evidence into permission to resend. -/
+def pushReceipt (sent rejected unknown skipped : Option Nat) : PushOutcome :=
+  if sent.any (· == 1) then .delivered
+  else if sent.any (· == 0) && unknown.any (· == 0) then
+    if rejected.any (· == 0) && skipped.any (· == 1) then .retry
+    else if rejected.any (· == 1) && skipped.any (· == 0) then .rejected
+    else .uncertain
+  else .uncertain
+
+theorem push_receipt_exact (s r u n : Option Nat) :
+    (pushReceipt s r u n = .delivered ↔ s = some 1) ∧
+    (pushReceipt s r u n = .retry ↔ s = some 0 ∧ r = some 0 ∧ u = some 0 ∧ n = some 1) ∧
+    (pushReceipt s r u n = .rejected ↔ s = some 0 ∧ r = some 1 ∧ u = some 0 ∧ n = some 0) := by
+  have eq (x : Option Nat) (k : Nat) : x.any (· == k) = true ↔ x = some k := by
+    cases x <;> simp
+  simp [pushReceipt, eq]
+  grind
+
 rust_module rules where
+  emit_type PushOutcome
+  emit_fn pushStatus
+  emit_fn pushReceipt
   emit_fn needsReadReceipt
   emit_fn due
   emit_fn automated

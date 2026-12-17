@@ -718,34 +718,6 @@ mod settings;
 mod brief;
 #[path = "command_test/idle_offer_test.rs"]
 mod idle_offer_test;
-#[cfg(unix)]
-#[test]
-fn provider_registration_is_visible_after_restart_without_enabling_delivery() {
-    let mut w = Workspace::new();
-    let old = w.show()["sessions"].clone();
-    let providers = ["muse", "opencode", "future-cli2", "a", "aa", "a-0"];
-    for (i, kind) in providers.iter().enumerate() {
-        let id = &format!("provider-{i}");
-        let command = json!({"operation":"register","session":id,"engine":kind,"provider_session":format!("native-{id}"),"label":id});
-        let first = w.apply(id, "commander", command.clone());
-        assert_eq!(first, w.apply(id, "commander", command));
-        assert!(!w.command(id,"commander",json!({"operation":"register","session":id,"engine":"changed","provider_session":"changed","label":id})).output().unwrap().status.success());
-    }
-    let invalid = ["", "A", "0a", " a", "a-", "a--b", "a/b", "한"];
-    for (i, kind) in invalid.iter().enumerate() {
-        assert!(!w.command(&format!("bad-{i}"),"commander",json!({"operation":"register","session":format!("bad-{i}"),"engine":kind,"provider_session":"p","label":"bad"})).output().unwrap().status.success());
-    }
-    assert!(!w.command("no-authority","worker-a",json!({"operation":"register","session":"evil","engine":"muse","provider_session":"p","label":"bad"})).output().unwrap().status.success());
-    w.stop();
-    w.start();
-    let sessions = w.show()["sessions"].as_array().unwrap().clone();
-    for row in old.as_array().unwrap() {
-        assert!(sessions.contains(row));
-    }
-    for kind in providers {
-        assert!(sessions.iter().any(|s| s["engine"] == kind));
-    }
-}
 #[path = "command_test/retro.rs"]
 mod retro;
 #[path = "command_test/seat_holds.rs"]

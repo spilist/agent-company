@@ -32,8 +32,10 @@ pub(super) fn seat_cooldown(store: &Path, task: &str, basis: &str) -> Option<i64
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?
-        .as_secs() as i64;
-    (value["basis"].as_str() == Some(basis) && deadline > now).then_some(deadline)
+        .as_secs();
+    (value["basis"].as_str() == Some(basis)
+        && !super::generated::retry_due(now, deadline.try_into().ok()?))
+    .then_some(deadline)
 }
 
 pub(super) fn seat_backoff_set(store: &Path, task: &str, basis: &str) {

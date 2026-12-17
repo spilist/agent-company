@@ -397,25 +397,15 @@ fn tick(
         let Some(task) = task else { continue };
         let generation = task["state"]["generation"].as_u64().unwrap_or(1);
         let basis = task["latest_report"].as_str().unwrap_or("").to_owned();
-        let due = match resume::due(store, task_id, &basis, TRIGGER) {
-            Ok(due) => due,
-            Err(error) => return Err(fail(store, "check backoff", error)),
-        };
-        if !due {
+        let wait = resume::pending_deadline(store, task_id, &basis, TRIGGER)
+            .map_err(|error| fail(store, "check backoff", error))?
+            .map(|until| ("backoff", until))
+            .or_else(|| seat_cooldown(store, task_id, &basis).map(|until| ("cooldown", until)));
+        if let Some((reason, deadline)) = wait {
             if !reasoned {
                 set_reason(
                     store,
-                    &resume::backoff_reason(store, task_id, &basis, TRIGGER),
-                );
-                reasoned = true;
-            }
-            continue;
-        }
-        if let Some(deadline) = seat_cooldown(store, task_id, &basis) {
-            if !reasoned {
-                set_reason(
-                    store,
-                    &format!("cooldown until {}", resume::until_text(deadline)),
+                    &format!("{reason} until {}", resume::until_text(deadline)),
                 );
                 reasoned = true;
             }

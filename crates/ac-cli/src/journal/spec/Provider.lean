@@ -51,8 +51,26 @@ theorem invalid_character_rejects (s : String) (pre post : List Char) (c : Char)
 
 theorem empty_invalid : valid "" = false := by decide
 theorem one_letter_valid : valid "a" = true := by decide
-theorem consecutive_hyphens_invalid : valid "a--b" = false := by decide
-theorem trailing_hyphen_invalid : valid "a-" = false := by decide
+private theorem after_hyphen (state : Nat) :
+    advance state (category '-'.toNat) = 2 ∨ advance state (category '-'.toNat) = 3 := by
+  match state with
+  | 0 | 1 | 2 | n + 3 => first | exact Or.inl rfl | exact Or.inr rfl
+
+theorem consecutive_hyphens_invalid (s : String) (pre post : List Char)
+    (hs : s.toList = pre ++ '-' :: '-' :: post) : valid s = false := by
+  simp only [valid, hs, List.foldl_append, List.foldl_cons]
+  rcases after_hyphen (pre.foldl (fun st c => advance st (category c.toNat)) startState) with h | h
+  all_goals
+    rw [h]
+    change (_ && (post.foldl (fun st c => advance st (category c.toNat)) 3 == acceptState)) = false
+    rw [dead_stays_dead]
+    simp [acceptState]
+
+theorem trailing_hyphen_invalid (s : String) (pre : List Char)
+    (hs : s.toList = pre ++ ['-']) : valid s = false := by
+  simp only [valid, hs, List.foldl_append, List.foldl_cons, List.foldl_nil]
+  rcases after_hyphen (pre.foldl (fun st c => advance st (category c.toNat)) startState) with h | h <;>
+    (rw [h]; simp [acceptState])
 
 theorem category_bound (n : Nat) : category n < 4 := by
   unfold category invalidCategory
