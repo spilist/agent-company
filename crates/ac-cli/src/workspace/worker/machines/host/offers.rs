@@ -140,7 +140,7 @@ impl Controller<'_> {
             let entry =
                 named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
             let basis = entry["latest_report"].as_str().unwrap_or_default();
-            if !resume::due(self.root, &task, basis, TRIGGER)? {
+            if resume::pending_deadline(self.root, &task, basis, TRIGGER)?.is_some() {
                 backoff = true;
                 continue;
             }
