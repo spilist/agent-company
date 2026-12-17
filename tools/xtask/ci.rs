@@ -1,6 +1,6 @@
 use super::{Result, command, env, fs, generated::*, git, output, run};
 use serde_json::{Value, json};
-use std::{io::Write, path::Path, process::Stdio};
+use std::{collections::BTreeMap, io::Write, path::Path, process::Stdio};
 
 fn api(path: &str) -> Result<Value> {
     let repo = env::var("GITHUB_REPOSITORY")?;
@@ -13,6 +13,44 @@ fn oid(text: &str) -> bool {
     text.len() == 40
         && text.bytes().all(|b| b.is_ascii_hexdigit())
         && text.bytes().any(|b| b != b'0')
+}
+
+fn complete_list<'a>(data: &'a Value, key: &str) -> Result<&'a [Value]> {
+    let rows = data[key]
+        .as_array()
+        .ok_or_else(|| format!("Missing {key}"))?;
+    if data["total_count"] != rows.len() {
+        return Err(format!("Incomplete {key}").into());
+    }
+    Ok(rows)
+}
+
+fn latest_verify<'a>(data: &'a Value, sha: &str, number: u64) -> Result<(u64, &'a Value)> {
+    let mut runs = BTreeMap::new();
+    for run in complete_list(data, "workflow_runs")? {
+        let id = run["id"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .ok_or("Invalid run ID")?;
+        if run["name"] != "Verify" || run["event"] != "pull_request" || run["head_sha"] != sha {
+            return Err("Unexpected Verify run".into());
+        }
+        if runs.insert(id, run).is_some() {
+            return Err("Duplicate Verify run".into());
+        }
+    }
+    // Merged runs can lose their PR links. Only skip a run known to belong
+    // to other PRs. An unassigned success still needs both stamps.
+    runs.into_iter()
+        .rfind(|(_, run)| {
+            run["pull_requests"].as_array().is_none_or(|links| {
+                links.is_empty()
+                    || links
+                        .iter()
+                        .any(|p| p["number"].as_u64().is_none_or(|n| n == 0 || n == number))
+            })
+        })
+        .ok_or_else(|| "Missing Verify run".into())
 }
 
 fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<bool> {
@@ -36,39 +74,19 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
         .filter(|s| oid(s))
         .ok_or("Missing PR head")?;
     let runs = get(&format!(
-        "actions/workflows/verify.yml/runs?head_sha={sha}&event=pull_request&per_page=20"
+        "actions/workflows/verify.yml/runs?head_sha={sha}&event=pull_request&per_page=100"
     ))?;
-    let latest = runs["workflow_runs"]
-        .as_array()
-        .and_then(|runs| {
-            runs.iter()
-                .filter(|r| r["name"] == "Verify" && r["head_sha"] == sha)
-                // Merged runs may lose their PR list. Never look past an
-                // unassigned newer failure. Success still needs both stamps.
-                .filter(|run| {
-                    run["pull_requests"].as_array().is_none_or(|links| {
-                        links.is_empty() || links.iter().any(|p| p["number"] == number)
-                    })
-                })
-                .max_by_key(|r| r["id"].as_u64())
-        })
-        .ok_or("Missing Verify run")?;
-    let id = latest["id"].as_u64().ok_or("Invalid run ID")?;
+    let (id, latest) = latest_verify(&runs, sha, number)?;
     let green = latest["status"] == "completed" && latest["conclusion"] == "success";
     if !green {
         return Ok(false);
     }
+    let attempt = latest["run_attempt"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or("Invalid Verify attempt")?;
     let jobs = get(&format!("actions/runs/{id}/jobs?per_page=100"))?;
-    let mut aggregates = jobs["jobs"]
-        .as_array()
-        .ok_or("Missing jobs")?
-        .iter()
-        .filter(|j| j["name"] == "verify");
-    let job = aggregates.next().ok_or("Missing aggregate")?;
-    if aggregates.next().is_some() || job["conclusion"] != "success" {
-        return Ok(false);
-    }
-    let steps = job["steps"].as_array().ok_or("Missing steps")?;
+    let steps = successful_steps(&jobs, "verify", id, attempt, sha)?;
     let same = unique_step(steps, "Verified tree ") == Some(tree)
         && unique_step(steps, "Record tree for PR ")
             .and_then(|stamp| stamp.strip_prefix(&format!("#{number} base {base} merge ")))
@@ -79,7 +97,10 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
 fn unique_step<'a>(steps: &'a [Value], prefix: &str) -> Option<&'a str> {
     let mut matches = steps.iter().filter_map(|s| {
         let value = s["name"].as_str()?.strip_prefix(prefix)?;
-        Some((value, s["conclusion"] == "success"))
+        Some((
+            value,
+            s["status"] == "completed" && s["conclusion"] == "success",
+        ))
     });
     match (matches.next(), matches.next()) {
         (Some((value, true)), None) => Some(value),
@@ -87,20 +108,32 @@ fn unique_step<'a>(steps: &'a [Value], prefix: &str) -> Option<&'a str> {
     }
 }
 
-fn requested(data: &Value, id: u64, head: &str) -> Result<bool> {
-    let jobs = data["jobs"].as_array().ok_or("Missing jobs")?;
-    let mut plans = jobs.iter().filter(|job| job["name"] == "plan");
-    let plan = plans.next().ok_or("Missing plan")?;
-    if data["total_count"] != jobs.len()
-        || plans.next().is_some()
-        || plan["run_id"] != id
-        || plan["run_attempt"] != 1
-        || plan["head_sha"] != head
-        || plan["conclusion"] != "success"
+fn successful_steps<'a>(
+    data: &'a Value,
+    name: &str,
+    id: u64,
+    attempt: u64,
+    head: &str,
+) -> Result<&'a [Value]> {
+    let jobs = complete_list(data, "jobs")?;
+    let mut matching = jobs.iter().filter(|job| job["name"] == name);
+    let job = matching.next().ok_or("Missing job")?;
+    if matching.next().is_some()
+        || job["run_id"] != id
+        || job["run_attempt"] != attempt
+        || job["head_sha"] != head
+        || job["status"] != "completed"
+        || job["conclusion"] != "success"
     {
-        return Err("No matching original push plan".into());
+        return Err(
+            format!("No unique successful {name} for {id} attempt {attempt} at {head}").into(),
+        );
     }
-    let steps = plan["steps"].as_array().ok_or("Missing plan steps")?;
+    Ok(job["steps"].as_array().ok_or("Missing steps")?)
+}
+
+fn requested(data: &Value, id: u64, head: &str) -> Result<bool> {
+    let steps = successful_steps(data, "plan", id, 1, head)?;
     Ok(unique_step(steps, "Scope self-test") == Some(" (seed Lean)"))
 }
 

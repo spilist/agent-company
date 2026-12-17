@@ -53,10 +53,10 @@ jobs:
           CI_DRAFT: ${{ github.event.pull_request.draft }}
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: cargo xtask ci-plan
+        run: cargo xtask-meta ci-plan
       # The follow-up reads this successful step on the original push.
       - name: "Scope self-test${{ steps.scope.outputs.run == 'false' && steps.scope.outputs.seed == 'true' && ' (seed Lean)' || '' }}"
-        run: cargo xtask ci-test
+        run: cargo xtask-meta ci-test
 
   formal:
     needs: [plan]
@@ -190,9 +190,9 @@ jobs:
       - name: "Verified tree ${{ needs.plan.outputs.execute == 'true' && needs.plan.outputs.tree || 'none' }}"
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
-        run: cargo xtask ci-aggregate
+        run: cargo xtask-meta ci-aggregate
       - name: "Record tree for PR #${{ github.event.number }} base ${{ github.event.pull_request.base.sha }} merge ${{ github.sha }}"
         if: github.event_name == 'pull_request' && needs.plan.outputs.execute == 'true'
         env:
           TREE: ${{ needs.plan.outputs.tree }}
-        run: cargo xtask ci-record
+        run: cargo xtask-meta ci-record

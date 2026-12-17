@@ -46,6 +46,7 @@ The same successful aggregate must identify the merged pull request and match th
 A [missing run association](<reviews/Build Commands.md#matching-the-merged-pull-request>) can occur after merge, so the plan still considers that run and requires both steps before skipping.
 A missing proof, including a run from before this change, runs full CI.
 The [scope cases](../../tools/xtask/ci_tests.rs) cover the consecutive-merge replay, missing proof, a later failure, Lean cache seeding and a skipped required job.
+The [receipt check](<reviews/CI Receipt.md>) binds each successful job to the observed run, attempt and head before reusing its steps.
 The workflow needs only read access for that comparison.
 
 ## Rule placement
