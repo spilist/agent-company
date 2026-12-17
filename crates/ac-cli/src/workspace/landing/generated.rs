@@ -182,8 +182,8 @@ pub fn displaces_commander(replaces: bool, last_commander: bool, next_commander:
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn manual_clear(current_report: bool, decision: bool, main_green: bool, mergeable: bool, reviewed: bool, verified: bool) -> bool {
-    ((((current_report && decision) && main_green) && mergeable) && reviewed) && verified
+pub fn manual_clear(current_report: bool, decision: bool, same_base: bool, mergeable: bool, reviewed: bool, same_head: bool) -> bool {
+    ((((current_report && decision) && same_base) && mergeable) && reviewed) && same_head
 }
 
 /// After exact request replay, only a matching authenticated receipt for the
