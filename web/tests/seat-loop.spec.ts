@@ -241,13 +241,17 @@ for (const width of [390, 1280]) {
       const reportMissingCli = (checked_at: number, missing_cli_at: number) => write('worker-peers.json', {
         laptop: { ...refreshed, checked_at, agents: { ...refreshed.agents, agy: { ...missing, missing_cli_at } } }, server
       });
-      reportMissingCli(checked_at, Date.now() - 1_193_000);
+      // Age one fact at a time. A simultaneous expiry can hide a missing cache dependency.
+      const phone = width === 390;
+      const nearExpiry = () => Date.now() - 1_193_000;
+      reportMissingCli(checked_at, phone ? nearExpiry() : Date.now());
+      await page.clock.fastForward(3000);
       const problem = cell('laptop agy');
       await expect(problem).toHaveText('CLI error');
       await expect(cell('local agy')).toHaveText('Missing');
       const sizes = await table.locator('tbody tr').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height));
       expect(new Set(sizes).size).toBe(1);
-      if (width === 390) {
+      if (phone) {
         expect(await table.getByRole('button').evaluateAll(buttons => buttons.every(button => {
           const box = button.getBoundingClientRect();
           return box.width >= 44 && box.height >= 44;
@@ -258,19 +262,23 @@ for (const width of [390, 1280]) {
       await expect(detail).toContainText('The service could not find agy');
       await expect(code).toHaveAccessibleName(/Ready/);
       await shot(page, info, `missing-cli-${width}`);
-      await expect(problem).toHaveCount(0, { timeout: 15000 });
-      await expect(detail).toHaveCount(0);
-      // The returning error proves the board read this near-expiry sample before it went stale.
-      const now = Date.now();
-      reportMissingCli(now - 1_193_000, now);
+      if (phone) {
+        await expect(problem).toHaveCount(0, { timeout: 15000 });
+        await expect(detail).toHaveCount(0);
+        reportMissingCli(Date.now(), Date.now());
+      } else reportMissingCli(nearExpiry(), 1);
       await f.apply('commander', { operation: 'seat_loop', enabled: true, skip: [], reason: 'Check peer status', expected: 0 });
       await page.clock.fastForward(3000);
-      await expect(problem).toHaveAttribute('aria-pressed', 'false');
+      if (phone) await expect(problem).toHaveAttribute('aria-pressed', 'false');
+      else await expect(problem).toHaveCount(0);
       await code.click();
       await expect(code).toHaveAccessibleName(/Ready, Last report .* · Automatic, Auto unconfirmed$/);
       await expect(detail.locator('.meta')).toContainText('Auto unconfirmed');
       await shot(page, info, `peer-auto-${width}`);
-      // With the exact same file and journal, the open board must age out.
+      if (phone) {
+        reportMissingCli(1, Date.now());
+        await page.clock.fastForward(3000);
+      }
       await expect(code).toHaveAccessibleName(/^laptop Codex, Stale,/, { timeout: 15000 });
       await expect(detail).toContainText('laptop · Codex · Stale');
       await shot(page, info, `stale-${width}`);

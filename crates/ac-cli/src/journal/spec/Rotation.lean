@@ -23,14 +23,14 @@ theorem reading_fresh_iff (atMs nowMs : Nat) (reset : Option Nat) :
 
 /-- A failed lookup belongs to the latest local collection, even when it
 retained older windows. Repeating a survey cannot renew that collection. -/
-def serviceMissing (surveyCurrent failureCurrent : Bool) : Bool :=
-  surveyCurrent && failureCurrent
+def serviceMissing (surveyCurrent : Bool) (failureAt : Option Nat) (nowMs : Nat) : Bool :=
+  surveyCurrent && failureAt.any (fun t => readingFresh t nowMs none)
 
-theorem expired_failure_cannot_be_renewed (surveyCurrent : Bool) :
-    serviceMissing surveyCurrent false = false := by simp [serviceMissing]
-
-theorem stale_survey_hides_failure (failureCurrent : Bool) :
-    serviceMissing false failureCurrent = false := by simp [serviceMissing]
+theorem service_missing_iff (survey nowMs : Nat) (failureAt : Option Nat) :
+    serviceMissing (readingFresh survey nowMs none) failureAt nowMs = true ↔
+      nowMs ≤ survey + 1200000 ∧ survey ≤ nowMs + 120000 ∧
+      ∃ t, failureAt = some t ∧ nowMs ≤ t + 1200000 ∧ t ≤ nowMs + 120000 := by
+  cases failureAt <;> simp [serviceMissing, reading_fresh_iff, and_assoc]
 
 def refreshDue (elapsedSeconds : Nat) : Bool := 300 ≤ elapsedSeconds
 

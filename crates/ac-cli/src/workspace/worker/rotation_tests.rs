@@ -31,38 +31,24 @@ fn skips_exhausted_disabled_and_unknown_and_observes_config_changes() {
     changed[0]["enabled"] = json!(false);
     fs::write(&config, changed.to_string()).unwrap();
     assert_eq!(choose(dir.path(), &config, &quotas).unwrap(), "muse");
-    let unknown = json!({"accounts":[{"id":"c","windows":[],"error":"unavailable"}]});
-    assert!(choose(dir.path(), &config, &unknown).is_err());
-    let mut stale = json!({"accounts":[quotas["accounts"][2].clone()]});
-    stale["accounts"][0]["updated_at"] = json!(now.saturating_sub(1_200_001));
-    assert!(
-        choose(dir.path(), &config, &stale)
-            .unwrap_err()
-            .to_string()
-            .contains("2 unknown")
-    );
-    let mut exhausted = json!({"accounts":[quotas["accounts"][2].clone()]});
-    exhausted["accounts"][0]["windows"][0]["remaining"] = json!(0);
-    exhausted["accounts"][0]["windows"][0]["resets_at"] = json!(1);
-    assert!(
-        choose(dir.path(), &config, &exhausted)
-            .unwrap_err()
-            .to_string()
-            .contains("2 unknown")
-    );
-    let mut expired_positive = exhausted;
-    expired_positive["accounts"][0]["windows"][0]["remaining"] = json!(50);
-    assert!(choose(dir.path(), &config, &expired_positive).is_err());
-    let mut invalid = expired_positive;
-    for bad in [
-        json!(null),
-        json!(0),
-        json!("1"),
-        json!(-1),
-        json!(u64::MAX),
-    ] {
-        invalid["accounts"][0]["windows"][0]["resets_at"] = bad;
-        assert!(choose(dir.path(), &config, &invalid).is_err());
+    // Both enabled accounts are unknown. An expired zero is not proof of exhaustion.
+    let unknown = |sample: &Value| {
+        let readings = json!({"accounts":[sample]});
+        let err = choose(dir.path(), &config, &readings).unwrap_err();
+        assert!(err.to_string().contains("0 exhausted, 2 unknown"), "{err}");
+    };
+    unknown(&json!({"id":"c","windows":[],"error":"unavailable"}));
+    let mut sample = quotas["accounts"][2].clone();
+    sample["updated_at"] = json!(now.saturating_sub(1_200_001));
+    unknown(&sample);
+    sample["updated_at"] = json!(now);
+    sample["windows"][0]["remaining"] = json!(0);
+    sample["windows"][0]["resets_at"] = json!(1);
+    unknown(&sample);
+    sample["windows"][0]["remaining"] = json!(50);
+    for reset in json!([1, null, 0, "1", -1, u64::MAX]).as_array().unwrap() {
+        sample["windows"][0]["resets_at"] = reset.clone();
+        unknown(&sample);
     }
 }
 
