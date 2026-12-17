@@ -1,23 +1,6 @@
 use super::*;
 use std::path::Path;
 
-fn upload(endpoint: &str, credential: &Path, path: &str) -> Result<String> {
-    let bytes = std::fs::read(path)?;
-    let (agent, url, key) = client::connection(endpoint, credential, "images", 30)?;
-    let mut response = agent
-        .post(&url)
-        .header("authorization", &key)
-        .send(&bytes[..])?;
-    let value: serde_json::Value = response.body_mut().read_json()?;
-    if !response.status().is_success() {
-        return Err("Image upload was refused".into());
-    }
-    value["id"]
-        .as_str()
-        .map(str::to_string)
-        .ok_or_else(|| "Image upload returned no digest".into())
-}
-
 fn context(endpoint: &str, credential: &Path, thread: &str) -> Result<serde_json::Value> {
     client::call(
         endpoint,
@@ -153,7 +136,11 @@ fn send(
         image_ids.push(id.clone());
     }
     for path in image_files {
-        image_ids.push(upload(&endpoint, Path::new(&credential), path)?);
+        image_ids.push(client::upload_image(
+            &endpoint,
+            Path::new(&credential),
+            path,
+        )?);
     }
     if image_ids.len() > 8 {
         return Err("Keep a question to at most eight images".into());
