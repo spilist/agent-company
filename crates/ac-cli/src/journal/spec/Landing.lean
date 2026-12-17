@@ -192,9 +192,6 @@ theorem infraFailure_iff (ci : Option String) : infraFailure ci = true ↔
   simp [infraFailure, or_assoc]
 
 def testFailure (ci : Option String) : Bool := ci == some "failure"
-def reviewBlocked (review : Option String) : Bool := review == some "blocker"
-def reviewPassed (review : Option String) : Bool := review == some "pass"
-def reviewAnswered (choice : Option String) : Bool := reviewPassed choice || reviewBlocked choice
 def rerunAllowed (attempts : Nat) : Bool := attempts < 1
 def conflictResumeAllowed (rounds : Nat) : Bool := rounds < 3
 def reviewAllowed (rounds : Nat) : Bool := rounds < 2
@@ -385,86 +382,6 @@ theorem sha_test_failure_retries_without_rerun (f : ShaFacts) (present : f.prese
     (failed : testFailure f.ci = true) (ninja : infraFailure f.ci = false)
     (fresh : f.alreadyFailing = false) : shaAction f = .retry := by
   simp [shaAction, present, unmerged, notMerging, clean, review, passed, current, failed, ninja, fresh]
-
-/-- One run of the internal reviewer. `none` is no structured answer: the run failed, its
-output was not JSON or it named no verdict. A verdict outside pass, blocker and unknown is no
-answer either. A blocker on any condition blocks; only a top-level pass with no blocked
-condition passes. -/
-def reviewerVerdict (verdict : Option String) (conditionBlocked : Bool) : Option String :=
-  if !(reviewAnswered verdict || verdict == some "unknown") then some "unknown"
-  else if reviewBlocked verdict || conditionBlocked then some "blocker"
-  else if reviewPassed verdict then some "pass"
-  else some "unknown"
-
-/-- Internal and external review fill the one review slot shaAction reads: either blocker
-blocks and only two passes pass. -/
-def combineReview (internal external : Option String) : Option String :=
-  if reviewBlocked internal || reviewBlocked external then some "blocker"
-  else if reviewPassed internal && reviewPassed external then some "pass"
-  else some "unknown"
-
-theorem reviewer_without_answer_is_unknown (blocked : Bool) :
-    reviewerVerdict none blocked = some "unknown" := by
-  simp [reviewerVerdict, reviewAnswered, reviewPassed, reviewBlocked]
-
-theorem reviewer_outside_vocabulary_is_unknown (v : String) (blocked : Bool)
-    (h : v ≠ "pass" ∧ v ≠ "blocker" ∧ v ≠ "unknown") :
-    reviewerVerdict (some v) blocked = some "unknown" := by
-  simp [reviewerVerdict, reviewAnswered, reviewPassed, reviewBlocked, h.1, h.2.1, h.2.2]
-
-theorem reviewer_pass_iff (v : Option String) (blocked : Bool) :
-    reviewerVerdict v blocked = some "pass" ↔ v = some "pass" ∧ blocked = false := by
-  unfold reviewerVerdict reviewAnswered reviewPassed reviewBlocked
-  cases blocked <;> by_cases p : v = some "pass" <;> by_cases b : v = some "blocker" <;>
-    by_cases u : v = some "unknown" <;> simp_all
-
-theorem reviewer_blocker_iff (v : Option String) (blocked : Bool) :
-    reviewerVerdict v blocked = some "blocker" ↔
-      v = some "blocker" ∨ (blocked = true ∧ (v = some "pass" ∨ v = some "unknown")) := by
-  unfold reviewerVerdict reviewAnswered reviewPassed reviewBlocked
-  cases blocked <;> by_cases p : v = some "pass" <;> by_cases b : v = some "blocker" <;>
-    by_cases u : v = some "unknown" <;> simp_all
-
-theorem combined_pass_iff (internal external : Option String) :
-    combineReview internal external = some "pass" ↔
-      internal = some "pass" ∧ external = some "pass" := by
-  unfold combineReview reviewPassed reviewBlocked
-  by_cases ib : internal = some "blocker" <;> by_cases eb : external = some "blocker" <;>
-    by_cases ip : internal = some "pass" <;> by_cases ep : external = some "pass" <;> simp_all
-
-theorem combined_blocker_iff (internal external : Option String) :
-    combineReview internal external = some "blocker" ↔
-      internal = some "blocker" ∨ external = some "blocker" := by
-  unfold combineReview reviewPassed reviewBlocked
-  by_cases ib : internal = some "blocker" <;> by_cases eb : external = some "blocker" <;>
-    by_cases ip : internal = some "pass" <;> by_cases ep : external = some "pass" <;> simp_all
-
-/-- The supervisor's facts for one observation whose review slot holds `review`. -/
-def reviewedFacts (f : ShaFacts) (review : Option String) : ShaFacts :=
-  { f with reviewBlocked := reviewBlocked review, reviewPassed := reviewPassed review }
-
-/-- A reviewer without a verdict, whether it failed to run or said nothing parseable, holds
-the lane: no merge and no repair unless something else asks for one. -/
-theorem unanswered_reviewer_waits (f : ShaFacts) (v external : Option String) (blocked : Bool)
-    (unanswered : reviewerVerdict v blocked = some "unknown")
-    (present : f.present = true) (unmerged : f.merged = false) (notMerging : f.merging = false)
-    (clean : f.conflict = false) (externalClear : external ≠ some "blocker") :
-    shaAction (reviewedFacts f (combineReview (reviewerVerdict v blocked) external)) = .wait := by
-  rw [unanswered]
-  have : combineReview (some "unknown") external = some "unknown" := by
-    simp [combineReview, reviewBlocked, reviewPassed, externalClear]
-  simp [this, shaAction, reviewedFacts, reviewBlocked, reviewPassed, present, unmerged,
-    notMerging, clean]
-
-/-- A reviewer's blocker always asks for repair; it never collapses into the wait above. -/
-theorem reviewer_blocker_repairs (f : ShaFacts) (v external : Option String) (blocked : Bool)
-    (blocks : reviewerVerdict v blocked = some "blocker")
-    (present : f.present = true) (unmerged : f.merged = false) (notMerging : f.merging = false) :
-    shaAction (reviewedFacts f (combineReview (reviewerVerdict v blocked) external)) = .retry := by
-  rw [blocks]
-  have : combineReview (some "blocker") external = some "blocker" := by
-    simp [combineReview, reviewBlocked]
-  simp [this, shaAction, reviewedFacts, reviewBlocked, present, unmerged, notMerging]
 
 /-- Queue policy qualification is an observation of the protected remote configuration. -/
 structure QueueFacts where

@@ -80,4 +80,61 @@ theorem only_an_unanswered_offer_keeps_the_clock (s q a g quiet pending : Bool) 
   unfold mainChoice
   split <;> simp_all <;> split <;> simp_all <;> grind
 
+def reviewBlocked (review : Option String) : Bool := review == some "blocker"
+def reviewPassed (review : Option String) : Bool := review == some "pass"
+def reviewAnswered (choice : Option String) : Bool := reviewPassed choice || reviewBlocked choice
+
+/-- One run of the internal reviewer. `none` is no structured answer: the run failed, its
+output was not JSON or it named no verdict. A verdict outside pass, blocker and unknown is no
+answer either. A blocker on any condition blocks; only a top-level pass with no blocked
+condition passes. -/
+def reviewerVerdict (verdict : Option String) (conditionBlocked : Bool) : Option String :=
+  if !(reviewAnswered verdict || verdict == some "unknown") then some "unknown"
+  else if reviewBlocked verdict || conditionBlocked then some "blocker"
+  else if reviewPassed verdict then some "pass"
+  else some "unknown"
+
+/-- Internal and external review fill the one review slot shaAction reads: either blocker
+blocks and only two passes pass. -/
+def combineReview (internal external : Option String) : Option String :=
+  if reviewBlocked internal || reviewBlocked external then some "blocker"
+  else if reviewPassed internal && reviewPassed external then some "pass"
+  else some "unknown"
+
+theorem reviewer_without_answer_is_unknown (blocked : Bool) :
+    reviewerVerdict none blocked = some "unknown" := by
+  simp [reviewerVerdict, reviewAnswered, reviewPassed, reviewBlocked]
+
+theorem reviewer_outside_vocabulary_is_unknown (v : String) (blocked : Bool)
+    (h : v ≠ "pass" ∧ v ≠ "blocker" ∧ v ≠ "unknown") :
+    reviewerVerdict (some v) blocked = some "unknown" := by
+  simp [reviewerVerdict, reviewAnswered, reviewPassed, reviewBlocked, h.1, h.2.1, h.2.2]
+
+theorem reviewer_pass_iff (v : Option String) (blocked : Bool) :
+    reviewerVerdict v blocked = some "pass" ↔ v = some "pass" ∧ blocked = false := by
+  unfold reviewerVerdict reviewAnswered reviewPassed reviewBlocked
+  cases blocked <;> by_cases p : v = some "pass" <;> by_cases b : v = some "blocker" <;>
+    by_cases u : v = some "unknown" <;> simp_all
+
+theorem reviewer_blocker_iff (v : Option String) (blocked : Bool) :
+    reviewerVerdict v blocked = some "blocker" ↔
+      v = some "blocker" ∨ (blocked = true ∧ (v = some "pass" ∨ v = some "unknown")) := by
+  unfold reviewerVerdict reviewAnswered reviewPassed reviewBlocked
+  cases blocked <;> by_cases p : v = some "pass" <;> by_cases b : v = some "blocker" <;>
+    by_cases u : v = some "unknown" <;> simp_all
+
+theorem combined_pass_iff (internal external : Option String) :
+    combineReview internal external = some "pass" ↔
+      internal = some "pass" ∧ external = some "pass" := by
+  unfold combineReview reviewPassed reviewBlocked
+  by_cases ib : internal = some "blocker" <;> by_cases eb : external = some "blocker" <;>
+    by_cases ip : internal = some "pass" <;> by_cases ep : external = some "pass" <;> simp_all
+
+theorem combined_blocker_iff (internal external : Option String) :
+    combineReview internal external = some "blocker" ↔
+      internal = some "blocker" ∨ external = some "blocker" := by
+  unfold combineReview reviewPassed reviewBlocked
+  by_cases ib : internal = some "blocker" <;> by_cases eb : external = some "blocker" <;>
+    by_cases ip : internal = some "pass" <;> by_cases ep : external = some "pass" <;> simp_all
+
 end AcLanding
