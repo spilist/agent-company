@@ -288,23 +288,34 @@ fn together(first: impl FnOnce() -> Result, second: impl FnOnce() -> Result + Se
 }
 
 fn verify_suites(hosted: bool) -> Result {
-    main_receiver::cases()?;
-    phase("Hook tests", || hook::test(hosted))?;
+    let hooks = || {
+        main_receiver::cases()?;
+        phase("Hook tests", || hook::test(hosted))
+    };
     let rust = || phase("Rust tests", || rust_tests(&[], hosted));
     let daemon = || phase("Native daemon", || overlord::prepare(hosted));
     if hosted {
+        hooks()?;
         // Separate Cargo workspaces. Only the ignored seat tests below need both builds.
         together(rust, daemon)?;
     } else {
-        phase("Context hook", context)?;
-        phase("Clippy", clippy)?;
-        web::checks()?;
+        let models = || phase("TLC models and broken variants", formal::models);
+        let checks = || {
+            hooks()?;
+            phase("Context hook", context)?;
+            phase("Clippy", clippy)?;
+            web::checks()
+        };
         let browser = || web::playwright(false);
         if env::var_os("RUST_TEST_THREADS").is_none()
             && std::thread::available_parallelism().is_ok_and(|n| n.get() >= 10)
         {
+            // TLC reads checked-in models and has private scratch space per JVM.
+            together(checks, models)?;
             together(rust, browser)?;
         } else {
+            models()?;
+            checks()?;
             rust()?;
             browser()?;
         }
@@ -368,7 +379,6 @@ fn verify_local() -> Result {
     }
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
-    phase("TLC models and broken variants", formal::models)?;
     verify_suites(false)
 }
 
