@@ -1,4 +1,4 @@
-An installation investigation could remain ready until a periodic check even though only main could arrange its pickup.
+An installation investigation could remain ready until a periodic check even though only main could arrange its [manual pickup](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md>).
 
 ## Diagnosis
 
