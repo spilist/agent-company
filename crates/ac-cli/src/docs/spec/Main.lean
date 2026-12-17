@@ -25,7 +25,9 @@ rust_module translated where
   emit_fn Relations.acyclic
 
 rust_module buildRules where
+  emit_fn ciReusable
   emit_fn ciSkip
+  emit_fn ciInspect
   emit_fn ciRun
   emit_fn ciSeed
   emit_fn docsOnly

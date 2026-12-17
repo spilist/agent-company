@@ -4,8 +4,16 @@ namespace AcDocs
 
 open Lean
 
-def ciSkip (push latestGreen sameTree : Bool) : Bool :=
-  push && latestGreen && sameTree
+def ciReusable (latestGreen sameTree : Bool) : Bool :=
+  latestGreen && sameTree
+
+def ciSkip (push verified : Bool) : Bool :=
+  push && verified
+
+theorem reuse_exact (push green same : Bool) :
+    ciSkip push (ciReusable green same) = true ↔
+      push = true ∧ green = true ∧ same = true := by
+  simp [ciSkip, ciReusable]
 
 def ciRun (draft skip : Bool) : Bool :=
   !draft && !skip
@@ -13,8 +21,18 @@ def ciRun (draft skip : Bool) : Bool :=
 def ciSeed (skip changedOrUnknown : Bool) : Bool :=
   skip && changedOrUnknown
 
-def docsOnly (pull known nonempty plain : Bool) : Bool :=
-  pull && known && nonempty && plain
+def ciInspect (pull run skip : Bool) : Bool :=
+  (pull && run) || skip
+
+def docsOnly (pull run known nonempty plain : Bool) : Bool :=
+  pull && run && known && nonempty && plain
+
+/-- If no path is needed, even an unknown diff cannot alter either decision. -/
+theorem paths_irrelevant (pull run skip known nonempty plain changed : Bool)
+    (unused : ciInspect pull run skip = false) :
+    docsOnly pull run known nonempty plain = false ∧ ciSeed skip changed = false := by
+  simp only [ciInspect, Bool.or_eq_false_iff] at unused
+  simp [docsOnly, ciSeed, unused.1, unused.2]
 
 def jobPasses (run docsProfile docsJob success skipped : Bool) : Bool :=
   success || (skipped && (!run || (docsProfile && !docsJob)))

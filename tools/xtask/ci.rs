@@ -15,15 +15,9 @@ fn oid(text: &str) -> bool {
         && text.bytes().any(|b| b != b'0')
 }
 
-#[derive(Default)]
-struct Proof {
-    green: bool,
-    same: bool,
-}
-
-fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<Proof> {
+fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<bool> {
     if !oid(head) || !oid(base) || !oid(tree) {
-        return Ok(Proof::default());
+        return Ok(false);
     }
     let pulls = get("pulls?state=closed&sort=updated&direction=desc&per_page=30")?;
     let pr = pulls
@@ -62,7 +56,7 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
     let id = latest["id"].as_u64().ok_or("Invalid run ID")?;
     let green = latest["status"] == "completed" && latest["conclusion"] == "success";
     if !green {
-        return Ok(Proof::default());
+        return Ok(false);
     }
     let jobs = get(&format!("actions/runs/{id}/jobs?per_page=100"))?;
     let mut aggregates = jobs["jobs"]
@@ -72,14 +66,14 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
         .filter(|j| j["name"] == "verify");
     let job = aggregates.next().ok_or("Missing aggregate")?;
     if aggregates.next().is_some() || job["conclusion"] != "success" {
-        return Ok(Proof::default());
+        return Ok(false);
     }
     let steps = job["steps"].as_array().ok_or("Missing steps")?;
     let same = unique_step(steps, "Verified tree ") == Some(tree)
         && unique_step(steps, "Record tree for PR ")
             .and_then(|stamp| stamp.strip_prefix(&format!("#{number} base {base} merge ")))
             .is_some_and(oid);
-    Ok(Proof { green, same })
+    Ok(ci_reusable(green, same))
 }
 
 fn unique_step<'a>(steps: &'a [Value], prefix: &str) -> Option<&'a str> {
@@ -165,14 +159,17 @@ fn lean(path: &str) -> bool {
                 || path.ends_with("/lake-manifest.json")))
 }
 
-fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, proof: Proof) -> Value {
+fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, verified: bool) -> Value {
     let pull = event == "pull_request";
-    let skip = ci_skip(event == "push", proof.green, proof.same);
+    let skip = ci_skip(event == "push", verified);
     let run = ci_run(pull && draft, skip);
-    let paths = changed(dir, base, head).ok();
+    let paths = ci_inspect(pull, run, skip)
+        .then(|| changed(dir, base, head).ok())
+        .flatten();
     let files = paths.as_deref().unwrap_or_default();
     let docs = docs_only(
         pull,
+        run,
         paths.is_some(),
         !files.is_empty(),
         run && files.iter().all(|p| plain(dir, head, p)),
@@ -189,10 +186,10 @@ pub fn plan() -> Result {
     let verified = if event == "push" && git(&["rev-parse", "HEAD"])? == head {
         proof(&head, &get("CI_BASE_SHA"), &tree, api).unwrap_or_else(|e| {
             eprintln!("No matching verification ({e}). Running full CI.");
-            Proof::default()
+            false
         })
     } else {
-        Proof::default()
+        false
     };
     let mut result = classify(
         Path::new("."),
