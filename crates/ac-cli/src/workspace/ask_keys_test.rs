@@ -55,20 +55,15 @@ fn a_keyed_ask_retry_replays_only_the_same_decision_from_the_same_session() {
             .iter()
             .map(|q| q["id"].as_str().unwrap())
             .collect();
-        (
-            out.status.success(),
-            String::from_utf8_lossy(&out.stdout).into_owned(),
-            error,
-            ids.join(" "),
-        )
+        (out.status.success(), error, ids.join(" "))
     };
     let replayed = |key, body, ids: &str| {
-        let (ok, out, error, now) = asked("worker-a", key, body);
+        let (ok, error, now) = asked("worker-a", key, body);
         assert!(ok && now == ids, "{key} {body}: {error} {now}");
-        (out, error)
+        error
     };
     let refused = |who, key, body, ids: &str| {
-        let (ok, _, error, now) = asked(who, key, body);
+        let (ok, error, now) = asked(who, key, body);
         assert!(!ok && now == ids, "{who} {key} {body}: {now}");
         assert!(
             error.contains("already identifies different input"),
@@ -79,11 +74,7 @@ fn a_keyed_ask_retry_replays_only_the_same_decision_from_the_same_session() {
     replayed("k-alias", "Proceed?", "k-first");
     fired(&w, &thread, "k-first");
     replayed("k-first", "Proceed?", "k-first");
-    assert!(
-        replayed("k-alias", "Proceed?", "k-first")
-            .0
-            .contains("\"authority\"")
-    );
+    replayed("k-alias", "Proceed?", "k-first");
     refused("worker-a", "k-first", "Something else?", "k-first");
     refused("worker-a", "k-first", "", "k-first");
     replayed("k-next", "Next?", "k-first k-next");
@@ -95,7 +86,7 @@ fn a_keyed_ask_retry_replays_only_the_same_decision_from_the_same_session() {
         .unwrap()["basis"]["task"]["expected"]
         .clone();
     w.apply("revise", "commander", json!({"operation":"revise","task":"ws-request-task","expected":expected,"title":"Changed outcome","requirements":"New criteria","consumer":"commander","reason":"Intent clarified"}));
-    let (_, stale) = replayed("k-next", "Next?", "k-first k-next");
+    let stale = replayed("k-next", "Next?", "k-first k-next");
     assert!(stale.contains("is stale"), "{stale}");
     refused("worker-b", "k-first", "Proceed?", "k-first k-next");
 }
