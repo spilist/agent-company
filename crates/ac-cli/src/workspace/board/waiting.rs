@@ -110,6 +110,25 @@ impl super::GoalWork {
         }
     }
 
+    /// Holds a decided report on its recorded wait, as the pulse and the installed-report notice read it.
+    pub(in crate::workspace) fn hold_report(
+        &mut self,
+        db: &rusqlite::Connection,
+        asked: &[super::QuestionView],
+        report: &str,
+    ) -> super::Result<()> {
+        if self.phase == Phase::Reported && !self.undecided {
+            self.apply_hold(recorded_wait(db, asked, &self.task, report)?.is_some());
+        }
+        Ok(())
+    }
+
+    /// Whether `viewer` owes the report's assessment now (Lean `assessing`).
+    pub(in crate::workspace) fn assessing(&self, viewer: Option<&str>) -> bool {
+        let mine = viewer == Some(self.judge.as_str());
+        generated::assessing(mine, self.undecided, self.held, self.queued, self.phase)
+    }
+
     /// A recorded hold on ready work comes before an earlier start, as the pool lists it.
     pub(in crate::workspace) fn step(&self) -> Option<&str> {
         if self.held && self.phase == Phase::Ready {
@@ -122,6 +141,24 @@ impl super::GoalWork {
         }
         (self.held || self.queued).then_some(self.standing.as_str())
     }
+}
+
+/// The recorded wait on a task's latest report (Lean `assessing`'s `held`): an unsettled question
+/// about it or a held installation choice. Every reader, the Board pulse, the premortem and the
+/// installed-report notice, reads it here from every question (`asked`, never one session's) and
+/// the task conversation's stored comments.
+pub(in crate::workspace) fn recorded_wait(
+    db: &rusqlite::Connection,
+    asked: &[super::QuestionView],
+    task: &str,
+    report: &str,
+) -> super::Result<Option<serde_json::Value>> {
+    crate::workspace::landing::manual::report_wait(asked, task, report, || {
+        Ok(serde_json::json!(crate::workspace::store::comments_for(
+            db,
+            &[task]
+        )?))
+    })
 }
 
 /// The same read transaction supplies the task, gate and publication record.
@@ -221,11 +258,12 @@ pub(in crate::workspace) fn queue_steps(
 /// Fills each goal's pulse, and each task's `since` and `why`, for every viewer alike: whose turn
 /// each task is (Lean `pulseTurn`, who by `turnWho`), what comes next (`turnNext`), the record that
 /// dates the turn (`turnSince`, `reopenedAt`), oldest first (`pulseBefore`) up to `pulseShown`,
-/// and the goal’s first acceptance. Only an actual binding establishes a main tenure.
+/// and the goal’s first acceptance. Only an actual binding establishes a main tenure. A report's
+/// hold reads every question (`asked`); only the pending answers keep to the reader's `questions`.
 pub fn pulse(
     installed: Option<&str>,
     questions: &[super::QuestionView],
-    comments: &[crate::workspace::types::Comment],
+    asked: &[super::QuestionView],
     goals: &mut [Goal],
     threads: &[Thread],
     journal: &Journal,
@@ -266,24 +304,8 @@ pub fn pulse(
         for work in &mut goal.work {
             let thread = by_task.get(work.task.as_str());
             let record = records.get(work.task.as_str());
-            if work.phase == Phase::Reported
-                && !work.undecided
-                && let Some(report) = record.and_then(|t| t.latest_report.as_deref())
-            {
-                let wait = crate::workspace::landing::manual::report_wait(
-                    questions,
-                    &work.task,
-                    report,
-                    || {
-                        Ok(serde_json::json!(
-                            comments
-                                .iter()
-                                .filter(|c| c.thread == work.task)
-                                .collect::<Vec<_>>()
-                        ))
-                    },
-                )?;
-                work.apply_hold(wait.is_some());
+            if let Some(report) = record.and_then(|t| t.latest_report.as_deref()) {
+                work.hold_report(db, asked, report)?;
             }
             // The consumer's acceptance of the report the task stands on (Lean `datesAcceptance`).
             work.accepted = record.and_then(|task| {
