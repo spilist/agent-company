@@ -176,7 +176,7 @@ fn model_is_one_argument_even_when_the_cli_has_a_default() {
 }
 
 #[test]
-fn only_the_same_model_pair_opens_and_old_records_are_refused() {
+fn only_the_same_model_pair_opens_and_keeps_the_complete_free_name() {
     let free = "opencode/deepseek-v4.1-flash-free";
     let go = "opencode-go/deepseek-v4.1-flash";
     let pair = Pair::parse(free, go).unwrap();
@@ -193,6 +193,12 @@ fn only_the_same_model_pair_opens_and_old_records_are_refused() {
         ("opencode/-free", "opencode-go/"),
     ] {
         assert!(Pair::parse(free, go).is_err(), "{free} {go}");
+    }
+    // The child fixtures use custom-free, with no version or hyphen before the suffix.
+    for fallback in [false, true] {
+        let config = pair.config(fallback);
+        assert_eq!(config["model"], free);
+        assert_eq!(config["small_model"], free);
     }
     // A record from an older release names one Go model and no pair: it is refused, not guessed.
     let old = json!({"agent":"opencode","model":"opencode-go/kimi-k3","account_binding":{"opencode_db":true}});

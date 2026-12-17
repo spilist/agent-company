@@ -40,7 +40,7 @@ The proof assumes the adapter found the right account, decoded every window and 
 
 ## Consumer evidence
 
-Run `cargo xtask rust-test -p ac-cli --lib --test workspace-command -- quota_boundary open_code_go_is_discovered_and_entered_from_the_seat_tick a_free_route_starts_while_go_is_exhausted` after the formal build.
+Run `cargo xtask rust-test -p ac-cli --lib --test workspace-command -- quota_boundary open_code_go_is_discovered_and_entered_from_the_seat_tick a_free_route_starts_while_go_is_exhausted only_the_same_model_pair` after the formal build.
 The [seat](../../../crates/ac-cli/src/workspace/command_test/open_code_entry.rs) and [peer](../../../crates/ac-cli/src/workspace/command_test/peer_routes.rs) fixtures check the saved permission and the [child's actual configuration](../../../crates/ac-cli/src/workspace/command_test/seat_discovery.rs).
 Both model fields stay pinned to the free model.
 
@@ -49,10 +49,14 @@ Both model fields stay pinned to the free model.
 | Grant permission during an initial outage or omit the daemon address on just one host | Each host needs its own outage followed by recovery and its own healthy launch. Only the affected host fails. |
 | Trust the stored permission without current credit | A dropped connection at local entry and a peer response for another account each leave only the free provider. |
 | Ignore age or reset, or read the clock before requesting quota | Two peer replies cross separate limits in flight. One sets only the reset in seconds. The other reaches exactly twenty minutes of age at the next whole second. Both return after that instant, since the age limit includes equality. |
-| Force either provider list or put the paid model in either pinned field | The actual children expose each change, so the pair parser test no longer repeats the two literal configurations. |
+| Force either provider list or put the paid model in either pinned field | The actual children expose each change, so the pair test no longer repeats the provider lists. |
 
 The four duplicate launches covered those same entry failures on the other host.
 Revisit that split if the hosts acquire separate checks or the record starts carrying the earlier reading.
+
+The [pair test](../../../crates/ac-cli/src/workspace/worker/launch.rs) still checks both serialized model names against `opencode/deepseek-v4.1-flash-free` in both modes.
+The child fixtures use `opencode/custom-free`.
+Hardcoding that short name, dropping a version dot or replacing everything after the first hyphen with `free` each passed the child tests and failed the independent check of the versioned name.
 
 ## A fresh reading with no credit
 
