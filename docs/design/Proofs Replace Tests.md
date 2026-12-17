@@ -62,7 +62,6 @@ The rest keep their comparison files until converted.
 
 | Domain | Comparison lines left | What conversion needs |
 |---|---|---|
-| Provider name | 29 | `category` mentions five numbers, which is 21 samples against the limit of twelve, and `valid` reads a string whose samples hold neither the empty string nor one past its length bound of 64, so the start state and the bound could be changed unseen; it also needs characters, which have no arm. |
 | Duty keys and hidden characters | 40 | `keyAllowed` and `dutyKey` read lists of characters and `hidden` names forty code points, against the limit of twelve numbers; the common translator now covers `kept` and the other eighteen duty rules. |
 | Document metadata | 125 | The rules read `Lean.Json` through `getStr?`, `getArr?`, `getObj?`, `getNat?` and `getObjValD`; it has no Rust form, a document is a recursive value keyed by more than eight strings, and `Shape` is recursive through `optional`. |
 | Relation inference | 39 | Lean supplies the graphs and inferred edges. Rust checks JSON round trips, compares edge sets and reconstructs every path from real declaration indices. The support theorem proves existence without selecting the indices. |
@@ -84,7 +83,7 @@ The request is the commander's founding instruction to use Lean 4 and TLA+ so th
 ## Acceptance
 
 `make verify` passes with fewer test lines and fewer emitter text lines than `e3a6812`: comparison files went from 1,304 to 617 lines and lines of emitter text in the journal and conversation specs from 290 to 155.
-With the later domains the comparison files hold 234 lines, and handwritten Rust, Rust test and Lean lines together went from 28,837 at `bc9f724` to 28,453.
+With the later domains the comparison files hold 204 lines, and handwritten Rust, Rust test and Lean lines together went from 28,837 at `bc9f724` to 28,453.
 Changing one operator in a generated function fails the comparison, and so does changing a Lean definition without regenerating; where a theorem pins the definition, the change fails the Lean build first.
 Every deleted test is listed below with what covers it; each is covered by the comparison rows of the named functions, and by the named theorem where there is one.
 
