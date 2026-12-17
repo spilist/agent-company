@@ -134,6 +134,13 @@ pub fn peer_start(current: bool, fit: bool, mapped: bool, unoccupied: bool) -> b
     peer_candidate(current, fit, mapped, true, true, unoccupied)
 }
 
+/// Reassigning a thread cannot turn a cancelled or recalled window into an input target.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn peer_silent(cancelled: bool, revoked: bool) -> bool {
+    cancelled || revoked
+}
+
 /// A peer session works one task until its first report or recall. A manual
 /// worker can take a revision. Request replay precedes this decision.
 #[rustfmt::skip]
@@ -702,6 +709,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "offer_current" => offer_current(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_candidate" => peer_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "peer_start" => peer_start(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "peer_silent" => peer_silent(Case::read(&args[0]), Case::read(&args[1])).show(),
         "peer_can_take" => peer_can_take(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "peer_recall" => peer_recall(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "peer_recalled" => peer_recalled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
