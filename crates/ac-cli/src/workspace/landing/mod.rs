@@ -12,6 +12,8 @@ pub mod installer;
 pub(super) mod manual;
 pub(super) mod notice;
 pub mod repair;
+#[cfg(test)]
+mod review_tests;
 pub(super) mod screens;
 pub(super) mod serial;
 mod stale;

@@ -205,7 +205,7 @@ fn builtin_provider_flow(mode: u8) {
         json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
     );
     w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
-    if matches!(mode, 0 | 1 | 2 | 3 | 4 | 6 | 9 | 10 | 11) {
+    if matches!(mode, 0 | 1 | 2 | 3 | 4 | 6 | 11) {
         decide(
             &w,
             "ws-request-task",
@@ -214,7 +214,7 @@ fn builtin_provider_flow(mode: u8) {
             if mode == 11 { "blocker" } else { "pass" },
         );
     }
-    if matches!(mode, 2 | 4 | 9 | 10 | 12) {
+    if matches!(mode, 2 | 4 | 12) {
         // Main passes every other gate, so the named reading alone must hold the merge.
         let comments = || w.show()["comments"].as_array().cloned();
         let lookups = || {
@@ -250,12 +250,10 @@ fn builtin_provider_flow(mode: u8) {
             poll("later passes", || (lookups() >= seen + 3).then_some(()));
         } else {
             // The verdict the supervisor acted on, with only this boundary unread. That an
-            // unknown verdict waits is landing/tests.rs's and Lean shaAction's to show.
-            let (cause, other) = match mode {
-                9 => ("검토자 실행 실패", "Main passed"),
-                10 => ("구조화된 JSON이 아님", "Main passed"),
-                _ => ("외부 검토 없음", "fake reviewer pass"),
-            };
+            // unknown verdict waits is landing/tests.rs's and Lean shaAction's to show; that a
+            // failed or unreadable internal reviewer is unknown is Lean reviewerVerdict's and
+            // landing/review_tests.rs's. Mode 8 carries a non-pass internal verdict end to end.
+            let (cause, other) = ("외부 검토 없음", "fake reviewer pass");
             poll(cause, || {
                 comments()?
                     .iter()
