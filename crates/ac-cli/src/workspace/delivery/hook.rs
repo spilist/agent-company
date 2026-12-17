@@ -1,4 +1,4 @@
-use super::{generated, store as attempts, types::Channel};
+use super::{Mark, generated, store as attempts, types::Channel};
 use crate::{
     journal::store::validate_key,
     storage,
@@ -96,15 +96,15 @@ pub(in crate::workspace) fn mark(
     db: &Connection,
     root: &Path,
     endpoint: &str,
-    only_if_pending: Option<&str>,
+    scope: Mark<'_>,
 ) -> Result<(BTreeMap<String, bool>, bool)> {
     let _guard = MARK_LOCK.lock().map_err(|_| "Hook marker lock failed")?;
     let mut waiting = BTreeMap::new();
-    for row in attempts::pending(db, None)? {
+    for row in attempts::marker_rows(db, &scope)? {
         let held = waiting.entry(row.session).or_default();
         *held = generated::pending_commander(*held, !row.commander.is_empty());
     }
-    if only_if_pending.is_some_and(|id| !waiting.contains_key(id)) {
+    if matches!(scope, Mark::Dispatch(Some(id)) if !waiting.contains_key(id)) {
         return Ok((BTreeMap::new(), false));
     }
     let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));

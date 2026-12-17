@@ -150,4 +150,12 @@ theorem grouping_pending_threads_preserves_the_hook (rows : List Bool) (limited 
     rw [List.foldl_cons, ih, List.any_cons]
     cases held <;> cases row <;> cases limited <;> simp [pendingCommander, hooked]
 
+theorem refresh_preserves_the_hook (rows : List Bool) (limited : Bool) :
+    hooked ((rows.filter id).foldl pendingCommander false) limited =
+      hooked (rows.foldl pendingCommander false) limited := by
+  rw [grouping_pending_threads_preserves_the_hook, grouping_pending_threads_preserves_the_hook]
+  induction rows with
+  | nil => rfl
+  | cons row rest ih => cases row <;> simp [hooked] at ih ⊢ <;> exact ih
+
 end AcDelivery
