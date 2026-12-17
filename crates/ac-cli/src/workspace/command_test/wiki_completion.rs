@@ -64,12 +64,10 @@ fn accept_creates_one_wiki_obligation_and_publish_clears_it() {
     let stored = &after_propose["wiki"]["proposals"][0];
     let content = stored["content"].as_str().unwrap();
     assert!(!content.contains("stub without answers"));
-    for required in ["## Decisions Made", "ask", "answer", "Fresh bytes"] {
-        assert!(
-            content.contains(required),
-            "missing {required} from {content}"
-        );
-    }
+    assert!(content.contains("## Decisions Made"));
+    assert!(content.contains("Fresh bytes"));
+    let source_line = format!("Source: thread {task} · question ask · answer answer");
+    assert_eq!(content.lines().last(), Some(source_line.as_str()));
     assert_eq!(&stored["decisions"], decisions);
     let source = &after_propose["comments"][0]["source"];
     w.apply("grant-publish", "commander", json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["publish"],"source":source,"reason":"Fixture publish authority"}));

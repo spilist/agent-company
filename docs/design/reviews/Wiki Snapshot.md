@@ -61,6 +61,9 @@ Reversing dispositions blocked a valid adoption.
 In the [completion test](../../../crates/ac-cli/src/workspace/command_test/wiki_completion.rs), replacing the recorded answer broke both the old and shorter checks.
 Ignoring the previous adoption passed the old selection and failed the shorter one.
 The test now reuses the proposal snapshot and checks the superseded proposal and the adopted page together.
+Both versions initially missed an omitted answer ID in the source line because the label and metadata also contained the ID.
+The mutated file was adopted with a blank reference.
+Comparing the final source line with the expected thread, question and answer catches that omission in the same test.
 The [publication proof](../../../crates/ac-cli/src/journal/spec/Publication.lean) covers the decision on supplied facts.
 It cannot guarantee the SQL selection, the preceding head supplied by the reader or the contents of a file.
 No additional test process is needed.
