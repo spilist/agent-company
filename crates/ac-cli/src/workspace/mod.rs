@@ -125,6 +125,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace look ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
+       ac workspace upload-image ENDPOINT CREDENTIAL_FILE FILE
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
        ac workspace watch --help
        ac workspace init --help
@@ -147,6 +148,7 @@ ask creates the same level-0 decision that a question record creates, in one lin
 --about links the decision to a published wiki revision or a conversation.
 --grounds or --grounds-file attaches Markdown grounds, --evidence-file attaches an HTML evidence page read from FILE, and --image or --image-file attaches already uploaded or local images; a new question replaces the conversation's open question. Main reviews .main_brief.possible_answers in show or inbox and can record a clear choice with recognize_answer (thread, question, current thread basis, comment, digest, choice, list later commander comment IDs in reviewed, include rationale for interpretation or follow-ups). To close a question without an answer, use apply with withdraw_question (thread, question, reason).
 Set AC_REPLY_KEY to the printed request key to retry an uncertain reply or ask with the same text.
+upload-image stores one PNG, JPEG, GIF or WebP (up to 8 MiB) and prints JSON with its SHA-256 id. Pass it in images on a separate comment. Upload alone leaves the conversation and open question unchanged.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 A request made with the administration key names `acting` and adds that session's credential file.
@@ -236,6 +238,10 @@ pub fn run(args: &[String]) -> Result<()> {
             Path::new(store),
             Path::new("systemctl"),
         )?)?,
+        ["upload-image", endpoint, credential, path] => {
+            let id = client::upload_image(endpoint, Path::new(credential), path)?;
+            print(&serde_json::json!({"id": id}))?;
+        }
         #[cfg(unix)]
         ["image", endpoint, credential, id, output] => {
             client::image(endpoint, Path::new(credential), id, Path::new(output))?;

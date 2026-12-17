@@ -1,12 +1,16 @@
 use super::*;
 
 pub(super) fn upload_image(w: &Workspace) -> Value {
-    let token = fs::read_to_string(w.credential("commander")).unwrap();
-    let mut response = ureq::post(format!("{}/api/images", w.endpoint))
-        .header("authorization", format!("Bearer {token}"))
-        .send(&b"\x89PNG\r\n\x1a\nfixture"[..])
-        .unwrap();
-    response.body_mut().read_json().unwrap()
+    let path = w.directory.path().join("fixture.png");
+    fs::write(&path, b"\x89PNG\r\n\x1a\nfixture").unwrap();
+    super::super::success(
+        super::super::Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "upload-image", &w.endpoint])
+            .arg(w.credential("commander"))
+            .arg(path)
+            .output()
+            .unwrap(),
+    )
 }
 
 pub(super) fn create_mission(w: &Workspace, main: &str) -> String {

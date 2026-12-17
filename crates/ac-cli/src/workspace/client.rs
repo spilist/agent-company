@@ -228,6 +228,29 @@ pub fn connection(
     Ok((agent, url, authorization))
 }
 
+pub(super) fn upload_image(endpoint: &str, credential: &Path, path: &str) -> Result<String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take(super::images::LIMIT as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    super::images::validate(&bytes)?;
+    let (agent, url, key) = connection(endpoint, credential, "images", 30)?;
+    let mut response = agent
+        .post(&url)
+        .header("authorization", &key)
+        .send(&bytes[..])?;
+    let value: serde_json::Value = response.body_mut().read_json()?;
+    if !response.status().is_success() {
+        return Err("Image upload was refused".into());
+    }
+    let id = crate::storage::digest(&bytes);
+    if value["id"] != id {
+        return Err("Image upload returned a different digest".into());
+    }
+    Ok(id)
+}
+
 pub fn image(endpoint: &str, credential: &Path, id: &str, output: &Path) -> Result<()> {
     use std::io::Write;
     if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
