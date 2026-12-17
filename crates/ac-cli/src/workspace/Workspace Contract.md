@@ -276,8 +276,9 @@ The CLI requests gzip on snapshot reads, including session views, and also accep
 The [peer read check](<../../../../docs/design/reviews/Peer Snapshot Reads.md>) covers the worker’s first read before take and the decoded size bound.
 The uncompressed and compressed responses share a tag and answer a matching conditional request with `304`.
 A `304` carries `Vary: AC-View`, and a reader whose only `Accept-Encoding` is `identity;q=0` is answered `406`.
-A store in write-ahead mode keeps no change counter, so the controller then answers every poll in full and skips no pass.
-A journal file replaced under a running controller with an equal change counter is not noticed until the next write, so replacing the store requires a restart, as the upgrade does.
+The controller uses SQLite WAL on local storage so a long board read can coexist with a commit and a new hook read.
+One connection used only for observation supplies PRAGMA data_version for the lifetime of the controller. Failed observations force full reads and maintenance passes.
+Stop the controller before replacing the store. Preserve the WAL with its database for recovery. Live screen capture uses SQLite backup to include committed frames.
 It includes existing journal tasks even if no workspace route was recorded.
 The snapshot is read for the credential's identity, and the page renders what it says without deciding it again; [Board.lean](<../journal/spec/Board.lean>) holds the rules.
 `inbox` narrows the journal it returns to the session's conversations, but every reading below is taken from the whole journal first, so `show` and `inbox` agree for the same identity.
@@ -515,7 +516,7 @@ A reporter's outage is an occurrence of the reporter itself: it begins when ever
 One outage covers all of that reporter's conditions, and Lean proves that silence shorter than the stated time begins none, that an open outage begins no second, and that a reporter back for less than the settle time keeps its outage, so going down again is the same outage and no second post.
 
 The controller applies these rules to a source's rows inside each `observe`, before and after it stores the report, and once a second to every row from its own clock.
-It skips that pass and the delivery pass while the journal file's change counter is unchanged: the first until two seconds before an age can next cross a stated limit, the second while no input waits and no delivery is unseen.
+It skips that pass and the delivery pass while the observed data version is unchanged: the first until two seconds before an age can next cross a stated limit, the second while no input waits and no delivery is unseen.
 Ages are whole seconds from the stored times: fine from `since`, reported unknown from the later of `since` and the return, silence from the end of the validity of the last report, and a return from the first report after silence; a time that cannot be read is age zero.
 Schema 11 adds `unknown_seconds`, `settle_seconds` and the time of the last return to the readings and the `workspace_occurrences` table, in which one index allows one open occurrence per source, kind and subject and another one outage per source and last report.
 Beginning an occurrence removes ended ones that the Lean rule does not keep: those that began more than 35 days ago or lie beyond the 2,000 newest, and Lean proves that nothing older or further back is kept.

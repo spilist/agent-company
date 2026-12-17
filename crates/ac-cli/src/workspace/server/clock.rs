@@ -1,12 +1,13 @@
-use crate::{storage, workspace::Result};
+use super::{App, Arc, Result};
+use serde_json::{Value, json};
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     time::{Duration, SystemTime},
 };
 
 pub(super) fn every(
     seconds: u64,
-    store: PathBuf,
+    app: Arc<App>,
     work: &'static str,
     mut pass: impl FnMut(&Path) -> Result<Option<Duration>> + Send + 'static,
 ) {
@@ -14,13 +15,13 @@ pub(super) fn every(
         let mut rest: Option<(_, SystemTime, Option<SystemTime>)> = None;
         let mut last_error = None;
         loop {
-            let (revision, now) = (storage::revision(&store).ok(), SystemTime::now());
+            let (revision, now) = (app.revision(), SystemTime::now());
             if revision.is_none()
                 || rest.is_none_or(|(seen, since, until)| {
                     seen != revision || now < since || until.is_some_and(|until| now >= until)
                 })
             {
-                rest = match pass(&store) {
+                rest = match pass(&app.root) {
                     Ok(wait) => {
                         last_error = None;
                         wait.map(|wait| (revision, now, now.checked_add(wait)))
@@ -40,25 +41,70 @@ pub(super) fn every(
     });
 }
 
-pub(super) fn landing(root: &Path) {
+pub(super) fn landing(app: &Arc<App>) {
     let mut last_hold = None;
-    every(
-        2,
-        root.to_owned(),
-        "integrate reported work",
-        move |store| super::super::landing::supervisor::configured(store, &mut last_hold),
-    );
+    every(2, app.clone(), "integrate reported work", move |store| {
+        super::super::landing::supervisor::configured(store, &mut last_hold)
+    });
 }
 
-pub(super) fn delivery(root: &Path, overlord: Option<String>, endpoint: String) {
+pub(super) fn delivery(app: &Arc<App>, overlord: Option<String>, endpoint: String) {
     for (primary, work) in [
         (true, "deliver main input"),
         (false, "deliver worker input"),
     ] {
         let base = overlord.clone();
         let local = endpoint.clone();
-        every(2, root.to_owned(), work, move |store| {
+        every(2, app.clone(), work, move |store| {
             super::super::delivery::tick(store, base.as_deref(), &local, primary)
         });
+    }
+}
+
+pub(super) fn monitor(root: &Path) -> Result<std::sync::Mutex<rusqlite::Connection>> {
+    let monitor = crate::storage::database(&root.join("journal.sqlite3"))?;
+    let mode: String = monitor.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
+    if mode != "wal" {
+        return Err("Workspace requires SQLite write-ahead logging on a local filesystem".into());
+    }
+    monitor.execute_batch("PRAGMA query_only=ON")?;
+    Ok(std::sync::Mutex::new(monitor))
+}
+impl App {
+    // data_version is comparable only on the same connection. Never write
+    // through this handle or keep a transaction open across observations.
+    pub(super) fn revision(&self) -> Option<i64> {
+        self.monitor
+            .lock()
+            .ok()?
+            .query_row("PRAGMA data_version", [], |r| r.get(0))
+            .ok()
+    }
+    pub(super) fn replies(
+        &self,
+        actor: String,
+        provider: String,
+        peer_replies: bool,
+    ) -> Result<Value> {
+        // Sample before the read. A concurrent commit can cause a miss,
+        // never stamp a previous empty list with a newer version.
+        let key = self
+            .revision()
+            .map(|v| (v, actor.clone(), provider.clone(), peer_replies));
+        if let Some(k) = &key
+            && self
+                .empty
+                .lock()
+                .is_ok_and(|saved| saved.as_ref() == Some(k))
+        {
+            return Ok(json!({"owed":[]}));
+        }
+        let answer = super::super::delivery::replies(&self.root, &actor, &provider, peer_replies)?;
+        if answer["owed"].as_array().is_some_and(Vec::is_empty)
+            && let Ok(mut saved) = self.empty.lock()
+        {
+            *saved = key;
+        }
+        Ok(answer)
     }
 }
