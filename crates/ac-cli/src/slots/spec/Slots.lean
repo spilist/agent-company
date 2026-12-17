@@ -12,14 +12,24 @@ theorem a_count_is_valid_exactly_from_one_to_the_maximum (count : Nat) :
     validCount count = true ↔ 1 ≤ count ∧ count ≤ maximumSlots := by
   simp [validCount]
 
-/-- What a free slot may keep between claims, in megabytes; above it the ignored files go. -/
+/-- Above this size in whole MiB, release starts trimming ignored output. -/
 def defaultMegabytes : Nat := 3072
 
 def overgrown (megabytes limit : Nat) : Bool := limit < megabytes
 
-theorem a_slot_drops_its_caches_exactly_when_over_its_limit (megabytes limit : Nat) :
+theorem a_slot_trims_exactly_when_over_its_limit (megabytes limit : Nat) :
     overgrown megabytes limit = true ↔ limit < megabytes := by
   simp [overgrown]
+
+/-- Only a successful first clean and a complete measurement supply a remaining size. -/
+def clearRemainder (remaining : Option Nat) (limit : Nat) : Bool :=
+  match remaining with
+  | none => true
+  | some n => overgrown n limit
+
+theorem keep_only_a_known_remainder_within_budget (remaining : Option Nat) (limit : Nat) :
+    clearRemainder remaining limit = false ↔ ∃ n, remaining = some n ∧ n ≤ limit := by
+  cases remaining <;> simp [clearRemainder, overgrown]
 
 inductive Action where
   | claim | release
@@ -85,7 +95,7 @@ theorem a_failed_slot_leaves_one_candidate_fewer (mask : List Bool) (index : Nat
   omega
 
 def readable : String :=
-  "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes the first free slot that it can prepare and lasts until it is released; a free slot it cannot prepare stays free for the next claim to try again, and a held slot is never taken. When every slot is held the request is refused and names the holders. A claim returns a token; releasing requires the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them. A released slot that has grown past its size limit drops the files Git ignores.\n"
+  "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes the first free slot that it can prepare and lasts until it is released; a free slot it cannot prepare stays free for the next claim to try again, and a held slot is never taken. When every slot is held the request is refused and names the holders. A claim returns a token; releasing requires the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them. An oversized slot first trims ignored output under target at the worktree root. If that fails or the remaining size cannot be confirmed within budget, release asks Git to clear all ignored output.\n"
 
 def pairs : List (Bool × Bool) := [false, true].flatMap fun a => [false, true].map fun b => (a, b)
 

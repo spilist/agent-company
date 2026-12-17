@@ -1,5 +1,5 @@
 // Generated from slots/spec/Slots.lean.
-pub const RULES: &str = "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes the first free slot that it can prepare and lasts until it is released; a free slot it cannot prepare stays free for the next claim to try again, and a held slot is never taken. When every slot is held the request is refused and names the holders. A claim returns a token; releasing requires the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them. A released slot that has grown past its size limit drops the files Git ignores.\n";
+pub const RULES: &str = "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes the first free slot that it can prepare and lasts until it is released; a free slot it cannot prepare stays free for the next claim to try again, and a held slot is never taken. When every slot is held the request is refused and names the holders. A claim returns a token; releasing requires the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them. An oversized slot first trims ignored output under target at the worktree root. If that fails or the remaining size cannot be confirmed within budget, release asks Git to clear all ignored output.\n";
 
 /// A machine keeps a fixed number of work slots.
 #[rustfmt::skip]
@@ -20,7 +20,7 @@ pub fn valid_count(count: u64) -> bool {
     (1 <= count) && (count <= maximum_slots())
 }
 
-/// What a free slot may keep between claims, in megabytes; above it the ignored files go.
+/// Above this size in whole MiB, release starts trimming ignored output.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn default_megabytes() -> u64 {
@@ -31,6 +31,16 @@ pub fn default_megabytes() -> u64 {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn overgrown(megabytes: u64, limit: u64) -> bool {
     limit < megabytes
+}
+
+/// Only a successful first clean and a complete measurement supply a remaining size.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn clear_remainder(remaining: Option<u64>, limit: u64) -> bool {
+    match remaining {
+        None => true,
+        Some(n) => overgrown(n, limit),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +115,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "valid_count" => valid_count(Case::read(&args[0])).show(),
         "default_megabytes" => default_megabytes().show(),
         "overgrown" => overgrown(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "clear_remainder" => clear_remainder(Case::read(&args[0]), Case::read(&args[1])).show(),
         "step" => step(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "releasable" => releasable(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "choose" => choose(&<Vec<bool>>::read(&args[0])).show(),
