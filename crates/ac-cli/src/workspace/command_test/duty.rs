@@ -87,11 +87,16 @@ fn posts(w: &Workspace) -> Vec<Value> {
 }
 
 pub(super) fn posts_by(w: &Workspace, actor: &str) -> Vec<Value> {
-    w.show()["comments"]
+    let view = w.show();
+    // A fresh fixture can cross one daily retro. Keep even unexpected duty keys visible.
+    let retro = view["retro"]["latest"]["id"]
+        .as_str()
+        .map(|id| format!("{id}-body"));
+    view["comments"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|c| c["actor"] == actor)
+        .filter(|c| c["actor"] == actor && retro.as_ref().is_none_or(|id| c["id"] != *id))
         .cloned()
         .collect()
 }
