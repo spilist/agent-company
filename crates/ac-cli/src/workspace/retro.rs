@@ -1,3 +1,4 @@
+mod actions;
 mod friction;
 
 use super::{
@@ -210,6 +211,7 @@ fn due(db: &Connection) -> Result<Option<(String, String)>> {
 }
 
 struct Retrospective {
+    actions: String,
     completed: Vec<String>,
     blocked: Vec<String>,
     decisions: Vec<String>,
@@ -307,6 +309,7 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
         })
         .collect();
     Ok(Retrospective {
+        actions: actions::summary(db, &tasks)?,
         completed,
         blocked,
         decisions,
@@ -430,7 +433,8 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         r.overdue
     );
     let body = format!(
-        "회고 {start} ~ {end} (UTC)\n{summary}\n{}\n{}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
+        "회고 {start} ~ {end} (UTC)\n{}\n{summary}\n{}\n{}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
+        r.actions,
         section("끝난 일", &r.completed),
         section("막힌 일", &r.blocked),
         section("사령관 결정", &r.decisions),

@@ -299,6 +299,10 @@ pub struct Entry {
 }
 
 impl Task {
+    pub fn assessment_for(&self, report: &Report) -> Option<&Assessment> {
+        self.assessments.iter().rfind(|a| a.report == report.id)
+    }
+
     pub fn requirements(&self) -> &TaskRevision {
         self.revisions.last().expect("task has an initial revision")
     }
