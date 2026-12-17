@@ -347,12 +347,10 @@ pub fn link_outcome(
     Ok(())
 }
 
-/// Record the single overdue notification for every open promise whose
-/// deadline has passed. Later writes keep the first record, so the alert
-/// never repeats, and rebinding never clears it.
+/// Bound outcomes are checked on writes. The schedule owns unbound deadlines.
 pub fn mark_overdue(db: &Connection, at: &str) -> Result<()> {
     db.execute(
-        "UPDATE workspace_promises SET notified_at=?1 WHERE resolution IS NULL AND notified_at IS NULL AND CAST(strftime('%s',deadline) AS INTEGER) < CAST(strftime('%s',?1) AS INTEGER)",
+        "UPDATE workspace_promises SET notified_at=?1 WHERE outcome_kind IS NOT NULL AND resolution IS NULL AND notified_at IS NULL AND CAST(strftime('%s',deadline) AS INTEGER) < CAST(strftime('%s',?1) AS INTEGER)",
         [at],
     )?;
     Ok(())
