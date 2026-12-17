@@ -54,18 +54,12 @@ def buildPath := "tools/xtask/generated.rs"
 
 def generatedPath := "crates/ac-cli/src/docs/generated.rs"
 
+def artifacts := [(buildPath, buildRules.rust), (generatedPath, generatedSource ++ "\n" ++ translated.rust)]
+
 def main (args : List String) : IO UInt32 := do
   match args with
-  | ["generate"] =>
-    IO.FS.writeFile buildPath buildRules.rust
-    IO.FS.writeFile generatedPath (generatedSource ++ "\n" ++ translated.rust)
-    return 0
-  | ["check-generated"] =>
-    for (path, expected) in [(generatedPath, generatedSource ++ "\n" ++ translated.rust), (buildPath, buildRules.rust)] do
-      if (← IO.FS.readFile path) != expected then
-        (← IO.getStderr).putStrLn s!"{path}: must match its specification. Run cargo xtask generate and review the diff. See docs/Development.md#commands."
-        return 1
-    return 0
+  | ["generate"] => Translate.generate artifacts
+  | ["check-generated"] => Translate.checkGenerated artifacts
   | ["rules"] =>
     (← IO.getStdout).putStr formatDocument
     return 0

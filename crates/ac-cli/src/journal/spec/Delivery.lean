@@ -396,6 +396,7 @@ rust_module rules where
   emit_fn budget
   emit_fn oversize
   emit_fn batch
+  emit_fn selected
   emit_fn hooked
   emit_fn momentary
   emit_fn debtGate

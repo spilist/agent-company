@@ -8,6 +8,17 @@ enumerated samples by one test. A construct no converted rule uses has no arm an
 build. -/
 namespace Translate
 
+def generate (outputs : List (String × String)) : IO UInt32 := do
+  for (path, content) in outputs do IO.FS.writeFile path content
+  return 0
+
+def checkGenerated (outputs : List (String × String)) : IO UInt32 := do
+  for (path, content) in outputs do
+    if (← IO.FS.readFile path) != content then
+      (← IO.getStderr).putStrLn s!"{path}: must match its specification. Run cargo xtask generate and review the diff."
+      return 1
+  return 0
+
 /-- Indents lines by the braces that open and close them. -/
 def indent (text : String) : String := Id.run do
   let mut depth := 0
