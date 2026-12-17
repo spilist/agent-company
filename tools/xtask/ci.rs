@@ -134,7 +134,7 @@ fn changed(dir: &Path, base: &str, head: &str) -> Result<Vec<String>> {
     Ok(paths.split_terminator('\0').map(String::from).collect())
 }
 
-fn plain(dir: &Path, head: &str, path: &str) -> bool {
+fn plain(path: &str) -> bool {
     (matches!(path, "AGENTS.md" | "README.md")
         || (path.starts_with("docs/") && path.ends_with(".md")))
         && !path
@@ -143,9 +143,16 @@ fn plain(dir: &Path, head: &str, path: &str) -> bool {
         && ![".spec.md", ".fixture.md", ".test.md"]
             .iter()
             .any(|s| path.ends_with(s))
+}
+
+fn independent(dir: &Path, head: &str, files: &[String]) -> bool {
+    !files.is_empty()
+        && files.iter().all(|p| plain(p))
         && command("git")
             .current_dir(dir)
-            .args(["grep", "-q", "-F", "-e", path, head, "--", ":!*.md"])
+            .args(["grep", "-q", "-F"])
+            .args(files.iter().flat_map(|p| ["-e", p.as_str()]))
+            .args([head, "--", ":!*.md"])
             .status()
             .is_ok_and(|s| s.code() == Some(1))
 }
@@ -172,7 +179,7 @@ fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, verifi
         run,
         paths.is_some(),
         !files.is_empty(),
-        run && files.iter().all(|p| plain(dir, head, p)),
+        run && independent(dir, head, files),
     );
     let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
     json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed})

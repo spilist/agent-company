@@ -31,6 +31,9 @@ pub fn cases() -> Result {
     };
     let base = commit("src/code.rs", "docs/input.md")?;
     let code = commit("src/new.rs", "code")?;
+    // The only referenced path sorts between two independent notes.
+    fs::create_dir(dir.join("docs"))?;
+    fs::write(dir.join("docs/a.md"), "text")?;
     let docs = commit("docs/plain notes.md", "text")?;
     let input = commit("docs/input.md", "contract")?;
     let spec = commit("crates/ac-cli/src/docs/spec/Rules.lean", "rules")?;
@@ -41,7 +44,7 @@ pub fn cases() -> Result {
     assert_eq!(pull(true, &base, &code)["run"], false);
     assert_eq!(pull(false, &base, &code)["profile"], "full");
     assert_eq!(pull(false, &code, &docs)["profile"], "docs-only");
-    assert_eq!(pull(false, &docs, &input)["profile"], "full");
+    assert_eq!(pull(false, &code, &input)["profile"], "full");
     assert_eq!(pull(false, &code, &code)["profile"], "full");
     assert_eq!(pull(false, &input, &docs)["profile"], "full");
     assert_eq!(pull(false, "bad", &docs)["profile"], "full");
