@@ -72,6 +72,9 @@ The current aggregate still needs the exact attempt.
 Push recovery still checks the original attempt and any later rerun, and Lean seeding still reads attempt one.
 The planner selects from a run history. Landing asks for one latest run. Only job lists share the completeness check across both readers.
 
+The old missing-docs case failed on an incomplete aggregate even when a deliberately modified reader made docs optional.
+The manual cases now keep each valid job in turn and check that the missing job stops submission before reservation.
+
 ## Reading the tree markers
 
 Sharing the step check still left each caller to interpret the object IDs.

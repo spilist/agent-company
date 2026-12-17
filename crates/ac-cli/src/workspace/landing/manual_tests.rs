@@ -280,14 +280,6 @@ fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
         ),
         ("main", json!({"workflow_runs":[{"conclusion":"failure"}]})),
         ("main", json!({"workflow_runs":[]})),
-        (
-            "jobs",
-            json!({"total_count":1,"jobs":[{"name":"verify","head_sha":HEAD,"conclusion":"success"}]}),
-        ),
-        (
-            "jobs",
-            json!({"total_count":1,"jobs":[{"name":"other","head_sha":HEAD,"conclusion":"success"}]}),
-        ),
         ("files", json!([])),
     ] {
         store(dir, key, bad);
@@ -296,6 +288,13 @@ fn manual_merge_stops_before_effect_and_recovers_lost_reply() {
         fake(dir);
     }
     let mut jobs: Value = serde_json::from_slice(&fs::read(dir.join("jobs")).unwrap()).unwrap();
+    // Keep the surviving job valid so it cannot mask the missing one.
+    for job in jobs["jobs"].as_array().unwrap() {
+        store(dir, "jobs", json!({"total_count":1,"jobs":[job]}));
+        let err = run(&view).unwrap_err().to_string();
+        assert!(err.contains("Missing job"), "{err}");
+        assert!(!dir.join("sent").exists() && !dir.join("hold").exists());
+    }
     jobs["jobs"][1]["started_at"] = Value::Null;
     store(dir, "jobs", jobs);
     let trial = verify(&gh, HEAD, Some((7, BASE)), &dir.join("red"))
