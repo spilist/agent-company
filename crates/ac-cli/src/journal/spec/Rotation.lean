@@ -46,6 +46,24 @@ inductive Mobility where
   | portable | fixed | unknown
   deriving Repr, DecidableEq
 
+/-- SMBIOS chassis type. An unlisted code gives no evidence that the machine is fixed. -/
+def chassisMobility (code : Nat) : Mobility :=
+  if code == 8 || code == 9 || code == 10 || code == 11 || code == 14 ||
+      code == 30 || code == 31 || code == 32 then .portable
+  else if code == 3 || code == 4 || code == 5 || code == 6 || code == 7 || code == 13 ||
+      code == 15 || code == 16 || code == 17 || code == 23 || code == 24 || code == 25 ||
+      code == 28 || code == 29 then .fixed
+  else .unknown
+
+theorem chassis_partition (code : Nat) :
+    (chassisMobility code = .portable ↔ 8 ≤ code ∧ code ≤ 11 ∨ code = 14 ∨ 30 ≤ code ∧ code ≤ 32) ∧
+    (chassisMobility code = .fixed ↔ 3 ≤ code ∧ code ≤ 7 ∨ code = 13 ∨ 15 ≤ code ∧ code ≤ 17 ∨
+      23 ≤ code ∧ code ≤ 25 ∨ 28 ≤ code ∧ code ≤ 29) ∧
+    (chassisMobility code = .unknown ↔ code ∈ [0,1,2,12,18,19,20,21,22,26,27] ∨ 32 < code) := by
+  unfold chassisMobility
+  repeat' split
+  all_goals simp_all <;> omega
+
 /-- What the hardware says: a machine with its own battery moves whatever its chassis claims, and
 without one the chassis decides; a virtual machine's "Other" chassis stays unknown, never fixed. -/
 def observedMobility (battery : Bool) (chassis : Mobility) : Mobility :=
@@ -470,6 +488,7 @@ rust_module rules where
   emit_fn finish
   emit_fn choose
   emit_type Mobility "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn chassisMobility
   emit_fn observedMobility
   emit_fn observeAfter
 

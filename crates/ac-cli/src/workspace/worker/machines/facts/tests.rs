@@ -72,7 +72,10 @@ fn a_desktop_reads_fixed_a_virtual_machine_unknown_and_a_peripheral_battery_chan
     );
     assert_eq!(linux(root).chassis, Mobility::Fixed);
     assert!(!linux(root).battery);
-    chassis_type(root, "1");
+    for code in ["", "x", "259", "1"] {
+        chassis_type(root, code);
+        assert_eq!(linux(root).chassis, Mobility::Unknown);
+    }
     assert_eq!(
         facts(linux(root), (Intent::Absent, None), 0).mobility,
         Mobility::Unknown
@@ -106,21 +109,6 @@ fn a_laptop_on_battery_reads_battery_power_and_not_charging() {
         facts(linux(root), (Intent::Absent, None), 0).mobility,
         Mobility::Portable
     );
-}
-
-#[test]
-fn chassis_codes_follow_smbios() {
-    for code in ["8", "9", "10", "11", "14", "30", "31", "32"] {
-        assert_eq!(chassis(code), Mobility::Portable, "{code}");
-    }
-    for code in [
-        "3", "4", "5", "6", "7", "13", "15", "16", "17", "23", "24", "25", "28", "29",
-    ] {
-        assert_eq!(chassis(code), Mobility::Fixed, "{code}");
-    }
-    for code in ["0", "1", "2", "12", "33", "x", ""] {
-        assert_eq!(chassis(code), Mobility::Unknown, "{code}");
-    }
 }
 
 #[test]
