@@ -18,9 +18,25 @@ pub(super) struct HostRead {
 impl HostRead {
     pub(super) fn busy(&self, local: &Self, pane: &overlord::Pane) -> String {
         if self.name == local.name {
-            pane.state.clone()
+            return pane.state.clone();
+        }
+        let state = match pane.state.as_str() {
+            word @ ("working" | "needs_you") => word,
+            _ => "",
+        };
+        if !self
+            .name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            || !overlord::pane_id(&pane.pane)
+        {
+            return state.to_owned();
+        }
+        let location = format!("Overlord {} {}", self.name, pane.pane);
+        if state.is_empty() {
+            location
         } else {
-            format!("{} · Overlord {} {}", pane.state, self.name, pane.pane)
+            format!("{state} · {location}")
         }
     }
 }
