@@ -94,10 +94,8 @@ pub fn playwright(hosted: bool) -> Result {
     let mut cmd = suite("node_modules/.bin/playwright", hosted)?;
     cmd.current_dir("web").arg("test");
     if !hosted {
-        cmd.args([
-            "--workers=4",
-            "--output=../target/web-test-results/playwright",
-        ]);
+        cmd.arg(format!("--workers={}", super::generated::browser_workers()))
+            .arg("--output=../target/web-test-results/playwright");
     }
     super::phase("Playwright", || run(&mut cmd))
 }
