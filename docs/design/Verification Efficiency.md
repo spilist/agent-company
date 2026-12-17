@@ -27,7 +27,9 @@ The local runner builds and checks the web application before overlapping Playwr
 Playwright reads the host debug executable and built assets while Cargo targets the explicit host triple in a separate output directory.
 Both runners finish before the native observer rebuilds the shared dashboard.
 Either failure fails verification.
-Ten available CPUs cover the default six Rust test threads and four browser workers.
+The [local budget](<reviews/Local Verification.md#local-test-threads>) reserves four workers for Playwright.
+With at least ten available CPUs, the Rust harness gets the remainder up to twelve threads. This counts test workers. Each can launch more processes.
+With fewer CPUs or an unavailable count, the suites run in sequence with the usual six Rust threads.
 Use an explicit `RUST_TEST_THREADS` setting to keep the suites serial on a constrained host.
 The total includes the work before and after both suites, so adding individual phase times would double count the overlap.
 
@@ -60,7 +62,10 @@ Dropped because observation would not reduce the measured repeated work or slot 
 
 ## Rule placement
 
-This design introduces or changes no decision, transition or selection.
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+| --- | --- | --- | --- |
+| Browser count, parallel Rust width and whether to overlap the two pairs | [Lean](../../crates/ac-cli/src/docs/spec/Contract.lean) | The [generated functions](../../tools/xtask/generated.rs) run before the project is built | Translation comparison |
+| Observe CPU availability and explicit thread settings, launch and join the suites | Handwritten | The [runner](../../tools/xtask/main.rs) reads OS observations and waits for child processes | [Isolated harness and failure observations](<reviews/Local Verification.md#local-test-threads>) |
 
 ## Recommendation
 

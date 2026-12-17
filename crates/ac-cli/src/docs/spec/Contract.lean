@@ -43,6 +43,25 @@ def workflowAllowed (hasRun directCargo shellOverride : Bool) : Bool :=
 def dashboardFits (compressed : Nat) : Bool :=
   0 < compressed && compressed ≤ 102400
 
+def browserWorkers : Nat := 4
+
+/-- Zero keeps the suites serial. Count harness workers, not OS processes. -/
+def parallelRust (cpus : Nat) : Nat :=
+  if cpus < 10 then 0 else if cpus < 16 then cpus - browserWorkers else 12
+
+def overlapSuites (explicitThreads : Bool) (threads : Nat) : Bool :=
+  !explicitThreads && 0 < threads
+
+theorem parallel_rust_fills_budget (explicitThreads : Bool) (cpus : Nat) :
+    (overlapSuites explicitThreads (parallelRust cpus) = true ↔ explicitThreads = false ∧ 10 ≤ cpus) ∧
+    (10 ≤ cpus → 6 ≤ parallelRust cpus ∧ parallelRust cpus ≤ 12 ∧
+      parallelRust cpus + browserWorkers ≤ cpus ∧
+      (parallelRust cpus = 12 ∨ parallelRust cpus + browserWorkers = cpus)) := by
+  by_cases small : cpus < 10
+  · simp [parallelRust, overlapSuites, small, Nat.not_le_of_gt small]
+  · by_cases medium : cpus < 16 <;>
+      simp [overlapSuites, parallelRust, browserWorkers, small, medium, Nat.le_of_not_lt small] <;> omega
+
 def pruneCache (main lean verify closedPull : Bool) (newer : Nat) : Bool :=
   closedPull || (main && ((lean && 2 ≤ newer) || (verify && 1 ≤ newer)))
 

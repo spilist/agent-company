@@ -30,3 +30,27 @@ The [scheduler](../../../crates/ac-cli/src/workspace/schedule/mod.rs) posts the 
 The test now waits for that marker before comparing the journal entries, tasks, missions, comments and threads around each rejection.
 The overdue bound promise in the rebinding test already records the marker during a write.
 Twelve isolated replays passed, and the separate [schedule test](../../../crates/ac-cli/src/workspace/command_test/schedule.rs) still checked actual delivery to a test pane.
+
+## Local test threads
+
+Once ten CPUs were available, the [runner](../../../tools/xtask/main.rs) overlapped tests but still gave the Rust harness six threads on larger machines.
+The browser workers then finished long before the Rust suite.
+Raising the global thread setting also disabled both overlaps, so it could not remove that wait.
+
+To compare widths, build the same revision and run its two local suite calls together with an unchanged four-worker Playwright command.
+Vary only the child Rust thread setting. Compare the time to the later finish, including failures.
+In an isolated Linux checkout with sixteen logical CPUs available, the pair took 394 seconds with six Rust threads, 320 with eight and 273 with twelve.
+At twelve threads Rust took 252 seconds and Playwright took 273. The browser suite therefore set the elapsed time in that run.
+With twelve logical CPUs, running in reverse order gave 322 seconds at eight threads and 396 at six.
+All five runs passed the 390 workspace command tests and 256 browser tests.
+These are single observations on a shared host. They exclude preparation and the native observers.
+
+The [Lean rule](../../../crates/ac-cli/src/docs/spec/Contract.lean) proves when overlap is enabled and that the Rust allocation uses the remaining capacity up to its cap.
+Keeping six threads on every eligible host, allowing thirteen, or ignoring an explicit setting each broke the proof.
+The existing translation comparison covers the generated functions. It cannot observe OS affinity, harness concurrency or child exit status.
+
+A temporary fixture replaced unrelated phases with markers and held the first wave of sixteen isolated Rust tests at a barrier.
+With CPU affinity set to ten, twelve and sixteen, six, eight and twelve tests respectively entered before release alongside four Playwright workers.
+Nine CPUs, an injected CPU query error and an explicit setting of three kept the suites serial. The explicit run had three Rust tests in the first wave.
+A failing Rust test and a failing browser test in separate runs each let the other suite finish and stopped before the daemon and successful timing markers.
+The restored fixture reached both markers. The hosted command, targeted runs and native observers keep their previous settings.
