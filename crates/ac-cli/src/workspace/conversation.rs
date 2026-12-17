@@ -429,6 +429,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 repository: repository.clone(),
             })?;
             threads::initial_route(db, &receipt.object, session.as_deref())?;
+            if super::perf::automatic(&receipt.object) {
+                super::schedule::premortem::manual_pickup(db, &receipt.object, at)?;
+            }
             let doc = json!({"id":request.key,"kind":"work","thread":thread,"basis":basis,"object":receipt.object,"mission":mission,"mission_revision":mission_revision,"actor":request.actor,"recorded_at":at});
             record_interpretation(db, request, thread, &doc)?;
             if let Some(source) = in_reply_to {
