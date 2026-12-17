@@ -18,6 +18,7 @@ use std::{
 };
 
 mod offers;
+pub(in crate::workspace) mod retire;
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;";
 
 #[derive(Deserialize)]
@@ -84,7 +85,7 @@ pub(super) fn ledger(store: &Path) -> Result<Connection> {
 
 fn read_ledger(store: &Path) -> Result<Option<Connection>> {
     let path = store.join("worker-resume.sqlite");
-    if !path.exists() {
+    if !path.try_exists()? {
         return Ok(None);
     }
     let db = storage::read_database(&path)?;
@@ -181,10 +182,28 @@ impl Controller<'_> {
         client::acting_call(self.endpoint, &self.key, None, "commands", Some(&request))
     }
 
-    fn register(&self, name: &str, agent: &str, provider: &str) -> Result<Value> {
+    fn register(
+        &self,
+        journal: &Connection,
+        name: &str,
+        agent: &str,
+        provider: &str,
+    ) -> Result<Value> {
         let db = ledger(self.root)?;
         let row = named_row(&db, name)?.filter(|r| r.state != "finished");
         let owned = row.as_ref().is_some_and(|r| r.host == self.host);
+        // An old controller may already have answered B before A took
+        // another revision. Hold the window rather than refusing (closing) it.
+        if owned && row.as_ref().is_some_and(|r| r.state == "reserved") {
+            for other in open(self.root)? {
+                if other.host == self.host
+                    && other.state == "registered"
+                    && retire::occupies(journal, &other)?
+                {
+                    return Err("Another worker still occupies this peer".into());
+                }
+            }
+        }
         let session = named(&self.view["sessions"], "id", &json!(name));
         let same =
             session.is_none_or(|s| s["engine"] == agent && s["provider_session"] == provider);
@@ -207,6 +226,17 @@ impl Controller<'_> {
         // Only a complete registration replays; a partial one passes every gate again, so a
         // conversation main moved meanwhile is never taken back.
         let grant = named(&self.view["grants"], "id", &json!(format!("{name}-grant")));
+        let cancelled = match &row {
+            Some(row) if owned => retire::cancelled(journal, self.root, name, &row.task)?,
+            _ => false,
+        };
+        if rules::peer_hold(
+            owned,
+            cancelled,
+            grant.is_some_and(|g| !g["revoked_at"].is_null()),
+        ) {
+            return Err("The peer registration is retiring. Keep its window until it exits".into());
+        }
         let registered = session.is_some()
             && grant.is_some_and(|g| g["revoked_at"].is_null())
             && thread.is_some_and(|t| t["session"] == json!(name));
@@ -360,7 +390,7 @@ pub(in crate::workspace::worker) fn serve(
             name,
             agent,
             provider_session,
-        } => controller.register(&name, &agent, &provider_session),
+        } => controller.register(&db, &name, &agent, &provider_session),
         Request::Trust {
             name,
             agent,

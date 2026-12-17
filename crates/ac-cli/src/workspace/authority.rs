@@ -82,6 +82,29 @@ pub fn source(db: &Connection, authority: &Authority) -> Result<Option<journal::
     }
 }
 
+/// Check every scope before sharing a peer host, including grants on
+/// other tasks and the current holder of each commission.
+pub(super) fn any_work(db: &Connection, actor: &str) -> Result<bool> {
+    fn target(scope: &Scope) -> Option<&str> {
+        match scope {
+            Scope::Company => None,
+            Scope::Target { key } => Some(key),
+        }
+    }
+    Ok(grants(db)?
+        .iter()
+        .any(|g| matches(g, actor, target(&g.grant.scope), Capability::Work))
+        || super::lifecycle::all(db)?.iter().any(|c| {
+            super::lifecycle::matches(
+                c,
+                actor,
+                target(&c.commission.scope),
+                Capability::Work,
+                c.generation,
+            )
+        }))
+}
+
 pub fn find(
     db: &Connection,
     actor: &str,
@@ -168,7 +191,14 @@ pub fn execute(
             )?;
             Ok(serde_json::to_value(grant)?)
         }
-        Command::Revoke { grant, reason } => {
+        Command::Revoke {
+            grant,
+            reason,
+            cancelled_peer,
+        } => {
+            if let Some(name) = cancelled_peer {
+                super::worker::machines::retire::check_recall(db, root, name, grant)?;
+            }
             nonblank(reason, "Revocation rationale")?;
             let changed = db.execute("UPDATE workspace_grants SET revoked_at=?2,revocation_reason=?3 WHERE id=?1 AND revoked_at IS NULL", params![grant,at,reason])?;
             if changed != 1 {
