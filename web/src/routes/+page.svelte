@@ -28,7 +28,7 @@
   import { chooseTheme, nextTheme, rememberOverlord, storedTheme, type Theme } from '../theme';
   import { updateFavicon } from '../favicon';
   import { loadOverlordFonts } from '../fonts';
-  import Reader from '../Reader.svelte';
+  import Reader, { readerRoute } from '../Reader.svelte';
   import { downloadWiki } from '../wikiLinks.ts';
   import ThreadPane from '../ThreadPane.svelte'; import TerminalPanel from '../TerminalPanel.svelte'; import { terminals } from '../terminal.svelte.ts';
   import { actorName, addressOf, isFirst, keyOfTarget, outgoingComments, placeOf, pressed, repositoryAddress, repositoryOf, segmentOf, type Departing, type Draft, type First, type Outbox, type Question, type Submission, type SavedSubmission, type Target, type Workspace, cachedRead, composing, draftStore, narrow } from '../workspace.ts';
@@ -86,7 +86,7 @@
   const outgoing = $derived(data ? outgoingComments(data, saved, departing, pending, activeSubmission) : []);
   const unsent = $derived(written.filter(w => !outgoing.some(row => row.id === w.id)));
   let refused = false;
-  const readingPage = typeof location !== 'undefined' && ['wiki', 'read'].some(key => new URLSearchParams(location.search).has(key));
+  const readerNav = readerRoute(), readingPage = $derived(readerNav.active);
   let landing = $state<string[] | null>(null);
   let lost = $state(false);
   let showCompany = $state(false);
@@ -355,7 +355,7 @@
     loaded = true; void (token ? refresh() : identify()).finally(() => resolving = false);
     const wake = () => { if (!document.hidden) void refresh(); };
     const timer = setInterval(wake, 3000);
-    const back = () => { if (terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
+    const back = () => { if (readerNav.popped() || terminals.popped()) return; queued = undefined; carried = []; if (!readingPage) { landing = here(); if (landing.length || location.search) need(); } };
     window.addEventListener('online', wake); document.addEventListener('visibilitychange', wake); window.addEventListener('popstate', back);
     return () => { stopTiming(); observation?.abort(); clearInterval(timer); window.removeEventListener('online', wake); window.removeEventListener('popstate', back); document.removeEventListener('visibilitychange', wake); for (const url of imageUrls) URL.revokeObjectURL(url); };
   });
@@ -400,11 +400,11 @@
   {#snippet readOnly(question: Question)}<QuestionCard {root} data={shown!} {question} reading={readingOf(question.id)} send={async () => false} disabled visit={gate(visit)} {upload} {loadImage} {loadEvidence} answer={() => { need(() => open(question.thread, question.id)); if (queued) queued.from = question.id; }} />{/snippet}
   {#if readingPage}
     {#if token && !needsLogin}
-      {#key token}<main class="stage reader-stage"><Reader {root} {data} {token} boardFailed={!!connectionError} {download} {loadImage} disabled={blocked} /></main>{/key}
+      {#key token}<main class="stage reader-stage"><Reader route={readerNav} origin={readerNav.embedded ? (filesRepo ? 'Files' : view === 'links' ? 'Links' : 'Back') : undefined} {root} {data} {token} boardFailed={!!connectionError} {download} {loadImage} disabled={blocked} /></main>{/key}
     {/if}
-  {:else if shown}
+  {/if}{#if shown && (!readingPage || readerNav.embedded)}
     {#key shown.actor}
-    <div hidden={needsLogin} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || !!inlinePanel} class:withPanel={!!inlinePanel}>
+    <div hidden={needsLogin || readingPage} class="frame" style:--board-dock={dock.boardHeight + 'px'} class:collapsed class:railVisible={!!shown.overlord || !!inlinePanel} class:withPanel={!!inlinePanel}>
     {#key sideKey}<Sidebar whole={() => need()} disclosure={!wide && !menu ? { active: inlinePanel, toggle: togglePanel } : undefined} data={shown} {root} {token} {wide} {zoomed} {view} {collapsed} {menu} {theme} {cycleTheme} companyInfo={gate(() => { dismissPanel(); showCompany = !showCompany; })} setView={v => { const go = () => { dismissPanel(); view = v; if (v === 'links') { selected = ''; scrollToStart(); } }; if (v === 'boards') go(); else need(go); }} toggle={toggleSide} zoomTo={gate(zoomTo)} open={gate(open)} {send} disabled={blocked} visit={gate(visit)} mode={sideMode} setMode={m => { dismissPanel(); sideMode = m; }} home={goHome} />{/key}
     <main class="workspace stage board-stack" class:reading={!!selectedThread} inert={covered || !!terminals.current}>
       {#if view !== 'links' && !zoomedBoard}
@@ -413,7 +413,7 @@
       {#if !data}<p class="scope first-read" role="status">{asked ? (connectionError ? `The full board could not be read: ${connectionError}` : 'Loading the full board…') : ''}{#if receipt && !asked}<span>Request received.</span>{/if}<button type="button" disabled={asked} onclick={() => need()}>Open goals and conversations</button></p>
         <Decisions loadHistory={gate(() => fullDecisions?.showHistory())} data={shown} {root} open={gate(open)} visit={gate(visit)} enter={gate(enter)} push={connected && !showCompany && shown.actor === 'commander' ? { endpoint, token } : undefined} grounds={readOnly} follow={(question, on) => { carried = carried.filter(c => c.id !== question.id); if (!on && queued?.from === question.id) queued = undefined; if (on && first) { queued = undefined; carried.push({ actor: first.actor, thread: question.thread, id: question.id }); } }} /><GoalPulses data={shown} {root} open={gate(open)} zoom={gate(zoomTo)} />
       {:else if view === 'links'}
-        <Links {data} {root} {endpoint} {token} zoom={zoomTo} />
+        <Links read={readerNav.open} {data} {root} {endpoint} {token} zoom={zoomTo} />
       {:else}
         {#if repo && repository?.checkout && data.actor === 'commander'}<div class="files-bar"><button type="button" onclick={() => filesRepo = repo}>Files</button></div>{/if}
         {#if unsent.length}<button class="send-written" disabled={blocked || sending} onclick={() => void sendAll()}>Send {unsent.length} written</button>{/if}
@@ -434,7 +434,7 @@
         {/if}
       {/if}
     </main>
-    {#if filesRepo && data?.actor === 'commander'}<RepositoryFiles {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}{#if terminals.current && shown.overlord}<TerminalPanel page={shown.overlord} target={terminals.current} here={location.origin + address} onclose={() => terminals.close()} />{/if}
+    {#if filesRepo && data?.actor === 'commander'}<RepositoryFiles read={readerNav.open} {root} repo={filesRepo} {token} changes={data.files ?? undefined} onclose={() => filesRepo = ''} />{/if}{#if terminals.current && shown.overlord}<TerminalPanel page={shown.overlord} target={terminals.current} here={location.origin + address} onclose={() => terminals.close()} />{/if}
     {#if selectedThread && data}{#key selectedThread.id}<div class="under" inert={!!terminals.current}><ThreadPane recovery={recovery ? statusNotice : undefined} reading={reading?.thread === selected ? reading : undefined} refresh={() => { refreshAfterCommit = true; return refresh(); }} {data} {root} {token} {connected} {pending} {busy} here={location.origin + address} thread={selectedThread} {send} disabled={blocked} {outbox} {upload} {download} {loadImage} {loadEvidence} {close} {open} {visit} home={goHome} /></div>{/key}{/if}
     {#if showCompany && data}<SettingsModal {settings} syncNote="" desktop={wide} showPush={false} showTheme={false} onchange={updateSettings} onclose={() => showCompany = false}><div class="company-settings"><h3>Client release</h3><code>{release.version}</code>{#if !wide}<ViewportReading />{/if}{#if data.actor === 'commander'}<PushSettings {endpoint} {root} {token} overlord={data.overlord ?? undefined} />{/if}<h3>Appearance</h3><button onclick={cycleTheme}>Colour mode: {theme}</button><h3>Open goals (WIP)</h3><p>{data.wip.open_goals} open, limit {data.wip.max_open_goals}{data.wip.full ? ' · at the limit; new goals are paused' : ''}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (wipLimit !== undefined && wipReason.trim()) void release.saving(e.currentTarget, send({ operation: 'wip', limit: wipLimit, reason: wipReason })); }}><label>Limit (1 to 100)<input type="number" min="1" max="100" bind:value={wipLimit} required /></label><label>Reason<input type="text" placeholder="Why this limit" bind:value={wipReason} required maxlength="200" /></label><button>Save limit</button></form>{:else}<p class="muted">Only the commander changes the limit.</p>{/if}<h3>Daily retro</h3><p>Every {data.retro.time_kst} KST, every {data.retro.period_hours}h.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (retroHour !== undefined && retroMinute !== undefined && retroPeriod !== undefined && retroReason.trim()) void release.saving(e.currentTarget, send({ operation: 'retro', hour: retroHour, minute: retroMinute, period_hours: retroPeriod, reason: retroReason })); }}><label>Hour KST (0 to 23)<input type="number" min="0" max="23" bind:value={retroHour} required /></label><label>Minute (0 to 59)<input type="number" min="0" max="59" bind:value={retroMinute} required /></label><label>Period hours (1 to 168)<input type="number" min="1" max="168" bind:value={retroPeriod} required /></label><label>Reason<input type="text" placeholder="Why this schedule" bind:value={retroReason} required maxlength="200" /></label><button>Save schedule</button></form>{:else}<p class="muted">Only the commander changes the schedule.</p>{/if}<h3>Seat loop</h3><p>{data.seat?.enabled ? 'On' : 'Off'}{data.seat?.skip.length ? `, skipping ${data.seat.skip.join(', ')}` : ''}{data.seat?.reason ? `, last: ${data.seat.reason}` : ', never ticked'}.</p>{#if data.actor === 'commander'}<form onsubmit={e => { e.preventDefault(); if (seatReason.trim()) if (seatReason.trim()) { void release.saving(e.currentTarget, send({ operation: 'seat_loop', enabled: seatOn, skip: seatSkip.split(',').map(s => s.trim()).filter(Boolean), reason: seatReason, expected: seatVersion })).then(ok => { if (ok) seatDirty = false; }); } }}><label>On<input type="checkbox" bind:checked={seatOn} oninput={() => { seatDirty = true; }} /></label><label>Skip CLIs (comma separated)<input type="text" placeholder="muse,opencode" bind:value={seatSkip} oninput={() => { seatDirty = true; }} /></label><label>Reason<input type="text" placeholder="Why this change" bind:value={seatReason} required maxlength="200" /></label><button>Save seat loop</button></form>{:else}<p class="muted">Only the commander changes the seat loop.</p>{/if}<details><summary>People &amp; responsibility</summary><p class="muted">Connected as {actorName(data, data.actor)}</p><h3>Company lead</h3><p>{main?.session ? actorName(data, main.session) : 'No active owner'}</p>{#if main}<p class="muted">{main.reason}</p><p class="muted">Binding {main.generation} · {main.sessions.length} enrolled sessions</p>{/if}<details><summary>Registered sessions</summary>{#each data.sessions as session}<p>{session.label} · {session.engine}</p><p class="muted"><code>{session.provider_session}</code></p>{/each}</details><details><summary>Standing and direct authority</summary>{#each data.commissions as c}<p>{c.role} · {c.revoked_at ? 'revoked' : 'active'} · {c.capabilities.join(', ')}</p><p class="muted">{c.reason}</p>{/each}{#each data.grants as grant}<p>{actorName(data, grant.session)} · {grant.revoked_at ? 'revoked' : 'direct grant'}</p><p class="muted">{grant.reason}</p>{/each}</details></details><button onclick={disconnect}>Disconnect</button></div></SettingsModal>{/if}
     </div>
