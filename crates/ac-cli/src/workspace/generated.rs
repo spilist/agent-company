@@ -344,8 +344,8 @@ pub struct ReviewFacts {
     pub receipt_present: bool,
 }
 
-/// A review counts only for the same subject and commit. Matching absence of a
-/// commit denotes gitless work, which does not require a receipt.
+/// A review counts only for the same subject and the commit the task's report expects. When no
+/// report expects a head and the review names none, no receipt is needed.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn review_eligible(r: &ReviewFacts) -> bool {

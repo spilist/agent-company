@@ -14,8 +14,8 @@ structure ReviewFacts where
   receiptPresent : Bool
   deriving Repr, DecidableEq
 
-/-- A review counts only for the same subject and commit. Matching absence of a
-commit denotes gitless work, which does not require a receipt. -/
+/-- A review counts only for the same subject and the commit the task's report expects. When no
+report expects a head and the review names none, no receipt is needed. -/
 def reviewEligible (r : ReviewFacts) : Bool :=
   r.subject && r.independent && r.complete && r.available && r.disposed && !r.blockers &&
     r.commitMatches && (!r.expectsHead || r.receiptPresent)
