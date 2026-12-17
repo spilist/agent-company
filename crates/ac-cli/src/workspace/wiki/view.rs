@@ -154,22 +154,33 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             })
             .collect()
     };
+    // Index only this reader's threads. The vector keeps decision order, including
+    // conversations with no proposal. Published files use their own historical cutoff.
+    let mut decisions_made = Vec::new();
+    let mut visible = HashMap::new();
+    for thread in threads {
+        let start = decisions_made.len();
+        decisions_made.extend(super::decisions_for(db, &thread.id)?);
+        visible.insert(thread.id.as_str(), (thread, start..decisions_made.len()));
+    }
     let mut proposals = vec![];
     for proposal in journal::store::query::<Proposal>(
         db,
         "SELECT document FROM workspace_proposals ORDER BY sequence",
         [],
     )? {
-        if threads.iter().any(|t| t.id == proposal.thread) {
+        if let Some((thread, decisions)) = visible.get(proposal.thread.as_str()) {
             let standing = super::standing(proposal.progress);
-            let current = current(db, &proposal.thread, proposal.basis.as_ref(), standing)?
-                && super::covered(db, &proposal.thread, proposal.basis.as_ref())?
-                && proposal
-                    .basis
-                    .as_ref()
-                    .is_some_and(|b| head(db, &proposal.thread).is_ok_and(|h| h == b.previous));
-            let review_ready = super::reviews::ready(db, &proposal)?;
-            let decisions = super::decisions_for(db, &proposal.thread)?;
+            let observed = &thread.context.basis;
+            let current = match &proposal.basis {
+                Some(basis) => {
+                    super::current_at(db, &thread.id, basis, standing, observed)?
+                        && basis.coverage == observed.coverage
+                        && basis.previous == observed.previous
+                }
+                None => false,
+            };
+            let (review_ready, reviews) = super::reviews::assessed(db, &proposal)?;
             let raised = raised_for(&proposal);
             proposals.push(ProposalView {
                 current,
@@ -180,8 +191,8 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                     proposal.critique.as_ref().map(|c| u64::from(c.required)),
                     review_ready,
                 ),
-                reviews: super::reviews::recorded(db, &proposal.id)?,
-                decisions,
+                reviews,
+                decisions: decisions_made[decisions.clone()].to_vec(),
                 raised,
                 proposal,
             });
@@ -202,7 +213,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
     for row in rows {
         let (encoded, state, resolved_at, mut problem) = row?;
         let publication: Publication = serde_json::from_str(&encoded)?;
-        if threads.iter().any(|t| t.id == publication.thread) {
+        if visible.contains_key(publication.thread.as_str()) {
             let (file, content) = match files::observe(root, &publication.path, &publication.digest)
             {
                 Ok(found) => (Some(found.state), found.content),
@@ -269,10 +280,6 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             });
         }
     }
-    let mut decisions_made: Vec<DecisionMade> = Vec::new();
-    for thread in threads {
-        decisions_made.extend(super::decisions_for(db, &thread.id)?);
-    }
     let mut owed: Vec<Owed> = Vec::new();
     for thread in threads {
         let completed = super::completed(db, &thread.id)?;
@@ -321,10 +328,10 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
         let conversations: Vec<(&Proposal, &[RecordedReview])> = proposals
             .iter()
             .filter(|p| {
-                threads.iter().any(|t| {
-                    t.id == p.proposal.thread
-                        && t.target == (crate::workspace::types::Target::Task { id: id.clone() })
-                })
+                matches!(
+                    &visible[p.proposal.thread.as_str()].0.target,
+                    crate::workspace::types::Target::Task { id: task } if task == &id
+                )
             })
             .map(|p| (&p.proposal, p.reviews.as_slice()))
             .collect();
