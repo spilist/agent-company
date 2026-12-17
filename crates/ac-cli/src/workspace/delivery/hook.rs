@@ -103,20 +103,29 @@ pub(in crate::workspace) fn mark(
     db: &Connection,
     root: &Path,
     endpoint: &str,
-) -> Result<(Vec<String>, bool)> {
+    only_if_pending: Option<&str>,
+) -> Result<(BTreeMap<String, bool>, bool)> {
     let _guard = MARK_LOCK.lock().map_err(|_| "Hook marker lock failed")?;
-    let (mut owed, mut wanted, own) = (vec![], BTreeMap::new(), format!("{endpoint}\n"));
-    for waiting in attempts::pending(db, None)? {
-        let session = store::load_session(db, &waiting.session)?;
+    let mut waiting = BTreeMap::new();
+    for row in attempts::pending(db, None)? {
+        let held = waiting.entry(row.session).or_default();
+        *held = generated::pending_commander(*held, !row.commander.is_empty());
+    }
+    if only_if_pending.is_some_and(|id| !waiting.contains_key(id)) {
+        return Ok((BTreeMap::new(), false));
+    }
+    let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));
+    for (id, needs_hook) in &mut waiting {
+        let session = store::load_session(db, id)?;
         let limited =
             ac_agents::agent(&session.engine).is_some_and(|agent| agent.limit().is_some());
-        if generated::hooked(!waiting.commander.is_empty(), limited) {
+        *needs_hook = generated::hooked(*needs_hook, limited);
+        if *needs_hook {
             let named = validate_key(&session.provider_session).is_ok();
             if let (true, Ok(credential)) = (named, credentials::file(root, &session.id)) {
                 let marker = format!("{own}{}\n", credential.display());
                 wanted.insert(session.provider_session, marker);
             }
-            owed.push(session.id);
         }
     }
     if let Some(main) = crate::workspace::lifecycle::main_session(db)? {
@@ -134,7 +143,7 @@ pub(in crate::workspace) fn mark(
     } else if folder().is_some() {
         let _ = reply_routes(db, root, endpoint);
     }
-    Ok((owed, marked))
+    Ok((waiting, marked))
 }
 
 pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {

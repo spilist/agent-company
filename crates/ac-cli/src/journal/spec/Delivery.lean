@@ -247,6 +247,22 @@ theorem a_message_is_selected_exactly_within_fifty_and_the_byte_limit
 the session's adapter reports a character limit; all other input is typed to a ready receiver. -/
 def hooked (commander limited : Bool) : Bool := commander && limited
 
+/-- Collect commander input across the pending threads of one session. -/
+def pendingCommander (held nextRow : Bool) : Bool := held || nextRow
+
+theorem grouping_pending_threads_preserves_the_hook (rows : List Bool) (limited : Bool) :
+    hooked (rows.foldl pendingCommander false) limited =
+      rows.any (fun row => hooked row limited) := by
+  suffices h : ∀ held, hooked (rows.foldl pendingCommander held) limited =
+      (hooked held limited || rows.any (fun row => hooked row limited)) by
+    simpa [hooked] using h false
+  induction rows with
+  | nil => simp
+  | cons row rest ih =>
+    intro held
+    rw [List.foldl_cons, ih, List.any_cons]
+    cases held <;> cases row <;> cases limited <;> simp [pendingCommander, hooked]
+
 /-- A hook moment carries input only when no subagent raised it. -/
 def momentary (subagent : Bool) : Bool := !subagent
 
@@ -438,6 +454,7 @@ rust_module rules where
   emit_fn batch
   emit_fn selected
   emit_fn hooked
+  emit_fn pendingCommander
   emit_fn momentary
   emit_fn debtGate
   emit_fn trackReplies

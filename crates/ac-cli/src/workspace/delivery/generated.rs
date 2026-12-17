@@ -465,6 +465,13 @@ pub fn hooked(commander: bool, limited: bool) -> bool {
     commander && limited
 }
 
+/// Collect commander input across the pending threads of one session.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn pending_commander(held: bool, next_row: bool) -> bool {
+    held || next_row
+}
+
 /// A hook moment carries input only when no subagent raised it.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -698,6 +705,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "batch" => batch(Case::read(&args[0]), Case::read(&args[1]), &<Vec<u64>>::read(&args[2])).show(),
         "selected" => selected(Case::read(&args[0]), &<Vec<u64>>::read(&args[1])).show(),
         "hooked" => hooked(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "pending_commander" => pending_commander(Case::read(&args[0]), Case::read(&args[1])).show(),
         "momentary" => momentary(Case::read(&args[0])).show(),
         "debt_gate" => debt_gate(Case::read(&args[0]), Case::read(&args[1])).show(),
         "track_replies" => track_replies(Case::read(&args[0]), Case::read(&args[1])).show(),
