@@ -189,8 +189,12 @@ pub(super) fn claim(
     root: &Path,
     (id, provider, host): (&str, &str, Option<&str>),
     known: Receiver,
-    limit: Option<u64>,
+    channel: Channel<'_>,
 ) -> Result<Option<(String, String)>> {
+    let limit = match channel {
+        Channel::Hook(n) => Some(n),
+        Channel::Pane(_) => None,
+    };
     let tx = journal::store::begin(db)?;
     let session = store::load_session(&tx, id)?;
     let at: String = tx.query_row(NOW, [], |r| r.get(0))?;
@@ -216,6 +220,12 @@ pub(super) fn claim(
     let (true, Some((_, _, thread))) = (granted, first) else {
         return Ok(None);
     };
+    if crate::workspace::worker::machines::retire::silent(&tx, root, id)? {
+        if let Channel::Pane(detail) = channel {
+            *detail = "Input held: this peer worker has retired".into();
+        }
+        return Ok(None);
+    }
     let mut rows = tx
         .prepare(&format!("SELECT id,digest,actor,recorded_at,{ENGINE},source,body,sequence,{HELD},{LATEST} {UNREAD} ORDER BY sequence"))?
         .query_map(params![thread, session.id], Unread::read)?
@@ -439,7 +449,7 @@ fn serve(
                 (!host.name.is_empty()).then_some(host.name.as_str()),
             ),
             known,
-            None,
+            Channel::Pane(&mut detail),
         )?
     {
         match overlord::deliver(&host.base, pane, &session.provider_session, &id, &text) {
@@ -481,19 +491,7 @@ fn serve(
 }
 
 #[cfg(test)]
-pub(in crate::workspace) fn selected_ids(
-    db: &Connection,
-    thread: &str,
-    session: &str,
-) -> Vec<String> {
-    pending(db, Some(session)).unwrap();
-    db.prepare(&format!("SELECT c.id {UNREAD} ORDER BY c.sequence"))
-        .unwrap()
-        .query_map([thread, session], |r| r.get(0))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap()
-}
+pub(in crate::workspace) use selection::selected_ids;
 
 #[cfg(test)]
 mod tests;

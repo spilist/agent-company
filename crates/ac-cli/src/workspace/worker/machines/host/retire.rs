@@ -41,7 +41,7 @@ pub(in crate::workspace::worker::machines) fn active(db: &Connection, name: &str
 }
 
 fn reservation(root: &Path, name: &str) -> Result<Option<Reservation>> {
-    let Some(db) = read_ledger(root)? else {
+    let Some(db) = read_ledger(root, true)? else {
         return Ok(None);
     };
     named_row(&db, name)
@@ -59,6 +59,10 @@ pub(in crate::workspace::worker::machines) fn cancelled(
     let Some(row) = reservation(root, name)?.filter(|r| r.task == task) else {
         return Ok(false);
     };
+    cancelled_since(db, &row)
+}
+
+fn cancelled_since(db: &Connection, row: &Reservation) -> Result<bool> {
     let revision = row.expected["revision"]
         .as_i64()
         .ok_or("Missing peer reservation revision")?;
@@ -66,7 +70,7 @@ pub(in crate::workspace::worker::machines) fn cancelled(
         "SELECT EXISTS(SELECT 1 FROM journal WHERE object=?1
          AND request->>'$.command.operation'='cancel'
          AND request->>'$.command.expected.revision' >= ?2)",
-        params![task, revision],
+        params![row.task, revision],
         |r| r.get(0),
     )?)
 }
@@ -88,6 +92,25 @@ pub(in crate::workspace::worker::machines) fn revoked(
             |r| r.get(0),
         )
         .optional()?)
+}
+
+/// Read the original reservation under the delivery transaction, including for hook input.
+pub(in crate::workspace) fn silent(db: &Connection, root: &Path, name: &str) -> Result<bool> {
+    // Only resume::reserve names peer starts. Never wait for a ledger writer
+    // while holding the journal for delivery. A busy peer retries next tick.
+    if !name.starts_with(super::resume::AUTOMATIC) {
+        return Ok(false);
+    }
+    let Some(ledger) = read_ledger(root, false)? else {
+        return Ok(false);
+    };
+    let Some(row) = named_row(&ledger, name)? else {
+        return Ok(false);
+    };
+    Ok(rules::peer_silent(
+        cancelled_since(db, &row)?,
+        revoked(db, name, &row.task)? == Some(true),
+    ))
 }
 
 /// Inside the same transaction as Claim. The ledger's name/task binding

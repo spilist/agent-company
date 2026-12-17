@@ -137,7 +137,9 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
         "assigned": text(assigned, &[session, &target])?.is_some(),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
-    if cancelled || revoked || (facts["reported"] == true && retire::active(&tx, session)?) {
+    if rules::peer_silent(cancelled, revoked)
+        || (facts["reported"] == true && retire::active(&tx, session)?)
+    {
         facts["retiring"] = json!(true);
     }
     if registered.is_some_and(|s| s.engine == "opencode") {
