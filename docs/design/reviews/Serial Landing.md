@@ -239,15 +239,17 @@ These tests use local doubles and simulated samples.
 
 ## Fixture cost
 
-The [server fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) is the longest workspace process test, so its supervisor passes set the suite's wall time.
-On one isolated Linux run at `3f59ed78` its seven turns took 16.5, 20.1, 50.1, 9.2, 27.5, 12.0 and 42.7 seconds.
+The [server fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) is the longest workspace process test.
+On one run in the isolated test environment at `3f59ed78` its seven turns took 16.5, 20.1, 50.1, 9.2, 27.5, 12.0 and 42.7 seconds.
 Each wait of about six seconds was one pass after the [supervisor](../../../crates/ac-cli/src/workspace/landing/supervisor.rs)'s five-second sleep, and the assertions cost nothing measurable, so only a removed pass shortens the run.
 After the three injected read failures of turn 2, the fixture waited for the next reading of Verify in progress before publishing success.
 The review wait that follows already needs the same holder to read the Verify success of its own head, and checks the lane and branch count there, so that pass was removed.
+That wait now counts a new missing-review line rather than any earlier one.
 The earlier turn 2 reading of Verify in progress stays.
 Turns 0 and 1 are decisions and later turns publish success within one pass interval, so it is the only routine report seen holding the lane while CI is pending.
 
 The same faults were injected into the production code before and after the change.
+Only the fourth row reaches the removed wait; the others show the rest of the fixture still fails at the same point.
 
 | Fault | Before | After |
 |---|---|---|
@@ -258,6 +260,11 @@ The same faults were injected into the production code before and after the chan
 | A parked decision keeps the lane | Fails waiting for the installation notice in turn 0 | Same |
 
 A parked decision gives up the lane in `checks::record`, in `checks::select` and in the step's parked check.
-Breaking one or two of them left the fixture green, so the last row breaks all three.
+Breaking the step's check alone, or with `checks::record`, left the fixture green before and after, so the last row breaks all three.
 In three concurrent before and after runs on a shared host the test took 185.5, 191.6 and 180.7 seconds before and 178.4, 185.8 and 173.9 seconds after.
-These are isolated runs with simulated GitHub and systemd.
+These are runs in the isolated test environment with simulated GitHub and systemd.
+
+The removed pass repeated a later observation; no proof replaced it.
+The Lean rules reach the queue through the unproved [translator](../../../crates/ac-cli/spec/Translate.lean), checked by sample comparison, so they cover decisions such as `queueStep` and `serialRelease` for all inputs.
+[SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) and [SerialLanding.tla](../../../crates/ac-cli/src/journal/spec/SerialLanding.tla) check bounded models with no correspondence to the code.
+The remaining turns observe adapter facts outside both, such as a failed read, the saved lane, Git parents, a capture, a notice delivery and a restart.

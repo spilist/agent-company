@@ -289,6 +289,13 @@ fn exercise_queue(close_first: bool) {
                 fs::remove_file(root.join("read-failed")).unwrap();
             }
         }
+        let missing = || {
+            fs::read_to_string(root.join("server.stderr"))
+                .unwrap_or_default()
+                .matches("No complete Independent review")
+                .count()
+        };
+        let reviewed = missing();
         save(
             "jobs",
             json!({"total_count":2,"jobs":[{"name":"verify","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success",
@@ -304,11 +311,7 @@ fn exercise_queue(close_first: bool) {
         if turn == 2 {
             // The next external review has not arrived. The lane must stay with this report;
             // releasing it here would publish a second integration on the same base.
-            wait(&root, "review pending", || {
-                fs::read_to_string(root.join("server.stderr"))
-                    .unwrap_or_default()
-                    .contains("No complete Independent review")
-            });
+            wait(&root, "review pending", || missing() > reviewed);
             check_lane();
             save("comments", comments.clone());
         }
