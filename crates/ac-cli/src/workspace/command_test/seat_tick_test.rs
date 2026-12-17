@@ -1,5 +1,5 @@
 use super::Workspace;
-use super::delivery::worker::{AGENT, STARTER, git};
+use super::delivery::worker::{AGENT, STARTER};
 use super::delivery::{Overlord, pane, until};
 use super::seat_loop;
 use serde_json::{Value, json};
@@ -28,35 +28,7 @@ fn pickup_through(
 ) {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
-    let project = root.join("project");
-    std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
-    );
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(
-        root.join("repositories.json"),
-        json!({"ac": project}).to_string(),
-    )
-    .unwrap();
-    std::fs::create_dir(root.join("codex-home")).unwrap();
-    std::fs::write(
-        root.join("codex-home/auth.json"),
-        json!({"tokens":{"account_id":"account-private"}}).to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("agents.json"),
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    seat_loop::project(&root);
     let stand = Overlord::start(&w, vec![]);
     if discover {
         discovery::install(&root, &stand, cli);
@@ -168,36 +140,8 @@ fn pickup_through(
 fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
-    let project = root.join("project");
-    std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
-    );
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(
-        root.join("repositories.json"),
-        json!({"ac": project}).to_string(),
-    )
-    .unwrap();
-    std::fs::create_dir(root.join("codex-home")).unwrap();
-    std::fs::write(
-        root.join("codex-home/auth.json"),
-        json!({"tokens":{"account_id":"account-private"}}).to_string(),
-    )
-    .unwrap();
+    seat_loop::project(&root);
     let agents = root.join("agents.json");
-    std::fs::write(
-        &agents,
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
     std::fs::write(
         &agents,
         json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":false}])

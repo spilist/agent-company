@@ -1,9 +1,8 @@
 use super::Workspace;
-use super::delivery::worker::{AGENT, STARTER, git, register_starter};
+use super::delivery::worker::{STARTER, register_starter};
 use super::delivery::{Overlord, pane, until};
 use super::seat_loop;
 use serde_json::json;
-use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 
 const TASK: &str = "ws-request-task";
@@ -11,35 +10,7 @@ const TASK: &str = "ws-request-task";
 fn a_refused_window_refunds_and_retries_with_backoff() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
-    let project = root.join("project");
-    std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
-    );
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(
-        root.join("repositories.json"),
-        json!({"ac": project}).to_string(),
-    )
-    .unwrap();
-    std::fs::create_dir(root.join("codex-home")).unwrap();
-    std::fs::write(
-        root.join("codex-home/auth.json"),
-        json!({"tokens":{"account_id":"account-private"}}).to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("agents.json"),
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    seat_loop::project(&root);
     std::fs::write(root.join("seat-target-bad"), "").unwrap();
     let stand = Overlord::start(&w, vec![]);
     w.start();
@@ -100,44 +71,13 @@ fn a_refused_window_refunds_and_retries_with_backoff() {
 fn a_broken_skip_mirror_blocks_the_start() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
-    let project = root.join("project");
-    std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
-    );
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(
-        root.join("repositories.json"),
-        json!({"ac": project}).to_string(),
-    )
-    .unwrap();
-    std::fs::create_dir(root.join("codex-home")).unwrap();
-    std::fs::write(
-        root.join("codex-home/auth.json"),
-        json!({"tokens":{"account_id":"account-private"}}).to_string(),
-    )
-    .unwrap();
+    seat_loop::project(&root);
     std::fs::write(root.join("agents.json"), "{not json").unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
     let stand = Overlord::start(&w, vec![]);
     w.start();
     seat_loop::ready_task(&w);
     seat_loop::enable(&w);
-    std::thread::sleep(std::time::Duration::from_secs(5));
-    assert!(
-        stand.posts(201).is_empty(),
-        "a broken skip mirror must not start the wrong CLI"
-    );
-    let reason = w.show()["seat"]["reason"].as_str().unwrap().to_owned();
-    assert!(
-        reason.starts_with("skip_error"),
-        "the tick names the mirror failure: {reason}"
-    );
+    seat_loop::held_after(&w, &stand, "", "skip_error");
     w.stop();
 }
 
@@ -145,35 +85,7 @@ fn a_broken_skip_mirror_blocks_the_start() {
 fn the_loop_follows_a_main_rotation_through_the_store_credential() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
-    let project = root.join("project");
-    std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
-    );
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(
-        root.join("repositories.json"),
-        json!({"ac": project}).to_string(),
-    )
-    .unwrap();
-    std::fs::create_dir(root.join("codex-home")).unwrap();
-    std::fs::write(
-        root.join("codex-home/auth.json"),
-        json!({"tokens":{"account_id":"account-private"}}).to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("agents.json"),
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    seat_loop::project(&root);
     let stand = Overlord::start(&w, vec![]);
     w.start();
     register_starter(&w);
