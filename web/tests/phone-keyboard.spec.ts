@@ -4,9 +4,13 @@ import { standalone, started, open, pane, message, send, kept, shot, longBoard }
 
 const png = { name: 'observation.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOMsAAAAASUVORK5CYII=', 'base64') };
 
-async function keyboardContext(browser: Browser, scheme: 'light' | 'dark') {
+async function keyboardContext(browser: Browser, scheme: 'light' | 'dark', { manualClock = false } = {}) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: scheme });
   const page = await context.newPage();
+  if (manualClock) {
+    await page.clock.install({ time: 0 }); // Pause before navigation, with the target safely in the future.
+    await page.clock.pauseAt(Date.now());
+  }
   await page.addInitScript(() => localStorage.setItem('overlord:vkb:lang', 'ko'));
   const f = await started(page);
   await open(page, 'Alpha plan');
@@ -106,7 +110,7 @@ test('insertion lands at the caret', async ({ browser }) => {
 });
 
 test('paste works with an image attached', async ({ browser, browserName }) => {
-  const { context, page, f, kbd } = await keyboardContext(browser, 'light');
+  const { context, page, f, kbd } = await keyboardContext(browser, 'light', { manualClock: true });
   try {
     await pane(page).getByLabel('Attach images', { exact: true }).setInputFiles(png);
     await expect(pane(page).locator('.thumb img')).toBeVisible();
@@ -117,15 +121,20 @@ test('paste works with an image attached', async ({ browser, browserName }) => {
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await page.evaluate(() => navigator.clipboard.writeText('CLIP'));
     }
-    // the paste key lives on the shortcuts page of the number row; swipe it into view
-    const mid = page.locator('.vkb-mid');
-    const mb = (await mid.boundingBox())!;
-    await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2);
+    await page.clock.runFor(16); // Let the number row finish mounting on its first frame.
+    const row = (await kbd.getByRole('group', { name: 'Number and shortcut row' }).boundingBox())!;
+    const x = row.x + row.width / 2, y = row.y + row.height / 2;
+    await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(mb.x + mb.width / 2 + 160, mb.y + mb.height / 2, { steps: 8 });
+    await page.clock.runFor(30); // Driver stalls must not turn the swipe into a 200 ms hold.
+    // Start below the swipe threshold, cross it, then continue dragging.
+    await page.mouse.move(x + 40, y, { steps: 2 });
+    await page.mouse.move(x + 160, y);
     await page.mouse.up();
-    await page.waitForTimeout(300);
-    await kbd.getByRole('button', { name: 'Paste clipboard', exact: true }).tap();
+    await page.clock.resume();
+    const paste = kbd.getByRole('button', { name: 'Paste clipboard', exact: true });
+    await expect(paste).toBeInViewport({ ratio: 1 });
+    await paste.tap();
     await expect(message(page)).toHaveValue('CLIP');
   } finally { await context.close(); await f.close(); }
 });
