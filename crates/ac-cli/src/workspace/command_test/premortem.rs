@@ -203,13 +203,7 @@ fn premortem_suppresses_delayed_delivery_on_hold_and_after_assessment() {
     assert_eq!(turn["step"], held["reports"]["ws-report-install"]["next"]);
     assert_eq!(turn["next"], "hold");
     // `worker-b` holds a sibling task of the goal, not this task's conversation, and reads the same hold.
-    let threads = view["threads"].as_array().unwrap();
-    let main = threads
-        .iter()
-        .find(|t| t["target"]["kind"] == "main")
-        .unwrap()["id"]
-        .as_str()
-        .unwrap();
+    let main = view["main_conversation"].as_str().unwrap();
     let mut sibling = work(&w, main, view["goals"][0]["mission"].as_str().unwrap());
     sibling["session"] = json!("worker-b");
     w.apply("sibling", "worker-a", sibling);

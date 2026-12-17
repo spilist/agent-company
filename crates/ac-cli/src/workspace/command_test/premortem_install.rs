@@ -1,13 +1,14 @@
-//! A report the three-hour premortem named while the ac queue held it: once installed, a premortem
-//! not yet typed gives way to main's notice as its judge, which is typed once.
+//! A report the three-hour premortem already named while the ac queue held it: once installed,
+//! main as its judge hears of the new action once, and a premortem not yet typed gives way to it.
 use super::*;
+use crate::delivery::delivery_notices::install;
 
 const TOLD: &str = "is installed, and you are its judge";
 const PREMORTEM: &str = "Goal premortem";
 const REPORT: &str = "ws-report-own";
 
 /// Main `worker-a` judges its own queue report, which is four hours old.
-fn queued(w: &Workspace) -> (Connection, String) {
+fn queued(w: &Workspace) -> String {
     let main = start(w);
     let goal = w.apply("goal", "worker-a", interpret(w, &main));
     let mission = goal["result"]["object"].as_str().unwrap();
@@ -33,35 +34,7 @@ fn queued(w: &Workspace) -> (Connection, String) {
             .unwrap()
             .then_some(())
     });
-    (db, task)
-}
-
-/// The queue records the installation, and the server then runs the ac queue with main's key.
-fn install(w: &mut Workspace, db: &Connection, task: &str) {
-    w.stop();
-    let root = w.directory.path().canonicalize().unwrap();
-    let repo = root.join("builtin-checkout");
-    std::fs::create_dir(&repo).unwrap();
-    let init = std::process::Command::new("git")
-        .args(["init", "-q"])
-        .current_dir(&repo)
-        .status();
-    assert!(init.unwrap().success());
-    std::fs::write(
-        root.join("repositories.json"),
-        json!({"ac":repo}).to_string(),
-    )
-    .unwrap();
-    for file in ["serial-queue", "builtin-landing", "queue-handoff"] {
-        std::fs::write(root.join(file), "").unwrap();
-    }
-    db.execute_batch("CREATE TABLE IF NOT EXISTS landing_progress(task TEXT PRIMARY KEY, report TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('active','done','retry'))) STRICT;").unwrap();
-    db.execute(
-        "INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'done')",
-        [task, REPORT],
-    )
-    .unwrap();
-    w.start();
+    task
 }
 
 fn main_pane(state: &str, more: Value) -> Vec<Value> {
@@ -96,12 +69,28 @@ fn seen_once(stand: &Overlord, w: &Workspace, text: &str) {
 }
 
 #[test]
+fn a_report_named_by_premortem_while_queued_is_told_once_more_when_installed() {
+    let mut w = Workspace::new();
+    let task = queued(&w);
+    let stand = Overlord::start(&w, main_pane("idle", json!({})));
+    sample(&mut w, 1);
+    seen_once(&stand, &w, PREMORTEM);
+    install(&mut w, &task, REPORT, Some("queue-handoff"));
+    seen_once(&stand, &w, TOLD);
+    // Resample after both acknowledgements to catch a repeat across restart.
+    sample(&mut w, 2);
+    stand.rounds();
+    assert_eq!(typed(&stand, PREMORTEM).len(), 1);
+    assert_eq!(typed(&stand, TOLD).len(), 1);
+}
+
+#[test]
 fn a_premortem_not_yet_typed_gives_way_to_the_installed_report_notice() {
     let mut w = Workspace::new();
-    let (db, task) = queued(&w);
+    let task = queued(&w);
     let stand = Overlord::start(&w, main_pane("working", json!({})));
     assert!(sample(&mut w, 1)["reports"][REPORT]["notice"].is_string());
-    install(&mut w, &db, &task);
+    install(&mut w, &task, REPORT, Some("queue-handoff"));
     until("the installed report noticed", || {
         let show = w.show();
         let comments = show["comments"].as_array()?.clone();

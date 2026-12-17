@@ -57,3 +57,14 @@ A hold preserves its key and a later report has its own key.
 The [schedule model](../../../crates/ac-cli/src/workspace/schedule/spec/Schedule.tla) checks notice identity across distinct runs, route availability, receipts and restarts.
 The [progress model](../../../crates/ac-cli/src/workspace/schedule/spec/Progress.tla) covers two observed assignment identities, pauses, replacement, report, restart and claim-time selection; it abstracts the elapsed time and does not establish delivery or intervention.
 The [process fixture](../../../crates/ac-cli/src/workspace/command_test/premortem.rs) drives the controller with isolated due times and observes the receiver and assessment separately.
+
+## Installation after a premortem
+
+A receipt for a premortem must never suppress the later request to assess that report.
+The two comments have different keys and can belong to different conversations.
+A temporary fault in delivery selection excluded an installed report when main had acknowledged its premortem key.
+Only the [installation case](../../../crates/ac-cli/src/workspace/command_test/premortem_install.rs) that delivers the premortem before installation timed out waiting for the assessment text.
+The case with an untyped premortem passed under the same fault.
+Keep both orders and resample after both acknowledgements to check for repeat delivery across restart.
+The process fixture already checks that a report keeps its premortem key across installation.
+In separate fault runs, removing the assessment acknowledgement on resampling produced two installed notices instead of one, and changing an existing notice key failed the process fixture's identity check.
