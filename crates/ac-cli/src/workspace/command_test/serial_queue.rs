@@ -289,6 +289,7 @@ fn exercise_queue(close_first: bool) {
                 fs::remove_file(root.join("read-failed")).unwrap();
             }
         }
+        // The supervisor prints a hold only when it changes; pending CI never shows this one.
         let missing = || {
             fs::read_to_string(root.join("server.stderr"))
                 .unwrap_or_default()

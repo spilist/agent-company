@@ -250,6 +250,7 @@ Turns 0 and 1 are decisions and later turns publish success within one pass inte
 
 The same faults were injected into the production code before and after the change.
 Only the fourth row reaches the removed wait; the others show the rest of the fixture still fails at the same point.
+The installation judgments of turns 4 and 6 come after turn 2 and are unchanged.
 
 | Fault | Before | After |
 |---|---|---|
@@ -265,6 +266,6 @@ In three concurrent before and after runs on a shared host the test took 185.5, 
 These are runs in the isolated test environment with simulated GitHub and systemd.
 
 The removed pass repeated a later observation; no proof replaced it.
-The Lean rules reach the queue through the unproved [translator](../../../crates/ac-cli/spec/Translate.lean), checked by sample comparison, so they cover decisions such as `queueStep` and `serialRelease` for all inputs.
+The Lean theorems hold for all inputs of definitions such as `queueStep` and `serialRelease`; the unproved [translator](../../../crates/ac-cli/spec/Translate.lean) emits their Rust, which is compared with them only on sampled inputs.
 [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) and [SerialLanding.tla](../../../crates/ac-cli/src/journal/spec/SerialLanding.tla) check bounded models with no correspondence to the code.
 The remaining turns observe adapter facts outside both, such as a failed read, the saved lane, Git parents, a capture, a notice delivery and a restart.
