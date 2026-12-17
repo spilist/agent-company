@@ -100,7 +100,7 @@ pub fn stage(prefix: Option<&str>) -> Result {
     )?)
 }
 
-pub fn observers(hosted: bool) -> Result {
+pub fn prepare(hosted: bool) -> Result {
     dashboard()?;
     let manifest = ["--manifest-path", "vendor/overlord/Cargo.toml"];
     let home = "/tmp/home";
@@ -113,7 +113,10 @@ pub fn observers(hosted: bool) -> Result {
             &format!("OVERLORD_CONFIG_DIR={home}/fixture"),
         ],
     )?;
-    run(command("cargo").args(["build", "--locked"]).args(manifest))?;
+    run(command("cargo").args(["build", "--locked"]).args(manifest))
+}
+
+pub fn observers(hosted: bool) -> Result {
     rust_tests(
         &[
             "--test",
