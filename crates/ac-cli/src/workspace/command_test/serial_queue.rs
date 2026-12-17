@@ -274,7 +274,8 @@ fn exercise_queue(close_first: bool) {
         if turn == 2 {
             // Fail each read once with Verify still active, in pass order. Only the lane holder
             // runs and a failed pass reads nothing more, so each next failure proves the holder
-            // resumed: a new holder would stop at its own lookup. The same run then resumes.
+            // resumed: a new holder would stop at its own lookup. Verify then succeeds at once: the
+            // review wait below needs that holder past the Verify read, and checks the lane there.
             for prefix in [
                 "pulls?",
                 "pulls/7",
@@ -287,10 +288,6 @@ fn exercise_queue(close_first: bool) {
                 });
                 fs::remove_file(root.join("read-failed")).unwrap();
             }
-            let before = pending();
-            wait(&root, "same Verify run resumed", || pending() > before);
-            assert_eq!(lane(), vec![current.to_owned()]);
-            assert_eq!(branches().lines().count(), turn + 1);
         }
         save(
             "jobs",
