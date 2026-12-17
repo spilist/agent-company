@@ -262,10 +262,12 @@ fn an_answer_to_the_current_main_question_types_but_a_non_main_question_does_not
     // could otherwise receive the question before main receives the answer.
     stand.set(vec![pane("%1", "codex", "fixture-c", "idle", json!({}))]);
     let typed = consume_first(&w, &stand, "fixture-c");
+    assert_eq!(stand.posts(200).len(), 1, "one answer POST");
     assert_eq!(typed["expect_session_id"], "fixture-c");
     let text = typed["text"].as_str().unwrap();
-    assert!(text.lines().any(|line| line == "> Whole first use"));
-    assert!(!text.contains("Installation"));
+    assert!(!text.contains("Installation"), "{text}");
+    let quoted = text.lines().filter(|line| line.starts_with("> "));
+    assert!(quoted.eq(["> Whole first use"]), "{text}");
     let view = w.show();
     let comments = view["comments"].as_array().unwrap();
     assert!(
@@ -273,16 +275,24 @@ fn an_answer_to_the_current_main_question_types_but_a_non_main_question_does_not
             .iter()
             .any(|c| c["id"] == "main-answers-other" && c["body"] == "Installation")
     );
-    let delivery = &view["delivery"]; // A claim moves messages out of pending before the post. Read both in one snapshot.
-    assert_eq!(
-        delivery["pending"],
-        json!([{"session":"worker-b","thread":thread,"count":2,"commander":["request"]}])
-    );
+    // A claim removes messages from pending before the POST. Check both in one snapshot.
+    let delivery = &view["delivery"];
+    let backlog = |count| {
+        json!([{
+            "session": "worker-b", "thread": thread, "count": count, "commander": ["request"]
+        }])
+    };
+    assert_eq!(delivery["pending"], backlog(2));
     assert_eq!(delivery["attempts"].as_array().unwrap().len(), 1);
     let attempt = &delivery["attempts"][0];
     assert_eq!(attempt["id"], typed["id"]);
     assert_eq!(attempt["messages"].as_array().unwrap().len(), 1);
     assert_eq!(attempt["messages"][0]["id"], "worker-answers");
+
+    // Pending names only commander messages. Acknowledge the question to catch
+    // a stray answer taking its place without changing the count.
+    w.read_message("worker-b", "main-asks", "Which boundary?");
+    assert_eq!(w.show()["delivery"]["pending"], backlog(1));
 }
 #[test]
 fn a_wait_record_stays_visible_in_the_journal() {
