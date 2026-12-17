@@ -183,6 +183,12 @@ fn build(program: &str, args: &[&str]) {
     let store = env::var_os("AC_STORE").unwrap();
     let store = Path::new(&store);
     let outcome = env::var("OUTCOME").unwrap_or_default();
+    // Leave usable output behind so the next step cannot mask an ignored exit status.
+    let finish = |step: &str| {
+        if outcome == step {
+            exit(1);
+        }
+    };
     match (program, args) {
         ("cargo", ["xtask", "upgrade"]) => {
             let rev = env::var("AC_INSTALL_REVISION").unwrap();
@@ -235,9 +241,12 @@ fn build(program: &str, args: &[&str]) {
             if *target == "bootstrap-tools" {
                 fs::write(".tools/ready", "").unwrap();
             }
+            finish(target);
         }
         ("cargo", ["build", "--release", "--locked", "-p", "ac-cli"]) => {
-            assert!(Path::new(".tools/ready").is_file())
+            assert!(Path::new(".tools/ready").is_file());
+            fs::write(".tools/upgrade-stage/release", "").unwrap();
+            finish("release");
         }
         ("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]) => {
             println!("{}", store.parent().unwrap().join("primary/.git").display())
@@ -251,43 +260,32 @@ fn build(program: &str, args: &[&str]) {
                 "--",
                 "npm",
                 "--prefix",
-                "web",
-                "ci",
-                "--ignore-scripts",
-            ],
-        ) => {
-            writeln!(append(&store.join("calls")), "web-bootstrap").unwrap();
-        }
-        (
-            "npm",
-            [
-                "exec",
-                "--yes",
-                "--package=npm@12.2.3",
-                "--",
-                "npm",
-                "--prefix",
-                ".tools/upgrade-stage/web",
+                prefix,
                 action @ ..,
             ],
         ) => {
+            if *prefix == "web" {
+                assert_eq!(action, ["ci", "--ignore-scripts"]);
+                writeln!(append(&store.join("calls")), "web-bootstrap").unwrap();
+                return;
+            }
+            assert_eq!(*prefix, ".tools/upgrade-stage/web");
             assert!(Path::new(".tools/ready").is_file());
-            let web = Path::new(".tools/upgrade-stage/web");
+            let web = Path::new(prefix);
             let lock = fs::read(web.join("package-lock.json")).unwrap();
             assert_eq!(lock, b"new");
             let installed = web.join("node_modules/installed");
             match action {
                 ["ci", "--ignore-scripts"] => {
-                    if outcome == "dependency" {
-                        exit(1);
-                    }
                     fs::create_dir(web.join("node_modules")).unwrap();
                     fs::write(installed, lock).unwrap();
+                    finish("dependency");
                 }
                 ["run", "workspace"] => {
                     assert_eq!(lock, fs::read(installed).unwrap());
                     assert!(web.join("../vendor/overlord/web/data").is_file());
                     fs::create_dir_all(web.join("dist/workspace")).unwrap();
+                    finish("assets");
                 }
                 _ => panic!("unexpected npm action {args:?}"),
             }
@@ -295,6 +293,7 @@ fn build(program: &str, args: &[&str]) {
         ("ac", ["workspace", "upgrade", target, _, assets, rev]) => {
             assert_eq!(store, Path::new(target));
             assert!(Path::new(assets).is_dir());
+            assert!(Path::new(".tools/upgrade-stage/release").is_file());
             let current = store.join("runtime/current");
             fs::create_dir_all(&current).unwrap();
             fs::write(
