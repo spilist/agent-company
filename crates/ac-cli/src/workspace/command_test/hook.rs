@@ -44,7 +44,7 @@ fn hook_for(
     if !installed.exists() {
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), &installed).unwrap();
     }
-    ac.env("PATH", &bin);
+    ac.env_clear().env("PATH", &bin);
     ac.env("XDG_RUNTIME_DIR", runtime);
     feed(ac.env("HOME", w.directory.path()), &event.to_string())
 }

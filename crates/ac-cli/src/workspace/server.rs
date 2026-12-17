@@ -296,7 +296,7 @@ async fn command(
 
 fn refresh_markers(root: &Path, endpoint: &str) -> Result<()> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let (_, marked) = super::delivery::mark(&db, root, endpoint)?;
+    let (_, marked) = super::delivery::mark(&db, root, endpoint, None)?;
     if super::lifecycle::main_session(&db)?.is_some() && !marked {
         return Err("The main session's hook marker could not be written".into());
     }

@@ -121,4 +121,24 @@ theorem retire_notice_exactly (amended requested endedDuty verdict finished judg
         (endedDuty = true ∨ (verdict = true ∧ finished = true) ∨ judgedReport = true) := by
   simp [retireNotice, and_assoc, or_assoc]
 
+/-- Input enters a running turn through its receiver's hook only when the commander wrote it and
+the session's adapter reports a character limit; all other input is typed to a ready receiver. -/
+def hooked (commander limited : Bool) : Bool := commander && limited
+
+/-- Collect commander input across the pending threads of one session. -/
+def pendingCommander (held nextRow : Bool) : Bool := held || nextRow
+
+theorem grouping_pending_threads_preserves_the_hook (rows : List Bool) (limited : Bool) :
+    hooked (rows.foldl pendingCommander false) limited =
+      rows.any (fun row => hooked row limited) := by
+  suffices h : ∀ held, hooked (rows.foldl pendingCommander held) limited =
+      (hooked held limited || rows.any (fun row => hooked row limited)) by
+    simpa [hooked] using h false
+  induction rows with
+  | nil => simp
+  | cons row rest ih =>
+    intro held
+    rw [List.foldl_cons, ih, List.any_cons]
+    cases held <;> cases row <;> cases limited <;> simp [pendingCommander, hooked]
+
 end AcDelivery
