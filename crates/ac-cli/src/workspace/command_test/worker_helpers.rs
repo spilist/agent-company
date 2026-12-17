@@ -193,6 +193,10 @@ impl super::Stand {
 }
 
 impl Overlord {
+    pub(crate) fn requested_window(&self) -> bool {
+        let stand = self.0.lock().unwrap();
+        stand.lost.is_some() || stand.posts.iter().any(|post| post.1 == 201)
+    }
     pub(crate) fn on_create(&self, change: impl FnOnce() + Send + 'static) {
         self.0.lock().unwrap().on_create = Some(Box::new(change));
     }
