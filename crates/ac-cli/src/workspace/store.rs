@@ -25,6 +25,10 @@ pub fn initialize(root: &Path) -> Result<()> {
     tx.execute_batch(super::push::outbox::SCHEMA)?;
     tx.execute_batch(include_str!("conversation_fold.sql"))?;
     tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_peer_requests ON workspace_requests(key)
+         WHERE json_extract(request,'$.command.request_reply')=1",
+    )?;
+    tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_observe_by_actor
          ON workspace_requests(json_extract(request,'$.actor'),sequence)
          WHERE json_extract(request,'$.command.operation')='observe'",
