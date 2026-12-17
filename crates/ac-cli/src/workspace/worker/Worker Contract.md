@@ -144,7 +144,8 @@ Given those observations, `entry_fallback_iff` in [Rotation.lean](../../journal/
 The saved `go_fallback` flag means the paid model passed selection and listing.
 Before entry on either host, ac reads the quota cache again from the selecting daemon recorded in `quota_base`, then verifies the bound login.
 If the login has changed, even [during the request](<../../../../../docs/design/reviews/OpenCode Entry.md#login-replacement-during-the-request>), ac refuses the start.
-A failed request, missing address, different quota account or expired reading at spawn leaves the free model alone.
+A failed request, missing address, different quota account or reading that has expired by configuration time leaves the free model alone.
+On a peer the [network check](machines/network.rs) follows configuration, so the login or credit can still change before the child starts.
 A later positive reading cannot enable a model that skipped the listing check.
 An exhausted, stale or missing Go reading leaves only the `opencode` provider, so no Go model, Kimi included, can run without a verified Go balance.
 OpenCode 2.5.1 ignores `provider.<id>.whitelist`: with only `opencode` enabled, main observed 11 models listed, and 42 with both providers. The other models of an enabled provider stay reachable, so the pinned models, the listing check below and the plugin's exact switch are the defence.
