@@ -37,6 +37,7 @@ Duplicate recordings from the same context are rejected; eligible reviews count 
 A `block` verdict must name at least one finding, so that every block can be settled.
 A review on a task's conversation names in `commit` the full head it read, which may be a candidate no report has named yet; it counts once the task's report names that head, and a head that a report named and that is no longer expected is refused.
 A `receipt` points to the saved delivered result, such as a message ID or a review URL, and no other review of that proposal may cite it; only that uniqueness is checked. Comparison ignores surrounding whitespace and preserves case.
+Where the task's report expects a head, a review counts only when it names that head and carries a nonblank receipt; gitless work, where neither names a commit, needs no receipt.
 For historical duplicates, only the first citation in storage order can earn credit, even across different commits of the same proposal.
 All findings remain visible and unresolved findings still block.
 A message posted after the proposal changes the coverage it froze, so a conclusion meant for publication keeps its receipts outside its conversation or posts them before proposing.
