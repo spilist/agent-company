@@ -13,6 +13,8 @@ rust_module rules where
   emit_fn step
   emit_fn releasable
   emit_fn choose
+  emit_fn vacancies
+  emit_fn vacancyNote
 
 def artifacts : List (String × String) := [
   ("crates/ac-cli/src/slots/generated.rs", "// Generated from slots/spec/Slots.lean.\n" ++

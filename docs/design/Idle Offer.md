@@ -28,7 +28,7 @@ That is the change; a smaller variant that listed candidates in `show` without t
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
-| A task is offered exactly when an idle worker and a free slot exist, it is ready, untaken, unheld and has no open predecessor question | Lean | | Process test: idle worker gets the candidate, held diagnosis is not offered |
+| Given an opening, the journal offers ready, untaken, unheld work with an idle worker and no open predecessor question. The CLI checks local capacity with `vacancyNote`. | Lean | | Process test with an independent task, a held task and full, open and unreadable local inventories |
 | Idle seconds never go negative and are counted from the latest finished or waiting report | Lean | | Process test with fixed timestamps |
 | Journal and thread document parsing (phases, hold records, question answers) into the projection inputs | Handwritten | Lean proves the selection rule from declared facts; SQLite and JSON parsing are outside the model | Markdown boundary test in the workspace domain |
 | Ready work a start still holds, or whose slot and peer ledgers could not be read, is held work and reads as such on the goal (`workLabel`, `offerable`'s held input) | Lean | | Process test: an earlier start's slot and a peer registration hold two tasks, an independent task stays a candidate, both return after release and unread ledgers offer nothing |
@@ -39,7 +39,10 @@ That is the change; a smaller variant that listed candidates in `show` without t
 Project `idle_offer` from the journal, threads and questions like `stats`, expose it in `show`, and print the same facts from `ac workspace look` with the local slot count.
 ac has no task dependency field, so an incomplete predecessor is an open question or a waiting phase on the task; that is recorded here and in the projection, not invented.
 The board reads the slot record as last saved without waiting for a claim, the peer ledger once, and each held slot's worker record; held work names its kind (`waiting`, `hold`, `slot`, `peer` or `unread`), holder, grounds and next action, and the goal row carries the same hold; a thread hold on the task's own conversation is listed first with its own grounds, and the goal row, its pulse and the three-hour check then point to that recorded wait; otherwise the goal row names the start. Times in the grounds are UTC and say so. The slot record's stamp, the peer ledger counts and the seat reason are part of the conditional read, so a release or a finished reservation ends a 304.
-The assumption most likely to change the choice is slot location: slots are per machine, so a slot count is only true for the machine running `look` and is reported with its source.
+The journal supplies candidates conditional on a free slot.
+`look` qualifies each candidate with the [local slot count](<../../crates/ac-cli/src/slots/Slot Contract.md#storage-and-bounds>) under this CLI’s configuration, which can differ from the controller’s.
+A full inventory withholds local pickup and an unreadable one leaves local availability unknown.
+The [slot review](<reviews/Work Slots.md#configured-capacity>) records the count reduction and recovery checks.
 
 ## Acceptance
 

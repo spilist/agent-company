@@ -76,9 +76,6 @@ fn root() -> Result<PathBuf> {
     }
 }
 
-pub(crate) fn capacity() -> Result<usize> {
-    count()
-}
 fn count() -> Result<usize> {
     let count = match std::env::var("AC_SLOT_COUNT") {
         Ok(text) => text.parse().map_err(|_| "AC_SLOT_COUNT must be a number")?,
@@ -135,10 +132,15 @@ fn new_inventory() -> Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+fn lock(root: &Path) -> Result<fs::File> {
     fs::create_dir_all(root)?;
-    let lock = fs::File::create(root.join("lock"))?;
-    lock.lock()?;
+    let file = fs::File::create(root.join("lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+    let _lock = lock(root)?;
     let mut state = load(root)?;
     let count = count()?;
     if state.slots.len() < count {
@@ -246,8 +248,8 @@ pub(crate) fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Va
         for slot in &mut state.slots {
             slot.prepare_failed = false;
         }
-        let slots = &mut state.slots[..count];
-        let mut unavailable: Vec<_> = slots.iter().map(|s| s.holder.is_some()).collect();
+        let mut unavailable = occupancy(state, count);
+        let slots = &mut state.slots[..unavailable.len()];
         let mut errors = Vec::new();
         while let Some(index) = generated::choose(&unavailable).map(|i| i as usize) {
             let slot = &mut slots[index];
@@ -390,11 +392,23 @@ pub(crate) fn owners() -> Result<(Option<String>, Vec<SlotSnapshot>)> {
     Ok((state.inventory, slots))
 }
 
+// Claim and readers share the configured prefix. Uncreated slots start free.
+fn occupancy(state: &State, count: usize) -> Vec<bool> {
+    (0..count)
+        .map(|i| state.slots.get(i).is_some_and(|slot| slot.holder.is_some()))
+        .collect()
+}
+
+pub(crate) fn availability() -> Result<(usize, usize)> {
+    let root = root()?;
+    let _lock = lock(&root)?;
+    let mask = occupancy(&load(&root)?, count()?);
+    Ok((generated::vacancies(&mask) as usize, mask.len()))
+}
+
 pub(crate) fn list() -> Result<Value> {
     let root = root()?;
-    fs::create_dir_all(&root)?;
-    let lock = fs::File::create(root.join("lock"))?;
-    lock.lock()?;
+    let _lock = lock(&root)?;
     read(&root)
 }
 
