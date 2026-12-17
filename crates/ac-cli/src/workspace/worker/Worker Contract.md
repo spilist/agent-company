@@ -23,6 +23,19 @@ For up to eight seconds after launch, `start` checks the recorded live agent pan
 A pane is the recorded one while overlord lists its id with the recorded shell's pid and start time or, until the exit status is written, with the pid in the `agent` mark; overlord lists the agent's own pid and start time while one runs.
 The exit mark is written only when overlord accepted the typed exit or the agent had already exited, and a pane is closed only after a second reading still shows it as recorded.
 
+## Exit warnings
+
+For a local `pass`, the [refusal rule](../../journal/spec/Worker.lean) counts consecutive refusals with the same reason in the slot's `exit-refusals` file.
+A different reason or an unreadable counter starts at one and requests removal of the old warning.
+From the third refusal onward the pass returns `look` and asks for an actionable board warning.
+A successful exit or a return to work clears the counter and warning.
+Before releasing a slot, the pass reads the pane list again and keeps the slot and credential while another live agent occupies it.
+
+The [publisher](reclaim.rs) skips an unchanged [fresh reading](fresh.rs) for the same starter and renews it at half its validity.
+The theorem `exit_refusal_exact` covers the counter, reset and warning decision for decoded values, with the count capped at the largest stored integer.
+The [process checks](<../../../../../docs/design/reviews/Worker Exit Warnings.md>) cover sequential passes with working storage and transport.
+Counter writes and warning updates remain best effort across failures.
+
 ## Coordinating active work
 
 Use the receiver's [workspace delivery](<../delivery/Delivery Contract.md>) first.
