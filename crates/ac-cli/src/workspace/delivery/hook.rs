@@ -310,7 +310,17 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         } else {
             None
         };
-        let query = |route, payload| client::hook(endpoint, credential.as_ref(), route, payload);
+        // A persistent outage must not charge every tool call the restart wait. Stop still waits.
+        let error = is_main
+            .then(|| reply_file("reply-error", &hook.session))
+            .flatten();
+        let recover = is_main
+            && (hook.moment == Moment::Stop
+                || error
+                    .as_ref()
+                    .is_some_and(|f| f.metadata().is_ok_and(|m| m.len() == 0)));
+        let query =
+            |route, payload| client::hook(endpoint, credential.as_ref(), route, payload, recover);
         let response = query(
             "hook-replies",
             json!({"session":hook.session,"peer_replies":true}),
@@ -324,7 +334,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         });
         // Suppress only repeated notices. Every call still checks for replies.
         let changed = is_main
-            && reply_file("reply-error", &hook.session)
+            && error
                 .filter(|f| f.try_lock().is_ok())
                 .and_then(|f| remember(f, response.as_ref().err().map_or("", String::as_str)).ok())
                 .unwrap_or(true);
