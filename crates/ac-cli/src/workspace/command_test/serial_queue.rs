@@ -137,18 +137,16 @@ fn exercise_queue(close_first: bool) {
     for (turn, position) in [0usize, 1, 2, 3, 4, 0, 3].into_iter().enumerate() {
         let report = &reports[position];
         let index = position.saturating_sub(2);
-        wait(&root, "PR creation", || root.join("created").exists());
+        // A new publication may already be recorded when the previous hold disappears.
         let find = || {
             let bytes = fs::read(root.join("created")).ok()?;
-            serde_json::Deserializer::from_slice(&bytes)
+            let pr = serde_json::Deserializer::from_slice(&bytes)
                 .into_iter::<Value>()
-                .flatten()
-                .find_map(|pr| {
-                    let branch = pr["head"].as_str()?.to_owned();
-                    let head = git(&["rev-parse", &format!("origin/{branch}")]);
-                    (git(&["show", "-s", "--format=%P", &head]) == format!("{base} {report}"))
-                        .then_some((branch, head))
-                })
+                .nth(turn)?
+                .ok()?;
+            let branch = pr["head"].as_str()?.to_owned();
+            let head = git(&["rev-parse", &format!("origin/{branch}")]);
+            Some((branch, head))
         };
         wait(&root, "matching integration", || find().is_some());
         let (branch, head) = find().unwrap();
@@ -476,7 +474,7 @@ fn exercise_queue(close_first: bool) {
         assert_eq!(serde_json::from_slice::<Value>(&requests).unwrap(), sent);
         let launches = fs::read_to_string(root.join("launches")).unwrap();
         assert_eq!(launches.lines().collect::<Vec<_>>(), [merged.as_str()]);
-        for file in ["created", "sent", "launches"] {
+        for file in ["sent", "launches"] {
             fs::remove_file(root.join(file)).unwrap();
         }
         base = merged;

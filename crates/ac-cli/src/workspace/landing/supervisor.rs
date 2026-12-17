@@ -259,7 +259,11 @@ fn tick(
         *hold = Some(pass.reasons.join("\n"));
     }
     if serial {
-        return Ok(Some(Duration::from_secs(5)));
+        return Ok(Some(if pass.rescan {
+            Duration::ZERO
+        } else {
+            Duration::from_secs(5)
+        }));
     }
     // The red-main reading is board state, not report state: refresh it every
     // controller cycle even when no report is waiting (comment-landing-legacy-freeze).

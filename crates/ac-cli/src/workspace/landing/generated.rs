@@ -242,6 +242,14 @@ pub fn serial_priority(ready: bool, clear: bool, approved: bool, current: bool) 
     }
 }
 
+/// A new check, screen receipt, installation fence or completed cleanup can unblock work.
+/// The next pass must still select and authorize its own report.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_rescan(check_changed: bool, captured: bool, fence_changed: bool, cleaned: bool) -> bool {
+    ((check_changed || captured) || fence_changed) || cleaned
+}
+
 /// A recent request can defer only a fresh start, never an answer or a ready integration.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -633,6 +641,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "serial_load" => serial_load(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "serial_turn" => serial_turn(Case::read(&args[0]), Case::read(&args[1])).show(),
         "serial_priority" => serial_priority(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "serial_rescan" => serial_rescan(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "serial_yield" => serial_yield(Case::read(&args[0]), Case::read(&args[1])).show(),
         "serial_earlier" => serial_earlier(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "serial_prefer" => serial_prefer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),

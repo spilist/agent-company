@@ -44,7 +44,12 @@ pub(super) fn every(
 pub(super) fn landing(app: &Arc<App>) {
     let mut last_hold = None;
     every(2, app.clone(), "integrate reported work", move |store| {
-        super::super::landing::supervisor::configured(store, &mut last_hold)
+        // At most one immediate follow-up, with a fresh lock, actor and selection.
+        let mut pass = || super::super::landing::supervisor::configured(store, &mut last_hold);
+        match pass()? {
+            Some(Duration::ZERO) => pass(),
+            wait => Ok(wait),
+        }
     });
 }
 
