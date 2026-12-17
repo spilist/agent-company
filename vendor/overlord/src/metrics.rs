@@ -281,10 +281,16 @@ mod tests {
         let disk = disk_space(Path::new("/")).unwrap();
         assert!(disk.total > 0 && disk.available <= disk.total);
         assert!(disk_space(Path::new("/dev/null/missing")).is_none());
+        let home = std::env::home_dir().and_then(|path| disk_space(&path));
         let response = since(u64::MAX);
         assert!(response["samples"].as_array().unwrap().is_empty());
-        assert!(response["disk"]["total"].as_u64().is_some_and(|size| size > 0));
-        assert!(response["disk"]["available"].is_u64());
+        let reported = response.get("disk").unwrap();
+        if let Some(home) = home {
+            assert_eq!(reported["total"], home.total);
+            assert!(reported["available"].as_u64().is_some_and(|bytes| bytes <= home.total));
+        } else {
+            assert!(reported.is_null());
+        }
     }
 
     fn make_sample(seq: u64, at: u64) -> Sample {

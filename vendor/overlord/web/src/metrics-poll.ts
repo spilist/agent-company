@@ -15,7 +15,7 @@ export class MetricsPoller {
 
   // The history and its cursor survive a gap. A session 304 cannot revalidate a disk reading.
   invalidate(h: Host): void {
-    if (h.metricsRequest) h.metricsRequest = 'discard';
+    if (h.metricsRequest) h.metricsRequest = 'history-only';
     const last = this.readings.get(h.name);
     if (last?.disk) this.readings.set(h.name, { ...last, disk: null });
   }
@@ -34,9 +34,8 @@ export class MetricsPoller {
     const last = this.readings.get(h.name) ?? null;
     try {
       const next = parseMetrics(await api(h.url, `/api/metrics?since=${last?.samples.at(-1)?.seq ?? 0}`));
-      if (h.metricsRequest === 'active' && this.visible() && !isHostFailed(h)) {
-        this.readings.set(h.name, merge(last, next));
-      }
+      if (h.metricsRequest !== 'active' || !this.visible() || isHostFailed(h)) next.disk = null;
+      this.readings.set(h.name, merge(last, next));
     } catch {
       this.invalidate(h);
     } finally {

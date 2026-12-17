@@ -31,7 +31,7 @@ The workspace layout and Overlord stylesheet import the same [theme](web/src/the
 
 ## Daily exchange
 
-Reviewed upstream `d126b98c4eeaf99c0420e7ff3cff52b926a2fcf5` on 2026-12-18 for home filesystem availability, three merged fixes and the local shared Go meter adapter.
+Reviewed upstream `d126b98c4eeaf99c0420e7ff3cff52b926a2fcf5` on 2026-12-18 for home filesystem availability, load history during outages, three merged fixes and the local Go meter adapter.
 The daily published mutation observation checks the public main ref and the vendor
 files changed, apart from these notes, since this line last changed. Main compares
 both directions and checks open upstream pull requests, then advances the commit or,
@@ -53,9 +53,10 @@ preedit repairs and keyboard spacing.
   **Home free** shows the available amount next to MEM. The fill includes reserved
   blocks and uses the local quota colors for the remaining fraction. Zero is
   `0 B`. Missing, invalid, offline and failed readings show a dash. A paused list
-  or lost connection invalidates an outstanding read. Session recovery alone
-  cannot bring back the number. The next valid metrics read can update it even
-  without new samples. The read-only ac sidebar keeps its own host status, and
+  or lost connection invalidates the disk value of an outstanding read. Valid
+  CPU, GPU and memory samples still advance the history cursor. Session recovery
+  alone cannot bring back the number. The next valid metrics read can update it
+  even without new samples. The read-only ac sidebar keeps its own host status, and
   embedded terminals skip metrics polling.
 - [PR 37](https://github.com/corca-ai/overlord/pull/37) filters unfamiliar quota
   providers before combining accounts. Keep the local theme and account badges.

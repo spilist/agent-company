@@ -288,31 +288,48 @@ test('failed or interrupted polls clear only the disk and cannot revive it on re
   const original = globalThis.fetch;
   const paths: string[] = [];
   const disk = { available: 8, total: 100 };
-  let response = Response.json({ capacity: 4, mem_total: 8, samples: [sample(3, 40)], disk });
+  const reading = (...samples: Sample[]) => Response.json({ capacity: 4, mem_total: 8, samples, disk });
+  const current = () => metrics.readings.get(host.name);
+  let response = reading(sample(17, 12));
   try {
     globalThis.fetch = async (url) => {
       paths.push(String(url));
       return response;
     };
     await metrics.poll(host);
-    const first = metrics.readings.get(host.name);
-    assert.deepEqual(first?.disk, disk);
-    response = new Response(null, { status: 503 });
+    assert.deepEqual(current()?.disk, disk);
+    host.error = 'offline';
+    host.fails = 3;
+    metrics.invalidate(host);
+    response = reading(sample(18, 80));
     await metrics.poll(host);
-    assert.equal(metrics.readings.get(host.name)?.disk, null);
-    response = Response.json({ capacity: 4, mem_total: 8, samples: [], disk });
+    assert.equal(current()?.disk, null);
+    assert.deepEqual(current()?.samples, [sample(17, 12), sample(18, 80)]);
+    host.error = null;
+    host.fails = 0;
+    response = reading();
+    await metrics.poll(host);
+    assert.deepEqual(current()?.disk, disk);
+    response = reading(sample(19, 55));
     const pending = metrics.poll(host);
     metrics.pause(host);
+    const pausedDisk = current()?.disk;
     await metrics.poll(host);
     await pending;
-    assert.equal(metrics.readings.get(host.name)?.disk, null);
-    assert.equal(metrics.readings.get(host.name)?.samples, first?.samples);
-    response = Response.json({ capacity: 4, mem_total: 8, samples: [], disk });
+    assert.equal(pausedDisk, null);
+    assert.equal(current()?.disk, null);
+    assert.deepEqual(current()?.samples, [sample(17, 12), sample(18, 80), sample(19, 55)]);
+    response = reading();
     await metrics.poll(host);
-    assert.deepEqual(metrics.readings.get(host.name)?.disk, disk);
+    assert.deepEqual(current()?.disk, disk);
+    const previous = current()?.samples;
+    response = new Response(null, { status: 503 });
+    await metrics.poll(host);
+    assert.equal(current()?.disk, null);
+    assert.equal(current()?.samples, previous);
     assert.deepEqual(
       paths,
-      [0, 3, 3, 3].map((seq) => `/api/metrics?since=${seq}`),
+      [0, 17, 18, 18, 19, 19].map((seq) => `/api/metrics?since=${seq}`),
     );
   } finally {
     metrics.pause(host);
