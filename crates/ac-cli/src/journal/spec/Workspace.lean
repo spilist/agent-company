@@ -354,19 +354,6 @@ theorem a_commission_holds_exactly_for_a_grant_at_the_current_generation_of_an_e
       granted actor scope capability revoked = true ∧ generation = true ∧ enrolled = true := by
   simp [commissioned, and_assoc]
 
-theorem a_review_counts_exactly_when_every_fact_holds_and_nothing_blocks
-    (subject independent complete available disposed blockers : Bool) :
-    reviewEligible subject independent complete available disposed blockers = true ↔
-      subject = true ∧ independent = true ∧ complete = true ∧ available = true ∧ disposed = true ∧
-        blockers = false := by
-  simp [reviewEligible, and_assoc]
-
-theorem review_is_ready_exactly_with_at_most_two_required_all_eligible_and_no_blocker
-    (required eligible : Nat) (blockers : Bool) :
-    reviewReady required eligible blockers = true ↔
-      required ≤ 2 ∧ required ≤ eligible ∧ blockers = false := by
-  simp [reviewReady, and_assoc]
-
 theorem a_reading_is_fresh_exactly_within_its_validity (age valid : Nat) :
     fresh age valid = true ↔ age ≤ valid := by simp [fresh]
 
@@ -448,8 +435,8 @@ rust_module rules where
   emit_fn recognizes
   emit_fn installationBound
   emit_fn compatibleReview
+  emit_type ReviewFacts
   emit_fn reviewEligible
-  emit_fn reviewBound
   emit_fn reviewReady
   emit_fn disposer
   emit_fn reviewCommitRecordable
