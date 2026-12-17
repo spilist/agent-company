@@ -71,7 +71,7 @@ pub(super) async fn snapshot(
             "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}",
             app.started, actor.0
         );
-        let tag = format!("\"{}\"", store::tag(&app.root, &view)?);
+        let tag = format!("\"{}\"", store::tag(&app.root, &view, app.revision())?);
         if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
             return Ok(json!({"tag": tag}));
         }
