@@ -65,6 +65,14 @@ test('a board and a conversation each have an address that survives reload, anot
     const html = { accept: 'text/html' };
     expect((await phone.request.get(`${root}api/nothing`, { headers: html })).status()).toBe(404);
     for (const accept of ['*/*', 'application/json']) expect((await phone.request.get(`${root}other/${thread}`, { headers: { accept } })).status()).toBe(404);
-    expect((await phone.request.get(`${root}_app/version.json`, { headers: html })).headers()['content-type']).toContain('json');
+    const version = await phone.request.get(`${root}_app/version.json`, { headers: html });
+    expect(version.headers()['content-type']).toContain('json');
+    const script = await phone.evaluate(() => performance.getEntriesByType('resource').find(e => e.name.includes('/_app/immutable/') && e.name.endsWith('.js'))!.name);
+    const asset = await phone.request.get(script, { headers: { 'accept-encoding': 'gzip' } });
+    expect(asset.headers()['content-encoding']).toBe('gzip');
+    expect(asset.headers()['cache-control']).toContain('immutable');
+    for (const response of [version, await phone.request.get(`${root}api/state`), await phone.request.get(`${root}_app/immutable/missing.js`, { headers: html })]) {
+      expect(response.headers()['cache-control']).toBe('no-store');
+    }
   } finally { await f.close(); }
 });

@@ -127,7 +127,7 @@ This reproduced the reported defect without a production merge.
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
 |---|---|---|---|
 | Require the current tested pair, merge identity and all six merge conditions | Lean [currentTest and manualClear](../../../crates/ac-cli/src/journal/spec/Landing.lean) | Already modeled | Translated rule comparison |
-| Route notices only to main and keep landing records out of delivery | Lean selectedFor and noticePending | Modeled recipient selection | Main and worker pending counts before and after acknowledgement |
+| Route notices only to main and keep landing records out of delivery | Lean selectedFor | Modeled recipient selection | Main and worker pending counts before and after acknowledgement |
 | Select the newest report-bound main review record, require original and exact evidence, classify its verdict | Lean reviewSlot, reviewCurrent, reviewPassed and reviewBlocked | Modeled alongside manualClear | Translated rules and workspace handoff |
 | Collect review and subsequent issue comments, decode the decision and notify main | Handwritten adapter | GitHub pagination, workspace JSON and notice delivery | Changed replies before reservation, main notice and pinned merge fixtures |
 | Apply pending questions, decision precedence and approval | Lean blocksLanding, latestDecision and decisionClear | Already modeled | Translated rule comparison |

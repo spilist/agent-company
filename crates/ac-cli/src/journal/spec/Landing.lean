@@ -41,19 +41,15 @@ theorem ineligible_question_keeps_earlier (earlier : Option Bool)
 
 def captureRoom (entries : Nat) : Bool := entries < 4
 
-def capturedTree (expected actual : Option String) : Bool :=
-  expected.isNone || expected == actual
+def capturedTree (expected actual : Option String) : Bool := expected.isNone || expected == actual
 
 def screenPath (web markdown workspaceTest : Bool) : Bool := web && !markdown && !workspaceTest
 
-def screensReady (web : Bool) (changed : Option Bool) : Bool :=
-  !web || changed.isSome
+def screensReady (web : Bool) (changed : Option Bool) : Bool := !web || changed.isSome
 
-def illustrated (changed : Option Bool) (attached : Bool) : Bool :=
-  !(changed == some true) || attached
+def illustrated (changed : Option Bool) (attached : Bool) : Bool := !(changed == some true) || attached
 
-def decisionClear (pending screen requested approved : Bool) : Bool :=
-  !pending && (!(screen || requested) || approved)
+def decisionClear (pending screen requested approved : Bool) : Bool := !pending && (!(screen || requested) || approved)
 
 /-- Main may decide only on its own question, written as main, with grounds, on this report,
 and with no commander message after the question. -/
@@ -130,8 +126,12 @@ theorem changed_pixels_need_a_choice (pending requested held unsettled : Bool) :
     installClear pending true requested held unsettled none none = false := by
   simp [installClear, decisionClear, installDecision]
 
-theorem routine_without_records_is_clear :
-    installClear false false false false false none none = true := by rfl
+theorem latest_screen_answer (prior main : Option Bool) (pending req held openQ attached chose : Bool) :
+    installClear pending true req held openQ
+      (latestDecision prior true false true true (illustrated (some true) attached && chose)) main =
+    (!pending && (attached && chose)) := by rfl
+
+theorem routine_without_records_is_clear : installClear false false false false false none none = true := by rfl
 
 /-- A hold is itself a choice. Only an outstanding installation choice without
 a pending question or a commander reservation belongs to main. -/
@@ -251,8 +251,7 @@ theorem serial_repair_requires_finding (held proven installed conflict blocker o
 it may re-enter the lane if its only blocker is main's missing choice and no other report already
 waits for main's choice on the current base. A moved base is known only from local Git; an unknown
 base keeps the wait. Re-entry builds a new integration, so no earlier approval applies to it. -/
-def serialParked (clear needsMain moved otherAwaiting : Bool) : Bool :=
-  !clear && !(needsMain && moved && !otherAwaiting)
+def serialParked (clear needsMain moved otherAwaiting : Bool) : Bool := !clear && !(needsMain && moved && !otherAwaiting)
 
 theorem serial_reentry_exactly (clear needsMain moved other : Bool) :
     serialParked clear needsMain moved other = false ↔
@@ -279,8 +278,7 @@ theorem recheck_requires_current_answer (c a v : Bool) :
 
 /-- Deliveries use journal sequence and turn zero. A claim follows all deliveries
 through the current sequence and breaks ties by durable claim order. -/
-def serialEarlier (seq turn other prior : Nat) : Bool :=
-  seq < other || (seq == other && turn < prior)
+def serialEarlier (seq turn other prior : Nat) : Bool := seq < other || (seq == other && turn < prior)
 
 def serialPrefer (parked empty : Bool) (priority previous : Nat) (earlier : Bool) : Bool :=
   !parked && (empty || previous < priority || (priority == previous && earlier))
@@ -303,6 +301,8 @@ theorem ready_then_answer_then_fresh (a b : Bool) :
 theorem claim_between_waiters_and_arrivals (p s t high last next : Nat)
     (hs : s ≤ high) (ht : t ≤ last) (hn : high < next) :
     serialPrefer false false p p (serialEarlier s t high (last+1)) = true ∧
+    serialPrefer false false p p (serialEarlier high (last+1) s t) = false ∧
+    serialPrefer false false p p (serialEarlier high (last+1) next 0) = true ∧
     serialPrefer false false p p (serialEarlier next 0 high (last+1)) = false := by
   simp [serialPrefer, serialEarlier] <;> omega
 
