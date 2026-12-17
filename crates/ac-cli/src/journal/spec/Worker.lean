@@ -54,24 +54,28 @@ theorem retry_waits_exactly_until_the_deadline (now deadline : Nat) :
     retryDue now deadline = false ↔ now < deadline := by
   simp [retryDue]
 
-/-- A ready task may be picked by the seat loop exactly when it is untaken, unheld and
-has no open predecessor question or automatic installation incident. No idle worker is required: a fresh mission with only
-ready work may still be picked. -/
-def seatCandidate (ready taken held predecessor routed incident : Bool) : Bool :=
-  ready && !taken && !held && !predecessor && routed && !incident
+/-- A ready task must also be released by its goal, have a usable route and be free of
+a take, hold, open predecessor question or automatic installation incident. -/
+def seatCandidate (ready taken held predecessor routed incident goalAllows : Bool) : Bool :=
+  ready && !taken && !held && !predecessor && routed && !incident && goalAllows
 
-theorem seat_candidate_excludes_automatic_incidents (ready taken held predecessor routed incident : Bool) :
-    seatCandidate ready taken held predecessor routed incident = true ↔
-      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧ routed = true ∧ incident = false := by
-  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;> cases incident <;> decide
+theorem seat_candidate_exact (ready taken held predecessor routed incident goalAllows : Bool) :
+    seatCandidate ready taken held predecessor routed incident goalAllows = true ↔
+      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧
+      routed = true ∧ incident = false ∧ goalAllows = true := by
+  simp [seatCandidate, and_assoc]
 
-/-- A task that is no candidate with a route, no open predecessor and no incident is no
-candidate under any predecessor, route or incident status, so a tick can rule it out from the journal alone. -/
-theorem favorable_facts_bound_every_candidate (ready taken held predecessor routed incident : Bool)
-    (h : seatCandidate ready taken held false true false = false) :
-    seatCandidate ready taken held predecessor routed incident = false := by
-  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;>
-    simp_all [seatCandidate]
+/-- Ask only what the journal can decide, granting every remaining condition. -/
+def seatPossible (ready taken held : Bool) : Bool :=
+  seatCandidate ready taken held false true false true
+
+/-- Before looking up the thread we may assume no hold. A known hold must be real. -/
+theorem favorable_facts_bound_every_candidate
+    (ready taken knownHeld held predecessor routed incident goalAllows : Bool)
+    (sound : knownHeld = true → held = true)
+    (h : seatPossible ready taken knownHeld = false) :
+    seatCandidate ready taken held predecessor routed incident goalAllows = false := by
+  cases ready <;> cases taken <;> cases knownHeld <;> simp_all [seatPossible, seatCandidate]
 
 /-- What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
 nothing. Landing priority applies within the repository. -/
@@ -407,6 +411,7 @@ rust_module rules where
   emit_fn seatSeconds
   emit_fn retryDue
   emit_fn seatCandidate
+  emit_fn seatPossible
   emit_type SeatAct "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn landingFull
   emit_fn seatAct

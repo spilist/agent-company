@@ -80,13 +80,19 @@ pub fn retry_due(now: u64, deadline: u64) -> bool {
     deadline <= now
 }
 
-/// A ready task may be picked by the seat loop exactly when it is untaken, unheld and
-/// has no open predecessor question or automatic installation incident. No idle worker is required: a fresh mission with only
-/// ready work may still be picked.
+/// A ready task must also be released by its goal, have a usable route and be free of
+/// a take, hold, open predecessor question or automatic installation incident.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn seat_candidate(ready: bool, taken: bool, held: bool, predecessor: bool, routed: bool, incident: bool) -> bool {
-    ((((ready && !taken) && !held) && !predecessor) && routed) && !incident
+pub fn seat_candidate(ready: bool, taken: bool, held: bool, predecessor: bool, routed: bool, incident: bool, goal_allows: bool) -> bool {
+    (((((ready && !taken) && !held) && !predecessor) && routed) && !incident) && goal_allows
+}
+
+/// Ask only what the journal can decide, granting every remaining condition.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn seat_possible(ready: bool, taken: bool, held: bool) -> bool {
+    seat_candidate(ready, taken, held, false, true, false, true)
 }
 
 /// What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
@@ -534,7 +540,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "seat_retry" => seat_retry(Case::read(&args[0])).show(),
         "seat_seconds" => seat_seconds(Case::read(&args[0])).show(),
         "retry_due" => retry_due(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "seat_candidate" => seat_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
+        "seat_candidate" => seat_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "seat_possible" => seat_possible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "landing_full" => landing_full(Case::read(&args[0])).show(),
         "seat_act" => seat_act(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "restart_key" => restart_key(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
