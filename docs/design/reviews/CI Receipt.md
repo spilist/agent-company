@@ -39,6 +39,17 @@ With a temporary home and the stand-in and system tools on the search path, both
 Matching second attempts still gave `skip=true`.
 The replay tests inconsistent inputs locally and makes no claim about their frequency on GitHub.
 
+## Completed steps
+
+At `0191ecea`, changing just the status of either receipt step to `in_progress` while keeping its successful conclusion still produced `skip=true`.
+The run and job checks covered both fields, but `unique_step` in `ci.rs:97–106` read only the conclusion.
+The successful fixtures in `ci_tests.rs:66–83` omitted step status entirely.
+Adding the contradictory step to the seed cases exposed the same gap in the reader shared by all three markers.
+
+Each marker must be unique, completed and successful.
+In the same local replay, an unfinished or absent status on either receipt step produced `run=true` in both outputs, and on the seed step it produced `seed=false`.
+Completed successes retained reuse and seeding.
+
 ## Cost of a match
 
 In the push run for 831 the plan and aggregate commands took 30 and 33 seconds even with all four suites skipped.

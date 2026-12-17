@@ -63,7 +63,8 @@ pub fn cases() -> Result {
         json!({"profile":"full","run":true,"skip":false,"seed":false})
     );
     assert_eq!(push("unknown", &other, true)["seed"], true);
-    let marked = json!({"name":"Scope self-test (seed Lean)","conclusion":"success"});
+    let step = |name: &str| json!({"name":name,"status":"completed","conclusion":"success"});
+    let marked = step("Scope self-test (seed Lean)");
     let mut response = json!({"total_count":1,"jobs":[{"name":"plan","run_id":8,
         "run_attempt":1,"head_sha":spec,"status":"completed","conclusion":"success","steps":[marked]}]});
     assert!(requested(&response, 8, &spec)?);
@@ -77,8 +78,9 @@ pub fn cases() -> Result {
     response["jobs"][0]["status"] = json!("completed");
     for steps in [
         json!([]),
-        json!([{"name":"Scope self-test","conclusion":"success"}]),
-        json!([{"name":"Scope self-test (seed Lean)","conclusion":"failure"}]),
+        json!([step("Scope self-test")]),
+        json!([{"name":"Scope self-test (seed Lean)","status":"completed","conclusion":"failure"}]),
+        json!([{"name":"Scope self-test (seed Lean)","status":"in_progress","conclusion":"success"}]),
         json!([marked, marked]),
     ] {
         response["jobs"][0]["steps"] = steps;
@@ -116,8 +118,7 @@ pub fn cases() -> Result {
                     json!({"total_count":1,"jobs":[{"name":"verify","conclusion":"success",
                         "run_id":id,"status":"completed",
                         "run_attempt":attempt,"head_sha":code,"steps":[
-                        {"name":format!("Verified tree {seen}"),"conclusion":"success"},
-                        {"name":recorded,"conclusion":"success"}
+                        step(&format!("Verified tree {seen}")),step(&recorded)
                     ]}]}),
                 )
             } else {

@@ -97,7 +97,10 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
 fn unique_step<'a>(steps: &'a [Value], prefix: &str) -> Option<&'a str> {
     let mut matches = steps.iter().filter_map(|s| {
         let value = s["name"].as_str()?.strip_prefix(prefix)?;
-        Some((value, s["conclusion"] == "success"))
+        Some((
+            value,
+            s["status"] == "completed" && s["conclusion"] == "success",
+        ))
     });
     match (matches.next(), matches.next()) {
         (Some((value, true)), None) => Some(value),
