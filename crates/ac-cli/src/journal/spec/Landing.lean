@@ -148,18 +148,18 @@ theorem notice_requires_missing_choice (p s r h u : Bool) (c m : Option Bool)
   obtain ⟨rfl, need, rfl, rfl, rfl, rfl⟩ := wake
   rcases need with a | a <;> simp [installClear, decisionClear, installDecision, a]
 
-def manualClear (currentReport decision mainGreen mergeable reviewed verified : Bool) : Bool :=
-  currentReport && decision && mainGreen && mergeable && reviewed && verified
+def manualClear (currentReport decision sameBase mergeable reviewed sameHead : Bool) : Bool :=
+  currentReport && decision && sameBase && mergeable && reviewed && sameHead
 
 theorem screen_needs_approval (pending requested : Bool) :
     decisionClear pending true requested false = false := by simp [decisionClear]
 
-theorem manual_requires_clearance (report decision green mergeable reviewed verified : Bool)
-    (h : manualClear report decision green mergeable reviewed verified = true) :
-    report = true ∧ decision = true ∧ green = true ∧ mergeable = true ∧
-      reviewed = true ∧ verified = true := by
-  simp [manualClear, and_assoc] at h
-  exact h
+theorem manual_clear_exactly (report decision base mergeable reviewed head : Bool) :
+    manualClear report decision base mergeable reviewed head = true ↔
+      report ∧ decision ∧ base ∧ mergeable ∧ reviewed ∧ head := by simp [manualClear, and_assoc]
+theorem only_choice_missing (r d b m v h : Bool) :
+    (manualClear r d b m v h = false ∧ manualClear r true b m v h = true) ↔
+      r ∧ ¬d ∧ b ∧ m ∧ v ∧ h := by cases d <;> simp [manualClear, and_assoc]
 
 /-- After exact request replay, only a matching authenticated receipt for the
 original main's comment can stand across a handoff. -/
