@@ -1,5 +1,10 @@
-use super::{Result, command, env, fs, pins, run};
-use std::{path::Path, thread};
+use super::{Result, command, fs, pins, run};
+use std::{
+    io::{self, Write},
+    path::Path,
+    sync::Mutex,
+    thread,
+};
 
 const DOMAINS: &[&str] = &[
     "docs",
@@ -44,13 +49,17 @@ pub fn each(action: &str) -> Result {
     Ok(())
 }
 
-fn model(dir: &str, name: &str, variant: Option<&str>) -> Result {
-    let id = variant.unwrap_or(name);
-    let tmp = env::current_dir()?.join(format!("target/tlc-tmp-{id}"));
-    fs::create_dir_all(&tmp)?;
-    let library = Path::new(dir).canonicalize()?;
+struct Model {
+    dir: String,
+    name: String,
+    variant: Option<String>,
+}
+
+fn model(Model { dir, name, variant }: Model) -> Result {
+    let tmp = tempfile::tempdir()?;
+    let library = Path::new(&dir).canonicalize()?;
     let mut tlc = command("java");
-    tlc.arg(format!("-Djava.io.tmpdir={}", tmp.display()))
+    tlc.arg(format!("-Djava.io.tmpdir={}", tmp.path().display()))
         .args([
             "-XX:+UseParallelGC",
             "-Xmx512m",
@@ -61,7 +70,7 @@ fn model(dir: &str, name: &str, variant: Option<&str>) -> Result {
             "-workers",
             if variant.is_some() { "1" } else { "2" },
             "-metadir",
-            &format!("target/tlc-{id}"),
+            &format!("{}/states", tmp.path().display()),
         ]);
     let path = library.join(format!("{name}.tla"));
     let Some(variant) = variant else {
@@ -77,10 +86,15 @@ fn model(dir: &str, name: &str, variant: Option<&str>) -> Result {
         .ok_or_else(|| format!("Missing expected invariant in {dir}/{config}"))?;
     let result = tlc.args(["-config", &config]).arg(path).output()?;
     let message = format!("Invariant {expected} is violated");
-    if ![result.stdout, result.stderr]
+    let streams = [result.stdout, result.stderr];
+    if !streams
         .iter()
         .any(|stream| String::from_utf8_lossy(stream).contains(&message))
     {
+        // TLC's own output, under the variant's name, is the evidence of what it found instead.
+        let mut stderr = io::stderr().lock();
+        writeln!(stderr, "{dir}/{config}: TLC output follows")?;
+        stderr.write_all(&streams.concat())?;
         return Err(format!("{dir}/{config}: TLC did not report {message}").into());
     }
     println!("{variant}: {message} as required");
@@ -102,18 +116,26 @@ fn files(dir: &str, suffix: &str) -> Result<Vec<String>> {
     Ok(names)
 }
 
-pub fn broken(dirs: &[&str]) -> Result {
-    for dir in dirs {
-        for variant in files(dir, ".cfg")? {
-            if let Some((name, _)) = variant.split_once('-') {
-                model(dir, name, Some(&variant))?;
-            }
+fn variants(dir: &str) -> Result<Vec<Model>> {
+    let mut jobs = Vec::new();
+    for variant in files(dir, ".cfg")? {
+        if let Some((name, _)) = variant.split_once('-') {
+            jobs.push(Model {
+                dir: dir.into(),
+                name: name.into(),
+                variant: Some(variant),
+            });
         }
     }
-    Ok(())
+    Ok(jobs)
 }
 
-fn domain_models(domain: &str) -> Result {
+pub fn broken(dirs: &[&str]) -> Result {
+    dirs.iter()
+        .try_for_each(|dir| variants(dir)?.into_iter().try_for_each(model))
+}
+
+fn domain_models(domain: &str) -> Result<Vec<Model>> {
     let dir = spec(domain);
     let names = files(&dir, ".tla")?;
     let expected: &[&str] = match domain {
@@ -141,33 +163,81 @@ fn domain_models(domain: &str) -> Result {
             return Err(format!("Missing {dir}/{name}.tla").into());
         }
     }
-    for name in names {
-        model(&dir, &name, None)?;
-    }
-    broken(&[&dir])
+    let mut jobs: Vec<_> = names
+        .into_iter()
+        .map(|name| Model {
+            dir: dir.clone(),
+            name,
+            variant: None,
+        })
+        .collect();
+    jobs.extend(variants(&dir)?);
+    Ok(jobs)
 }
 
 pub fn focused(domain: &str) -> Result {
-    if DOMAINS.contains(&domain) {
+    if domain
+        .split('/')
+        .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        || !Path::new("crates/ac-cli/src").join(domain).is_dir()
+    {
+        return Err("Expected a domain such as slots or workspace/duty".into());
+    }
+    // Journal emits into workspace, as mutation/items.rs also maps it.
+    let local = DOMAINS.contains(&domain) && domain != "journal";
+    if local {
         lake(domain)?;
         check(domain, "check-generated")?;
+    } else {
+        build()?;
+        each("check-generated")?;
     }
     if Path::new(&spec(domain)).is_dir() {
         pins::tlc()?;
-        domain_models(domain)?;
+        domain_models(domain)?.into_iter().try_for_each(model)?;
     }
-    DOMAINS
-        .iter()
-        .copied()
-        .filter(|other| *other != domain)
-        .try_for_each(lake)
+    let filter = format!("{}::", domain.replace('/', "::"));
+    if local {
+        super::rust_tests(&["--lib", "--", &filter], false)?;
+    } else {
+        // Journal's provider table carries its own refinement test.
+        let lib = [
+            "--lib",
+            "--",
+            &filter,
+            "every_translated_rule",
+            "refines_lean",
+        ];
+        super::rust_tests(&lib, false)?;
+    }
+    // A process test runs with each folder around its source and inside its module file.
+    let manifest = fs::read_to_string("crates/ac-cli/Cargo.toml")?;
+    let folder = format!("{domain}/");
+    let (mut name, mut tests) = ("", vec![]);
+    for line in manifest.lines() {
+        if line.starts_with('[') {
+            name = "";
+        } else if let Some(value) = line.strip_prefix("name = \"") {
+            name = value.trim_end_matches('"');
+        } else if let Some(path) = line.strip_prefix("path = \"src/") {
+            let module = format!("{}/", path.trim_end_matches(".rs\""));
+            if module.starts_with(&folder) || folder.starts_with(&module) {
+                tests.extend(["--test", name]);
+            }
+        }
+    }
+    if !tests.is_empty() {
+        super::rust_tests(&tests, false)?;
+    }
+    Ok(())
 }
 
-pub fn group(name: &str) -> Result {
+fn group_models(name: &str) -> Result<Vec<Model>> {
     match name {
         "journal" => {
-            domain_models("journal")?;
-            domain_models("slots")
+            let mut jobs = domain_models("journal")?;
+            jobs.extend(domain_models("slots")?);
+            Ok(jobs)
         }
         "conversations" => domain_models(name),
         "push" | "schedule" | "duty" => domain_models(&format!("workspace/{name}")),
@@ -175,23 +245,41 @@ pub fn group(name: &str) -> Result {
     }
 }
 
+pub fn group(name: &str) -> Result {
+    group_models(name)?.into_iter().try_for_each(model)
+}
+
 pub fn models() -> Result {
     pins::tlc()?;
+    let mut jobs = Vec::new();
+    for name in GROUPS {
+        jobs.extend(group_models(name)?);
+    }
+    // Start full searches first. Broken variants usually stop at a short counterexample.
+    jobs.sort_by_key(|job| job.variant.is_some());
+    let queue = Mutex::new(jobs.into_iter());
     thread::scope(|scope| {
         let workers: Vec<_> = (0..4)
-            .map(|i| {
-                scope.spawn(move || {
-                    GROUPS
-                        .iter()
-                        .skip(i)
-                        .step_by(4)
-                        .try_for_each(|name| group(name))
+            .map(|_| {
+                scope.spawn(|| {
+                    std::iter::from_fn(|| queue.lock().unwrap().next()).try_for_each(model)
                 })
             })
             .collect();
+        let mut failed = 0;
         for worker in workers {
-            worker.join().expect("TLC worker")?;
+            if let Err(error) = worker.join().expect("TLC worker") {
+                eprintln!("{error}");
+                failed += 1;
+            }
         }
-        Ok(())
+        let left = queue.lock().unwrap().len();
+        match failed {
+            0 => Ok(()),
+            n => Err(format!(
+                "{n} of 4 TLC workers stopped on the failures above; {left} jobs did not run"
+            )
+            .into()),
+        }
     })
 }
