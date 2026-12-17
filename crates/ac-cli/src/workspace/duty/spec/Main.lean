@@ -10,6 +10,8 @@ rust_module rules where
   emit_fn deferInvalid
   emit_fn retainRetiredBaseline
   emit_fn samplePaused
+  emit_fn sampleLimit
+  emit_fn sampleStart
   emit_fn retryFull
   emit_fn retryFrozen
   emit_type SampleAction

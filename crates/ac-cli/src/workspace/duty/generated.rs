@@ -167,8 +167,21 @@ pub fn sample_paused(paused: bool, configured: bool, transient: bool) -> bool {
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn retry_full(count: u64, limit: u64) -> bool {
-    limit <= count
+pub fn sample_limit() -> u64 {
+    500
+}
+
+/// The series is oldest first. Apply the count bound after age pruning.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn sample_start(count: u64) -> u64 {
+    count.saturating_sub(sample_limit())
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retry_full(count: u64) -> bool {
+    sample_limit() <= count
 }
 
 #[rustfmt::skip]
@@ -618,7 +631,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "defer_invalid" => defer_invalid(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retain_retired_baseline" => retain_retired_baseline(Case::read(&args[0])).show(),
         "sample_paused" => sample_paused(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "retry_full" => retry_full(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "sample_limit" => sample_limit().show(),
+        "sample_start" => sample_start(Case::read(&args[0])).show(),
+        "retry_full" => retry_full(Case::read(&args[0])).show(),
         "retry_frozen" => retry_frozen(Case::read(&args[0]), Case::read(&args[1])).show(),
         "sample_action" => sample_action(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "default_unknown_seconds" => default_unknown_seconds().show(),
