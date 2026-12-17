@@ -1,7 +1,6 @@
 pub use super::exit_summary::exit_summary;
 use super::{Result, client, fresh, slots};
 use serde_json::{Value, json};
-use std::path::Path as StdPath;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -400,9 +399,9 @@ pub(in crate::workspace) fn repository(view: &Value, task: &Value) -> Result<Str
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn record_exit_refusal(
-    files: &StdPath,
+    files: &Path,
     endpoint: &str,
-    starter: &StdPath,
+    starter: &Path,
     name: &str,
     acting: Option<&str>,
     view: &Value,
@@ -411,32 +410,32 @@ pub(super) fn record_exit_refusal(
     token: &str,
 ) -> bool {
     let counter_file = files.join("exit-refusals");
-    let previous: Value = fs::read_to_string(&counter_file)
+    let previous: Value = fs::read(&counter_file)
         .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or(json!(null));
-    let count = match (previous["reason"].as_str(), previous["count"].as_u64()) {
-        (Some(old), Some(n)) if old == reason => n + 1,
-        _ => {
-            let _ = clear_exit_blocked(endpoint, starter, name, acting, view);
-            1
-        }
-    };
-    let _ = fs::write(
-        &counter_file,
-        serde_json::to_string(&json!({"reason": reason, "count": count})).unwrap_or_default(),
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    let step = super::generated::exit_refusal(
+        &previous["reason"].as_str().map(str::to_owned),
+        previous["count"].as_u64(),
+        reason,
     );
-    if count >= 3 {
-        let _ = show_exit_blocked(endpoint, starter, name, acting, view, pane, reason, token);
-        return true;
+    if step.reset {
+        let _ = clear_exit_blocked(endpoint, starter, name, acting, view);
     }
-    false
+    let _ = fs::write(
+        counter_file,
+        json!({"reason": reason, "count": step.count}).to_string(),
+    );
+    if step.blocked {
+        let _ = show_exit_blocked(endpoint, starter, name, acting, view, pane, reason, token);
+    }
+    step.blocked
 }
 
 pub(super) fn clear_exit_refusals(
-    files: &StdPath,
+    files: &Path,
     endpoint: &str,
-    starter: &StdPath,
+    starter: &Path,
     name: &str,
     acting: Option<&str>,
     view: &Value,
