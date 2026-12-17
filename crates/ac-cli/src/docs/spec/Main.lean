@@ -3,6 +3,23 @@ import Translate
 
 open Lean AcDocs
 
+/- All three-edge cycles over absent, cross-scope and vocabulary choices, plus
+longer paths with matching and mismatched endpoints. -/
+open Relations in
+private def relationCases : List (List Edge) :=
+  let node := fun path => Endpoint.mk path none none
+  let edge := fun a b => Edge.mk (node a) (node b) Kind.dependsOn.name "context"
+  let choices := fun (e : Edge) =>
+    [[], [{e with scope := "other"}]] ++ vocabulary.map fun k => [{e with kind := k.name}]
+  let cycles := (choices (edge "a" "b")).flatMap fun ab =>
+    (choices (edge "b" "c")).flatMap fun bc =>
+      (choices (edge "c" "a")).map fun ca => ab ++ bc ++ ca
+  let chain := fun target =>
+    [{edge "a" "b" with target}, edge "b" "c", edge "c" "d", edge "d" "e"]
+  cycles ++ [chain (node "b"), chain {node "b" with revision := some "revision-one"},
+    chain {node "b" with fragment := some "a-section"}]
+
+
 rust_module translated where
   emit_fn sourceAllowed
   emit_fn workflowAllowed
@@ -52,24 +69,20 @@ def main (args : List String) : IO UInt32 := do
   | ["cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("docs", translated), ("build", buildRules)])).compress
     return 0
-  | ["eval", name] =>
-    let some profile := checkedProfiles.find? (fun profile => profile.name == name)
-      | throw (IO.userError "unknown document profile")
+  | ["eval"] =>
     let input ← (← IO.getStdin).readToEnd
-    let parsed ← IO.ofExcept (Json.parse input)
-    let docs ← IO.ofExcept parsed.getArr?
-    let results := docs.map fun doc =>
-      let metadata := if (doc.getObjValAs? Bool "present").toOption == some true then
-        some (doc.getObjValD "value") else none
-      toJson ((profile.failures metadata).map Rule.json)
-    (← IO.getStdout).putStrLn (Json.arr results).compress
+    let docs ← IO.ofExcept ((Json.parse input).bind Json.getArr?)
+    let cases := (docs.map some).push none
+    let results := checkedProfiles.map fun p =>
+      (p.name, cases.map fun metadata =>
+        (p.failures metadata).map fun r =>
+          Json.mkObj [("rule", toJson r.id), ("message", toJson r.message)])
+    (← IO.getStdout).putStrLn (toJson results).compress
     return 0
-  | ["eval-relations"] =>
-    let input ← (← IO.getStdin).readToEnd
-    let parsed ← IO.ofExcept (Json.parse input)
-    let graphs ← IO.ofExcept (fromJson? parsed : Except String (List (List Relations.Edge)))
-    (← IO.getStdout).putStrLn (toJson (graphs.map Relations.inferred)).compress
+  | ["relation-cases"] =>
+    let cases := relationCases.map fun base => (base, Relations.inferred base)
+    (← IO.getStdout).putStrLn (toJson cases).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | rules | ir | cases | eval metadata|adr|files | eval-relations"
+    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | rules | ir | cases | eval | relation-cases"
     return 2
