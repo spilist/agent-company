@@ -158,6 +158,8 @@ journalctl --user -u agent-company-workspace.service -f
 ```
 
 The supervisor publishes and checks one integration at a time against the current base.
+After a changed check, a completed screen capture, a changed installation fence or a clean finish, it can make [one immediate follow-up](<design/reviews/Serial Landing.md#resuming-after-progress>).
+The follow-up selects work again under a new lock. Pending CI and uncertain results keep the usual polling interval.
 During Verify, main can judge a complete external review while the integration keeps its turn.
 After a pass on a decision report, check both old and new paths for [screen inputs](#decision-and-merge).
 If no comparison is needed and the evidence is complete, record the [separate installation choice](#who-decides) for that integration now.

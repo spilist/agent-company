@@ -92,6 +92,29 @@ The first deployment drains the existing open integration PRs once: their saved 
 The lane does not close those branches; that remains an operator action.
 A report that loses eligibility while publishing (`serial::eligible` stops matching) releases the lane and may leave its integration PR open; the next merge also discards its saved check. Reconciliation of that orphan stays with the operator.
 
+## Resuming after progress
+
+The [clock](../../../crates/ac-cli/src/workspace/server/clock.rs) sleeps between passes even if the previous pass unlocked its next step.
+The [step](../../../crates/ac-cli/src/workspace/landing/step.rs) now signals progress after the transaction commits. A completed install also needs successful hold cleanup.
+The clock can make one extra call to the [supervisor](../../../crates/ac-cli/src/workspace/landing/supervisor.rs) before sleeping.
+That call takes the lock again, authenticates the current main and repeats selection, including the check for notices due after installation.
+It inherits no authority to merge or install. A pending check, an unreadable response and a repeated wait alone produce no signal.
+Losing a signal to a restart leaves the normal scan responsible for the saved state.
+
+The [process fixture](../../../crates/ac-cli/src/workspace/command_test/serial_queue.rs) used to erase publication requests after observing a completed installation.
+An immediate next publication could already have appended its request. The fixture reads the request for each turn from the complete sequence and checks its parents.
+On Linux the seven-turn case took 205 seconds before this change. With immediate follow-up, both that case and the closed-integration case finished in 180 seconds together.
+In a separate run, a temporary trace measured from a committed step or completed cleanup to the next configured call.
+All seven changed checks, one screen receipt, three new installation fences and three cleanups had a gap of one to two milliseconds.
+Eight pending CI readings and 22 in-flight waits kept gaps of at least two seconds.
+These are isolated observations with a simulated provider. They give no bound on a hosted run.
+
+The [screen builder](../../../crates/ac-cli/src/workspace/landing/screens/capture.rs) keeps the comparison checkout on one revision until both Cargo and the workspace build finish.
+The two revisions still run in order. Only success on both sides of a build allows copying the executable and assets.
+With the same checkout and output paths, fresh Cargo targets and cached packages, a local build took 33.7 seconds concurrently and 42.8 seconds serially.
+The executable and all 131 asset hashes matched. An isolated two-process probe required each program to observe the other starting.
+The serial implementation timed out. With the new order either command could fail while its sibling finished, and neither failure created a comparison output.
+
 ## Evidence
 
 A replay of the two parents of PR #285 with Git merge-tree produced the actual merged tree `84576e34`.
@@ -138,6 +161,7 @@ In the clean case the block requested a restart and the second shell read both e
 |---|---|---|
 | Eligible handoff, owner or oldest ready report, load, held attempt and repair | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) | The supervisor reads report order and the gate table under the writer transaction |
 | Publication lane, parked yield, rotation by journal sequence and claim order and lane release | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serialPrefer`/`serialRelease`, [checks](../../../crates/ac-cli/src/workspace/landing/checks.rs) and [supervisor](../../../crates/ac-cli/src/workspace/landing/supervisor.rs) | The selector reads each position by report key. Claim counts remain diagnostic |
+| Immediate follow-up | [Review.lean](../../../crates/ac-cli/src/journal/spec/Landing/Review.lean) `serialRescan` and `serial_rest_iff_unchanged` | Rust observes committed changes and bounds the extra call. The theorem covers the four inputs. |
 | One in-flight publication and a parked report not holding the lane | [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) | The concurrent, stale-ready and parked-lane variants violate OnePublication and ParkedNotHolding |
 | A parked decision waits only on its own base, re-enters for main's missing choice once main moves past it without reusing an approval, and at most one such re-entry awaits a choice per base | [Landing.lean](../../../crates/ac-cli/src/journal/spec/Landing.lean) `serialParked`, [SerialPublication.tla](../../../crates/ac-cli/src/journal/spec/SerialPublication.tla) with four reports, [stale](../../../crates/ac-cli/src/workspace/landing/stale.rs) and [checks](../../../crates/ac-cli/src/workspace/landing/checks.rs) | The reused-approval and unbounded variants violate NoStaleApproval and OneRequeuedAwaiting; StaleHasExit pins the re-entry guard and the server fixture shows the wait end; holds are fixed per behavior; the base relation is local Git ancestry; #587's pre-upgrade check without a receipt still preflights once on the current base before the rule applies |
 | CI outcome pending, failure or infra | [verify](../../../crates/ac-cli/src/workspace/landing/verify.rs) and Landing.lean `serialAction` | The workflow run, conclusion, run identity and failed job names come from the API, never from message text |
