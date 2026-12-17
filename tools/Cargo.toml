@@ -16,11 +16,20 @@ name = "landing-fixture"
 path = "landing-fixture.rs"
 test = false
 
+[features]
+default = ["tls"]
+tls = ["ureq/rustls"]
+
+[profile.ci-meta]
+inherits = "dev"
+debug = 0
+incremental = false
+
 [dependencies]
 rustix = { version = "=1.1.6", features = ["fs"] }
 serde_json = "=1.0.157"
 sha2 = "=0.10.9"
-ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
+ureq = { version = "=3.5.2", default-features = false }
 tempfile = "=3.27.0"
 
 [lints.rust]

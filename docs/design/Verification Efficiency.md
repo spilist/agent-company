@@ -21,6 +21,7 @@ The current workflow already caches Cargo artifacts and package downloads, and L
 
 ## Local verification
 
+The [runner](../../tools/xtask/main.rs) checks generated files before starting the [independent model and build checks](<reviews/Local Verification.md>).
 On a 36-CPU Linux host, one isolated run spent 276 seconds in the workspace command tests and another 252 seconds in Playwright.
 The local runner builds and checks the web application before overlapping Playwright with the Rust tests.
 Playwright reads the host debug executable and built assets while Cargo targets the explicit host triple in a separate output directory.

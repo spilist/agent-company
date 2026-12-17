@@ -39,6 +39,7 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
         .arg(root.join("assets"))
         // Consecutive upgrades can share a backup timestamp. Give each build a distinct prefix.
         .arg(format!("{build:012x}"))
+        .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();

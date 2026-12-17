@@ -1,2 +1,3 @@
 [alias]
 xtask = "run --quiet --locked --manifest-path tools/Cargo.toml --target-dir target/xtask --"
+xtask-meta = "run --quiet --locked --manifest-path tools/Cargo.toml --target-dir target/xtask --profile ci-meta --no-default-features --"

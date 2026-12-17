@@ -41,23 +41,24 @@ fn run(root: &Path, program: &str, args: &[&str], automatic: bool) -> Result<()>
 
 // Build in the comparison's own clone so the queue never waits for a work slot.
 fn build(root: &Path, out: &Path, automatic: bool) -> Result<()> {
-    run(
-        root,
-        "cargo",
-        &[
-            "build",
-            "--quiet",
-            "--locked",
-            "--bin",
-            "ac",
-            "--target-dir",
-            "target",
-        ],
-        automatic,
-    )?;
-    for args in [&["ci", "--ignore-scripts"][..], &["run", "workspace"]] {
-        run(&root.join("web"), "npm", args, automatic)?;
-    }
+    // The checkout stays on this revision until both builds have ended.
+    let args = [
+        "build",
+        "--quiet",
+        "--locked",
+        "--bin",
+        "ac",
+        "--target-dir",
+        "target",
+    ];
+    std::thread::scope(|scope| -> Result<()> {
+        let cli = scope.spawn(|| run(root, "cargo", &args, automatic).map_err(|e| e.to_string()));
+        let web = [&["ci", "--ignore-scripts"][..], &["run", "workspace"]]
+            .into_iter()
+            .try_for_each(|cmd| run(&root.join("web"), "npm", cmd, automatic));
+        cli.join().map_err(|_| "Screen build worker panicked")??;
+        web
+    })?;
     fs::create_dir(out)?;
     fs::copy(root.join("target/debug/ac"), out.join("ac"))?;
     let assets = out.join("workspace");
