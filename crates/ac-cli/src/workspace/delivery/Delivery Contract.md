@@ -23,6 +23,7 @@ A handoff or reopening preserves that judgment. Missing proof, a judgment during
 None of these exclusions records a read or changes what a worker must acknowledge before reporting.
 
 The [recipient rules](../../journal/spec/Delivery/Recipient.lean) use [binding history](main_history.sql) in request order.
+Each read rebuilds that history from its own snapshot, through the operation index the server installs at start, so no earlier read's history is reused.
 For a text still held by a former main, the evidence is either a hand acknowledgement of its exact digest during that tenure or a retained attempt on the same main route.
 A legacy hand acknowledgement without a digest cannot establish the text received and leaves the message eligible.
 The attempt must carry that message and digest, match the indexed attempt identity, thread, session and generation, and name the registered provider session.
