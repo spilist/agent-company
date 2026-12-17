@@ -398,8 +398,8 @@ pub fn reading_fresh(at_ms: u64, now_ms: u64, reset: Option<u64>) -> bool {
 /// retained older windows. Repeating a survey cannot renew that collection.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn service_missing(survey_current: bool, failure_current: bool) -> bool {
-    survey_current && failure_current
+pub fn service_missing(survey_current: bool, failure_at: Option<u64>, now_ms: u64) -> bool {
+    survey_current && failure_at.is_some_and(|t| reading_fresh(t, now_ms, None))
 }
 
 #[rustfmt::skip]
@@ -729,7 +729,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "pickup" => pickup(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "enabled_for_rotation" => enabled_for_rotation(Case::read(&args[0]), Case::read(&args[1])).show(),
         "reading_fresh" => reading_fresh(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "service_missing" => service_missing(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "service_missing" => service_missing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "refresh_due" => refresh_due(Case::read(&args[0])).show(),
         "eligible" => eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "quota_admits" => quota_admits(Case::read(&args[0]), Case::read(&args[1])).show(),

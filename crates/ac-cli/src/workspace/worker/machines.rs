@@ -272,11 +272,7 @@ impl Reading {
     }
 
     fn service_missing(&self, current: bool, at: u64) -> bool {
-        rules::service_missing(
-            current,
-            self.missing_cli_at
-                .is_some_and(|t| rules::reading_fresh(t, at, None)),
-        )
+        rules::service_missing(current, self.missing_cli_at, at)
     }
 }
 
