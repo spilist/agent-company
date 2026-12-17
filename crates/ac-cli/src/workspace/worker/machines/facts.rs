@@ -1,7 +1,7 @@
 //! What a host can tell about itself without a person: whether it can move to another network and
 //! how it is powered, plus what its operator declared once. Only enumerated values leave the host:
 //! no model, serial, battery, interface or network name, and no raw command output.
-use super::rules::{Mobility, observed_mobility};
+use super::rules::{Mobility, chassis_mobility, observed_mobility};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
@@ -84,14 +84,10 @@ impl Hardware {
     }
 }
 
-/// SMBIOS chassis types: portable (8-11, 14, 30-32) or fixed (3-7, 13, 15-17, 23-25, 28, 29).
-/// Others, such as 1 "Other" on a virtual machine, say nothing about moving.
 fn chassis(code: &str) -> Mobility {
-    match code.trim().parse::<u8>() {
-        Ok(8..=11 | 14 | 30..=32) => Mobility::Portable,
-        Ok(3..=7 | 13 | 15..=17 | 23..=25 | 28 | 29) => Mobility::Fixed,
-        _ => Mobility::Unknown,
-    }
+    code.trim()
+        .parse::<u8>()
+        .map_or(Mobility::Unknown, |c| chassis_mobility(c.into()))
 }
 
 /// Reads Linux sysfs under ROOT: a battery whose scope is `Device` powers a peripheral and is not

@@ -42,3 +42,20 @@ Their verdicts establish source readiness for the named scope, not human accepta
 
 The wording correction does not change runtime behavior or reopen either source verdict.
 Installation and current-revision CI remain separately required observations, not inferred from these passes.
+
+## Observing a refused retry
+
+At `dcf6590e`, [the delivery test](../../../crates/ac-cli/src/workspace/command_test/delivery.rs) failed at line 324 with one attempt where it expected none.
+The stand records a post before writing its HTTP response (lines 162–170).
+Even after that write, the client can still be between claiming the message and handling the refusal in [the store](../../../crates/ac-cli/src/workspace/delivery/store.rs) (lines 444–464).
+Only the [undo transaction](../../../crates/ac-cli/src/workspace/delivery/store/undo.rs) restores acknowledgements and removes the claim together.
+
+Two distinct refused posts establish a retry.
+The test must then observe an empty attempts array and check pending input and acknowledgements in that same snapshot.
+It uses the existing bounded wait as in the amendment and relief cases.
+The successful post follows a committed claim, and the reminder case checks the outgoing request, so neither depends on observing rollback.
+
+In a scratch checkout with a temporary home and a path restricted to Cargo and system tools, delaying the second refusal by 350 ms after releasing the stand lock reproduced the assertion.
+The same stimulus passed with the new wait.
+Making undo fail after the first refusal and shortening only the scratch rollback watchdog to four seconds produced the expected timeout.
+This demonstrates the ordering gap without establishing the precise scheduling of the original failure or any failure on a live pane.
