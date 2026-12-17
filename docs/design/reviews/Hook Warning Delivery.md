@@ -50,7 +50,7 @@ A main hook starting during a brief replacement should surface an outstanding re
 Main transcribed these production readings on the task. This review read no operational logs.
 The binary was identical before and after #792. This suggests, without showing, that the replacement itself caused the gap.
 Main reported a socket observation at 90 ms and a refused connection at 907 ms, and a median of 1.09 seconds over 56 cases.
-WAL contention is a separate matter.
+WAL is a separate matter.
 The taken-over commit 83d98f88 framed those cases as service stops timed to the listening message, and also reported one 3.85 second interval and startup recorded before listening; their source was not checked.
 
 ### Cause in code
@@ -67,9 +67,9 @@ Stop is exempt, so a failed tool call earlier in the same replacement cannot mak
 ### Direct observations
 
 The first trial for 83d98f88 used a disposable stand-in that closed the first connection after reading the request; the original hook warned at once and the change delivered the message.
-An independent second trial on synthetic records repeated it and is posted with its harness as evidence-trial-ws-proof-hook-gap-1217-1 on the task conversation.
+An independent second trial on synthetic records repeated it and is posted with its harness as evidence-trial-ws-proof-hook-gap-1217-1 on the task conversation, with the marker reset check as evidence-reset-ws-proof-hook-gap-1217-1.
 It compared main 5521490f, the rebased change c215b7d6 and the final change with the Stop exemption, through the Claude adapter with a temporary HOME, PATH and runtime directory.
-The final binary was rebuilt from the commit that added this section and matched the tested one byte for byte.
+The final binary was rebuilt after the last revision of this section, with code unchanged since 335881e4, and matched the tested one byte for byte.
 
 | Stimulus | Main | Final change |
 | --- | --- | --- |
@@ -77,8 +77,8 @@ The final binary was rebuilt from the commit that added this section and matched
 | Socket absent for 1700 or 2500 ms | Warned in about 20 ms | Warned at about 1621 ms |
 | First connection closed or reset after the request | Warned | The second read delivered the message in about 675 ms |
 | Late accept at 1000 ms, then a stall before headers or inside the body | Warned at once | Timed out at 2045 and 2043 ms |
-| A tool call fails across a 2200, 2500 or 3850 ms gap and Stop follows at 1.7 s | Stop warned in 20 ms, also with c215b7d6 | Delivered in 670 and 1625 ms; warned at 1620 ms for 3850 ms |
-| Six sequential hooks with no listener, then recovery | About 20 ms each | Tool calls took 1621 ms once, then about 20 ms; Stop took 1619 ms and warned; after one successful check a tool call bridged a 900 ms gap in 1620 ms |
+| A tool call fails across a 2200, 2500 or 3850 ms gap and Stop follows at about 1.7 s | Stop warned in 20 ms, also with c215b7d6 | Delivered in 670 and 1625 ms; warned at 1620 ms for 3850 ms |
+| Six sequential hooks with no listener, then recovery | About 20 ms each | Tool calls took 1621 ms once, then about 20 ms; Stop took 1619 ms and warned; after one successful check a tool call bridged a 900 ms gap, reading at 1618 and 1619 ms in two runs |
 | Lost claim response, also behind a 700 ms gap | One claim request; behind the gap the reply check failed and no claim was sent | One claim request in both cases |
 | HTTP 409 from the reply read or the claim | One request; the warning names HTTP 409 | Same |
 

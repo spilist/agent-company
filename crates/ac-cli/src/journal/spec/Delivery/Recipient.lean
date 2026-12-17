@@ -18,7 +18,7 @@ theorem selected_exactly_for_assignment_main_answer_or_return (assigned mainAnsw
 
 /-- Reconnect an interrupted read within its original two seconds. Times are
 absolute milliseconds since the first attempt, never a new request budget.
-The caller passes fresh at Stop or when no reply failure is remembered. -/
+The main session's hook passes fresh at Stop or when its error marker is empty. -/
 def hookRetry (route : String) (fresh : Bool) (elapsed : Nat) : Option Nat :=
   if route == "hook-replies" && fresh then
     if elapsed < 650 then some 650 else
