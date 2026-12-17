@@ -274,7 +274,8 @@ fn exercise_queue(close_first: bool) {
         if turn == 2 {
             // Fail each read once with Verify still active, in pass order. Only the lane holder
             // runs and a failed pass reads nothing more, so each next failure proves the holder
-            // resumed: a new holder would stop at its own lookup. The same run then resumes.
+            // resumed: a new holder would stop at its own lookup. Verify then succeeds at once: the
+            // review wait below needs that holder past the Verify read, and checks the lane there.
             for prefix in [
                 "pulls?",
                 "pulls/7",
@@ -287,11 +288,15 @@ fn exercise_queue(close_first: bool) {
                 });
                 fs::remove_file(root.join("read-failed")).unwrap();
             }
-            let before = pending();
-            wait(&root, "same Verify run resumed", || pending() > before);
-            assert_eq!(lane(), vec![current.to_owned()]);
-            assert_eq!(branches().lines().count(), turn + 1);
         }
+        // The supervisor prints a hold only when it changes; pending CI never shows this one.
+        let missing = || {
+            fs::read_to_string(root.join("server.stderr"))
+                .unwrap_or_default()
+                .matches("No complete Independent review")
+                .count()
+        };
+        let reviewed = missing();
         save(
             "jobs",
             json!({"total_count":2,"jobs":[{"name":"verify","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success",
@@ -307,11 +312,7 @@ fn exercise_queue(close_first: bool) {
         if turn == 2 {
             // The next external review has not arrived. The lane must stay with this report;
             // releasing it here would publish a second integration on the same base.
-            wait(&root, "review pending", || {
-                fs::read_to_string(root.join("server.stderr"))
-                    .unwrap_or_default()
-                    .contains("No complete Independent review")
-            });
+            wait(&root, "review pending", || missing() > reviewed);
             check_lane();
             save("comments", comments.clone());
         }
