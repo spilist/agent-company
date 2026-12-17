@@ -30,7 +30,7 @@ fn card(w: &Workspace, report: &str) -> Value {
 #[test]
 fn review_bound_to_head_refuses_inherited_approval() {
     let w = Workspace::new();
-    let document = discuss(&w, "original", "commander", "review-bound-fixture");
+    discuss(&w, "original", "commander", "review-bound-fixture");
     grant(
         &w,
         "delegation",
@@ -50,8 +50,7 @@ fn review_bound_to_head_refuses_inherited_approval() {
     let (head_a, head_b) = ("1".repeat(40), "2".repeat(40));
     w.apply("report-a","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"The fixture is at head A.","commit":head_a,"evidence":[{"reference":"fixture","observation":"Inspected head A."}]}));
     w.apply("task-proposal", "worker-a", proposal(&w, task, 2));
-    let bound = review(&w, task, "task-proposal", "fresh-intent", "intent");
-    let mut bound = bound;
+    let mut bound = review(&w, task, "task-proposal", "fresh-intent", "intent");
     bound["review"]["commit"] = json!(head_a);
     bound["review"]["receipt"] = json!("review-A");
     let review_receipt = w.apply("intent-review", "worker-a", bound);
@@ -119,39 +118,32 @@ fn review_bound_to_head_refuses_inherited_approval() {
         false
     );
     w.apply("task-proposal-b", "worker-a", proposal(&w, task, 2));
-    let stale = review(&w, task, "task-proposal-b", "stale-intent", "intent");
-    let mut stale = stale;
+    let mut stale = review(&w, task, "task-proposal-b", "stale-intent", "intent");
     stale["review"]["commit"] = json!(head_a);
     stale["review"]["receipt"] = json!("review-A3");
     w.reject("stale-head-review", "worker-a", stale);
-    // A review at the new head with no receipt is recorded but counts as unknown, not ready.
-    let no_receipt = review(&w, task, "task-proposal-b", "fresh-b1", "intent");
-    let mut no_receipt = no_receipt;
-    no_receipt["review"]["commit"] = json!(head_b);
-    let nr = w.apply("no-receipt-review", "worker-a", no_receipt);
+
+    let submit = |id, context, lens, receipt: Option<&str>| {
+        let mut r = review(&w, task, "task-proposal-b", context, lens);
+        r["review"]["commit"] = json!(head_b);
+        if let Some(id) = receipt {
+            r["review"]["receipt"] = json!(id);
+        }
+        w.apply(id, "worker-a", r)
+    };
+    // Supply the other lens first so the required count cannot mask a missing receipt.
+    submit(
+        "fresh-b-review",
+        "fresh-b2",
+        "state ownership",
+        Some("review-B"),
+    );
+    let nr = submit("no-receipt-review", "fresh-b1", "intent", None);
     assert_eq!(nr["result"]["eligible"], false);
-    w.reject(
-        "no-receipt-adoption",
-        "worker-a",
-        publish(&w, task, "task-proposal-b"),
-    );
-    // The new head with a receipt becomes ready and publishes.
-    let fresh = review(&w, task, "task-proposal-b", "fresh-b2", "state ownership");
-    let mut fresh = fresh;
-    fresh["review"]["commit"] = json!(head_b);
-    fresh["review"]["receipt"] = json!("review-B");
-    w.apply("fresh-b-review", "worker-a", fresh);
-    let fresh2 = review(&w, task, "task-proposal-b", "fresh-b3", "intent");
-    let mut fresh2 = fresh2;
-    fresh2["review"]["commit"] = json!(head_b);
-    fresh2["review"]["receipt"] = json!("review-B2");
-    w.apply("fresh-b-review-2", "worker-a", fresh2);
-    w.apply(
-        "task-adoption-b",
-        "worker-a",
-        publish(&w, task, "task-proposal-b"),
-    );
-    let _ = document;
+    let adopt = || publish(&w, task, "task-proposal-b");
+    w.reject("no-receipt-adoption", "worker-a", adopt());
+    submit("fresh-b-review-2", "fresh-b3", "intent", Some("review-B2"));
+    w.apply("task-adoption-b", "worker-a", adopt());
 }
 
 /// Reviews delivered before the report name the candidate head they read; they count on the card
@@ -161,7 +153,7 @@ fn review_bound_to_head_refuses_inherited_approval() {
 #[test]
 fn reviews_before_the_report_bind_to_the_head_it_names() {
     let w = Workspace::new();
-    let document = discuss(&w, "original", "commander", "pre-report-review");
+    discuss(&w, "original", "commander", "pre-report-review");
     grant(
         &w,
         "delegation",
@@ -179,6 +171,17 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
         .as_str()
         .unwrap()
         .to_owned();
+    let latest_report = || {
+        w.show()["journal"]["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == task)
+            .unwrap()["latest_report"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
     let (head_x, head_y) = ("3".repeat(40), "4".repeat(40));
     for context in [
         "intent",
@@ -224,15 +227,7 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
     assert!(card(&w, "anything").is_null());
     let expected = basis(&w, task)["task"]["expected"].clone();
     w.apply("report-x","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported head X.","commit":head_x,"evidence":[{"reference":"fixture","observation":"Inspected head X."}]}));
-    let report_x = w.show()["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()["latest_report"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let report_x = latest_report();
     assert_eq!(card(&w, &report_x)["status"], "pass");
     assert_eq!(card(&w, &report_x)["receipt"], "kept-intent");
     // A delivered block at the same head blocks the card until its finding is settled with evidence.
@@ -261,15 +256,7 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
     // A new head: the earlier reviews do not count for it, and its superseded head is refused.
     let expected = basis(&w, task)["task"]["expected"].clone();
     w.apply("report-y","worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported head Y.","commit":head_y,"evidence":[{"reference":"fixture","observation":"Inspected head Y."}]}));
-    let report_y = w.show()["journal"]["tasks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()["latest_report"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let report_y = latest_report();
     assert_eq!(card(&w, &report_y)["status"], "unknown");
     assert_eq!(card(&w, &report_x)["status"], "overruled");
     w.reject(
@@ -312,5 +299,4 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
         "worker-a",
         bound(&w, task, "after-y", "gitless", &head_y),
     );
-    let _ = document;
 }
