@@ -4,8 +4,8 @@
 //! The production store is copied read-only to a disposable directory outside the
 //! store, the installed build (`STORE/runtime/current`) serves the copy on a free
 //! loopback port, and `web/playwright.config.ts` captures six screens at phone and desktop
-//! widths plus the machine-checkable product rules. Nothing in the production
-//! store is written, and the production service is left running.
+//! widths plus the machine-checkable product rules. SQLite may update reader marks in the
+//! shared WAL index. Stored data and the running service are left alone.
 
 mod rules;
 use super::Result;
@@ -29,8 +29,9 @@ post-it, the file explorer and the company links index at 390x844 touch and
 Photographs and the rule list go to OUTDIR (default ./look-<date>).
 
 The copy lives in a temporary directory outside STORE and is removed when the
-command ends; the production store and the production service are never
-written or restarted. The capture script is web/playwright.config.ts of the ac checkout
+command ends. Stored data is preserved and the service stays running.
+SQLite may update reader marks in journal.sqlite3-shm.
+The capture script is web/playwright.config.ts of the ac checkout
 run from, or the directory named by AC_LOOK_WEB_DIR; run `cargo xtask web-bootstrap`
 there first, or the command says so and stops without touching anything.";
 
