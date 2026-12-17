@@ -218,7 +218,8 @@ pub(super) fn parked(
     if deliver {
         receive(w, root, &db, task, head);
     } else {
-        expire(&db, count == 1);
+        // Exercise malformed time only after delivery has checked oldest-first ordering.
+        expire(&db, count > 1);
     }
 }
 
