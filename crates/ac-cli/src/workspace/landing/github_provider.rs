@@ -379,8 +379,10 @@ pub(super) fn run_reviewer(reviewer: &Path, input: &Value) -> (String, String) {
     let verdict =
         super::generated::reviewer_verdict(&stated, blocked).unwrap_or_else(|| "unknown".into());
     let cause = cause.or_else(|| {
-        (!matches!(stated.as_deref(), Some("pass" | "blocker" | "unknown")))
-            .then(|| "검토자 verdict가 pass/blocker/unknown 중 하나가 아님".to_owned())
+        // The same vocabulary test as reviewerVerdict's first branch.
+        let answered =
+            super::generated::review_answered(&stated) || stated.as_deref() == Some("unknown");
+        (!answered).then(|| "검토자 verdict가 pass/blocker/unknown 중 하나가 아님".to_owned())
     });
     if let Some(cause) = cause {
         return (verdict, format!("검토 없음: {cause}"));

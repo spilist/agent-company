@@ -250,9 +250,9 @@ fn builtin_provider_flow(mode: u8) {
             poll("later passes", || (lookups() >= seen + 3).then_some(()));
         } else {
             // The verdict the supervisor acted on, with only this boundary unread. That an
-            // unknown verdict waits is landing/tests.rs's and Lean shaAction's to show; that an
-            // unanswered internal reviewer is unknown is Lean reviewerVerdict's and
-            // landing/tests.rs reviewer_process_output_reaches_the_proved_verdict's.
+            // unknown verdict waits is landing/tests.rs's and Lean shaAction's to show; that a
+            // failed or unreadable internal reviewer is unknown is Lean reviewerVerdict's and
+            // landing/review_tests.rs's. Mode 8 carries a non-pass internal verdict end to end.
             let (cause, other) = ("외부 검토 없음", "fake reviewer pass");
             poll(cause, || {
                 comments()?
@@ -276,7 +276,7 @@ fn builtin_provider_flow(mode: u8) {
         assert_request_phase(&w);
         return;
     }
-    if matches!(mode, 1 | 5 | 6 | 11) {
+    if matches!(mode, 1 | 5 | 6 | 8 | 11) {
         // A retry asks the reported work for repair through main's comment. The restart that
         // comment triggers names no cause; worker_resume_test runs it at the reported commit.
         let repair: String = poll("repair request", || {
@@ -306,7 +306,11 @@ fn builtin_provider_flow(mode: u8) {
             assert!(
                 repair.contains("독립 검토가 막았습니다")
                     && repair.contains("관찰된 주장")
-                    && repair.contains("Main blocked"),
+                    && repair.contains(if mode == 8 {
+                        "fake reviewer blocker"
+                    } else {
+                        "Main blocked"
+                    }),
                 "review blocker must be reported with reviewer detail: {repair}"
             );
             assert!(

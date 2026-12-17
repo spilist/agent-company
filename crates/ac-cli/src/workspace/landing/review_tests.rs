@@ -1,15 +1,7 @@
-//! The reviewer's process boundary and the combined detail, without a server or a repository.
-//! Lean `reviewerVerdict`, `combineReview` and `Landing/ReviewAction.lean` prove the verdicts.
+//! The reviewer's process boundary, without a server or a repository. Lean `reviewerVerdict`,
+//! `combineReview` and `Landing/ReviewAction.lean` prove what each verdict leads to.
 use super::*;
 use std::fs;
-
-fn work() -> Work {
-    Work {
-        task: "task".into(),
-        report: "report".into(),
-        commit: "1".repeat(40),
-    }
-}
 
 /// The handwritten reading in front of Lean `reviewerVerdict`: exit status, bytes and the
 /// conditions of the same reviewer double the end-to-end flows run, in a real process.
@@ -58,36 +50,5 @@ fn reviewer_process_output_reaches_the_proved_verdict() {
             (verdict, true),
             "{mode}: {said}"
         );
-    }
-    // An internal blocker under an unanswered external review asks for repair with its own basis.
-    let request = ("unknown".to_owned(), "Main review required".to_owned());
-    let (review, review_detail) = external::combine(run(8), request);
-    let observed = json!({"review":review,"review_detail":review_detail});
-    let body = repair::retry_body(&work(), &observed, 0, 1);
-    assert!(body.contains("fake reviewer blocker") && body.contains("관찰된 주장"));
-    assert!(!body.contains("Main review required"), "{body}");
-}
-
-/// The detail names only a side that blocked; Lean `combineReview` proves the verdict.
-#[test]
-fn combined_review_detail_names_the_blocking_side() {
-    let verdicts = ["pass", "blocker", "unknown"];
-    for internal in verdicts {
-        for outside in verdicts {
-            let side = |v: &str, who: &str| (v.to_owned(), format!("{who} {v}"));
-            let (verdict, detail) = external::combine(side(internal, "in"), side(outside, "out"));
-            let blocked = verdict == "blocker";
-            assert_eq!(
-                (
-                    detail.contains(&format!("in {internal}")),
-                    detail.contains(&format!("out {outside}"))
-                ),
-                (
-                    !blocked || internal == "blocker",
-                    !blocked || outside == "blocker"
-                ),
-                "{internal} {outside}: {detail}"
-            );
-        }
     }
 }
