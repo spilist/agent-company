@@ -5,7 +5,7 @@ use crate::{
     storage,
     workspace::{conversation, lifecycle, store, types::Thread},
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use std::cell::OnceCell;
 
@@ -55,20 +55,26 @@ pub(super) fn tell(
     work: &Work,
     check: &Value,
     main: &Main,
-) -> Result<()> {
+) -> Result<Option<u64>> {
     let id = key(work, check);
-    if !db
-        .prepare("SELECT 1 FROM workspace_comments WHERE id=?1")?
-        .exists([&id])?
-        && current(check, view, work, main)?
-    {
+    let age = db
+        .query_row(
+            "SELECT unixepoch('now') - unixepoch(recorded_at) FROM workspace_comments WHERE id=?1",
+            [&id],
+            |r| r.get::<_, Option<i64>>(0),
+        )
+        .optional()?;
+    if !current(check, view, work, main)? {
+        return Ok(None);
+    }
+    if age.is_none() {
         let text = format!(
             "Installation decision required for {} report {}. Review passed for integration {} on base {}. Check the evidence and record the separate installation choice per docs/Landing.md (Who decides).",
             work.task, work.report, check["head"], check["base"]
         );
         repair::notice(db, work, id, &text)?;
     }
-    Ok(())
+    Ok(age.unwrap_or(Some(0)).and_then(|n| n.try_into().ok()))
 }
 
 // As for ended duty posts, suppress obsolete notices before reserving delivery.

@@ -281,7 +281,6 @@ theorem recheck_requires_current_answer (c a v : Bool) :
 through the current sequence and breaks ties by durable claim order. -/
 def serialEarlier (seq turn other prior : Nat) : Bool :=
   seq < other || (seq == other && turn < prior)
-
 def serialPrefer (parked empty : Bool) (priority previous : Nat) (earlier : Bool) : Bool :=
   !parked && (empty || previous < priority || (priority == previous && earlier))
 
@@ -471,6 +470,7 @@ rust_module rules where
   emit_fn serialLoad
   emit_fn serialTurn
   emit_fn serialPriority
+  emit_fn serialYield
   emit_fn serialEarlier
   emit_fn serialPrefer
   emit_fn serialRelease

@@ -238,7 +238,7 @@ fn tick(
                     Err(error) => {
                         pass.reasons
                             .push(format!("Queue report {} held. {error}", work.report));
-                        None
+                        checks::Priority::Parked(None)
                     }
                 },
             )?;

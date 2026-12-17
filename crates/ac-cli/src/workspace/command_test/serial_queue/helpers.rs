@@ -218,6 +218,17 @@ pub(super) fn parked(
             == count as i64
     });
     wait(root, "installation notice", || notified(w, task, head));
+    // The real queue must leave fresh reports unclaimed while main can still answer.
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.publishing')=1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    db.execute("UPDATE workspace_comments SET recorded_at=datetime('now','-90 seconds') WHERE id GLOB 'install-needed-*'", []).unwrap();
     if deliver {
         receive(w, root, &db, task, head);
     }

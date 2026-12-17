@@ -1,8 +1,8 @@
 use super::*;
 use serde_json::json;
 
-fn ordinary(_: &Work, check: &Value) -> Option<u64> {
-    Some(default_rank(check))
+fn ordinary(_: &Work, check: &Value) -> Priority {
+    Priority::Eligible(default_rank(check))
 }
 
 fn queue(names: &[&str]) -> Vec<(String, Work)> {
@@ -210,8 +210,11 @@ fn five_report_ordering_experiment_counts_publications_and_wait() {
     // policy that always takes the oldest instead makes no progress at all.
     let mut items = queue(&names);
     let two_parked = |work: &Work, check: &Value| {
-        ordinary(work, check)
-            .filter(|_| !matches!(work.report.as_str(), "first-report" | "second-report"))
+        if matches!(work.report.as_str(), "first-report" | "second-report") {
+            Priority::Parked(None)
+        } else {
+            ordinary(work, check)
+        }
     };
     for name in &names[..2] {
         record(
