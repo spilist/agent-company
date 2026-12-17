@@ -300,8 +300,10 @@ fn an_id_that_cannot_pass_as_one_argument_offers_no_reader_and_keeps_every_other
     }
 }
 
-/// One opener's prompt store through the task's life, read by `task-sources` before and after
-/// each write: an input typed after the opening or in its second is never given as the nearest
+/// One terminal's prompt store through the task's life, read by `task-sources` before and after
+/// each write. The commander opened the task and has no registered terminal, so the terminal read
+/// is that of the task's route, fixture-worker-a, as the contract's fallback for an open says; the
+/// reader is worker-b. After each write: an input typed after the opening or in its second is never given as the nearest
 /// earlier one, an earlier utterance never stands in for a nearest row that cannot be placed, and
 /// a store that cannot be read stays unknown.
 #[test]
@@ -337,10 +339,10 @@ fn an_earlier_or_later_input_never_stands_in_for_the_nearest_one_before_the_open
     );
     assert!(terminal.get("read").is_none());
     assert_eq!(v["origin"]["words"], "verified");
-    // A first write that stopped before creating its table.
+    // A first write that stopped before creating its table: the missing-table case.
     std::fs::write(&path, b"").unwrap();
     unknown(&read(), "read_error");
-    // The worker holding the task types first; that is not the opener's terminal.
+    // The reading worker types first; that is not the read terminal.
     hook(state.path(), "fixture-worker-b", "the worker's own prompt");
     unknown(&read(), "hook_absent");
     let db = store(state.path());
@@ -352,7 +354,7 @@ fn an_earlier_or_later_input_never_stands_in_for_the_nearest_one_before_the_open
         .unwrap();
         db.last_insert_rowid().to_string()
     };
-    // An older hook generation's undated row alone, then the opener typing after the opening alone,
+    // An older hook generation's undated row alone, then the route typing after the opening alone,
     // each counts as captured input that cannot be placed before the opening.
     write("undated", None, None);
     unknown(&read(), "at_missing");
@@ -390,11 +392,11 @@ fn an_earlier_or_later_input_never_stands_in_for_the_nearest_one_before_the_open
     assert!((opened..=now).contains(&typed), "{opened} {typed} {now}");
     // Earlier inputs, written at chosen times and out of time order: the latest before the
     // opening second wins over a later-written older one, of a tie the later row whatever its
-    // words, and never the worker's own input of that second.
+    // words, and never the reading worker's input of that second.
     write("in the opening second", Some("/repo"), Some(opened));
     write("tie: first", Some("/repo"), Some(opened - 1));
     let nearest_id = write(
-        "<task-notification> pasted_content tie: second",
+        "<task-notification> tie: second, pasted_content",
         Some("/repo"),
         Some(opened - 1),
     );
@@ -409,7 +411,7 @@ fn an_earlier_or_later_input_never_stands_in_for_the_nearest_one_before_the_open
     assert_eq!(nearest["state"], "ready", "{v}");
     assert_eq!(
         nearest["text"],
-        "<task-notification> pasted_content tie: second"
+        "<task-notification> tie: second, pasted_content"
     );
     assert_eq!(
         (&nearest["authorship"], &nearest["relevance"]),
