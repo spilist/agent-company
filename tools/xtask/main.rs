@@ -77,18 +77,14 @@ fn cargo(args: &[&str]) -> Result {
     run(command("cargo").args(args))
 }
 
-fn ac() -> Command {
-    let mut cmd = command("cargo");
-    cmd.args(["run", "--locked", "--quiet", "--"]);
-    cmd
-}
-
 fn context() -> Result {
     prepare::own_tools()?;
-    run(ac().args(["conversations", "build-hook"]))
+    run(command(&ac()?).args(["conversations", "build-hook"]))
 }
 
-fn docs() -> Result {
+// Invoking via cargo run would pass AC package metadata to nested Cargo
+// builds and invalidate dependencies that track those environment variables.
+fn ac() -> Result<String> {
     let build = output(command("cargo").args([
         "build",
         "--locked",
@@ -104,7 +100,11 @@ fn docs() -> Result {
             binary = artifact["executable"].as_str().map(str::to_owned);
         }
     }
-    let binary = binary.ok_or("Cargo did not report the ac executable")?;
+    binary.ok_or_else(|| "Cargo did not report the ac executable".into())
+}
+
+fn docs() -> Result {
+    let binary = ac()?;
     for args in [
         "sources",
         "check docs .github .agents AGENTS.md README.md crates/ac-cli/src",
@@ -305,11 +305,11 @@ fn phase(name: &str, f: impl FnOnce() -> Result) -> Result {
 fn verify_suites(hosted: bool) -> Result {
     main_receiver::cases()?;
     phase("Hook tests", || hook::test(hosted))?;
-    phase("Context hook", context)?;
     let rust = || phase("Rust tests", || rust_tests(&[], hosted));
     if hosted {
         rust()?;
     } else {
+        phase("Context hook", context)?;
         phase("Clippy", clippy)?;
         web::checks()?;
         let browser = || web::playwright(false);
@@ -330,7 +330,7 @@ fn verify_suites(hosted: bool) -> Result {
 
 fn verify_docs() -> Result {
     phase("Documentation", docs)?;
-    run(ac()
+    run(command(&ac()?)
         .args(["company", "describe", "--json"])
         .stdout(Stdio::null()))?;
     phase("Structural checks", structural)
@@ -469,7 +469,7 @@ fn main() -> Result {
         }
         ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
         ["docs-verify"] => docs(),
-        ["mutation"] => run(ac().args(["mutation", "daily", ".worker"])),
+        ["mutation"] => run(command(&ac()?).args(["mutation", "daily", ".worker"])),
         ["ci-seed-request"] => ci::seed_request(),
         ["ci-plan"] => ci::plan(),
         ["ci-test"] => ci::cases(),
@@ -481,7 +481,9 @@ fn main() -> Result {
             isolation(true)?;
             verify_suites(true)
         }
-        ["ci-static"] => phase("Rust format", format_rust).and_then(|()| phase("Clippy", clippy)),
+        ["ci-static"] => phase("Rust format", format_rust)
+            .and_then(|()| phase("Context hook", context))
+            .and_then(|()| phase("Clippy", clippy)),
         ["ci-docs"] => {
             pins::bootstrap()?;
             verify_docs()

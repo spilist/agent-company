@@ -182,8 +182,8 @@ pub fn displaces_commander(replaces: bool, last_commander: bool, next_commander:
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn manual_clear(current_report: bool, decision: bool, main_green: bool, mergeable: bool, reviewed: bool, verified: bool) -> bool {
-    ((((current_report && decision) && main_green) && mergeable) && reviewed) && verified
+pub fn manual_clear(current_report: bool, decision: bool, same_base: bool, mergeable: bool, reviewed: bool, same_head: bool) -> bool {
+    ((((current_report && decision) && same_base) && mergeable) && reviewed) && same_head
 }
 
 /// After exact request replay, only a matching authenticated receipt for the
@@ -224,6 +224,13 @@ pub fn serial_priority(ready: bool, clear: bool, approved: bool, current: bool) 
     } else {
         0
     }
+}
+
+/// A recent request can defer only a fresh start, never an answer or a ready integration.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn serial_yield(priority: u64, age_seconds: u64) -> bool {
+    (priority == 0) && (age_seconds < 90)
 }
 
 /// Deliveries use journal sequence and turn zero. A claim follows all deliveries
@@ -590,6 +597,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "serial_load" => serial_load(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "serial_turn" => serial_turn(Case::read(&args[0]), Case::read(&args[1])).show(),
         "serial_priority" => serial_priority(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "serial_yield" => serial_yield(Case::read(&args[0]), Case::read(&args[1])).show(),
         "serial_earlier" => serial_earlier(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "serial_prefer" => serial_prefer(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "serial_release" => serial_release(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

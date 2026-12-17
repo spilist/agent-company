@@ -1,8 +1,8 @@
 use super::*;
 use serde_json::json;
 
-fn ordinary(_: &Work, check: &Value) -> Option<u64> {
-    Some(default_rank(check))
+fn ordinary(_: &Work, check: &Value) -> Priority {
+    Priority::Eligible(default_rank(check))
 }
 
 fn queue(names: &[&str]) -> Vec<(String, Work)> {
@@ -190,7 +190,11 @@ fn five_report_ordering_experiment_counts_publications_and_wait() {
         record(&db, work, &json!({"check":{"ready":false}})).unwrap();
     }
     select(&db, &mut items, false, |w, check| {
-        ordinary(w, check).filter(|_| check["ready"] != false)
+        if check["ready"] == false {
+            Priority::Parked(None)
+        } else {
+            ordinary(w, check)
+        }
     })
     .unwrap();
     assert_eq!(items.len(), 1);

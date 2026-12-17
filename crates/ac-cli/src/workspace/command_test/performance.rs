@@ -20,7 +20,9 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
     .unwrap();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     if delay_ms > 0 {
-        db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        // WAL readers can pass an exclusive transaction. Hold the file lock instead.
+        db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE")
+            .unwrap();
     } else {
         // The mock controller never opens the journal after stop() kills a writer.
         // Let SQLite recover before the installer measures through a read-only connection.
@@ -62,7 +64,8 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
         if !early_exit {
             std::thread::sleep(Duration::from_millis(delay_ms));
         }
-        db.execute_batch("ROLLBACK").unwrap();
+        // Exclusive locking mode retains the lock across rollback.
+        drop(db);
     }
     let out = process.wait_with_output().unwrap();
     assert!(

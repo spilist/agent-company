@@ -5,7 +5,7 @@ use crate::{
     storage,
     workspace::{conversation, lifecycle, store, types::Thread},
 };
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use std::cell::OnceCell;
 
@@ -55,20 +55,34 @@ pub(super) fn tell(
     work: &Work,
     check: &Value,
     main: &Main,
-) -> Result<()> {
+) -> Result<Option<u64>> {
     let id = key(work, check);
-    if !db
-        .prepare("SELECT 1 FROM workspace_comments WHERE id=?1")?
-        .exists([&id])?
-        && current(check, view, work, main)?
-    {
+    if !current(check, view, work, main)? {
+        return Ok(None);
+    }
+    let Some(recorded) = db
+        .query_row(
+            "SELECT recorded_at FROM workspace_comments WHERE id=?1",
+            [&id],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?
+    else {
         let text = format!(
             "Installation decision required for {} report {}. Review passed for integration {} on base {}. Check the evidence and record the separate installation choice per docs/Landing.md (Who decides).",
             work.task, work.report, check["head"], check["base"]
         );
         repair::notice(db, work, id, &text)?;
-    }
-    Ok(())
+        return Ok(Some(0));
+    };
+    // Relative SQLite times such as "now" would renew the wait on every pass.
+    Ok(
+        crate::workspace::task_time::timestamp(&recorded).and_then(|at| {
+            std::time::Duration::try_from(time::OffsetDateTime::now_utc() - at)
+                .ok()
+                .map(|age| age.as_secs())
+        }),
+    )
 }
 
 // As for ended duty posts, suppress obsolete notices before reserving delivery.
@@ -172,8 +186,12 @@ pub(super) fn installed(db: &Connection, actor: &str, task: &Value, work: &Work)
 
 /// Delivery types the notice only while the Board still reads the report as main's assessment:
 /// the report is current and installed, main judges it, and no question or recorded wait holds it.
+/// The notice builds the Board's own row (`board::work_row`, `GoalWork::hold_report`) and asks it
+/// (`GoalWork::assessing`). The row is never queued here, since only installed (`done`) rows are
+/// read: Board `an_installed_report_is_assessed_as_unqueued` proves a done queue step leaves the
+/// assessment unchanged, and the delivery test checks that the Board's queue reads `done` so.
 pub(in crate::workspace) fn refresh_assessments(db: &Connection, threads: &[Thread]) -> Result<()> {
-    use crate::workspace::board::{generated, object};
+    use crate::workspace::board;
     db.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS live_assessments(id TEXT PRIMARY KEY) WITHOUT ROWID;
         DELETE FROM live_assessments;",
@@ -204,38 +222,14 @@ pub(in crate::workspace) fn refresh_assessments(db: &Connection, threads: &[Thre
             continue;
         };
         if read.is_none() {
-            read = Some((
-                lifecycle::main_session(db)?,
-                conversation::questions(db, threads, None)?,
-            ));
+            let asked = conversation::questions(db, threads, None)?;
+            let asks = board::asks(threads, &asked);
+            read = Some((lifecycle::main_session(db)?, asked, asks));
         }
-        let (main, questions) = read.as_ref().unwrap();
-        // The same inputs as the Board's goal rows (`board::goals`, `apply_hold`, `queue_steps`).
-        let undecided = questions.iter().any(|q| {
-            let target = threads.iter().find(|t| t.id == q.question.thread);
-            let affects: Vec<_> = q.question.affects.iter().filter_map(object).collect();
-            generated::undecided(
-                &task,
-                &target.and_then(|t| object(&t.target)),
-                &affects,
-                q.state,
-            )
-        });
-        let Ok(wait) = manual::report_wait(questions, &task, &report, || {
-            let own: Vec<_> = threads.iter().filter(|t| t.id == task).cloned().collect();
-            Ok(json!(store::read_comments(db, &own)?))
-        }) else {
-            continue;
-        };
-        let held = wait.is_some();
-        let queued = supervisor::pending(Some("done"));
-        if generated::assessing(
-            main.as_deref() == Some(document.requirements().consumer.as_str()),
-            undecided,
-            held,
-            queued,
-            document.state.phase,
-        ) {
+        let (main, asked, asks) = read.as_ref().unwrap();
+        // The goal's repository names where a worker starts; it plays no part in the assessment.
+        let mut row = board::work_row(&document, &None, threads, asks, None);
+        if row.hold_report(db, asked, &report).is_ok() && row.assessing(main.as_deref()) {
             db.execute("INSERT INTO live_assessments VALUES(?1)", [id])?;
         }
     }

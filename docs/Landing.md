@@ -158,7 +158,10 @@ journalctl --user -u agent-company-workspace.service -f
 ```
 
 The supervisor publishes and checks one integration at a time against the current base.
-During Verify, main can read and judge a complete external review while the integration keeps its turn.
+During Verify, main can judge a complete external review while the integration keeps its turn.
+After a pass on a decision report, check both old and new paths for [screen inputs](#decision-and-merge).
+If no comparison is needed and the evidence is complete, record the [separate installation choice](#who-decides) for that integration now.
+Waiting for the installation notice can yield the turn and cost a new integration if another report advances main.
 The queue checks the changed files and the current review again after Verify succeeds. A new reply invalidates the earlier judgment.
 A report waiting on a decision or repair yields the publication lane to the next report; a run, merge or installation in flight keeps it.
 A pending decision waits on the base its integration was built on, and other reports are checked while it waits.
@@ -171,6 +174,9 @@ The queue knows main only from the primary checkout's last fetch, so a move made
 An unreadable fetched main keeps every such wait and appears in the logged holds.
 A ready report goes first.
 An explicit installation choice for the latest report with a current review and base gets one recheck before new reports.
+For the first 90 seconds after a still-current installation request to main, only fresh starts yield.
+The queue reuses the original notice time across restarts. A missing, invalid or future timestamp grants no wait.
+This gives main time to inspect the comparison without starting another Verify that can invalidate it. No approval is inferred.
 Within each group a new or replacement report joins in journal order.
 A claim moves that report behind all current waiters and ahead of later arrivals.
 Resuming a publication after restart keeps its position. Reports without a saved position start at their original delivery.

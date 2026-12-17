@@ -1,6 +1,63 @@
 use super::Workspace;
-use super::delivery::worker::{STARTER, register_starter};
+use super::delivery::worker::{AGENT, STARTER, git, register_starter};
+use super::delivery::{Overlord, until};
 use serde_json::{Value, json};
+use std::os::unix::fs::PermissionsExt;
+
+pub(super) fn project(root: &std::path::Path) -> std::path::PathBuf {
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    git(&project, &["init", "--quiet"]);
+    git(
+        &project,
+        &["commit", "--quiet", "--allow-empty", "--message", "First"],
+    );
+    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
+    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::write(
+        root.join("repositories.json"),
+        json!({"ac": project}).to_string(),
+    )
+    .unwrap();
+    std::fs::create_dir(root.join("codex-home")).unwrap();
+    std::fs::write(
+        root.join("codex-home/auth.json"),
+        json!({"tokens":{"account_id":"account-private"}}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("agents.json"),
+        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
+            .to_string(),
+    )
+    .unwrap();
+    std::fs::write(root.join("seat-enabled"), "").unwrap();
+    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    project
+}
+
+// Check the first changed board sample. Waiting for the expected reason hides bad ticks.
+pub(super) fn held_after(w: &Workspace, stand: &Overlord, previous: &str, expected: &str) -> Value {
+    until(expected, || {
+        let view = w.show();
+        assert!(
+            !stand.requested_window(),
+            "window requested despite {expected}"
+        );
+        let reason = view["seat"]["reason"].as_str()?;
+        let decision = reason.split(" (at ").next().unwrap();
+        if decision == previous {
+            return None;
+        }
+        assert!(
+            decision == expected
+                || (expected == "skip_error" && decision.starts_with("skip_error: ")),
+            "expected {expected}, saw {reason}"
+        );
+        Some(view)
+    })
+}
 
 pub(super) fn ready_task(w: &Workspace) {
     register_starter(w);

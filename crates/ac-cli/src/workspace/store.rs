@@ -224,9 +224,7 @@ pub(super) fn snapshot(
     );
     let (perf, installed) = super::perf::projection(root);
     let rev = installed.as_ref().map(|i| i.rev.as_str());
-    super::board::pulse(
-        rev, &questions, &comments, &mut goals, &every, &journal, &tx,
-    )?;
+    super::board::pulse(rev, &questions, asked, &mut goals, &every, &journal, &tx)?;
     let decisions = super::board::decisions(&journal, &every, asked);
     let mut conditions = standing(&tx, root)?;
     super::duty::attach(&tx, &mut conditions)?;
@@ -377,7 +375,7 @@ fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
     Ok(conditions)
 }
 
-pub fn tag(root: &Path, view: &str) -> Result<String> {
+pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     let conditions = serde_json::to_string(&standing(&tx, root)?)?;
@@ -407,8 +405,8 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
         })
         .collect::<Result<_>>()?;
     // Schedules and their samples change only with this journal revision.
-    let revision = storage::revision(root).map_or_else(
-        |_| format!("{:?}", std::time::SystemTime::now()),
+    let revision = revision.map_or_else(
+        || format!("{:?}", std::time::SystemTime::now()),
         |revision| revision.to_string(),
     );
     Ok(storage::digest(

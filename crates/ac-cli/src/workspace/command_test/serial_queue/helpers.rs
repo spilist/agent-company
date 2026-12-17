@@ -208,24 +208,42 @@ pub(super) fn parked(
     head: &str,
 ) {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let parked = "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.ready')=0";
     wait(root, "decision parked", || {
-        db.query_row(
-            "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.ready')=0",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .unwrap()
+        db.query_row(parked, [], |row| row.get::<_, i64>(0))
+            .unwrap()
             == count as i64
     });
     wait(root, "installation notice", || notified(w, task, head));
     if deliver {
         receive(w, root, &db, task, head);
+    } else {
+        // Exercise malformed time only after delivery has checked oldest-first ordering.
+        expire(&db, count > 1);
     }
+}
+
+fn expire(db: &rusqlite::Connection, malformed: bool) {
+    let claimed = "SELECT 1 FROM landing_checks WHERE json_extract(snapshot,'$.publishing')=1";
+    assert!(!db.prepare(claimed).unwrap().exists([]).unwrap());
+    db.execute("UPDATE workspace_comments SET recorded_at=CASE WHEN ?1 THEN 'now'
+        ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 seconds') END WHERE id GLOB 'install-needed-*'", [malformed]).unwrap();
 }
 
 fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str, head: &str) {
     use super::super::{Overlord, pane};
     w.stop();
+    let sql = "SELECT recorded_at FROM workspace_comments
+               WHERE thread=?1 AND id GLOB 'install-needed-*'";
+    let notice_time = || {
+        db.query_row(sql, [task], |r| r.get::<_, String>(0))
+            .unwrap()
+    };
+    let original = notice_time();
+    // Only a committed queue scan removes stale progress.
+    let marker =
+        "INSERT INTO landing_progress(task,report,status) VALUES('obsolete','old','active')";
+    db.execute(marker, []).unwrap();
     // Use the same parked report for the board and the next scheduled observation.
     assert_eq!(
         db.execute(
@@ -294,6 +312,12 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
             .count()
     };
     wait(root, "refusal undone", || pending(w) == 2);
+    let stale = "SELECT 1 FROM landing_progress WHERE task='obsolete'";
+    wait(root, "queue scan after restart", || {
+        !db.prepare(stale).unwrap().exists([]).unwrap()
+    });
+    assert_eq!(notice_time(), original);
+    expire(db, false);
     let repo = root.join("builtin-checkout");
     let origin = "refs/remotes/origin/main";
     let base = run(&repo, &["rev-parse", origin]);

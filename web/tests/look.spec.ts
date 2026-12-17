@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 const binary = resolve('../target/debug/ac');
 const assets = resolve('dist/workspace');
 
-/** Every file under root, by content hash; links by target, never followed. */
+/** Hash stored files including WAL, record link targets and check the transient WAL index by size. */
 async function digest(root: string): Promise<string[]> {
   const found: [string, string][] = [];
   async function walk(dir: string) {
@@ -17,6 +17,7 @@ async function digest(root: string): Promise<string[]> {
       const info = await lstat(path);
       if (info.isDirectory()) await walk(path);
       else if (info.isSymbolicLink()) found.push([path.slice(root.length), `-> ${await readlink(path)}`]);
+      else if (info.isFile() && dir === root && entry === 'journal.sqlite3-shm') found.push([path.slice(root.length), `size=${info.size}`]);
       else if (info.isFile()) found.push([path.slice(root.length), createHash('sha256').update(await readFile(path)).digest('hex')]);
     }
   }
@@ -38,7 +39,7 @@ async function company(f: Fixture, page: Page) {
   await page.goto(`${f.origin}/agent-company/`);
 }
 
-test('look captures the installed build on a disposable copy and leaves the store untouched', async ({ page }) => {
+test('look captures the installed build on a disposable copy and preserves stored data', async ({ page }) => {
   test.setTimeout(240000);
   const f = new Fixture();
   try {

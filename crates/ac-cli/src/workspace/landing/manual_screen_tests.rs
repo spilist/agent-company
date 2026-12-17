@@ -55,25 +55,41 @@ fn web_docs_and_workspace_tests_land_but_moving_code_out_needs_photographs() {
     fake(dir);
     let mut view = workspace();
     approve(&mut view);
+    let rejected = |view: &Value, file: Value, reason: &str| {
+        store(dir, "files", json!([file]));
+        let err = run(dir, view).unwrap_err().to_string();
+        assert!(err.contains(reason), "{err}");
+        assert!(!dir.join("hold").exists() && !dir.join("sent").exists());
+    };
+    let rename =
+        |new: &str, old: &str| json!({"filename":new,"previous_filename":old,"status":"renamed"});
+    let needs = format!("ac worker screens {TRIAL}");
     for (new, old) in [
         ("docs/Guide.md", "web/page.svelte"),
         ("web/tests/page.ts", "web/src/page.ts"),
         ("web/src/page.ts", "web/tests/page.ts"),
         ("web/page.svelte", "web/Guide.md"),
     ] {
-        store(
-            dir,
-            "files",
-            json!([{"filename":new,"previous_filename":old,"status":"renamed"}]),
-        );
-        let err = run(dir, &view).unwrap_err().to_string();
-        assert!(err.contains(&format!("ac worker screens {TRIAL}")), "{err}");
-        assert!(!dir.join("hold").exists() && !dir.join("sent").exists());
+        rejected(&view, rename(new, old), &needs);
     }
+    let routine = workspace();
+    let viewport = "vendor/overlord/web/src/viewport.ts";
+    rejected(
+        &routine,
+        json!({"filename":viewport,"status":"modified"}),
+        &needs,
+    );
+    rejected(&routine, rename("docs/Guide.md", viewport), &needs);
+    rejected(
+        &routine,
+        json!({"status":"renamed","filename":"docs/Guide.md","previous_filename":null}),
+        "previous_filename",
+    );
     files(
         dir,
         &[
             "web/Journal.md",
+            "vendor/overlord/web/Guide.md",
             "web/tests/phone-layout.spec.ts",
             "web/tests/comment-fixture.ts",
         ],
@@ -149,18 +165,22 @@ fn one_pixel_requires_the_difference_on_the_latest_approval() {
         assert_eq!(&data[start..start + 3], &[212, 0, 72]);
     }
     let mut view = workspace();
-    let blocked = |view: &Value| {
-        let error = run(dir, view).unwrap_err().to_string();
-        assert!(error.contains("decision clear=false"), "{error}");
-        assert!(!dir.join("hold").exists() && !dir.join("sent").exists());
-    };
-    blocked(&view);
     approve(&mut view);
-    let plain = view["questions"][0].clone();
     view["questions"][0]["images"] = json!([id]);
-    view["questions"].as_array_mut().unwrap().push(plain);
-    blocked(&view);
-    view["questions"].as_array_mut().unwrap().reverse();
+    // latest_screen_answer assumes an exact attachment check. A different image must not count.
+    let mut later = view["questions"][0].clone();
+    later["id"] = json!("later");
+    later["answer"] = json!("later-yes");
+    later["images"] = json!([crate::storage::digest(b"another photograph")]);
+    view["questions"].as_array_mut().unwrap().push(later);
+    view["comments"].as_array_mut().unwrap().push(
+        json!({"thread":"task","actor":"commander","id":"later-yes","sequence":2,"body":format!("Install {HEAD}")}),
+    );
+    let error = run(dir, &view).unwrap_err().to_string();
+    assert!(error.contains("decision clear=false"), "{error}");
+    assert!(!dir.join("hold").exists() && !dir.join("sent").exists());
+    view["questions"][0]["images"] = Value::Null;
+    view["questions"][1]["images"] = json!([id]);
     assert_eq!(
         run(dir, &view).unwrap()["screens"]["outcome"],
         "visible change"
@@ -208,12 +228,17 @@ fn routine_integration_needs_the_illustrated_answer_for_changed_pixels() {
     view["journal"]["tasks"][0]["reports"][0]["commit"] = json!(TRIAL);
     blocked(&view);
     approve(&mut view);
-    blocked(&view);
+    // Use the same measured evidence for the missing attachment at the JSON boundary.
+    // changed_pixels_need_a_choice covers the no-choice cases for both submit paths.
+    let current = report(&view, "task").unwrap();
+    assert!(!decision_for(&view, "task", current, &evidence, false, HEAD).unwrap());
     view["questions"][0]["images"] = json!([evidence["images"][0]["id"]]);
     view["comments"][0]["body"] = json!(format!("Install {TRIAL}"));
     blocked(&view);
     view["comments"][0]["body"] = json!(format!("Install {HEAD}"));
-    assert_eq!(submit_view(&view).unwrap()["screens"], evidence);
+    let result = submit_view(&view).unwrap();
+    assert_eq!(result["merged"], MERGED);
+    assert_eq!(result["screens"], evidence);
 }
 
 #[test]
@@ -241,54 +266,4 @@ fn stale_and_incomplete_evidence_never_clear_a_web_change() {
     fs::remove_file(file).unwrap();
     assert!(run(dir, &workspace()).is_err());
     assert!(!dir.join("hold").exists() && !dir.join("sent").exists());
-}
-
-#[test]
-fn renamed_document_with_missing_source_cannot_hide_web_code() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    store(
-        dir,
-        "files",
-        json!([{"status":"renamed","filename":"docs/Guide.md","previous_filename":null}]),
-    );
-    let result = run(dir, &workspace());
-    assert!(
-        !dir.join("hold").exists() && !dir.join("sent").exists(),
-        "{result:?}"
-    );
-    assert!(
-        result
-            .unwrap_err()
-            .to_string()
-            .contains("previous_filename")
-    );
-}
-
-#[test]
-fn vendored_viewport_and_moves_require_a_comparison() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path();
-    fake(dir);
-    let viewport = "vendor/overlord/web/src/viewport.ts";
-    for file in [
-        json!({"filename":viewport,"status":"modified"}),
-        json!({"filename":"docs/Guide.md","status":"renamed","previous_filename":viewport}),
-    ] {
-        store(dir, "files", json!([file]));
-        let result = run(dir, &workspace());
-        assert!(
-            !dir.join("hold").exists() && !dir.join("sent").exists(),
-            "{result:?}"
-        );
-        assert!(
-            result
-                .unwrap_err()
-                .to_string()
-                .contains("ac worker screens")
-        );
-    }
-    files(dir, &["vendor/overlord/web/Guide.md"]);
-    assert_eq!(run(dir, &workspace()).unwrap()["merged"], MERGED);
 }

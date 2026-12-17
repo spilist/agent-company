@@ -32,4 +32,12 @@ theorem alternative_review_requires_empty_wait (sameRevision allEmpty : Bool) (e
 theorem alternative_review_opens_at_twenty_minutes :
     alternativeReview true true 1200000 = true := by decide
 
+/-- A recent request can defer only a fresh start, never an answer or a ready integration. -/
+def serialYield (priority ageSeconds : Nat) : Bool :=
+  priority == 0 && ageSeconds < 90
+
+theorem yield_only_fresh (priority age : Nat) :
+    serialYield priority age = true ↔ priority = 0 ∧ age < 90 := by
+  simp [serialYield]
+
 end AcLanding

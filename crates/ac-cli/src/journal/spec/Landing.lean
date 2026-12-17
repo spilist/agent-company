@@ -41,19 +41,15 @@ theorem ineligible_question_keeps_earlier (earlier : Option Bool)
 
 def captureRoom (entries : Nat) : Bool := entries < 4
 
-def capturedTree (expected actual : Option String) : Bool :=
-  expected.isNone || expected == actual
+def capturedTree (expected actual : Option String) : Bool := expected.isNone || expected == actual
 
 def screenPath (web markdown workspaceTest : Bool) : Bool := web && !markdown && !workspaceTest
 
-def screensReady (web : Bool) (changed : Option Bool) : Bool :=
-  !web || changed.isSome
+def screensReady (web : Bool) (changed : Option Bool) : Bool := !web || changed.isSome
 
-def illustrated (changed : Option Bool) (attached : Bool) : Bool :=
-  !(changed == some true) || attached
+def illustrated (changed : Option Bool) (attached : Bool) : Bool := !(changed == some true) || attached
 
-def decisionClear (pending screen requested approved : Bool) : Bool :=
-  !pending && (!(screen || requested) || approved)
+def decisionClear (pending screen requested approved : Bool) : Bool := !pending && (!(screen || requested) || approved)
 
 /-- Main may decide only on its own question, written as main, with grounds, on this report,
 and with no commander message after the question. -/
@@ -130,8 +126,12 @@ theorem changed_pixels_need_a_choice (pending requested held unsettled : Bool) :
     installClear pending true requested held unsettled none none = false := by
   simp [installClear, decisionClear, installDecision]
 
-theorem routine_without_records_is_clear :
-    installClear false false false false false none none = true := by rfl
+theorem latest_screen_answer (prior main : Option Bool) (pending req held openQ attached chose : Bool) :
+    installClear pending true req held openQ
+      (latestDecision prior true false true true (illustrated (some true) attached && chose)) main =
+    (!pending && (attached && chose)) := by rfl
+
+theorem routine_without_records_is_clear : installClear false false false false false none none = true := by rfl
 
 /-- A hold is itself a choice. Only an outstanding installation choice without
 a pending question or a commander reservation belongs to main. -/
@@ -148,18 +148,18 @@ theorem notice_requires_missing_choice (p s r h u : Bool) (c m : Option Bool)
   obtain ⟨rfl, need, rfl, rfl, rfl, rfl⟩ := wake
   rcases need with a | a <;> simp [installClear, decisionClear, installDecision, a]
 
-def manualClear (currentReport decision mainGreen mergeable reviewed verified : Bool) : Bool :=
-  currentReport && decision && mainGreen && mergeable && reviewed && verified
+def manualClear (currentReport decision sameBase mergeable reviewed sameHead : Bool) : Bool :=
+  currentReport && decision && sameBase && mergeable && reviewed && sameHead
 
 theorem screen_needs_approval (pending requested : Bool) :
     decisionClear pending true requested false = false := by simp [decisionClear]
 
-theorem manual_requires_clearance (report decision green mergeable reviewed verified : Bool)
-    (h : manualClear report decision green mergeable reviewed verified = true) :
-    report = true ∧ decision = true ∧ green = true ∧ mergeable = true ∧
-      reviewed = true ∧ verified = true := by
-  simp [manualClear, and_assoc] at h
-  exact h
+theorem manual_clear_exactly (report decision base mergeable reviewed head : Bool) :
+    manualClear report decision base mergeable reviewed head = true ↔
+      report ∧ decision ∧ base ∧ mergeable ∧ reviewed ∧ head := by simp [manualClear, and_assoc]
+theorem only_choice_missing (r d b m v h : Bool) :
+    (manualClear r d b m v h = false ∧ manualClear r true b m v h = true) ↔
+      r ∧ ¬d ∧ b ∧ m ∧ v ∧ h := by cases d <;> simp [manualClear, and_assoc]
 
 /-- After exact request replay, only a matching authenticated receipt for the
 original main's comment can stand across a handoff. -/
@@ -279,7 +279,6 @@ theorem recheck_requires_current_answer (c a v : Bool) :
 /-- Deliveries use journal sequence and turn zero. A claim follows all deliveries
 through the current sequence and breaks ties by durable claim order. -/
 def serialEarlier (seq turn other prior : Nat) : Bool := seq < other || (seq == other && turn < prior)
-
 def serialPrefer (parked empty : Bool) (priority previous : Nat) (earlier : Bool) : Bool :=
   !parked && (empty || previous < priority || (priority == previous && earlier))
 
@@ -471,6 +470,7 @@ rust_module rules where
   emit_fn serialLoad
   emit_fn serialTurn
   emit_fn serialPriority
+  emit_fn serialYield
   emit_fn serialEarlier
   emit_fn serialPrefer
   emit_fn serialRelease

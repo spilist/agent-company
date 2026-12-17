@@ -134,7 +134,7 @@ jobs:
           node: 'true'
       - name: Documentation and structural checks
         run: cargo xtask ci-docs
-      - name: Rust formatting and Clippy
+      - name: Rust formatting, context hook and Clippy
         if: needs.plan.outputs.profile != 'docs-only'
         run: cargo xtask ci-static
 
