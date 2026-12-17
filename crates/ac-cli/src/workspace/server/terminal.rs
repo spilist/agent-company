@@ -171,9 +171,7 @@ fn create(app: &App, input: &Open) -> Result<Value> {
         && response.status().is_success()
         && let Ok(body) = response.body_mut().read_json::<Value>()
         && let Some(pane) = body["pane"].as_str()
-        && pane
-            .strip_prefix('%')
-            .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()))
+        && crate::workspace::delivery::overlord::pane_id(pane)
     {
         db.execute(
             "UPDATE workspace_terminal_openings SET status='opened',host=?2,pane=?3 WHERE key=?1",
