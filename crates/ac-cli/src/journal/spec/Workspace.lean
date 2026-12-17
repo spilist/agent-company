@@ -2,6 +2,7 @@ import Lean
 import Translate
 import Workspace.Answers
 import Workspace.Reviews
+import Workspace.Requests
 namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
@@ -450,6 +451,7 @@ rust_module rules where
   emit_fn partitionComplete
   emit_fn partitionDestination
   emit_fn historicalSourceKnown
+  emit_fn replays
   emit_type Source
   emit_type Identity
   emit_fn identity

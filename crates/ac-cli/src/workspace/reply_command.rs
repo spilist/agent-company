@@ -244,41 +244,6 @@ fn ask_same_thread_same_text_without_key_creates_one_decision() {
 }
 
 #[test]
-fn ask_keyed_retry_after_an_answer_does_not_open_a_second_decision() {
-    let w = Workspace::new();
-    w.open();
-    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    commissioned(&w);
-    let send = || {
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "ask", &thread, "Keyed ask body?"])
-            .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
-            .env("AC_SESSION_CREDENTIAL", w.credential("worker-a"))
-            .env("AC_REPLY_KEY", "ask-keyed-1")
-            .output()
-            .unwrap()
-    };
-    success(send());
-    let state = w.show();
-    let qid = state["questions"][0]["id"].as_str().unwrap().to_owned();
-    let basis = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread)
-        .unwrap()["basis"]
-        .clone();
-    w.apply("answer1", "commander", json!({"operation":"answer","thread":thread,"question":qid,"basis":basis,"body":"Answer yes","images":null}));
-    success(send());
-    let state = w.show();
-    assert_eq!(
-        state["questions"].as_array().unwrap().len(),
-        1,
-        "keyed retry after the answer returns the landed question: {state}"
-    );
-}
-
-#[test]
 fn ask_supersedes_replaces_even_with_the_same_text() {
     let w = Workspace::new();
     w.open();
@@ -352,37 +317,6 @@ fn ask_without_manage_is_refused_identically_to_a_direct_question() {
         .unwrap();
     assert!(!ask.status.success(), "ask inherits the question guards");
     assert!(w.show()["questions"].as_array().unwrap().is_empty());
-}
-
-#[test]
-fn ask_keyed_retry_after_a_basis_move_returns_the_landed_question() {
-    let w = Workspace::new();
-    w.open();
-    let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    commissioned(&w);
-    let send = || {
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "ask", &thread, "Moved while asking?"])
-            .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
-            .env("AC_SESSION_CREDENTIAL", w.credential("worker-a"))
-            .env("AC_REPLY_KEY", "ask-keyed-stale")
-            .output()
-            .unwrap()
-    };
-    success(send());
-    // A comment moves the conversation basis under the landed ask.
-    w.apply(
-        "noise",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"A comment moves the basis"}),
-    );
-    success(send());
-    let state = w.show();
-    assert_eq!(
-        state["questions"].as_array().unwrap().len(),
-        1,
-        "a basis-moved keyed retry returns the landed question: {state}"
-    );
 }
 
 #[path = "ask_keys_test.rs"]
