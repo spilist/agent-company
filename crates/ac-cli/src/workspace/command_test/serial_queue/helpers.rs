@@ -210,9 +210,9 @@ pub(super) fn parked(
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     let parked = "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.ready')=0";
     wait(root, "decision parked", || {
-        db.query_row(parked, [], |row| row.get::<_, usize>(0))
+        db.query_row(parked, [], |row| row.get::<_, i64>(0))
             .unwrap()
-            == count
+            == count as i64
     });
     wait(root, "installation notice", || notified(w, task, head));
     if deliver {
