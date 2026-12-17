@@ -69,6 +69,9 @@ export function recordState(page: Page) {
   return reads;
 }
 
+// Synthetic board changes use the same refresh as the three-second poll.
+export const wake = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
+
 export class Fixture {
   directory = '';
   store = '';
