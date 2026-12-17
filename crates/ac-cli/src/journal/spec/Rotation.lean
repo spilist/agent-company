@@ -112,9 +112,12 @@ theorem a_free_route_starts_without_known_go_balance :
 positive Go balance; exhausted or unknown keeps the worker on the free model alone. -/
 def goFallback (freeRoute positive : Bool) : Bool := freeRoute && positive
 
-theorem fallback_needs_known_positive_go (freeRoute positive : Bool) :
-    goFallback freeRoute positive = true → positive = true := by
-  cases freeRoute <;> cases positive <;> decide
+theorem entry_fallback_iff (freeRoute selectedPositive entryPositive : Bool)
+    (atMs nowMs : Nat) (reset : Option Nat) :
+    goFallback (goFallback freeRoute selectedPositive) (entryPositive && readingFresh atMs nowMs reset) = true ↔
+      freeRoute = true ∧ selectedPositive = true ∧ entryPositive = true ∧
+      nowMs ≤ atMs + 1200000 ∧ atMs ≤ nowMs + 120000 ∧ ∀ t ∈ reset, nowMs < t := by
+  simp [goFallback, reading_fresh_iff, and_assoc]
 
 /-- A CLI that needs a model route is offered only with one. An older peer reports no route
 for OpenCode and would run its built-in Go default, so it is never chosen automatically. -/
