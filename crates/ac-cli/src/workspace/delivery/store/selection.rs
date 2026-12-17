@@ -58,7 +58,11 @@ AND NOT retire_notice(c.latest<>0,
           AND json_extract(r.receipt,'$.result.verdict.verdict')='reject'
     ) END,
     CASE WHEN json_extract(c.source,'$.kind') IN ('report_notice','wait_notice') THEN EXISTS(
-        SELECT 1 FROM workspace_requests r CROSS JOIN tasks t CROSS JOIN json_each(t.document,'$.assessments') j
+        SELECT 1 FROM workspace_requests r CROSS JOIN tasks t
+        -- Only the final assessment can establish current acceptance. Reports keep their history.
+        CROSS JOIN json_each(CASE json_extract(c.source,'$.kind')
+          WHEN 'wait_notice' THEN jsonb_array(jsonb_extract(t.document,'$.assessments[#-1]'))
+          ELSE jsonb_extract(t.document,'$.assessments') END) j
         CROSS JOIN workspace_requests judge CROSS JOIN main_binds b
         WHERE r.key=c.id AND t.id=c.thread
         AND json_extract(r.request,'$.command.task')=c.thread AND json_extract(r.request,'$.actor')=c.actor
@@ -67,7 +71,6 @@ AND NOT retire_notice(c.latest<>0,
             AND json_extract(j.value,'$.report')='ws-'||c.id
           WHEN 'wait_notice' THEN json_extract(r.request,'$.command.operation')='wait'
             AND json_extract(r.request,'$.command.worker_limit') IS NULL
-            AND judge.sequence>r.sequence
             AND json_extract(j.value,'$.report')=json_extract(t.document,'$.latest_report')
             AND json_extract(j.value,'$.report')=json_extract(t.document,'$.reports[#-1].id')
             AND settled_wait(json_type(r.request,'$.command.uncertain') IS 'false',
@@ -76,6 +79,7 @@ AND NOT retire_notice(c.latest<>0,
               json_extract(t.document,'$.state.phase') IS 'accepted',
               json_extract(j.value,'$.verdict') IS 'accept')
         END
+        AND (json_extract(c.source,'$.kind')='report_notice' OR judge.sequence>r.sequence)
         AND judge.key=substr(json_extract(j.value,'$.id'),1+length('ws-'))
         AND json_extract(j.value,'$.id')='ws-'||judge.key
         AND json_extract(judge.request,'$.command.operation')='assess'
