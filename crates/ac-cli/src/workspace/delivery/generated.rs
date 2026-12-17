@@ -77,6 +77,24 @@ pub fn recipient_eligible(assigned: bool, main_answer: bool, returned_unread: bo
     (assigned || main_answer) || returned_unread
 }
 
+/// Reconnect an interrupted read within its original two seconds. Times are
+/// absolute milliseconds since the first attempt, never a new request budget.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn hook_retry(route: &str, fresh: bool, elapsed: u64) -> Option<u64> {
+    if (*route == *(&"hook-replies".to_owned())) && fresh {
+        if elapsed < 650 {
+            Some(650)
+        } else if elapsed < 1600 {
+            Some(1600)
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+
 /// A receiver never receives its own message, even when a return would otherwise redeliver it.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -657,6 +675,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "due" => due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "automated" => automated(&<String>::read(&args[0])).show(),
         "recipient_eligible" => recipient_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "hook_retry" => hook_retry(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "not_own" => not_own(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "same_route" => same_route(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "prior_evidence" => prior_evidence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),

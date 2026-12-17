@@ -39,3 +39,37 @@ Private evidence in self409.JqR6, by SHA-256
 - before — 06e77b94fdc4c2549ab9ee30a1a42ff68de4b2c83816ab1865621579c376f481
 - after3 — c8a5d948c2452f8872b161043f91d1cefd66765cc87a9fba30b7ed8bc8b5e3be
 - cli-out — 0ff3d50af7602abdb584e3d473a7e4ceaca056469ef950dd530156ae0c0c91e4
+
+## Controller replacement
+
+“Reply check skipped. Controller request failed.” occurred when the running controller stopped for installation.
+A main hook starting during a brief replacement should surface an outstanding request when the service returns within the read budget.
+In 56 service stops over a day, the median interval to the listening message was about 1.09 seconds, with one interval of 3.85 seconds.
+The service manager recorded startup before the socket listened.
+Even the malformed request control reset during replacement, distinguishing this gap from database contention.
+
+The installer stops the units in workspace/upgrade.rs before taking a consistent backup.
+The controller binds in workspace/server.rs after initializing the store.
+The single POST in workspace/client.rs failed on the first refusal.
+This discarded the unused part of the read budget.
+Only the reply read can be repeated safely. An input claim can have taken effect before its response is lost.
+The existing error marker bounds the cost across sequential calls during a persistent outage. Concurrent hooks may both observe an empty marker.
+
+A disposable controller stand-in closed the first connection after reading the request.
+The client saw unexpected EOF. The original hook warned immediately.
+With the generated rule the second read delivered the actual outstanding message at Stop in 673 ms.
+A listener absent for 1260 ms returned a valid response in 1621 ms.
+A disconnected claim reached the server once, as did an HTTP 409 read.
+A server that accepted late and stalled exhausted the original budget, with 2046 ms total process time.
+A repeated failure took 20 ms. This is a deadline on scheduling reads, not a bound on process runtime.
+
+The previous process fixture began with a listening server. Disconnecting it before the first response exposes the gap.
+Keep independent review of the transport and the executable proof boundary.
+Follow-up: main should compare the next live replacement with a continuously available controller.
+Post-header failures, remote proxies and concurrent marker races remain unqualified.
+
+Private evidence in the workspace store, by SHA-256:
+
+- gap-before 35883c092ea3f35f07b5b219e067f595c1fe911a7245f71fe309ac81df87ff75
+- gap-after 1c00ce8d86cc8b406d01e90ea852c40bb832562797787368203345167ac05cbf
+- gap-effects faf8219dbbc77a5a017f8643238db3e15e466ef8236f3527673aa379f18097d0
