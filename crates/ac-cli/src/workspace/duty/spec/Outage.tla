@@ -72,12 +72,15 @@ SettleTo(silent, lasted, settled, told) ==
   LET rule == Rule(silent, lasted, settled)
       open == CASE rule = "begin" -> TRUE [] rule = "finish" -> FALSE [] OTHER -> active
       n == IF rule = "begin" THEN number + 1 ELSE number
+      posted == IF n = 0 THEN FALSE ELSE posts[n] > 0
+      \* Duty.lean proves outage_telling_uses_the_ownerless_fallback.
+      notify == Tell(open, posted /\ Fault # "unkeyed", FALSE, TRUE) = "main"
   IN /\ active' = open
      /\ number' = n
      /\ ends' = IF active /\ ~silent /\ settled THEN ends + 1 ELSE ends
      /\ last' = <<silent, settled>>
      /\ unseen' = told
-     /\ posts' = IF open /\ (Fault = "unkeyed" \/ posts[n] = 0) THEN [posts EXCEPT ![n] = @ + 1] ELSE posts
+     /\ posts' = IF notify THEN [posts EXCEPT ![n] = @ + 1] ELSE posts
 
 Settle(silent, lasted, settled) == SettleTo(silent, lasted, settled, IF silent /\ lasted THEN FALSE ELSE unseen)
 
