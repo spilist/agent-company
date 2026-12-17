@@ -2,10 +2,8 @@
 //!
 //! The answer reads the tasks, conversation targets and holds that the state view is built
 //! from, in one read transaction and with the same types. A task is checked with the
-//! generated `seat_candidate` under the most favourable remaining facts (no open
-//! predecessor, a routable conversation, no incident); `favorable_facts_bound_every_candidate` in
-//! `Worker.lean` proves that a task false there is false for every predecessor, route and incident status.
-//! Goals, landing and machine policy only remove tasks from `candidates` and `available`.
+//! generated `seat_possible`. In Worker.lean, `favorable_facts_bound_every_candidate`
+//! proves rejection holds for all predecessor, routing, incident and goal facts.
 //! Anything unread or unparsable answers `None` and the tick reads the state as before.
 
 use super::{Result, generated};
@@ -83,7 +81,7 @@ pub(super) fn idle(db: &Connection) -> Option<Idle> {
         let ready = task.state.phase == Phase::Ready;
         let is_taken = task.current_sortie.is_some();
         let is_held = !open.contains(&task.id);
-        if generated::seat_candidate(ready, is_taken, is_held, false, true, false) {
+        if generated::seat_possible(ready, is_taken, is_held) {
             return None;
         }
         if ready {
