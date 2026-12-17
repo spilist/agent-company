@@ -218,6 +218,14 @@ pub(super) fn parked(
             == count as i64
     });
     wait(root, "installation notice", || notified(w, task, head));
+    if deliver {
+        receive(w, root, &db, task, head);
+    } else {
+        expire(&db);
+    }
+}
+
+fn expire(db: &rusqlite::Connection) {
     // The real queue must leave fresh reports unclaimed while main can still answer.
     assert_eq!(
         db.query_row(
@@ -229,14 +237,18 @@ pub(super) fn parked(
         0
     );
     db.execute("UPDATE workspace_comments SET recorded_at=datetime('now','-90 seconds') WHERE id GLOB 'install-needed-*'", []).unwrap();
-    if deliver {
-        receive(w, root, &db, task, head);
-    }
 }
 
 fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str, head: &str) {
     use super::super::{Overlord, pane};
     w.stop();
+    let sql = "SELECT recorded_at FROM workspace_comments
+               WHERE thread=?1 AND id GLOB 'install-needed-*'";
+    let notice_time = || {
+        db.query_row(sql, [task], |r| r.get::<_, String>(0))
+            .unwrap()
+    };
+    let original = notice_time();
     // Use the same parked report for the board and the next scheduled observation.
     assert_eq!(
         db.execute(
@@ -305,6 +317,8 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
             .count()
     };
     wait(root, "refusal undone", || pending(w) == 2);
+    assert_eq!(notice_time(), original);
+    expire(db);
     let repo = root.join("builtin-checkout");
     let origin = "refs/remotes/origin/main";
     let base = run(&repo, &["rev-parse", origin]);
