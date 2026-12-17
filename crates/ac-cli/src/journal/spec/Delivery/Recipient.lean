@@ -16,6 +16,34 @@ def recipientEligible (assigned mainAnswer returnedUnread : Bool) : Bool := assi
 theorem selected_exactly_for_assignment_main_answer_or_return (assigned mainAnswer returnedUnread : Bool) :
     recipientEligible assigned mainAnswer returnedUnread = true ↔ assigned = true ∨ mainAnswer = true ∨ returnedUnread = true := by simp [recipientEligible, or_assoc]
 
+/-- Reconnect an interrupted read within its original two seconds. Times are
+absolute milliseconds since the first attempt, never a new request budget.
+The main session's hook passes fresh at Stop or when its error marker is empty. -/
+def hookRetry (route : String) (fresh : Bool) (elapsed : Nat) : Option Nat :=
+  if route == "hook-replies" && fresh then
+    if elapsed < 650 then some 650 else
+    if elapsed < 1600 then some 1600 else none
+  else none
+
+theorem hook_retry_exact (route : String) (fresh : Bool) (elapsed : Nat) :
+    (hookRetry route fresh elapsed).isSome = true ↔
+    route = "hook-replies" ∧ fresh = true ∧ elapsed < 1600 := by
+  unfold hookRetry
+  split <;> simp_all <;> split <;> simp_all <;> omega
+
+theorem hook_retry_bound (route : String) (fresh : Bool) (elapsed next : Nat)
+    (retry : hookRetry route fresh elapsed = some next) :
+    route = "hook-replies" ∧ fresh = true ∧ elapsed < next ∧ next ≤ 1600 ∧
+      (next = 650 ∨ next = 1600) := by
+  unfold hookRetry at retry
+  split at retry
+  · rename_i h
+    simp at h
+    refine ⟨h.1, h.2, ?_⟩
+    repeat
+      first | split at retry | (simp_all <;> omega)
+  · contradiction
+
 /-- A receiver never receives its own message, even when a return would otherwise redeliver it. -/
 def notOwn (actor recipient : String) : Bool := !(actor == recipient)
 

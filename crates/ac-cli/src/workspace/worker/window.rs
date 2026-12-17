@@ -117,10 +117,19 @@ pub(super) fn window(
     fs::create_dir(&files).map_err(StartFailure::held)?;
     fs::write(files.join(".gitignore"), "*\n").map_err(StartFailure::held)?;
     let ac = std::env::current_exe().map_err(StartFailure::held)?;
+    // The installer retains only two releases. A prompt can outlive both.
+    let client = ac
+        .ancestors()
+        .nth(2)
+        .filter(|dir| dir.ends_with("runtime/releases"))
+        .and_then(Path::parent)
+        .map(|runtime| runtime.join("current/ac"))
+        .filter(|path| path.canonicalize().is_ok_and(|target| target == ac));
+    let client = client.as_deref().unwrap_or(&ac).display();
     let (ac, key, at, folder) = (ac.display(), key.display(), tree.display(), files.display());
     // Every repository gets this head, so it names nothing that only ac's checkout holds.
     let mut prompt = format!(
-        "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}. AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.
+        "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}. AC is `{client}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.
 Wait until the file {key} exists; it is your credential file. Write request files in {folder}.
 Follow the checkout's own AGENTS.md (or README) for how to work, verify and publish, and keep your work inside {at} and any slot you claim: no other checkout is yours.
 `AC workspace show ENDPOINT KEY` holds TASK in journal.tasks, the numbered requirements of its last revision being the conditions, and its conversation in threads under target {{\"kind\":\"task\",\"id\":TASK}}. `AC workspace describe take comment report wait acknowledge` gives each request, sent as a file with `AC workspace apply ENDPOINT KEY FILE`.

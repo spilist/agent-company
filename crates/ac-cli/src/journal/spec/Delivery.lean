@@ -401,6 +401,7 @@ rust_module rules where
   emit_fn due
   emit_fn automated
   emit_fn recipientEligible
+  emit_fn hookRetry
   emit_fn notOwn
   emit_fn sameRoute
   emit_fn priorEvidence

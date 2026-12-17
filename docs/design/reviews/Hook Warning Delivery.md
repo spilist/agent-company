@@ -39,3 +39,54 @@ Private evidence in self409.JqR6, by SHA-256
 - before — 06e77b94fdc4c2549ab9ee30a1a42ff68de4b2c83816ab1865621579c376f481
 - after3 — c8a5d948c2452f8872b161043f91d1cefd66765cc87a9fba30b7ed8bc8b5e3be
 - cli-out — 0ff3d50af7602abdb584e3d473a7e4ceaca056469ef950dd530156ae0c0c91e4
+
+## Controller replacement
+
+“Reply check skipped. Controller request failed.” occurred when the running controller stopped for installation.
+A main hook starting during a brief replacement should surface an outstanding request when the service returns within 1.6 seconds.
+
+### Reported, not reproduced
+
+Main transcribed these production readings on the task. This review read no operational logs.
+The binary was identical before and after #792. This suggests, without showing, that the replacement itself caused the gap.
+Main reported a socket observation at 90 ms and a refused connection at 907 ms, and a median of 1.09 seconds over 56 cases.
+WAL is a separate matter.
+The taken-over commit 83d98f88 framed those cases as service stops timed to the listening message, and also reported one 3.85 second interval and startup recorded before listening; their source was not checked.
+
+### Cause in code
+
+The installer in workspace/upgrade.rs stops the units, copies the store into a backup and only then starts them, so the gap grows with the store.
+The controller binds in workspace/server.rs after initializing the store.
+The single POST in workspace/client.rs failed on the first refusal.
+This discarded the unused part of the read budget.
+Only the reply read can be repeated safely, because the controller opens the store read-only for it.
+An input claim can have taken effect before its response is lost.
+The error marker bounds the cost across sequential tool calls during a persistent outage. Concurrent hooks may both observe an empty marker.
+Stop is exempt, so a failed tool call earlier in the same replacement cannot make the final check warn at once.
+
+### Direct observations
+
+The first trial for 83d98f88 used a disposable stand-in that closed the first connection after reading the request; the original hook warned at once and the change delivered the message.
+An independent second trial on synthetic records repeated it and is posted with its harness as evidence-trial-ws-proof-hook-gap-1217-1 on the task conversation, with the marker reset check as evidence-reset-ws-proof-hook-gap-1217-1.
+It compared main 5521490f, the rebased change c215b7d6 and the final change with the Stop exemption, through the Claude adapter with a temporary HOME, PATH and runtime directory.
+The final binary was rebuilt after the last revision of this section, with code unchanged since 335881e4, and matched the tested one byte for byte.
+
+| Stimulus | Main | Final change |
+| --- | --- | --- |
+| Stop while the socket is absent for 300, 907, 1090 or 1500 ms | Warned in about 20 ms; no request arrived | Blocked Stop with the outstanding message in 675, 1626, 1622 and 1622 ms |
+| Socket absent for 1700 or 2500 ms | Warned in about 20 ms | Warned at about 1621 ms |
+| First connection closed or reset after the request | Warned | The second read delivered the message in about 675 ms |
+| Late accept at 1000 ms, then a stall before headers or inside the body | Warned at once | Timed out at 2045 and 2043 ms |
+| A tool call fails across a 2200, 2500 or 3850 ms gap and Stop follows at about 1.7 s | Stop warned in 20 ms, also with c215b7d6 | Delivered in 670 and 1625 ms; warned at 1620 ms for 3850 ms |
+| Six sequential hooks with no listener, then recovery | About 20 ms each | Tool calls took 1621 ms once, then about 20 ms; Stop took 1619 ms and warned; after one successful check a tool call bridged a 900 ms gap, reading at 1618 and 1619 ms in two runs |
+| Lost claim response, also behind a 700 ms gap | One claim request; behind the gap the reply check failed and no claim was sent | One claim request in both cases |
+| HTTP 409 from the reply read or the claim | One request; the warning names HTTP 409 | Same |
+
+The reply check ends about two seconds after it starts, including retries; observed hook time was at most 2047 ms. A following input claim has its own two seconds and is not retried.
+The Lean rule bounds the schedule. The deadline and the attempt count rest on the per-attempt timeout in client.rs, which only this disposable trial checked.
+Gaps longer than 1.6 seconds still warn at Stop, although the last 400 ms of the budget would allow one more read; the reported 3.85 seconds cannot be bridged within two seconds.
+Since the backup copy lengthens the gap as the store grows, reconsider when main finds a material share of replacements above 1.6 seconds.
+The options then are a larger read budget only at Stop, or a backup that does not drop the listener, which would serve every client.
+The previous process fixture began with a listening server, so it could not show the gap.
+Follow-up: main should compare the next live replacement with a continuously available controller.
+Post-header failures other than a stall, remote proxies and concurrent marker races remain unqualified.
