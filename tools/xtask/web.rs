@@ -47,7 +47,10 @@ fn view(name: &str, action: &str, args: &[&str]) -> Result {
     fs::create_dir_all("web/build")?;
     let path = format!("web/build/{name}.json");
     let temp = format!("{path}.new");
-    run(ac().arg(name).args(args).stdout(fs::File::create(&temp)?))?;
+    run(command(&ac()?)
+        .arg(name)
+        .args(args)
+        .stdout(fs::File::create(&temp)?))?;
     fs::rename(temp, path)?;
     npm("web", &["run", action])
 }
