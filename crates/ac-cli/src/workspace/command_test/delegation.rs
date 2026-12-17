@@ -299,12 +299,15 @@ fn authenticated_identity_scope_and_single_writer_are_observed_at_the_real_bound
         "commander",
         json!({"operation":"comment","thread":thread,"body":"Must not race server"}),
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "admin-apply"])
-        .arg(&w.store)
-        .arg(&admin)
-        .output()
-        .unwrap();
+    let apply = |w: &Workspace| {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["workspace", "admin-apply"])
+            .arg(&w.store)
+            .arg(&admin)
+            .output()
+            .unwrap()
+    };
+    let output = apply(&w);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("active controller"));
     w.stop();
@@ -335,15 +338,9 @@ fn authenticated_identity_scope_and_single_writer_are_observed_at_the_real_bound
         .output()
         .unwrap();
     assert!(!output.status.success());
-    drop(lock);
-    success(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "admin-apply"])
-            .arg(&w.store)
-            .arg(admin)
-            .output()
-            .unwrap(),
-    );
+    // Another test can fork with a copy of the file descriptor before exec.
+    lock.unlock().unwrap();
+    success(apply(&w));
     w.start();
     assert!(
         !w.show()["comments"]

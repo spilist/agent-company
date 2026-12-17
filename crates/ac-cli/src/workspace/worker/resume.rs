@@ -21,8 +21,10 @@ pub(crate) fn held_all(store: &Path) -> Result<Vec<(String, Option<String>)>> {
     Ok(holdings::locked(store)?.into_held())
 }
 
+pub(super) const AUTOMATIC: &str = "ar-";
+
 pub(crate) fn prefix(task: &str) -> String {
-    format!("ar-{}-", &storage::digest(task.as_bytes())[..16])
+    format!("{AUTOMATIC}{}-", &storage::digest(task.as_bytes())[..16])
 }
 
 pub(super) fn serialize_launches(store: &Path) -> Result<fs::File> {
