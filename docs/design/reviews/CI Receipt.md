@@ -50,6 +50,48 @@ Each marker must be unique, completed and successful.
 In the same local replay, an unfinished or absent status on either receipt step produced `run=true` in both outputs, and on the seed step it produced `seed=false`.
 Completed successes retained reuse and seeding.
 
+## Before merge
+
+The [landing reader](../../../crates/ac-cli/src/workspace/landing/verify.rs) checked the run and head but used job identity mainly for timing.
+It filtered out unsuccessful steps before testing uniqueness.
+The manual fixture even treated a docs job from a future attempt as a reason to omit timings and proceed.
+The CI planner checked the same fields separately.
+
+In an isolated manual submission with a fake GitHub executable, ten malformed replies reached the simulated merge and left a reservation.
+These included an active or missing step status, a different job run or attempt, and a failed second marker beside a successful one.
+Truncating the list and changing the head already stopped submission.
+The [shared reader](../../../crates/ac-cli/src/workspace/landing/verify_job.rs) now checks the complete job list, job identity and both markers.
+All twelve malformed replies stopped before reservation and send.
+An ordinary success and a retry retaining earlier docs both reached the simulated merge.
+These were constructed responses. No invalid live merge was observed.
+
+The [retry rule](../../../crates/ac-cli/src/journal/spec/Landing/Review.lean) allows a docs attempt between one and the current attempt, inclusive.
+GitHub [retains outputs of jobs omitted from a retry](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
+The [manual cases](../../../crates/ac-cli/src/workspace/landing/manual_tests.rs) separate a missing timestamp from a conflicting attempt.
+The current aggregate still needs the exact attempt.
+Push recovery still checks the original attempt and any later rerun, and Lean seeding still reads attempt one.
+The planner selects from a run history. Landing asks for one latest run. Only job lists share the completeness check across both readers.
+
+The old missing-docs case failed on an incomplete aggregate even when a deliberately modified reader made docs optional.
+The manual cases now keep each valid job in turn and check that the missing job stops submission before reservation.
+
+## Reading the tree markers
+
+Sharing the step check still left each caller to interpret the object IDs.
+At `90bf84fa`, [landing](../../../crates/ac-cli/src/workspace/landing/verify.rs) accepted either hash length and an all-zero value.
+The [planner](../../../tools/xtask/ci.rs) rejected both a null ID and a 64-digit ID on a 40-digit head, but accepted an uppercase merge ID that landing rejected.
+The [shared reader](../../../crates/ac-cli/src/workspace/landing/verify_job.rs) now extracts the tested base, merge and tree as nonzero lowercase hexadecimal IDs of the same length as the head.
+The caller still compares the result with the expected base and, where available, the actual tree.
+
+In a private test home, changing just the merge or tree marker to a null ID or the other hash length produced four reservations and four merge requests at the GitHub double.
+The replay now produces none, and the uppercase merge makes the planner run the suites.
+Consistent 40- and 64-digit examples still pass the landing parser.
+These checks establish the format of the receipt without querying Git for object existence.
+
+Two deliberately broken readers passed the previous tests.
+Discarding failed steps before counting duplicates allowed both reuse and seeding, and applying the docs retry rule to the aggregate allowed submission with a stale job.
+The [seed cases](../../../tools/xtask/ci_tests.rs) now catch the first change and the [submission cases](../../../crates/ac-cli/src/workspace/landing/manual_tests.rs) catch the second.
+
 ## Cost of a match
 
 In the push run for 831 the plan and aggregate commands took 30 and 33 seconds even with all four suites skipped.

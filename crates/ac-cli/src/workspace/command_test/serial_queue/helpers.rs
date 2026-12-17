@@ -470,7 +470,7 @@ pub(super) fn check_repair(w: &Workspace) {
 pub(super) fn green(save: impl Fn(&str, Value), sha: &str) {
     save(
         "original-jobs",
-        json!({"total_count":1,"jobs":[{"name":"verify","run_id":8,"run_attempt":1,"head_sha":sha,"conclusion":"success"}]}),
+        json!({"total_count":1,"jobs":[{"name":"verify","run_id":8,"run_attempt":1,"head_sha":sha,"status":"completed","conclusion":"success"}]}),
     );
     let original = json!({"id":8,"run_attempt":1,"event":"push","name":"Verify","head_sha":sha,
                 "head_branch":"main","status":"completed","conclusion":"success"});

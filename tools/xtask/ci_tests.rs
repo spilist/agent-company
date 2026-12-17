@@ -76,12 +76,15 @@ pub fn cases() -> Result {
     response["jobs"][0]["status"] = json!("in_progress");
     assert!(requested(&response, 8, &spec).is_err());
     response["jobs"][0]["status"] = json!("completed");
+    let failed =
+        json!({"name":"Scope self-test (seed Lean)","status":"completed","conclusion":"failure"});
     for steps in [
         json!([]),
         json!([step("Scope self-test")]),
-        json!([{"name":"Scope self-test (seed Lean)","status":"completed","conclusion":"failure"}]),
+        json!([failed]),
         json!([{"name":"Scope self-test (seed Lean)","status":"in_progress","conclusion":"success"}]),
         json!([marked, marked]),
+        json!([marked, failed]),
     ] {
         response["jobs"][0]["steps"] = steps;
         assert!(!requested(&response, 8, &spec)?);
@@ -161,6 +164,11 @@ pub fn cases() -> Result {
     assert!(!probe(json!([green]), &tree, "")?);
     assert!(!probe(json!([green]), &tree, &stamp.replace("#7", "#8"))?);
     assert!(!probe(json!([green]), &tree, &stamp.replace(&base, &code))?);
+    assert!(!probe(
+        json!([green]),
+        &tree,
+        &stamp.replace(&other, &"A".repeat(40))
+    )?);
     let mut detached = green.clone();
     detached["pull_requests"] = json!([]);
     assert!(probe(json!([detached]), &tree, &stamp)?);

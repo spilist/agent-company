@@ -537,6 +537,10 @@ Remove it after assessment and resolution of any hold.
 
 Land rechecks the main identity, reported commit and passing local gate, PR identity, review evidence, decisions, green latest main push and the [Verify](../.github/workflows/verify.yml) run for this PR head and base.
 It requires the successful verify aggregate and a successful docs job on the PR to exclude a skipped draft build.
+Both jobs must be unique, completed and bound to this run and head.
+The aggregate must belong to the current attempt.
+When only failed jobs run again, docs may have succeeded on an earlier attempt of that run.
+The [receipt reader](<design/reviews/CI Receipt.md#before-merge>) counts every matching step before requiring one completed success for each marker.
 The run's PR association must match the current head and base.
 The successful tree recording step must also name this PR, the event's base and a merge commit, since GitHub can update a run's PR association after it completes.
 If either check fails or the run predates this step format, follow **Repair after release** and push a new head incorporating current main for fresh CI, review and report.

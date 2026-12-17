@@ -37,6 +37,13 @@ pub fn original_push(attempt: u64, job_attempt: u64) -> bool {
     (attempt == 1) && (job_attempt == 1)
 }
 
+/// Rerunning failed jobs can retain a successful docs job from the same run.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn docs_attempt(current: u64, job: u64) -> bool {
+    (0 < job) && (job <= current)
+}
+
 /// Scan newest first. A stale or malformed decision supersedes earlier passes.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -617,6 +624,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "ci_failure" => ci_failure(Case::read(&args[0]), Case::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
         "ci_success" => ci_success(Case::read(&args[0]), &<Option<String>>::read(&args[1])).show(),
         "original_push" => original_push(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "docs_attempt" => docs_attempt(Case::read(&args[0]), Case::read(&args[1])).show(),
         "review_slot" => review_slot(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "review_current" => review_current(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "blocks_landing" => blocks_landing(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
