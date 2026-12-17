@@ -372,8 +372,12 @@ pub fn pulse(
             if turn == Turn::None {
                 continue;
             }
-            let who =
-                generated::turn_who(turn, &work.judge, &thread.and_then(|t| t.session.clone()));
+            let who = generated::turn_who(
+                crate::workspace::perf::automatic(&work.task),
+                turn,
+                &work.judge,
+                &thread.and_then(|t| t.session.clone()),
+            );
             turns.push(PulseTurn {
                 task: work.task.clone(),
                 title: work.title.clone(),

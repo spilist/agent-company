@@ -134,6 +134,41 @@ fn check_installation(key: &str, legacy: bool) {
         });
     };
     drained();
+    // Before any follow-up or scheduled check, only the new incident needs main.
+    let pickup = |view: &Value, holder: &str| {
+        let notices: Vec<_> = view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| {
+                c["actor"] == "controller" && c["id"].as_str().unwrap().starts_with("premortem-")
+            })
+            .collect();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(notices[0]["thread"], task);
+        let recipients: Vec<_> = view["delivery"]["pending"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["thread"] == task)
+            .map(|p| (&p["session"], &p["count"]))
+            .collect();
+        assert_eq!(recipients, [(&json!(holder), &json!(1))]);
+        notices[0]["id"].clone()
+    };
+    let opened = w.show();
+    let notice = pickup(&opened, "worker-a");
+    let turn = |view: &Value, id: &str| {
+        view["goals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["pulse"]["turns"].as_array().unwrap())
+            .find(|t| t["task"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert!(turn(&opened, &origin)["who"].is_null());
     // Change the task basis and leave only the incident eligible by phase.
     w.apply(
         "change",
@@ -142,6 +177,7 @@ fn check_installation(key: &str, legacy: bool) {
         "expected":w.basis_for(&origin),"reason":"The original measurement work is obsolete."}),
     );
     w.apply("rotate", "worker-b", binding(1, "worker-b"));
+    assert_eq!(pickup(&w.show(), "worker-b"), notice);
     w.stop();
     // Recreate the crash boundary: the first request committed but its file ack did not.
     fs::write(&series, replay.to_string()).unwrap();
@@ -210,7 +246,37 @@ fn check_installation(key: &str, legacy: bool) {
         .iter()
         .filter(|c| c["thread"] == task)
         .collect();
-    assert_eq!(comments.len(), 2);
+    assert_eq!(comments.len(), 3);
+    let current = turn(&view, &task);
+    assert_eq!(current["who"], "worker-b");
+    assert_eq!(current["main"], true);
+    assert_eq!(pickup(&w.show(), "worker-b"), notice);
+    if !legacy {
+        super::premortem::sample(&mut w, 1);
+        let sample = super::premortem::sample(&mut w, 2);
+        assert_eq!(
+            sample["checks"]
+                .as_object()
+                .unwrap()
+                .values()
+                .find(|c| c["task"] == task)
+                .unwrap()["notice"],
+            notice
+        );
+        assert_eq!(pickup(&w.show(), "worker-b"), notice);
+    }
+    w.apply(
+        "own-incident",
+        "worker-b",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    );
+    assert!(
+        !w.show()["delivery"]["pending"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["thread"] == task)
+    );
     for (label, id) in [
         ("Regression persists", repeated),
         ("Recovery measurement", recovery),

@@ -5,7 +5,7 @@ mod install;
 #[path = "premortem_pickup.rs"]
 mod pickup;
 
-fn sample(w: &mut Workspace, cycle: i64) -> Value {
+pub(super) fn sample(w: &mut Workspace, cycle: i64) -> Value {
     w.stop();
     let db = Connection::open(w.store.join("journal.sqlite3")).unwrap();
     db.execute(
