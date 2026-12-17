@@ -33,6 +33,16 @@ Slots live under `AC_SLOTS`, by default `~/.cache/agent-company/slots`, as `N/tr
 `tree` and `scratch` are the holder's: the holder can write there, so nothing in them is trusted. `ac slot release` never sends anything over the network, and the slot record names no workspace and no key, so an edited file can never retarget a clearing; ended workers' board rows are retracted by the next `ac worker pass` on this machine, which reads its own board and uses its own address and key. Release attempts to drop the tree's `.worker` folder under the same lock that frees the slot, and the next claim must finish cleanup before reuse, and a tracked `.worker` is never dropped: `prepare` refuses a claim whose target commit tracks `.worker`, and a `release` leaves a tracked `.worker` alone, so a clean checkout is not made dirty. `held_owners` distinguishes a verified empty inventory from an unavailable one: a missing or unreadable `state.json` is an error, never an empty list, so a different or temporarily unavailable slot root never retracts live workers' rows. Each slot root holds one inventory identity in `state.json`, fixed at the first claim or release and never changed after; a worker's board rows carry the identity with the emitting claim's slot and generation, and a sweep retracts a row only when that stamped claim has ended in the same inventory. `state.json` therefore keeps nothing per worker name: the slots themselves are bounded, and a legacy file gains its identity at the next claim or release. Rows emitted before this rule, or without a stamp, are never retracted by a sweep and stay until their reporter's manual empty observe; that is the safe direction.
 `AC_SLOT_COUNT` bounds the number of slots, three by default and at most sixteen.
 A worktree shares the repository's objects, so a slot costs its checked-out files and whatever ignored build output its work produces.
-Ignored files are bounded per slot: a released slot larger than `AC_SLOT_MEGABYTES`, 3072 by default, drops them, so three slots keep at most about nine gigabytes between claims; a held slot can exceed the limit until it is released.
+Release counts regular files in whole MiB after emptying scratch, without following symlinks.
+The result gives the initial count in `megabytes` and whether trimming began in `caches_dropped`.
+Trimming starts only when that count exceeds `AC_SLOT_MEGABYTES` (3072 by default).
+An incomplete first scan warns and gives a lower bound.
+At or below the limit, release leaves caches alone even if the slot may be oversized.
+The same count can hide [one byte or 4 MiB](<../../../../docs/design/reviews/Slot Cache.md#incomplete-scans>).
+
+Once the count exceeds the limit, an incomplete first scan leads directly to a full clean of ignored files.
+If a complete scan establishes the excess, Git starts by cleaning ignored output under the root `target/`.
+Only a successful clean and a complete second scan within budget let release skip the full clean.
+If the full clean fails, release warns and the slot may remain over budget.
 Build output is kept per slot, not shared: two checkouts writing the same output path would replace each other's executables.
 The scratch folder is emptied at release and at the next claim.
