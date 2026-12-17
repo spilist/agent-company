@@ -65,13 +65,16 @@ pub fn cases() -> Result {
     assert_eq!(push("unknown", &other, true)["seed"], true);
     let marked = json!({"name":"Scope self-test (seed Lean)","conclusion":"success"});
     let mut response = json!({"total_count":1,"jobs":[{"name":"plan","run_id":8,
-        "run_attempt":1,"head_sha":spec,"conclusion":"success","steps":[marked]}]});
+        "run_attempt":1,"head_sha":spec,"status":"completed","conclusion":"success","steps":[marked]}]});
     assert!(requested(&response, 8, &spec)?);
     assert!(requested(&response, 9, &spec).is_err());
     assert!(requested(&response, 8, &code).is_err());
     response["total_count"] = json!(2);
     assert!(requested(&response, 8, &spec).is_err());
     response["total_count"] = json!(1);
+    response["jobs"][0]["status"] = json!("in_progress");
+    assert!(requested(&response, 8, &spec).is_err());
+    response["jobs"][0]["status"] = json!("completed");
     for steps in [
         json!([]),
         json!([{"name":"Scope self-test","conclusion":"success"}]),
@@ -84,20 +87,20 @@ pub fn cases() -> Result {
     response["jobs"][0]["run_attempt"] = json!(2);
     assert!(requested(&response, 8, &spec).is_err());
     let verify = |id: u64, number: u64, result: &str| {
-        json!({"name":"Verify","head_sha":code,"id":id,"run_attempt":1,"status":"completed",
+        json!({"name":"Verify","event":"pull_request","head_sha":code,"id":id,"run_attempt":1,"status":"completed",
             "conclusion":result,"pull_requests":[{"number":number}]})
     };
     let green = verify(1, 7, "success");
     let failed = verify(2, 7, "failure");
     let foreign = verify(3, 8, "success");
-    let probe = |runs: Value, seen: &str, stamp: &str| {
+    let read = |page: Value, attempt: u64, seen: &str, stamp: &str| {
         proof(&other, &base, &tree, |path| {
             if path.starts_with("pulls?") {
                 Ok(
                     json!([{"number":7,"merge_commit_sha":other,"merged_at":"now","base":{"ref":"main"},"head":{"sha":code}}]),
                 )
             } else if path.starts_with("actions/workflows/verify.yml/runs?") {
-                Ok(json!({"workflow_runs":runs}))
+                Ok(page.clone())
             } else if path == "actions/runs/1/jobs?per_page=100"
                 || path == "actions/runs/3/jobs?per_page=100"
             {
@@ -111,8 +114,8 @@ pub fn cases() -> Result {
                 };
                 Ok(
                     json!({"total_count":1,"jobs":[{"name":"verify","conclusion":"success",
-                        "run_id":id,
-                        "run_attempt":1,"head_sha":code,"steps":[
+                        "run_id":id,"status":"completed",
+                        "run_attempt":attempt,"head_sha":code,"steps":[
                         {"name":format!("Verified tree {seen}"),"conclusion":"success"},
                         {"name":recorded,"conclusion":"success"}
                     ]}]}),
@@ -122,11 +125,25 @@ pub fn cases() -> Result {
             }
         })
     };
+    let page =
+        |runs: Value| json!({"total_count":runs.as_array().unwrap().len(),"workflow_runs":runs});
+    let probe = |runs, seen: &str, stamp: &str| read(page(runs), 1, seen, stamp);
     let stamp = format!("Record tree for PR #7 base {base} merge {other}");
     assert!(probe(json!([green]), &tree, &stamp)?);
+    let partial = json!({"total_count":2,"workflow_runs":[green]});
+    assert!(read(partial, 1, &tree, &stamp).is_err());
+    for key in ["id", "name", "head_sha", "event"] {
+        let mut incomplete = failed.clone();
+        incomplete.as_object_mut().unwrap().remove(key);
+        assert!(probe(json!([incomplete, green]), &tree, &stamp).is_err());
+    }
+    for id in [0, 1] {
+        assert!(probe(json!([verify(id, 7, "failure"), green]), &tree, &stamp).is_err());
+    }
     let mut rerun = green.clone();
     rerun["run_attempt"] = json!(2);
     assert!(probe(json!([rerun]), &tree, &stamp).is_err());
+    assert!(read(page(json!([rerun])), 2, &tree, &stamp)?);
     assert!(!probe(json!([green]), &base, &stamp)?);
     assert!(!probe(json!([green]), "", &stamp)?);
     assert!(!probe(json!([green, failed]), &tree, &stamp)?);
@@ -136,6 +153,8 @@ pub fn cases() -> Result {
     pending["conclusion"] = Value::Null;
     assert!(!probe(json!([green, pending, foreign]), &tree, &stamp)?);
     pending["pull_requests"] = json!([]);
+    assert!(!probe(json!([green, pending]), &tree, &stamp)?);
+    pending["pull_requests"] = json!([{}]);
     assert!(!probe(json!([green, pending]), &tree, &stamp)?);
     assert!(probe(json!([foreign, green]), &tree, &stamp)?);
     assert!(!probe(json!([green]), &tree, "")?);
