@@ -198,9 +198,26 @@ fn premortem_suppresses_delayed_delivery_on_hold_and_after_assessment() {
     assert_eq!(main_pending(&w), before);
     w.apply("hold","commander",json!({"operation":"answer","thread":task,"question":"install","basis":thread(&w,&task)["basis"],"body":"Hold"}));
     let held = sample(&mut w, 2);
-    let turn = &w.show()["goals"][0]["pulse"]["turns"][0];
+    let view = w.show();
+    let turn = &view["goals"][0]["pulse"]["turns"][0];
     assert_eq!(turn["step"], held["reports"]["ws-report-install"]["next"]);
     assert_eq!(turn["next"], "hold");
+    // `worker-b` holds a sibling task of the goal, not this task's conversation, and reads the same hold.
+    let main = view["main_conversation"].as_str().unwrap();
+    let mut sibling = work(&w, main, view["goals"][0]["mission"].as_str().unwrap());
+    sibling["session"] = json!("worker-b");
+    w.apply("sibling", "worker-a", sibling);
+    let key = std::fs::read_to_string(w.credential("commander")).unwrap();
+    let narrowed: Value = ureq::get(format!("{}/api/state?session=worker-b", w.endpoint))
+        .header("authorization", format!("Bearer {}", key.trim()))
+        .call()
+        .unwrap()
+        .body_mut()
+        .read_json()
+        .unwrap();
+    let turns = narrowed["goals"][0]["pulse"]["turns"].as_array().unwrap();
+    let narrowed = turns.iter().find(|t| t["task"] == task.as_str()).unwrap();
+    assert_eq!(narrowed["next"], "hold");
     let goal = held["reports"]["ws-report-install"]["goal"]
         .as_str()
         .unwrap();
