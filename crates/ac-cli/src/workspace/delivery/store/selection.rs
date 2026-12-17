@@ -1,4 +1,28 @@
-use super::{Connection, Result, generated, main_history, ws_generated};
+use super::{
+    Connection, Pending, Result, generated, main_history, pending_for, threads, ws_generated,
+};
+
+// Only the board displays due_at. Claim reads the hold and age in its own transaction.
+pub(in crate::workspace::delivery) fn pending(
+    db: &Connection,
+    session: Option<&str>,
+) -> Result<Vec<Pending>> {
+    let routes = threads::read(db, |_, _| Ok(()))?;
+    pending_for(db, session, &routes, false, |_, _| Ok(None))
+}
+
+pub(in crate::workspace::delivery) fn marker_rows(
+    db: &Connection,
+    scope: &super::super::Mark<'_>,
+) -> Result<Vec<Pending>> {
+    if matches!(scope, super::super::Mark::Dispatch(_)) {
+        return pending(db, None);
+    }
+    // Refresh writes the main marker unconditionally. Only commander input can
+    // require a worker marker (refresh_preserves_the_hook).
+    let routes = threads::read(db, |_, _| Ok(()))?;
+    pending_for(db, None, &routes, true, |_, _| Ok(None))
+}
 
 // A provisional send counts for delivery, never for a worker read.
 macro_rules! selected {

@@ -19,6 +19,7 @@ mod prior;
 mod selection;
 pub(in crate::workspace) use selection::check_report;
 use selection::{UNREAD, rules};
+pub(super) use selection::{marker_rows, pending};
 const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 mod hosts;
@@ -74,16 +75,11 @@ impl Waiting {
     }
 }
 
-// Only the board displays due_at. claim reads the hold and age in its own transaction.
-pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
-    let routes = threads::read(db, |_, _| Ok(()))?;
-    pending_for(db, session, &routes, |_, _| Ok(None))
-}
-
 fn pending_for<C>(
     db: &Connection,
     session: Option<&str>,
     every: &[Thread<C>],
+    markers_only: bool,
     deadline: impl Fn(&str, &str) -> Result<Option<String>>,
 ) -> Result<Vec<Pending>> {
     rules(db)?;
@@ -93,8 +89,13 @@ fn pending_for<C>(
     crate::workspace::schedule::premortem::refresh(db, every)?;
     let mut pending = vec![];
     let main = super::super::lifecycle::main_session(db)?;
+    let suffix = if markers_only {
+        "AND c.actor='commander'"
+    } else {
+        ""
+    };
     let mut unread = db.prepare(&format!(
-        "SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander') {UNREAD}"
+        "SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander') {UNREAD} {suffix}"
     ))?;
     for thread in every {
         let mut recipients = Vec::new();
@@ -156,7 +157,7 @@ pub fn project(db: &Connection, session: Option<&str>, every: &[Thread]) -> Resu
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
-    let pending = pending_for(db, session, every, |thread, id| {
+    let pending = pending_for(db, session, every, false, |thread, id| {
         Waiting::read(db, thread, id)?.due_at(db)
     })?;
     let prior_main = db
@@ -346,7 +347,8 @@ pub fn tick(
                 .any(|o| belongs(&o.session));
         let idle = open.is_empty() && !nudging;
         let only_if_pending = main.as_deref().filter(|_| primary && idle);
-        (waiting, marked) = hook::mark(&db, root, endpoint, only_if_pending)?;
+        (waiting, marked) =
+            hook::mark(&db, root, endpoint, super::Mark::Dispatch(only_if_pending))?;
         waiting.retain(|id, _| belongs(id));
         if waiting.is_empty() && idle {
             return Ok(Some(Duration::MAX));
