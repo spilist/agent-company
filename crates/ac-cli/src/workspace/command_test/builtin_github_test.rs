@@ -132,16 +132,19 @@ fn github_fixture(root: &Path, repo: &Path, base: &str, head: &str, scenario: se
     crate::process_support::fixture(&root.join("fake-systemd-run"), "case-systemd-run");
     crate::process_support::fixture(&root.join("fake-systemctl"), "case-systemctl");
     super::upgrade_test::fixture_link(&bin.join("cargo"));
-    fs::write(
-        bin.join("scenario.json"),
-        json!({"base":base,"scenario":scenario}).to_string(),
-    )
-    .unwrap();
+    set_scenario(&bin, base, scenario);
     fs::write(
         root.join("repositories.json"),
         json!({"ac":repo}).to_string(),
     )
     .unwrap();
+}
+
+fn set_scenario(bin: &Path, base: &str, scenario: serde_json::Value) {
+    // The reviewer and GitHub double can read the file during a change.
+    let next = bin.join("next.json");
+    fs::write(&next, json!({"base":base,"scenario":scenario}).to_string()).unwrap();
+    fs::rename(next, bin.join("scenario.json")).unwrap();
 }
 
 fn builtin_provider_flow(mode: u8) {
@@ -160,13 +163,8 @@ fn builtin_provider_flow(mode: u8) {
     let root = w.directory.path().canonicalize().unwrap();
     let (repo, [base, head, changed, merged]) =
         checkout(&root, ["base", "head", "changed", "merged"]);
-    github_fixture(
-        &root,
-        &repo,
-        &base,
-        &head,
-        json!({"mode":mode,"changed":changed,"merges":{(head.clone()):merged}}),
-    );
+    let scenario = |mode| json!({"mode":mode,"changed":changed,"merges":{(head.clone()):merged}});
+    github_fixture(&root, &repo, &base, &head, scenario(mode));
     let bin = root.join("builtin-bin");
     let state = root.join("builtin-state.json");
     let count = root.join("builtin-merge-count");
@@ -205,7 +203,7 @@ fn builtin_provider_flow(mode: u8) {
         json!({"operation":"take","task":"ws-request-task","expected":w.basis_for("ws-request-task")}),
     );
     w.apply("builtin-report","worker-a",json!({"operation":"report","task":"ws-request-task","expected":w.basis_for("ws-request-task"),"sortie":"ws-builtin-pickup","summary":"Done","commit":head,"evidence":[{"reference":"fixture","observation":"Done"}]}));
-    if matches!(mode, 0 | 1 | 2 | 3 | 4 | 6 | 11) {
+    if matches!(mode, 0 | 1 | 2 | 3 | 4 | 6 | 9 | 11) {
         decide(
             &w,
             "ws-request-task",
@@ -214,9 +212,8 @@ fn builtin_provider_flow(mode: u8) {
             if mode == 11 { "blocker" } else { "pass" },
         );
     }
-    if matches!(mode, 2 | 4 | 12) {
+    if matches!(mode, 2 | 4 | 9 | 12) {
         // Main passes every other gate, so the named reading alone must hold the merge.
-        let comments = || w.show()["comments"].as_array().cloned();
         let lookups = || {
             fs::read_to_string(&trace)
                 .unwrap_or_default()
@@ -234,7 +231,8 @@ fn builtin_provider_flow(mode: u8) {
                     .then_some(())
             });
             poll("passed review", || {
-                comments()?
+                w.show()["comments"]
+                    .as_array()?
                     .iter()
                     .any(|c| {
                         c["thread"] == "ws-request-task"
@@ -248,25 +246,13 @@ fn builtin_provider_flow(mode: u8) {
             // A merge needs one pass to fence and one to send; observe three more.
             let seen = lookups();
             poll("later passes", || (lookups() >= seen + 3).then_some(()));
+        } else if mode == 9 {
+            cases::review_holds(&w, &attempts, "검토자 실행 실패", "Main passed");
+            // Keep the approved PR. Only a fresh reviewer run can observe the changed failure.
+            set_scenario(&bin, &base, scenario(10));
+            cases::review_holds(&w, &attempts, "구조화된 JSON이 아님", "Main passed");
         } else {
-            // The verdict the supervisor acted on, with only this boundary unread. That an
-            // unknown verdict waits is landing/tests.rs's and Lean shaAction's to show; that a
-            // failed or unreadable internal reviewer is unknown is Lean reviewerVerdict's and
-            // landing/review_tests.rs's. Mode 8 carries a non-pass internal verdict end to end.
-            let (cause, other) = ("외부 검토 없음", "fake reviewer pass");
-            poll(cause, || {
-                comments()?
-                    .iter()
-                    .any(|c| {
-                        let body = c["body"].as_str().unwrap_or("");
-                        c["thread"] == "ws-request-task"
-                            && body.contains("독립 검토 (unknown)")
-                            && body.contains(cause)
-                            && body.contains(other)
-                            && !body.contains("PR이 아직 없음")
-                    })
-                    .then_some(())
-            });
+            cases::review_holds(&w, &attempts, "외부 검토 없음", "fake reviewer pass");
         }
         assert!(!count.exists(), "held report must not merge");
         assert!(
