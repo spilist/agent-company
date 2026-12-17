@@ -93,6 +93,9 @@ impl Fixture {
     }
 }
 
+#[path = "command_test/trust.rs"]
+mod trust;
+
 fn path(value: &Value) -> PathBuf {
     PathBuf::from(value.as_str().unwrap())
 }
@@ -286,21 +289,64 @@ fn a_damaged_worktree_or_a_failed_claim_does_not_block_its_slot() {
     fs::create_dir_all(fixture.slots().join("1")).unwrap();
     let directory = fixture.slots().join("1");
     fs::set_permissions(&directory, fs::Permissions::from_mode(0o500)).unwrap();
+    assert_eq!(fixture.claim("fallback")["slot"], 2);
+    assert_eq!(fixture.ok(&["list"])["slots"][0]["prepare_failed"], true);
     let failed = fixture.refused(&["claim", fixture.project().to_str().unwrap(), "worker"]);
     fs::set_permissions(&directory, fs::Permissions::from_mode(0o700)).unwrap();
     assert!(failed.contains("stays free"), "{failed}");
 
     let second = fixture.claim("second worker");
-    assert_eq!(second["slot"], 1);
+    assert_eq!(second["token"], "1.1");
+    assert_eq!(fixture.ok(&["list"])["slots"][0]["prepare_failed"], false);
     fs::rename(fixture.project(), fixture.root.path().join("moved")).unwrap();
     let token = second["token"].as_str().unwrap();
     assert!(fixture.refused(&["release", token]).contains("--discard"));
     fixture.ok(&["release", token, "--discard"]);
     let other = fixture.repository("other");
-    assert_eq!(
-        fixture.ok(&["claim", other.to_str().unwrap(), "worker"])["slot"],
-        1
-    );
+    let next = fixture.ok(&["claim", other.to_str().unwrap(), "worker"]);
+    assert_eq!(next["slot"], 1);
+
+    // A sealed folder that a tool left in .worker survives release; the next claim skips that slot.
+    // Its ignore file survives too, so `git clean` passes over it and only the removal can fail.
+    let worker = path(&next["tree"]).join(".worker");
+    let sealed = worker.join("probe-tools/context-generations/gen.X");
+    fs::create_dir_all(&sealed).unwrap();
+    fs::write(worker.join(".gitignore"), "*\n").unwrap();
+    fs::write(sealed.join("ac-context"), "").unwrap();
+    for folder in [&sealed, &worker] {
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o555)).unwrap();
+    }
+    fixture.ok(&["release", next["token"].as_str().unwrap(), "--discard"]);
+    fixture.ok(&["release", "2.1", "--discard"]);
+    let claim = |owner: &str, count: &str| {
+        Command::new(env!("CARGO_BIN_EXE_ac"))
+            .args(["slot", "claim", other.to_str().unwrap(), owner])
+            .env("AC_SLOTS", fixture.slots())
+            .env("AC_SLOT_COUNT", count)
+            .output()
+            .unwrap()
+    };
+    let token =
+        |output: Output| serde_json::from_slice::<Value>(&output.stdout).unwrap()["token"].clone();
+    assert_eq!(token(claim("skips", "2")), "2.2");
+    assert_eq!(fixture.ok(&["list"])["slots"][0]["prepare_failed"], true);
+    for folder in [&worker, &sealed] {
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert_eq!(token(claim("heals", "2")), "1.3");
+    let list = fixture.ok(&["list"]);
+    assert_eq!(list["slots"][0]["prepare_failed"], false);
+    assert_eq!(list["slots"][1]["token"], "2.2");
+
+    // A flag shows the latest claim only, also for a slot past a smaller AC_SLOT_COUNT.
+    fs::create_dir_all(fixture.slots().join("3")).unwrap();
+    fs::set_permissions(fixture.slots().join("3"), fs::Permissions::from_mode(0o500)).unwrap();
+    assert!(!claim("wide", "3").status.success());
+    assert_eq!(fixture.ok(&["list"])["slots"][2]["prepare_failed"], true);
+    fixture.ok(&["release", "2.2", "--discard"]);
+    assert_eq!(token(claim("narrow", "2")), "2.3");
+    assert_eq!(fixture.ok(&["list"])["slots"][2]["prepare_failed"], false);
+    fs::set_permissions(fixture.slots().join("3"), fs::Permissions::from_mode(0o700)).unwrap();
 
     fs::write(fixture.slots().join("state.json"), "").unwrap();
     assert!(fixture.refused(&["list"]).contains("Moving it aside"));
@@ -340,97 +386,6 @@ fn simultaneous_claims_never_share_a_slot() {
 }
 
 #[test]
-fn trust_setup_records_decisions_and_revocation_preserves_other_entries() {
-    use std::io::Write;
-    use std::process::Stdio;
-    let fixture = Fixture::new();
-    let home = fixture.root.path().join("home");
-    fs::create_dir(&home).unwrap();
-    fs::create_dir(home.join(".codex")).unwrap();
-    // Trust records use the canonical slot root, including macOS's /private/var.
-    let slots = fs::canonicalize(fixture.slots()).unwrap();
-    let preexisting = slots.join("1");
-    fs::write(
-        home.join(".codex/config.toml"),
-        format!(
-            "[projects.\"{}\"]\ntrust_level = \"trusted\"\n",
-            preexisting.display()
-        ),
-    )
-    .unwrap();
-    let invoke = |args: &[&str], input: &str| {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["slot", "trust"])
-            .args(args)
-            .env("HOME", &home)
-            .env_remove("CODEX_HOME")
-            .env_remove("CLAUDE_CONFIG_DIR")
-            .env("AC_SLOTS", fixture.slots())
-            .env("AC_SLOT_COUNT", "2")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        process
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
-        let output = process.wait_with_output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        output
-    };
-    invoke(&["setup"], "no\nCommander\nyes\nCommander\n");
-    let state: Value = serde_json::from_slice(&invoke(&["status"], "").stdout).unwrap();
-    assert_eq!(state["decisions"]["codex"]["consented"], true);
-    assert_eq!(state["decisions"]["claude"]["consented"], false);
-    assert_eq!(state["decisions"]["codex"]["actor"], "Commander");
-    assert!(
-        state["decisions"]["codex"]["at_unix_seconds"]
-            .as_u64()
-            .unwrap()
-            > 0
-    );
-    assert!(!state["machine"].as_str().unwrap().is_empty());
-    let owned = state["decisions"]["codex"]["owned"].as_array().unwrap();
-    assert!(!owned.iter().any(|p| p.as_str() == preexisting.to_str()));
-    let actual_cwd = slots.join("2");
-    assert!(owned.iter().any(|p| p.as_str() == actual_cwd.to_str()));
-    assert!(!home.join(".claude.json").exists());
-    assert!(
-        fs::read_to_string(home.join(".codex/config.toml"))
-            .unwrap()
-            .contains("trust_level")
-    );
-    // Re-running setup requires no answer; it does not invent consent for Claude.
-    invoke(&["setup"], "");
-    invoke(&["revoke", "codex"], "Commander\n");
-    let state: Value = serde_json::from_slice(&invoke(&["status"], "").stdout).unwrap();
-    assert_eq!(state["decisions"]["codex"]["consented"], false);
-    assert_eq!(
-        state["decisions"]["codex"]["history"][0]["actor"],
-        "Commander"
-    );
-    assert_eq!(state["decisions"]["codex"]["history"][0]["consented"], true);
-    let config = fs::read_to_string(home.join(".codex/config.toml")).unwrap();
-    assert_eq!(config.matches("trust_level").count(), 1);
-    assert!(config.contains(preexisting.to_str().unwrap()));
-    assert_eq!(
-        state["decisions"]["codex"]["owned"]
-            .as_array()
-            .unwrap()
-            .len(),
-        0
-    );
-}
-
-#[test]
 fn a_claim_refuses_a_repository_that_tracks_dot_worker() {
     let fixture = Fixture::new();
     let project = fixture.project();
@@ -442,7 +397,10 @@ fn a_claim_refuses_a_repository_that_tracks_dot_worker() {
         &project,
         &["commit", "--quiet", "--message", "Track worker"],
     );
-    let output = fixture.run(&["claim", project.to_str().unwrap(), "refused worker"]);
+    // Cleanup targets the worktree root even when the caller supplies a subdirectory.
+    let nested = project.join("nested");
+    fs::create_dir(&nested).unwrap();
+    let output = fixture.run(&["claim", nested.to_str().unwrap(), "refused worker"]);
     assert_eq!(output.status.code(), Some(2));
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -461,7 +419,7 @@ fn a_claim_refuses_a_repository_that_tracks_dot_worker() {
             .as_array()
             .unwrap()
             .iter()
-            .all(|s| s["owner"].is_null()),
+            .all(|s| s["owner"].is_null() && s["prepare_failed"] == false),
         "a refused claim holds no slot"
     );
 }

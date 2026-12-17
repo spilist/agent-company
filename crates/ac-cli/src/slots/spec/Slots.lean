@@ -63,8 +63,29 @@ theorem the_chosen_slot_is_exactly_the_first_free_one (held : List Bool) (index 
         ∀ earlier (before : earlier < index), held[earlier] = true := by
   simp [choose, step, List.findIdx?_eq_some_iff_getElem]
 
+/-- A claim passes `choose` the held slots and marks each slot that fails to prepare, then chooses
+again. A mask that marks every held slot never yields a held one. -/
+theorem a_skipping_claim_never_chooses_a_held_slot (held mask : List Bool) (index : Nat)
+    (covers : ∀ slot : Nat, held[slot]? = some true → mask[slot]? = some true)
+    (chosen : choose mask = some index) : held[index]? ≠ some true := by
+  obtain ⟨bound, free, _⟩ := (the_chosen_slot_is_exactly_the_first_free_one mask index).mp chosen
+  have := ((a_claim_takes_exactly_a_free_slot _ false true).mp free).1
+  intro taken
+  simpa [List.getElem?_eq_getElem bound, this] using covers index taken
+
+/-- Marking the chosen slot leaves one candidate fewer, so a claim tries each slot at most once. -/
+theorem a_failed_slot_leaves_one_candidate_fewer (mask : List Bool) (index : Nat)
+    (chosen : choose mask = some index) :
+    (mask.set index true).count false + 1 = mask.count false := by
+  obtain ⟨bound, free, _⟩ := (the_chosen_slot_is_exactly_the_first_free_one mask index).mp chosen
+  have free := ((a_claim_takes_exactly_a_free_slot _ false true).mp free).1
+  have : 0 < mask.count false := List.count_pos_iff.mpr (free ▸ List.getElem_mem bound)
+  rw [List.count_set bound]
+  simp [free]
+  omega
+
 def readable : String :=
-  "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes the first free slot and lasts until it is released; a held slot is never taken. When every slot is held the request is refused and names the holders. A claim returns a token; releasing requires the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them. A released slot that has grown past its size limit drops the files Git ignores.\n"
+  "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes the first free slot that it can prepare and lasts until it is released; a free slot it cannot prepare stays free for the next claim to try again, and a held slot is never taken. When every slot is held the request is refused and names the holders. A claim returns a token; releasing requires the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them. A released slot that has grown past its size limit drops the files Git ignores.\n"
 
 def pairs : List (Bool × Bool) := [false, true].flatMap fun a => [false, true].map fun b => (a, b)
 

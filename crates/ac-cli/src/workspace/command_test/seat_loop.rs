@@ -4,7 +4,7 @@ use super::delivery::{Overlord, until};
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 
-pub(super) fn project(root: &std::path::Path) {
+pub(super) fn project(root: &std::path::Path) -> std::path::PathBuf {
     let project = root.join("project");
     std::fs::create_dir_all(&project).unwrap();
     std::fs::create_dir_all(root.join("bin")).unwrap();
@@ -34,6 +34,7 @@ pub(super) fn project(root: &std::path::Path) {
     .unwrap();
     std::fs::write(root.join("seat-enabled"), "").unwrap();
     std::fs::write(root.join("resume-enabled"), "").unwrap();
+    project
 }
 
 // Check the first changed board sample. Waiting for the expected reason hides bad ticks.
