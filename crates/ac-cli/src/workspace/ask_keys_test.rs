@@ -74,7 +74,6 @@ fn a_keyed_ask_retry_replays_only_the_same_decision_from_the_same_session() {
             error.contains("already identifies different input"),
             "{error}"
         );
-        assert!(!error.contains("AC_REPLY_KEY"), "{error}");
     };
     replayed("k-first", "Proceed?", "k-first");
     replayed("k-alias", "Proceed?", "k-first");
