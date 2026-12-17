@@ -237,6 +237,9 @@ What remains is the allowlisted environment above, the grant of `work` on the on
 
 The seat loop excludes automatic installation incidents with a `ws-state-build-` task ID followed by 32 hexadecimal digits.
 Main can investigate or delegate them explicitly, so a worker installation cannot trigger another automatic start for its own performance evidence.
+The goal shows the routed holder for these manual pickups.
+Opening an incident records the pickup reminder immediately using the same task, revision and generation as the periodic check.
+Only the main route receives this early reminder while the pickup is still current and unpaused.
 
 A timer is the controller's `every` clock, not an OS timer: the workspace server ticks `resume`, `landing` and `seat` in the same process, so no second service or environment can drift. `seat::tick` starts at most one interactive worker when this machine has a free slot and takeable work (`seatCandidate`), and nothing when the loop is off.
 When three or more current ac reports are ready for final validation or own a merge or installation fence, local and remote pickup and new hand starts defer ac work.

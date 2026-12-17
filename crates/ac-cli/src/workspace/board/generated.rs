@@ -498,14 +498,21 @@ pub fn pulse_before(x: Option<u64>, x_1: Option<u64>) -> bool {
 }
 
 /// Who holds a turn: the judge, the session of the task's own conversation for its worker (as on
-/// the waiting list), and nobody named for pickup.
+/// the waiting list), and the routed session for manual pickup.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn turn_who(turn: Turn, judge: &str, session: &Option<String>) -> Option<String> {
+pub fn turn_who(manual: bool, turn: Turn, judge: &str, session: &Option<String>) -> Option<String> {
     match turn {
         Turn::Judge => Some(judge.to_owned()),
         Turn::Worker => session.to_owned(),
-        _ => None,
+        Turn::Pickup => {
+            if manual {
+                session.to_owned()
+            } else {
+                None
+            }
+        }
+        Turn::None => None,
     }
 }
 
@@ -1328,7 +1335,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "turn_since" => turn_since(Case::read(&args[0]), Case::read(&args[1])).show(),
         "reopened_at" => reopened_at(Case::read(&args[0]), Case::read(&args[1])).show(),
         "pulse_before" => pulse_before(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "turn_who" => turn_who(Case::read(&args[0]), &<String>::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
+        "turn_who" => turn_who(Case::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2]), &<Option<String>>::read(&args[3])).show(),
         "former_main" => former_main(Case::read(&args[0]), Case::read(&args[1])).show(),
         "accepted_before" => accepted_before(Case::read(&args[0]), Case::read(&args[1])).show(),
         "latest_known" => latest_known(Case::read(&args[0]), Case::read(&args[1])).show(),

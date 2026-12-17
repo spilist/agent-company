@@ -162,12 +162,17 @@ theorem an_undated_turn_never_comes_before_another (b : Option Nat) : pulseBefor
   cases b <;> rfl
 
 /-- Who holds a turn: the judge, the session of the task's own conversation for its worker (as on
-the waiting list), and nobody named for pickup. -/
-def turnWho (turn : Turn) (judge : String) (session : Option String) : Option String :=
+the waiting list), and the routed session for manual pickup. -/
+def turnWho (manual : Bool) (turn : Turn) (judge : String) (session : Option String) : Option String :=
   match turn with
   | .judge => some judge
   | .worker => session
-  | _ => none
+  | .pickup => if manual then session else none
+  | .none => none
+
+theorem pickup_follows_route_only_when_manual (manual : Bool) (judge holder : String) :
+    turnWho manual .pickup judge (some holder) = some holder ↔ manual = true := by
+  cases manual <;> simp [turnWho]
 
 /-- A session that held the main commission and is no longer among the live main sessions: work
 whose turn it holds waits on a former lead. -/

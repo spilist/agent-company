@@ -30,6 +30,29 @@ fn pickup(task: &str, revision: u64, generation: u64) -> String {
     )
 }
 
+// The seat deliberately skips installation incidents. Use the scheduled pickup
+// identity now, so the next sample observes the same notice even after a restart.
+pub(in crate::workspace) fn manual_pickup(db: &Connection, task: &str, at: &str) -> Result<()> {
+    let basis = threads::basis(db, task)?
+        .task
+        .ok_or("Missing pickup basis")?
+        .expected;
+    let key = format!(
+        "premortem-{}",
+        pickup(task, basis.revision, basis.generation)
+    );
+    if db
+        .prepare("SELECT 1 FROM workspace_comments WHERE id=?1")?
+        .exists([&key])?
+    {
+        return Ok(());
+    }
+    let body = format!(
+        "Main must take or delegate {task}. Automatic pickup is disabled for installation incidents. Check current measurements before judging recovery."
+    );
+    retro::post(db, &key, task, &body, at)
+}
+
 fn pickup_since(task: &crate::journal::types::Task) -> &str {
     task.assessments
         .last()
@@ -327,7 +350,7 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
                       DELETE FROM live_premortems;",
     )?;
     let mut pending = db.prepare(
-        "SELECT c.id FROM workspace_comments c
+        "SELECT c.id,c.thread FROM workspace_comments c
         WHERE c.id GLOB 'premortem-*' AND c.actor='controller'
         AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a
         JOIN workspace_commissions m ON m.session=a.session AND m.role='main' WHERE a.comment=c.id)",
@@ -338,21 +361,39 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
     while let Some(row) = rows.next()? {
         let key = row.get_ref(0)?.as_str()?;
         let event = &key["premortem-".len()..];
-        if current.is_none() {
-            current = latest(db)?;
-        }
-        let Some(view) = current.as_ref() else {
-            continue;
-        };
-        let (bucket, phase, field, report) = if view["checks"][event].is_object() {
-            ("checks", "running", "$.current_sortie", "")
+        let thread = row.get_ref(1)?.as_str()?;
+        let (task, phase, field, report, ready) = if crate::workspace::perf::automatic(thread) {
+            if !threads
+                .iter()
+                .any(|t| t.id == thread && t.route_role.as_deref() == Some("main"))
+            {
+                continue;
+            }
+            (thread, "ready", "", "", true)
         } else {
-            ("reports", "reported", "$.latest_report", event)
+            if current.is_none() {
+                current = latest(db)?;
+            }
+            let Some(view) = current.as_ref() else {
+                continue;
+            };
+            let (bucket, phase, field, report) = if view["checks"][event].is_object() {
+                ("checks", "running", "$.current_sortie", "")
+            } else {
+                ("reports", "reported", "$.latest_report", event)
+            };
+            let Some(task) = view[bucket][event]["task"].as_str() else {
+                continue;
+            };
+            (
+                task,
+                phase,
+                field,
+                report,
+                view[bucket][event]["pickup"] == true,
+            )
         };
-        let Some(task) = view[bucket][event]["task"].as_str() else {
-            continue;
-        };
-        if view[bucket][event]["pickup"] == true {
+        if ready {
             let basis = db.query_row(
                 "SELECT json_extract(document,'$.state.revision'), json_extract(document,'$.state.generation')
                  FROM tasks WHERE id=?1 AND json_extract(document,'$.state.phase')='ready'",
@@ -392,7 +433,7 @@ pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -
             questions.as_deref().unwrap_or_default(),
             task,
             report,
-            view[bucket][event]["pickup"] == true,
+            ready,
         )?
         .is_none()
         {
