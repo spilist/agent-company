@@ -1,6 +1,6 @@
 use super::Workspace;
-use super::delivery::worker::{AGENT, STARTER, git, register_starter};
-use super::delivery::{Overlord, until};
+use super::delivery::Overlord;
+use super::delivery::worker::{AGENT, STARTER, register_starter};
 use super::seat_loop;
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
@@ -87,16 +87,7 @@ fn landing_ready_reports_block_starts_at_the_tick() {
     seat_loop::bind_main(&w, source.unwrap());
     assert!(w.show()["seat"]["reason"].is_null());
     seat_loop::enable(&w);
-    // Wait only for a decision. A later landing hold must not mask a wrong start.
-    let reason = until("the first enabled seat tick", || {
-        let view = w.show();
-        assert!(stand.posts(201).is_empty(), "landing must hold the start");
-        view["seat"]["reason"].as_str().map(str::to_owned)
-    });
-    assert!(
-        reason.starts_with("landing"),
-        "the tick names the landing hold: {reason}"
-    );
+    seat_loop::held_after(&w, &stand, "", "landing");
     w.stop();
 }
 
@@ -104,39 +95,11 @@ fn landing_ready_reports_block_starts_at_the_tick() {
 fn ten_recorded_slots_count_only_the_claimable_five() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
-    let project = root.join("project");
-    std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
-    );
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(
-        root.join("repositories.json"),
-        json!({"ac": project}).to_string(),
-    )
-    .unwrap();
-    std::fs::create_dir(root.join("codex-home")).unwrap();
-    std::fs::write(
-        root.join("codex-home/auth.json"),
-        json!({"tokens":{"account_id":"account-private"}}).to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("agents.json"),
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    seat_loop::project(&root);
     let claim = |owner: &str| -> serde_json::Value {
         let output = Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["slot", "claim"])
-            .arg(&project)
+            .arg(root.join("project"))
             .arg(owner)
             .env("AC_SLOTS", root.join("slots"))
             .env("AC_SLOT_COUNT", "10")
@@ -163,26 +126,13 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
     w.stop();
     w.start();
     seat_loop::enable(&w);
-    std::thread::sleep(std::time::Duration::from_secs(5));
-    let reason = w.show()["seat"]["reason"].as_str().unwrap().to_owned();
-    assert!(
-        reason.starts_with("authenticate main"),
-        "a full tick still rejects a wrong main key: {reason}"
-    );
+    let invalid_key = "authenticate main: invalid seat key";
+    seat_loop::held_after(&w, &stand, "", invalid_key);
     std::fs::write(root.join("seat.key"), format!("{token}\n")).unwrap();
-    std::thread::sleep(std::time::Duration::from_secs(5));
-    assert!(
-        stand.posts(201).is_empty(),
-        "full slots must hold the start"
-    );
-    let reason = w.show()["seat"]["reason"].as_str().unwrap().to_owned();
-    assert!(
-        reason.starts_with("slots_full"),
-        "the tick names the full slots: {reason}"
-    );
+    let view = seat_loop::held_after(&w, &stand, invalid_key, "slots_full");
     // An earlier start of the task keeps a sixth recorded slot; with one claimable slot free the
     // tick refuses the task as already held and records the grounds the board shows for it.
-    let task = w.show()["journal"]["tasks"][0]["id"]
+    let task = view["journal"]["tasks"][0]["id"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -207,12 +157,8 @@ fn ten_recorded_slots_count_only_the_claimable_five() {
         .output()
         .unwrap();
     assert!(released.status.success());
-    std::thread::sleep(std::time::Duration::from_secs(5));
-    assert!(stand.posts(201).is_empty(), "a held task is not started");
-    let view = w.show();
     let grounds = format!("slot_held {task}: {earlier} in slot 6");
-    let reason = view["seat"]["reason"].as_str().unwrap();
-    assert!(reason.starts_with(&grounds), "{reason}");
+    let view = seat_loop::held_after(&w, &stand, "slots_full", &grounds);
     let pool = view["idle_offer"]["held"]
         .as_array()
         .unwrap()
