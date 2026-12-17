@@ -32,6 +32,16 @@ theorem alternative_review_requires_empty_wait (sameRevision allEmpty : Bool) (e
 theorem alternative_review_opens_at_twenty_minutes :
     alternativeReview true true 1200000 = true := by decide
 
+/-- A new check, screen receipt, installation fence or completed cleanup can unblock work.
+    The next pass must still select and authorize its own report. -/
+def serialRescan (checkChanged captured fenceChanged cleaned : Bool) : Bool :=
+  checkChanged || captured || fenceChanged || cleaned
+
+theorem serial_rest_iff_unchanged (checkChanged captured fenceChanged cleaned : Bool) :
+    serialRescan checkChanged captured fenceChanged cleaned = false ↔
+    checkChanged = false ∧ captured = false ∧ fenceChanged = false ∧ cleaned = false := by
+  simp [serialRescan, and_assoc]
+
 /-- A recent request can defer only a fresh start, never an answer or a ready integration. -/
 def serialYield (priority ageSeconds : Nat) : Bool :=
   priority == 0 && ageSeconds < 90

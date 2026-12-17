@@ -245,7 +245,9 @@ fn publish(
             "review_detail":label, "check":progress,
             "hold_reason":progress["reason"].as_str().map(|reason| format!("Queue {label} held. {reason}"))
         })),
-        Ok(progress) if progress["captured"].is_string() => Ok(json!({"review_detail":label})),
+        Ok(progress) if progress["captured"].is_string() => {
+            Ok(json!({"review_detail":label, "captured":progress["captured"]}))
+        }
         Ok(merged) => Ok(json!({"review":"pass",
             "review_detail":format!("{label}. Merged {}. Waiting for Verify push.", merged["merged"])})),
     }

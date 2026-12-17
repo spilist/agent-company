@@ -93,6 +93,7 @@ pub(super) fn step(
         tx.commit()?;
         return Ok(());
     }
+    let mut check_changed = false;
     let tx = if serial {
         let check = checks::snapshot(&tx, work)?;
         let owner = match checks::reserve(&tx, work, &check) {
@@ -134,6 +135,7 @@ pub(super) fn step(
             tx.commit()?;
             return Ok(());
         }
+        check_changed = observed["check"].is_object() && observed["check"] != check;
         checks::record(&tx, work, &observed)?;
         tx
     } else {
@@ -272,8 +274,18 @@ pub(super) fn step(
         _ => (),
     }
     tx.commit()?;
-    if serial && result["action"] == "done" {
-        serial::cleanup(root, work)?;
+    if serial {
+        let done = result["action"] == "done";
+        if done {
+            serial::cleanup(root, work)?;
+        }
+        pass.rescan |= super::generated::serial_rescan(
+            check_changed,
+            result["captured"].is_string(),
+            result["action"] == "fence_install"
+                && result["merged_commit"].as_str() != fenced.as_deref(),
+            done,
+        );
     }
     Ok(())
 }

@@ -466,6 +466,7 @@ rust_module rules where
   emit_fn serialLoad
   emit_fn serialTurn
   emit_fn serialPriority
+  emit_fn serialRescan
   emit_fn serialYield
   emit_fn serialEarlier
   emit_fn serialPrefer

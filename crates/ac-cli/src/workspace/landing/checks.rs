@@ -164,6 +164,7 @@ pub(super) struct Pass {
     parked: OnceCell<Vec<(Work, Value)>>,
     /// Reports awaiting main's choice on the current base, read once and only when needed.
     awaiting: OnceCell<Vec<String>>,
+    pub rescan: bool,
     pub reasons: Vec<String>,
 }
 
