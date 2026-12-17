@@ -79,6 +79,7 @@ fn a_handoff_committed_between_scans_is_selected_in_the_next_scan() {
         CREATE TABLE workspace_threads(id TEXT PRIMARY KEY, target_key TEXT, target TEXT NOT NULL, revision INTEGER NOT NULL, generation INTEGER NOT NULL, session TEXT, route_role TEXT) STRICT;
         CREATE TABLE workspace_commissions(id TEXT PRIMARY KEY, role TEXT, document TEXT, generation INTEGER NOT NULL DEFAULT 0, session TEXT, revoked_at TEXT, revocation_reason TEXT) STRICT;
         CREATE TABLE workspace_comments(sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, thread TEXT NOT NULL, actor TEXT NOT NULL, body TEXT NOT NULL, recorded_at TEXT NOT NULL, source TEXT NOT NULL, digest TEXT NOT NULL, report TEXT, report_commit TEXT) STRICT;
+        CREATE TABLE workspace_promises(id TEXT PRIMARY KEY, resolution TEXT, outcome_kind TEXT) STRICT;
         CREATE TABLE workspace_acknowledgements(session TEXT NOT NULL, comment TEXT NOT NULL, recorded_at TEXT NOT NULL, amendment INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(session, comment)) STRICT;
         CREATE TABLE workspace_amendments(sequence INTEGER PRIMARY KEY, comment TEXT NOT NULL, body TEXT NOT NULL, digest TEXT NOT NULL, recorded_at TEXT NOT NULL) STRICT;
         CREATE TABLE workspace_requests(sequence INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, request TEXT NOT NULL, receipt TEXT NOT NULL) STRICT;

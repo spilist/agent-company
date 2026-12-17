@@ -114,3 +114,71 @@ fn duplicate_due_records_create_one_run_and_advance_past_the_due() {
         1
     );
 }
+
+#[test]
+fn an_unowned_follow_up_wakes_main_once_without_another_write() {
+    use super::delivery::{Overlord, pane};
+    use serde_json::json;
+    let mut w = Workspace::new();
+    let thread = super::conversation::start(&w);
+    w.stop();
+    let stand = Overlord::start(&w, vec![]);
+    w.start();
+    let deadline = "2099-01-01T00:00:00Z";
+    let reply = [
+        "reply",
+        "--promise",
+        &thread,
+        "intent",
+        deadline,
+        "Follow up",
+    ];
+    for id in ["due", "settled", "bound"] {
+        crate::success(
+            std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
+                .arg("workspace")
+                .args(reply)
+                .env("AC_WORKSPACE_ENDPOINT", &w.endpoint)
+                .env("AC_SESSION_CREDENTIAL", w.credential("worker-a"))
+                .env("AC_REPLY_KEY", id)
+                .output()
+                .unwrap(),
+        );
+    }
+    // Advance all deadlines together, then leave the controller alone.
+    sql(
+        &w,
+        "UPDATE workspace_promises SET deadline=strftime('%Y-%m-%dT%H:%M:%SZ','now','+1 seconds')",
+    );
+    let notices = "SELECT count(*) FROM workspace_comments WHERE actor='controller' AND id GLOB 'promise-due-*'";
+    wait_for(12, || count(&w, notices) == 3);
+    w.apply("done","worker-a",json!({"operation":"resolve_promise","thread":thread,"promise":"settled","evidence":null,"reason":"No longer needed"}));
+    w.apply(
+        "bind-check",
+        "worker-a",
+        json!({
+            "operation":"rebind_promise","thread":thread,"promise":"bound",
+            "outcome_kind":"task","outcome_reference":"pending","outcome_phase":"accepted"
+        }),
+    );
+    w.stop();
+    let main = pane("%1", "codex", "fixture-worker-a", "idle", json!({}));
+    stand.set(vec![main]);
+    w.start();
+    let typed = || {
+        stand
+            .posts(200)
+            .into_iter()
+            .map(|p| p["text"].as_str().unwrap().to_owned())
+            .collect::<String>()
+    };
+    wait_for(15, || typed().contains("Promise due is overdue"));
+    w.stop();
+    w.start();
+    std::thread::sleep(Duration::from_secs(2));
+    let output = typed();
+    assert!(!output.contains("Promise settled is overdue"));
+    assert!(!output.contains("Promise bound is overdue"));
+    assert_eq!(output.matches("Promise due is overdue").count(), 1);
+    assert_eq!(count(&w, notices), 3);
+}

@@ -31,6 +31,16 @@ pub fn heading(id: &str, kind: &str, thread: &str, earlier: i64) -> String {
     )
 }
 
+pub fn reply(thread: &str, commander: bool) -> String {
+    let mut reply = format!(
+        "\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
+    );
+    if commander {
+        reply.push_str("For unfinished work link the task with in_reply_to. For a deferred check use ac workspace reply --promise {thread} SOURCE YYYY-MM-DDTHH:MM:SSZ 'TEXT'.\n");
+    }
+    reply
+}
+
 pub fn block(heading: usize, entry: &Entry) -> String {
     let id = word(entry.id);
     let mut head = format!(

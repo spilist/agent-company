@@ -31,7 +31,12 @@ fn promise_and_message_outcomes_are_source_linked_and_resolve_once() {
     assert_eq!(view["message_outcomes"][0]["kind"], "answered");
     assert_eq!(view["message_outcomes"][0]["reference"], "promise-one");
     assert_eq!(
-        view["comments"].as_array().unwrap().last().unwrap()["id"],
+        view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .rfind(|c| c["actor"] == "worker-a")
+            .unwrap()["id"],
         "promise-one"
     );
     let original_digest = view["promises"][0]["source_digest"].clone();
