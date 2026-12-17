@@ -21,7 +21,6 @@ fn slow(ratio: Option<f64>) -> bool {
 
 pub const REGRESSION: f64 = 1.5;
 pub const FLOOR_MS: f64 = 100.0;
-pub const MAX_LINES: usize = 500;
 pub const MAX_AGE_SECS: i64 = 30 * 24 * 3600;
 pub const STALE_SECS: i64 = 48 * 3600;
 #[derive(Debug, Serialize, Clone)]
@@ -270,7 +269,8 @@ fn append_with_validation(
     );
     current.state = Some(state);
     rows.push(current);
-    write_rows_atomic(&file, &rows[rows.len().saturating_sub(MAX_LINES)..])?;
+    let start = super::duty::generated::sample_start(rows.len() as u64);
+    write_rows_atomic(&file, &rows[start as usize..])?;
     let _ = fs::remove_file(pending_file(store));
     Ok(())
 }

@@ -88,11 +88,12 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
         at: now_secs(),
         ms: 850.,
     };
-    for index in 0..(MAX_LINES + 10) {
+    let limit = crate::workspace::duty::generated::sample_limit() as usize;
+    for index in 0..(limit + 10) {
         let origin = if index % 2 == 0 { Some("valid") } else { None };
         state.record(origin, None, &row, true, false, index == 0);
     }
-    assert_eq!(state.retries.len(), MAX_LINES);
+    assert_eq!(state.retries.len(), limit);
     assert!(state.retry_overflowed());
     let first = state.overflow_first.clone();
     state.record(Some("valid"), None, &row, true, true, true);
