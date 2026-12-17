@@ -130,9 +130,16 @@ mod tests {
             params![original, storage::digest(original.as_bytes())],
         )
         .unwrap();
+        // An unamended last row: reuse must look at every row, not only the last.
+        let reply = json!({"content":[{"type":"text","text":"reply"}]}).to_string();
+        db.execute(
+            "INSERT INTO workspace_comments VALUES(2,'two','thread','main',?1,?2)",
+            params![reply, storage::digest(reply.as_bytes())],
+        )
+        .unwrap();
         let work = |at: &str| {
             let coverage = crate::workspace::threads::coverage(&db, "thread").unwrap();
-            assert_eq!(coverage.count, 1);
+            assert_eq!(coverage.count, 2);
             json!({"kind":"work","object":"task","thread":"thread","recorded_at":at,"basis":{"coverage":coverage}})
         };
         let first = work("2026-01-01T00:00:00Z");
@@ -146,6 +153,15 @@ mod tests {
         assert_eq!(same[1]["task"], "next");
         assert_eq!(same[1]["messages"][0]["content"][0]["text"], "first");
         assert_eq!(same[2]["state"], "unknown");
+        {
+            // A hit reads nothing: with the rows gone, only reuse can still verify `next`.
+            let mut seen = Prefixes::new();
+            assert_eq!(one(&db, &first, &mut seen).unwrap()["state"], "verified");
+            db.execute_batch("SAVEPOINT gone; DELETE FROM workspace_comments")
+                .unwrap();
+            assert_eq!(one(&db, &next, &mut seen).unwrap()["state"], "verified");
+            db.execute_batch("ROLLBACK TO gone; RELEASE gone").unwrap();
+        }
 
         db.execute(
             "INSERT INTO workspace_amendments VALUES(1,'one','2026-01-01T00:00:01Z',?1,?2)",
