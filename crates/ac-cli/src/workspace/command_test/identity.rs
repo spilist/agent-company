@@ -2,6 +2,18 @@ use super::Workspace;
 #[cfg(target_os = "linux")]
 use serde_json::Value;
 
+pub(super) fn login(user: &str) -> String {
+    [user, "fixture.test"].join("@")
+}
+
+fn user_header(user: &str) -> String {
+    format!("Tailscale-User-Login: {}\r\n", login(user))
+}
+
+fn via_proxy(user: &str) -> String {
+    format!("{}X-Forwarded-For: 100.64.0.1\r\n", user_header(user))
+}
+
 fn identity(w: &Workspace, headers: &str) -> (String, String) {
     get(w, "identity", headers)
 }
@@ -24,9 +36,9 @@ fn get(w: &Workspace, route: &str, headers: &str) -> (String, String) {
 #[cfg(target_os = "linux")]
 fn only_the_configured_tailnet_login_receives_the_commander_credential() {
     let w = Workspace::new();
-    let name = "Tailscale-User-Login: commander@fixture.test\r\n";
+    let name = &user_header("commander");
     let from = |source: &str| format!("X-Forwarded-For: {source}\r\n");
-    let login = &format!("{name}{}", from("100.64.0.1"));
+    let login = &via_proxy("commander");
     let routes = std::fs::read_to_string("/proc/net/fib_trie").unwrap_or_default();
     let mut local = routes
         .lines()
@@ -39,15 +51,9 @@ fn only_the_configured_tailnet_login_receives_the_commander_credential() {
     for refused in [
         String::new(),
         from("100.64.0.1"),
-        format!(
-            "Tailscale-User-Login: visitor@fixture.test\r\n{}",
-            from("100.64.0.1")
-        ),
-        format!(
-            "Tailscale-User-Login: Commander@fixture.test\r\n{}",
-            from("100.64.0.1")
-        ),
-        format!("{login}Tailscale-User-Login: visitor@fixture.test\r\n"),
+        via_proxy("visitor"),
+        via_proxy("Commander"),
+        format!("{login}{}", user_header("visitor")),
         name.into(),
         format!("{name}{}", from("127.0.0.1")),
         format!("{name}{}", from(own)),
@@ -104,10 +110,7 @@ fn only_the_configured_tailnet_login_receives_the_commander_credential() {
 #[cfg(not(target_os = "linux"))]
 fn a_host_without_proxy_owner_evidence_never_returns_a_credential() {
     let w = Workspace::new();
-    let (status, body) = identity(
-        &w,
-        "Tailscale-User-Login: commander@fixture.test\r\nX-Forwarded-For: 100.64.0.1\r\n",
-    );
+    let (status, body) = identity(&w, &via_proxy("commander"));
     assert!(status.contains("404"), "{status}");
     assert!(!body.contains("credential\""));
 }
@@ -121,10 +124,7 @@ fn a_local_client_that_is_not_the_proxy_user_receives_no_credential() {
         return;
     }
     w.start();
-    let (status, body) = identity(
-        &w,
-        "Tailscale-User-Login: commander@fixture.test\r\nX-Forwarded-For: 100.64.0.1\r\n",
-    );
+    let (status, body) = identity(&w, &via_proxy("commander"));
     assert!(status.contains("404"), "{status}");
     assert!(!body.contains("credential"));
 }

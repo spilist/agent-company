@@ -32,18 +32,24 @@ fn reply_command_uses_the_single_live_thread_route_without_environment() {
     let w = Workspace::new();
     w.open();
     let thread = w.show()["threads"][0]["id"].as_str().unwrap().to_owned();
-    let routes = w
-        .directory
-        .path()
-        .join("agent-company/replies")
-        .join(&thread);
+    let other = Workspace::new();
+    let runtime = other.directory.path().join("run");
+    let routes = runtime.join("agent-company/replies").join(&thread);
     std::fs::create_dir_all(&routes).unwrap();
+    let route = |endpoint: &str| {
+        let name: String = Sha256::digest(endpoint.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        routes.join(name)
+    };
     let marker = format!("{}\n{}\n", w.endpoint, w.credential("worker-a").display());
-    std::fs::write(routes.join("controller-a"), &marker).unwrap();
+    let live = route(&w.endpoint);
+    std::fs::write(&live, &marker).unwrap();
     let send = || {
         Command::new(env!("CARGO_BIN_EXE_ac"))
             .args(["workspace", "reply", &thread, "Using the delivered route"])
-            .env("XDG_RUNTIME_DIR", w.directory.path())
+            .env("XDG_RUNTIME_DIR", &runtime)
             .env_remove("AC_WORKSPACE_ENDPOINT")
             .env_remove("AC_SESSION_CREDENTIAL")
             .output()
@@ -57,10 +63,18 @@ fn reply_command_uses_the_single_live_thread_route_without_environment() {
             .iter()
             .any(|m| m["body"] == "Using the delivered route" && m["actor"] == "worker-a")
     );
-    std::fs::write(routes.join("controller-b"), marker).unwrap();
+    // A previous store used this port. Refresh must keep its claim.
+    let reused = route(&other.endpoint);
+    let foreign = format!("{}\n/other/credentials/worker-a.key\n", other.endpoint);
+    std::fs::write(&reused, foreign).unwrap();
+    other.open();
     let ambiguous = send();
     assert!(!ambiguous.status.success());
     assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("Ambiguous reply route"));
+    std::fs::rename(live, reused).unwrap();
+    let mismatched = send();
+    assert!(!mismatched.status.success());
+    assert!(String::from_utf8_lossy(&mismatched.stderr).contains("Invalid reply route"));
 }
 
 #[test]

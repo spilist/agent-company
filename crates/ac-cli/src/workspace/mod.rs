@@ -139,7 +139,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK
 
-Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
+Serve under /agent-company behind a tailnet-only proxy. Use 127.0.0.1:PORT or [::1]:PORT for ADDRESS.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
 reply --request explicitly asks the bound main for a reply. Use your own session credential.
 reply --to answers one peer request by its comment and latest digest from owed_replies.

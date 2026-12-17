@@ -54,6 +54,13 @@ Queue time runs from workflow creation to the first non-skipped job start, then 
 Retries, missing times and inconsistent ordering leave CI timing unknown.
 
 The server binds to loopback and serves built assets only under `/agent-company`.
+Before initializing the journal or starting duties it [binds the listener](<../../../../docs/design/reviews/Workspace Listener.md>) and checks that [workspace clients](client.rs) can use the resulting HTTP endpoint.
+Use `127.0.0.1:PORT` or `[::1]:PORT`.
+Other loopback aliases can bind on some systems but clients refuse to send credentials to them.
+For port zero the kernel selects the port.
+Markers, workers and the startup message use that same local address.
+Readiness is announced after building the router.
+The configured browser origin stays independent.
 All API reads and writes require a credential; a supplied browser Origin must exactly match the configured origin.
 Authenticated non-browser clients may omit Origin; the server grants no CORS access.
 When `AC_COMMANDER_LOGIN` is set, `GET /api/identity` returns the commander credential and is the one API route that needs no credential.

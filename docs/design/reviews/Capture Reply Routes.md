@@ -8,7 +8,7 @@ The extra routes referred to loopback endpoints whose credential paths were belo
 The disposable server could also replace the original pending marker.
 
 Before the repair, look.rs:231–248 passed the caller’s runtime directory to the disposable server whenever the directory was set and the capture was manual.
-[Server startup](../../../crates/ac-cli/src/workspace/server.rs) refreshes markers before listening.
+[Server startup](../../../crates/ac-cli/src/workspace/server.rs) refreshes markers before [announcing readiness](<Workspace Listener.md>).
 [Marker publication](../../../crates/ac-cli/src/workspace/delivery/hook.rs) keys each reply route by endpoint but the pending marker by provider session alone.
 Each new port thus added a route and replaced a pending marker.
 Removing the copied store left those files behind.
