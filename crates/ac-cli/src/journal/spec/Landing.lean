@@ -251,8 +251,7 @@ theorem serial_repair_requires_finding (held proven installed conflict blocker o
 it may re-enter the lane if its only blocker is main's missing choice and no other report already
 waits for main's choice on the current base. A moved base is known only from local Git; an unknown
 base keeps the wait. Re-entry builds a new integration, so no earlier approval applies to it. -/
-def serialParked (clear needsMain moved otherAwaiting : Bool) : Bool :=
-  !clear && !(needsMain && moved && !otherAwaiting)
+def serialParked (clear needsMain moved otherAwaiting : Bool) : Bool := !clear && !(needsMain && moved && !otherAwaiting)
 
 theorem serial_reentry_exactly (clear needsMain moved other : Bool) :
     serialParked clear needsMain moved other = false ↔
@@ -279,8 +278,7 @@ theorem recheck_requires_current_answer (c a v : Bool) :
 
 /-- Deliveries use journal sequence and turn zero. A claim follows all deliveries
 through the current sequence and breaks ties by durable claim order. -/
-def serialEarlier (seq turn other prior : Nat) : Bool :=
-  seq < other || (seq == other && turn < prior)
+def serialEarlier (seq turn other prior : Nat) : Bool := seq < other || (seq == other && turn < prior)
 def serialPrefer (parked empty : Bool) (priority previous : Nat) (earlier : Bool) : Bool :=
   !parked && (empty || previous < priority || (priority == previous && earlier))
 
@@ -302,6 +300,8 @@ theorem ready_then_answer_then_fresh (a b : Bool) :
 theorem claim_between_waiters_and_arrivals (p s t high last next : Nat)
     (hs : s ≤ high) (ht : t ≤ last) (hn : high < next) :
     serialPrefer false false p p (serialEarlier s t high (last+1)) = true ∧
+    serialPrefer false false p p (serialEarlier high (last+1) s t) = false ∧
+    serialPrefer false false p p (serialEarlier high (last+1) next 0) = true ∧
     serialPrefer false false p p (serialEarlier next 0 high (last+1)) = false := by
   simp [serialPrefer, serialEarlier] <;> omega
 
