@@ -40,6 +40,40 @@ pub fn retry_delay(failures: u64) -> u64 {
     }
 }
 
+/// Per-task seat cooldown, independent of no-window resume attempts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeatRetry {
+    First,
+    Second,
+    Third,
+    Capped,
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn seat_retry(n: u64) -> SeatRetry {
+    if n == 1 {
+        SeatRetry::First
+    } else if n == 2 {
+        SeatRetry::Second
+    } else if n == 3 {
+        SeatRetry::Third
+    } else {
+        SeatRetry::Capped
+    }
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn seat_seconds(x: SeatRetry) -> u64 {
+    match x {
+        SeatRetry::First => 8,
+        SeatRetry::Second => 60,
+        SeatRetry::Third => 300,
+        SeatRetry::Capped => 900,
+    }
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn retry_due(now: u64, deadline: u64) -> bool {
@@ -372,6 +406,28 @@ pub fn standing_says(x: Standing) -> String {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for SeatRetry {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "First" => Self::First,
+            "Second" => Self::Second,
+            "Third" => Self::Third,
+            "Capped" => Self::Capped,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::First => serde_json::json!(["First"]),
+            Self::Second => serde_json::json!(["Second"]),
+            Self::Third => serde_json::json!(["Third"]),
+            Self::Capped => serde_json::json!(["Capped"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for SeatAct {
     fn read(value: &serde_json::Value) -> Self {
         match value[0].as_str().unwrap() {
@@ -481,6 +537,8 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "resume" => resume(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "retry_allowed" => retry_allowed(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retry_delay" => retry_delay(Case::read(&args[0])).show(),
+        "seat_retry" => seat_retry(Case::read(&args[0])).show(),
+        "seat_seconds" => seat_seconds(Case::read(&args[0])).show(),
         "retry_due" => retry_due(Case::read(&args[0]), Case::read(&args[1])).show(),
         "seat_candidate" => seat_candidate(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
         "seat_possible" => seat_possible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),

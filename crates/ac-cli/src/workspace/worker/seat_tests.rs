@@ -1,5 +1,4 @@
 use super::*;
-use crate::workspace::worker::seat_backoff::backoff_delay;
 use serde_json::json;
 
 #[test]
@@ -84,9 +83,6 @@ fn refused_backoff_is_per_task_and_resets_with_the_basis() {
     assert!(seat_cooldown(store.path(), "task", "").is_some());
     assert!(seat_cooldown(store.path(), "task", "new-report").is_none());
     assert!(seat_cooldown(store.path(), "other", "").is_none());
-    assert_eq!(backoff_delay(1), 8);
-    assert_eq!(backoff_delay(2), 60);
-    assert_eq!(backoff_delay(4), 900);
 }
 
 #[test]
