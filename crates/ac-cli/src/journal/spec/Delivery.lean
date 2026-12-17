@@ -133,6 +133,22 @@ theorem addressed_is_ready_only_with_one_holder
           exact ⟨rfl, flyingF, rfl, pane, rfl, idle, approx, asked⟩
         | cons _ _ => simp [addressed] at ready
 
+theorem busy_identifies_one_observed_pane
+    (downed moreThanOne : Bool) (panes : List Pane) (flying : Bool)
+    (busy : addressed true downed moreThanOne panes flying = .busy) :
+    moreThanOne = false ∧
+      ∃ pane, panes = [pane] ∧ pane.idle = false ∧ pane.approximate = false := by
+  cases moreThanOne <;> simp [addressed] at busy
+  cases panes with
+  | nil => cases downed <;> simp_all
+  | cons pane rest =>
+    cases rest with
+    | cons _ _ => simp at busy
+    | nil =>
+      simp [receiver] at busy
+      cases ha : pane.approximate <;> cases hi : pane.idle <;> simp_all
+      cases flying <;> cases hq : pane.asked <;> simp_all
+
 theorem addressed_with_no_holder_and_a_down_host_is_unanswered
     (downed moreThanOne : Bool) (flying : Bool)
     (hdown : downed = true) (hmulti : moreThanOne = false) :

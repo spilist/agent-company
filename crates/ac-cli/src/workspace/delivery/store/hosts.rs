@@ -15,6 +15,16 @@ pub(super) struct HostRead {
     pub(super) problem: String,
 }
 
+impl HostRead {
+    pub(super) fn busy(&self, local: &Self, pane: &overlord::Pane) -> String {
+        if self.name == local.name {
+            pane.state.clone()
+        } else {
+            format!("{} · Overlord {} {}", pane.state, self.name, pane.pane)
+        }
+    }
+}
+
 fn read_host(base: String, name: String) -> HostRead {
     match overlord::sessions(&base) {
         Ok(panes) => HostRead {

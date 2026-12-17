@@ -374,32 +374,31 @@ fn input_is_typed_once_through_overlord_to_the_one_ready_pane_of_its_session() {
 
 #[test]
 fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on_reconnect() {
-    let remote_id = OWN;
-    let remote_pane = |more: Value| pane("%1", "codex", remote_id, "idle", more);
+    let remote_pane = |more: Value| pane("%1", "codex", OWN, "idle", more);
     let local_stranger = vec![pane("%7", "codex", "thread-b", "idle", json!({}))];
     let (mut w, stand, thread) = started(local_stranger.clone());
     let (listener, remote_base, remote) = Overlord::unreachable(vec![remote_pane(json!({}))]);
-    stand.set_peers(vec![json!({"name":"vinc","url":remote_base})]);
+    stand.set_peers(vec![json!({"name":"peer","url":remote_base})]);
     let down = receiver(&w, "unanswered");
-    assert!(down["detail"].as_str().unwrap().contains("vinc"), "{down}");
-    assert_eq!(
-        w.show()["delivery"]["attempts"],
-        json!([]),
-        "no record while down"
-    );
+    assert!(down["detail"].as_str().unwrap().contains("peer"), "{down}");
+    assert_eq!(w.show()["delivery"]["attempts"], json!([]));
     assert_eq!(stand.posts(200).len(), 0);
     assert_eq!(remote.posts(200).len(), 0);
 
-    // Reconnect: the same host answers with one certain idle pane.
+    // A busy peer can be located before there is any delivery attempt.
+    remote.set(vec![pane("%1", "codex", OWN, "working", json!({}))]);
     Overlord::run(listener, remote.clone());
+    assert_eq!(receiver(&w, "busy")["detail"], "working · Overlord peer %1");
+    assert!(remote.posts(200).is_empty());
+    remote.set(vec![remote_pane(json!({}))]);
     let first = remote.post(200, 0);
     let id = first["id"].as_str().unwrap();
     assert_eq!(first["pane"], "%1");
-    assert_eq!(first["expect_session_id"], remote_id);
+    assert_eq!(first["expect_session_id"], OWN);
     let view = w.show();
     let attempt = &view["delivery"]["attempts"][0];
     assert_eq!(attempt["id"], id);
-    assert_eq!(attempt["host"], "vinc", "the record names the remote host");
+    assert_eq!(attempt["host"], "peer", "the record names the remote host");
     assert!(attempt["seen_at"].is_null());
     assert_eq!(stand.posts(200).len(), 0, "nothing typed locally");
 
@@ -410,12 +409,11 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     until("the remote text seen", || seen(&w, 0).then_some(()));
 
     // The same provider session on both hosts reads ambiguous and gets no post.
-    stand.set(vec![
-        pane("%7", "codex", "thread-b", "idle", json!({})),
-        pane("%1", "codex", remote_id, "idle", json!({})),
-    ]);
+    let mut both = local_stranger.clone();
+    both.push(remote_pane(json!({})));
+    stand.set(both);
     say(&w, "commander", &thread, "later");
-    receiver(&w, "ambiguous");
+    assert_eq!(receiver(&w, "ambiguous")["detail"], "");
     remote.rounds();
     stand.rounds();
     assert_eq!(remote.posts(200).len(), 1, "ambiguous sends nothing");
@@ -430,7 +428,7 @@ fn a_message_to_a_remote_worker_waits_while_its_host_is_down_and_arrives_once_on
     stand.set(local_stranger);
     let second = remote.post(200, 1);
     assert_ne!(second["id"].as_str().unwrap(), id);
-    assert_eq!(w.show()["delivery"]["attempts"][1]["host"], "vinc");
+    assert_eq!(w.show()["delivery"]["attempts"][1]["host"], "peer");
     w.stop();
     w.start();
     remote.rounds();

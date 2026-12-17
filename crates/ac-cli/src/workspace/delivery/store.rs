@@ -416,7 +416,7 @@ fn serve(
             Receiver::Busy => holding
                 .first()
                 .and_then(|host| {
-                    matching_pane(host, &session.provider_session).map(|pane| pane.state.clone())
+                    matching_pane(host, &session.provider_session).map(|p| host.busy(&hosts[0], p))
                 })
                 .unwrap_or_default(),
             _ => String::new(),
