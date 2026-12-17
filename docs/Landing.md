@@ -595,7 +595,10 @@ Keep the automatic provider off throughout the transition because the old servic
 The executable [installer](../install.sh) starts `cargo xtask upgrade` from the merged checkout.
 Calling Cargo directly can fail to compile the runner before it can record anything.
 The installer records the pending revision before compiling the [Rust runner](../tools/xtask/main.rs), so a failed compilation also leaves the upgrade visible.
-The tool refreshes the pinned tools, runs npm ci with the committed web lockfile in a private staging directory, rebuilds the formal tools and context hook and builds the locked Rust release.
+After refreshing the pinned tools, the installer runs [two pairs of independent commands](<design/reviews/Installation Preparation.md>).
+It installs the locked web dependencies in a private stage while rebuilding the formal tools.
+Both must succeed before the context hook rebuild.
+It then builds the locked Rust release alongside the staged web application and checks the checkout again before switching.
 The staged web build leaves modules linked from active workers in place.
 One operator runs upgrades serially.
 The next attempt removes any interrupted stage.
