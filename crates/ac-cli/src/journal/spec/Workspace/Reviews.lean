@@ -2,21 +2,30 @@
 recorded with. Emitted from `Workspace.lean`. -/
 namespace AcWorkspace
 
-def reviewEligible (subject independent complete available disposed blockers : Bool) : Bool :=
-  subject && independent && complete && available && disposed && !blockers
+structure ReviewFacts where
+  subject : Bool
+  independent : Bool
+  complete : Bool
+  available : Bool
+  disposed : Bool
+  blockers : Bool
+  commitMatches : Bool
+  expectsHead : Bool
+  receiptPresent : Bool
+  deriving Repr, DecidableEq
 
-/-- A review is bound when its exact head matches the report head it is shown for and its
-receipt pointer is present, over a credited source. An uncredited source or a missing receipt
-cannot stand as approval. -/
-def reviewBound (credited commitMatches receiptPresent : Bool) : Bool :=
-  credited && commitMatches && receiptPresent
+/-- A review counts only for the same subject and commit. Matching absence of a
+commit denotes gitless work, which does not require a receipt. -/
+def reviewEligible (r : ReviewFacts) : Bool :=
+  r.subject && r.independent && r.complete && r.available && r.disposed && !r.blockers &&
+    r.commitMatches && (!r.expectsHead || r.receiptPresent)
 
-theorem an_unbound_review_is_never_eligible (subject independent complete available disposed blockers credited commitMatches : Bool) :
-    reviewEligible subject independent complete available disposed blockers = true →
-    reviewBound credited commitMatches false = false := by intro _; simp [reviewBound]
-
-theorem a_changed_head_never_binds (credited receiptPresent : Bool) :
-    reviewBound credited false receiptPresent = false := by simp [reviewBound]
+theorem a_review_counts_exactly_when_every_fact_holds_and_nothing_blocks (r : ReviewFacts) :
+    reviewEligible r = true ↔
+      r.subject = true ∧ r.independent = true ∧ r.complete = true ∧ r.available = true ∧
+      r.disposed = true ∧ r.blockers = false ∧ r.commitMatches = true ∧
+      (r.expectsHead = true → r.receiptPresent = true) := by
+  cases h : r.expectsHead <;> simp [reviewEligible, h, and_assoc]
 
 /-- Who may settle a delivered finding: a holder of the publish grant, as before, or the author of
 the proposal the review was delivered on, who delegated the review and integrates its findings. -/
@@ -33,11 +42,10 @@ longer expected is refused, so a review of a superseded head is never written as
 def reviewCommitRecordable (namesCommit matchesExpected namedByReport : Bool) : Bool :=
   !namesCommit || matchesExpected || !namedByReport
 
-theorem a_superseded_head_is_never_recorded :
-    reviewCommitRecordable true false true = false := by decide
-
-theorem a_candidate_head_is_recorded_before_its_report :
-    reviewCommitRecordable true false false = true := by decide
+theorem review_refused_exactly_when_superseded (namesCommit matchesExpected namedByReport : Bool) :
+    reviewCommitRecordable namesCommit matchesExpected namedByReport = false ↔
+      namesCommit = true ∧ matchesExpected = false ∧ namedByReport = true := by
+  simp [reviewCommitRecordable, and_assoc]
 
 /-- A review is recorded with a block only when it names a finding, so every block can be settled
 by a disposition of a delivered finding. -/
@@ -56,19 +64,10 @@ theorem a_cited_receipt_is_refused (nonblank : Bool) : receiptAccepted nonblank 
 def reviewReady (needed eligible : Nat) (blockers : Bool) : Bool :=
   needed ≤ 2 && eligible ≥ needed && !blockers
 
-theorem unknown_review_never_eligible (subject independent disposed blockers : Bool) :
-    reviewEligible subject independent false false disposed blockers = false := by simp [reviewEligible]
-
-theorem changed_subject_never_eligible (independent complete available disposed blockers : Bool) :
-    reviewEligible false independent complete available disposed blockers = false := by simp [reviewEligible]
-
-theorem required_review_count (required eligible : Nat) (blockers : Bool) (h : reviewReady required eligible blockers = true) :
-    eligible ≥ required := by
-  exact of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).2
-
-theorem unresolved_review_blocks (required eligible : Nat) : reviewReady required eligible true = false := by
-  simp [reviewReady]
-
-theorem routine_summary_without_independent_review : reviewReady 0 0 false = true := by decide
+theorem review_is_ready_exactly_with_at_most_two_required_all_eligible_and_no_blocker
+    (required eligible : Nat) (blockers : Bool) :
+    reviewReady required eligible blockers = true ↔
+      required ≤ 2 ∧ required ≤ eligible ∧ blockers = false := by
+  simp [reviewReady, and_assoc]
 
 end AcWorkspace

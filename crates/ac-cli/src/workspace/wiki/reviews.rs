@@ -94,31 +94,21 @@ fn receipt_key(review: &Review) -> Option<&str> {
 }
 fn eligible(proposal: &Proposal, entry: &RecordedReview, want: &Option<String>) -> bool {
     let review = &entry.review;
-    let credited = review.complete && review.available && evidence(&review.evidence);
-    let commit_matches = match (want, review.commit.as_ref()) {
-        (Some(want), Some(got)) => got == want,
-        (Some(_), None) => false,
-        (None, None) => true,
-        (None, Some(_)) => false,
-    };
-    let receipt_present = receipt_key(review).is_some_and(|r| !r.is_empty());
-    // A receipt is required only where a head is expected; gitless work keeps its old rule.
-    let receipt_ok = if want.is_some() {
-        receipt_present
-    } else {
-        true
-    };
-    generated::review_eligible(
-        proposal.digest == review.digest && proposal.basis.as_ref() == Some(&review.basis),
-        !proposal.author_context.is_empty() && proposal.author_context != review.context,
-        review.complete && evidence(&review.evidence),
-        review.available && review.verdict != Verdict::Defer,
-        review
+    generated::review_eligible(&generated::ReviewFacts {
+        subject: proposal.digest == review.digest && proposal.basis.as_ref() == Some(&review.basis),
+        independent: !proposal.author_context.is_empty()
+            && proposal.author_context != review.context,
+        complete: review.complete && evidence(&review.evidence),
+        available: review.available && review.verdict != Verdict::Defer,
+        disposed: review
             .findings
             .iter()
             .all(|f| entry.dispositions.iter().any(|d| d.finding == f.id)),
-        blocking(entry),
-    ) && generated::review_bound(credited, commit_matches, receipt_ok)
+        blockers: blocking(entry),
+        commit_matches: want == &review.commit,
+        expects_head: want.is_some(),
+        receipt_present: receipt_key(review).is_some_and(|r| !r.is_empty()),
+    })
 }
 pub fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> {
     let mut entries: Vec<RecordedReview> = journal::store::query(
