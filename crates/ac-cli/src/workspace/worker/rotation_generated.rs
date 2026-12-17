@@ -482,6 +482,19 @@ pub enum Mobility {
     Unknown,
 }
 
+/// SMBIOS chassis type. An unlisted code gives no evidence that the machine is fixed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn chassis_mobility(code: u64) -> Mobility {
+    if (((((((code == 8) || (code == 9)) || (code == 10)) || (code == 11)) || (code == 14)) || (code == 30)) || (code == 31)) || (code == 32) {
+        Mobility::Portable
+    } else if (((((((((((((code == 3) || (code == 4)) || (code == 5)) || (code == 6)) || (code == 7)) || (code == 13)) || (code == 15)) || (code == 16)) || (code == 17)) || (code == 23)) || (code == 24)) || (code == 25)) || (code == 28)) || (code == 29) {
+        Mobility::Fixed
+    } else {
+        Mobility::Unknown
+    }
+}
+
 /// What the hardware says: a machine with its own battery moves whatever its chassis claims, and
 /// without one the chassis decides; a virtual machine's "Other" chassis stays unknown, never fixed.
 #[rustfmt::skip]
@@ -737,6 +750,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "route_ready" => route_ready(Case::read(&args[0]), Case::read(&args[1])).show(),
         "finish" => finish(&<Walk>::read(&args[0])).show(),
         "choose" => choose(&<Option<String>>::read(&args[0]), &<Vec<Candidate>>::read(&args[1])).show(),
+        "chassis_mobility" => chassis_mobility(Case::read(&args[0])).show(),
         "observed_mobility" => observed_mobility(Case::read(&args[0]), Case::read(&args[1])).show(),
         "observe_after" => observe_after(Case::read(&args[0])).show(),
         _ => return None,
