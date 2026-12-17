@@ -238,28 +238,6 @@ fn test_with_runner(args: &[&str], hosted: bool, wrapper: &[&str]) -> Result {
         .args(args))
 }
 
-fn focused(domain: &str) -> Result {
-    if domain
-        .split('/')
-        .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-        || !Path::new("crates/ac-cli/src").join(domain).is_dir()
-    {
-        return Err("Expected a domain such as slots or workspace/duty".into());
-    }
-    formal::focused(domain)?;
-    // libtest selects the union, including translation checks already in the domain.
-    let filter = format!("{}::", domain.replace('/', "::"));
-    rust_tests(&["--lib", "--", &filter, "every_translated_rule"], false)?;
-    let test = format!("{domain}-command");
-    if fs::read_to_string("crates/ac-cli/Cargo.toml")?
-        .lines()
-        .any(|line| line == format!("name = \"{test}\""))
-    {
-        rust_tests(&["--test", &test], false)?;
-    }
-    Ok(())
-}
-
 fn tools(action: &str, args: &[&str]) -> Result {
     run(command("cargo")
         .arg(action)
@@ -398,7 +376,7 @@ fn main() -> Result {
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
     match args.as_slice() {
         [] | ["verify"] => verify(),
-        ["test", domain] => focused(domain.strip_prefix("D=").unwrap_or(domain)),
+        ["test", domain] => formal::focused(domain.strip_prefix("D=").unwrap_or(domain)),
         ["rust-test", args @ ..] => rust_tests(args, false),
         ["isolation-test"] => isolation(false),
         ["isolated"] => helper("isolated"),

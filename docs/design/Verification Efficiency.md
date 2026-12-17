@@ -15,7 +15,7 @@ The current workflow already caches Cargo artifacts and package downloads, and L
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| Cache Lake builds, run independent model groups together, and reduce debug information | Retains every check, bounds parallel model groups to three and keeps line-level debug locations. | The initial run spent 36 seconds on Lean and 90 seconds on serial models. |
+| Cache Lake builds, run independent model groups together, and reduce debug information | Retains every check, shares full models and broken variants among four workers and keeps line-level debug locations. | The initial run spent 36 seconds on Lean and 90 seconds on serial models. |
 | Share one Cargo target directory across slots | Reuses more artifacts, but slot cleanup and concurrent builds would share ownership and the hook assumes a local target. | Slot release owns its ignored files and the context hook reads `target/debug/ac`. |
 | Keep the existing serial pipeline | Adds no scheduling or cache machinery, but repeats the measured costs. | The warm run still spent two minutes in TLC under contention. |
 
@@ -64,7 +64,10 @@ This design introduces or changes no decision, transition or selection.
 ## Recommendation
 
 Reuse Lake artifacts on CI with the Lean toolchain and sources in the key, and leave freshness validation to Lake.
-Run the existing model groups concurrently with distinct metadata and JVM temporary paths and unchanged broken-variant expectations.
+Run the full searches first and let the next free worker take the next model or broken variant. Each run has its own metadata and JVM temporary directory.
+A local comparison on the same inputs took 66.02 seconds with fixed groups and 41.13 seconds with four workers sharing the work. CPU time rose from about 314 to 331 seconds.
+The same 24 state counts and 63 expected invariant violations were observed. This measures the model phase alone.
+With warm caches, `cargo xtask test slots` took 13.49 seconds with all eight Lean builds and 4.36 seconds with just its own build and comparison. Both ran the ten process tests.
 Set Cargo development debug information to line tables and report elapsed phase times with the system `time` command.
 The hosted cache service evicts entries under its storage limit; this does not create a shared slot cache.
 Reconsider concurrency if a hosted runner has insufficient memory or measured wall time regresses.

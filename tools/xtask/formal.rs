@@ -1,5 +1,5 @@
-use super::{Result, command, env, fs, pins, run};
-use std::{path::Path, thread};
+use super::{Result, command, fs, pins, run};
+use std::{path::Path, sync::Mutex, thread};
 
 const DOMAINS: &[&str] = &[
     "docs",
@@ -44,13 +44,17 @@ pub fn each(action: &str) -> Result {
     Ok(())
 }
 
-fn model(dir: &str, name: &str, variant: Option<&str>) -> Result {
-    let id = variant.unwrap_or(name);
-    let tmp = env::current_dir()?.join(format!("target/tlc-tmp-{id}"));
-    fs::create_dir_all(&tmp)?;
-    let library = Path::new(dir).canonicalize()?;
+struct Model {
+    dir: String,
+    name: String,
+    variant: Option<String>,
+}
+
+fn model(Model { dir, name, variant }: Model) -> Result {
+    let tmp = tempfile::tempdir()?;
+    let library = Path::new(&dir).canonicalize()?;
     let mut tlc = command("java");
-    tlc.arg(format!("-Djava.io.tmpdir={}", tmp.display()))
+    tlc.arg(format!("-Djava.io.tmpdir={}", tmp.path().display()))
         .args([
             "-XX:+UseParallelGC",
             "-Xmx512m",
@@ -61,7 +65,7 @@ fn model(dir: &str, name: &str, variant: Option<&str>) -> Result {
             "-workers",
             if variant.is_some() { "1" } else { "2" },
             "-metadir",
-            &format!("target/tlc-{id}"),
+            &format!("{}/states", tmp.path().display()),
         ]);
     let path = library.join(format!("{name}.tla"));
     let Some(variant) = variant else {
@@ -102,18 +106,26 @@ fn files(dir: &str, suffix: &str) -> Result<Vec<String>> {
     Ok(names)
 }
 
-pub fn broken(dirs: &[&str]) -> Result {
-    for dir in dirs {
-        for variant in files(dir, ".cfg")? {
-            if let Some((name, _)) = variant.split_once('-') {
-                model(dir, name, Some(&variant))?;
-            }
+fn variants(dir: &str) -> Result<Vec<Model>> {
+    let mut jobs = Vec::new();
+    for variant in files(dir, ".cfg")? {
+        if let Some((name, _)) = variant.split_once('-') {
+            jobs.push(Model {
+                dir: dir.into(),
+                name: name.into(),
+                variant: Some(variant),
+            });
         }
     }
-    Ok(())
+    Ok(jobs)
 }
 
-fn domain_models(domain: &str) -> Result {
+pub fn broken(dirs: &[&str]) -> Result {
+    dirs.iter()
+        .try_for_each(|dir| variants(dir)?.into_iter().try_for_each(model))
+}
+
+fn domain_models(domain: &str) -> Result<Vec<Model>> {
     let dir = spec(domain);
     let names = files(&dir, ".tla")?;
     let expected: &[&str] = match domain {
@@ -141,33 +153,62 @@ fn domain_models(domain: &str) -> Result {
             return Err(format!("Missing {dir}/{name}.tla").into());
         }
     }
-    for name in names {
-        model(&dir, &name, None)?;
-    }
-    broken(&[&dir])
+    let mut jobs: Vec<_> = names
+        .into_iter()
+        .map(|name| Model {
+            dir: dir.clone(),
+            name,
+            variant: None,
+        })
+        .collect();
+    jobs.extend(variants(&dir)?);
+    Ok(jobs)
 }
 
 pub fn focused(domain: &str) -> Result {
+    if domain
+        .split('/')
+        .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        || !Path::new("crates/ac-cli/src").join(domain).is_dir()
+    {
+        return Err("Expected a domain such as slots or workspace/duty".into());
+    }
     if DOMAINS.contains(&domain) {
         lake(domain)?;
         check(domain, "check-generated")?;
     }
     if Path::new(&spec(domain)).is_dir() {
         pins::tlc()?;
-        domain_models(domain)?;
+        domain_models(domain)?.into_iter().try_for_each(model)?;
     }
-    DOMAINS
-        .iter()
-        .copied()
-        .filter(|other| *other != domain)
-        .try_for_each(lake)
+    let filter = format!("{}::", domain.replace('/', "::"));
+    // Journal emits into workspace. Keep the broad comparison for shared or unknown owners.
+    if DOMAINS.contains(&domain) && domain != "journal" {
+        super::rust_tests(&["--lib", "--", &filter], false)?;
+    } else {
+        DOMAINS
+            .iter()
+            .copied()
+            .filter(|other| *other != domain)
+            .try_for_each(lake)?;
+        super::rust_tests(&["--lib", "--", &filter, "every_translated_rule"], false)?;
+    }
+    let test = format!("{domain}-command");
+    if fs::read_to_string("crates/ac-cli/Cargo.toml")?
+        .lines()
+        .any(|line| line == format!("name = \"{test}\""))
+    {
+        super::rust_tests(&["--test", &test], false)?;
+    }
+    Ok(())
 }
 
-pub fn group(name: &str) -> Result {
+fn group_models(name: &str) -> Result<Vec<Model>> {
     match name {
         "journal" => {
-            domain_models("journal")?;
-            domain_models("slots")
+            let mut jobs = domain_models("journal")?;
+            jobs.extend(domain_models("slots")?);
+            Ok(jobs)
         }
         "conversations" => domain_models(name),
         "push" | "schedule" | "duty" => domain_models(&format!("workspace/{name}")),
@@ -175,17 +216,24 @@ pub fn group(name: &str) -> Result {
     }
 }
 
+pub fn group(name: &str) -> Result {
+    group_models(name)?.into_iter().try_for_each(model)
+}
+
 pub fn models() -> Result {
     pins::tlc()?;
+    let mut jobs = Vec::new();
+    for name in GROUPS {
+        jobs.extend(group_models(name)?);
+    }
+    // Start full searches first. Broken variants usually stop at a short counterexample.
+    jobs.sort_by_key(|job| job.variant.is_some());
+    let queue = Mutex::new(jobs.into_iter());
     thread::scope(|scope| {
         let workers: Vec<_> = (0..4)
-            .map(|i| {
-                scope.spawn(move || {
-                    GROUPS
-                        .iter()
-                        .skip(i)
-                        .step_by(4)
-                        .try_for_each(|name| group(name))
+            .map(|_| {
+                scope.spawn(|| {
+                    std::iter::from_fn(|| queue.lock().unwrap().next()).try_for_each(model)
                 })
             })
             .collect();
