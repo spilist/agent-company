@@ -74,11 +74,17 @@ impl Waiting {
     }
 }
 
+// Only the board displays due_at. claim reads the hold and age in its own transaction.
 pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
-    pending_for(db, session, &threads::all(db)?)
+    pending_for(db, session, &threads::all(db)?, |_, _| Ok(None))
 }
 
-fn pending_for(db: &Connection, session: Option<&str>, every: &[Thread]) -> Result<Vec<Pending>> {
+fn pending_for(
+    db: &Connection,
+    session: Option<&str>,
+    every: &[Thread],
+    deadline: impl Fn(&str, &str) -> Result<Option<String>>,
+) -> Result<Vec<Pending>> {
     rules(db)?;
     prior::refresh(db)?;
     crate::workspace::landing::notice::refresh(db, every)?;
@@ -108,7 +114,7 @@ fn pending_for(db: &Connection, session: Option<&str>, every: &[Thread]) -> Resu
             if count > 0 {
                 pending.push(Pending {
                     commander: serde_json::from_str(&ids)?,
-                    due_at: Waiting::read(db, &thread.id, session)?.due_at(db)?,
+                    due_at: deadline(&thread.id, session)?,
                     thread: thread.id.clone(),
                     session: session.to_owned(),
                     count: usize::try_from(count)?,
@@ -149,7 +155,9 @@ pub fn project(db: &Connection, session: Option<&str>, every: &[Thread]) -> Resu
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
-    let pending = pending_for(db, session, every)?;
+    let pending = pending_for(db, session, every, |thread, id| {
+        Waiting::read(db, thread, id)?.due_at(db)
+    })?;
     let prior_main = db
         .prepare(
             "SELECT p.comment,p.session,p.evidence,p.attempt FROM prior_main p
