@@ -73,3 +73,8 @@ pub struct Projection {
     pub receivers: Vec<Observation>,
     pub pending: Vec<Pending>,
 }
+
+pub(super) enum Channel<'a> {
+    Hook(u64),
+    Pane(&'a mut String),
+}

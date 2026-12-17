@@ -154,6 +154,15 @@ fn cancellation_returns_authority_but_keeps_the_live_slot() {
     w.apply("later","commander",json!({"operation":"grant","session":name,"scope":{"kind":"target","key":format!("task:{THIRD}")},"capabilities":["work"],"source":source,"reason":"After B started"}));
     let third = thread(&w.show(), THIRD);
     w.apply("route-third",MAIN,json!({"operation":"assign","thread":THIRD,"session":name,"generation":third["generation"],"expected":third["basis"]["task"]["expected"],"reason":"Route after regrant"}));
+    // Wait for the delivery loop to observe this ready pane after reassignment.
+    super::super::super::delivery::until("retired input", || {
+        let view = w.show();
+        let sent = view["delivery"]["attempts"].as_array()?.iter()
+            .any(|a| a["session"] == name && a["thread"] == THIRD);
+        assert!(!sent, "third task reached the retired worker");
+        view["delivery"]["receivers"].as_array()?.iter().find(|r| r["session"] == name)?
+            ["detail"].as_str()?.contains("has retired").then_some(())
+    });
     w.reject("cross",name,json!({"operation":"take","task":THIRD,"expected":w.basis_for(THIRD)}));
     assert_eq!(typed(&peer, "native-a"), 0);
     assert!(files.exists());
