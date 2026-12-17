@@ -44,32 +44,48 @@ Private evidence in self409.JqR6, by SHA-256
 
 “Reply check skipped. Controller request failed.” occurred when the running controller stopped for installation.
 A main hook starting during a brief replacement should surface an outstanding request when the service returns within the read budget.
-In 56 service stops over a day, the median interval to the listening message was about 1.09 seconds, with one interval of 3.85 seconds.
-The service manager recorded startup before the socket listened.
-Even the malformed request control reset during replacement, distinguishing this gap from database contention.
+
+### Reported, not reproduced
+
+Main transcribed these production readings on the task. This review read no operational logs.
+The binary was identical before and after #792, so the replacement itself caused the gap.
+Main reported a socket observation at 90 ms and a refused connection at 907 ms.
+In 56 service stops, the median interval to listening was about 1.09 seconds.
+WAL contention is a separate matter.
+The taken-over commit 83d98f88 also reported one 3.85 second interval and startup recorded before listening; their source was not checked.
+
+### Cause in code
 
 The installer stops the units in workspace/upgrade.rs before taking a consistent backup.
 The controller binds in workspace/server.rs after initializing the store.
 The single POST in workspace/client.rs failed on the first refusal.
 This discarded the unused part of the read budget.
-Only the reply read can be repeated safely. An input claim can have taken effect before its response is lost.
-The existing error marker bounds the cost across sequential calls during a persistent outage. Concurrent hooks may both observe an empty marker.
+Only the reply read can be repeated safely, because the controller opens the store read-only for it.
+An input claim can have taken effect before its response is lost.
+The error marker bounds the cost across sequential tool calls during a persistent outage. Concurrent hooks may both observe an empty marker.
+Stop is exempt, so a failed tool call earlier in the same replacement cannot make the final check warn at once.
 
-A disposable controller stand-in closed the first connection after reading the request.
-The client saw unexpected EOF. The original hook warned immediately.
-With the generated rule the second read delivered the actual outstanding message at Stop in 673 ms.
-A listener absent for 1260 ms returned a valid response in 1621 ms.
-A disconnected claim reached the server once, as did an HTTP 409 read.
-A server that accepted late and stalled exhausted the original budget, with 2046 ms total process time.
-A repeated failure took 20 ms. This is a deadline on scheduling reads, not a bound on process runtime.
+### Direct observations
 
-The previous process fixture began with a listening server. Disconnecting it before the first response exposes the gap.
-Keep independent review of the transport and the executable proof boundary.
+The first trial for 83d98f88 used a disposable stand-in that closed the first connection after reading the request; the original hook warned at once and the change delivered the message.
+An independent second trial on synthetic records repeated it and is posted with its harness as evidence-trial-ws-proof-hook-gap-1217-1 on the task conversation.
+It compared main 5521490f, the rebased change c215b7d6 and the final change with the Stop exemption, through the Claude adapter with a temporary HOME, PATH and runtime directory.
+
+| Stimulus | Main | Final change |
+| --- | --- | --- |
+| Stop while the socket is absent for 300, 907, 1090 or 1500 ms | Warned in about 20 ms; no request arrived | Blocked Stop with the outstanding message in 675, 1626, 1622 and 1622 ms |
+| Socket absent for 1700 or 2500 ms | Warned in about 20 ms | Warned at about 1621 ms |
+| First connection closed or reset after the request | Warned | The second read delivered the message in about 675 ms |
+| Late accept at 1000 ms, then a stall before headers or inside the body | Warned at once | Timed out at 2045 and 2043 ms |
+| A tool call fails across a 2200, 2500 or 3850 ms gap and Stop follows at 1.7 s | Stop warned in 20 ms, also with c215b7d6 | Delivered in 670 and 1625 ms; warned at 1620 ms for 3850 ms |
+| Six sequential hooks with no listener, then recovery | About 20 ms each | Tool calls took 1621 ms once, then about 20 ms; Stop took 1619 ms and warned; after recovery a 900 ms gap was bridged |
+| Lost claim response, also behind a 700 ms gap | One claim request | One claim request |
+| HTTP 409 from the reply read or the claim | One request; the warning names HTTP 409 | Same |
+
+The reply check ends within two seconds, including retries; a following input claim has its own two seconds and is not retried.
+The Lean rule bounds the schedule. The deadline and the attempt count rest on the per-attempt timeout in client.rs, which only this disposable trial checked.
+Gaps longer than 1.6 seconds still warn at Stop; no hook-side change can bridge the reported 3.85 seconds within the budget.
+Keeping the socket listening across replacement would serve every client, but changes installation; reconsider it if main finds a material share of replacements above 1.6 seconds.
+The previous process fixture began with a listening server, so it could not show the gap.
 Follow-up: main should compare the next live replacement with a continuously available controller.
-Post-header failures, remote proxies and concurrent marker races remain unqualified.
-
-Private evidence in the workspace store, by SHA-256:
-
-- gap-before 35883c092ea3f35f07b5b219e067f595c1fe911a7245f71fe309ac81df87ff75
-- gap-after 1c00ce8d86cc8b406d01e90ea852c40bb832562797787368203345167ac05cbf
-- gap-effects faf8219dbbc77a5a017f8643238db3e15e466ef8236f3527673aa379f18097d0
+Post-header failures other than a stall, remote proxies and concurrent marker races remain unqualified.

@@ -309,13 +309,15 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         } else {
             None
         };
-        // A persistent outage must not charge every tool call the restart wait.
+        // A persistent outage must not charge every tool call the restart wait. Stop still waits.
         let error = is_main
             .then(|| reply_file("reply-error", &hook.session))
             .flatten();
-        let recover = error
-            .as_ref()
-            .is_some_and(|f| f.metadata().is_ok_and(|m| m.len() == 0));
+        let recover = is_main
+            && (hook.moment == Moment::Stop
+                || error
+                    .as_ref()
+                    .is_some_and(|f| f.metadata().is_ok_and(|m| m.len() == 0)));
         let query =
             |route, payload| client::hook(endpoint, credential.as_ref(), route, payload, recover);
         let response = query(
