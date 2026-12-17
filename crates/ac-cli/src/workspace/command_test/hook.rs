@@ -252,16 +252,7 @@ fn bind_main(w: &Workspace) {
         super::super::import_records(w, &w.directory.path().join("source.jsonl"), &records);
     let source = json!({"session":"source-session","event":"source-event","snapshot":snapshot});
     w.apply("commission", "commander", json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":source,"reason":"Fixture main responsibility"}));
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg("worker-a")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    super::delivery_relief::key(w, "worker-a");
     w.apply("bind", "worker-a", json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}));
 }
 
@@ -271,11 +262,17 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
     let runtime = w.directory.path().join("run");
     let codex = |name, fields| hook_for(&w, name, fields, &runtime, "codex");
     let pre = || codex("PreToolUse", json!({"tool_name":"Read"}));
+    // A long board read must not prevent binding or hide the new debt
+    // behind a previous empty hook response.
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("BEGIN; SELECT count(*) FROM workspace_sessions")
+        .unwrap();
     assert_eq!(said(pre()), "", "before binding");
     bind_main(&w);
     assert_eq!(said(codex("PreToolUse", json!({"agent_id":"sub"}))), "");
     let both = [pre(), pre()].map(said);
     assert_eq!(both.iter().filter(|s| !s.is_empty()).count(), 1, "{both:?}");
+    db.execute_batch("ROLLBACK").unwrap();
     let notice: Value = serde_json::from_str(&both.concat()).unwrap();
     assert_eq!(
         notice,

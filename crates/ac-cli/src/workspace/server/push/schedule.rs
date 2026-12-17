@@ -5,7 +5,7 @@ pub(in crate::workspace::server) fn start(app: Arc<App>) {
         use std::sync::atomic::Ordering;
         let mut last = None;
         loop {
-            let revision = crate::storage::revision(&app.root).ok();
+            let revision = app.revision();
             let generation = app.push_generation.load(Ordering::Acquire);
             let now = std::time::Instant::now();
             if revision.is_none()

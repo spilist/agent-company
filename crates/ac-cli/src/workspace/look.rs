@@ -34,7 +34,11 @@ written or restarted. The capture script is web/playwright.config.ts of the ac c
 run from, or the directory named by AC_LOOK_WEB_DIR; run `cargo xtask web-bootstrap`
 there first, or the command says so and stops without touching anything.";
 
-const UNCOPIED: [&str; 5] = [
+const UNCOPIED: [&str; 9] = [
+    "journal.sqlite3",
+    "journal.sqlite3-wal",
+    "journal.sqlite3-shm",
+    "journal.sqlite3-journal",
     "runtime",
     "backups",
     "evidence",
@@ -44,6 +48,16 @@ const UNCOPIED: [&str; 5] = [
 
 pub fn copy_store(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
+    // Pin one snapshot even when a writer commits between backup steps.
+    let journal = crate::storage::read_database(&from.join("journal.sqlite3"))?;
+    let snapshot = journal.unchecked_transaction()?;
+    snapshot.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
+    snapshot.backup(
+        rusqlite::MAIN_DB,
+        to.join("journal.sqlite3"),
+        None::<fn(rusqlite::backup::Progress)>,
+    )?;
+    snapshot.commit()?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let name = entry.file_name();

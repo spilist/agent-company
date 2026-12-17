@@ -36,6 +36,8 @@ mod terminal;
 
 pub(super) struct App {
     pub(super) root: PathBuf,
+    monitor: std::sync::Mutex<rusqlite::Connection>,
+    empty: std::sync::Mutex<Option<(i64, String, String, bool)>>,
     origin: String,
     commander_login: Option<String>,
     proxy_uid: u32,
@@ -77,6 +79,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     super::credentials::key(root, None)?;
     super::credentials::key(root, Some("administration"))?;
     let state = Arc::new(App {
+        monitor: clock::monitor(root)?,
+        empty: Default::default(),
         root: root.canonicalize()?,
         origin: origin.into(),
         commander_login: std::env::var("AC_COMMANDER_LOGIN")
@@ -100,7 +104,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     });
     every(
         1,
-        state.root.clone(),
+        state.clone(),
         "settle occurrences and run due schedules",
         move |store| {
             let settled = super::duty::tick(store)?;
@@ -111,12 +115,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             }
         },
     );
-    every(
-        5,
-        state.root.clone(),
-        "write daily retros",
-        super::retro::tick,
-    );
+    every(5, state.clone(), "write daily retros", super::retro::tick);
     let overlord: Option<String> = std::env::var("AC_OVERLORD").ok().filter(|b| !b.is_empty());
     if let Some((base, _)) = state.overlord.clone() {
         let app = state.clone();
@@ -133,7 +132,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     let mut idle_series = None;
     every(
         2,
-        state.root.clone(),
+        state.clone(),
         "deliver installation evidence",
         move |store| {
             super::perf::tick(store, &perf_endpoint, &mut idle_series)?;
@@ -141,21 +140,18 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         },
     );
     super::worker::machines::start(&state.root, overlord.as_deref());
-    clock::delivery(&state.root, overlord, local);
+    clock::delivery(&state, overlord, local);
     push::start(state.clone());
     let worker_endpoint = format!("http://{address}/agent-company");
     let resume_endpoint = worker_endpoint.clone();
-    every(
-        2,
-        state.root.clone(),
-        "resume waiting workers",
-        move |store| super::worker::resume::configured(store, &resume_endpoint),
-    );
-    clock::landing(&state.root);
+    every(2, state.clone(), "resume waiting workers", move |store| {
+        super::worker::resume::configured(store, &resume_endpoint)
+    });
+    clock::landing(&state);
     let seat_endpoint = worker_endpoint.clone();
     every(
         2,
-        state.root.clone(),
+        state.clone(),
         "start workers for fresh work",
         move |store| super::worker::seat::configured(store, &seat_endpoint),
     );
@@ -384,7 +380,7 @@ async fn hook_replies(
 ) -> ApiResult {
     let provider = claim["session"].as_str().unwrap_or_default().to_owned();
     let peer_replies = claim["peer_replies"] == true;
-    blocking(move || super::delivery::replies(&app.root, &actor.0, &provider, peer_replies)).await
+    blocking(move || app.replies(actor.0, provider, peer_replies)).await
 }
 
 #[derive(serde::Deserialize)]
