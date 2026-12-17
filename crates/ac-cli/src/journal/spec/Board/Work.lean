@@ -225,6 +225,23 @@ def waitEnd : Phase → WaitEnd
   | .waiting => .waiting | .ready => .released
   | .running | .reported => .resumed | .accepted | .cancelled => .ended
 
+/-- The weekly projection and goal closure agree on a terminal receipt. -/
+theorem wait_ends_with_the_task (p : Phase) :
+    waitEnd p = .ended ↔ finished p = true := by cases p <;> decide
+
+/-- Any number of waiting and pickup receipts leave the first stop unchanged.
+Later receipts cannot replace the worker or terminal phase that stopped this wait. -/
+theorem first_stop_of_a_wait (before after : List Phase) (stop : Phase)
+    (pending : ∀ p ∈ before, p = .waiting ∨ p = .ready)
+    (done : stop = .running ∨ stop = .reported ∨ finished stop = true) :
+    (before ++ stop :: after).find? (fun p => waitEnd p == .resumed || waitEnd p == .ended) =
+      some stop := by
+  induction before with
+  | nil => cases stop <;> simp_all [finished, waitEnd]
+  | cons p ps ih =>
+    have tail := ih (fun q h => pending q (by simp [h]))
+    rcases pending p (by simp) with rfl | rfl <;> simpa [waitEnd] using tail
+
 def phaseLabel : Phase → String
   | .ready => "Ready for pickup" | .running => "In progress" | .waiting => "Waiting on a condition"
   | .reported => "Needs consumer assessment" | .accepted => "Complete" | .cancelled => "Cancelled"
