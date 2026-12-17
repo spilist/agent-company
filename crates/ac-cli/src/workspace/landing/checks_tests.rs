@@ -209,6 +209,7 @@ fn status(clear: bool, needs_main: bool, reviewed: bool, base: Base) -> Status {
     Status {
         clear,
         approved: clear,
+        open_offer: false,
         needs_main,
         reviewed,
         base,

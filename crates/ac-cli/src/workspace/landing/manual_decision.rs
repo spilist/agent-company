@@ -42,6 +42,7 @@ pub(in crate::workspace::landing) struct Installation {
     pub clear: bool,
     pub approved: bool,
     pub needs_main: bool,
+    pub open_offer: bool,
     wait: Option<Value>,
 }
 
@@ -64,6 +65,7 @@ pub(in crate::workspace::landing) fn installation(
     let mut commander_answer = None;
     let mut main_answer = None;
     let mut pending = false;
+    let mut open_offer = false;
     let mut unsettled = false;
     let mut held = None;
     let mut commander = None;
@@ -151,15 +153,16 @@ pub(in crate::workspace::landing) fn installation(
                     c["actor"] == "commander" && c["sequence"].as_i64().is_none_or(|n| n > at)
                 })
             });
-        let eligible = !for_commander
-            && answer.is_some()
-            && generated::main_eligible(
-                q["actor"] == q["respondent"],
-                asked.is_some_and(|c| c["main_at_write"] == true),
-                answer.is_some_and(|c| c["main_at_write"] == true),
-                q["grounds"].as_str().is_some_and(|g| !g.trim().is_empty()),
-                quiet,
-            );
+        let choice = generated::main_choice(
+            !for_commander && q["actor"] == q["respondent"],
+            asked.is_some_and(|c| c["main_at_write"] == true),
+            answer.is_some_and(|c| c["main_at_write"] == true),
+            q["grounds"].as_str().is_some_and(|g| !g.trim().is_empty()),
+            quiet,
+            q["current"] == true && q["answer"].is_null(),
+        );
+        open_offer |= choice == generated::MainChoice::OpenOffer;
+        let eligible = choice == generated::MainChoice::Answered;
         if eligible && offers && !superseded {
             main_answer = Some(q);
         }
@@ -184,6 +187,7 @@ pub(in crate::workspace::landing) fn installation(
         }
     });
     Ok(Installation {
+        open_offer,
         wait: wait
             .map(|q| json!({"question":q["id"],"respondent":q["respondent"],"answer":q["answer"]})),
         approved: generated::install_decision(commander, held || unsettled, main) == Some(true),

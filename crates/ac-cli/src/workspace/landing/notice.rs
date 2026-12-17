@@ -55,6 +55,7 @@ pub(super) fn tell(
     work: &Work,
     check: &Value,
     main: &Main,
+    issue: bool,
 ) -> Result<Option<u64>> {
     let id = key(work, check);
     if !current(check, view, work, main)? {
@@ -68,6 +69,9 @@ pub(super) fn tell(
         )
         .optional()?
     else {
+        if !issue {
+            return Ok(None);
+        }
         let text = format!(
             "Installation decision required for {} report {}. Review passed for integration {} on base {}. Check the evidence and record the separate installation choice per docs/Landing.md (Who decides).",
             work.task, work.report, check["head"], check["base"]
