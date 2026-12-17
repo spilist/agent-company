@@ -194,10 +194,6 @@ impl Overlord {
             (self.0.lock().unwrap().waiting > 0).then_some(())
         });
     }
-    pub(super) fn requested_window(&self) -> bool {
-        let stand = self.0.lock().unwrap();
-        stand.lost.is_some() || stand.posts.iter().any(|post| post.1 == 201)
-    }
     pub(super) fn posts(&self, status: u16) -> Vec<Value> {
         let posts = &self.0.lock().unwrap().posts;
         assert!(posts.iter().all(|post| post.0), "every request is marked");
