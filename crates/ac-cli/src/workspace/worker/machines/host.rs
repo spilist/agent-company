@@ -83,12 +83,15 @@ pub(super) fn ledger(store: &Path) -> Result<Connection> {
     Ok(db)
 }
 
-fn read_ledger(store: &Path) -> Result<Option<Connection>> {
+fn read_ledger(store: &Path, wait: bool) -> Result<Option<Connection>> {
     let path = store.join("worker-resume.sqlite");
     if !path.try_exists()? {
         return Ok(None);
     }
     let db = storage::read_database(&path)?;
+    if !wait {
+        db.busy_timeout(std::time::Duration::ZERO)?;
+    }
     let table: Option<i64> = db
         .query_row(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='peer_starts'",
@@ -101,7 +104,7 @@ fn read_ledger(store: &Path) -> Result<Option<Connection>> {
 
 /// Reservations not yet finished. A ledger that exists but cannot be read stops every starter.
 pub(in crate::workspace::worker) fn open(store: &Path) -> Result<Vec<Reservation>> {
-    let Some(db) = read_ledger(store)? else {
+    let Some(db) = read_ledger(store, true)? else {
         return Ok(Vec::new());
     };
     let mut statement = db.prepare(&format!("{COLUMNS} WHERE state!='finished'"))?;
@@ -125,7 +128,7 @@ pub(super) struct PeerStart {
 /// finished row with its CLI is evidence of a start; a reserved row may hide a registration
 /// whose ledger update was lost, so it leaves its session's origin unknown.
 pub(super) fn evidence(store: &Path) -> Option<Vec<PeerStart>> {
-    let Some(db) = read_ledger(store).ok()? else {
+    let Some(db) = read_ledger(store, true).ok()? else {
         return Some(Vec::new());
     };
     let mut statement = db
