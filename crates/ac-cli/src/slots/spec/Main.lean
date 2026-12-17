@@ -8,6 +8,7 @@ rust_module rules where
   emit_fn validCount
   emit_fn defaultMegabytes
   emit_fn overgrown
+  emit_fn clearRemainder
   emit_type Action
   emit_fn step
   emit_fn releasable

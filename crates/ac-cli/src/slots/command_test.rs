@@ -46,7 +46,7 @@ impl Fixture {
         let path = self.root.path().join(name);
         fs::create_dir(&path).unwrap();
         git(&path, &["init", "--quiet", "--initial-branch=main"]);
-        fs::write(path.join(".gitignore"), "cache/\n/.tools\n").unwrap();
+        fs::write(path.join(".gitignore"), "cache/\n/target/\n/.tools\n").unwrap();
         fs::write(path.join("source.txt"), "first\n").unwrap();
         git(&path, &["add", "--all"]);
         git(&path, &["commit", "--quiet", "--message", "First"]);
@@ -68,6 +68,7 @@ impl Fixture {
             .args(args)
             .env("AC_SLOTS", self.slots())
             .env("AC_SLOT_COUNT", "2")
+            .env("AC_SLOT_MEGABYTES", "2")
             .output()
             .unwrap()
     }
@@ -162,21 +163,26 @@ fn a_slot_is_reused_with_its_caches_and_without_the_earlier_work() {
 }
 
 #[test]
-fn a_released_slot_over_its_size_limit_drops_ignored_files() {
+fn an_oversized_slot_keeps_independent_builds_only_when_they_fit() {
     let fixture = Fixture::new();
+    let release = |claim: &Value| {
+        let released = fixture.ok(&["release", claim["token"].as_str().unwrap()]);
+        assert_eq!(released["caches_dropped"], true);
+    };
     let claimed = fixture.claim("worker");
     let tree = path(&claimed["tree"]);
+    fs::create_dir(tree.join("target")).unwrap();
+    fs::write(tree.join("target/out"), vec![0; 3 * 1024 * 1024]).unwrap();
     fs::create_dir(tree.join("cache")).unwrap();
-    fs::write(tree.join("cache/built"), vec![0u8; 3 * 1024 * 1024]).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["slot", "release", claimed["token"].as_str().unwrap()])
-        .env("AC_SLOTS", fixture.slots())
-        .env("AC_SLOT_COUNT", "2")
-        .env("AC_SLOT_MEGABYTES", "2")
-        .output()
-        .unwrap();
-    let released: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(released["caches_dropped"], true);
+    fs::write(tree.join("cache/built"), "warm").unwrap();
+    release(&claimed);
+
+    let next = fixture.claim("next");
+    assert_eq!(path(&next["tree"]), tree);
+    assert!(!tree.join("target").exists());
+    assert_eq!(fs::read(tree.join("cache/built")).unwrap(), b"warm");
+    fs::write(tree.join("cache/built"), vec![0; 3 * 1024 * 1024]).unwrap();
+    release(&next);
     assert!(!tree.join("cache").exists() && tree.join("source.txt").exists());
 }
 

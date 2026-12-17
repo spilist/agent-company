@@ -7,6 +7,7 @@ use std::{
     process::Command,
 };
 
+mod cache;
 pub mod generated;
 mod trust;
 
@@ -37,8 +38,12 @@ slot is released. release leaves the worktree detached, so a branch that was che
 slot can be deleted or checked out elsewhere.
 
 Slots live in AC_SLOTS, by default ~/.cache/agent-company/slots; AC_SLOT_COUNT sets how many,
-three by default. A released slot larger than AC_SLOT_MEGABYTES, 3072 by default, drops the
-files that Git ignores, so each slot keeps at most about one build. `ac slot rules` prints the claim rules.";
+three by default. Release trims ignored files only when the visible size in whole MiB
+exceeds AC_SLOT_MEGABYTES (3072 by default). An incomplete first scan warns and gives a
+lower bound. If that bound exceeds the limit, release asks Git to clear all ignored files
+directly. If a complete scan shows an excess, Git tries the root target/ first. Release
+skips the full clean only if that succeeds and a complete second scan fits the limit.
+`ac slot rules` prints the claim rules.";
 
 #[derive(Serialize, Deserialize)]
 struct Holder {
@@ -69,29 +74,6 @@ fn root() -> Result<PathBuf> {
                 .join(".cache/agent-company/slots"),
         ),
     }
-}
-
-fn megabytes_limit() -> Result<u64> {
-    match std::env::var("AC_SLOT_MEGABYTES") {
-        Ok(text) => Ok(text
-            .parse()
-            .map_err(|_| "AC_SLOT_MEGABYTES must be a number")?),
-        Err(_) => Ok(generated::default_megabytes()),
-    }
-}
-fn size(path: &Path) -> u64 {
-    let Ok(kind) = fs::symlink_metadata(path) else {
-        return 0;
-    };
-    if kind.is_file() {
-        return kind.len();
-    }
-    if !kind.is_dir() {
-        return 0;
-    }
-    fs::read_dir(path)
-        .map(|entries| entries.flatten().map(|entry| size(&entry.path())).sum())
-        .unwrap_or(0)
 }
 
 pub(crate) fn capacity() -> Result<usize> {
@@ -348,11 +330,7 @@ pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
         }
         let _ = git(&tree, &["checkout", "--detach"]);
         empty(&directory.join("scratch"))?;
-        let megabytes = size(&directory) / (1024 * 1024);
-        let trimmed = generated::overgrown(megabytes, megabytes_limit()?);
-        if trimmed {
-            let _ = git(&tree, &["clean", "--force", "--force", "-d", "-X"]);
-        }
+        let (megabytes, trimmed) = cache::trim(&directory, &tree)?;
         // Leave tracked or unreadable metadata alone. Preparation checks cleanup before reuse.
         let tracked = tree.exists() && tree_has_tracked_worker(&tree).unwrap_or(true);
         if !tracked {
