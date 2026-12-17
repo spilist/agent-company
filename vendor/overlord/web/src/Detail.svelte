@@ -3,10 +3,8 @@
   import { fade, fly } from 'svelte/transition';
   import { visibleFraction, cubeTransform, cubeEase, clippedFraction } from './swipe-motion';
   import { terminalSwipe } from './terminal-swipe';
-  import { watchScreen } from './live-screen';
-  import type { ScreenWatch } from './live-screen';
-  import type { Session, Snapshot, StreamStatus } from './protocol';
-  import { api, errorMessage, headers, isTransientError, parseSnapshot } from './protocol';
+  import { watchScreen, type ScreenWatch } from './live-screen';
+  import { api, errorMessage, headers, isTransientError, parseSnapshot, type Session, type Snapshot, type StreamStatus } from './protocol';
   import { base } from './format';
   import { gestures } from './gestures';
   import DetailOverlays, { type LinkMenu } from './DetailOverlays.svelte';
@@ -14,10 +12,8 @@
   import RecentLinksRail from './RecentLinksRail.svelte';
   import { terminalInput, type SendResult, type TerminalCommand } from './terminal-input';
   import { awaitingEcho } from './ansi';
-  import { sameLink } from './links';
-  import type { Link } from './links';
-  import { baseName, fileQuery, fileSize, opensInTab, parseFileInfo, shownType, viewOf, viewUrl } from './files';
-  import type { FileInfo, SaveResult, Shown } from './files';
+  import { sameLink, type Link } from './links';
+  import { baseName, fileQuery, fileSize, opensInTab, parseFileInfo, shownType, viewOf, viewUrl, type FileInfo, type SaveResult, type Shown } from './files';
   import Preview from './Preview.svelte';
   import FileDrawer from './FileDrawer.svelte';
   import type { EditorHandle } from './cm-editor';
@@ -51,8 +47,7 @@
     wasPreview = preview; resize = fitToPane && !preview;
   });
   let snapshot = $state.raw<Snapshot | null>(null), view = $state.raw<SnapshotView | null>(null);
-  let status = $state<StreamStatus>(''), visible = $state(!document.hidden), aligned = $state(false);
-  let revealed = $state(false);
+  let status = $state<StreamStatus>(''), visible = $state(!document.hidden), aligned = $state(false), revealed = $state(false);
   let revealTimer: ReturnType<typeof setTimeout> | undefined, revealLimit: ReturnType<typeof setTimeout> | undefined;
   let composing = $state(false), compositionText = $state(''), control = $state(false);
   // IME text already sent whose echo has not come back yet, and the serial of the last painted frame.

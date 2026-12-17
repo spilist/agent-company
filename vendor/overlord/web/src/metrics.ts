@@ -6,10 +6,45 @@ export interface Sample {
   gpu: number | null;
   mem: number | null;
 }
+interface Disk {
+  available: number;
+  total: number;
+}
 export interface Metrics {
+  disk: Disk | null;
   capacity: number;
   memTotal: number;
   samples: Sample[];
+}
+function parseDisk(value: unknown): Disk | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { available, total } = record(value);
+  if (typeof available !== 'number' || typeof total !== 'number') return null;
+  // JSON numbers round the largest u64 to 2^64.
+  if (!Number.isInteger(total) || total <= 0 || total > 2 ** 64) return null;
+  if (!Number.isInteger(available) || available < 0 || available > total) return null;
+  return { available, total };
+}
+// The fill includes reserved space. Only the amount available to this user is free.
+export function diskGauge(disk: Disk | null): { fill: number; color: string } {
+  if (!disk) return { fill: 0, color: 'transparent' };
+  const free = disk.available / disk.total;
+  const color = free <= 0.1 ? 'var(--quota-low)' : free >= 0.25 ? 'var(--quota-high)' : 'var(--quota-even)';
+  return { fill: ((disk.total - disk.available) / disk.total) * 100, color };
+}
+const diskUnits = [
+  [1e18, 'EB'],
+  [1e15, 'PB'],
+  [1e12, 'TB'],
+  [1e9, 'GB'],
+] as const;
+export function diskLabel(bytes: number): string {
+  if (bytes === 0) return '0 B';
+  if (bytes < 1e6) return '<1 MB';
+  const [scale, unit] = diskUnits.find(([scale]) => bytes >= scale) ?? [1e6, 'MB'];
+  const size = bytes / scale;
+  const precision = size < 10 ? 10 : 1;
+  return Math.floor(size * precision) / precision + ' ' + unit;
 }
 const percent = (v: unknown): number | null => (v == null ? null : Math.max(0, Math.min(100, number(v))));
 export function parseMetrics(v: unknown): Metrics {
@@ -20,6 +55,7 @@ export function parseMetrics(v: unknown): Metrics {
   const capacity = Math.max(1, Math.min(100_000, Math.floor(number(r['capacity']))));
   return {
     capacity,
+    disk: parseDisk(r['disk']),
     memTotal: number(r['mem_total']),
     samples: list.map((item): Sample => {
       const s = record(item);
@@ -36,7 +72,11 @@ export function parseMetrics(v: unknown): Metrics {
 /** Appends an incremental response. A daemon restart resets seq, so its history replaces ours. */
 export function merge(old: Metrics | null, next: Metrics): Metrics {
   if (old && next.samples.length === 0 && old.capacity === next.capacity) {
-    return old.memTotal === next.memTotal ? old : { ...next, samples: old.samples };
+    return old.memTotal === next.memTotal &&
+      old.disk?.available === next.disk?.available &&
+      old.disk?.total === next.disk?.total
+      ? old
+      : { ...next, samples: old.samples };
   }
   const first = next.samples[0];
   const restarted = !old || (first !== undefined && first.seq <= (old.samples.at(-1)?.seq ?? 0));

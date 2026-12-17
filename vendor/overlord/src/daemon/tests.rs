@@ -425,7 +425,7 @@ fn keys_from_a_non_browser_client_do_not_hold_back_push() {
 }
 
 mod preview_address {
-    use super::super::routes::{Sandboxed, sandboxed};
+    use super::super::http_util::{Sandboxed, sandboxed};
 
     const KEY: &str = "0123456789abcdef0123456789abcdef";
 
