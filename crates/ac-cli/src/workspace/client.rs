@@ -265,6 +265,7 @@ pub(super) fn hook(
     credential: &Path,
     route: &str,
     payload: Value,
+    recover: bool,
 ) -> std::result::Result<Value, String> {
     let problem = |error| match error {
         ureq::Error::Timeout(_) => "Controller timed out after 2 seconds.",
@@ -273,11 +274,36 @@ pub(super) fn hook(
     };
     let (http, url, key) = connection(endpoint, credential, route, 2)
         .map_err(|_| "Local endpoint or credential is unavailable.")?;
-    let mut response = http
-        .post(&url)
-        .header("authorization", &key)
-        .send_json(payload)
-        .map_err(problem)?;
+    // Only the read can cross a controller restart. A claim may already have taken effect.
+    let start = std::time::Instant::now();
+    use std::io::ErrorKind::{ConnectionRefused, ConnectionReset, UnexpectedEof};
+    let mut response = loop {
+        let remaining = Duration::from_secs(2)
+            .checked_sub(start.elapsed())
+            .ok_or_else(|| problem(ureq::Error::Timeout(ureq::Timeout::Global)))?;
+        match http
+            .post(&url)
+            .config()
+            .timeout_global(Some(remaining))
+            .build()
+            .header("authorization", &key)
+            .send_json(&payload)
+        {
+            Err(ureq::Error::Io(ref e))
+                if matches!(
+                    e.kind(),
+                    ConnectionRefused | ConnectionReset | UnexpectedEof
+                ) && let Some(at) = super::delivery::generated::hook_retry(
+                    route,
+                    recover,
+                    start.elapsed().as_millis() as u64,
+                ) =>
+            {
+                std::thread::sleep(Duration::from_millis(at).saturating_sub(start.elapsed()));
+            }
+            result => break result.map_err(problem)?,
+        }
+    };
     if !response.status().is_success() {
         return Err(format!(
             "Controller returned HTTP {}.",
