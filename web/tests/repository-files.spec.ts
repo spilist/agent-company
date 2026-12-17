@@ -50,12 +50,40 @@ test('repository drawer reads a real file through the workspace server', async (
     await page.getByRole('region', { name: 'ac repository' }).getByRole('link', { name: 'ac', exact: true }).click();
     await page.getByRole('button', { name: 'Files', exact: true }).click();
     const drawer = page.getByRole('dialog', { name: 'Project files' });
-    await drawer.getByRole('button', { name: 'README.md' }).click();
+    const start = await page.evaluate(() => performance.timeOrigin);
+    const readme = drawer.getByRole('button', { name: 'README.md' });
+    await readme.click();
     await expect(page.locator('.reader-stage .markdown')).toContainText('live workspace');
     await page.getByRole('button', { name: 'Source' }).click();
     await expect(page.locator('.reader-stage pre')).toContainText('live workspace');
     await page.getByRole('button', { name: 'Preview' }).click();
     await expect(page.locator('.reader-stage .markdown')).toContainText('live workspace');
+
+    const guide = page.getByRole('link', { name: 'AGENTS.md', exact: true });
+    const files = page.getByRole('button', { name: '← Files' });
+    const forward = page.getByRole('button', { name: 'Forward', exact: true });
+    await guide.click();
+    await expect(page.locator('.markdown')).toContainText('core operating principles');
+    await files.click();
+    await expect(readme).toBeFocused();
+    await page.goForward();
+    await expect(guide).toBeVisible();
+    await forward.click();
+    await expect(page.locator('.markdown')).toContainText('core operating principles');
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(start);
+
+    // Replace a two-step future with a shorter branch, then start over from Files.
+    await page.getByRole('link', { name: 'Development', exact: true }).click();
+    await expect(page.locator('.markdown')).toContainText('Install rustup');
+    await page.goBack();
+    await page.goBack();
+    await page.getByRole('link', { name: 'live workspace' }).click();
+    await expect(page.locator('.markdown')).toContainText('live SvelteKit workspace');
+    await expect(forward).toBeDisabled();
+    await files.click();
+    await readme.click();
+    await expect(guide).toBeVisible();
+    await expect(forward).toHaveCount(0);
   } finally { await f.close(); }
 });
 
