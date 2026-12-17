@@ -198,33 +198,26 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
         .iter()
         .filter_map(|session| session["id"].as_str())
         .collect();
-    let thread_of = |task: &str| {
-        threads
-            .iter()
-            .find(|t| t["target"] == serde_json::json!({"kind":"task","id":task}))
-    };
     let mut out: Vec<String> = Vec::new();
     for task in tasks {
         let id = task["id"].as_str().unwrap_or("");
-        if id.is_empty() || task["state"]["phase"] != "ready" {
+        let ready = task["state"]["phase"] == "ready";
+        let taken = !task["current_sortie"].is_null();
+        if id.is_empty() || !generated::seat_possible(ready, taken, false) {
             continue;
         }
-        let Some(thread) = thread_of(id) else {
+        let target = serde_json::json!({"kind":"task","id":id});
+        let Some(thread) = threads.iter().find(|t| t["target"] == target) else {
             continue;
         };
-        if thread["hold_seconds"].as_u64().unwrap_or(0) > 0 {
-            continue;
-        }
+        let held = thread["hold_seconds"].as_u64().unwrap_or(0) > 0;
         let predecessor = questions.iter().any(|q| {
             q["current"] == true
                 && q["answer"].is_null()
                 && (q["thread"]
                     .as_str()
                     .is_some_and(|th| th == thread["id"].as_str().unwrap_or(""))
-                    || q["affects"].as_array().is_some_and(|a| {
-                        a.iter()
-                            .any(|t| t == &serde_json::json!({"kind":"task","id":id}))
-                    }))
+                    || q["affects"].as_array().is_some_and(|a| a.contains(&target)))
         });
         let mission = task["mission"].as_str().unwrap_or("");
         let goal_ok = goals.iter().any(|g| {
@@ -233,15 +226,12 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
                     .as_array()
                     .is_some_and(|w| w.iter().any(|x| x["task"] == id && x["undecided"] == false))
         });
-        let ready = task["state"]["phase"] == "ready";
-        let taken = !task["current_sortie"].is_null();
         let routed = match thread["session"].as_str() {
             None => true,
             Some(session) => session == main || !registered.contains(session),
         };
         let incident = crate::workspace::perf::automatic(id);
-        if goal_ok && generated::seat_candidate(ready, taken, false, predecessor, routed, incident)
-        {
+        if generated::seat_candidate(ready, taken, held, predecessor, routed, incident, goal_ok) {
             out.push(id.to_owned());
         }
     }

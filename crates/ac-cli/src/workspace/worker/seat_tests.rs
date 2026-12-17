@@ -4,46 +4,36 @@ use serde_json::json;
 
 #[test]
 fn candidate_needs_ready_untaken_unheld_unanswered_and_open_goal_routing_is_free() {
+    let mut tasks = Vec::new();
+    let mut threads = Vec::new();
+    let mut work = Vec::new();
+    for (id, session) in [
+        ("wb-ready", None),
+        ("wb-taken", None),
+        ("wb-held", None),
+        ("wb-asked", None),
+        ("wb-affected", None),
+        ("wb-undecided", None),
+        ("wb-routed", Some("someone")),
+        ("wb-main", Some("main-1")),
+        ("wb-ended", Some("ghost-1")),
+        ("ws-state-build-0123456789abcdef0123456789abcdef", None),
+    ] {
+        tasks.push(
+            json!({"id":id,"state":{"phase":"ready","generation":1},"mission":"m1",
+            "current_sortie":(id == "wb-taken").then_some("s1"), "latest_report":null}),
+        );
+        threads.push(
+            json!({"id":format!("th-{id}"),"target":{"kind":"task","id":id},
+            "session":session,"hold_seconds":if id=="wb-held" {30} else {0}}),
+        );
+        work.push(json!({"task":id,"undecided":id=="wb-undecided"}));
+    }
     let mut view = json!({
-        "journal": {"tasks": [
-            {"id": "wb-ready", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
-            {"id": "ws-state-build-0123456789abcdef0123456789abcdef", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
-            {"id": "wb-taken", "state": {"phase": "ready", "generation": 1}, "current_sortie": "s1", "mission": "m1", "latest_report": null},
-            {"id": "wb-held", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
-            {"id": "wb-asked", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
-            {"id": "wb-routed", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
-            {"id": "wb-main", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
-            {"id": "wb-ended", "state": {"phase": "ready", "generation": 1}, "current_sortie": null, "mission": "m1", "latest_report": null},
-        ]},
-        "threads": [
-            {"id": "th-ready", "target": {"kind": "task", "id": "wb-ready"}, "session": null, "hold_seconds": 0},
-            {"id": "th-perf", "target": {"kind": "task", "id": "ws-state-build-0123456789abcdef0123456789abcdef"}, "session": null, "hold_seconds": 0},
-            {"id": "th-taken", "target": {"kind": "task", "id": "wb-taken"}, "session": null, "hold_seconds": 0},
-            {"id": "th-held", "target": {"kind": "task", "id": "wb-held"}, "session": null, "hold_seconds": 30},
-            {"id": "th-asked", "target": {"kind": "task", "id": "wb-asked"}, "session": null, "hold_seconds": 0},
-            {"id": "th-routed", "target": {"kind": "task", "id": "wb-routed"}, "session": "someone", "hold_seconds": 0},
-            {"id": "th-main", "target": {"kind": "task", "id": "wb-main"}, "session": "main-1", "hold_seconds": 0},
-            {"id": "th-ended", "target": {"kind": "task", "id": "wb-ended"}, "session": "ghost-1", "hold_seconds": 0},
-        ],
-        "sessions": [
-            {"id": "someone"},
-            {"id": "main-1"},
-        ],
-        "questions": [
-            {"current": true, "answer": null, "thread": "th-asked", "affects": []},
-        ],
-        "goals": [
-            {"mission": "m1", "work": [
-                {"task": "wb-ready", "undecided": false},
-                {"task": "ws-state-build-0123456789abcdef0123456789abcdef", "undecided": false},
-                {"task": "wb-taken", "undecided": false},
-                {"task": "wb-held", "undecided": false},
-                {"task": "wb-asked", "undecided": false},
-                {"task": "wb-routed", "undecided": false},
-                {"task": "wb-main", "undecided": false},
-                {"task": "wb-ended", "undecided": false},
-            ]},
-        ],
+        "journal":{"tasks":tasks}, "threads":threads, "goals":[{"mission":"m1","work":work}],
+        "sessions":[{"id":"someone"},{"id":"main-1"}],
+        "questions":[{"current":true,"answer":null,"thread":"th-wb-asked",
+                      "affects":[{"kind":"task","id":"wb-affected"}]}],
     });
     assert_eq!(
         candidates(&view, "main-1"),
