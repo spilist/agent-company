@@ -48,10 +48,12 @@ Both model fields stay pinned to the free model.
 |---|---|
 | Grant permission during an initial outage or omit the daemon address on just one host | Each host needs its own outage followed by recovery and its own healthy launch. Only the affected host fails. |
 | Trust the stored permission without current credit | A dropped connection at local entry and a peer response for another account each leave only the free provider. |
+| Advance the selection clock by a minute or reject the last minute of a valid reading | The peer age case must still record permission when only ten seconds of freshness remain. Starting with a new reading missed both faults. |
 | Ignore age or reset, or read the clock before requesting quota | Two peer replies cross separate limits in flight. One sets only the reset in seconds. The other reaches exactly twenty minutes of age at the next whole second. Both return after that instant, since the age limit includes equality. |
 | Force either provider list or put the paid model in either pinned field | The actual children expose each change, so the pair test no longer repeats the provider lists. |
 
 The four duplicate launches covered those same entry failures on the other host.
+The age case controls the two readings separately, so the initial ten seconds of validity need no fixed wait.
 Revisit that split if the hosts acquire separate checks or the record starts carrying the earlier reading.
 
 The [pair test](../../../crates/ac-cli/src/workspace/worker/launch.rs) still checks both serialized model names against `opencode/deepseek-v4.1-flash-free` in both modes.

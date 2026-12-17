@@ -11,6 +11,12 @@ fn feed(id: &str) -> Value {
     json!({"accounts":[{"id":id,"provider":"go","updated_at":now(),"windows":go_windows()}]})
 }
 
+fn fresh_through(last_fresh_ms: u64) -> Value {
+    let mut reply = feed(ACCOUNT);
+    reply["accounts"][0]["updated_at"] = json!(last_fresh_ms - 1_200_000);
+    reply
+}
+
 pub(super) fn assert_login_refused(root: &Path, name: &str) {
     let output = try_enter(root, name);
     let files = root.join("slots/1/tree/.worker");
@@ -51,10 +57,11 @@ pub(crate) enum Case {
 
 impl Case {
     pub(crate) fn select(self, stand: &Overlord) {
-        if matches!(self, Self::Down) {
-            stand.quota_feed(|| None);
-        } else {
-            stand.quotas(feed(ACCOUNT));
+        match self {
+            Self::Down => stand.quota_feed(|| None),
+            // A reading with ten seconds left must still qualify for listing.
+            Self::Expire => stand.quota_feed(|| Some(fresh_through(now() + 10_000))),
+            _ => stand.quotas(feed(ACCOUNT)),
         }
     }
 
@@ -65,14 +72,15 @@ impl Case {
             Self::Lost => stand.quota_feed(|| None),
             // Each reply crosses just one limit. A clock read before the request admits Go.
             Self::Reset | Self::Expire => stand.quota_feed(move || {
-                let mut reply = feed(ACCOUNT);
                 let next_second = now() / 1000 + 1;
                 let deadline_ms = next_second * 1000;
-                if matches!(self, Self::Expire) {
-                    reply["accounts"][0]["updated_at"] = json!(deadline_ms - 1_200_000);
+                let reply = if matches!(self, Self::Expire) {
+                    fresh_through(deadline_ms)
                 } else {
+                    let mut reply = feed(ACCOUNT);
                     reply["accounts"][0]["windows"][0]["resets_at"] = json!(next_second);
-                }
+                    reply
+                };
                 std::thread::sleep(Duration::from_millis(deadline_ms.saturating_sub(now()) + 1));
                 Some(reply)
             }),
