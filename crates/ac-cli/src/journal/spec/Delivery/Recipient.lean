@@ -82,15 +82,24 @@ theorem selected_exactly (assigned mainAnswer returnedUnread worker isMain anyAc
   cases assigned <;> cases mainAnswer <;> cases returnedUnread <;> cases worker <;>
     simp [selectedFor, h, recipientEligible]
 
-/-- Retirement affects automatic delivery alone. Corrections and requests still need attention.
-`judgedReport`: a main session recorded the verdict on the exact report this notice announces. -/
-def retireNotice (amended requested endedDuty verdict finished judgedReport : Bool) : Bool :=
-  !amended && !requested && (endedDuty || (verdict && finished) || judgedReport)
+/-- An ordinary wait predating main's judgment on the current report. -/
+def settledWait (certain compatible accepted mainAccepted : Bool) : Bool :=
+  certain && compatible && accepted && mainAccepted
 
-theorem retire_notice_exactly (amended requested endedDuty verdict finished judgedReport : Bool) :
-    retireNotice amended requested endedDuty verdict finished judgedReport = true ↔
+theorem settled_wait_exact (certain compatible accepted mainAccepted : Bool) :
+    settledWait certain compatible accepted mainAccepted = true ↔
+    certain = true ∧ compatible = true ∧ accepted = true ∧ mainAccepted = true := by
+  simp [settledWait, and_assoc]
+
+/-- Retirement affects automatic delivery alone. Corrections and requests still need attention.
+`settledNotice`: main judged this report or settled the wait through a later acceptance. -/
+def retireNotice (amended requested endedDuty verdict finished settledNotice : Bool) : Bool :=
+  !amended && !requested && (endedDuty || (verdict && finished) || settledNotice)
+
+theorem retire_notice_exactly (amended requested endedDuty verdict finished settledNotice : Bool) :
+    retireNotice amended requested endedDuty verdict finished settledNotice = true ↔
       amended = false ∧ requested = false ∧
-        (endedDuty = true ∨ (verdict = true ∧ finished = true) ∨ judgedReport = true) := by
+        (endedDuty = true ∨ (verdict = true ∧ finished = true) ∨ settledNotice = true) := by
   simp [retireNotice, and_assoc, or_assoc]
 
 end AcDelivery

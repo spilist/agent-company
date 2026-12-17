@@ -20,6 +20,9 @@ It skips a [worker's report notice](<../../../../../docs/design/reviews/Report J
 The notice and assessment IDs locate their requests on the same task.
 The assessment request sequence must fall inside the consumer's recorded main tenure.
 A handoff or reopening preserves that judgment. Missing proof, a judgment during a vacancy or a different report keeps the notice eligible.
+An ordinary worker wait also leaves automatic delivery while the task is accepted if main later accepted its latest report.
+The original wait must explicitly rule out uncertainty and name either no commit or the accepted commit.
+A worker limit, amendment or request for a reply stays eligible. Reopening restores the wait.
 None of these exclusions records a read or changes what a worker must acknowledge before reporting.
 
 The [recipient rules](../../journal/spec/Delivery/Recipient.lean) use [binding history](main_history.sql) in request order.
