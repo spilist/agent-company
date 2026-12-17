@@ -4,50 +4,36 @@ use serde_json::json;
 
 #[test]
 fn generated_validator_matches_lean_on_documents_and_boundary_mutations() {
+    let ir: Value = crate::test_lean::evaluate_args("docs", &["ir"], &());
+    let rules = ir["profiles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| p["rules"].as_array().unwrap());
+    let shape = |id: &str| &rules.clone().find(|r| r["id"] == id).unwrap()["check"];
     let original = parse_frontmatter(&adr()).unwrap().unwrap();
     let mut corpus = vec![original.clone()];
-    let values = [
-        Value::Null,
-        json!(false),
-        json!(0),
-        json!(1),
-        json!(-1),
-        json!(1.0),
-        json!(1.5),
-        json!(u64::MAX),
-        json!(""),
-        json!(" \t\r\n"),
-        json!("\u{000b}"),
-        json!("\u{000c}"),
-        json!("café"),
-        json!([]),
-        json!([""]),
-        json!(["source.md"]),
-        json!([1]),
-        json!({}),
-        json!("accepted"),
-        json!("proposed"),
-        json!("decision"),
-    ];
-    let paths = ["/status", "/decided_on", "/sources"];
-    for path in paths {
+    // Keep numbers on the Rust side. Lean's JSON printer writes 1.0 as 1.
+    let mut values = vec![Value::Null, json!(false), json!({})];
+    values.extend([0, 1, -1].map(Value::from));
+    values.extend([json!(1.0), json!(1.5), json!(u64::MAX)]);
+    values.extend(["", " \t\r\n", "\u{000b}", "\u{000c}", "café", "decision"].map(Value::from));
+    values.extend([json!([]), json!([""]), json!(["source.md"]), json!([1])]);
+    let statuses = shape("adr.status")["values"].as_array().unwrap();
+    values.extend_from_slice(statuses);
+    for key in ["status", "decided_on", "sources"] {
+        let mut missing = original.clone();
+        missing.as_object_mut().unwrap().remove(key).unwrap();
+        corpus.push(missing);
         for value in &values {
             let mut doc = original.clone();
-            *doc.pointer_mut(path).unwrap() = value.clone();
+            doc[key] = value.clone();
             corpus.push(doc);
         }
-        let mut doc = original.clone();
-        let (parent, key) = path.rsplit_once('/').unwrap();
-        doc.pointer_mut(parent)
-            .unwrap()
-            .as_object_mut()
-            .unwrap()
-            .remove(key);
-        corpus.push(doc);
     }
-    for status in ["proposed", "accepted", "rejected", "superseded"] {
+    for status in statuses {
         let mut doc = original.clone();
-        doc["status"] = json!(status);
+        doc["status"] = status.clone();
         doc["sources"] = json!([]);
         corpus.push(doc);
     }
@@ -71,6 +57,7 @@ fn generated_validator_matches_lean_on_documents_and_boundary_mutations() {
                 .unwrap(),
         );
     }
+    let limit = shape("file.size")["limit"].as_u64().unwrap();
     for name in [
         "notes.md",
         "a.tar",
@@ -82,44 +69,32 @@ fn generated_validator_matches_lean_on_documents_and_boundary_mutations() {
     ] {
         for bytes in [
             json!(0),
-            json!(102400),
-            json!(102401),
+            json!(limit),
+            json!(limit + 1),
             json!(-1),
             json!("1"),
+            json!(1.0),
         ] {
-            corpus.push(json!({"name": name, "bytes": bytes}));
+            corpus.push(json!({"name":name,"bytes":bytes}));
         }
     }
-    let mut cases: Vec<_> = corpus.into_iter().map(Some).collect();
-    cases.push(None);
-    let inputs: Vec<_> = cases
-        .iter()
-        .map(|value| json!({"present":value.is_some(),"value":value}))
-        .collect();
+    for suffix in shape("file.archive")["suffixes"].as_array().unwrap() {
+        let name = format!("a{}", suffix.as_str().unwrap().to_ascii_uppercase());
+        corpus.push(json!({"name":name,"bytes":limit}));
+    }
+    let expected: Vec<(String, Vec<Value>)> =
+        crate::test_lean::evaluate_args("docs", &["eval"], &corpus);
+    let cases: Vec<_> = corpus.iter().map(Some).chain([None]).collect();
+    assert_eq!(expected.len(), 3);
     for (name, profile) in [
         ("metadata", Profile::Metadata),
         ("adr", Profile::Adr),
         ("files", Profile::Files),
     ] {
-        let expected: Vec<Vec<Value>> =
-            crate::test_lean::evaluate_args("docs", &["eval", name], &inputs);
-        assert_eq!(cases.len(), expected.len());
-        for (doc, rules) in cases.iter().zip(expected) {
-            let expected: Vec<_> = rules
-                .iter()
-                .map(|rule| {
-                    Violation::new(
-                        rule["id"].as_str().unwrap(),
-                        rule["message"].as_str().unwrap(),
-                    )
-                })
-                .collect();
-            assert_eq!(
-                profile.check(doc.as_ref()),
-                expected,
-                "profile: {name}, input: {doc:?}"
-            );
+        let (_, failures) = expected.iter().find(|(id, _)| id == name).unwrap();
+        assert_eq!(cases.len(), failures.len());
+        for (doc, errors) in cases.iter().zip(failures) {
+            assert_eq!(&json!(profile.check(*doc)), errors, "{name}: {doc:?}");
         }
-        eprintln!("Lean/Rust agreement ({name}): {} cases", cases.len());
     }
 }

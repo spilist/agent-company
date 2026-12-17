@@ -3,58 +3,13 @@ use std::collections::BTreeSet;
 
 #[test]
 fn generated_inference_matches_lean_and_every_result_retains_its_declarations() {
-    let node = |name: &str| Endpoint {
-        path: name.into(),
-        fragment: None,
-        revision: None,
-    };
-    let mut corpus = Vec::new();
-    for pattern in 0..216 {
-        let mut choices = pattern;
-        let mut graph = Vec::new();
-        for (source, target) in [("a", "b"), ("b", "c"), ("c", "a")] {
-            let choice = choices % 6;
-            choices /= 6;
-            if choice != 0 {
-                graph.push(RelationEdge {
-                    source: node(source),
-                    target: node(target),
-                    kind: [
-                        "",
-                        "depends_on",
-                        "refines",
-                        "supports",
-                        "depends_on",
-                        "supersedes",
-                    ][choice]
-                        .into(),
-                    scope: if choice == 4 { "other" } else { "context" }.into(),
-                });
-            }
-        }
-        corpus.push(graph);
-    }
-    let chain: Vec<_> = [("a", "b"), ("b", "c"), ("c", "d"), ("d", "e")]
-        .into_iter()
-        .map(|(source, target)| RelationEdge {
-            source: node(source),
-            target: node(target),
-            kind: "depends_on".into(),
-            scope: "context".into(),
-        })
-        .collect();
-    corpus.push(chain.clone());
-    let mut versioned = chain.clone();
-    versioned[0].target.revision = Some("revision-one".into());
-    corpus.push(versioned);
-    let mut fragment = chain;
-    fragment[0].target.fragment = Some("a-section".into());
-    corpus.push(fragment);
-    let reference: Vec<Vec<RelationEdge>> =
-        crate::test_lean::evaluate_operation("docs", "eval-relations", &corpus);
-    assert_eq!(corpus.len(), reference.len());
-    for (base, expected) in corpus.iter().zip(reference) {
-        let output = inferred(&closure(base));
+    let cases: Vec<Value> = crate::test_lean::evaluate_operation("docs", "relation-cases", &());
+    assert_eq!(cases.len(), 219);
+    for raw in cases {
+        let (base, expected): (Vec<RelationEdge>, Vec<RelationEdge>) =
+            serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(serde_json::to_value((&base, &expected)).unwrap(), raw);
+        let output = inferred(&closure(&base));
         assert_eq!(
             output
                 .iter()

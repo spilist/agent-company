@@ -55,6 +55,16 @@ def fileRules : List Rule := [
     "Keep larger bytes in the workspace store's evidence folder and cite the file name and SHA-256."⟩
 ]
 
+/-- For a parsed name and byte count, neither a small archive nor an oversized
+ordinary file passes. Nested relation checks are independent of this pair. -/
+theorem file_rules_exact (doc : Json) (name : String) (size : Nat)
+    (hn : (read doc ["name"]).getStr? = .ok name)
+    (hs : (read doc ["bytes"]).getNat? = .ok size) :
+    accepts fileRules doc = true ↔
+      (∀ suffix ∈ archiveSuffixes, name.toLower.endsWith suffix = false) ∧ size ≤ fileBytes := by
+  simp [accepts, failures, fileRules, Rule.holds, Rule.active, Shape.holds, hn, hs,
+    List.any_eq_false]
+
 def fileProfile : Profile := ⟨"files", none, fileRules⟩
 def checkedProfiles : List Profile := profiles ++ [fileProfile]
 
