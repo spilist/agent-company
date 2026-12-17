@@ -56,9 +56,9 @@ fn pickup_age_counts_only_complete_seconds() {
     assert_eq!(pickup_age(since, "2026-01-01T03:00:00.501Z"), Some(10800));
 }
 
-fn pause(
+fn pause<C>(
     db: &Connection,
-    threads: &[Thread],
+    threads: &[Thread<C>],
     questions: &[QuestionView],
     task: &str,
     report: &str,
@@ -321,10 +321,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
 
 /// A paused or superseded report cannot wake main after a delayed delivery.
 /// Read only pending notice keys before consulting the board in the claim transaction.
-pub(in crate::workspace) fn refresh(
-    db: &Connection,
-    threads: &[crate::workspace::types::Thread],
-) -> Result<()> {
+pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
     db.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS live_premortems(id TEXT PRIMARY KEY) WITHOUT ROWID;
                       DELETE FROM live_premortems;",

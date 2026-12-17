@@ -19,18 +19,16 @@ use std::{
 
 static MARK_LOCK: Mutex<()> = Mutex::new(());
 
-fn folder() -> Option<PathBuf> {
+fn folder(name: &str) -> Option<PathBuf> {
     let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|folder| !folder.is_empty())?;
-    Some(PathBuf::from(runtime).join("agent-company/pending"))
+    Some(PathBuf::from(runtime).join("agent-company").join(name))
 }
 
-fn replace(path: &Path, content: &str) -> std::io::Result<()> {
-    if fs::read_to_string(path).ok().as_deref() == Some(content) {
+fn replace(parent: &Path, name: &str, content: &str) -> std::io::Result<()> {
+    let path = parent.join(name);
+    if fs::read_to_string(&path).ok().as_deref() == Some(content) {
         return Ok(());
     }
-    let parent = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("Missing marker directory"))?;
     storage::create_directory(parent)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
     temporary.write_all(content.as_bytes())?;
@@ -39,10 +37,7 @@ fn replace(path: &Path, content: &str) -> std::io::Result<()> {
 }
 
 fn reply_routes(db: &Connection, root: &Path, endpoint: &str) -> Result<()> {
-    let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) else {
-        return Err("No runtime directory for reply routing".into());
-    };
-    let directory = PathBuf::from(runtime).join("agent-company/replies");
+    let directory = folder("replies").ok_or("No runtime directory for reply routing")?;
     storage::create_directory(&directory)?;
     let name = storage::digest(endpoint.as_bytes());
     let main = crate::workspace::lifecycle::main_session(db)?;
@@ -76,7 +71,7 @@ fn reply_routes(db: &Connection, root: &Path, endpoint: &str) -> Result<()> {
         }
     }
     for (thread, content) in wanted {
-        replace(&directory.join(thread).join(&name), &content)?;
+        replace(&directory.join(thread), &name, &content)?;
     }
     Ok(())
 }
@@ -92,9 +87,7 @@ fn sync(folder: &Path, own: &str, wanted: &BTreeMap<String, String>) -> std::io:
         }
     }
     for (name, marker) in wanted {
-        if fs::read_to_string(folder.join(name)).ok().as_ref() != Some(marker) {
-            replace(&folder.join(name), marker)?;
-        }
+        replace(folder, name, marker)?;
     }
     Ok(())
 }
@@ -103,20 +96,29 @@ pub(in crate::workspace) fn mark(
     db: &Connection,
     root: &Path,
     endpoint: &str,
-) -> Result<(Vec<String>, bool)> {
+    only_if_pending: Option<&str>,
+) -> Result<(BTreeMap<String, bool>, bool)> {
     let _guard = MARK_LOCK.lock().map_err(|_| "Hook marker lock failed")?;
-    let (mut owed, mut wanted, own) = (vec![], BTreeMap::new(), format!("{endpoint}\n"));
-    for waiting in attempts::pending(db, None)? {
-        let session = store::load_session(db, &waiting.session)?;
+    let mut waiting = BTreeMap::new();
+    for row in attempts::pending(db, None)? {
+        let held = waiting.entry(row.session).or_default();
+        *held = generated::pending_commander(*held, !row.commander.is_empty());
+    }
+    if only_if_pending.is_some_and(|id| !waiting.contains_key(id)) {
+        return Ok((BTreeMap::new(), false));
+    }
+    let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));
+    for (id, needs_hook) in &mut waiting {
+        let session = store::load_session(db, id)?;
         let limited =
             ac_agents::agent(&session.engine).is_some_and(|agent| agent.limit().is_some());
-        if generated::hooked(!waiting.commander.is_empty(), limited) {
+        *needs_hook = generated::hooked(*needs_hook, limited);
+        if *needs_hook {
             let named = validate_key(&session.provider_session).is_ok();
             if let (true, Ok(credential)) = (named, credentials::file(root, &session.id)) {
                 let marker = format!("{own}{}\n", credential.display());
                 wanted.insert(session.provider_session, marker);
             }
-            owed.push(session.id);
         }
     }
     if let Some(main) = crate::workspace::lifecycle::main_session(db)? {
@@ -128,13 +130,13 @@ pub(in crate::workspace) fn mark(
             format!("{own}{}\nmain\n", credential.display()),
         );
     }
-    let marked = folder().is_some_and(|folder| sync(&folder, &own, &wanted).is_ok());
+    let marked = folder("pending").is_some_and(|folder| sync(&folder, &own, &wanted).is_ok());
     if crate::workspace::lifecycle::main_session(db)?.is_some() {
         reply_routes(db, root, endpoint)?;
-    } else if folder().is_some() {
+    } else if folder("pending").is_some() {
         let _ = reply_routes(db, root, endpoint);
     }
-    Ok((owed, marked))
+    Ok((waiting, marked))
 }
 
 pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
@@ -236,7 +238,7 @@ fn escape_available() -> bool {
 }
 
 fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
-    let dir = folder()?.parent()?.join(directory);
+    let dir = folder(directory)?;
     storage::create_directory(&dir).ok()?;
     fs::OpenOptions::new()
         .read(true)
@@ -288,10 +290,12 @@ fn stop_limit(session: &str, identity: &str) -> bool {
 
 pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
     let warning = |reason: &str| agent.hook_warning(hook, event, reason);
+    if !generated::momentary(hook.subagent) || validate_key(&hook.session).is_err() {
+        return String::new();
+    }
+    let marker_path = || folder("pending").map(|dir| dir.join(&hook.session));
     let run = || {
-        let carried = generated::momentary(hook.subagent);
-        validate_key(&hook.session).ok().filter(|()| carried)?;
-        let marker = fs::read_to_string(folder()?.join(&hook.session)).ok()?;
+        let marker = fs::read_to_string(marker_path()?).ok()?;
         let mut marker_lines = marker.lines();
         let endpoint = marker_lines.next()?;
         let credential = marker_lines.next()?;
@@ -456,10 +460,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
         }))
     };
     run().unwrap_or_else(|| {
-        let marker_exists = generated::momentary(hook.subagent)
-            && validate_key(&hook.session).is_ok()
-            && folder().is_some_and(|path| path.join(&hook.session).exists());
-        if marker_exists {
+        if marker_path().is_some_and(|path| path.exists()) {
             return warning("Workspace reply gate disabled: the hook marker is unreadable.");
         }
         String::new()

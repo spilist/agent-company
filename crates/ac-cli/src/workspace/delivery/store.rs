@@ -74,11 +74,18 @@ impl Waiting {
     }
 }
 
+// Only the board displays due_at. claim reads the hold and age in its own transaction.
 pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
-    pending_for(db, session, &threads::all(db)?)
+    let routes = threads::read(db, |_, _| Ok(()))?;
+    pending_for(db, session, &routes, |_, _| Ok(None))
 }
 
-fn pending_for(db: &Connection, session: Option<&str>, every: &[Thread]) -> Result<Vec<Pending>> {
+fn pending_for<C>(
+    db: &Connection,
+    session: Option<&str>,
+    every: &[Thread<C>],
+    deadline: impl Fn(&str, &str) -> Result<Option<String>>,
+) -> Result<Vec<Pending>> {
     rules(db)?;
     prior::refresh(db)?;
     crate::workspace::landing::notice::refresh(db, every)?;
@@ -108,7 +115,7 @@ fn pending_for(db: &Connection, session: Option<&str>, every: &[Thread]) -> Resu
             if count > 0 {
                 pending.push(Pending {
                     commander: serde_json::from_str(&ids)?,
-                    due_at: Waiting::read(db, &thread.id, session)?.due_at(db)?,
+                    due_at: deadline(&thread.id, session)?,
                     thread: thread.id.clone(),
                     session: session.to_owned(),
                     count: usize::try_from(count)?,
@@ -149,7 +156,9 @@ pub fn project(db: &Connection, session: Option<&str>, every: &[Thread]) -> Resu
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
-    let pending = pending_for(db, session, every)?;
+    let pending = pending_for(db, session, every, |thread, id| {
+        Waiting::read(db, thread, id)?.due_at(db)
+    })?;
     let prior_main = db
         .prepare(
             "SELECT p.comment,p.session,p.evidence,p.attempt FROM prior_main p
@@ -317,19 +326,14 @@ pub fn tick(
     primary: bool,
 ) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
-    let (owed, marked, open);
-    let mut waiting: Vec<String> = {
+    let (mut waiting, marked, open);
+    {
         let db = storage::read_database(&path)?;
         let main = super::super::lifecycle::main_session(&db)?;
         if primary && main.is_none() {
             return Ok(Some(Duration::MAX));
         }
         let belongs = |id: &str| (main.as_deref() == Some(id)) == primary;
-        let waiting: Vec<String> = pending(&db, None)?
-            .into_iter()
-            .map(|p| p.session)
-            .filter(|s| belongs(s))
-            .collect();
         let watched: Vec<Delivery> =
             journal::store::query(&db, &format!("SELECT document {WATCHED}"), [])?;
         open = watched
@@ -340,26 +344,23 @@ pub fn tick(
             && super::super::owed::all(&db)?
                 .iter()
                 .any(|o| belongs(&o.session));
-        if waiting.is_empty() && open.is_empty() && !nudging {
-            if !primary {
-                hook::mark(&db, root, endpoint)?;
-            }
+        let idle = open.is_empty() && !nudging;
+        let only_if_pending = main.as_deref().filter(|_| primary && idle);
+        (waiting, marked) = hook::mark(&db, root, endpoint, only_if_pending)?;
+        waiting.retain(|id, _| belongs(id));
+        if waiting.is_empty() && idle {
             return Ok(Some(Duration::MAX));
         }
-        (owed, marked) = hook::mark(&db, root, endpoint)?;
-        waiting
-    };
-    waiting.sort();
-    waiting.dedup();
+    }
     let hosts = read_hosts(base);
     let mut db = storage::database(&path)?;
     observe(&db, &hosts, open)?;
-    for session in waiting {
+    for (session, needs_hook) in waiting {
         if let Err(error) = serve(
             &mut db,
             root,
             &hosts,
-            (&session, owed.contains(&session).then_some(marked)),
+            (&session, needs_hook.then_some(marked)),
         ) {
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }

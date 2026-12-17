@@ -423,7 +423,7 @@ pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
     )
 }
 
-pub(super) fn read_comments(tx: &Connection, threads: &[Thread]) -> Result<Vec<Comment>> {
+pub(super) fn read_comments<C>(tx: &Connection, threads: &[Thread<C>]) -> Result<Vec<Comment>> {
     comments_for(
         tx,
         &threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),

@@ -243,10 +243,6 @@ theorem a_message_is_selected_exactly_within_fifty_and_the_byte_limit
       index < 50 ∧ index < sizes.length ∧ (sizes.take (index + 1)).sum ≤ 12288 - heading :=
   a_message_joins_exactly_while_room_and_bytes_last sizes _ _ index
 
-/-- Input enters a running turn through its receiver's hook only when the commander wrote it and
-the session's adapter reports a character limit; all other input is typed to a ready receiver. -/
-def hooked (commander limited : Bool) : Bool := commander && limited
-
 /-- A hook moment carries input only when no subagent raised it. -/
 def momentary (subagent : Bool) : Bool := !subagent
 
@@ -438,6 +434,7 @@ rust_module rules where
   emit_fn batch
   emit_fn selected
   emit_fn hooked
+  emit_fn pendingCommander
   emit_fn momentary
   emit_fn debtGate
   emit_fn trackReplies
