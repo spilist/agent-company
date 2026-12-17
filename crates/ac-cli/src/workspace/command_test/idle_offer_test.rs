@@ -135,17 +135,22 @@ fn idle_worker_gets_the_free_candidate_and_the_held_diagnosis_is_not_reselected(
         .clone();
     assert_eq!(held_phase, "waiting");
     // The same facts appear in one situation-board place from the terminal.
-    let look = Command::new(env!("CARGO_BIN_EXE_ac"))
-        .args(["workspace", "look"])
-        .arg(&w.endpoint)
-        .arg(w.credential("commander"))
-        .output()
-        .unwrap();
-    assert!(look.status.success());
-    let text = String::from_utf8_lossy(&look.stdout);
+    let text = look(&w, &w.directory.path().join("empty"), "3");
     assert!(text.contains(&free), "{text}");
     assert!(text.contains(&held), "{text}");
-    assert!(text.contains("empty slots"), "{text}");
+    assert!(text.contains("empty slots 3 of 3"), "{text}");
+}
+
+fn look(w: &Workspace, slots: &std::path::Path, count: &str) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look", &w.endpoint])
+        .arg(w.credential("commander"))
+        .env("AC_SLOTS", slots)
+        .env("AC_SLOT_COUNT", count)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    String::from_utf8(out.stdout).unwrap()
 }
 
 /// 12/16 operation: the seat refused two ready tasks as already held (an earlier start's slot
@@ -350,6 +355,31 @@ fn ready_work_an_earlier_start_holds_is_offered_nowhere_and_every_reader_names_i
         assert_eq!(pool["resume_when"], next);
     }
     assert_eq!(candidates(&view), vec![json!(free)]);
+    // Slot 1 is taken. Four remembered openings can be outside the CLI's limit.
+    let local = root.join("controller-slots");
+    let damaged = root.join("unreadable");
+    std::fs::create_dir(&damaged).unwrap();
+    std::fs::write(damaged.join("state.json"), "{").unwrap();
+    for (dir, cap, count, note) in [
+        (
+            &local,
+            "1",
+            "0 of 1",
+            " withheld: no empty slot for this CLI",
+        ),
+        (&damaged, "1", "unknown", " (local capacity unknown)"),
+        (&local, "5", "4 of 5", ""),
+    ] {
+        let text = look(&w, dir, cap);
+        assert!(text.contains(&format!("empty slots {count}")), "{text}");
+        let mut offered = text.lines().filter(|l| l.starts_with("candidate "));
+        let line = offered.next().unwrap();
+        assert!(
+            line.starts_with(&format!("candidate {free} Independent work{note} idle ")),
+            "{line}"
+        );
+        assert!(offered.next().is_none());
+    }
     assert_eq!(work(&view, &free)["standing"], "Ready for pickup");
     assert!(work(&view, &free).get("start").is_none());
     assert!(held(&view, &free).is_none());
