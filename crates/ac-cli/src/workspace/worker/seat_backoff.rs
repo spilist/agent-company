@@ -1,3 +1,4 @@
+use super::generated::{seat_retry, seat_seconds};
 use super::seat::{read_state, reserved_db};
 use rusqlite::OptionalExtension;
 use serde_json::Value;
@@ -14,15 +15,6 @@ fn state_set(store: &Path, key: &str, value: &str) {
 
 fn state_get(store: &Path, key: &str) -> Option<String> {
     read_state(store, key)
-}
-
-pub(super) fn backoff_delay(failures: u64) -> i64 {
-    match failures {
-        1 => 8,
-        2 => 60,
-        3 => 300,
-        _ => 900,
-    }
 }
 
 pub(super) fn seat_cooldown(store: &Path, task: &str, basis: &str) -> Option<i64> {
@@ -47,10 +39,12 @@ pub(super) fn seat_backoff_set(store: &Path, task: &str, basis: &str) {
         .unwrap_or(0)
         .saturating_add(1)
         .min(4);
+    let delay = seat_seconds(seat_retry(failures));
     let deadline = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
-        .map(|since| since.as_secs() as i64 + backoff_delay(failures));
+        .and_then(|since| since.as_secs().checked_add(delay))
+        .and_then(|deadline| i64::try_from(deadline).ok());
     if let Some(deadline) = deadline {
         state_set(
             store,
