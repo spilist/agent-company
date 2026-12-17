@@ -139,7 +139,7 @@ pub struct Publication {
     #[serde(default)]
     pub progress: bool,
 }
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct DecisionMade {
     pub thread: String,
     pub question: String,
