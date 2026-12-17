@@ -397,7 +397,10 @@ fn a_claim_refuses_a_repository_that_tracks_dot_worker() {
         &project,
         &["commit", "--quiet", "--message", "Track worker"],
     );
-    let output = fixture.run(&["claim", project.to_str().unwrap(), "refused worker"]);
+    // Cleanup targets the worktree root even when the caller supplies a subdirectory.
+    let nested = project.join("nested");
+    fs::create_dir(&nested).unwrap();
+    let output = fixture.run(&["claim", nested.to_str().unwrap(), "refused worker"]);
     assert_eq!(output.status.code(), Some(2));
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -416,7 +419,7 @@ fn a_claim_refuses_a_repository_that_tracks_dot_worker() {
             .as_array()
             .unwrap()
             .iter()
-            .all(|s| s["owner"].is_null()),
+            .all(|s| s["owner"].is_null() && s["prepare_failed"] == false),
         "a refused claim holds no slot"
     );
 }

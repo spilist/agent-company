@@ -189,7 +189,7 @@ const UNFINISHED: [&str; 6] = [
 fn tracked_worker_commit(repository: &Path, commit: &str) -> Result<bool> {
     let out = git(
         repository,
-        &["ls-tree", "-r", "--name-only", commit, "--", ".worker"],
+        &["ls-tree", "--full-tree", commit, "--", ".worker"],
     )?;
     Ok(!out.is_empty())
 }
