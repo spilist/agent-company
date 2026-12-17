@@ -256,9 +256,8 @@ pub(super) fn claim(
         let fact = "The commander posted this on the workspace page at";
         heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].at));
     }
-    let reply = format!(
-        "\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
-    );
+    let commander = kind == "main" && rows.iter().any(|r| r.actor == "commander");
+    let reply = render::reply(&thread, commander);
     let mut blocks = vec![];
     for row in &rows {
         blocks.push(render::block(

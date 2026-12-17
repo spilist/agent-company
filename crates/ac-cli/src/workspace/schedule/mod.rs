@@ -121,8 +121,22 @@ fn rest(db: &Connection, now: u64, devices: &[(String, i64, i64)]) -> Result<Opt
     Ok(Some(rest))
 }
 
+// No polling or schedule row per promise. Recheck the earliest open deadline
+// inside the write transaction, including after a restart or an earlier resolution.
+fn next_promise(db: &Connection) -> Result<Option<(String, u64)>> {
+    Ok(db
+        .query_row(
+            "SELECT id,unixepoch(deadline) FROM workspace_promises
+        WHERE outcome_kind IS NULL AND resolution IS NULL AND notified_at IS NULL
+        ORDER BY deadline,id LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, seconds(r.get(1)?))),
+        )
+        .optional()?)
+}
+
 /// The controller's clock for schedules: a due and unstarted device fires once, a
-/// dangling one stays visible as uncertain. After registration, only a due device writes.
+/// dangling one stays visible as uncertain. Only a due device or unbound promise needs a write after registration.
 pub fn tick(root: &Path) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
     {
@@ -132,7 +146,15 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         if devices.iter().any(|(device, ..)| device == DEVICE)
             && let Some(rest) = rest(&db, now, &devices)?
         {
-            return Ok(Some(rest));
+            match next_promise(&db)? {
+                None => return Ok(Some(rest)),
+                Some((_, deadline))
+                    if !super::promise_generated::promise_overdue(true, deadline, now) =>
+                {
+                    return Ok(Some(rest.min(Duration::from_secs(deadline - now + 1))));
+                }
+                _ => {}
+            }
         }
     }
     let mut db = crate::storage::database(&path)?;
@@ -142,7 +164,36 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         "INSERT OR IGNORE INTO workspace_schedules(device,interval_seconds,next_due_at) VALUES(?1,?2,?3+?2)",
         params![DEVICE, i64::try_from(generated::period())?, at],
     )?;
-    run_due(&tx, root, u64::try_from(at.max(0)).unwrap_or(0))?;
+    let now = seconds(at);
+    run_due(&tx, root, now)?;
+    if let Some((id, deadline)) = next_promise(&tx)?
+        && super::promise_generated::promise_overdue(true, deadline, now)
+    {
+        let at: String = tx.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| {
+            r.get(0)
+        })?;
+        // Use the permanent comment sequence for revalidation. A random suffix
+        // prevents an unrelated request key from blocking the schedule transaction.
+        let notice: Option<(String, String)> = tx
+            .query_row(
+                "SELECT c.thread,'promise-due-'||c.sequence||'-'||hex(randomblob(16))
+             FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread
+             WHERE c.id=?1 AND json_extract(c.source,'$.record.main')=1 AND t.target_key='main'",
+                [&id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        if let Some((thread, key)) = notice {
+            let body = format!(
+                "Promise {id} is overdue. Check the original request and any corrections. Link remaining work or resolve the promise with evidence."
+            );
+            super::retro::post(&tx, &key, &thread, &body, &at)?;
+        }
+        tx.execute(
+            "UPDATE workspace_promises SET notified_at=?1 WHERE id=?2",
+            params![at, id],
+        )?;
+    }
     tx.commit()?;
     Ok(None)
 }

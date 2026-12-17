@@ -119,6 +119,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace mcp ENDPOINT SESSION_CREDENTIAL THREAD
        ac workspace reply [--request] THREAD TEXT
+       ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
        ac workspace reply --to THREAD COMMENT DIGEST TEXT
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
        ac workspace resolve THREAD COMMENT DIGEST REASON
@@ -271,6 +272,7 @@ pub fn run(args: &[String]) -> Result<()> {
             return Err(HELP.into());
         }
         ["reply", thread, body]
+        | ["reply", "--promise", thread, _, _, body]
         | ["reply", "--request", thread, body]
         | ["reply", "--to", thread, _, _, body]
         | ["resolve", thread, _, _, body] => {
@@ -290,6 +292,9 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             crate::journal::store::validate_key(&key)?;
             let command = match args.as_slice() {
+                ["reply", "--promise", _, source, deadline, _] => {
+                    serde_json::json!({"operation":"promise","thread":thread,"source":source,"deadline":deadline,"body":body})
+                }
                 ["reply", "--request", _, _] => {
                     serde_json::json!({"operation":"comment", "thread":thread, "body":body, "request_reply":true})
                 }

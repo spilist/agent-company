@@ -67,6 +67,11 @@ AND (c.actor<>'controller' OR c.id NOT GLOB 'review-needed-*' OR c.latest<>0 OR 
         (SELECT max(sequence) FROM main_reviews WHERE thread=c.thread AND report=r.report AND sequence<c.sequence),
         r.body,NOT EXISTS(SELECT 1 FROM workspace_amendments WHERE comment=r.id))))
 AND (c.actor<>'controller' OR c.id NOT GLOB 'install-needed-*' OR EXISTS(SELECT 1 FROM live_installs i WHERE i.id=c.id))
+AND (c.actor<>'controller' OR c.id NOT GLOB 'promise-due-*' OR EXISTS(
+    SELECT 1 FROM workspace_comments src JOIN workspace_promises p ON p.id=src.id
+    WHERE src.thread=c.thread AND src.sequence=CAST(substr(c.id,1+length('promise-due-')) AS INTEGER)
+    AND p.resolution IS NULL AND p.outcome_kind IS NULL
+    AND EXISTS(SELECT 1 FROM workspace_commissions m WHERE m.role='main' AND m.revoked_at IS NULL AND m.session=?2)))
 AND (c.actor<>'controller' OR c.id NOT GLOB 'premortem-*' OR EXISTS(SELECT 1 FROM live_premortems p WHERE p.id=c.id))
 AND (c.actor<>'controller' OR c.id NOT GLOB 'assess-due-*' OR EXISTS(SELECT 1 FROM live_assessments a WHERE a.id=c.id))
 AND NOT retire_notice(c.latest<>0,
