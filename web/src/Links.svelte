@@ -8,7 +8,7 @@
   import { clockedStats } from './statsView.svelte.ts';
   import { openLists, reopen } from './release.svelte.ts';
   import SNAPSHOT from './company-stats.json';
-  let { data, root, endpoint, token, zoom }: { data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
+  let { data, root, endpoint, token, zoom, read }: { read: (href: string, from: HTMLElement) => void; data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
   const clocked = clockedStats(() => ({ endpoint, token, actor: data.actor, board: data.stats }));
   onMount(() => clocked.start());
   const stats = $derived(clocked.stats);
@@ -54,6 +54,13 @@
     const href = link && reading.contains(link) && link.getAttribute('href');
     opened = href ? { actor: data.actor, href } : undefined;
   });
+  function documentClick(e: MouseEvent & { currentTarget: HTMLAnchorElement }) {
+    const link = e.currentTarget;
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey ||
+        link.origin !== location.origin || link.pathname !== root || new URLSearchParams(link.search).get('read') !== 'file') return;
+    e.preventDefault();
+    read(link.href, link);
+  }
   function restore(visit?: Visit) {
     opened = undefined;
     if (!visit || visit.actor !== data.actor) return;
@@ -99,7 +106,7 @@
             {/each}
             {#each node.files as { name, target, text } (name)}
               {#if target}
-                <a class="document" href={target} aria-label={name} title={text}><u>{name}</u><span>{text}</span></a>
+                <a onclick={documentClick} class="document" href={target} aria-label={name} title={text}><u>{name}</u><span>{text}</span></a>
               {:else}
                 <p class="document" title={text}><strong>{name}</strong><span>{text}</span></p>
               {/if}
