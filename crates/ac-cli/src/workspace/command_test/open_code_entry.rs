@@ -11,6 +11,34 @@ fn feed(id: &str) -> Value {
     json!({"accounts":[{"id":id,"provider":"go","updated_at":now(),"windows":go_windows()}]})
 }
 
+pub(super) fn assert_login_refused(root: &Path, name: &str) {
+    let output = try_enter(root, name);
+    let files = root.join("slots/1/tree/.worker");
+    for file in ["config", "seen", ".ac/entered"] {
+        let missing = fs::read_to_string(files.join(file)).unwrap_err();
+        assert_eq!(missing.kind(), std::io::ErrorKind::NotFound, "{file}");
+    }
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.code() == Some(2) && error.contains("login does not match"),
+        "{output:?}"
+    );
+}
+
+// The old account still has credit when the login changes during the quota request.
+pub(crate) fn swap_during_read(root: &Path, home: &Path, stand: &Overlord, name: &str) {
+    let auth = home.join(".local/share/opencode/auth.json");
+    let original = fs::read(&auth).unwrap();
+    let path = auth.clone();
+    stand.quota_feed(move || {
+        fs::write(&path, r#"{"opencode-go":{"key":"another"}}"#).unwrap();
+        Some(feed(ACCOUNT))
+    });
+    assert_login_refused(root, name);
+    fs::write(auth, original).unwrap();
+    stand.quotas(feed(ACCOUNT));
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Case {
     Down,
@@ -26,32 +54,26 @@ impl Case {
         if matches!(self, Self::Down) {
             stand.quota_feed(|| None);
         } else {
-            let mut snapshot = feed(ACCOUNT);
-            if matches!(self, Self::Expire) {
-                let deadline = now() + 10_000;
-                snapshot["accounts"][0]["updated_at"] = json!(deadline - 1_200_000);
-            }
-            stand.quotas(snapshot);
+            stand.quotas(feed(ACCOUNT));
         }
     }
 
     pub(crate) fn before_entry(self, root: &Path, stand: &Overlord, record: &Value) {
-        assert_eq!(
-            record["go_fallback"],
-            !matches!(self, Self::Down),
-            "{self:?}"
-        );
+        let listed = !matches!(self, Self::Down);
+        assert_eq!(record["go_fallback"], listed, "{self:?}");
         match self {
             Self::Lost => stand.quota_feed(|| None),
-            Self::Expire => std::thread::sleep(Duration::from_secs(10)),
-            // The response starts positive. Sampling time before the request would admit Go.
-            Self::Reset => stand.quota_feed(|| {
+            // Each reply crosses just one limit. A clock read before the request admits Go.
+            Self::Reset | Self::Expire => stand.quota_feed(move || {
                 let mut reply = feed(ACCOUNT);
-                let reset = now() / 1000 + 1;
-                reply["accounts"][0]["windows"][0]["resets_at"] = json!(reset);
-                std::thread::sleep(Duration::from_millis(
-                    (reset * 1000).saturating_sub(now()) + 1,
-                ));
+                let next_second = now() / 1000 + 1;
+                let deadline_ms = next_second * 1000;
+                if matches!(self, Self::Expire) {
+                    reply["accounts"][0]["updated_at"] = json!(deadline_ms - 1_200_000);
+                } else {
+                    reply["accounts"][0]["windows"][0]["resets_at"] = json!(next_second);
+                }
+                std::thread::sleep(Duration::from_millis(deadline_ms.saturating_sub(now()) + 1));
                 Some(reply)
             }),
             Self::OtherAccount => stand.quotas(feed("go:other")),
@@ -79,16 +101,4 @@ fn quota_boundary_local_down() {
 #[test]
 fn quota_boundary_local_lost() {
     local(Case::Lost);
-}
-#[test]
-fn quota_boundary_local_reset() {
-    local(Case::Reset);
-}
-#[test]
-fn quota_boundary_local_other_account() {
-    local(Case::OtherAccount);
-}
-#[test]
-fn quota_boundary_local_age() {
-    local(Case::Expire);
 }
