@@ -168,15 +168,17 @@ mod tests {
             params![amendment, storage::digest(amendment.as_bytes())],
         )
         .unwrap();
-        let corrected = work("2026-01-01T00:00:02Z");
+        let corrected = work("2026-01-01T00:00:03Z");
         db.execute(
-            "INSERT INTO workspace_amendments VALUES(2,'one','2026-01-01T00:00:02Z',?1,?2)",
+            "INSERT INTO workspace_amendments VALUES(2,'one','2026-01-01T00:00:03Z',?1,?2)",
             params![later, storage::digest(later.as_bytes())],
         )
         .unwrap();
         let mut earlier = corrected.clone();
         earlier["recorded_at"] = json!("2026-01-01T00:00:01Z");
-        let result = project(&db, &[first, next, earlier, corrected]).unwrap();
+        let mut between = corrected.clone();
+        between["recorded_at"] = json!("2026-01-01T00:00:02Z");
+        let result = project(&db, &[first, next, earlier, corrected, between]).unwrap();
         assert_eq!(result[0]["messages"][0]["content"][0]["text"], "first");
         assert_eq!(result[1]["state"], "unknown");
         assert_eq!(result[2]["state"], "verified");
@@ -186,5 +188,9 @@ mod tests {
         );
         assert_eq!(result[3]["state"], "unknown");
         assert!(result[3].get("messages").is_none());
+        assert_eq!(
+            result[4]["messages"][0]["content"][0]["text"],
+            "toggle icon"
+        );
     }
 }
