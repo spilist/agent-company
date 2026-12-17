@@ -105,12 +105,13 @@ fn builtin_reviewer_failure_and_invalid_output_hold_the_same_report() {
     builtin_provider_flow(9);
 }
 #[test]
-fn builtin_external_blocker_blocks_merge() {
-    builtin_provider_flow(11);
+fn builtin_reviewer_invalid_output_waits_without_merge() {
+    // Invalid output before a PR exists or before main answers can poison the cache.
+    builtin_provider_flow(10);
 }
 #[test]
-fn builtin_external_missing_waits_without_merge() {
-    builtin_provider_flow(12);
+fn builtin_external_missing_waits_then_blocker_requests_repair() {
+    builtin_provider_flow(11);
 }
 
 #[test]

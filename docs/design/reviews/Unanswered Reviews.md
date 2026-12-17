@@ -9,6 +9,12 @@ The [GitHub double](../../../tools/github_cases.rs) records each request before 
 The unmodified provider passed both cases.
 These observations used the [isolated launcher](../../../tools/isolated.rs) with private HOME `/tmp/home`, PATH `/guard:/usr/bin:/bin`, local Git and synthetic reviews.
 
+At `087fdca1`, switching from a failed process to malformed output after approval still missed two ways to cache a false pass.
+One mutation promoted malformed output only before the PR existed.
+The other stored a pass only while the PR awaited a decision from main.
+Both sent merge requests when malformed output was the first response.
+The review cache uses the task, report and commit as its key, so a pass can survive both transitions.
+
 ## Detection
 
 | Boundary at `ac354046` | What escaped | Check |
@@ -18,17 +24,23 @@ These observations used the [isolated launcher](../../../tools/isolated.rs) with
 | [Supervisor](../../../crates/ac-cli/src/workspace/landing/step.rs) lines 145–276 | A comment can commit with a merge fence or a retry while the task remains reported. | Check active progress, no fence and no repair on the single-report thread. |
 
 The [verdict rules](../../../crates/ac-cli/src/journal/spec/Landing/Review.lean) and [action theorems](../../../crates/ac-cli/src/journal/spec/Landing/ReviewAction.lean) rely on the facts supplied to the generated code.
-The [integration test](../../../crates/ac-cli/src/workspace/command_test/builtin_github_test.rs) changes the reviewer output only after observing the first hold.
-Requiring a new cause on the same approved report saves one workspace, server restart, repository and remote.
-Malformed output as the first review before PR creation is no longer exercised end to end.
-The [other cases](../../../crates/ac-cli/src/workspace/command_test/builtin_cases.rs) keep the missing external review and both sources of a blocking verdict distinct.
+Exchanging the two verdicts preserves the action for the same facts.
+The [integration tests](../../../crates/ac-cli/src/workspace/command_test/builtin_github_test.rs) check how the facts change and whose evidence reaches the repair.
+
+- Start once with a failed process and once with malformed output. Both must hold after approval. Change the failed process to malformed output on the same approved report to require a fresh review.
+- With the internal review passed, observe the missing external review before supplying an external blocker. Main's decision must trigger repair with the external reason. Sharing this PR saves one workspace, server restart, repository and remote. A blocker already visible on the first lookup of the PR is no longer a separate case.
+- Keep the [internal blocker](../../../crates/ac-cli/src/workspace/command_test/builtin_cases.rs) independent. It must trigger repair without waiting for main to approve the external review.
+
 The [serial queue](<Serial Landing.md>) uses its own review path.
 
 ## Replay
 
 Run `cargo xtask rust-test --test workspace-command -- ::builtin_reviewer_ ::builtin_external_`.
-The shared case caught the original mutation and a narrower version that changed only the invalid JSON verdict.
-Allowing the cache to store and return `unknown` passed the two separate cases but left the shared case waiting for the second cause until its watchdog failed.
+The two internal paths caught the original mutation and a narrower version that changed only the invalid JSON verdict.
+Starting with invalid JSON also caught both early cache mutations.
+Allowing the cache to store and return `unknown` passed the two separate cases but left the retry waiting for the second cause until its watchdog failed.
+Treating an absent external review as a pass failed the shared external case before the blocker arrived.
+Treating the blocker as a pass failed it after main's decision.
 Independent design review identified the gap between a review comment and a committed wait.
 Forcing a premature fence, an erroneous repair and a retry without a repair comment each failed the case at the corresponding check.
 The observations cover the committed steps in the fixture and leave live GitHub behavior unverified.

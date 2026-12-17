@@ -455,8 +455,8 @@ pub fn sha_action(f: &ShaFacts) -> Action {
 
 /// One run of the internal reviewer. `none` is no structured answer: the run failed, its
 /// output was not JSON or it named no verdict. A verdict outside pass, blocker and unknown is no
-/// answer either. A blocker on any condition blocks; only a top-level pass with no blocked
-/// condition passes.
+/// answer either. For a recognized verdict, any blocked condition blocks the review.
+/// Only a top-level pass with no blocked condition passes.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn reviewer_verdict(verdict: &Option<String>, condition_blocked: bool) -> Option<String> {

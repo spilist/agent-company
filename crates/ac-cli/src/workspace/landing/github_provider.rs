@@ -349,9 +349,9 @@ impl Config {
     }
 }
 
-/// One reviewer run. Only the reading of its exit, bytes and conditions is handwritten: the
-/// verdict is Lean `reviewerVerdict`, so a failed run or unparsable output is never a pass and a
-/// blocked condition is never a wait.
+/// Read the process exit, bytes and conditions for Lean `reviewerVerdict`.
+/// A failed run, invalid JSON or unrecognized top-level verdict yields unknown.
+/// For a recognized verdict, any blocked condition blocks the review.
 pub(super) fn run_reviewer(reviewer: &Path, input: &Value) -> (String, String) {
     let output = super::bounded_nested(
         Command::new(reviewer),

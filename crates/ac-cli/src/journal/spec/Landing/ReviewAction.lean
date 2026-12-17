@@ -9,6 +9,13 @@ external review, fills the review slot of the supervisor's `ShaFacts`. -/
 def reviewedFacts (f : ShaFacts) (review : Option String) : ShaFacts :=
   { f with reviewBlocked := reviewBlocked review, reviewPassed := reviewPassed review }
 
+/-- The wait and repair rules below also apply when the external reviewer supplies the
+unanswered or blocking verdict. The evidence still has to identify its source. -/
+theorem review_action_symmetric (f : ShaFacts) (internal external : Option String) :
+    shaAction (reviewedFacts f (combineReview internal external)) =
+      shaAction (reviewedFacts f (combineReview external internal)) := by
+  simp [combineReview, Bool.or_comm, Bool.and_comm]
+
 /-- A reviewer without a verdict, whether it failed to run or said nothing parseable, holds
 the lane: no merge and no repair unless something else asks for one. -/
 theorem unanswered_reviewer_waits (f : ShaFacts) (v external : Option String) (blocked : Bool)

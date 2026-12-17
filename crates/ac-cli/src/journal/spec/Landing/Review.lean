@@ -86,8 +86,8 @@ def reviewAnswered (choice : Option String) : Bool := reviewPassed choice || rev
 
 /-- One run of the internal reviewer. `none` is no structured answer: the run failed, its
 output was not JSON or it named no verdict. A verdict outside pass, blocker and unknown is no
-answer either. A blocker on any condition blocks; only a top-level pass with no blocked
-condition passes. -/
+answer either. For a recognized verdict, any blocked condition blocks the review.
+Only a top-level pass with no blocked condition passes. -/
 def reviewerVerdict (verdict : Option String) (conditionBlocked : Bool) : Option String :=
   if !(reviewAnswered verdict || verdict == some "unknown") then some "unknown"
   else if reviewBlocked verdict || conditionBlocked then some "blocker"
