@@ -1,4 +1,5 @@
 use super::{Mark, generated, store as attempts, types::Channel};
+use crate::workspace::reply_config::{self, folder};
 use crate::{
     journal::store::validate_key,
     storage,
@@ -9,72 +10,15 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    env, fs,
+    fs,
     io::{Read, Seek, Write},
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
     sync::Mutex,
     time::{Duration, Instant},
 };
 
 static MARK_LOCK: Mutex<()> = Mutex::new(());
-
-fn folder(name: &str) -> Option<PathBuf> {
-    let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|folder| !folder.is_empty())?;
-    Some(PathBuf::from(runtime).join("agent-company").join(name))
-}
-
-fn replace(parent: &Path, name: &str, content: &str) -> std::io::Result<()> {
-    let path = parent.join(name);
-    if fs::read_to_string(&path).ok().as_deref() == Some(content) {
-        return Ok(());
-    }
-    storage::create_directory(parent)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    temporary.write_all(content.as_bytes())?;
-    temporary.persist(path).map_err(|e| e.error)?;
-    Ok(())
-}
-
-fn reply_routes(db: &Connection, root: &Path, endpoint: &str) -> Result<()> {
-    let directory = folder("replies").ok_or("No runtime directory for reply routing")?;
-    storage::create_directory(&directory)?;
-    let name = storage::digest(endpoint.as_bytes());
-    let main = crate::workspace::lifecycle::main_session(db)?;
-    let mut wanted = BTreeMap::new();
-    if let Some(main) = main {
-        let credential = credentials::file(root, &main)?;
-        let assigned = db
-            .prepare("SELECT id FROM workspace_threads WHERE session=?1")?
-            .query_map([&main], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        let owed = crate::workspace::owed::all(db)?;
-        let requests = owed.iter().filter(|r| r.session == main).map(|r| &r.thread);
-        let route = format!("{endpoint}\n{}\n", credential.display());
-        for thread in assigned.iter().chain(requests) {
-            validate_key(thread)?;
-            wanted.insert(thread.clone(), route.clone());
-        }
-    }
-    for entry in fs::read_dir(&directory)? {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() {
-            continue;
-        }
-        let thread = entry.file_name().to_string_lossy().into_owned();
-        if !wanted.contains_key(&thread) {
-            let path = entry.path().join(&name);
-            if fs::read_to_string(&path).is_ok_and(|s| s.starts_with(&format!("{endpoint}\n"))) {
-                fs::remove_file(path)?;
-                let _ = fs::remove_dir(entry.path());
-            }
-        }
-    }
-    for (thread, content) in wanted {
-        replace(&directory.join(thread), &name, &content)?;
-    }
-    Ok(())
-}
 
 fn sync(folder: &Path, own: &str, wanted: &BTreeMap<String, String>) -> std::io::Result<()> {
     storage::create_directory(folder)?;
@@ -87,7 +31,10 @@ fn sync(folder: &Path, own: &str, wanted: &BTreeMap<String, String>) -> std::io:
         }
     }
     for (name, marker) in wanted {
-        replace(folder, name, marker)?;
+        let path = folder.join(name);
+        if fs::read_to_string(&path).ok().as_ref() != Some(marker) {
+            reply_config::write(folder, &path, marker)?;
+        }
     }
     Ok(())
 }
@@ -121,8 +68,9 @@ pub(in crate::workspace) fn mark(
             }
         }
     }
-    if let Some(main) = crate::workspace::lifecycle::main_session(db)? {
-        let session = store::load_session(db, &main)?;
+    let main = crate::workspace::lifecycle::main_session(db)?;
+    if let Some(main) = &main {
+        let session = store::load_session(db, main)?;
         validate_key(&session.provider_session)?;
         let credential = credentials::file(root, &session.id)?;
         wanted.insert(
@@ -131,10 +79,15 @@ pub(in crate::workspace) fn mark(
         );
     }
     let marked = folder("pending").is_some_and(|folder| sync(&folder, &own, &wanted).is_ok());
-    if crate::workspace::lifecycle::main_session(db)?.is_some() {
-        reply_routes(db, root, endpoint)?;
-    } else if folder("pending").is_some() {
-        let _ = reply_routes(db, root, endpoint);
+    let routes = reply_config::publish(
+        db,
+        root,
+        endpoint,
+        main.as_deref(),
+        matches!(scope, Mark::Startup),
+    );
+    if main.is_some() {
+        routes?;
     }
     Ok((waiting, marked))
 }
@@ -354,7 +307,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             let Some(thread) = item["thread"].as_str() else {
                 return false;
             };
-            crate::workspace::reply_config::read(thread).is_ok_and(|(route, key)| {
+            reply_config::read(thread).is_ok_and(|(route, key)| {
                 route == endpoint
                     && fs::canonicalize(key)
                         .ok()

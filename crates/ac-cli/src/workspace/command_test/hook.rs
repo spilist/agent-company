@@ -347,7 +347,7 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
 
 #[test]
 fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
-    let (w, _stand, thread) = begun(
+    let (mut w, _stand, thread) = begun(
         "claude",
         vec![pane("%1", "claude", OWN, "working", json!({}))],
     );
@@ -357,10 +357,9 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         .path()
         .join("run/agent-company/pending")
         .join(OWN);
-    assert!(
-        marker.exists(),
-        "binding writes the main marker before returning"
-    );
+    assert!(marker.exists(), "binding writes the main marker");
+    w.stop();
+    w.start();
     let _ = handed(&w);
     let blocked: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
     assert_eq!(blocked["decision"], "block");

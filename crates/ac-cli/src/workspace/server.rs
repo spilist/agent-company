@@ -1,5 +1,7 @@
 use super::{
-    Result, store,
+    Result,
+    delivery::Mark,
+    store,
     types::{ClientRequest, Request},
 };
 use crate::storage;
@@ -74,7 +76,23 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     if !assets.join("index.html").is_file() {
         return Err("Build the SvelteKit workspace assets before serving".into());
     }
+    let proxy_uid = match std::env::var("AC_IDENTITY_PROXY_UID") {
+        Ok(uid) => uid.parse()?,
+        Err(_) => 0,
+    };
+    let overlord = std::env::var("AC_OVERLORD").ok().filter(|b| !b.is_empty());
+    let dashboard = overlord
+        .clone()
+        .zip(Some(terminals).filter(|s| !s.is_empty()));
+    let policy = headers::policy_for(&assets, &dashboard)?;
+    let index = std::fs::read(assets.join("index.html"))?;
     let _writer = storage::writer_lock(root)?;
+    // Resolve port zero before initializing the journal, markers or duties.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let listener = runtime.block_on(tokio::net::TcpListener::bind(address))?;
+    let address = listener.local_addr()?;
     store::initialize(root)?;
     let installed = root.join("reply-hook-installed");
     if !installed.exists() {
@@ -90,15 +108,9 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         commander_login: std::env::var("AC_COMMANDER_LOGIN")
             .ok()
             .filter(|login| !login.is_empty()),
-        proxy_uid: match std::env::var("AC_IDENTITY_PROXY_UID") {
-            Ok(uid) => uid.parse()?,
-            Err(_) => 0,
-        },
+        proxy_uid,
         address,
-        overlord: std::env::var("AC_OVERLORD")
-            .ok()
-            .zip(Some(terminals))
-            .filter(|(base, page)| !base.is_empty() && !page.is_empty()),
+        overlord: dashboard,
         host: std::sync::OnceLock::new(),
         watch: Default::default(),
         started: SystemTime::now(),
@@ -106,6 +118,8 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         push_generation: std::sync::atomic::AtomicU64::new(0),
         direct: std::sync::Mutex::new(None),
     });
+    let local = format!("http://{address}/agent-company");
+    refresh_markers(&state.root, &local, Mark::Startup)?;
     every(
         1,
         state.clone(),
@@ -120,7 +134,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         },
     );
     every(5, state.clone(), "write daily retros", super::retro::tick);
-    let overlord: Option<String> = std::env::var("AC_OVERLORD").ok().filter(|b| !b.is_empty());
     if let Some((base, _)) = state.overlord.clone() {
         let app = state.clone();
         std::thread::spawn(move || {
@@ -130,8 +143,6 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             }
         });
     }
-    let local = format!("http://{address}/agent-company");
-    refresh_markers(&state.root, &local)?;
     let perf_endpoint = local.clone();
     let mut idle_series = None;
     every(
@@ -144,22 +155,19 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         },
     );
     super::worker::machines::start(&state.root, overlord.as_deref());
-    clock::delivery(&state, overlord, local);
+    clock::delivery(&state, overlord, local.clone());
     push::start(state.clone());
-    let worker_endpoint = format!("http://{address}/agent-company");
-    let resume_endpoint = worker_endpoint.clone();
+    let resume_endpoint = local.clone();
     every(2, state.clone(), "resume waiting workers", move |store| {
         super::worker::resume::configured(store, &resume_endpoint)
     });
     clock::landing(&state);
-    let seat_endpoint = worker_endpoint.clone();
     every(
         2,
         state.clone(),
         "start workers for fresh work",
-        move |store| super::worker::seat::configured(store, &seat_endpoint),
+        move |store| super::worker::seat::configured(store, &local),
     );
-    let policy = headers::policy_for(&assets, &state.overlord)?;
     let api = Router::new()
         .route(
             "/state",
@@ -200,21 +208,13 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             axum::routing::any(|| async { StatusCode::NOT_FOUND }),
         )
         .with_state(state);
-    let index = std::fs::read(assets.join("index.html"))?;
     let files = ServeDir::new(assets).fallback(get(move |headers| page(index.clone(), headers)));
     let app = Router::new()
         .nest("/agent-company/api", api)
         .nest_service("/agent-company", Compression::new(files))
         .layer(middleware::from_fn_with_state(policy, headers::apply));
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()?;
     runtime.block_on(async {
-        let listener = tokio::net::TcpListener::bind(address).await?;
-        println!(
-            "Workspace listening on {} at /agent-company; browser origin {origin}",
-            listener.local_addr()?
-        );
+        println!("Workspace listening on {address} at /agent-company; browser origin {origin}");
         axum::serve(
             listener,
             app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -287,16 +287,16 @@ async fn command(
             "authenticated_workspace",
         )?;
         let local = format!("http://{}/agent-company", app.address);
-        refresh_markers(&app.root, &local).map_err(|e| store::ReceiptUncertain(
+        refresh_markers(&app.root, &local, Mark::Refresh).map_err(|e| store::ReceiptUncertain(
             format!("Request committed but hook marker refresh failed ({e}); retry the identical request.")))?;
         Ok(receipt)
     })
     .await
 }
 
-fn refresh_markers(root: &Path, endpoint: &str) -> Result<()> {
+fn refresh_markers(root: &Path, endpoint: &str, scope: Mark<'_>) -> Result<()> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let (_, marked) = super::delivery::mark(&db, root, endpoint, super::delivery::Mark::Refresh)?;
+    let (_, marked) = super::delivery::mark(&db, root, endpoint, scope)?;
     if super::lifecycle::main_session(&db)?.is_some() && !marked {
         return Err("The main session's hook marker could not be written".into());
     }
