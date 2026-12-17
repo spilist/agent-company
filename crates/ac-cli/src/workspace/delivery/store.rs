@@ -76,13 +76,14 @@ impl Waiting {
 
 // Only the board displays due_at. claim reads the hold and age in its own transaction.
 pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
-    pending_for(db, session, &threads::all(db)?, |_, _| Ok(None))
+    let routes = threads::read(db, |_, _| Ok(()))?;
+    pending_for(db, session, &routes, |_, _| Ok(None))
 }
 
-fn pending_for(
+fn pending_for<C>(
     db: &Connection,
     session: Option<&str>,
-    every: &[Thread],
+    every: &[Thread<C>],
     deadline: impl Fn(&str, &str) -> Result<Option<String>>,
 ) -> Result<Vec<Pending>> {
     rules(db)?;

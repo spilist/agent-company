@@ -436,6 +436,9 @@
     select({ host: found, pane: route.pane });
   }
   onMount(() => {
+    // Start the renderer and fonts alongside peer discovery on direct terminal opens.
+    // Detail owns any import failure and its plain-text fallback.
+    if (parseRoute(location.pathname)) void import('./terminal').catch(() => {});
     if (!embed) offerAcPushEnrollment();
     const ctrl = new AbortController();
     const { signal } = ctrl;
