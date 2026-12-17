@@ -3,6 +3,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
 
+pub(in crate::workspace) fn pane_id(pane: &str) -> bool {
+    pane.strip_prefix('%')
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()))
+}
+
 #[derive(Deserialize)]
 pub struct Pane {
     pub pane: String,
