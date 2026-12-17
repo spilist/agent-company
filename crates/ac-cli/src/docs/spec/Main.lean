@@ -69,22 +69,20 @@ def main (args : List String) : IO UInt32 := do
   | ["cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("docs", translated), ("build", buildRules)])).compress
     return 0
-  | ["eval", name] =>
-    let some profile := checkedProfiles.find? (fun profile => profile.name == name)
-      | throw (IO.userError "unknown document profile")
+  | ["eval"] =>
     let input ← (← IO.getStdin).readToEnd
-    let parsed ← IO.ofExcept (Json.parse input)
-    let docs ← IO.ofExcept parsed.getArr?
-    let results := docs.map fun doc =>
-      let metadata := if (doc.getObjValAs? Bool "present").toOption == some true then
-        some (doc.getObjValD "value") else none
-      toJson ((profile.failures metadata).map Rule.json)
-    (← IO.getStdout).putStrLn (Json.arr results).compress
+    let docs ← IO.ofExcept ((Json.parse input).bind Json.getArr?)
+    let cases := (docs.map some).push none
+    let results := checkedProfiles.map fun p =>
+      (p.name, cases.map fun metadata =>
+        (p.failures metadata).map fun r =>
+          Json.mkObj [("rule", toJson r.id), ("message", toJson r.message)])
+    (← IO.getStdout).putStrLn (toJson results).compress
     return 0
   | ["relation-cases"] =>
     let cases := relationCases.map fun base => (base, Relations.inferred base)
     (← IO.getStdout).putStrLn (toJson cases).compress
     return 0
   | _ =>
-    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | rules | ir | cases | eval metadata|adr|files | relation-cases"
+    (← IO.getStderr).putStrLn "usage: docspec generate | check-generated | rules | ir | cases | eval | relation-cases"
     return 2
