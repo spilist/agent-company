@@ -75,21 +75,21 @@ impl Waiting {
 }
 
 pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
-    pending_for(db, session, &threads::all(db)?)
+    pending_for(db, session, &threads::read(db, |_, _| Ok(()))?)
 }
 
-fn pending_for(db: &Connection, session: Option<&str>, every: &[Thread]) -> Result<Vec<Pending>> {
+fn pending_for<C>(db: &Connection, only: Option<&str>, all: &[Thread<C>]) -> Result<Vec<Pending>> {
     rules(db)?;
     prior::refresh(db)?;
-    crate::workspace::landing::notice::refresh(db, every)?;
-    crate::workspace::landing::notice::refresh_assessments(db, every)?;
-    crate::workspace::schedule::premortem::refresh(db, every)?;
+    crate::workspace::landing::notice::refresh(db, all)?;
+    crate::workspace::landing::notice::refresh_assessments(db, all)?;
+    crate::workspace::schedule::premortem::refresh(db, all)?;
     let mut pending = vec![];
     let main = super::super::lifecycle::main_session(db)?;
     let mut unread = db.prepare(&format!(
         "SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander') {UNREAD}"
     ))?;
-    for thread in every {
+    for thread in all {
         let mut recipients = Vec::new();
         if let Some(assigned) = thread.session.as_deref() {
             recipients.push(assigned);
@@ -101,7 +101,7 @@ fn pending_for(db: &Connection, session: Option<&str>, every: &[Thread]) -> Resu
         }
         for session in recipients
             .into_iter()
-            .filter(|recipient| session.is_none_or(|s| s == *recipient))
+            .filter(|recipient| only.is_none_or(|s| s == *recipient))
         {
             let (count, ids): (i64, String) =
                 unread.query_row(params![thread.id, session], |r| Ok((r.get(0)?, r.get(1)?)))?;

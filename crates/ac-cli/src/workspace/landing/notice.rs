@@ -73,7 +73,7 @@ pub(super) fn tell(
 
 // As for ended duty posts, suppress obsolete notices before reserving delivery.
 // Read the questions and comments in the claim transaction, without a recursive show.
-pub(in crate::workspace) fn refresh(db: &Connection, threads: &[Thread]) -> Result<()> {
+pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
     db.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS live_installs(id TEXT PRIMARY KEY) WITHOUT ROWID;
         DELETE FROM live_installs;",
@@ -176,7 +176,10 @@ pub(super) fn installed(db: &Connection, actor: &str, task: &Value, work: &Work)
 /// (`GoalWork::assessing`). The row is never queued here, since only installed (`done`) rows are
 /// read: Board `an_installed_report_is_assessed_as_unqueued` proves a done queue step leaves the
 /// assessment unchanged, and the delivery test checks that the Board's queue reads `done` so.
-pub(in crate::workspace) fn refresh_assessments(db: &Connection, threads: &[Thread]) -> Result<()> {
+pub(in crate::workspace) fn refresh_assessments<C>(
+    db: &Connection,
+    threads: &[Thread<C>],
+) -> Result<()> {
     use crate::workspace::board;
     db.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS live_assessments(id TEXT PRIMARY KEY) WITHOUT ROWID;
