@@ -252,6 +252,8 @@ fn the_member_skill_lines_page_terminal_input_of_any_provider_id_whole() {
         ],
     );
     let v = task_sources(&w, state.path(), &task);
+    // The opener, not the conversation's current route.
+    assert_eq!(v["session"], "worker-b");
     let terminal = &v["origin"]["later"]["terminal"];
     assert_eq!(terminal["captured_after_open"], 2);
     assert_eq!(terminal["read"], json!([provider, "1"]));
@@ -386,9 +388,9 @@ fn an_earlier_or_later_input_never_stands_in_for_the_nearest_one_before_the_open
         .unwrap()
         .as_secs() as i64;
     assert!((opened..=now).contains(&typed), "{opened} {typed} {now}");
-    // Earlier inputs, written at chosen times: the latest before the opening second wins, and of
-    // a tie the later row, whatever its words.
-    write("an older request", Some("/repo"), Some(opened - 2));
+    // Earlier inputs, written at chosen times and out of time order: the latest before the
+    // opening second wins over a later-written older one, of a tie the later row whatever its
+    // words, and never the worker's own input of that second.
     write("in the opening second", Some("/repo"), Some(opened));
     write("tie: first", Some("/repo"), Some(opened - 1));
     let nearest_id = write(
@@ -396,6 +398,12 @@ fn an_earlier_or_later_input_never_stands_in_for_the_nearest_one_before_the_open
         Some("/repo"),
         Some(opened - 1),
     );
+    write("an older request", Some("/repo"), Some(opened - 2));
+    db.execute(
+        "INSERT INTO input_event(session,turn,text,checkout,at) VALUES ('fixture-worker-b','t','the worker typed too','/repo',?1)",
+        [opened - 1],
+    )
+    .unwrap();
     let v = read();
     let nearest = &v["nearest_captured_input"];
     assert_eq!(nearest["state"], "ready", "{v}");
