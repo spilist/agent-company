@@ -299,36 +299,48 @@ fn an_id_that_cannot_pass_as_one_argument_offers_no_reader_and_keeps_every_other
 }
 
 /// One opener's prompt store through the task's life, read by `task-sources` before and after
-/// each write: what was typed after the opening, in its second or without a checkout never stands
-/// in for the nearest earlier input, and a store that cannot be read stays unknown.
+/// each write: an input typed after the opening or in its second is never given as the nearest
+/// earlier one, an earlier utterance never stands in for a nearest row that cannot be placed, and
+/// a store that cannot be read stays unknown.
 #[test]
-fn the_nearest_input_before_the_opening_is_never_replaced_by_a_later_or_unplaceable_one() {
+fn an_earlier_or_later_input_never_stands_in_for_the_nearest_one_before_the_opening() {
     let w = Workspace::new();
     w.open();
     let state = tempfile::tempdir().unwrap();
     let path = state.path().join("agent-company/codex-inputs.sqlite3");
     let read = || task_sources(&w, state.path(), "ws-request-task");
+    let unknown = |v: &Value, cause: &str| {
+        let nearest = &v["nearest_captured_input"];
+        assert_eq!(
+            (&nearest["state"], &nearest["cause"]),
+            (&json!("unknown"), &json!(cause)),
+            "{v}"
+        );
+        assert!(nearest.get("text").is_none(), "{v}");
+    };
     let v = read();
     assert_eq!(v["provider_session"], "fixture-worker-a");
-    assert_eq!(v["nearest_captured_input"]["cause"], "read_error");
+    unknown(&v, "read_error");
     // No hook writes this: it stands for a nearest-input read that fails while the count, read
     // next, succeeds. The terminal is then not paged from the first input.
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     store(state.path()).execute_batch("CREATE TABLE input_event (id INTEGER PRIMARY KEY, session TEXT NOT NULL, at INTEGER); INSERT INTO input_event(session,at) VALUES ('fixture-worker-a',1),('fixture-worker-a',4102444800);").unwrap();
     let v = read();
-    assert_eq!(v["nearest_captured_input"]["cause"], "read_error");
+    unknown(&v, "read_error");
     let terminal = &v["origin"]["later"]["terminal"];
-    assert_eq!(terminal["cause"], "read_error");
+    assert_eq!(
+        (&terminal["state"], &terminal["cause"]),
+        (&json!("unknown"), &json!("read_error")),
+        "{v}"
+    );
     assert!(terminal.get("read").is_none());
     assert_eq!(v["origin"]["words"], "verified");
     // A first write that stopped before creating its table.
     std::fs::write(&path, b"").unwrap();
-    assert_eq!(read()["nearest_captured_input"]["cause"], "read_error");
+    unknown(&read(), "read_error");
     // The worker holding the task types first; that is not the opener's terminal.
     hook(state.path(), "fixture-worker-b", "the worker's own prompt");
-    assert_eq!(read()["nearest_captured_input"]["cause"], "hook_absent");
-    // The opener types after the opening, and an older hook generation left an undated row.
-    hook(state.path(), "fixture-worker-a", "typed after the opening");
+    unknown(&read(), "hook_absent");
     let db = store(state.path());
     let write = |text: &str, checkout: Option<&str>, at: Option<i64>| {
         db.execute(
@@ -338,11 +350,17 @@ fn the_nearest_input_before_the_opening_is_never_replaced_by_a_later_or_unplacea
         .unwrap();
         db.last_insert_rowid().to_string()
     };
+    // An older hook generation's undated row alone, then the opener typing after the opening alone,
+    // each counts as captured input that cannot be placed before the opening.
+    write("undated", None, None);
+    unknown(&read(), "at_missing");
+    db.execute("DELETE FROM input_event WHERE text = 'undated'", [])
+        .unwrap();
+    hook(state.path(), "fixture-worker-a", "typed after the opening");
+    unknown(&read(), "at_missing");
     write("undated", None, None);
     let v = read();
-    let nearest = &v["nearest_captured_input"];
-    assert_eq!(nearest["cause"], "at_missing", "{v}");
-    assert!(nearest.get("text").is_none());
+    unknown(&v, "at_missing");
     let terminal = &v["origin"]["later"]["terminal"];
     assert_eq!(
         (&terminal["captured_after_open"], &terminal["undated"]),
@@ -374,14 +392,17 @@ fn the_nearest_input_before_the_opening_is_never_replaced_by_a_later_or_unplacea
     write("in the opening second", Some("/repo"), Some(opened));
     write("tie: first", Some("/repo"), Some(opened - 1));
     let nearest_id = write(
-        "<task-notification> tie: second",
+        "<task-notification> pasted_content tie: second",
         Some("/repo"),
         Some(opened - 1),
     );
     let v = read();
     let nearest = &v["nearest_captured_input"];
     assert_eq!(nearest["state"], "ready", "{v}");
-    assert_eq!(nearest["text"], "<task-notification> tie: second");
+    assert_eq!(
+        nearest["text"],
+        "<task-notification> pasted_content tie: second"
+    );
     assert_eq!(
         (&nearest["authorship"], &nearest["relevance"]),
         (&json!("unknown"), &json!("unknown"))
@@ -393,9 +414,7 @@ fn the_nearest_input_before_the_opening_is_never_replaced_by_a_later_or_unplacea
     // utterance before such a row in its place.
     let unplaced = write("no checkout", None, Some(opened - 1));
     let v = read();
-    let nearest = &v["nearest_captured_input"];
-    assert_eq!(nearest["cause"], "checkout_missing", "{v}");
-    assert!(nearest.get("text").is_none());
+    unknown(&v, "checkout_missing");
     assert_eq!(
         v["origin"]["later"]["terminal"]["read"],
         json!(["fixture-worker-a", unplaced])
