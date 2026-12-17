@@ -222,9 +222,15 @@ impl Workspace {
             }
         });
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut reason = "timed out waiting for readiness";
         while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
-            let Ok(line) = lines.recv_timeout(left) else {
-                break;
+            let line = match lines.recv_timeout(left) {
+                Ok(line) => line,
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    reason = "stdout closed before readiness";
+                    break;
+                }
             };
             let Some(ready) = line.strip_prefix("Workspace listening on ") else {
                 continue;
@@ -236,6 +242,7 @@ impl Workspace {
                 })
                 .and_then(|s| s.parse::<std::num::NonZeroU16>().ok())
             else {
+                reason = "invalid readiness announcement";
                 break;
             };
             self.endpoint = format!("http://127.0.0.1:{port}/agent-company");
@@ -245,7 +252,7 @@ impl Workspace {
         let _ = child.kill();
         let status = child.wait().unwrap();
         panic!(
-            "Server did not start ({status}): {}",
+            "Server did not start ({reason}, {status}): {}",
             String::from_utf8_lossy(&std::fs::read(log).unwrap())
         );
     }

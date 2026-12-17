@@ -20,13 +20,20 @@ use std::{
 
 static MARK_LOCK: Mutex<()> = Mutex::new(());
 
-fn sync(folder: &Path, own: &str, wanted: &BTreeMap<String, String>) -> std::io::Result<()> {
+fn sync(
+    folder: &Path,
+    root: &Path,
+    endpoint: &str,
+    wanted: &BTreeMap<String, String>,
+) -> std::io::Result<()> {
     storage::create_directory(folder)?;
     for entry in fs::read_dir(folder)? {
         let name = entry?.file_name();
-        let ours =
-            fs::read_to_string(folder.join(&name)).is_ok_and(|marker| marker.starts_with(own));
-        if ours && !name.to_str().is_some_and(|name| wanted.contains_key(name)) {
+        if !name.to_str().is_some_and(|name| wanted.contains_key(name))
+            && let Ok(marker) = reply_config::read_regular(&folder.join(&name))
+            && reply_config::owned_endpoint(root, marker.strip_suffix("main\n").unwrap_or(&marker))
+                == Some(endpoint)
+        {
             fs::remove_file(folder.join(name))?;
         }
     }
@@ -78,7 +85,6 @@ pub(in crate::workspace) fn mark(
             format!("{own}{}\nmain\n", credential.display()),
         );
     }
-    let marked = folder("pending").is_some_and(|folder| sync(&folder, &own, &wanted).is_ok());
     let routes = reply_config::publish(
         db,
         root,
@@ -89,6 +95,8 @@ pub(in crate::workspace) fn mark(
     if main.is_some() {
         routes?;
     }
+    let marked =
+        folder("pending").is_some_and(|folder| sync(&folder, root, endpoint, &wanted).is_ok());
     Ok((waiting, marked))
 }
 

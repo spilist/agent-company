@@ -34,6 +34,30 @@ After explicit disambiguation the intended store received one answer and the oth
 Skipping the startup check when the new file already matched left the obsolete route in place and failed that same probe.
 Ordinary refreshes still skip an unchanged route.
 
+## Reuse by a different store
+
+In the first repair at 5563a94e, the [publisher](../../../crates/ac-cli/src/workspace/reply_config.rs) checked ownership when retiring previous ports (lines 130–162).
+It still removed an unwanted route by endpoint alone and replaced a wanted route at the same name without checking its owner (lines 85–117).
+[Marker cleanup](../../../crates/ac-cli/src/workspace/delivery/hook.rs) used the same endpoint assumption (lines 23–38).
+A port can change hands while the original store still has a claim.
+
+Two synthetic stores with distinct sessions shared a conversation in an [isolated runtime](../../../tools/isolated.rs) with private HOME, PATH and loopback.
+With both routes present, the CLI refused to select one.
+After the first store stopped, an empty controller bound its port.
+That erased the first claim and marker, and the CLI delivered one answer to the second store.
+Restarting the second store on the first port reproduced the same result through replacement.
+Both cases now preserve the first store's files and record zero answers in either store.
+The empty controller starts and the competing publisher refuses the collision.
+
+Preserving both files can hide a reader defect because ambiguity alone prevents selection.
+After a refused restart, a single link to the other route, a linked conversation directory or a copy of the other record under the first filename each redirected one answer.
+Checking the directory, regular file and endpoint digest before selecting the only entry prevented all three sends.
+The digest checks consistency.
+Authentication still uses the credential.
+The [CLI check](../../../crates/ac-cli/src/workspace/reply_command.rs) now refreshes a competing controller and exercises a misnamed single record.
+The [marker check](../../../crates/ac-cli/src/workspace/command_test/hook.rs) distinguishes a stale local marker from one left by a different store on the same port.
+Both existing checks failed with the earlier publisher and passed with the ownership checks.
+
 ## Check the two ends
 
 | Boundary | What passed before | Smallest distinguishing observation |
@@ -46,6 +70,8 @@ Ordinary refreshes still skip an unchanged route.
 The fixture now consumes only its own child's loopback address and nonzero port with the configured origin and mount.
 A malformed announcement failed immediately. A line of progress every second still failed after ten seconds.
 Both cases reaped the child and kept its diagnostic.
+With identical child stderr, both failures originally printed the same exit signal and message (5563a94e, command fixture lines 224–250).
+The fixture now reports invalid readiness, an expired deadline and stdout closing before readiness separately.
 With twelve simultaneous listeners, all twelve authenticated reads succeeded and all twelve crossed keys failed.
 A fixed address with a separate browser origin worked across restarts. A different origin was denied.
 
@@ -59,7 +85,7 @@ A fixed address with a separate browser origin worked across restarts. A differe
 The original duty and authorization rules still decide who owes a reply.
 Filesystem ownership, socket assignment and the installed executable require observation.
 The design review exposed the restart gap and restricted retirement to conversations being published or recovered for this store.
-Power loss, unrelated stale files and concurrent older publishers that ignore these locks remain unverified.
+Power loss, unrelated stale files, hostile runtime edits and concurrent older publishers that ignore these locks remain unverified.
 
 ## Cost
 

@@ -13,6 +13,13 @@ pub(super) fn folder(name: &str) -> Option<PathBuf> {
     Some(PathBuf::from(runtime).join("agent-company").join(name))
 }
 
+fn open_directory(dir: &Path) -> Result<fs::File> {
+    if !dir.symlink_metadata()?.is_dir() {
+        return Err("Expected a reply directory".into());
+    }
+    Ok(fs::File::open(dir)?)
+}
+
 /// The controller publishes one route per main-owned conversation. Never guess when
 /// more than one controller claims the same thread.
 pub(super) fn read(thread: &str) -> Result<(String, String)> {
@@ -29,32 +36,30 @@ pub(super) fn read(thread: &str) -> Result<(String, String)> {
         }
     }
     validate_key(thread)?;
-    let dir = folder("replies")
-        .ok_or("No reply route; set AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL")?
-        .join(thread);
-    let guard = fs::File::open(&dir)
-        .map_err(|_| "No reply route; set AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL")?;
+    let missing = "No reply route; set AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL";
+    let dir = folder("replies").ok_or(missing)?.join(thread);
+    let guard = open_directory(&dir).map_err(|_| missing)?;
     guard.try_lock_shared()?;
-    let entries = fs::read_dir(dir)?;
-    let mut route = None;
-    for entry in entries {
-        let contents = fs::read_to_string(entry?.path())?;
-        let (endpoint, credential) = contents
-            .trim_end()
-            .split_once('\n')
-            .ok_or("Invalid reply route")?;
-        if endpoint.is_empty() || credential.is_empty() || credential.contains('\n') {
-            return Err("Invalid reply route".into());
-        }
-        if route.is_some() {
-            return Err(
-                "Ambiguous reply route; set AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL".into(),
-            );
-        }
-        route = Some((endpoint.to_owned(), credential.to_owned()));
+    let mut entries = fs::read_dir(dir)?;
+    let path = entries.next().transpose()?.ok_or(missing)?.path();
+    if entries.next().transpose()?.is_some() {
+        return Err(
+            "Ambiguous reply route; set AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL".into(),
+        );
     }
-    route
-        .ok_or_else(|| "No reply route; set AC_WORKSPACE_ENDPOINT and AC_SESSION_CREDENTIAL".into())
+    let contents = read_regular(&path)?;
+    let (endpoint, credential) = contents
+        .trim_end()
+        .split_once('\n')
+        .ok_or("Invalid reply route")?;
+    if endpoint.is_empty()
+        || credential.is_empty()
+        || credential.contains('\n')
+        || !named(&path, endpoint)
+    {
+        return Err("Invalid reply route".into());
+    }
+    Ok((endpoint.to_owned(), credential.to_owned()))
 }
 
 pub(super) fn publish(
@@ -90,7 +95,12 @@ pub(super) fn publish(
         let thread = entry.file_name().to_string_lossy().into_owned();
         if !wanted.contains_key(&thread) {
             let path = entry.path().join(&name);
-            if fs::read_to_string(&path).is_ok_and(|s| s.starts_with(&format!("{endpoint}\n"))) {
+            if !owned_route(root, &path) {
+                continue;
+            }
+            let guard = open_directory(&entry.path())?;
+            guard.try_lock()?;
+            if owned_route(root, &path) {
                 fs::remove_file(path)?;
                 let _ = fs::remove_dir(entry.path());
             }
@@ -99,19 +109,29 @@ pub(super) fn publish(
     for (thread, content) in wanted {
         let dir = directory.join(thread);
         let path = dir.join(&name);
-        let current = fs::read_to_string(&path).ok().as_ref() == Some(&content);
-        if current && (!startup || fs::read_dir(&dir)?.nth(1).is_none()) {
+        let current = read_regular(&path).is_ok_and(|text| text == content);
+        if current && !startup {
             continue;
         }
         storage::create_directory(&dir)?;
-        if !dir.symlink_metadata()?.is_dir() {
-            return Err("Expected a reply directory".into());
+        let guard = open_directory(&dir)?;
+        if current && fs::read_dir(&dir)?.nth(1).is_none() {
+            continue;
         }
-        let guard = fs::File::open(&dir)?;
         guard.try_lock()?;
         // Keep both claims across a crash. A lone foreign route could accept
         // the next answer. On startup finish even an unchanged publication.
         if !current {
+            // The kernel can give us a different store's former port.
+            match path.symlink_metadata() {
+                Ok(_) if !owned_route(root, &path) => {
+                    return Err(
+                        "Cannot replace a reply route of unknown or different ownership".into(),
+                    );
+                }
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => (),
+            }
             write(&directory, &path, &content)?;
         }
         retire_previous(root, &dir, &name)?;
@@ -130,22 +150,28 @@ pub(super) fn write(stage: &Path, path: &Path, content: &str) -> std::io::Result
 fn retire_previous(root: &Path, dir: &Path, name: &str) -> std::io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
-        if entry.file_name() == name || !entry.file_type()?.is_file() {
-            continue;
-        }
-        let Ok(text) = fs::read_to_string(entry.path()) else {
-            continue;
-        };
-        if let Some(old) = owned(root, &text)
-            && entry.file_name() == storage::digest(old.as_bytes()).as_str()
-        {
+        if entry.file_name() != name && owned_route(root, &entry.path()) {
             fs::remove_file(entry.path())?;
         }
     }
     Ok(())
 }
 
-fn owned<'a>(root: &Path, text: &'a str) -> Option<&'a str> {
+pub(super) fn read_regular(path: &Path) -> Result<String> {
+    let file = storage::open_regular(path, false)?;
+    Ok(std::io::read_to_string(file)?)
+}
+
+fn named(path: &Path, endpoint: &str) -> bool {
+    path.file_name() == Some(storage::digest(endpoint.as_bytes()).as_ref())
+}
+
+fn owned_route(root: &Path, path: &Path) -> bool {
+    read_regular(path)
+        .is_ok_and(|text| owned_endpoint(root, &text).is_some_and(|endpoint| named(path, endpoint)))
+}
+
+pub(super) fn owned_endpoint<'a>(root: &Path, text: &'a str) -> Option<&'a str> {
     let (endpoint, key) = text.strip_suffix('\n')?.split_once('\n')?;
     let address = endpoint
         .strip_prefix("http://")?
