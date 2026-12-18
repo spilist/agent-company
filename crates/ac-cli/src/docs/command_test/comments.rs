@@ -163,7 +163,7 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
     tree.refused("web/src/x.ts [comment.new]");
     tree.write(
         "web/src/x.ts",
-        "/// <reference path=\"x\" />\n// @ts-expect-error\n// @ts-ignore\n// @ts-check\n// @ts-nocheck\n// @TS-CHECK\n/* @ts-ignore */\n/*\n@vite-ignore\n*/\n// oxlint-disable-next-line no-console, no-alert\n// eslint-disable-next-line no-console\n/* eslint-enable */\n/*\n oxlint-disable no-console,\n no-alert */\nconst r = /[//]/;\nconst s = \"/* not */\";\nconst t = `// not ${{'/* no */'}}`;\nexport const z = 1;\n",
+        "/// <reference path=\"x\" />\n/// <reference types=\"node\" resolution-mode=\"import\" preserve=\"true\" />\n/// <reference lib=\"dom\" />\n/// <reference no-default-lib=\"true\" />\n// @ts-expect-error\n// @ts-ignore\n// @ts-check\n// @ts-nocheck\n// @TS-CHECK\n/* @ts-ignore */\n/*\n@vite-ignore\n*/\n// oxlint-disable-next-line no-console, no-alert\n// eslint-disable-next-line no-console\n/* eslint-enable */\n/*\n oxlint-disable no-console,\n no-alert */\nconst r = /[//]/;\nconst s = \"/* not */\";\nconst t = `// not ${{'/* no */'}}`;\nexport const z = 1;\n",
     );
     tree.accepted("typescript directives and literals");
 
@@ -196,6 +196,14 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         ("// oxlint-disable -- reason", "// oxlint-disable -- reason"),
         ("// eslint-disable --reason", "// eslint-disable --reason"),
         (
+            "// oxlint-disable-next-line no-debugger--reason",
+            "// oxlint-disable-next-line no-debugger--reason",
+        ),
+        (
+            "/* eslint-disable no-debugger--reason */",
+            "/* eslint-disable no-debugger--reason */",
+        ),
+        (
             "/* eslint-enable --\n any explanation\n */",
             "/* eslint-enable --",
         ),
@@ -222,6 +230,23 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         "// @ts-check because\nexport const x = 1;\n",
     );
     tree.refused("the first being `// @ts-check because`");
+    tree.write("web/src/x.ts", "//\u{85}@ts-ignore\nexport const x = 1;\n");
+    tree.refused("the first being `//\u{85}@ts-ignore`");
+    for reference in [
+        "/// <reference types=\"node\" explanation=\"the profile has no limit reading\" />",
+        "/// <reference explanation=\"the profile has no limit reading\" />",
+        "/// <reference path=\"x\" types=\"node\" />",
+        "/// <reference types=\"node\" resolution-mode=\"invalid\" />",
+        "/// <reference lib=\"dom\" resolution-mode=\"import\" />",
+        "/// <reference no-default-lib=\"true\" types=\"node\" />",
+        "/// <reference preserve=\"false\" path=\"x\" />",
+    ] {
+        tree.write(
+            "web/src/x.ts",
+            &format!("{reference}\nexport const x = 1;\n"),
+        );
+        tree.refused(&format!("the first being `{reference}`"));
+    }
     tree.write(
         "web/src/x.ts",
         "export const x = 1;\n/** why */\n/** two */\n",
@@ -260,6 +285,7 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
             .to_owned(),
         "<!-- svelte-ignore a11y_autofocus , why -->\n<p>x</p>\n".to_owned(),
         "<!-- svelte-ignore a11y_autofocus/why -->\n<p>x</p>\n".to_owned(),
+        "<!-- svelte-ignore\u{85}a11y_autofocus -->\n<p>x</p>\n".to_owned(),
         "<script lang=\"ts\">\n  let x = 1;\n  // why\n</script>\n<p>{x}</p>\n".to_owned(),
         "<script lang=\"ts\">\n  let x = 1;\n  /* why */\n</script>\n<p>{x}</p>\n".to_owned(),
         "<style>\n  /* why */\n</style>\n<p>x</p>\n".to_owned(),

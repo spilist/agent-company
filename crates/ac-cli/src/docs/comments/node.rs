@@ -211,14 +211,14 @@ fn delimiter_only(line: &str) -> bool {
 
 fn ts_suppress_directive(raw: &str, opener: &str, word: &str) -> bool {
     if matches!(opener, "//" | "///") {
-        raw.strip_prefix(opener).unwrap_or(raw).trim() == word
+        raw.strip_prefix(opener).unwrap_or(raw).trim_ascii() == word
     } else if matches!(opener, "/*" | "/**") {
         let last = raw.lines().next_back().unwrap_or("");
-        last.trim_start()
+        last.trim_ascii_start()
             .trim_start_matches(['/', '*'])
             .strip_suffix("*/")
             .unwrap_or(last)
-            .trim()
+            .trim_ascii()
             == word
     } else {
         false
@@ -228,7 +228,7 @@ fn ts_suppress_directive(raw: &str, opener: &str, word: &str) -> bool {
 fn vite_ignore(raw: &str) -> bool {
     raw.strip_prefix("/*")
         .and_then(|rest| rest.strip_suffix("*/"))
-        .is_some_and(|inner| inner.trim() == "@vite-ignore")
+        .is_some_and(|inner| inner.trim_ascii() == "@vite-ignore")
 }
 
 pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[String]) -> Lines {
@@ -273,7 +273,7 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                     .all(|byte| byte.is_ascii_alphanumeric() || b"_-/@".contains(&byte))
         };
         let svelte_rules = |arguments: &str| {
-            let mut rest = arguments.trim_start();
+            let mut rest = arguments.trim_ascii_start();
             loop {
                 let length = rest
                     .bytes()
@@ -286,11 +286,11 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                 }
                 rest = &rest[length..];
                 if let Some(after) = rest.strip_prefix(',') {
-                    rest = after.trim_start();
+                    rest = after.trim_ascii_start();
                     if rest.is_empty() {
                         return true;
                     }
-                } else if rest.trim().is_empty() {
+                } else if rest.trim_ascii().is_empty() {
                     return true;
                 } else {
                     return false;
@@ -301,29 +301,29 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
             let joined = arguments.join(" ");
             arguments.is_empty()
                 || joined.split(',').all(|rule| {
-                    let rule = rule.trim();
-                    !rule.starts_with("--") && name_ok(rule)
+                    let rule = rule.trim_ascii();
+                    !rule.contains("--") && name_ok(rule)
                 })
         };
         let linter_text = if opener == "//" {
-            Some(first.trim())
+            Some(first.trim_ascii())
         } else if opener == "/*" {
             raw.strip_prefix("/*")
                 .and_then(|rest| rest.strip_suffix("*/"))
-                .map(str::trim)
+                .map(str::trim_ascii)
         } else {
             None
         };
         let svelte_text = if opener == "<!--" {
             raw.strip_prefix("<!--")
                 .and_then(|rest| rest.strip_suffix("-->"))
-                .map(str::trim)
+                .map(str::trim_ascii)
                 .unwrap_or("")
         } else {
             ""
         };
         let (svelte_named, svelte_arguments) = svelte_text
-            .split_once(char::is_whitespace)
+            .split_once(|character: char| character.is_ascii_whitespace())
             .unwrap_or((svelte_text, ""));
         let allowed = (comment.code && matches!(opener, "//" | "///" | "/*" | "/**"))
             || (!comment.code && opener == "<!--" && kind == Kind::Svelte);
@@ -342,7 +342,7 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                     }
                     "@ts-expect-error" | "@ts-ignore" => ts_suppress_directive(raw, opener, word),
                     "@ts-check" | "@ts-nocheck" => {
-                        first.trim().eq_ignore_ascii_case(word)
+                        first.trim_ascii().eq_ignore_ascii_case(word)
                             && comment.leading
                             && matches!(opener, "//" | "///")
                     }
@@ -351,7 +351,7 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
                         let Some(text) = linter_text else {
                             continue;
                         };
-                        let mut words = text.split_whitespace();
+                        let mut words = text.split_ascii_whitespace();
                         let linter_named = words.next().unwrap_or("");
                         let arguments: Vec<&str> = words.collect();
                         let named_ok = if word.ends_with("-enable") {
@@ -391,7 +391,7 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
 }
 
 fn reference_directive(line: &str) -> bool {
-    let line = line.trim();
+    let line = line.trim_ascii();
     let Some(rest) = line.get(.."<reference".len()) else {
         return false;
     };
@@ -399,21 +399,34 @@ fn reference_directive(line: &str) -> bool {
         return false;
     }
     let rest = &line["<reference".len()..];
-    if !rest.chars().next().is_some_and(char::is_whitespace) {
+    if !rest
+        .bytes()
+        .next()
+        .is_some_and(|byte| byte.is_ascii_whitespace())
+    {
         return false;
     }
-    let Some(rest) = rest.trim_start().strip_suffix("/>") else {
+    let Some(rest) = rest.trim_ascii_end().strip_suffix("/>") else {
         return false;
     };
-    let bytes = rest.trim_end().as_bytes();
+    let bytes = rest.as_bytes();
     let mut at = 0usize;
-    let mut attributes = 0usize;
+    let mut path = false;
+    let mut types = false;
+    let mut lib = false;
+    let mut no_default_lib = false;
+    let mut resolution_mode = false;
+    let mut preserve = false;
     while at < bytes.len() {
+        let space = at;
         while at < bytes.len() && bytes[at].is_ascii_whitespace() {
             at += 1;
         }
         if at == bytes.len() {
             break;
+        }
+        if at == space {
+            return false;
         }
         let start = at;
         while at < bytes.len()
@@ -424,6 +437,8 @@ fn reference_directive(line: &str) -> bool {
         if at == start {
             return false;
         }
+        let name_end = at;
+        let name = &rest[start..name_end];
         while at < bytes.len() && bytes[at].is_ascii_whitespace() {
             at += 1;
         }
@@ -447,8 +462,40 @@ fn reference_directive(line: &str) -> bool {
         if at == value || at >= bytes.len() {
             return false;
         }
+        let value = &rest[value..at];
         at += 1;
-        attributes += 1;
+        let already = if name.eq_ignore_ascii_case("path") {
+            std::mem::replace(&mut path, true)
+        } else if name.eq_ignore_ascii_case("types") {
+            std::mem::replace(&mut types, true)
+        } else if name.eq_ignore_ascii_case("lib") {
+            std::mem::replace(&mut lib, true)
+        } else if name.eq_ignore_ascii_case("no-default-lib") {
+            std::mem::replace(&mut no_default_lib, true)
+        } else if name.eq_ignore_ascii_case("resolution-mode") {
+            std::mem::replace(&mut resolution_mode, true)
+        } else if name.eq_ignore_ascii_case("preserve") {
+            std::mem::replace(&mut preserve, true)
+        } else {
+            return false;
+        };
+        if already {
+            return false;
+        }
+        let value_ok = match name.to_ascii_lowercase().as_str() {
+            "path" | "types" | "lib" => !value.is_empty(),
+            "no-default-lib" | "preserve" => value == "true",
+            "resolution-mode" => matches!(value, "import" | "require"),
+            _ => false,
+        };
+        if !value_ok {
+            return false;
+        }
     }
-    attributes > 0
+    let target = u8::from(path) + u8::from(types) + u8::from(lib);
+    if no_default_lib {
+        target == 0 && !resolution_mode && !preserve
+    } else {
+        target == 1 && (!resolution_mode || types)
+    }
 }
