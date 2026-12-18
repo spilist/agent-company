@@ -159,8 +159,10 @@ fn show(
     Ok(())
 }
 
+pub const LIMIT_SUFFIX: &str = " free limit";
+
 pub fn limit_subject(name: &str) -> String {
-    format!("Worker {name} free limit")
+    format!("Worker {name}{LIMIT_SUFFIX}")
 }
 
 #[allow(clippy::too_many_arguments)]

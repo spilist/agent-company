@@ -58,13 +58,14 @@ fn deliver_to(
     model: Option<(&str, &str)>,
     started: Instant,
 ) -> Outcome {
-    if let Some((provider, id)) = model
-        && let outcome = switch_model(port, password, session, provider, id, started)
-        && !matches!(outcome, Outcome::Delivered)
-    {
-        return outcome;
+    let mut switched = false;
+    if let Some((provider, id)) = model {
+        match switch_model(port, password, session, provider, id, started) {
+            Outcome::Delivered => switched = true,
+            other => return other,
+        }
     }
-    post_at(port, password, session, request_id, text, started)
+    post_at(port, password, session, request_id, text, started, switched)
 }
 
 fn valid_session(session: &str) -> bool {
@@ -127,7 +128,7 @@ fn prompt_body(session: &str, request_id: &str, text: &str) -> (String, String) 
 fn post(port: u16, password: &str, session: &str, request_id: &str, text: &str) -> Outcome {
     let (path, body) = prompt_body(session, request_id, text);
     let request = request(port, password, "POST", &path, &body);
-    exchange(port, &request, Instant::now())
+    exchange(port, &request, Instant::now(), false)
 }
 
 fn post_at(
@@ -137,10 +138,11 @@ fn post_at(
     request_id: &str,
     text: &str,
     started: Instant,
+    switched: bool,
 ) -> Outcome {
     let (path, body) = prompt_body(session, request_id, text);
     let request = request(port, password, "POST", &path, &body);
-    exchange(port, &request, started)
+    exchange(port, &request, started, switched)
 }
 
 fn switch_model(
@@ -154,13 +156,23 @@ fn switch_model(
     let path = format!("/api/session/{session}/model");
     let body = json!({"model":{"providerID":provider,"id":id}}).to_string();
     let request = request(port, password, "POST", &path, &body);
-    exchange(port, &request, started)
+    exchange(port, &request, started, false)
 }
 
-fn exchange(port: u16, request: &str, started: Instant) -> Outcome {
+fn exchange(port: u16, request: &str, started: Instant, switched: bool) -> Outcome {
+    let Some(remaining) = LIMIT.checked_sub(started.elapsed()).filter(|left| !left.is_zero()) else {
+        return Outcome::Uncertain("OpenCode prompt budget was exhausted before sending".into());
+    };
     let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
-    let mut stream = match TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
+    let timeout = remaining.min(Duration::from_secs(2));
+    let mut stream = match TcpStream::connect_timeout(&addr, timeout) {
         Ok(stream) => stream,
+        Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+            return Outcome::Uncertain("OpenCode prompt server did not answer within the budget".into());
+        }
+        Err(_) if switched => {
+            return Outcome::Uncertain("OpenCode prompt connection failed after the model switch".into());
+        }
         Err(_) => return Outcome::Refused("OpenCode prompt server is unavailable".into()),
     };
     let Some(remaining) = LIMIT.checked_sub(started.elapsed()).filter(|left| !left.is_zero()) else {

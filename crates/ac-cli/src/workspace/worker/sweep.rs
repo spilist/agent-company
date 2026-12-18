@@ -1,4 +1,4 @@
-use super::{client, generated, reclaim, slots};
+use super::{client, credentials, generated, reclaim, slots};
 use serde_json::Value;
 use std::{fs, path::Path, time::Instant};
 
@@ -17,16 +17,22 @@ pub(super) fn may_have_worker_rows(view: &Value) -> bool {
 }
 
 /// Standalone passes and the final resume check take a new snapshot.
-pub(super) fn sweep_ended(endpoint: &str, starter: &Path) {
+pub(super) fn sweep_ended(endpoint: &str, starter: &Path, store: &Path) {
     let started = Instant::now();
     if let Ok(view) = client::json_call_timed(endpoint, starter, "state", None, TIMEOUT) {
-        from_view(endpoint, starter, &view, started);
+        from_view(endpoint, starter, store, &view, started);
     }
 }
 
 /// One reporter has at most fifty subjects. The inventory never reuses a
 /// generation, and a newer report invalidates the entire batch on the server.
-pub(super) fn from_view(endpoint: &str, starter: &Path, view: &Value, started: Instant) {
+pub(super) fn from_view(
+    endpoint: &str,
+    starter: &Path,
+    store: &Path,
+    view: &Value,
+    started: Instant,
+) {
     if !may_have_worker_rows(view) {
         return;
     }
@@ -42,31 +48,78 @@ pub(super) fn from_view(endpoint: &str, starter: &Path, view: &Value, started: I
     let Some(conditions) = view["conditions"].as_array() else {
         return;
     };
-    let rows: Vec<_> = conditions
-        .iter()
-        .filter_map(|row| {
-            if row["session"] != actor.trim() {
-                return None;
+    let mut rows = Vec::new();
+    let mut limits = Vec::new();
+    for row in conditions {
+        let Some(rest) = row["subject"].as_str().and_then(|s| s.strip_prefix(PREFIX)) else {
+            continue;
+        };
+        if let Some(name) = rest.strip_suffix(reclaim::LIMIT_SUFFIX) {
+            if row["session"] != name {
+                continue;
             }
-            let rest = row["subject"].as_str()?.strip_prefix(PREFIX)?;
-            if !reclaim::SUFFIXES
+            let Some((root, slot, stamp)) = row["summary"].as_str().and_then(reclaim::stamped)
+            else {
+                continue;
+            };
+            let Some(local) = slots_data.iter().find(|s| s.number == slot) else {
+                continue;
+            };
+            if root == inventory
+                && generated::claim_ended(stamp, local.generation, local.holder.is_some())
+            {
+                limits.push((name, row));
+            }
+            continue;
+        }
+        if row["session"] != actor.trim()
+            || !reclaim::SUFFIXES
                 .iter()
                 .any(|suffix| rest.ends_with(suffix))
-            {
-                return None;
-            }
-            let (root, slot, stamp) = reclaim::stamped(row["summary"].as_str()?)?;
-            if root != inventory {
-                return None;
-            }
-            let local = slots_data.iter().find(|s| s.number == slot)?;
-            generated::claim_ended(stamp, local.generation, local.holder.is_some()).then_some(row)
-        })
-        .collect();
+        {
+            continue;
+        }
+        let Some((root, slot, stamp)) = row["summary"].as_str().and_then(reclaim::stamped) else {
+            continue;
+        };
+        let Some(local) = slots_data.iter().find(|s| s.number == slot) else {
+            continue;
+        };
+        if root == inventory
+            && generated::claim_ended(stamp, local.generation, local.holder.is_some())
+        {
+            rows.push(row);
+        }
+    }
     let seconds = std::time::Duration::from_secs(TIMEOUT)
         .saturating_sub(started.elapsed())
         .as_secs();
     if seconds > 0 {
-        reclaim::retract(endpoint, starter, &rows, seconds);
+        if !rows.is_empty() {
+            reclaim::retract(endpoint, starter, &rows, seconds);
+        }
+        for (name, row) in limits {
+            clear_limit(endpoint, store, name, row, seconds);
+        }
     }
+}
+
+fn clear_limit(endpoint: &str, store: &Path, name: &str, row: &Value, seconds: u64) {
+    let Ok(key) = credentials::path(store, Some(name)) else {
+        return;
+    };
+    let Some(sequence) = row["report_sequence"].as_u64() else {
+        return;
+    };
+    let Some(subject) = row["subject"].as_str() else {
+        return;
+    };
+    let key_id = format!(
+        "limit-clear-{}",
+        crate::storage::digest(format!("{name}:{sequence}").as_bytes())
+    );
+    let request = serde_json::json!({"key":key_id,"command":{
+        "operation":"retract","subjects":[subject],"report_sequence":sequence
+    }});
+    let _ = client::json_call_timed(endpoint, &key, "commands", Some(&request), seconds);
 }

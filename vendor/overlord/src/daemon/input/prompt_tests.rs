@@ -426,20 +426,19 @@ fn invalid_model_references_are_refused_before_the_prompt_server() {
 }
 
 #[test]
-fn an_exhausted_budget_sends_nothing() {
+fn an_exhausted_budget_does_not_connect_or_send() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
     let server = thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_millis(500);
         while Instant::now() < deadline {
-            if let Ok((stream, _)) = listener.accept() {
-                let _ = stream.set_read_timeout(Some(Duration::from_millis(150)));
-                return capture(stream);
+            if listener.accept().is_ok() {
+                return true;
             }
             thread::sleep(Duration::from_millis(5));
         }
-        String::new()
+        false
     });
     let outcome = deliver_to(
         port,
@@ -450,7 +449,34 @@ fn an_exhausted_budget_sends_nothing() {
         Some(("opencode-go", "custom")),
         Instant::now() - LIMIT,
     );
-    let request = server.join().unwrap();
+    let connected = server.join().unwrap();
     assert!(matches!(outcome, Outcome::Uncertain(_)), "{outcome:?}");
-    assert!(request.is_empty(), "a request was sent after the budget: {request:?}");
+    assert!(!connected, "a connection was opened after the budget expired");
+}
+
+#[test]
+fn a_prompt_connection_failure_after_a_model_switch_is_uncertain() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (mut first, _) = listener.accept().unwrap();
+        first.set_read_timeout(Some(Duration::from_secs(1))).ok();
+        let request = capture(first.try_clone().unwrap());
+        let _ = first.write_all(answer("204 No Content", "").as_bytes());
+        drop(first);
+        drop(listener);
+        request
+    });
+    let outcome = deliver_to(
+        port,
+        "secret",
+        "ses_ok",
+        "delivery-1",
+        "hello",
+        Some(("synthetic", "go")),
+        Instant::now(),
+    );
+    let request = server.join().unwrap();
+    assert!(request.starts_with("POST /api/session/ses_ok/model HTTP/1.1\r\n"));
+    assert!(matches!(outcome, Outcome::Uncertain(_)), "{outcome:?}");
 }

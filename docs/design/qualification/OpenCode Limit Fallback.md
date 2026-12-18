@@ -12,18 +12,21 @@ The local `.worker/.ac/free-limit.json` record is keyed by the existing episode 
 States are `pending`, `blocked`, `done`, `failed` and `uncertain`; only `uncertain` retries an episode request, with the identical request id and body.
 Blocked, failed and uncertain episodes publish the worker's own attention reading `Worker <name> free limit` with the reason and claim stamp; recovery, episode end and release retract it.
 The fixed continuation text is `Continue from where you left off.` and never resends the original task prompt.
+Recovery requires the local daemon to advertise `delivery_model:true` in `/api/capabilities`; an older daemon that silently ignores `model` is blocked with the board reason before any switch request.
+The ended-claim sweep also retracts a hand-released worker's `Worker <name> free limit` reading using its stored worker credential while the claim is ended and that file remains.
 
 The Overlord prompt path sends `POST /api/session/{sessionID}/model` and then `POST /api/session/{sessionID}/prompt` inside one six-second budget.
-It completes a model switch at the response headers for a 204 without Content-Length on a kept-alive connection; a real OpenCode 2.6.3 private server answered the switch exactly that way.
-A definite model refusal sends no prompt; a timeout, throttling or 5xx stays uncertain; an idempotent repeat returns the original OpenCode user message.
+It checks the remaining budget before connecting, bounds connect timeout by it, and completes a model switch at the response headers for a 204 without Content-Length on a kept-alive connection; a real OpenCode 2.6.3 private server answered the switch exactly that way.
+A definite model refusal sends no prompt; a prompt-side connection failure after a successful switch stays uncertain so the same request id retries, and a timeout, throttling or 5xx also stays uncertain; an idempotent repeat returns the original OpenCode user message.
 
 ## Checks
 
 | Surface | Check | Result |
 |---|---|---|
 | Lean rule and generated Rust | `cargo xtask generate`, Lean theorem `free_limit_fallback_iff`, and the translated-rule sample comparison | `cargo xtask verify` on the candidate |
-| Overlord prompt client | `cargo test --manifest-path vendor/overlord/Cargo.toml daemon::input::prompt::tests` — 11 tests | pass |
-| Worker supervisor and board process fixture | `cargo xtask rust-test --test workspace-command -- worker_limit` — 10 tests covering positive, negative, stale, reset, other account, provider mismatch, read failure, changed login, missing entry/selection fields, generic limits, refusal, uncertain retry, blocked recovery, new episode, lock contention and a state race | pass |
+| Overlord prompt client | `cargo test --manifest-path vendor/overlord/Cargo.toml daemon::input::prompt::tests` — 12 tests including 204 without Content-Length, budget expiry without connecting, and post-switch prompt connection failure staying uncertain | pass |
+| Worker supervisor and board process fixture | `cargo xtask rust-test --test workspace-command -- worker_limit` — 12 tests covering positive, negative, stale, reset, other account, provider mismatch, read failure, changed login, missing entry/selection fields, generic limits, refusal, uncertain retry, blocked recovery, new episode, lock contention, a state race, a capability-absent older daemon and a hand-released slot sweep | pass |
+| Overlord connection failure decision | unit test `workspace::delivery::overlord::tests::a_refused_connection_is_uncertain_for_a_switch` checks switch connection refusal stays uncertain while ordinary delivery preserves its refusal mapping | pass |
 | Peer supervisor process fixture | `cargo xtask rust-test --test workspace-command -- peer_limit_test` — one automatic OpenCode peer start, take and free-limit tick switching once through the shared supervisor and recording no retry on the following tick | pass |
 | Rotation authorization decision | unit test `limit_recovery::tests::authority_requires_the_same_live_task_take_route_and_grant` | pass |
 

@@ -185,6 +185,15 @@ fn ready(
     {
         return Err("the pane no longer runs the recorded OpenCode session");
     }
+    if super::overlord::capabilities(ctx.base)
+        .ok()
+        .and_then(|caps| caps["delivery_model"].as_bool())
+        != Some(true)
+    {
+        return Err(
+            "the installed Overlord does not support OpenCode model switches; restart or upgrade it",
+        );
+    }
     let binding: ac_agents::account::Binding =
         serde_json::from_value(record["account_binding"].clone())
             .map_err(|_| "no automatic OpenCode login is recorded")?;

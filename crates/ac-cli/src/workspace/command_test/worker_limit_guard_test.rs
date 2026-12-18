@@ -314,3 +314,65 @@ fn a_state_change_during_the_quota_read_stops_before_the_switch() {
         serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
     assert_eq!(saved["state"], "blocked");
 }
+
+#[test]
+fn an_old_overlord_without_model_switch_capability_blocks_before_posting() {
+    let f = setup();
+    f.register();
+    f.take();
+    f.stand.extensions(vec![]);
+    let output = f.limit("free_limit", now_ms());
+    let says = output["says"].as_str().unwrap_or_default();
+    assert!(says.contains("does not support OpenCode model switches"), "{output}");
+    assert!(f.model_posts().is_empty());
+    let row = f.condition().expect("a blocked board reading");
+    assert!(row["summary"].as_str().unwrap().contains("does not support OpenCode model switches"));
+    let saved: Value =
+        serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
+    assert_eq!(saved["state"], "blocked");
+}
+
+#[test]
+fn a_hand_released_slot_sweep_retracts_the_worker_limit_condition() {
+    let f = setup();
+    f.register();
+    f.take();
+    f.reset_quota(quota(ACCOUNT, "go", now_ms(), 0.0, None));
+    let output = f.limit("free_limit", now_ms());
+    assert!(output["says"].as_str().unwrap_or_default().contains("Go balance is exhausted"));
+    assert!(f.condition().is_some());
+    let slots = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["slot", "list"])
+        .env("AC_SLOTS", f.root.join("slots"))
+        .output()
+        .unwrap();
+    assert!(slots.status.success());
+    let listed: Value = serde_json::from_slice(&slots.stdout).unwrap();
+    let token = listed["slots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|slot| slot["owner"] == "w5")
+        .and_then(|slot| slot["token"].as_str())
+        .expect("the held slot token")
+        .to_owned();
+    let released = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["slot", "release", &token, "--discard"])
+        .env("AC_SLOTS", f.root.join("slots"))
+        .output()
+        .unwrap();
+    assert!(released.status.success(), "{}", String::from_utf8_lossy(&released.stderr));
+    let store = f.w.store.to_str().unwrap().to_owned();
+    let endpoint = f.w.endpoint.clone();
+    let key = f.w.credential(STARTER).to_str().unwrap().to_owned();
+    let out = worker(&f.w, "", &["pass", &store, &endpoint, &key, &f.name])
+        .env("HOME", &f.root)
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "the slot is gone, so the pass itself fails");
+    assert!(
+        f.condition().is_none(),
+        "the ended-claim sweep removes the worker reading: {:?}",
+        f.condition()
+    );
+}

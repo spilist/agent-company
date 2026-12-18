@@ -244,6 +244,7 @@ pub(super) fn deliver(
         body["delivery"] = json!(true);
     }
     match post(base, "keys", body) {
+        Err(error) if unheard(error.as_ref()) => Ok(Some("overlord: connection refused".into())),
         Err(error) => Err(error),
         Ok(Ok(_)) => Ok(None),
         Ok(Err(refusal)) => Ok(Some(refusal)),
@@ -263,7 +264,6 @@ pub(in crate::workspace) fn switch_and_resume(
         "expect_session_id":session,"expect_idle":true,"delivery":true,
         "model":{"providerID":provider,"id":model}});
     match post(base, "keys", body) {
-        Err(error) if unheard(error.as_ref()) => Ok(Some("overlord: connection refused".into())),
         Err(error) => Err(error),
         Ok(Ok(_)) => Ok(None),
         Ok(Err(refusal)) => Ok(Some(refusal)),
@@ -369,4 +369,39 @@ pub fn shortcut(
         return Err("Unknown shortcut outcome. Inspect the pane before any retry".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    fn closed() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        format!("http://{address}")
+    }
+
+    #[test]
+    fn a_refused_connection_is_uncertain_for_a_switch() {
+        let base = closed();
+        assert!(
+            switch_and_resume(
+                &base,
+                "%5",
+                "session",
+                "worker-limit-test",
+                "Continue from where you left off.",
+                "opencode-go",
+                "custom",
+            )
+            .is_err(),
+            "a switch connection failure must stay uncertain, not a definite refusal"
+        );
+        assert_eq!(
+            deliver(&base, "%5", "session", "delivery-1", "hello", true).unwrap(),
+            Some("overlord: connection refused".into())
+        );
+    }
 }

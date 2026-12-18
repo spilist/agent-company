@@ -283,7 +283,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         if is_auto || waiting_owner {
             if !attempted_pass {
                 // Make room for a first warning even when all fifty subjects were occupied.
-                sweep::from_view(endpoint, &key, &view, std::time::Instant::now());
+                sweep::from_view(endpoint, &key, store, &view, std::time::Instant::now());
                 attempted_pass = true;
             }
             let outcome = pass(
@@ -306,7 +306,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
     }
     // A hand-released last worker can leave a row even with no holders.
     if attempted_pass || sweep::may_have_worker_rows(&view) {
-        sweep::sweep_ended(endpoint, &key);
+        sweep::sweep_ended(endpoint, &key, store);
     }
     let active = held_all(store)?;
     let policy = super::machines::pull::policy(store)?;
