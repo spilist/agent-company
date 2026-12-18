@@ -27,6 +27,20 @@ Each cause below was reproduced with an injected delay or a held resource, not w
 - The test launcher wrote each `Test isolation refused` line with three writes, and the traced test writes to the same stream.
   It now writes each line in one call.
   This failure was seen on another machine and did not recur here in 180 runs on one contended core, so the repair rests on the observed write calls, not on a reproduced failure.
+  A further attempt restored the three-write form and made the traced child emit 400 noisy lines; the failure still did not recur in 15 runs (`noise_attempt_failures=0/15` in the local probe log). The exact substring assertions remain.
+
+## Browser failures
+
+Two full runs on 2026-12-18 reported these failures: the first reported the three browser failures, and the second reported the launcher output mixing. Both trees predated the draft/ETag fixes already on main. The four failures are classified here; gateflake's 40 repeats did not reproduce the three browser failures, and the launcher failure had 180 contended runs plus the 15-run noisy attempt below. Original load occurrences are therefore separated from deterministic mutation or write-count evidence.
+
+- `web/tests/first-screen.spec.ts` `each goal reads accepted of all...` (`database is locked`) — **cause: test**.
+  The test ran a direct SQLite `UPDATE` on `journal.sqlite3` with a 5-second busy timeout while the fixture server held the store's writer lock. Holding a writer for longer than 5 seconds made the old direct update fail after about 5 seconds with `database is locked`; a remaining external writer still fails after the fix's timeout option is removed. The test now stops the fixture server with the existing `Fixture.stop()`, edits the offline fixture store, closes it, and restarts the same origin with `Fixture.restart()` before `show()` and page assertions. With the server stopped and no writer present the edit and existing mixed-history assertions pass; injecting a wrong pulse rule (`latest_known` true when an accepted result's assessment is absent) still fails the test. The offline edit is a fixture-only mutation outside the normal `controller.lock` path, matching existing tests such as `seat-loop.spec.ts:558-568`.
+- `web/tests/comment-ux.spec.ts` d1280 edit/save ordering — **cause: product (inferred); original load occurrence and recorded d1280 signature unreproduced**.
+  The recorded signature (Beta held for later replaced by Beta plan, with the edited Alpha present) matches a board answer that began before a local draft write and skipped its drafts while keeping its ETag; later 304 answers would omit the other draft so the send count stays `Send 1`. Main fixed this in `42746299`, `355747e1` and `05e19cca`. Restoring the old ETag rule makes the deterministic regression `comment-ux.spec.ts:276-305` fail at line 289 with `Send 1` instead of `Send 2`; the click at line 290 is not reached, so only that count failure is observed and the later send consequence is inferred. Temporary probes running the recorded d1280 sequence against a build with the old ETag rule and holding a `/api/state` response across the local draft save passed in 4.5 s, 12.2 s, 12.9 s and a re-run in 12.6 s; the recorded d1280 failure itself remains unreproduced. The product classification is inferred from the matching main fix and related regression protection, not from a reproduced d1280 failure.
+- `web/tests/mobile-conversation.spec.ts` typing burst duplicate save — **cause: product; original load occurrence unreproduced**.
+  The draft-save effect tracked the parent `thread` prop, so a conversation refresh re-ran it and saved the unchanged draft again (`[aaaaaa, aaaaaa, aaaaaaㅎ]`). Main fixed this in `048a0a62` with `conversationDraft` (`Composer.svelte:170,239`). Restoring the old `!thread` condition makes the current typing-burst test fail with the exact extra `aaaaaa` write; with the current code it passes, including the refresh and `pagehide` order added in the same test.
+- `tools/isolated/tests.rs::ignored_descendant_errors_fail_the_run` output mixing — **cause: fixture (test launcher)**.
+  `eprintln!` wrote a diagnostic in three calls while the traced test shared stderr, so an interleaved line could break exact substring assertions. `dcfc15ce` writes each line in one call. The original failure was not reproduced in 180 contended runs; the noisy-child attempt above also passed 15 runs. The repair rests on the observed write calls, and the exact substring assertions are unchanged.
 
 ## What each test still catches
 
@@ -43,8 +57,6 @@ With the repairs in place and the following defects injected into the product, e
 - A report recorded one pass after another waits for the earlier report's install when a generic provider installs inside the pass.
   The [provider contract](<../../../crates/ac-cli/src/workspace/landing/Provider.md>) says merges for different reports run concurrently.
   The built-in adapter launches its install as a separate unit and is not affected.
-- Three browser tests failed once on another machine: an edit and save order, a locked database on a direct fixture write, and a repeated draft save.
-  Repeated here on two contended cores they passed 40 of 40 runs, so no cause was found and they are unchanged.
 - The daily retro writes a comment and a conversation at its hour, so a before-and-after comparison of `comments` or `threads` that spans that moment differs.
 - The launcher waits three seconds of wall-clock time for leftover processes after a test exits.
 - The listener test fails with a timeout that names the refused send when its own thread stalls for more than the product's two-second read limit between the server's connection and the answer to its read.
