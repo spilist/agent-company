@@ -80,10 +80,12 @@ pub(super) fn questions<C>(
     Ok(questions)
 }
 
-pub(super) fn owed_replies(history: &mut History, thread_ids: &[String]) {
-    history
-        .owed_replies
-        .retain(|reply| thread_ids.contains(&reply.thread));
+pub(super) fn owed_replies(history: &mut History, thread_ids: Option<&[String]>) {
+    if let Some(ids) = thread_ids {
+        history
+            .owed_replies
+            .retain(|reply| ids.contains(&reply.thread));
+    }
 }
 
 pub(super) fn delivery(view: &mut crate::workspace::delivery::Projection, thread_ids: &[String]) {
@@ -93,11 +95,9 @@ pub(super) fn delivery(view: &mut crate::workspace::delivery::Projection, thread
         .retain(|pending| thread_ids.contains(&pending.thread));
 }
 
-/// Interpretations a task read may rebuild sources from: its own work and non-work records.
-pub(super) fn own_work(interpretations: &[Value], task: &str) -> Vec<Value> {
-    interpretations
-        .iter()
-        .filter(|row| row["kind"] != "work" || row["object"] == task)
-        .cloned()
-        .collect()
+/// A task read rebuilds only its own opening words; sibling work opened from the same
+/// conversation would otherwise reconstruct every older source it saw.
+pub(super) fn history_sources(interpretations: &[Value], task: Option<&str>) -> Vec<Value> {
+    let keep = |row: &&Value| task.is_none_or(|t| row["kind"] != "work" || row["object"] == t);
+    interpretations.iter().filter(keep).cloned().collect()
 }
