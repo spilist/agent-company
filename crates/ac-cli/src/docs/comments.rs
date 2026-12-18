@@ -230,6 +230,7 @@ pub fn check(root: &Path, base: Option<&str>, walked: &[PathBuf]) -> io::Result<
             .join(", ")
     );
     let mut record = Lines::default();
+    let mut base_files = BTreeMap::new();
     let touched: Vec<String> = match base {
         None => {
             println!("comment record unavailable: every comment line counts as new");
@@ -278,6 +279,7 @@ pub fn check(root: &Path, base: Option<&str>, walked: &[PathBuf]) -> io::Result<
                 }
                 let was = previous.remove(name).unwrap_or_default();
                 let is = now.get(name).cloned().unwrap_or_default();
+                base_files.insert(name.clone(), was.clone());
                 for kind in 0..KINDS.len() {
                     if was[kind].len() != is[kind].len() {
                         println!(
@@ -307,10 +309,26 @@ pub fn check(root: &Path, base: Option<&str>, walked: &[PathBuf]) -> io::Result<
             generated::occurrences(line, &lines) > generated::occurrences(line, &record[kind])
         };
         for name in &touched {
-            let new: Vec<&String> = now
-                .get(name)
-                .map(|lines| lines[kind].iter().filter(|line| added(line)).collect())
-                .unwrap_or_default();
+            let Some(is) = now.get(name) else {
+                continue;
+            };
+            let was = base_files.get(name).cloned().unwrap_or_default();
+            let mut remaining = BTreeMap::new();
+            for line in &was[kind] {
+                *remaining.entry(line.clone()).or_insert(0usize) += 1;
+            }
+            let new: Vec<&String> = is[kind]
+                .iter()
+                .filter(|line| {
+                    if let Some(count) = remaining.get_mut(*line)
+                        && *count > 0
+                    {
+                        *count -= 1;
+                        return false;
+                    }
+                    added(line)
+                })
+                .collect();
             let Some(first) = new.first() else {
                 continue;
             };

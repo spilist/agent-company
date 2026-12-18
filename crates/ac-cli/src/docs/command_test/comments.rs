@@ -158,9 +158,7 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
     let tree = tree(dir.path());
     tree.write(
         "web/src/x.ts",
-        &format!(
-            "{SCRIPT}/// <reference path=\"x\" />\n/// <reference path='x' />\n/// <reference path = \"x\" />\n/// <reference types=\"node\" resolution-mode=\"import\" />\n/// <reference path=\"x\" preserve=\"true\" />\n// @ts-expect-error\n// @ts-check\n// oxlint-disable-next-line no-console, no-alert\n// oxlint-disable-next-line no-console,no-alert\n// eslint-disable-next-line no-console\n// eslint-disable no-console -- reason\n/* eslint-enable */\nconst r = /[//]/;\nconst s = \"/* not */\";\nconst t = `// not ${{'/* no */'}}`;\nexport const z = 1;\n"
-        ),
+        "// note\n/// <reference path=\"x\" />\n/// <reference path='x' />\n/// <reference path = \"x\" />\n/// <reference types=\"node\" resolution-mode=\"import\" />\n/// <reference path=\"x\" preserve=\"true\" />\n// @ts-expect-error\n// @ts-expect-error: reason\n// @ts-ignore because\n/// @ts-ignore\n/// @ts-check: reason\n// @ts-check: reason\n// @ts-nocheck: reason\n/** @ts-ignore */\n/** @ts-expect-error */\n/* @ts-ignore */\n/* @vite-ignore */\n// oxlint-disable-next-line no-console, no-alert\n// oxlint-disable-next-line no-console,no-alert\n// eslint-disable-next-line no-console\n// eslint-disable no-console -- reason\n/* eslint-enable */\nconst r = /[//]/;\nconst s = \"/* not */\";\nconst t = `// not ${{'/* no */'}}`;\nexport const z = 1;\n",
     );
     tree.accepted("typescript directives and literals");
 
@@ -176,22 +174,22 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         ("const of = 4; const y = of / 2; // two", "// two"),
         ("const async = 4; const y = async / 2; // two", "// two"),
         (
-            "// @ts-expect-error since it is wrong",
-            "// @ts-expect-error since it is wrong",
-        ),
-        (
             "// @recovery Nothing is kept.",
             "// @recovery Nothing is kept.",
         ),
         ("// @ts-ignoreWhy", "// @ts-ignoreWhy"),
-        ("/// @ts-ignore", "/// @ts-ignore"),
         ("/* @ts-ignore\n and why */", "and why */"),
+        ("// @vite-ignore", "// @vite-ignore"),
         ("// oxlint-enable-line why", "// oxlint-enable-line why"),
         (
             "// oxlint-enable-next-line why",
             "// oxlint-enable-next-line why",
         ),
         ("// eslint-enable-line why", "// eslint-enable-line why"),
+        (
+            "/// <reference path=\"x\" />",
+            "/// <reference path=\"x\" />",
+        ),
         (
             "/// <reference path=\"a.ts\" preserve=\"true\" extra",
             "/// <reference path=\"a.ts\" preserve=\"true\" extra",
@@ -200,6 +198,12 @@ fn a_new_web_comment_is_refused_through_typescript_and_svelte_tokenizers() {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
     }
+    tree.write(
+        "web/src/x.ts",
+        "export const x = 1;\n/** why */\n/** two */\n",
+    );
+    tree.refused("web/src/x.ts [comment.new] 2 web comment lines");
+    tree.write("web/src/x.ts", SCRIPT);
     tree.write("web/src/x.ts", &format!("{SCRIPT}// two\n"));
     tree.write("web/docs/placeholder.txt", "x\n");
     let (passed, stdout) = tree.run_in("web");

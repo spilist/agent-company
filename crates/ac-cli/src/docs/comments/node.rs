@@ -19,6 +19,8 @@ struct WebInput<'a> {
 pub(super) struct WebComment {
     text: String,
     code: bool,
+    #[serde(default)]
+    leading: bool,
 }
 
 #[derive(Deserialize)]
@@ -49,8 +51,10 @@ function tsComments(text) {
   }
   add(ts.getLeadingCommentRanges(text, 0));
   add(ts.getTrailingCommentRanges(text, text.length));
+  add(ts.getLeadingCommentRanges(text, sf.endOfFileToken.getFullStart()));
+  const first = sf.statements.length ? sf.statements[0].getStart(sf) : text.length;
   return [...seen.values()].sort((a, b) => a.pos - b.pos)
-    .map((range) => ({ text: text.slice(range.pos, range.end), code: true }));
+    .map((range) => ({ text: text.slice(range.pos, range.end), code: true, leading: range.pos < first }));
 }
 function svelteComments(text) {
   const ast = svelte.parse(text, { modern: true });
@@ -84,7 +88,7 @@ function svelteComments(text) {
   }
   walk(ast);
   return [...seen.values()].sort((a, b) => a.pos - b.pos)
-    .map((comment) => ({ text: comment.text, code: comment.code }));
+    .map((comment) => ({ text: comment.text, code: comment.code, leading: true }));
 }
 const output = input.map((file) => ({
   path: file.path,
@@ -188,6 +192,8 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
             "///"
         } else if raw.starts_with("//") {
             "//"
+        } else if raw.starts_with("/**") {
+            "/**"
         } else if raw.starts_with("/*") {
             "/*"
         } else if raw.starts_with("<!--") {
@@ -205,7 +211,14 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
             .split_whitespace()
             .map(|word| word.trim_end_matches("*/").trim_end_matches("-->"))
             .filter(|word| !word.is_empty() && *word != "/>");
-        let named = words.next().unwrap_or("");
+        let first_word = words.next().unwrap_or("");
+        let named = if first_word.starts_with("@ts-") {
+            first_word
+                .split_once(':')
+                .map_or(first_word, |(name, _)| name)
+        } else {
+            first_word
+        };
         let arguments: Vec<&str> = words.collect();
         let name_ok = |name: &str| {
             !name.is_empty()
@@ -232,15 +245,33 @@ pub(super) fn web_lines(kind: Kind, comments: Vec<WebComment>, directives: &[Str
             rules.is_empty() || joined.split(',').all(|rule| name_ok(rule.trim()))
         };
         let allowed = match (opener, comment.code) {
-            ("///", true) => named == "<reference",
+            ("///", true) => {
+                named == "<reference"
+                    || matches!(
+                        named,
+                        "@ts-expect-error" | "@ts-ignore" | "@ts-nocheck" | "@ts-check"
+                    )
+            }
             ("<!--", false) => kind == Kind::Svelte && named == "svelte-ignore",
-            ("//" | "/*", true) => named != "<reference" && named != "svelte-ignore",
+            ("//" | "/*" | "/**", true) => named != "<reference" && named != "svelte-ignore",
             _ => false,
         };
         let directive = allowed
             && directives.iter().any(|word| match word.as_str() {
-                "<reference" => named == word && reference_directive(first),
+                "<reference" => named == word && comment.leading && reference_directive(first),
                 "svelte-ignore" => named == word && svelte_rules(),
+                "@ts-expect-error" | "@ts-ignore" => {
+                    named == word && matches!(opener, "//" | "///" | "/*" | "/**")
+                }
+                "@ts-check" | "@ts-nocheck" => named == word && matches!(opener, "//" | "///"),
+                "@vite-ignore" => {
+                    named == word
+                        && opener == "/*"
+                        && raw
+                            .strip_prefix("/*")
+                            .and_then(|rest| rest.strip_suffix("*/"))
+                            .is_some_and(|inner| inner.trim() == "@vite-ignore")
+                }
                 word if word.starts_with("oxlint-") || word.starts_with("eslint-") => {
                     let named_ok = if word.ends_with("-enable") {
                         named == word
