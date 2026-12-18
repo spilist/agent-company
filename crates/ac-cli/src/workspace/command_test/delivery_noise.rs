@@ -7,25 +7,16 @@ fn worker_progress_comments_stay_in_the_conversation_and_never_reach_a_pane() {
     let (w, stand, thread) = started(vec![pane("%1", "codex", OWN, "idle", json!({}))]);
     key(&w, "worker-a");
     receive(&w, &stand, 0, OWN);
-    w.apply(
-        "progress-one",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"worker progress record"}),
-    );
-    w.apply(
-        "progress-two",
-        "worker-a",
-        json!({"operation":"comment","thread":thread,"body":"a design is recorded here"}),
-    );
+    let notes = [("progress-one", "worker progress record"), ("progress-two", "a design is recorded here")];
+    for (id, body) in notes {
+        w.apply(id, "worker-a", json!({"operation":"comment","thread":thread,"body":body}));
+    }
     delivered(&w, &stand, &[("worker-a", "request")]);
-    assert!(
-        w.show()["comments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|c| c["body"] == "worker progress record"),
-        "the record stays readable in the conversation"
-    );
+    let view = w.show();
+    let comments = view["comments"].as_array().unwrap();
+    for (id, body) in notes {
+        assert!(comments.iter().any(|c| c["id"] == id && c["thread"] == thread && c["body"] == body));
+    }
     instruction(&w, &stand, &thread, 1, OWN, "commander instruction");
     delivered(&w, &stand, &[("worker-a", "request"), ("worker-a", "instruction")]);
 }

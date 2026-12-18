@@ -142,6 +142,7 @@ fn main_pane(state: &str, more: Value) -> Vec<Value> {
 fn seen_by_main(stand: &Overlord, w: &Workspace, index: usize) -> String {
     let typed = stand.post(200, index);
     assert_eq!(typed["expect_session_id"], "fixture-worker-b");
+    assert_eq!(typed["pane"], "%1");
     let id = typed["id"].as_str().unwrap();
     let seen_id = json!({"latest_request": format!("Agent Company delivery {id}")});
     stand.set(main_pane("idle", seen_id));
