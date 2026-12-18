@@ -40,7 +40,7 @@ The local process fixture uses the automatic `worker start` path, a real `enter`
 The peer fixture injects the same `entry_go_fallback` and child `agent` records a completed peer `enter` would write, then exercises the peer tick follow path against the same stand-in Overlord and workspace for post-take, pre-take positive and pre-take blocked free-limit observations.
 It checks that the positive local and peer cases send exactly one model switch request with `providerID:"opencode-go"`, `id:"custom"` and the fixed continuation, and that a second pass or tick sends none.
 The negative local and peer cases record zero model requests, a distinct `says` suffix with no exit-typing claim for pre-take, and the board reading with its claim stamp; `ac workspace look` lists the condition.
-The refusal case records one request and no retry in the episode; the uncertain case records two identical requests with the same id, keeps `uncertain` across a busy 409 retry, then clears the condition on success.
+The refusal case records one request and no retry in the episode; the uncertain case repeats the identical request id and body across a busy 409 retry while staying `uncertain`, then clears the condition on success.
 The lock test holds `.worker/.ac/free-limit.lock` across a pass and observes no switch until the lock is released.
 
 ## Actual OpenCode 2.6.3 synthetic-provider observation

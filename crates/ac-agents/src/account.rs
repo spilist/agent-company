@@ -367,6 +367,16 @@ mod tests {
         )
         .unwrap();
         assert!(binding.free_exhausted_today(now));
+        db.execute("DELETE FROM session_message WHERE id != 'bad'", [])
+            .unwrap();
+        assert!(
+            !binding.free_exhausted_today(now),
+            "malformed JSON is not evidence"
+        );
+        add(
+            now,
+            json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}}),
+        );
         let legacy = Binding {
             opencode_db: false,
             ..serde_json::from_value(json!({
