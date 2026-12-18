@@ -401,11 +401,14 @@ test('each goal reads accepted of all, its latest result and its oldest turns by
     await page.setViewportSize({ width: 390, height: 844 });
     // Lose the latest assessment in the fixture itself so both server projections
     // choose from mixed history. The earlier result keeps its date and link.
-    // Wait for the running server's own write instead of failing at once (the default timeout is 0).
-    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'), { timeout: 5000 });
+    // The server owns the store's writer lock while running, so stop it and edit
+    // offline; never add a wait for a concurrent server write to finish.
+    await f.stop();
+    const db = new DatabaseSync(join(f.store, 'journal.sqlite3'));
     try {
       db.prepare("UPDATE tasks SET document = json_remove(document, '$.assessments[0]') WHERE id = ?").run(accepted[3]);
     } finally { db.close(); }
+    await f.restart();
     const mixed = f.show().goals.find(g => g.mission === large)!;
     const previous = mixed.work.find(w => w.task === accepted[2])!.accepted!;
     expect(mixed.pulse).toMatchObject({ latest_known: false, last: { task: accepted[2], at: previous.at } });
