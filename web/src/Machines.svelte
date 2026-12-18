@@ -179,7 +179,7 @@
         </tr></thead>
         <tbody>
           {#each rows as [cli, label] (cli)}
-            <tr><th scope="row" aria-label={label}><AgentLabel agent={icon(cli)} title={label} /></th>
+            <tr><th scope="row" aria-label={label}><span class="worker"><AgentLabel agent={icon(cli)} title={label} />{#if label.toLowerCase() !== icon(cli).toLowerCase()}<span class="worker-name">{label}</span>{/if}</span></th>
               {#each columns as m (m.host)}
                 {@const a = cell(m, cli)}
                 <td>
@@ -261,6 +261,8 @@
 </div>
 
 <style>
+  .worker { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .worker-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .machines { padding: var(--g2) var(--g3) var(--g3); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); overflow-wrap: anywhere; }
   .grid { overflow-x: auto; container-type: inline-size; }
   table { width: 100%; table-layout: fixed; border-collapse: collapse; }
