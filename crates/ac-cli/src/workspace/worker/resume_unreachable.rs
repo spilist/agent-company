@@ -70,6 +70,13 @@ mod tests {
         let view = json!({"sessions":[{"id":"old","engine":"opencode","provider_session":"p"}]});
         let caps = json!({"delivery":["opencode"]});
         assert!(!undeliverable(&view, "old", Some(&caps), Some(&[])));
+        assert!(!undeliverable(&view, "old", Some(&caps), None));
+        assert!(!undeliverable(
+            &view,
+            "old",
+            Some(&caps),
+            Some(&[pane(json!(null))])
+        ));
         assert!(!undeliverable(
             &view,
             "old",

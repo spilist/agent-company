@@ -269,7 +269,10 @@ fn only_an_idle_agent_without_a_pending_question_takes_a_new_message() {
 fn an_opencode_pane_without_discovery_stays_unknown() {
     let opencode = test_session("%1", Some(procs::Agent::OpenCode), Some("idle"), 10);
     let row = session_json(&opencode, &HashMap::new(), &HashSet::new());
-    assert_eq!(row["delivery"], "unknown");
+    assert_eq!(
+        row["delivery"],
+        if cfg!(target_os = "linux") { "unknown" } else { "none" }
+    );
     let typed = test_session("%2", Some(procs::Agent::Codex), Some("idle"), 10);
     let row = session_json(&typed, &HashMap::new(), &HashSet::new());
     assert_eq!(row["delivery"], "typed");

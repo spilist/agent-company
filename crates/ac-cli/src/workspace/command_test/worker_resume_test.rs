@@ -398,7 +398,7 @@ fn resumed_trigger(w: &Workspace, task: &str) -> String {
 }
 
 #[test]
-fn missing_delivery_discovery_does_not_replace_the_old_slot_holder() {
+fn unknown_delivery_reading_does_not_replace_the_old_slot_holder() {
     let (mut w, stand, root) = fixture();
     let project = project(&root, "Reported work");
     let oid = Command::new("git")
@@ -449,7 +449,7 @@ fn missing_delivery_discovery_does_not_replace_the_old_slot_holder() {
             "codex",
             "old-worker",
             "working",
-            json!({"session_id":"old-worker","pid":77,"started":5,"cwd":old_cwd}),
+            json!({"session_id":"old-worker","pid":77,"started":5,"cwd":old_cwd,"delivery":"unknown"}),
         ),
         pane(
             "%5",
@@ -461,7 +461,7 @@ fn missing_delivery_discovery_does_not_replace_the_old_slot_holder() {
     ]);
     w.start();
     std::thread::sleep(std::time::Duration::from_secs(3));
-    assert!(stand.posts(201).is_empty(), "a holder without delivery discovery stays blocking");
+    assert!(stand.posts(201).is_empty(), "a holder with an unknown discovery reading stays blocking");
 }
 
 fn grant_live(w: &Workspace, grant: &str) -> bool {
