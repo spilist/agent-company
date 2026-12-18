@@ -430,3 +430,6 @@ fn an_earlier_or_later_input_never_stands_in_for_the_nearest_one_before_the_open
         json!(["fixture-worker-a", unplaced])
     );
 }
+
+#[path = "task_sources_task_test.rs"]
+mod task_sources_task_test;

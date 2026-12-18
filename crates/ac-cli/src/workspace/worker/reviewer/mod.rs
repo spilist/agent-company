@@ -388,6 +388,15 @@ fn existing_id(
         .into())
 }
 
+pub(crate) fn snapshot_for(
+    root: &Path,
+    comments: &[Comment],
+    threads: &[super::super::board::ThreadView],
+) -> Vec<RunRecord> {
+    let visible: Vec<&str> = threads.iter().map(|t| t.thread.id.as_str()).collect();
+    snapshot_records(root, comments, &visible)
+}
+
 pub(crate) fn snapshot_records(
     root: &Path,
     comments: &[Comment],
@@ -448,4 +457,8 @@ pub(crate) fn usage_records(root: &Path, since: u64, now: u64) -> Vec<Value> {
 
 pub(crate) fn ledger_tag(root: &Path) -> String {
     ledger::tag(root)
+}
+
+pub(crate) fn worker_tag(root: &Path) -> String {
+    format!("{}{}", super::machines::tag(root), ledger_tag(root))
 }
