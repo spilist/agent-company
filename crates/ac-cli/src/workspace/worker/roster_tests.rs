@@ -11,6 +11,7 @@ fn named_entries_need_explicit_distinct_profiles_and_models_are_plain() {
         r#"[{"name":"a","agent":"codex","profile":"og","model":"-x","account":"a","enabled":true}]"#,
         r#"[{"name":"opencode","agent":"opencode","profile":"-","model":"m","account":"a","enabled":true}]"#,
         r#"[{"agent":"codex","account":"a","enabled":true},{"agent":"codex","account":"b","enabled":true}]"#,
+        r#"[{"name":"bad","agent":"not-a-cli","profile":"-","account":"a","enabled":true}]"#,
     ] {
         fs::write(&path, bad).unwrap();
         assert!(configured(&path).is_err(), "{bad}");

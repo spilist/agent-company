@@ -60,6 +60,9 @@ fn parse(raw: RawEntry) -> Result<Entry> {
     if raw.agent.trim().is_empty() || raw.account.trim().is_empty() {
         return Err("Worker entries need nonempty agent and account".into());
     }
+    if ac_agents::worker::worker(&raw.agent).is_none() {
+        return Err(format!("Unknown worker CLI {} for {name}", raw.agent).into());
+    }
     if named && raw.profile.is_none() {
         return Err(format!(
             "Named worker {name} must set profile explicitly; use - for its own sign-in"

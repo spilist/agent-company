@@ -418,7 +418,7 @@ fn a_legacy_annotation_without_profile_does_not_conflict_with_db_history() {
     let at = now();
     let (journal, sessions) = reports(&[("1", "delivered", "s")]);
     let survey = json!({"host":"local","checked_at":at,"agents":{},"workers":{
-        "codex":{"agent":"codex","profile":"recognized","observer":true,"configured":true,
+        "codex-og":{"agent":"codex","profile":"recognized","observer":true,"configured":true,
             "explicit_profile":"og","quota":null,
             "route":{"profile":"og","provider":"gate","readable":false,"listed":true}}
     }});
@@ -426,7 +426,7 @@ fn a_legacy_annotation_without_profile_does_not_conflict_with_db_history() {
     history::save(
         root,
         "s",
-        &json!({"task":"1","agent":"codex","worker":"codex",
+        &json!({"task":"1","agent":"codex","worker":"codex-og",
             "account_binding":{"route":{"profile":"og"}}}),
         "local",
     )
@@ -444,6 +444,6 @@ fn a_legacy_annotation_without_profile_does_not_conflict_with_db_history() {
     };
     let machines = serde_json::to_value(project(root, &journal, &sessions, &status)).unwrap();
     let agents = machines[0]["agents"].as_array().unwrap();
-    let codex = agents.iter().find(|a| a["name"] == "codex").unwrap();
+    let codex = agents.iter().find(|a| a["name"] == "codex-og").unwrap();
     assert_eq!(codex["last"]["task"], "1", "{machines}");
 }

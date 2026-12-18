@@ -186,31 +186,44 @@ pub(super) fn collect(
         return History::new();
     };
     let mut runs = HashMap::new();
-    let mut locations = HashMap::new();
+    let mut locations: HashMap<String, (String, String, String, String, bool, bool)> =
+        HashMap::new();
     let mut conflicts = HashSet::new();
     let mut record = |mut run: Run| {
-        if run.worker.is_empty() {
-            run.worker = run.agent.clone();
-        }
+        let worker_given = !run.worker.is_empty();
+        let profile_given = !run.profile.is_empty();
         let location = locations.entry(run.session.clone()).or_insert_with(|| {
             (
                 run.host.clone(),
                 run.worker.clone(),
                 run.agent.clone(),
                 run.profile.clone(),
+                worker_given,
+                profile_given,
             )
         });
-        let profile_differs =
-            !location.3.is_empty() && !run.profile.is_empty() && location.3 != run.profile;
-        if location.0 != run.host
-            || location.1 != run.worker
-            || location.2 != run.agent
-            || profile_differs
-        {
+        let worker_differs = worker_given && location.4 && location.1 != run.worker;
+        let profile_differs = profile_given && location.5 && location.3 != run.profile;
+        if location.0 != run.host || location.2 != run.agent || worker_differs || profile_differs {
             conflicts.insert(run.session.clone());
         }
-        if location.3.is_empty() {
+        if location.1.is_empty() || (!location.4 && worker_given) {
+            location.1 = run.worker.clone();
+            location.4 = worker_given;
+        }
+        if location.3.is_empty() || (!location.5 && profile_given) {
             location.3 = run.profile.clone();
+            location.5 = profile_given;
+        }
+        if run.worker.is_empty() {
+            run.worker = if location.1.is_empty() {
+                run.agent.clone()
+            } else {
+                location.1.clone()
+            };
+        }
+        if run.profile.is_empty() {
+            run.profile = location.3.clone();
         }
         let id = (run.session.clone(), run.task.clone());
         runs.entry(id)
