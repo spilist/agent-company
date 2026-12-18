@@ -103,7 +103,7 @@ The [verification prompt](<Lean and TLA+ Verification Prompt.md#connect-the-proo
 These are planned outcomes, not evidence that the defects are already detected.
 Keep the existing [Lean translator and sample comparison](<design/Proofs Replace Tests.md>) until a connected replacement is qualified.
 
-1. Reduce non-annotation code comments first, judged by their count decreasing and not growing.
+1. Reduce non-annotation code comments first, judged by the linter rejecting them so general, documentation and module comments are 0.
 2. Build the reading side: compare each existing rule's generated sample rows before and after and attach only changed rows as a Korean table to the installation decision.
    Pilot the judge-seat rule; the entire Korean changed-row table must fit on one phone screen, and overflow fails the check.
    A person must recognize the changed seat.
@@ -111,8 +111,8 @@ Keep the existing [Lean translator and sample comparison](<design/Proofs Replace
    Reintroduce the omitted SQL receipt and observe the connected check fail.
 4. Model adapter event order in TLA+, starting with token revalidation around wait and execution and stopped-machine progress.
    Reintroduce each defect and check the model property and its correspondence to the actual adapter, with fairness and failure assumptions stated.
-5. Cache TLC results by the hashes of model, configuration and tool version.
-   Deliberately cause an invalid cache hit and demonstrate its detection; retain the full pre-merge CI run until selective execution is shown safe for proofs and irrelevant to process tests.
+5. Cache TLC results by the hashes of the model, configuration, tool version and every transitive module input, including generated modules imported by the model.
+   Check that changing only an imported module invalidates the cache, deliberately cause an invalid cache hit and demonstrate its detection, and retain the full pre-merge CI run until selective execution is shown safe for proofs and irrelevant to process tests.
 6. Migrate a domain to the [one-way IL source](<adr/Specification Origin.md#later-choice-2026-12-18>).
    Judge by handwritten Lean lines as well as the same-workload comparison of verification time per change, handwritten lines and missed defects.
 
