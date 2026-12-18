@@ -73,11 +73,7 @@ fn pass_command(w: &Workspace) -> Command {
 
 fn pass(w: &Workspace) -> Value {
     let output = pass_command(w).output().unwrap();
-    let standing: Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
-    let fine = !standing.is_null() && standing["act"] != "look";
-    let said = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code() == Some(0), fine, "{said}");
-    standing["standing"].clone()
+    super::worker_helpers::pass_standing(output)
 }
 
 pub(in super::super) fn register_starter(w: &Workspace) {
