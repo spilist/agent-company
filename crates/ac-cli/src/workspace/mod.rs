@@ -118,6 +118,7 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exi
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace mcp ENDPOINT SESSION_CREDENTIAL THREAD
+       ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write
        ac workspace reply [--request] THREAD TEXT
        ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
        ac workspace reply --to THREAD COMMENT DIGEST TEXT
@@ -286,6 +287,22 @@ pub fn run(args: &[String]) -> Result<()> {
             )?)?;
         }
         ["mcp", endpoint, credential, thread] => mcp::run(endpoint, Path::new(credential), thread)?,
+        [
+            "mcp-http",
+            address,
+            token,
+            endpoint,
+            credential,
+            thread,
+            mode,
+        ] => mcp::http::run(
+            address,
+            Path::new(token),
+            endpoint,
+            Path::new(credential),
+            thread,
+            mode,
+        )?,
         ["ask", thread, body, tail @ ..] => {
             ask_command::run(thread, body, tail)?;
         }

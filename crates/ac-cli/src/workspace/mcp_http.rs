@@ -1,0 +1,169 @@
+//! The same bridge over Streamable HTTP, for a client that can only add a URL and a header.
+use super::{Bridge, Phase, error};
+use crate::{
+    storage,
+    workspace::{Result, credentials},
+};
+use axum::{
+    Json, Router,
+    body::{Bytes, to_bytes},
+    extract::{Request, State},
+    http::{HeaderMap, Method, StatusCode, header::WWW_AUTHENTICATE},
+    response::{IntoResponse, Response},
+};
+use serde_json::Value;
+use std::{
+    fs,
+    net::SocketAddr,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+
+const LIMIT: usize = 1024 * 1024;
+
+struct Entry {
+    token: PathBuf,
+    endpoint: String,
+    credential: PathBuf,
+    thread: String,
+    read: bool,
+    refused: AtomicU64,
+}
+
+impl Entry {
+    fn bridge(&self) -> Bridge<'_> {
+        Bridge {
+            endpoint: &self.endpoint,
+            credential: &self.credential,
+            thread: &self.thread,
+            read: self.read,
+            board: true,
+        }
+    }
+    /// Read on every request, so removing or replacing the file takes effect at once.
+    fn token(&self) -> Option<String> {
+        let file = fs::symlink_metadata(&self.token).ok()?;
+        if !file.is_file() || file.mode() & 0o077 != 0 {
+            return None;
+        }
+        let token = fs::read_to_string(&self.token).ok()?;
+        let token = token.trim_end();
+        credentials::valid(token.strip_prefix("mcp-")?).then(|| token.to_owned())
+    }
+    fn admits(&self, headers: &HeaderMap) -> bool {
+        credentials::bearer(headers)
+            .zip(self.token())
+            .is_some_and(|(given, token)| {
+                storage::digest(given.as_bytes()) == storage::digest(token.as_bytes())
+            })
+    }
+    fn answer(&self, body: &Bytes) -> Option<Value> {
+        let Ok(msg) = serde_json::from_slice::<Value>(body) else {
+            return Some(error(&Value::Null, -32700, "Parse error"));
+        };
+        // No session is kept: each request carries the token, so the handshake guards nothing here.
+        let start = msg["method"] == "initialize";
+        let seen = |value: &Value| -> String {
+            let text = value.as_str().unwrap_or("-");
+            let text = text.chars().filter(|c| !c.is_control()).take(80);
+            text.collect()
+        };
+        let params = &msg["params"];
+        let detail = if start {
+            format!(
+                "{} {}",
+                seen(&params["protocolVersion"]),
+                seen(&params["clientInfo"]["name"])
+            )
+        } else {
+            seen(&params["name"])
+        };
+        eprintln!(
+            "mcp {} {detail}; refused since the last admitted request: {}",
+            seen(&msg["method"]),
+            self.refused.swap(0, Ordering::Relaxed)
+        );
+        let mut phase = if start { Phase::New } else { Phase::Ready };
+        phase.respond(&self.bridge(), msg)
+    }
+}
+
+async fn handle(State(entry): State<Arc<Entry>>, request: Request) -> Response {
+    // Before the path, the method and the body: a caller without the token learns nothing else.
+    if !entry.admits(request.headers()) {
+        entry.refused.fetch_add(1, Ordering::Relaxed);
+        return (StatusCode::UNAUTHORIZED, [(WWW_AUTHENTICATE, "Bearer")]).into_response();
+    }
+    if request.uri().path() != "/mcp" {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    if request.method() != Method::POST {
+        return StatusCode::METHOD_NOT_ALLOWED.into_response();
+    }
+    let body = to_bytes(request.into_body(), LIMIT);
+    let body = match tokio::time::timeout(Duration::from_secs(10), body).await {
+        Ok(Ok(body)) => body,
+        Ok(Err(_)) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+        Err(_) => return StatusCode::REQUEST_TIMEOUT.into_response(),
+    };
+    match tokio::task::spawn_blocking(move || entry.answer(&body)).await {
+        Ok(Some(response)) => Json(response).into_response(),
+        Ok(None) => StatusCode::ACCEPTED.into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+pub(in crate::workspace) fn run(
+    address: &str,
+    token: &Path,
+    endpoint: &str,
+    credential: &Path,
+    thread: &str,
+    mode: &str,
+) -> Result<()> {
+    let read = match mode {
+        "read" => true,
+        "write" => false,
+        _ => return Err("Name the mode: read or write".into()),
+    };
+    let address: SocketAddr = address.parse()?;
+    if !address.ip().is_loopback() {
+        return Err("Bind to a loopback address and put a reverse proxy in front".into());
+    }
+    let entry = Arc::new(Entry {
+        token: token.to_owned(),
+        endpoint: endpoint.to_owned(),
+        credential: credential.to_owned(),
+        thread: thread.to_owned(),
+        read,
+        refused: AtomicU64::new(0),
+    });
+    // Refuse a commander or administration credential and an unknown thread before listening.
+    entry.bridge().call(&serde_json::json!({"name":"status"}))?;
+    if !token.exists() {
+        credentials::create(token, &format!("mcp-{}", credentials::secret()?))?;
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let listener = runtime.block_on(tokio::net::TcpListener::bind(address))?;
+    println!(
+        "MCP listening on http://{}/mcp for thread {thread}, {mode}; token file {}",
+        listener.local_addr()?,
+        token.display()
+    );
+    let app = Router::new().fallback(handle).with_state(entry);
+    runtime.block_on(async {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                let _ = tokio::signal::ctrl_c().await;
+            })
+            .await
+    })?;
+    Ok(())
+}

@@ -1,4 +1,6 @@
 use super::*;
+#[path = "mcp_http.rs"]
+mod http;
 use std::{
     io::Write,
     process::{Command, Stdio},
