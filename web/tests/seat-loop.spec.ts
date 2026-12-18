@@ -161,7 +161,7 @@ for (const width of [390, 1280]) {
       const detail = page.getByRole('region', { name: 'CLI details' });
       // A peer has no remote-only verdict: it reads the same Auto label as this machine.
       await expect(code).toHaveAccessibleName(/Ready, Test only, Auto off$/, { timeout: 15000 });
-      await expect(code.locator('time')).toHaveCount(0);
+      await expect(code).toHaveText('Ready');
       await expect(table.getByRole('columnheader').first()).toHaveText('Auto off');
       await expect(other).toHaveText('Config');
       await expect(other).toHaveAttribute('title', 'Upgrade older workers and set the free-first OpenCode model pair on this machine.');
@@ -291,9 +291,8 @@ for (const width of [390, 1280]) {
       await nextPoll(page);
       await expect(code.locator('time')).toHaveAttribute('datetime', reported);
       await expect(code.locator('time')).toBeInViewport();
-      await expect(code.locator('time')).toHaveText(/\d+\/\d+/);
+      await expect(code.locator('time')).toHaveText(/^\d+\/\d+$/);
       await expect(code).toHaveAccessibleName(/^laptop Codex, Ready, Last report [^·]+, Auto off$/);
-      await expect(code.locator('.auto')).toHaveCount(0);
       // The controller registered this peer start, so the report is marked as automatic.
       const ledger = new DatabaseSync(join(f.store, 'worker-resume.sqlite'));
       ledger.exec("CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;");

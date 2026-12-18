@@ -31,6 +31,25 @@ Report a TLC model check with its constants, bounds, constraints and checked pro
 A successful finite run covers the explored model instance.
 State separately which claims have proofs for arbitrary inputs or system sizes.
 
+## Connect the proof to observed defects
+
+The [later specification-origin choice](<adr/Specification Origin.md#later-choice-2026-12-18>) makes a one-way readable IL the target source of human-judged claims.
+Today the [Lean-to-Rust translator](<design/Proofs Replace Tests.md>) and its sample comparison exist; the new IL and its generated Lean, TLA+ and Rust are not yet established.
+Do not confuse a theorem about a Boolean decision with proof that SQL, an adapter or an event sequence supplies truthful inputs.
+For each claim name the running check or explicitly say it does not yet exist, and retain tests for uncovered boundaries.
+
+The following historical defects are qualification targets, not demonstrated catches by the proposed mechanisms.
+Reintroduce each original defect and observe the named check fail before claiming coverage; preserve the relevant real boundary until that connection is established.
+
+| Defect | Proposed detection and smallest observation | Present gap |
+| --- | --- | --- |
+| Delivery backlog: SQL omits receipt evidence | Extend proof to fact computation; reintroduce the receipt omission and observe the connected check reject it. | The Boolean rule assumes its input facts, and no check yet connects SQL receipt computation to it. |
+| MCP token recheck omitted | Model revalidation, wait and execution order in TLA+; inject revocation between steps and observe rejection. | Model-to-adapter ordering is not yet established. |
+| Stopped machine fails to refresh the panel | Model progress with explicit fairness and environment assumptions; inject a stopped peer and observe the progress check fail. | Progress and the real adapter connection need qualification. |
+| Judge seat rule expresses the wrong intent | Compare generated sample rows before and after; a person sees the changed Korean row and catches the wrong seat. | The changed-row table is not built yet, and a decision table needs human intent judgment rather than a theorem of itself. |
+| Slash-row decoder encounters a changed external log format | Use representative real log samples including the changed format; reintroduce the decoder defect and observe the corpus check fail. | No real sample corpus exists yet, and such a corpus cannot prove all future formats. |
+| Peer tick uses an external script with wrong path and key | Bring the script into the repository and exercise path and key behavior, including the original failure. | The script remains outside the repository with no in-repo path and key check; moving code alone does not verify behavior. |
+
 ## Connect one step across both models and the program
 
 Write down a mapping from concrete records to abstract state, including version, owner, time unit and request identity.

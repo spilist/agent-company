@@ -100,11 +100,23 @@ pub(super) fn inventory() -> Value {
             .map(|worker| {
                 let profile = Binding::discover(worker.name, PROVIDER_KEYS);
                 let model = launch::automatic(worker);
+                let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
+                let model_name = match &model {
+                    Ok((Some(model), _)) => Some(model.as_str()),
+                    Ok((None, _)) => None,
+                    Err(_) => Some("unavailable"),
+                };
+                let supported = worker.delivery_supported(
+                    profile.as_ref().ok().map(|binding| binding.opencode_db()),
+                    model_name,
+                );
+                let delivery = delivery.map(|advertised| advertised && supported);
                 serde_json::json!({
                     "agent": worker.name,
                     "account": profile.as_ref().ok().map(|b| b.account()),
                     "route": profile.as_ref().ok().and_then(|b| b.route()),
                     "working_shortcuts": ac_agents::worker::bindings::shortcuts(worker.name),
+                    "delivery": delivery,
                     "recognized": profile.is_ok() || profile.as_ref().is_err_and(|e| e.is::<ac_agents::account::GoLogin>()),
                     "problem": profile.err().map(|e| e.to_string()),
                     "observer": caps.as_ref().map(|c| observable(c, worker)),
@@ -186,38 +198,56 @@ pub(super) fn select_with(
             bindings.insert(spec.name, (binding, automatic));
         }
     }
+    let deliverable = |agent: &str| match bindings.get(agent) {
+        Some((binding, _)) => {
+            let advertised = overlord::delivers(&caps, agent);
+            advertised != Some(false)
+                && (advertised.is_none()
+                    || worker(agent).is_some_and(|spec| {
+                        spec.delivery_supported(Some(binding.opencode_db()), None)
+                    }))
+        }
+        None => false,
+    };
     // A free route's models are checked after the cursor commits and outside its lock. A failed check
     // excludes it and chooses again from that cursor, which is the next CLI in ring order.
     let mut failed: Option<(String, String)> = None;
     let (choice, positive) = loop {
         let excluded = failed.as_ref().map(|(agent, _)| agent.as_str());
-        let (choice, positive) = choose_with(
-            store,
-            &path,
-            &snapshot,
-            skips,
-            |entry| {
-                excluded != Some(entry.agent.as_str())
-                    && bindings.get(entry.agent.as_str()).is_some_and(|(b, _)| {
-                        b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
-                    })
-            },
-            |agent| {
-                let bound = bindings.get(agent);
-                UsageAdmitsInputs {
-                    free: bound.is_some_and(|(_, (_, pair))| pair.is_some()),
-                    unreadable: bound.is_some_and(|(b, _)| usage_unreadable(b)),
-                    listed: config.as_ref().is_some_and(|entries| {
-                        bound.is_some_and(|(b, _)| enabled_entry_names(entries, agent, b.account()))
-                    }),
-                }
-            },
-            |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
-        )
-        .map_err(|e| match &failed {
-            Some((agent, reason)) => format!("{e}; {agent} model check: {reason}"),
-            None => e.to_string(),
-        })?;
+        let choose = |prefer: bool, excluded: Option<&str>| {
+            choose_with(
+                store,
+                &path,
+                &snapshot,
+                skips,
+                |entry| {
+                    excluded != Some(entry.agent.as_str())
+                        && (!prefer || deliverable(&entry.agent))
+                        && bindings.get(entry.agent.as_str()).is_some_and(|(b, _)| {
+                            b.account() == entry.account && b.verify(PROVIDER_KEYS).is_ok()
+                        })
+                },
+                |agent| {
+                    let bound = bindings.get(agent);
+                    UsageAdmitsInputs {
+                        free: bound.is_some_and(|(_, (_, pair))| pair.is_some()),
+                        unreadable: bound.is_some_and(|(b, _)| usage_unreadable(b)),
+                        listed: config.as_ref().is_some_and(|entries| {
+                            bound.is_some_and(|(b, _)| {
+                                enabled_entry_names(entries, agent, b.account())
+                            })
+                        }),
+                    }
+                },
+                |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
+            )
+        };
+        let (choice, positive) = choose(true, excluded)
+            .or_else(|_| choose(false, excluded))
+            .map_err(|e| match &failed {
+                Some((agent, reason)) => format!("{e}; {agent} model check: {reason}"),
+                None => e.to_string(),
+            })?;
         let checked = match bindings.get(choice.as_str()) {
             Some((binding, (_, Some(pair)))) if failed.is_none() => {
                 let fallback = rotation_generated::go_fallback(true, positive);

@@ -87,7 +87,7 @@ fn fetch(repo: &Path) -> Result<String> {
     line(repo, &["rev-parse", "--verify", "refs/remotes/origin/main"])
 }
 
-fn integrate(repo: &Path, base: &str, commit: &str) -> Result<Option<(String, String)>> {
+pub(super) fn integrate(repo: &Path, base: &str, commit: &str) -> Result<Option<(String, String)>> {
     if !oid(base) || !oid(commit) || line(repo, &["cat-file", "-t", commit])? != "commit" {
         return Err("Invalid queue input".into());
     }

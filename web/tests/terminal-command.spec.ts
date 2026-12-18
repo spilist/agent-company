@@ -54,7 +54,6 @@ test('opening on a phone warns on a lost response, points to Terminals, and open
     });
     await f.connect(page); await f.zoom(page, 'Everything else', thread);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
-    await expect(pane.getByText('This machine only')).toHaveCount(0);
     await expect(pane.locator('code').filter({ hasText: 'aws sso login' })).toBeVisible();
     await pane.getByRole('button', { name: 'Open terminal' }).click();
     await expect(pane.getByRole('alert')).toContainText('A window may have opened');

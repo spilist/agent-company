@@ -8,6 +8,7 @@ A verified integration waiting solely for a missing main installation choice pro
 The [installation notice investigation](<../../../../../docs/design/reviews/Installation Notice.md>) records the evidence required at selection and delivery.
 The [handoff test](<../../../../../docs/design/reviews/Landing Review Replay.md>) checks duplicate comments and fence release during an open decision.
 The [queue review](<../../../../../docs/design/reviews/Serial Landing.md>) covers ordering and recovery.
+The queue [closes](retire.rs) an integration it superseded once the report's commit is on main.
 
 ## Other repositories and external providers
 
