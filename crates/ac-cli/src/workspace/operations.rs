@@ -84,14 +84,13 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     }
     let key = format!("ws-{}", request.key);
     let run = |suffix: &str, command: JournalCommand| -> Result<Value> {
-        Ok(serde_json::to_value(journal::store::apply_in(
-            db,
-            root,
-            &JournalRequest {
-                key: format!("{key}{suffix}"),
-                actor: request.actor.clone(),
-                command,
-            },
+        let request = JournalRequest {
+            key: format!("{key}{suffix}"),
+            actor: request.actor.clone(),
+            command,
+        };
+        Ok(serde_json::to_value(super::lifecycle::record(
+            db, root, &request,
         )?)?)
     };
     let dispatched = match &request.command {

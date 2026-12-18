@@ -109,6 +109,7 @@ fn tick(
     if serial && (scope.as_deref() != Some("ac") || !serial::enabled()) {
         return Err("The ac queue requires the ac slug and managed installation".into());
     }
+    let mains = crate::workspace::lifecycle::Mains::read(&tx)?;
     let mut candidates = Vec::new();
     // A notice that cannot be written never stops the queue; it is reported like a hold.
     let mut untold = Vec::new();
@@ -156,7 +157,8 @@ fn tick(
                         report: report.into(),
                         commit: commit.into(),
                     };
-                    if let Err(error) = super::notice::installed(&tx, &actor, &task, &work) {
+                    if let Err(error) = super::notice::installed(&tx, &mains, &actor, &task, &work)
+                    {
                         untold.push(format!(
                             "Assessment notice for report {report} not recorded. {error}"
                         ));

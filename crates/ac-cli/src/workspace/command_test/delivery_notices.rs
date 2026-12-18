@@ -187,10 +187,20 @@ pub(crate) fn install(w: &mut Workspace, task: &str, report: &str, extra: Option
 /// Main `worker-b` reads the report notice of `worker-a`'s queue report; `before` then runs, and
 /// the queue installs the report.
 fn queued(consumer: &str, before: impl Fn(&Workspace, &Overlord)) -> (Workspace, Overlord) {
+    queued_after(|_| {}, consumer, before)
+}
+
+/// As `queued`, with `first` run before the task is opened.
+fn queued_after(
+    first: impl Fn(&Workspace),
+    consumer: &str,
+    before: impl Fn(&Workspace, &Overlord),
+) -> (Workspace, Overlord) {
     let mut w = Workspace::new();
     let stand = Overlord::start(&w, main_pane("idle", json!({})));
     w.stop();
     w.start();
+    first(&w);
     w.apply("own","commander",json!({"operation":"open","title":"Own","body":"Land and judge","requirements":"Land it","session":"worker-a","consumer":consumer}));
     let source = w.show()["comments"][0]["source"].clone();
     w.apply("grant-a","commander",json!({"operation":"grant","session":"worker-a","scope":{"kind":"company"},"capabilities":["work"],"source":source,"reason":"Fixture worker"}));
@@ -263,4 +273,28 @@ fn an_installed_queue_report_judged_by_another_tells_main_nothing() {
     let (w, stand) = queued("commander", |_, _| {});
     main_turns(&w, &stand, 1);
     assert_eq!(assess_notices(&w), 0);
+}
+
+/// The seat of a former main follows the role, so the queue tells the current main of its turn.
+#[test]
+fn an_installed_queue_report_named_to_a_former_main_reaches_the_current_main() {
+    let register = |w: &Workspace| {
+        w.apply("register-c","commander",json!({"operation":"register","session":"worker-c","engine":"codex","provider_session":"fixture-c","label":"worker-c"}));
+        key(w, "worker-c");
+    };
+    // `worker-c` holds main for a tenure and `worker-b` returns, so the task names a former main.
+    let (w, _stand) = queued_after(register, "worker-c", |w, _| {
+        let source = w.show()["comments"][0]["source"].clone();
+        for (session, old) in [("worker-c", "main-duty"), ("worker-b", "main-worker-c")] {
+            w.apply(&format!("end-{old}"),"commander",json!({"operation":"revoke_commission","commission":old,"reason":"Rotate main"}));
+            let duty = format!("main-{session}");
+            w.apply(&duty,"commander",json!({"operation":"commission","role":"main","sessions":[session],"scope":{"kind":"company"},"capabilities":["manage","work","assess"],"source":source,"reason":"Fixture main"}));
+            w.apply(&format!("bind-{session}"),session,json!({"operation":"bind","commission":duty,"generation":0,"session":session,"reason":"Fixture","evidence":[{"reference":"fixture","observation":"Main is registered."}]}));
+        }
+    });
+    until("the current main's notice recorded", || {
+        (assess_notices(&w) == 1).then_some(())
+    });
+    let state = &own_thread(&w, "worker-b")["status"]["state"];
+    assert_eq!(state, "your_assessment", "the Board reads the same turn");
 }

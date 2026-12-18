@@ -303,6 +303,7 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
             });
         }
     }
+    let mains = crate::workspace::lifecycle::Mains::read(db)?;
     let mut owed: Vec<Owed> = Vec::new();
     for thread in threads {
         let task = task_for(thread);
@@ -317,9 +318,9 @@ pub fn project(db: &Connection, root: &Path, threads: &[Thread]) -> Result<Wiki>
                 .iter()
                 .any(|p| p.current && p.proposal.thread == thread.id);
             let owner = task
-                .map(|t| &t.requirements().consumer)
-                .filter(|c| !c.trim().is_empty())
-                .map_or("main", String::as_str);
+                .map(|t| mains.judge(t))
+                .filter(|c| !c.trim().is_empty());
+            let owner = owner.as_deref().unwrap_or("main");
             owed.push(Owed {
                 thread: thread.id.clone(),
                 task: task_id(thread).cloned(),

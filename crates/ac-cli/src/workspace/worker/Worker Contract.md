@@ -521,7 +521,7 @@ ac worker offer "$PROVIDER_SESSION" gui browser:safari tool:aside |
    Check the task, recheck the working environment and claim a local slot.
    Use the assigned task's new basis for the ordinary `take` and begin work only on a confirmed take.
    Send the ordinary `report` or `wait` with that sortie and repeat the identical request key and body on an uncertain receipt.
-   The named consumer assesses a delivery separately.
+   The holder of the [judging seat](<../Workspace Contract.md#the-judging-seat>) assesses a delivery separately.
    Release the slot and have main return the conversation after confirming the worker stopped.
    Revoke the grant and remove the finished policy entries.
 

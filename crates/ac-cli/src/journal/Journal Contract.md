@@ -104,6 +104,7 @@ A workspace report may also carry `gate` with `status` `pass`, `fail` or `not_ru
 ## Consumer assessment
 
 The named consumer tests the delivered result against the original request and its corrections.
+In the workspace, a consumer that held the main role was named as main, so its [judging seat follows the role](<../workspace/Workspace Contract.md#the-judging-seat>).
 For `accept`, cite the check in an existing evidence reference.
 Begin its observation with `Counterexample: <wrong outcome>` and on the next line write `Ruled out by <observed result>`.
 For each numbered requirement starting with `Counterexample:`, copy the wrong outcome from that first line exactly, omitting the number.
@@ -151,7 +152,7 @@ After an uncertain commit or lost output, retry the identical request; the journ
 
 The local caller is a trusted controller operating under filesystem permissions.
 The actor and authority fields are auditable assertions, not authenticated credentials or a delegation service.
-The consumer identity must match the current task revision, but the CLI cannot prove that its caller is that identity or that evidence is truthful.
+The consumer identity must match the current task revision unless the workspace states who holds the judging seat, but the CLI cannot prove that its caller is that identity or that evidence is truthful.
 Do not expose this write interface to untrusted callers without an authentication and delegation boundary.
 An agent's technical assessment is distinct from commander approval; assigning the agent as consumer must state the actual delegated scope.
 

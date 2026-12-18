@@ -145,6 +145,7 @@ Follow only `valid` instructions, leaving `superseded` texts behind and reportin
 Read the first screen's `waiting` list for the same viewer in `look` or `show`.
 Check reports still naming a previous judge and the evidence for each requirement before accepting.
 A change of main does not transfer a judgement or establish acceptance.
+The [judging seat](<../../../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) of a former main is yours: `assess` such a report on its current basis from your own observation, without `revise`.
 Review `open_work`, `open_promises`, `waiting_delivery`, `waiting_tasks`, current unanswered questions and non-OK conditions.
 Check [landing and recovery](../../../docs/Landing.md) before continuing worker operations.
 
