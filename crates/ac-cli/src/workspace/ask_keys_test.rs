@@ -71,7 +71,10 @@ fn a_keyed_ask_retry_replays_only_the_same_decision_from_the_same_session() {
         );
     };
     let first = replayed("k-first", "Proceed?", "k-first").0;
+    // The question advances the basis. Reusing it under an alias leaves the basis unchanged.
+    refused("worker-b", "k-first", &["Proceed?"], "k-first");
     let alias = replayed("k-alias", "Proceed?", "k-first").0;
+    assert_eq!(alias["key"], "k-alias");
     refused("worker-b", "k-alias", &["Proceed?"], "k-first");
     fired(&w, &thread, "k-first");
     assert_eq!(replayed("k-first", "Proceed?", "k-first").0, first);
