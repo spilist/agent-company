@@ -76,9 +76,11 @@ pub(super) fn inventory() -> Value {
             .map(|worker| {
                 let profile = Binding::discover(worker.name);
                 let model = launch::automatic(worker);
+                let delivery = caps.as_ref().and_then(|c| overlord::delivers(c, worker.name));
                 serde_json::json!({
                     "agent": worker.name,
                     "working_shortcuts": ac_agents::worker::bindings::shortcuts(worker.name),
+                    "delivery": delivery,
                     "recognized": profile.is_ok() || profile.as_ref().is_err_and(|e| e.is::<ac_agents::account::GoLogin>()),
                     "problem": profile.err().map(|e| e.to_string()),
                     "observer": caps.as_ref().map(|c| observable(c, worker)),
@@ -152,6 +154,9 @@ pub(super) fn select_with(
     }
     // A free route's models are checked after the cursor commits and outside its lock. A failed check
     // excludes it and chooses again from that cursor, which is the next CLI in ring order.
+    let prefer_delivery = WORKERS.iter().any(|spec| {
+        bindings.contains_key(spec.name) && overlord::delivers(&caps, spec.name) != Some(false)
+    });
     let mut failed: Option<(String, String)> = None;
     let (choice, positive) = loop {
         let excluded = failed.as_ref().map(|(agent, _)| agent.as_str());
@@ -162,6 +167,7 @@ pub(super) fn select_with(
             skips,
             |entry| {
                 excluded != Some(entry.agent.as_str())
+                    && (!prefer_delivery || overlord::delivers(&caps, &entry.agent) != Some(false))
                     && bindings
                         .get(entry.agent.as_str())
                         .is_some_and(|(b, _)| b.account() == entry.account && b.verify().is_ok())

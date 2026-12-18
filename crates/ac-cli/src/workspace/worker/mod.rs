@@ -77,6 +77,7 @@ use reclaim::{base, conversation, held, named, source};
 mod pass;
 use pass::pass;
 pub(super) mod resume;
+mod resume_unreachable;
 mod rotation;
 pub mod rotation_generated;
 pub(super) mod seat;
@@ -98,10 +99,15 @@ fn start(
     names: [&str; 5],
     automatic: bool,
     resume: Option<(&str, &str, Option<&str>)>,
+    ignore_holders: &[String],
 ) -> std::result::Result<Value, StartFailure> {
     let [by, name, task, requested, target] = names;
     crate::journal::store::validate_key(name)?;
-    let _launch_lock = resume::launch_lock(store, task, automatic)?;
+    let _launch_lock = if ignore_holders.is_empty() {
+        resume::launch_lock(store, task, automatic)?
+    } else {
+        resume::launch_lock_except(store, task, automatic, ignore_holders)?
+    };
     if machines::pull::policy(store)?.tasks.contains_key(task) {
         return Err(format!("Task {task} is reserved for peer pickup in worker-pull.json").into());
     }
@@ -175,6 +181,15 @@ fn start(
         (None, model)
     };
     let agent = selected.as_ref().map_or(requested, |s| s.agent.as_str());
+    if overlord::capabilities(&base)
+        .ok()
+        .and_then(|caps| overlord::delivers(&caps, agent))
+        == Some(false)
+    {
+        eprintln!(
+            "Warning: {agent} cannot receive ac messages; main sees delivery:false and automatic repair may replace it"
+        );
+    }
     let slug = repository(&view, &json!(task))?;
     if resume.is_none()
         && slug == "ac"
@@ -371,6 +386,7 @@ pub fn run(args: &[String]) -> Result<()> {
             [key, name, task, agent, target],
             false,
             None,
+            &[],
         )
         .map_err(|failure| failure.message)?,
         ["start", store, endpoint, key, name, task, target] => start(
@@ -379,6 +395,7 @@ pub fn run(args: &[String]) -> Result<()> {
             [key, name, task, "", target],
             false,
             None,
+            &[],
         )
         .map_err(|failure| failure.message)?,
         ["pass", store, endpoint, key, name] => {

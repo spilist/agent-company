@@ -305,6 +305,98 @@ fn reported_failure_restarts(conflict: bool) {
     assert_eq!(stand.posts(201).len(), 1);
 }
 
+#[test]
+fn an_unreachable_slot_holder_does_not_block_one_exact_repair_worker() {
+    let (mut w, stand, root) = fixture();
+    let project = project(&root, "Reported work");
+    let oid = Command::new("git")
+        .arg("-C")
+        .arg(&project)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .unwrap();
+    let commit = String::from_utf8(oid.stdout).unwrap().trim().to_owned();
+    git(&project, &["commit", "--quiet", "--allow-empty", "--message", "Newer main"]);
+    let picked = prepare(&w, &root, &project, "Repair unreachable");
+    let claim = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["slot", "claim"])
+        .arg(&project)
+        .arg("old-worker")
+        .env("AC_SLOTS", root.join("slots"))
+        .env("AC_SLOT_COUNT", "5")
+        .output()
+        .unwrap();
+    assert!(claim.status.success());
+    let old_cwd = root.join("slots/1");
+    let tree = old_cwd.join("tree");
+    let files = tree.join(".worker/.ac");
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(
+        files.join("worker.json"),
+        json!({"task":TASK,"agent":"codex","pane":"%4","pid":77,"started":5,"cwd":old_cwd,"seat_start":false})
+            .to_string(),
+    )
+    .unwrap();
+    w.apply(
+        "old-report",
+        "old-worker",
+        json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":picked["result"]["key"],
+            "summary":"Reported","evidence":[{"reference":"fixture","observation":"Committed"}],"commit":commit}),
+    );
+    w.stop();
+    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    let provider = root.join("repair-provider");
+    crate::process_support::fixture(&provider, "case-unit");
+    let base = "b".repeat(40);
+    let state = json!({"exists":true,"head":commit,"base":base,"conflict":true,
+        "tested_head":null,"tested_base":null,"tested_merge":null,"ci":null});
+    std::fs::write(root.join("landing-state"), state.to_string()).unwrap();
+    let new_cwd = root.join("slots/2");
+    stand.set(vec![
+        pane(
+            "%4",
+            "codex",
+            "old-worker",
+            "working",
+            json!({"session_id":"old-worker","pid":77,"started":5,"cwd":old_cwd,"delivery":"none"}),
+        ),
+        pane(
+            "%5",
+            "shell",
+            "",
+            "running",
+            json!({"session_id":null,"pid":77,"started":5,"cwd":new_cwd}),
+        ),
+    ]);
+    w.start();
+    let (_, record) = super::super::worker_helpers::worker_record(&stand, TASK);
+    assert_eq!(record["resume_report"], "ws-old-report");
+    assert_eq!(record["resume_trigger"], resumed_trigger(&w, TASK));
+    stand.rounds();
+    assert_eq!(stand.posts(201).len(), 1, "only the replacement window opens");
+    let resumed = w.show();
+    let old = resumed["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "old-worker")
+        .unwrap();
+    assert_eq!(old["engine"], "codex");
+    assert!(resumed["grants"].as_array().unwrap().iter().any(|g| g["id"] == "old-grant"));
+}
+
+fn resumed_trigger(w: &Workspace, task: &str) -> String {
+    w.show()["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["thread"] == task && c["actor"] == "z-main" && c["id"].as_str().is_some_and(|id| id.starts_with("repair-")))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
 fn grant_live(w: &Workspace, grant: &str) -> bool {
     w.show()["grants"]
         .as_array()
