@@ -172,11 +172,11 @@ pub(super) fn direct_model(
     explicit: Option<&str>,
     entry_model: Option<&str>,
 ) -> Result<Option<String>> {
-    if worker.name == "opencode" && named {
-        if explicit.is_some() {
-            return Err("OpenCode direct starts do not accept --model in this slice; omit MODEL or use the CLI-scoped pair".into());
-        }
+    if worker.name == "opencode" && explicit.is_none() {
         return Ok(None);
+    }
+    if worker.name == "opencode" && named {
+        return Err("OpenCode direct starts do not accept --model in this slice; omit MODEL or use the CLI-scoped pair".into());
     }
     named_model(worker, explicit, entry_model)
 }

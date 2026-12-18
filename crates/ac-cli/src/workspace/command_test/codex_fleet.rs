@@ -370,7 +370,16 @@ fn direct_named_opencode_start_ignores_pair_environment_and_refuses_model() {
     assert_eq!(record["worker_profile"], "-");
     let name = entry_name(&stand);
     fs::write(root.join("slots/1/tree/go"), "").unwrap();
-    let output = enter(&root, &name);
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["worker", "enter", &name])
+        .env_clear()
+        .env("AC_SLOTS", root.join("slots"))
+        .env("HOME", root.join("wrong"))
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env("SHELL", "/bin/cat")
+        .env("TMUX_PANE", "%5")
+        .output()
+        .unwrap();
     assert!(output.status.success(), "{output:?}");
     let seen = fs::read_to_string(root.join("slots/1/tree/seen")).unwrap();
     let argv: Vec<_> = seen.lines().skip(1).collect();
@@ -404,5 +413,69 @@ fn malformed_worker_config_blocks_a_logged_out_cli_before_a_window() {
     assert!(said.contains("while parsing"), "{said}");
     assert!(!said.contains("no checkout"), "{said}");
     assert!(stand.posts(201).is_empty());
+    w.stop();
+}
+
+#[test]
+fn discovery_direct_opencode_start_ignores_pair_environment() {
+    let (mut w, root, stand) = setup();
+    let bin = root.join("node/v24/bin");
+    fs::write(bin.join("opencode"), AGENT).unwrap();
+    fs::set_permissions(bin.join("opencode"), PermissionsExt::from_mode(0o755)).unwrap();
+    let auth = root.join(".local/share/opencode");
+    fs::create_dir_all(&auth).unwrap();
+    fs::write(
+        auth.join("auth.json"),
+        r#"{"opencode-go":{"key":"opencode-test-key"}}"#,
+    )
+    .unwrap();
+    stand.extensions(vec![
+        json!({"id":"opencode","kind":"agent","builtin":true,"enabled":true,"missing_requires":[]}),
+    ]);
+    w.start();
+    seat_loop::ready_task(&w);
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"pid":77,"started":5,"cwd":root.join("slots/1/tree")}),
+    )]);
+    let mut started = ac(&root, &["worker", "start"]);
+    started
+        .arg(&w.store)
+        .arg(&w.endpoint)
+        .arg(w.credential(STARTER))
+        .args(["probe", TASK, "opencode", "%1"])
+        .env_remove("AC_WORKER_AGENTS")
+        .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/a-free")
+        .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/a");
+    let started = started.output().unwrap();
+    assert!(started.status.success(), "{started:?}");
+    assert!(
+        !String::from_utf8_lossy(&started.stderr)
+            .contains("cannot receive ac messages in this start mode"),
+        "{started:?}"
+    );
+    let (_, record) = super::super::delivery::worker_helpers::worker_record(&stand, TASK);
+    assert_eq!(record["agent"], "opencode");
+    assert!(record["model"].is_null(), "{record}");
+    let name = entry_name(&stand);
+    fs::write(root.join("slots/1/tree/go"), "").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["worker", "enter", &name])
+        .env_clear()
+        .env("AC_SLOTS", root.join("slots"))
+        .env("HOME", root.join("wrong"))
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env("SHELL", "/bin/cat")
+        .env("TMUX_PANE", "%5")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let seen = fs::read_to_string(root.join("slots/1/tree/seen")).unwrap();
+    let argv: Vec<_> = seen.lines().skip(1).collect();
+    assert!(argv.contains(&"--standalone"), "{argv:?}");
+    assert!(!argv.contains(&"--model"), "{argv:?}");
     w.stop();
 }
