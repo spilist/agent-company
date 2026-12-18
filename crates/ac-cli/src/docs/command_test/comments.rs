@@ -161,6 +161,8 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
             "// svelte-ignore a_rule and why",
         ),
         ("export const y = x! / 2; // two", "// two"),
+        ("if (x) /\"/.test(x); // two", "// two"),
+        ("while (x) /re/.test(x); // two", "// two"),
     ] {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
@@ -186,6 +188,8 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         "<style>\n  /* why */\n</style>\n",
         "<b onclick={() => {\n  x++; // why\n}}>{#if x}{x}{/if}</b>\n",
         "<b>{#if x}{x}{/if}{x /* why */}</b>\n",
+        "<scripture/>\n<!-- why -->\n",
+        "<styleish/>\n<!-- why -->\n",
     ] {
         tree.write("web/src/P.svelte", &format!("{PAGE}{added}"));
         tree.refused("web/src/P.svelte [comment.new] 1 web comment lines");

@@ -26,7 +26,8 @@ The base is `--base REV` or the one the [source check](sources.rs#base) uses: th
 Without a base every comment line counts as new, so a checkout whose history cannot be read is refused while it holds any.
 The run prints the totals by kind and, for each compared file, how its count changed, so a reviewer can tick removed comments against the commit that says where their knowledge went.
 A [scanner](comments/scan.rs) outside the proof finds the comments: it skips string, character, template and regular-expression literals and reads Svelte markup for `<!-- -->` and inside each `{...}` expression.
-It takes a `/` after `)` for division, so a regular expression written there can hide a comment on its line.
+It reads `<script` and `<style` only when the tag name ends there.
+It takes `/` after the condition of `if`, `while`, `for`, `with` or `catch` for a regular expression and any other `/` after `)` for division, so a regular expression elsewhere after `)` can hide a comment on its line.
 Only the extensions above are read: SQL, TOML, YAML and shell comments are not, nor is TypeScript outside `web/`.
 Prose moved into a string constant, a test name or another attribute argument, such as `note = "..."` of `deprecated` or the text of `must_use`, is not seen and is left to review.
 Reverting a commit that removed comments adds their lines back and is refused, so such a change is repaired forward or checked with `--base`.

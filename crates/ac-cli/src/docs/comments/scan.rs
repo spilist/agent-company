@@ -123,6 +123,27 @@ impl Scan<'_> {
             .map_or(self.bytes.len(), |offset| self.at + offset)
     }
 
+    fn boundary(&self, at: usize, name: &str) -> bool {
+        self.bytes
+            .get(at + name.len())
+            .is_none_or(|byte| byte.is_ascii_whitespace() || *byte == b'>' || *byte == b'/')
+    }
+
+    fn tag(&self, name: &str) -> bool {
+        self.starts(name) && self.boundary(self.at, name)
+    }
+
+    fn find_tag(&self, name: &str) -> usize {
+        let mut from = self.at;
+        while from + name.len() <= self.bytes.len() {
+            if self.bytes[from..].starts_with(name.as_bytes()) && self.boundary(from, name) {
+                return from;
+            }
+            from += 1;
+        }
+        self.bytes.len()
+    }
+
     fn skip_past(&mut self, word: &str) {
         self.at = (self.find(word) + word.len()).min(self.bytes.len());
     }
@@ -269,6 +290,35 @@ impl Scan<'_> {
         if last == b'\n' || b"(,=:[!&|?{};+-*%<>~^".contains(&last) {
             return true;
         }
+        if last == b')' {
+            let mut depth = 0usize;
+            for (index, byte) in before.iter().enumerate().rev() {
+                match byte {
+                    b')' => depth += 1,
+                    b'(' => {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            let open = &before[..index];
+                            let end = open
+                                .iter()
+                                .rposition(|byte| !matches!(byte, b' ' | b'\t'))
+                                .map_or(0, |last| last + 1);
+                            let word = open[..end]
+                                .rsplit(|byte| {
+                                    !byte.is_ascii_alphanumeric() && *byte != b'_' && *byte != b'$'
+                                })
+                                .next()
+                                .unwrap_or(b"");
+                            return ["if", "while", "for", "with", "catch"]
+                                .iter()
+                                .any(|keyword| keyword.as_bytes() == word);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            return false;
+        }
         let word = before
             .rsplit(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_' && *byte != b'$')
             .next()
@@ -320,7 +370,7 @@ impl Scan<'_> {
         let mut holes: Vec<usize> = Vec::new();
         let mut depth = 1usize;
         while self.at < self.bytes.len() {
-            if stop == Stop::Tag && self.starts("</script") {
+            if stop == Stop::Tag && self.tag("</script") {
                 return;
             }
             if self.starts("//") {
@@ -388,12 +438,12 @@ impl Scan<'_> {
                 let from = self.at;
                 self.skip_past("-->");
                 self.found.push((from, self.at, false));
-            } else if self.starts("<script") {
+            } else if self.tag("<script") {
                 self.skip_past(">");
                 self.script(Stop::Tag);
-            } else if self.starts("<style") {
+            } else if self.tag("<style") {
                 self.skip_past(">");
-                self.style(self.find("</style"));
+                self.style(self.find_tag("</style"));
             } else if self.starts("{") {
                 self.at += 1 + usize::from(
                     self.bytes
