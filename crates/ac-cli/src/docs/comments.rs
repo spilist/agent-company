@@ -1,51 +1,154 @@
-mod scan;
+mod node;
 
 use super::{Report, Violation, generated, length};
-use scan::Language;
+use ra_ap_rustc_lexer::{FrontmatterAllowed, TokenKind, tokenize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
 };
 
-pub const KINDS: [&str; 9] = [
-    "rust", "rust-doc", "web", "lean", "lean-doc", "tla", "sql", "shell", "config",
-];
+pub const KINDS: [&str; 3] = ["rust", "rust-doc", "web"];
 
-type Lines = [Vec<String>; 9];
+type Lines = [Vec<String>; 3];
 
-fn language(path: &str) -> Option<Language> {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Kind {
+    Rust,
+    Ts,
+    Svelte,
+}
+
+fn language(path: &str) -> Option<Kind> {
     if path.starts_with("vendor/") || length::generated(path) {
         return None;
     }
-    if path.starts_with(".githooks/") {
-        return Some(Language::Shell);
+    if path.ends_with(".rs") {
+        return Some(Kind::Rust);
     }
-    let web = path.starts_with("web/");
-    match path.rsplit_once('.')?.1 {
-        "rs" => Some(Language::Rust),
-        "lean" => Some(Language::Lean),
-        "tla" => Some(Language::Tla),
-        "cfg" => Some(Language::Model),
-        "ts" | "mts" | "cts" | "js" | "mjs" | "cjs" if web => Some(Language::Script),
-        "svelte" if web => Some(Language::Svelte),
-        "html" if web => Some(Language::Html),
-        "css" if web => Some(Language::Style),
-        "sql" => Some(Language::Sql),
-        "sh" => Some(Language::Shell),
-        "yml" | "yaml" => Some(Language::Config),
-        "toml" => Some(Language::Toml),
-        _ => None,
+    if !path.starts_with("web/src/") {
+        return None;
     }
+    if path.ends_with(".ts") {
+        return Some(Kind::Ts);
+    }
+    if path.ends_with(".svelte") {
+        return Some(Kind::Svelte);
+    }
+    None
 }
 
-fn read(language: Language, bytes: &[u8]) -> Lines {
+struct Token<'a> {
+    kind: TokenKind,
+    text: &'a str,
+    start: usize,
+}
+
+fn rust_lines(text: &str) -> Lines {
     let mut lines = Lines::default();
-    let directives = generated::comment_directives();
-    for (kind, line) in scan::lines(language, &String::from_utf8_lossy(bytes), &directives) {
-        lines[kind].push(line);
+    let mut tokens = Vec::new();
+    let mut offset = 0usize;
+    for token in tokenize(text, FrontmatterAllowed::No) {
+        let end = offset + token.len as usize;
+        tokens.push(Token {
+            kind: token.kind,
+            text: &text[offset..end],
+            start: offset,
+        });
+        offset = end;
+    }
+    let mut index = 0usize;
+    while index < tokens.len() {
+        match tokens[index].kind {
+            TokenKind::LineComment { doc_style } | TokenKind::BlockComment { doc_style, .. } => {
+                let kind = usize::from(doc_style.is_some());
+                for line in tokens[index].text.split('\n') {
+                    lines[kind].push(line.trim().to_owned());
+                }
+                index += 1;
+            }
+            TokenKind::Pound => {
+                let mut next = index + 1;
+                while next < tokens.len() && tokens[next].kind == TokenKind::Whitespace {
+                    next += 1;
+                }
+                let inner = tokens.get(next).is_some_and(|t| t.kind == TokenKind::Bang);
+                if inner {
+                    next += 1;
+                    while next < tokens.len() && tokens[next].kind == TokenKind::Whitespace {
+                        next += 1;
+                    }
+                }
+                if !tokens
+                    .get(next)
+                    .is_some_and(|t| t.kind == TokenKind::OpenBracket)
+                {
+                    index += 1;
+                    continue;
+                }
+                let mut depth = 0usize;
+                let mut end = next;
+                while end < tokens.len() {
+                    match tokens[end].kind {
+                        TokenKind::OpenBracket => depth += 1,
+                        TokenKind::CloseBracket => {
+                            depth = depth.saturating_sub(1);
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                    end += 1;
+                }
+                let close = end.min(tokens.len().saturating_sub(1));
+                let prose = (next + 1..close).any(|j| {
+                    let is_name = tokens[j].kind == TokenKind::Ident
+                        && matches!(tokens[j].text, "doc" | "reason");
+                    if !is_name {
+                        return false;
+                    }
+                    let mut eq = j + 1;
+                    while eq < close && tokens[eq].kind == TokenKind::Whitespace {
+                        eq += 1;
+                    }
+                    if !tokens.get(eq).is_some_and(|t| t.kind == TokenKind::Eq) {
+                        return false;
+                    }
+                    let mut value = eq + 1;
+                    while value < close && tokens[value].kind == TokenKind::Whitespace {
+                        value += 1;
+                    }
+                    tokens.get(value).is_some_and(|token| {
+                        matches!(
+                            token.kind,
+                            TokenKind::Literal {
+                                kind: ra_ap_rustc_lexer::LiteralKind::Str { .. }
+                                    | ra_ap_rustc_lexer::LiteralKind::RawStr { .. },
+                                ..
+                            }
+                        )
+                    })
+                });
+                if prose {
+                    let from = tokens[index].start;
+                    let to = tokens[close].start + tokens[close].text.len();
+                    for line in text[from..to].split('\n') {
+                        lines[1].push(line.trim().to_owned());
+                    }
+                    index = close + 1;
+                } else {
+                    index += 1;
+                }
+            }
+            _ => index += 1,
+        }
     }
     lines
+}
+
+fn read_rust(bytes: &[u8]) -> Lines {
+    rust_lines(&String::from_utf8_lossy(bytes))
 }
 
 fn names(listing: Vec<u8>) -> BTreeSet<String> {
@@ -92,20 +195,37 @@ pub fn check(root: &Path, base: Option<&str>, walked: &[PathBuf]) -> io::Result<
             .collect(),
     };
     let mut now = BTreeMap::new();
-    let mut totals = [0usize; 9];
+    let mut web_input = Vec::new();
     for name in &present {
-        let Some(language) = language(name) else {
+        let Some(kind) = language(name) else {
             continue;
         };
-        let lines = match fs::read(root.join(name)) {
-            Ok(bytes) => read(language, &bytes),
+        let bytes = match fs::read(root.join(name)) {
+            Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         };
+        if kind == Kind::Rust {
+            now.insert(name.clone(), read_rust(&bytes));
+        } else {
+            web_input.push((
+                name.clone(),
+                kind,
+                String::from_utf8_lossy(&bytes).into_owned(),
+            ));
+        }
+    }
+    let directives = generated::comment_directives();
+    let web_now = node::web_results(root, &web_input)?;
+    for (name, kind, _) in &web_input {
+        let comments = web_now.get(name).cloned().unwrap_or_default();
+        now.insert(name.clone(), node::web_lines(*kind, comments, &directives));
+    }
+    let mut totals = [0usize; 3];
+    for lines in now.values() {
         for kind in 0..KINDS.len() {
             totals[kind] += lines[kind].len();
         }
-        now.insert(name.clone(), lines);
     }
     println!(
         "comments: {}",
@@ -136,13 +256,34 @@ pub fn check(root: &Path, base: Option<&str>, walked: &[PathBuf]) -> io::Result<
             )?;
             let known = listed(root, &["ls-tree", "-r", "--name-only", "-z", rev])?;
             touched.extend(now.keys().filter(|name| !known.contains(*name)).cloned());
+            let mut previous = BTreeMap::new();
+            let mut base_web = Vec::new();
             for name in &touched {
-                let Some(language) = language(name) else {
+                let Some(kind) = language(name) else {
                     continue;
                 };
-                let was = length::git_output(root, &["show", &format!("{rev}:./{name}")])
-                    .map(|bytes| read(language, &bytes))
+                let bytes = length::git_output(root, &["show", &format!("{rev}:./{name}")])
                     .unwrap_or_default();
+                if kind == Kind::Rust {
+                    previous.insert(name.clone(), read_rust(&bytes));
+                } else {
+                    base_web.push((
+                        name.clone(),
+                        kind,
+                        String::from_utf8_lossy(&bytes).into_owned(),
+                    ));
+                }
+            }
+            let web_base = node::web_results(root, &base_web)?;
+            for (name, kind, _) in &base_web {
+                let comments = web_base.get(name).cloned().unwrap_or_default();
+                previous.insert(name.clone(), node::web_lines(*kind, comments, &directives));
+            }
+            for name in &touched {
+                if language(name).is_none() {
+                    continue;
+                }
+                let was = previous.remove(name).unwrap_or_default();
                 let is = now.get(name).cloned().unwrap_or_default();
                 for kind in 0..KINDS.len() {
                     if was[kind].len() != is[kind].len() {

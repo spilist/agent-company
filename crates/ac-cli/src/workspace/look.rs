@@ -156,6 +156,10 @@ fn key_text(ac: &Path, copy: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+pub(crate) fn node_command() -> Command {
+    Command::new("node")
+}
+
 pub fn run(args: &[&str]) -> Result<()> {
     match args {
         [store, out @ ..] if out.len() <= 1 => look(store, out.first().copied()),
@@ -281,7 +285,7 @@ pub(super) fn serve_and_capture(
         let web = web_dir(fixture.map(|f| f.checkout))?;
         fs::create_dir_all(out)?;
         let measurements = scratch.join("measurements.json");
-        let mut driver = Command::new("node");
+        let mut driver = node_command();
         driver
             .arg(web.join("playwright.config.ts"))
             .current_dir(&web)

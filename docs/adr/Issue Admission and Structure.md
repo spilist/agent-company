@@ -38,17 +38,15 @@ Judge generated output by reproducibility and build/runtime cost.
 Owned code uses names, structure, contracts, and necessary machine annotations instead of explanatory comments.
 A machine annotation is text that a compiler, formatter, linter, generator or test runner reads and acts on.
 Rust attributes such as `#[allow(...)]`, `#[rustfmt::skip]` and `#[cfg(test)]` are annotations and are not comments; an attribute that carries `doc = "..."` or `reason = "..."` is a documentation comment in another spelling.
-In TypeScript, JavaScript and Svelte a comment is an annotation only on the line where it begins with one of these tool directives: `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`, `@ts-check`, `oxlint-disable`, `oxlint-enable`, `svelte-ignore`, `@vite-ignore` or `<reference`.
+In TypeScript and Svelte under `web/src` a comment is an annotation only on the line where it begins with one of these tool directives: `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck`, `@ts-check`, `oxlint-disable`, `oxlint-enable`, `svelte-ignore`, `@vite-ignore` or `<reference`.
 The directive is read only in the comment form its tool reads: the TypeScript, oxlint and Vite directives in a line or block comment, `svelte-ignore` in an HTML comment, and `<reference` in a triple-slash comment; a CSS comment is never an annotation.
 The oxlint directives also have the `-line` and `-next-line` forms.
 The oxlint directives may be followed by comma-separated rule names, the Svelte directive by whitespace-separated rule names, and the reference by one attribute; any other spelling of the line makes it explanatory.
 Rule names are not checked to exist, so a line naming a rule its tool does not read is still unread by the gate and review rejects unused directives.
-A `#!` interpreter line at the start of a shell script is a machine annotation.
-In a TLA+ model configuration the first-line mark `\* violates INVARIANT`, which verification reads, is the one annotation.
 A mark no tool reads, such as `@recovery`, is an explanatory comment.
-A file is generated, and not owned code, when it is called `generated.rs`, is in its generator's output list or is a TLA+ module under `spec/generated`.
+A file is generated, and not owned code, when it is called `generated.rs` or is in its generator's output list.
 Every other comment is explanatory, and so is each further line of a directive's comment.
-Documentation comments (`///`, `//!`, `/** */`, and Lean's `/-- -/` and `/-! -/`) are counted in kinds of their own, so a comment cannot survive by gaining a slash: no crate here is published and no generator reads them.
+Documentation comments (`///`, `//!`, `/** */`) are counted in kinds of their own, so a comment cannot survive by gaining a slash: no crate here is published and no generator reads them.
 Intent stays beside the code in the contract of its folder or the document that owns the behaviour, which names the declaration it explains with a link such as `[refresh](store/prior.rs#refresh)`; for Rust and TypeScript awiki resolves the fragment to a declaration and fails verification when that declaration is gone.
 The [document contract](<../../crates/ac-cli/src/docs/Document Contract.md>) owns how verification finds comments and refuses new ones; a removed comment's knowledge moves to a name, a contract sentence or a test, and the commit that removes it says where.
 Preserve legal notices and upstream attribution, and reuse proven tools, SDKs, libraries, and operating-system facilities.
