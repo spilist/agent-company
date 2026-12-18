@@ -123,7 +123,7 @@ impl Workspace {
             server.env("AC_LANDING_MANAGED_INSTALL", "1");
             server.env("AC_LANDING_REVIEW_CMD", root.join("builtin-bin/reviewer"));
             server.env("AC_LANDING_SYSTEMD_RUN", root.join("fake-systemd-run"));
-            server.env("AC_LANDING_SYSTEMCTL", root.join("fake-systemctl"));
+            server.env("AC_LANDING_SYSTEMCTL", root.join("unit-status"));
             server.env("AC_STORE", &self.store);
             server.env("AC_SLOTS", root.join("builtin-slots"));
             server.env("AC_SLOT_COUNT", "5");
@@ -135,7 +135,6 @@ impl Workspace {
                 if root.join("queue-handoff").exists() {
                     server.env("AC_LANDING_KEY", self.credential("worker-a"));
                 }
-                server.env("AC_LANDING_SYSTEMCTL", root.join("unit-status"));
             }
             if root.join("builtin-delayed").exists() {
                 server.env("AC_LANDING_PROVIDER_SECONDS", "1");
@@ -165,7 +164,7 @@ impl Workspace {
             );
             server.env(
                 "AC_LANDING_SYSTEMCTL",
-                self.directory.path().join("fake-systemctl"),
+                self.directory.path().join("unit-status"),
             );
             server.env("AC_STORE", &self.store);
             let path = format!(

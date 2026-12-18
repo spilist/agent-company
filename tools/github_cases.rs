@@ -88,6 +88,12 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
     let base = &config["base"];
     let merges = scenario["merges"].as_object().unwrap();
     let single = merges.len() == 1;
+    let retry_head = scenario["cancel"].as_str();
+    let (conclusion, failed_job) = match mode {
+        1 => ("failure", Some("run tests")),
+        _ if retry_head.is_some() && state["reruns"] == 0 => ("cancelled", Some("runner")),
+        _ => ("success", None),
+    };
     let pull = |pr: &Value| {
         let merged = pr["merged"] == true;
         let sha = if merged {
@@ -104,13 +110,10 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
           "base":{"ref":"main","sha":sha,"repo":repo}})
     };
     let result = match args {
-        ["run", "view", id, ..] => match (mode, *id) {
-            (_, "999") => json!({"jobs":[]}),
-            (1 | 3, _) => {
-                json!({"jobs":[{"name":if mode==1{"run tests"}else{"runner"},"conclusion":"failure"}]})
-            }
-            _ => json!({"jobs":[]}),
-        },
+        ["run", "view", "20", ..] if failed_job.is_some() => {
+            json!({"jobs":[{"name":failed_job,"conclusion":"failure"}]})
+        }
+        ["run", "view", ..] => json!({"jobs":[]}),
         ["run", "rerun", ..] => {
             assert!(args.contains(&"--failed"));
             state["reruns"] = json!(state["reruns"].as_u64().unwrap() + 1);
@@ -136,12 +139,7 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
                     head
                 };
                 let mut runs = json!([{"headSha":first,"status":"completed","conclusion":"success","databaseId":10,"workflowDatabaseId":1}]);
-                if single {
-                    let conclusion = match mode {
-                        1 => "failure",
-                        3 if state["reruns"] == 0 => "cancelled",
-                        _ => "success",
-                    };
+                if single || retry_head == Some(head) {
                     runs.as_array_mut().unwrap().push(json!({"headSha":head,"status":"completed","conclusion":conclusion,"databaseId":20,"workflowDatabaseId":1}));
                 }
                 runs
@@ -259,14 +257,15 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
                     assert_eq!(request["sha"], pr["head"]);
                     assert_eq!(request["merge_method"], "merge");
                     assert!(
-                        matches!(mode, 0 | 3),
+                        mode == 0,
                         "failed, red, conflict or blocked review must not merge"
                     );
                     assert_eq!(pr["merged"], false, "double merge");
                     let sha = merges[pr["head"].as_str().unwrap()].as_str().unwrap();
                     pr["merged"] = json!(true);
                     save(&state);
-                    git(&["update-ref", "refs/heads/main", sha]);
+                    let tip = scenario["advance"][sha].as_str().unwrap_or(sha);
+                    git(&["update-ref", "refs/heads/main", tip]);
                     json!({"merged":true,"sha":sha})
                 }
                 _ => panic!("unexpected method and path {method} {path}"),

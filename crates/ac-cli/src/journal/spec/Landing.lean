@@ -370,14 +370,16 @@ theorem sha_already_failing_waits (f : ShaFacts) (present : f.present = true)
 theorem sha_infra_reruns_once (f : ShaFacts) (present : f.present = true)
     (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
     (review : f.reviewBlocked = false) (passed : f.reviewPassed = true) (current : f.current = true)
-    (infra : infraFailure f.ci = true) (attempted : f.rerunAttempted = false) : shaAction f = .rerun := by
-  simp [shaAction, present, unmerged, notMerging, clean, review, passed, current, infra, attempted]
+    (infra : infraFailure f.ci = true) :
+    shaAction f = if f.rerunAttempted then .retry else .rerun := by
+  cases h : f.rerunAttempted <;> simp [shaAction, present, unmerged, notMerging, clean, review, passed, current, infra, h]
 
-theorem sha_exhausted_infra_retries (f : ShaFacts) (present : f.present = true)
-    (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
-    (review : f.reviewBlocked = false) (passed : f.reviewPassed = true) (current : f.current = true)
-    (infra : infraFailure f.ci = true) (attempted : f.rerunAttempted = true) : shaAction f = .retry := by
-  simp [shaAction, present, unmerged, notMerging, clean, review, passed, current, infra, attempted]
+theorem sha_rerun_irrelevant_when_settled (f : ShaFacts) (attempted : Bool)
+    (settled : f.merged = true ∨ infraFailure f.ci = false) :
+    shaAction { f with rerunAttempted := attempted } = shaAction f := by
+  rcases settled with merged | checked
+  · simp [shaAction, merged]
+  · simp [shaAction, checked]
 
 theorem sha_test_failure_retries_without_rerun (f : ShaFacts) (present : f.present = true)
     (unmerged : f.merged = false) (notMerging : f.merging = false) (clean : f.conflict = false)
