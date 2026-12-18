@@ -209,6 +209,8 @@ impl Workspace {
             .arg(&self.store)
             .arg(&assets)
             .args(["127.0.0.1:0", "https://workspace.test"])
+            .arg("--exit-on-stdin-close")
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(std::fs::File::create(&log).unwrap())
             .spawn()
