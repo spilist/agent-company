@@ -93,6 +93,8 @@ fn a_new_rust_comment_is_refused_in_every_form_and_against_every_base() {
     tree.refused("a.rs [comment.new] 1 rust-doc comment lines");
     for attribute in [
         "#[doc = \"why\"]",
+        "# [doc = \"why\"]",
+        "#! [doc = \"why\"]",
         "#[cfg_attr(all(), doc = \"why\")]",
         "#[allow(dead_code, reason = \"why\")]",
     ] {
@@ -135,7 +137,7 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
     tree.write(
         "web/src/x.ts",
         &format!(
-            "{SCRIPT}// @ts-expect-error\n// oxlint-disable-next-line no-console, no-alert\nexport const y: number = `//${{'//'}}//` + \"https://x\" + String(/[/]\\/\\//);\nexport const z = y++ / 2 + (y) / 2;\n"
+            "{SCRIPT}/// <reference path=\"x\" />\n// @ts-expect-error\n// oxlint-disable-next-line no-console, no-alert\nexport const y: number = `//${{'//'}}//` + \"https://x\" + String(/[/]\\/\\//);\nexport const z = y++ / 2 + (y) / 2;\n"
         ),
     );
     tree.accepted("tool directives and comment markers inside literals");
@@ -163,6 +165,14 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         ("export const y = x! / 2; // two", "// two"),
         ("if (x) /\"/.test(x); // two", "// two"),
         ("while (x) /re/.test(x); // two", "// two"),
+        ("for await (x of y) /\"/.test(x); // two", "// two"),
+        ("yield /\"/.test(x); // two", "// two"),
+        ("await /\"/.test(x); // two", "// two"),
+        ("x instanceof /\"/; // two", "// two"),
+        ("const o = {} / 2; // two", "// two"),
+        ("if (x) {} /\"/.test(x); // two", "// two"),
+        ("/// @ts-ignore", "/// @ts-ignore"),
+        ("// / @ts-ignore", "// / @ts-ignore"),
     ] {
         tree.write("web/src/x.ts", &format!("{SCRIPT}{added}\n"));
         tree.refused(&format!("the first being `{first}`"));
@@ -186,10 +196,15 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         "<!-- why -->\n",
         "<script module>\n  // why\n</script>\n",
         "<style>\n  /* why */\n</style>\n",
+        "<style>\n  /* @ts-ignore */\n</style>\n",
         "<b onclick={() => {\n  x++; // why\n}}>{#if x}{x}{/if}</b>\n",
         "<b>{#if x}{x}{/if}{x /* why */}</b>\n",
         "<scripture/>\n<!-- why -->\n",
         "<styleish/>\n<!-- why -->\n",
+        "<p title=\"<script>\">x</p>\n<!-- why -->\n",
+        "<p title=\"<style>\">x</p>\n<!-- why -->\n",
+        "<script data-x=\">\">\n  let x = 1;\n</script>\n<!-- why -->\n",
+        "<!-- @ts-ignore -->\n",
     ] {
         tree.write("web/src/P.svelte", &format!("{PAGE}{added}"));
         tree.refused("web/src/P.svelte [comment.new] 1 web comment lines");
@@ -199,6 +214,11 @@ fn a_new_web_or_specification_comment_is_refused_and_a_tool_directive_is_not() {
         (
             "web/src/t.css",
             "a { content: \"/* no */\"; } /* why */\n",
+            "web",
+        ),
+        (
+            "web/src/d.css",
+            "a { color: red; } /* @ts-ignore */\n",
             "web",
         ),
         ("web/static/s.js", "const s = '//'; // why\n", "web"),

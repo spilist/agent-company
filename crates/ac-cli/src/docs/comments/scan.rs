@@ -1,3 +1,5 @@
+mod web;
+
 use super::KINDS;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,10 +40,15 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
         KINDS.iter().position(|kind| *kind == name).unwrap()
     };
     let mut found = Vec::new();
-    for (from, to, doc) in scan.found {
+    for (from, to, doc, code) in scan.found {
         let comment = &text[from..to];
+        let opener = ["///", "//", "/*", "<!--", "--", "/-", "\\*", "(*"]
+            .into_iter()
+            .find(|opener| comment.starts_with(opener))
+            .unwrap_or("");
         let first = comment
-            .trim_start_matches(['/', '*', '<', '!', '-', '\\'])
+            .strip_prefix(opener)
+            .unwrap_or(comment)
             .lines()
             .next()
             .unwrap_or("");
@@ -67,20 +74,27 @@ pub fn lines(language: Language, text: &str, directives: &[String]) -> Vec<(usiz
             })
         };
         let directive = match language {
-            Language::Script | Language::Svelte | Language::Style => {
-                directives.iter().any(|word| match word.as_str() {
-                    "<reference" => {
-                        named == word && arguments.len() == 1 && arguments[0].contains("=\"")
-                    }
-                    "svelte-ignore" => named == word && rules(),
-                    word if word.starts_with("oxlint-") => {
-                        ["", "-line", "-next-line"]
-                            .iter()
-                            .any(|suffix| named.strip_suffix(suffix) == Some(word))
-                            && rules()
-                    }
-                    word => named == word && arguments.is_empty(),
-                })
+            Language::Script | Language::Svelte => {
+                let allowed = match (opener, code) {
+                    ("///", true) => named == "<reference",
+                    ("<!--", _) => named == "svelte-ignore",
+                    ("//" | "/*", true) => named != "<reference",
+                    _ => false,
+                };
+                allowed
+                    && directives.iter().any(|word| match word.as_str() {
+                        "<reference" => {
+                            named == word && arguments.len() == 1 && arguments[0].contains("=\"")
+                        }
+                        "svelte-ignore" => named == word && rules(),
+                        word if word.starts_with("oxlint-") => {
+                            ["", "-line", "-next-line"]
+                                .iter()
+                                .any(|suffix| named.strip_suffix(suffix) == Some(word))
+                                && rules()
+                        }
+                        word => named == word && arguments.is_empty(),
+                    })
             }
             Language::Model => named == "violates" && arguments.len() == 1,
             _ => false,
@@ -107,7 +121,7 @@ struct Scan<'a> {
     text: &'a str,
     bytes: &'a [u8],
     at: usize,
-    found: Vec<(usize, usize, bool)>,
+    found: Vec<(usize, usize, bool, bool)>,
 }
 
 impl Scan<'_> {
@@ -123,38 +137,17 @@ impl Scan<'_> {
             .map_or(self.bytes.len(), |offset| self.at + offset)
     }
 
-    fn boundary(&self, at: usize, name: &str) -> bool {
-        self.bytes
-            .get(at + name.len())
-            .is_none_or(|byte| byte.is_ascii_whitespace() || *byte == b'>' || *byte == b'/')
-    }
-
-    fn tag(&self, name: &str) -> bool {
-        self.starts(name) && self.boundary(self.at, name)
-    }
-
-    fn find_tag(&self, name: &str) -> usize {
-        let mut from = self.at;
-        while from + name.len() <= self.bytes.len() {
-            if self.bytes[from..].starts_with(name.as_bytes()) && self.boundary(from, name) {
-                return from;
-            }
-            from += 1;
-        }
-        self.bytes.len()
-    }
-
     fn skip_past(&mut self, word: &str) {
         self.at = (self.find(word) + word.len()).min(self.bytes.len());
     }
 
-    fn line_comment(&mut self, doc: bool) {
+    fn line_comment(&mut self, doc: bool, code: bool) {
         let end = self.find("\n");
-        self.found.push((self.at, end, doc));
+        self.found.push((self.at, end, doc, code));
         self.at = end;
     }
 
-    fn block_comment(&mut self, open: &str, close: &str, nested: bool, doc: bool) {
+    fn block_comment(&mut self, open: &str, close: &str, nested: bool, doc: bool, code: bool) {
         let from = self.at;
         self.at += open.len();
         let mut depth = 1usize;
@@ -169,7 +162,7 @@ impl Scan<'_> {
                 self.at += 1;
             }
         }
-        self.found.push((from, self.at, doc));
+        self.found.push((from, self.at, doc, code));
     }
 
     fn quoted(&mut self, quote: u8, one_line: bool) {
@@ -188,9 +181,37 @@ impl Scan<'_> {
         self.at = self.bytes.len();
     }
 
+    fn at_attribute(&self) -> bool {
+        if self.bytes.get(self.at) != Some(&b'#') {
+            return false;
+        }
+        let mut at = self.at + 1;
+        if self.bytes.get(at) == Some(&b'!') {
+            at += 1;
+        }
+        while self
+            .bytes
+            .get(at)
+            .is_some_and(|byte| byte.is_ascii_whitespace())
+        {
+            at += 1;
+        }
+        self.bytes.get(at) == Some(&b'[')
+    }
+
     fn doc_attribute(&mut self) -> bool {
         let from = self.at;
-        self.at += 1 + usize::from(self.bytes.get(self.at + 1) == Some(&b'!'));
+        self.at += 1;
+        if self.bytes.get(self.at) == Some(&b'!') {
+            self.at += 1;
+        }
+        while self
+            .bytes
+            .get(self.at)
+            .is_some_and(|byte| byte.is_ascii_whitespace())
+        {
+            self.at += 1;
+        }
         let mut outside = Vec::new();
         let mut depth = 0usize;
         while self.at < self.bytes.len() {
@@ -217,7 +238,7 @@ impl Scan<'_> {
                 .any(|window| b"[(,".contains(&window[0]) && window[1..] == **word)
         });
         if prose {
-            self.found.push((from, self.at, true));
+            self.found.push((from, self.at, true, false));
         } else {
             self.at = from;
         }
@@ -257,201 +278,14 @@ impl Scan<'_> {
         while self.at < self.bytes.len() {
             if self.starts("//") {
                 let doc = self.starts("//!") || (self.starts("///") && !self.starts("////"));
-                self.line_comment(doc);
+                self.line_comment(doc, false);
             } else if self.starts("/*") {
                 let doc = self.starts("/*!")
                     || (self.starts("/**") && !self.starts("/***") && !self.starts("/**/"));
-                self.block_comment("/*", "*/", true, doc);
-            } else if (self.starts("#[") || self.starts("#![")) && self.doc_attribute() {
+                self.block_comment("/*", "*/", true, doc, false);
+            } else if self.at_attribute() && self.doc_attribute() {
                 continue;
             } else if !self.rust_literal() {
-                self.at += 1;
-            }
-        }
-    }
-
-    fn regex_may_start(&self) -> bool {
-        let before = &self.bytes[..self.at];
-        let end = before
-            .iter()
-            .rposition(|byte| !matches!(byte, b' ' | b'\t'))
-            .map_or(0, |last| last + 1);
-        let before = &before[..end];
-        let Some(&last) = before.last() else {
-            return true;
-        };
-        let asserted = before.len() > 1
-            && last == b'!'
-            && (before[before.len() - 2].is_ascii_alphanumeric()
-                || b"_$)]".contains(&before[before.len() - 2]));
-        if asserted || before.ends_with(b"++") || before.ends_with(b"--") {
-            return false;
-        }
-        if last == b'\n' || b"(,=:[!&|?{};+-*%<>~^".contains(&last) {
-            return true;
-        }
-        if last == b')' {
-            let mut depth = 0usize;
-            for (index, byte) in before.iter().enumerate().rev() {
-                match byte {
-                    b')' => depth += 1,
-                    b'(' => {
-                        depth = depth.saturating_sub(1);
-                        if depth == 0 {
-                            let open = &before[..index];
-                            let end = open
-                                .iter()
-                                .rposition(|byte| !matches!(byte, b' ' | b'\t'))
-                                .map_or(0, |last| last + 1);
-                            let word = open[..end]
-                                .rsplit(|byte| {
-                                    !byte.is_ascii_alphanumeric() && *byte != b'_' && *byte != b'$'
-                                })
-                                .next()
-                                .unwrap_or(b"");
-                            return ["if", "while", "for", "with", "catch"]
-                                .iter()
-                                .any(|keyword| keyword.as_bytes() == word);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            return false;
-        }
-        let word = before
-            .rsplit(|byte| !byte.is_ascii_alphanumeric() && *byte != b'_' && *byte != b'$')
-            .next()
-            .unwrap_or(b"");
-        [
-            "return", "typeof", "case", "do", "else", "in", "of", "void", "delete", "throw",
-        ]
-        .iter()
-        .any(|keyword| keyword.as_bytes() == word)
-    }
-
-    fn regex(&mut self) {
-        self.at += 1;
-        let mut class = false;
-        while self.at < self.bytes.len() {
-            match self.bytes[self.at] {
-                b'\\' => self.at += 1,
-                b'[' => class = true,
-                b']' => class = false,
-                b'/' if !class => {
-                    self.at += 1;
-                    return;
-                }
-                b'\n' => return,
-                _ => {}
-            }
-            self.at += 1;
-        }
-    }
-
-    fn template(&mut self) -> bool {
-        while self.at < self.bytes.len() {
-            if self.starts("\\") {
-                self.at += 2;
-            } else if self.starts("`") {
-                self.at += 1;
-                return false;
-            } else if self.starts("${") {
-                self.at += 2;
-                return true;
-            } else {
-                self.at += 1;
-            }
-        }
-        false
-    }
-
-    fn script(&mut self, stop: Stop) {
-        let mut holes: Vec<usize> = Vec::new();
-        let mut depth = 1usize;
-        while self.at < self.bytes.len() {
-            if stop == Stop::Tag && self.tag("</script") {
-                return;
-            }
-            if self.starts("//") {
-                self.line_comment(false);
-                continue;
-            }
-            if self.starts("/*") {
-                self.block_comment("/*", "*/", false, false);
-                continue;
-            }
-            match self.bytes[self.at] {
-                quote @ (b'"' | b'\'') => self.quoted(quote, true),
-                b'`' => {
-                    self.at += 1;
-                    if self.template() {
-                        holes.push(0);
-                    }
-                }
-                b'{' => {
-                    match holes.last_mut() {
-                        Some(inner) => *inner += 1,
-                        None => depth += 1,
-                    }
-                    self.at += 1;
-                }
-                b'}' => {
-                    self.at += 1;
-                    match holes.last_mut() {
-                        Some(0) => {
-                            holes.pop();
-                            if self.template() {
-                                holes.push(0);
-                            }
-                        }
-                        Some(inner) => *inner -= 1,
-                        None => {
-                            depth = depth.saturating_sub(1);
-                            if stop == Stop::Brace && depth == 0 {
-                                return;
-                            }
-                        }
-                    }
-                }
-                b'/' if self.regex_may_start() => self.regex(),
-                _ => self.at += 1,
-            }
-        }
-    }
-
-    fn style(&mut self, end: usize) {
-        while self.at < end {
-            if self.starts("/*") {
-                self.block_comment("/*", "*/", false, false);
-            } else if let quote @ (b'"' | b'\'') = self.bytes[self.at] {
-                self.quoted(quote, true);
-            } else {
-                self.at += 1;
-            }
-        }
-    }
-
-    fn svelte(&mut self) {
-        while self.at < self.bytes.len() {
-            if self.starts("<!--") {
-                let from = self.at;
-                self.skip_past("-->");
-                self.found.push((from, self.at, false));
-            } else if self.tag("<script") {
-                self.skip_past(">");
-                self.script(Stop::Tag);
-            } else if self.tag("<style") {
-                self.skip_past(">");
-                self.style(self.find_tag("</style"));
-            } else if self.starts("{") {
-                self.at += 1 + usize::from(
-                    self.bytes
-                        .get(self.at + 1)
-                        .is_some_and(|byte| b"#/:@".contains(byte)),
-                );
-                self.script(Stop::Brace);
-            } else {
                 self.at += 1;
             }
         }
@@ -460,10 +294,10 @@ impl Scan<'_> {
     fn lean(&mut self) {
         while self.at < self.bytes.len() {
             if self.starts("--") {
-                self.line_comment(false);
+                self.line_comment(false, false);
             } else if self.starts("/-") {
                 let doc = self.starts("/--") || self.starts("/-!");
-                self.block_comment("/-", "-/", true, doc);
+                self.block_comment("/-", "-/", true, doc, false);
             } else if self.starts("'\\") {
                 self.quoted(b'\'', true);
             } else if self.starts("'\"'") {
@@ -479,9 +313,9 @@ impl Scan<'_> {
     fn tla(&mut self) {
         while self.at < self.bytes.len() {
             if self.starts("\\*") {
-                self.line_comment(false);
+                self.line_comment(false, false);
             } else if self.starts("(*") {
-                self.block_comment("(*", "*)", true, false);
+                self.block_comment("(*", "*)", true, false, false);
             } else if self.starts("\"") {
                 self.quoted(b'"', true);
             } else {

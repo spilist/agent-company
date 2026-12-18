@@ -146,7 +146,7 @@ See the [WebKit observations](<design/reviews/Phone Find Focus.md>) for the limi
 
 ## Looking at the installed build
 
-When the [installation check](Landing.md#install-the-held-merge) calls for broad visual coverage, main can photograph the installed build with this command.
+When the [installation check](Landing.md#install-the-held-merge) calls for broad visual coverage, main can photograph the installed build with this command so main sees the screens before the commander does.
 
 ```sh
 ac workspace look "$HOME/.local/share/agent-company" "/tmp/look-$(date +%F)"
@@ -160,6 +160,7 @@ SQLite may update reader marks in the shared WAL index (`journal.sqlite3-shm`).
 A capture folder inside the store is refused; its nearest existing ancestor is resolved before anything is created, so an alias such as `/var` for `/private/var` or a linked parent cannot hide one.
 Run it from the ac checkout after `cargo xtask web-bootstrap` (or set `AC_LOOK_WEB_DIR` to its `web` directory), since the capture script is `web/playwright.config.ts`.
 The disposable server uses a private home and runtime directory to keep the caller's [reply routes and pending markers](<design/reviews/Capture Reply Routes.md>) intact.
+An automatic queue comparison keeps the service's standard error and its own rule and capture output quiet, as the browser driver's output is, so only the comparison report reaches its reader.
 
 The [journal view](../web/Journal.md) renders persisted missions, tasks, reports and assessments; use `cargo xtask journal-view /path/to/store` after recording work.
 
