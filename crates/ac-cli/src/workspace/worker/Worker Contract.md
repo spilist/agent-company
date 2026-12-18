@@ -151,6 +151,11 @@ Then run `ac worker list` from a shell that exports the same two values and chec
 The free model must be `opencode/NAME-free` for the Go model `opencode-go/NAME`, without a `#variant`, because the configuration's default model drops variants.
 Without both, rotation excludes OpenCode.
 A named start such as `opencode:MODEL`, or `opencode` alone, which reads `AC_WORKER_MODEL_OPENCODE`, binds no account and bypasses the pair, the check and the Go reading.
+Before choosing the automatic OpenCode free route, ac reads its bound login's shared `~/.local/share/opencode/opencode.db` read-only for an `idle` session message with outcome `failed`, error type `provider.free-limit`, status `429` and a timestamp in the current UTC day.
+When such typed evidence exists, `freeRouteAvailable` removes the free route from the rotation candidate and `quotaAdmits` therefore requires a fresh positive Go reading and matching login for OpenCode; without that credit OpenCode is skipped and the rotation chooses another eligible CLI or refuses without starting a free worker.
+With verified Go credit, `Selected` records `free_exhausted`, and `goFirst` selects `Pair::go_config` at entry only when the same entry-time Go verification holds; the config pins `opencode-go/<name>` for both models and enables only `opencode-go` in a known-exhausted day.
+If entry-time Go verification fails for a known-exhausted start, `enter` writes a not-started status and refuses rather than running the free model.
+Without typed same-day evidence, including a missing table or unreadable database, the free-first pair and entry checks below are unchanged.
 
 Every automatic start runs with `OPENCODE_CONFIG_CONTENT` that pins `model` and `small_model` to the free model and sets `enabled_providers`.
 The [quota reader](rotation.rs) checks that the Go reading is fresh and every window has credit.
@@ -179,7 +184,7 @@ A peer from an older release sends no route and would run its built-in Go defaul
 A free route counts only for OpenCode, so a reading that claims one for another CLI still needs that CLI's quota.
 Registration cannot be the guard, because a peer registers only after its CLI has started.
 Upgrade the controller before its peers, because an older controller refuses a peer reading that carries a free route.
-The supervisor handles an observed free-limit 429 during a session under [OpenCode worker limits](#opencode-worker-limits); it does not infer exhaustion before or without that observation.
+At selection, ac may learn today's free exhaustion from one typed free-limit 429 already recorded in the same-home OpenCode database for the current UTC day, as described under [OpenCode worker limits](#opencode-worker-limits); otherwise the free route stays first and ac does not probe a model or infer exhaustion without that evidence.
 
 ## Whose authority
 
@@ -378,6 +383,7 @@ It requires the recorded automatic pair, `go_fallback` and the `entry_go_fallbac
 An older daemon without the model-switch capability is blocked with a board reason and no request.
 It also requires the task to be running with the same current sortie owner, worker route and live grant; any change leaves the reason on the board without calling Overlord.
 Before `take`, a rested idle `free_limit` on a ready task whose primary route is this registered worker with a live grant uses the same capability, login, Go-reading and Lean checks; its episode key is a `worker-limit-<digest>` seeded by the task, provider session, kind and `after_seq`, its authority requires phase `ready` with no current sortie, route and live grant, and the pass acts `look` instead of typing exit so a successful switch queues the fixed continuation and a blocked attempt keeps the board reason.
+The same local database evidence can also let selection start OpenCode directly on Go: `freeRouteAvailable` requires the pair and no same-day typed free-limit, otherwise `quotaAdmits` requires positive Go and `goFirst` chooses the Go-only model config after entry-time verification; selection records `free_exhausted` only when that condition holds.
 The worker-owned `.worker/.ac/free-limit.lock` serializes one transition at a time and `.worker/.ac/free-limit.json` records the episode `worker-limit-<digest>`, state, reason, board condition and whether the board row has been reconciled.
 A successful switch and queued fixed continuation `Continue from where you left off.` becomes `done`; a definite Overlord or model refusal becomes `failed` with no retry in that episode; a lost, timed-out, throttled or 5xx answer becomes `uncertain` and retries the identical request id and body; a changed reading or authority re-evaluates from `blocked`.
 A new episode resets the episode state, and a missing or corrupt state file is treated as no prior recovery while forcing one reconciliation against the worker's own board row.

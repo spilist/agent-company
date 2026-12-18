@@ -110,6 +110,7 @@ pub(super) struct Selected {
     model: Option<String>,
     pair: Option<launch::Pair>,
     fallback: bool,
+    free_exhausted: bool,
 }
 
 impl Selected {
@@ -121,6 +122,9 @@ impl Selected {
         if let Some(pair) = &self.pair {
             record["go_model"] = serde_json::json!(pair.go);
             record["go_fallback"] = serde_json::json!(self.fallback);
+        }
+        if self.free_exhausted {
+            record["free_exhausted"] = serde_json::json!(true);
         }
     }
 }
@@ -144,6 +148,9 @@ pub(super) fn select_with(
     let caps = overlord::capabilities(base)?;
     let mut bindings = HashMap::new();
     let snapshot = overlord::quotas(base).unwrap_or_default();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64);
     for spec in WORKERS {
         if !observable(&caps, spec) || skip.iter().any(|s| s == spec.name) {
             continue;
@@ -159,11 +166,12 @@ pub(super) fn select_with(
             continue;
         }
         if let Ok(automatic) = launch::automatic(spec) {
-            bindings.insert(spec.name, (binding, automatic));
+            let free_exhausted = spec.name == "opencode" && binding.free_exhausted_today(now);
+            bindings.insert(spec.name, (binding, automatic, free_exhausted));
         }
     }
     let deliverable = |agent: &str| match bindings.get(agent) {
-        Some((binding, _)) => {
+        Some((binding, _, _)) => {
             let advertised = overlord::delivers(&caps, agent);
             advertised != Some(false)
                 && (advertised.is_none()
@@ -187,16 +195,18 @@ pub(super) fn select_with(
                 |entry| {
                     excluded != Some(entry.agent.as_str())
                         && (!prefer || deliverable(&entry.agent))
-                        && bindings.get(entry.agent.as_str()).is_some_and(|(b, _)| {
+                        && bindings.get(entry.agent.as_str()).is_some_and(|(b, _, _)| {
                             b.account() == entry.account && b.verify().is_ok()
                         })
                 },
                 |agent| {
                     bindings
                         .get(agent)
-                        .is_some_and(|(_, (_, pair))| pair.is_some())
+                        .is_some_and(|(_, (_, pair), exhausted)| {
+                            rotation_generated::free_route_available(pair.is_some(), *exhausted)
+                        })
                 },
-                |agent| bindings.get(agent).map(|(b, _)| b.account().to_string()),
+                |agent| bindings.get(agent).map(|(b, _, _)| b.account().to_string()),
             )
         };
         let (choice, positive) = choose(true, excluded)
@@ -206,7 +216,7 @@ pub(super) fn select_with(
                 None => e.to_string(),
             })?;
         let checked = match bindings.get(choice.as_str()) {
-            Some((binding, (_, Some(pair)))) if failed.is_none() => {
+            Some((binding, (_, Some(pair)), _)) if failed.is_none() => {
                 let fallback = rotation_generated::go_fallback(true, positive);
                 super::free_check::check(binding, pair, fallback)
             }
@@ -217,7 +227,7 @@ pub(super) fn select_with(
             Err(reason) => failed = Some((choice, reason)),
         }
     };
-    let (binding, (model, pair)) = bindings
+    let (binding, (model, pair), free_exhausted) = bindings
         .remove(choice.as_str())
         .ok_or("The selected account could not be bound")?;
     let fallback = rotation_generated::go_fallback(pair.is_some(), positive);
@@ -227,6 +237,7 @@ pub(super) fn select_with(
         model,
         pair,
         fallback,
+        free_exhausted,
     })
 }
 

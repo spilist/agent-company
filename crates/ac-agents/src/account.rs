@@ -3,6 +3,7 @@
 //! These identities follow overlord's quota adapters. The raw account identifier stays in the
 //! CLI's configuration; only the same short digest that overlord exposes is recorded.
 use super::{Result, worker::worker};
+use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -196,6 +197,39 @@ impl Binding {
         Ok(())
     }
 
+    /// Whether this OpenCode login's shared local database records a typed free-limit 429
+    /// on the current UTC day. Unknown or unreadable evidence stays false.
+    pub fn free_exhausted_today(&self, now_ms: u64) -> bool {
+        if self.agent != "opencode" || !self.opencode_db {
+            return false;
+        }
+        let path = self.home.join(".local/share/opencode/opencode.db");
+        let Ok(db) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else {
+            return false;
+        };
+        let _ = db.busy_timeout(std::time::Duration::ZERO);
+        if !db.table_exists(None, "session_message").unwrap_or(false) {
+            return false;
+        }
+        let (Ok(day_start), Ok(now)) = (
+            i64::try_from(now_ms.saturating_sub(now_ms % 86_400_000)),
+            i64::try_from(now_ms),
+        ) else {
+            return false;
+        };
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM session_message
+             WHERE type='idle' AND time_created >= ?1 AND time_created <= ?2
+               AND json_valid(data)
+               AND json_extract(data,'$.outcome')='failed'
+               AND json_extract(data,'$.error.type')='provider.free-limit'
+               AND json_extract(data,'$.error.status')=429)",
+            [day_start, now],
+            |row| row.get::<_, i64>(0),
+        )
+        .is_ok_and(|found| found != 0)
+    }
+
     /// Override the pane's HOME and provider directory after the usual environment allowlist.
     pub fn apply(&self, command: &mut Command) {
         command.env("HOME", &self.home);
@@ -260,6 +294,55 @@ mod tests {
         std::fs::create_dir_all(dir.path().join(".config/muse")).unwrap();
         std::fs::write(dir.path().join(".config/muse/auth.json"), "null").unwrap();
         assert!(read_identity("muse", dir.path(), None).is_err());
+    }
+
+    #[test]
+    fn free_exhaustion_today_requires_typed_429_in_the_current_utc_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join(".local/share/opencode");
+        std::fs::create_dir_all(&data).unwrap();
+        let db = Connection::open(data.join("opencode.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE credential(integration_id TEXT, active INTEGER, value TEXT);
+             CREATE TABLE session_message(id TEXT, session_id TEXT, type TEXT, seq INTEGER,
+               time_created INTEGER, time_updated INTEGER, data TEXT);",
+        )
+        .unwrap();
+        let binding = Binding {
+            agent: "opencode".into(),
+            account: "go:test".into(),
+            home: dir.path().into(),
+            config: None,
+            executable: None,
+            path: None,
+            opencode_db: true,
+        };
+        let day = 86_400_000u64;
+        let now = day * 20 + 1_000;
+        let add = |at: u64, data: Value| {
+            db.execute(
+                "INSERT INTO session_message VALUES('m','s','idle',1,?1,?1,?2)",
+                rusqlite::params![at as i64, data.to_string()],
+            )
+            .unwrap();
+        };
+        assert!(!binding.free_exhausted_today(now));
+        add(
+            now - day,
+            json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}}),
+        );
+        assert!(!binding.free_exhausted_today(now), "yesterday is not today");
+        add(
+            now,
+            json!({"outcome":"failed","error":{"type":"provider.rate-limit","status":429}}),
+        );
+        assert!(!binding.free_exhausted_today(now));
+        add(
+            now,
+            json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}}),
+        );
+        assert!(binding.free_exhausted_today(now));
+        assert!(!binding.free_exhausted_today(now + day));
     }
 
     #[test]

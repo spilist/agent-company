@@ -62,12 +62,42 @@ impl Drop for Fixture {
     }
 }
 
+fn record_free_limit_today(root: &Path) {
+    let db = rusqlite::Connection::open(root.join(".local/share/opencode/opencode.db")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS session_message(id TEXT, session_id TEXT, type TEXT, seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT);",
+    )
+    .unwrap();
+    let now = now_ms() as i64;
+    db.execute(
+        "INSERT INTO session_message VALUES('m-free','s-free','idle',1,?1,?1,?2)",
+        rusqlite::params![
+            now,
+            json!({"outcome":"failed","error":{"type":"provider.free-limit","status":429}})
+                .to_string()
+        ],
+    )
+    .unwrap();
+}
+
 fn setup_with(exhausted_select: bool, exhaust_entry: bool, named: bool) -> Fixture {
+    setup_mode(exhausted_select, exhaust_entry, named, false)
+}
+
+fn setup_mode(
+    exhausted_select: bool,
+    exhaust_entry: bool,
+    named: bool,
+    free_exhausted: bool,
+) -> Fixture {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
     seat_loop::project(&root);
     let stand = Overlord::start(&w, vec![]);
     discovery::install(&root, &stand, "opencode");
+    if free_exhausted {
+        record_free_limit_today(&root);
+    }
     if exhausted_select {
         stand.quotas(quota(ACCOUNT, "go", now_ms(), 0.0, None));
     }
@@ -354,3 +384,19 @@ fn negative_or_unreliable_go_credit_blocks_switch_and_shows_the_reason() {
 
 #[path = "worker_limit_guard_test.rs"]
 mod guard;
+
+#[test]
+fn a_known_free_limit_today_starts_opencode_on_go() {
+    let f = setup_mode(false, false, false, true);
+    let record: Value =
+        serde_json::from_slice(&fs::read(f.files.join("worker.json")).unwrap()).unwrap();
+    assert_eq!(record["free_exhausted"], true);
+    assert_eq!(record["go_fallback"], true);
+    assert_eq!(record["entry_go_fallback"], true);
+    let config: Value =
+        serde_json::from_slice(&fs::read(f.tree.join(".worker/config")).unwrap()).unwrap();
+    assert_eq!(
+        config,
+        json!({"model":"opencode-go/custom","small_model":"opencode-go/custom","enabled_providers":["opencode-go"]})
+    );
+}

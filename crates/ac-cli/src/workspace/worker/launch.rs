@@ -116,6 +116,11 @@ impl Pair {
         };
         json!({"model": self.free, "small_model": self.free, "enabled_providers": providers})
     }
+
+    /// A known-exhausted free day starts on the paired Go model with only its provider.
+    pub(super) fn go_config(&self) -> Value {
+        json!({"model": self.go, "small_model": self.go, "enabled_providers": ["opencode-go"]})
+    }
 }
 
 pub(super) struct Credit {

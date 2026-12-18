@@ -481,6 +481,8 @@ rust_module rules where
   emit_fn goFallback
   emit_fn routeReady
   emit_fn freeLimitFallback
+  emit_fn freeRouteAvailable
+  emit_fn goFirst
   emit_type Walk
   emit_fn finish
   emit_fn choose

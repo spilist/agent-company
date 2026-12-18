@@ -330,6 +330,22 @@ fn enter(name: &str) -> Result<()> {
         }
         Some(binding)
     };
+    let mut entry_config = None;
+    if let (Some(binding), Some(pair)) = (&binding, &pair) {
+        let fallback =
+            pair.entry_fallback(binding, record["go_fallback"] == true, snapshot.as_ref());
+        let go_first = rotation_generated::go_first(record["free_exhausted"] == true, fallback);
+        if record["free_exhausted"] == true && !fallback {
+            let error = "Free quota was exhausted today and Go was not verified at entry";
+            write("status", format!("not started: {error}"))?;
+            return Err(error.into());
+        }
+        entry_config = Some(if go_first {
+            pair.go_config()
+        } else {
+            pair.entry_config(binding, record["go_fallback"] == true, snapshot.as_ref())
+        });
+    }
     let mut mark = slots::with_claim(&token, |_| fs::File::create_new(files.join("entered")))?
         .map_err(|error| format!("Refused: worker {name} was entered before ({error})"))?;
     write!(mark, "{}", std::process::id())?;
@@ -345,9 +361,7 @@ fn enter(name: &str) -> Result<()> {
     let mut entry_go = None;
     if let Some(binding) = binding {
         binding.apply(&mut command);
-        if let Some(pair) = pair {
-            let config =
-                pair.entry_config(&binding, record["go_fallback"] == true, snapshot.as_ref());
+        if let Some(config) = entry_config {
             let fallback = config["enabled_providers"]
                 .as_array()
                 .is_some_and(|providers| providers.iter().any(|p| p == "opencode-go"));
