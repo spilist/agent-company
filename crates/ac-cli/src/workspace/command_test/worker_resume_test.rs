@@ -305,6 +305,14 @@ fn reported_failure_restarts(conflict: bool) {
     assert_eq!(stand.posts(201).len(), 1);
 }
 
+fn grant_live(w: &Workspace, grant: &str) -> bool {
+    w.show()["grants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|g| g["id"] == grant && g["revoked_at"].is_null())
+}
+
 #[path = "revised_wait.rs"]
 mod revised_wait;
 #[path = "revised_repair.rs"]

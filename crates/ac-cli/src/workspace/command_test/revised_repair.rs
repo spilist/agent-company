@@ -127,13 +127,6 @@ fn rejected_repair(case: Repair) {
     stand.set(vec![agent("native")]);
     let run = || super::worker_ended_test::pass_raw(&w, name);
     let grant = format!("{name}-grant");
-    let live = |w: &Workspace| {
-        w.show()["grants"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|g| g["id"] == grant && g["revoked_at"].is_null())
-    };
     let closed = || stand.posts(200).iter().any(|p| p["text"] == "x");
     let reject = |w: &Workspace| {
         w.apply("reject", "commander", json!({"operation":"assess","task":TASK,"expected":w.basis(),"report":"ws-old-report","verdict":"reject","summary":"Repair differently","evidence":[{"reference":"fixture","observation":"CI failed"}]}));
@@ -167,7 +160,7 @@ fn rejected_repair(case: Repair) {
         assert!(!run().status.success());
         assert!(!run().status.success());
         assert!(!w.credential(name).exists());
-        assert!(live(&w));
+        assert!(grant_live(&w, &grant));
         assert!(!closed());
         return;
     }
@@ -181,7 +174,7 @@ fn rejected_repair(case: Repair) {
         // Registration and grant commit before assignment discovers the settled task.
         let refused = run();
         assert!(!refused.status.success());
-        assert!(live(&w));
+        assert!(grant_live(&w, &grant));
         assert!(!closed());
         if matches!(case, Repair::Accepted) {
             let mut other = agent("other");
@@ -206,7 +199,7 @@ fn rejected_repair(case: Repair) {
         let exit = json!({"pane":"%5","expect_session_id":"native","expect_idle":true,
             "id":format!("{}-exit",record["request"].as_str().unwrap()),"text":"/exit","submit":true});
         assert_eq!(denied.last(), Some(&exit));
-        assert!(!closed() && live(&w) && !tree.join(".worker/.ac/exit").exists());
+        assert!(!closed() && grant_live(&w, &grant) && !tree.join(".worker/.ac/exit").exists());
         stand.draft("");
         let uncertain = matches!(case, Repair::Cancelled);
         stand.answers(uncertain.then_some((500, "outcome unknown")));
@@ -220,10 +213,10 @@ fn rejected_repair(case: Repair) {
         let missing = run();
         assert!(!missing.status.success(), "a missing listing is not an exit");
         assert!(String::from_utf8_lossy(&missing.stderr).contains("child exit unconfirmed"));
-        assert!(live(&w));
+        assert!(grant_live(&w, &grant));
         fs::write(tree.join(".worker/.ac/status"), "0").unwrap();
         assert!(run().status.success());
-        assert!(!live(&w));
+        assert!(!grant_live(&w, &grant));
         assert!(!w.credential(name).exists());
         assert_eq!(w.basis(), before);
         let state: Value = serde_json::from_slice(&fs::read(root.join("slots/state.json")).unwrap()).unwrap();
@@ -239,7 +232,7 @@ fn rejected_repair(case: Repair) {
         String::from_utf8_lossy(&refused.stderr)
     );
     assert!(!w.credential(name).exists());
-    assert!(live(&w));
+    assert!(grant_live(&w, &grant));
     let mut intent = "Finished";
     if matches!(case, Repair::Revised) {
         w.apply("changed", STARTER, json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Changed","requirements":"New intent","consumer":"commander","reason":"Updated"}));
@@ -257,7 +250,7 @@ fn rejected_repair(case: Repair) {
         assert!(String::from_utf8_lossy(&kept.stderr).contains("Waiting report or restart trigger changed"));
         stand.set(vec![]);
         assert!(!run().status.success());
-        assert!(live(&w));
+        assert!(grant_live(&w, &grant));
         assert!(!closed());
         return;
     }
@@ -272,7 +265,7 @@ fn rejected_repair(case: Repair) {
         stand.set(vec![unsure]);
         // An unconfirmed pane identity waits for the next pass without acting.
         let _ = run();
-        assert!(live(&w));
+        assert!(grant_live(&w, &grant));
         assert!(!closed());
         stand.set(vec![agent("native")]);
     }
