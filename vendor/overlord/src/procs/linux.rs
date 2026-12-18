@@ -95,6 +95,83 @@ pub fn open_files_matching(pid: i32, mut pred: impl FnMut(&Path) -> bool) -> Vec
         .collect()
 }
 
+/// Read one environment variable from `/proc/<pid>/environ` (Linux).
+pub fn env_var(pid: i32, name: &str) -> Option<String> {
+    const LIMIT: u64 = 1024 * 1024;
+    let mut block = Vec::new();
+    std::fs::File::open(proc_file(pid, "environ"))
+        .ok()?
+        .take(LIMIT)
+        .read_to_end(&mut block)
+        .ok()?;
+    let prefix = format!("{name}=");
+    block.split(|&b| b == 0).find_map(|part| {
+        std::str::from_utf8(part)
+            .ok()
+            .and_then(|text| text.strip_prefix(&prefix))
+            .map(str::to_owned)
+    })
+}
+
+fn socket_inodes(pid: i32) -> Option<std::collections::HashSet<u64>> {
+    let mut inodes = std::collections::HashSet::new();
+    for fd in std::fs::read_dir(proc_file(pid, "fd")).ok()?.flatten().take(16384) {
+        let Ok(target) = std::fs::read_link(fd.path()) else {
+            continue;
+        };
+        let Some(text) = target.to_str() else {
+            continue;
+        };
+        if let Some(inode) = text.strip_prefix("socket:[").and_then(|s| s.strip_suffix(']'))
+            && let Ok(inode) = inode.parse::<u64>()
+        {
+            inodes.insert(inode);
+        }
+    }
+    (!inodes.is_empty()).then_some(inodes)
+}
+
+fn listen_ports(pid: i32, inodes: &std::collections::HashSet<u64>) -> std::collections::BTreeSet<u16> {
+    let mut ports = std::collections::BTreeSet::new();
+    for table in [proc_file(pid, "net/tcp"), proc_file(pid, "net/tcp6")] {
+        let Ok(text) = std::fs::read_to_string(table) else {
+            continue;
+        };
+        for line in text.lines().skip(1) {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.len() < 10 || fields[3] != "0A" {
+                continue;
+            }
+            let Ok(inode) = fields[9].parse::<u64>() else {
+                continue;
+            };
+            if !inodes.contains(&inode) {
+                continue;
+            }
+            let Some(port) = fields[1]
+                .rsplit_once(':')
+                .and_then(|(_, p)| u16::from_str_radix(p, 16).ok())
+            else {
+                continue;
+            };
+            if port != 0 {
+                ports.insert(port);
+            }
+        }
+    }
+    ports
+}
+
+/// Listening TCP port of `pid` when it owns one listening socket in the current
+/// network namespace. The server binds loopback; callers connect to 127.0.0.1.
+pub fn tcp_listener(pid: i32) -> Option<u16> {
+    let inodes = socket_inodes(pid)?;
+    let ports = listen_ports(pid, &inodes);
+    (ports.len() == 1)
+        .then(|| *ports.first().unwrap_or(&0))
+        .filter(|port| *port != 0)
+}
+
 /// argv of a process, bounded like the kernel bounds a command line.
 pub fn argv(pid: i32) -> Option<Vec<String>> {
     const ARG_MAX: u64 = 2 * 1024 * 1024;
@@ -172,5 +249,14 @@ mod tests {
             std::fs::remove_file(&link).unwrap();
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn own_environment_is_readable() {
+        let me = std::process::id() as i32;
+        let key = std::env::vars().find(|(k, _)| !k.is_empty()).map(|(k, _)| k);
+        if let Some(key) = key {
+            assert!(env_var(me, &key).is_some(), "{key}");
+        }
+        assert_eq!(env_var(i32::MAX, "PATH"), Option::<String>::None);
     }
 }

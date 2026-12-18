@@ -114,7 +114,10 @@ impl Overlord {
         } else if head.starts_with("get /api/screen?") {
             (200, json!({"text":stand.screen,"cursor":{"x":2,"y":1}}))
         } else if head.starts_with("get /api/capabilities ") {
-            (200, json!({"extensions":stand.extensions}))
+            (
+                200,
+                json!({"extensions":stand.extensions,"delivery":["claude","codex","muse","opencode"]}),
+            )
         } else if head.starts_with("get /api/quotas ") {
             let Some(snapshot) = stand.quota_reply() else {
                 return;
@@ -211,7 +214,6 @@ impl Overlord {
         });
     }
 }
-
 pub(super) fn pane(id: &str, agent: &str, session: &str, state: &str, more: Value) -> Value {
     let mut pane = json!({"pane":id,"agent":agent,"state":state,"state_approx":false,"pending_questions":0,"session_id":session,"latest_request":null,"pid":1});
     for (key, value) in more.as_object().into_iter().flatten() {
@@ -219,7 +221,6 @@ pub(super) fn pane(id: &str, agent: &str, session: &str, state: &str, more: Valu
     }
     pane
 }
-
 pub(super) fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     // The wait itself is on an observed event; this cap is only a watchdog for CI load.
     let end = Instant::now() + Duration::from_secs(120);
@@ -234,7 +235,6 @@ pub(super) fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
 
 #[path = "worker_helpers.rs"]
 pub(super) mod worker_helpers;
-
 fn receiver(w: &Workspace, word: &str) -> Value {
     idle::wait_receiver(w, word, None)
 }

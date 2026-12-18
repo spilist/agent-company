@@ -12,6 +12,7 @@ pub mod installer;
 pub(super) mod manual;
 pub(super) mod notice;
 pub mod repair;
+pub(super) mod retire;
 #[cfg(test)]
 mod review_tests;
 pub(super) mod screens;

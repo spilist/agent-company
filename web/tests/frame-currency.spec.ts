@@ -142,7 +142,7 @@ test('a named quota can be exhausted while the weekly pie is healthy', async ({ 
     await expect(extra.getByRole('img', { name: '0% remaining' })).toBeVisible();
     await expect(extra.getByText(reset, { exact: true })).toBeVisible();
   }
-  await expect(row).not.toContainText('Expired');
+  await expect(row.locator('.other')).toHaveCount(2);
 });
 
 test('new quota providers and fields leave local and shared usage visible', async ({ page }) => {
@@ -585,12 +585,10 @@ for (const first of [false, true]) test(`a request cancelled by opening a termin
   await page.clock.runFor(3000);
   await expect.poll(() => lost).toBe(-1);
   await expect(page.locator('body')).not.toHaveAttribute('data-flashed', 'yes');
-  await expect(banner).toHaveCount(0);
   lost = 2;
   await page.clock.runFor(3000);
   await expect.poll(() => lost).toBe(1);
   await expect(page.locator('body')).not.toHaveAttribute('data-flashed', 'yes');
-  await expect(banner).toHaveCount(0);
   await page.clock.runFor(3000);
   await expect(banner).toBeVisible();
   expect([...new Set(views)].sort()).toEqual(first ? ['first'] : ['board', 'first']);

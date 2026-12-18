@@ -1,6 +1,8 @@
 use super::{
     generated::{self, Receiver},
-    hook, overlord, render,
+    hook,
+    overlord::{self, Pane as OPane},
+    render,
     types::*,
     unread::Unread,
 };
@@ -10,7 +12,6 @@ use crate::{
 };
 use rusqlite::{Connection, params};
 use std::{fs, path::Path, time::Duration};
-
 const ENGINE: &str = "COALESCE((SELECT json_extract(s.document,'$.engine') FROM workspace_sessions s WHERE s.id=c.actor),'')";
 const HELD: &str =
     "(SELECT amendment FROM workspace_acknowledgements a WHERE a.comment=c.id AND a.session=?2)";
@@ -384,7 +385,7 @@ fn serve(
 ) -> Result<()> {
     let session = store::load_session(db, session)?;
     let flying = generated::occupied(&unseen(db, &session.id)?);
-    let (known, mut detail, target): (Receiver, String, Option<(&HostRead, String)>) = if hosts
+    let (known, mut detail, target): (Receiver, String, Option<(&HostRead, &OPane)>) = if hosts
         .is_empty()
     {
         (Receiver::Unconfigured, String::new(), None)
@@ -435,14 +436,13 @@ fn serve(
             _ => String::new(),
         };
         let target = match (generated::sendable(known, true), &holding[..]) {
-            (true, [host]) => matching_pane(host, &session.provider_session)
-                .map(|pane| (*host, pane.pane.clone())),
+            (true, [host]) => matching_pane(host, &session.provider_session).map(|p| (*host, p)),
             _ => None,
         };
         (known, detail, target)
     };
     let mut refused = vec![];
-    if let Some((host, ref pane)) = target
+    if let Some((host, pane)) = target
         && let Some((id, text)) = claim(
             db,
             root,
@@ -455,7 +455,7 @@ fn serve(
             Channel::Pane(&mut detail),
         )?
     {
-        match overlord::deliver(&host.base, pane, &session.provider_session, &id, &text) {
+        match overlord::deliver_pane(&host.base, pane, &session.provider_session, &id, &text) {
             Ok(None) => {}
             Ok(Some(refusal)) => match undo::undo(db, &session.id, &id) {
                 Ok(delivery) => {
@@ -489,7 +489,7 @@ fn serve(
         known,
         said.collect::<Vec<_>>().join(" · "),
         refused,
-        target.as_ref().map(|(h, p)| (h.base.as_str(), p.as_str())),
+        target.as_ref().map(|(h, p)| (h.base.as_str(), p.label())),
     )
 }
 

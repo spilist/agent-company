@@ -97,6 +97,37 @@ The order below guides investment, without imposing a serial release train.
   Apply the [landing rules](Landing.md) to reviewer silence and preserve hard stops.
   Capture recurring PR friction, review unnecessary tests daily and verify the fix on the next occurrence.
 
+## Formal verification outcomes
+
+The [verification prompt](<Lean and TLA+ Verification Prompt.md#connect-the-proof-to-observed-defects>) owns the six defect targets and their present gaps.
+These are planned outcomes, not evidence that the defects are already detected.
+Keep the existing [Lean translator and sample comparison](<design/Proofs Replace Tests.md>) until a connected replacement is qualified.
+
+1. Reduce non-annotation code comments first, judged by the linter rejecting them so general, documentation and module comments are 0.
+2. Build the reading side: compare each existing rule's generated sample rows before and after and attach only changed rows as a Korean table to the installation decision.
+   Pilot the judge-seat rule; the entire Korean changed-row table must fit on one phone screen, and overflow fails the check.
+   A person must recognize the changed seat.
+3. Extend proof through fact computation, starting with delivery receipt evidence; stored-record fact computation is proof work rather than an uncovered boundary.
+   Reintroduce the omitted SQL receipt and observe the connected check fail.
+4. Model adapter event order in TLA+, starting with token revalidation around wait and execution and stopped-machine progress.
+   Reintroduce each defect and check the model property and its correspondence to the actual adapter, with fairness and failure assumptions stated.
+5. Cache TLC results by the hashes of the model, configuration, tool version and every transitive module input, including generated modules imported by the model.
+   Check that changing only an imported module invalidates the cache, deliberately cause an invalid cache hit and demonstrate its detection, and retain the full pre-merge CI run until selective execution is shown safe for proofs and irrelevant to process tests.
+6. Migrate a domain to the [one-way IL source](<adr/Specification Origin.md#later-choice-2026-12-18>).
+   Judge by handwritten Lean lines as well as the same-workload comparison of verification time per change, handwritten lines and missed defects.
+
+The [issue review](https://github.com/spilist/agent-company/issues/885) accepts a compact rule and change table in place of a comprehensive claim-to-evidence table.
+Record whether each comparison is exhaustive or sampled after the higher-priority steps, and inventory handwritten wrappers with the tests or mutations that expose their faults as candidates for proof expansion.
+Limit model-to-implementation correspondence pilots to the two event-order defects above before considering other models.
+
+In parallel with proof qualification, collect representative real slash-log samples, including the changed format, and check that the decoder catches the reintroduced regression.
+Bring the external peer-tick script into the repository and exercise its path and key behavior, including the original fault; moving the script alone is not a passing check.
+Retain boundary tests where proofs do not cover real formats, files, processes, HTTP or browsers.
+After ac is qualified, apply the approach to jangpyo, spkaloud, stdy.blog and slide.stdy.blog, judged by the same outcomes and checks in each repository.
+
+A recorded CI run measured Rust at 449 seconds, web at 404, docs at 167 and formal at 139; proof was not the bottleneck in that run.
+Do not infer a speedup from proof alone: compare the same workload and count checks actually replaced.
+
 ## Remaining checks within missions
 
 - **Presentation.** On a slow connection, compare first view, direct entry mid-deck, advance and return before and after loading media on demand.

@@ -77,6 +77,7 @@ use reclaim::{base, conversation, held, named, source};
 mod pass;
 use pass::pass;
 pub(super) mod resume;
+mod resume_unreachable;
 mod rotation;
 pub mod rotation_generated;
 pub(super) mod seat;
@@ -98,10 +99,15 @@ fn start(
     names: [&str; 5],
     automatic: bool,
     resume: Option<(&str, &str, Option<&str>)>,
+    ignore_holders: &[String],
 ) -> std::result::Result<Value, StartFailure> {
     let [by, name, task, requested, target] = names;
     crate::journal::store::validate_key(name)?;
-    let _launch_lock = resume::launch_lock(store, task, automatic)?;
+    let _launch_lock = if ignore_holders.is_empty() {
+        resume::launch_lock(store, task, automatic)?
+    } else {
+        resume::launch_lock_except(store, task, automatic, ignore_holders)?
+    };
     if machines::pull::policy(store)?.tasks.contains_key(task) {
         return Err(format!("Task {task} is reserved for peer pickup in worker-pull.json").into());
     }
@@ -174,7 +180,27 @@ fn start(
         }
         (None, model)
     };
+    let named = match &selected {
+        None if ac_agents::account::start_binds_its_login(requested)? => {
+            Some(rotation::named_binding(requested)?)
+        }
+        _ => None,
+    };
     let agent = selected.as_ref().map_or(requested, |s| s.agent.as_str());
+    let delivery = overlord::capabilities(&base)
+        .ok()
+        .and_then(|caps| overlord::delivers(&caps, agent));
+    let supported = ac_agents::worker::worker(agent).is_none_or(|worker| {
+        worker.delivery_supported(
+            selected.as_ref().map(|s| s.binding.opencode_db()),
+            model.as_deref(),
+        )
+    });
+    if delivery == Some(false) || (delivery == Some(true) && !supported) {
+        eprintln!(
+            "Warning: {agent} cannot receive ac messages in this start mode; main sees delivery:false and automatic repair may replace it"
+        );
+    }
     let slug = repository(&view, &json!(task))?;
     if resume.is_none()
         && slug == "ac"
@@ -212,6 +238,9 @@ fn start(
     if let Some(selected) = &selected {
         record["account_binding"] = serde_json::to_value(&selected.binding)?;
         selected.record(&mut record);
+    }
+    if let Some(binding) = &named {
+        record["account_binding"] = serde_json::to_value(binding)?;
     }
     if let Some(model) = model {
         record["model"] = json!(model);
@@ -297,14 +326,18 @@ fn enter(name: &str) -> Result<()> {
     };
     // Keep the parent's slot root stable even when AC_SLOTS is relative.
     let snapshot = launch::entry_quotas(&record);
+    let mut provider_key = None;
     let binding: Option<ac_agents::account::Binding> = if record["account_binding"].is_null() {
         None
     } else {
         let binding: ac_agents::account::Binding =
             serde_json::from_value(record["account_binding"].clone())?;
-        if let Err(error) = binding.verify() {
-            write("status", format!("not started: {error}"))?;
-            return Err(error);
+        match binding.verified_provider_key(rotation::PROVIDER_KEYS) {
+            Ok(read) => provider_key = read,
+            Err(error) => {
+                write("status", format!("not started: {error}"))?;
+                return Err(error);
+            }
         }
         Some(binding)
     };
@@ -320,6 +353,9 @@ fn enter(name: &str) -> Result<()> {
     command.current_dir(&start.cwd);
     command.args(&start.argv[1..]).env_clear();
     command.envs(std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(kept)));
+    if let Some((variable, value)) = provider_key {
+        command.env(variable, value);
+    }
     if let Some(binding) = binding {
         binding.apply(&mut command);
         if let Some(pair) = pair {
@@ -358,6 +394,14 @@ fn exit_status(files: &Path) -> Option<String> {
     })
 }
 
+pub fn check(args: &[String]) -> Option<Result<bool>> {
+    let [command, store, flag] = args else {
+        return None;
+    };
+    (command == "integrations" && flag == "--check")
+        .then(|| super::landing::retire::check(Path::new(store)))
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
@@ -371,6 +415,7 @@ pub fn run(args: &[String]) -> Result<()> {
             [key, name, task, agent, target],
             false,
             None,
+            &[],
         )
         .map_err(|failure| failure.message)?,
         ["start", store, endpoint, key, name, task, target] => start(
@@ -379,6 +424,7 @@ pub fn run(args: &[String]) -> Result<()> {
             [key, name, task, "", target],
             false,
             None,
+            &[],
         )
         .map_err(|failure| failure.message)?,
         ["pass", store, endpoint, key, name] => {
@@ -408,6 +454,7 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         ["survey"] => serde_json::to_value(machines::survey(&base()?)?.0)?,
         ["merged"] => super::landing::manual::merged()?,
+        ["integrations", store] => super::landing::retire::integrations(Path::new(store))?,
         ["--help" | "-h"] => {
             println!("{HELP}");
             return Ok(());

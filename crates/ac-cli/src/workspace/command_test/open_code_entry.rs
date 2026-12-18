@@ -33,16 +33,52 @@ pub(super) fn assert_login_refused(root: &Path, name: &str) {
 
 // The old account still has credit when the login changes during the quota request.
 pub(crate) fn swap_during_read(root: &Path, home: &Path, stand: &Overlord, name: &str) {
-    let auth = home.join(".local/share/opencode/auth.json");
-    let original = fs::read(&auth).unwrap();
-    let path = auth.clone();
-    stand.quota_feed(move || {
-        fs::write(&path, r#"{"opencode-go":{"key":"another"}}"#).unwrap();
-        Some(feed(ACCOUNT))
-    });
-    assert_login_refused(root, name);
-    fs::write(auth, original).unwrap();
-    stand.quotas(feed(ACCOUNT));
+    let data = home.join(".local/share/opencode");
+    let db = data.join("opencode.db");
+    if db.exists() {
+        let value = |key: &str| json!({"type":"key","key":key}).to_string();
+        let write = |value: String| {
+            let db = rusqlite::Connection::open(&db).unwrap();
+            db.execute(
+                "UPDATE credential SET value=?1 WHERE integration_id='opencode-go' AND active=1",
+                [value],
+            )
+            .unwrap();
+        };
+        let original: String = rusqlite::Connection::open(&db)
+            .unwrap()
+            .query_row(
+                "SELECT value FROM credential WHERE integration_id='opencode-go' AND active=1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let path = db.clone();
+        let changed = value("another");
+        stand.quota_feed(move || {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute(
+                "UPDATE credential SET value=?1 WHERE integration_id='opencode-go' AND active=1",
+                [&changed],
+            )
+            .unwrap();
+            Some(feed(ACCOUNT))
+        });
+        assert_login_refused(root, name);
+        write(original);
+        stand.quotas(feed(ACCOUNT));
+    } else {
+        let auth = data.join("auth.json");
+        let original = fs::read(&auth).unwrap();
+        let path = auth.clone();
+        stand.quota_feed(move || {
+            fs::write(&path, r#"{"opencode-go":{"key":"another"}}"#).unwrap();
+            Some(feed(ACCOUNT))
+        });
+        assert_login_refused(root, name);
+        fs::write(auth, original).unwrap();
+        stand.quotas(feed(ACCOUNT));
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

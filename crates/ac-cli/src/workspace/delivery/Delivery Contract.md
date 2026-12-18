@@ -1,4 +1,4 @@
-Delivery types a conversation's unread input, once, into the pane that runs the assigned session, through the overlord daemon on the controller's host. It also selects answers to questions asked by main for the current main, including a successor, even when another session owns the conversation. Acknowledgements identify the actual recipient. Reading an answer as a worker leaves the main route independent.
+Delivery sends a conversation's unread input, once, to the pane that runs the assigned session, through the overlord daemon on the controller's host. For an idle OpenCode session whose pane advertises `delivery: "prompt"` (a readable non-standalone process is `none`; failed or incomplete discovery is `unknown`, not a confirmed unavailable pane), Overlord posts the same text as an idempotent queued prompt to that session's private server without typing into its composer; all other delivery keeps the guarded tmux-typing path. It also selects answers to questions asked by main for the current main, including a successor, even when another session owns the conversation. Acknowledgements identify the actual recipient. Reading an answer as a worker leaves the main route independent.
 The [adoption design](<../../../../../docs/design/Overlord Adoption.md>) records the choice and what it replaced; the [Lean definition](../../journal/spec/Delivery.lean) holds the rules, `ac workspace rules` renders them, and the [operations guide](../../../../../web/Workspace.md#deliver-input-through-overlord) owns setup.
 
 ## Main handoff
@@ -117,7 +117,7 @@ A latest amendment that cannot be read fails the claim; the original is not type
 
 ## Record, send and seen
 
-The attempt, with its provider session, and the acknowledgement of its messages for that session commit before `POST /api/keys`, which carries `X-Overlord`, no `Origin`, the delivery as `id`, `submit`, `expect_session_id` and `expect_idle` under a ten-second limit.
+The attempt, with its provider session, and the acknowledgement of its messages for that session commit before `POST /api/keys`, which carries `X-Overlord`, no `Origin`, the delivery as `id`, `submit`, `expect_session_id` and `expect_idle` under a ten-second limit. A `delivery: true` marker appears only when the pane advertises the prompt channel; OpenCode then sends an idempotent `msg_...` prompt with `delivery: "queue"`, and only 400/401/403/404/405/409/413 or a pre-send discovery/connection failure is a definite refusal (409 to ac); 408/429, other statuses and post-send transport failures stay uncertain and are never retried.
 Overlord answers 409 when it would not type.
 A refused TCP connection also establishes that the request could not reach the listener.
 In these two cases the controller run that asked takes back the attempt and its acknowledgements, so the messages are pending again for the next reading.
@@ -133,7 +133,7 @@ That sample may differ from the frame Overlord checked and never authorizes a se
 The [wake investigation](<../../../../../docs/design/reviews/Main Wake.md>) describes the gap and its reproduction limits.
 While a draft sits in the input box this repeats, one record and one removal per reading, which is accepted.
 Any other answer, an uncertain transport failure, and a controller stop after the record leave the attempt sent and not seen, with the failure stored on it and shown on the page, and it is never typed again; its sender or a person posts again, and the author of a correction amends once more with a changed text.
-The latest attempt of a session is seen when a pane that runs its session, not approximate, shows a `latest_request` containing its id, however late; the receiver acknowledges nothing.
+The latest attempt of a session is seen when a pane that runs its session, not approximate, shows a `latest_request` containing its id, however late; the receiver acknowledges nothing. For OpenCode, `latest_request` is the latest delivered `session_message` user text, so a queued inbox item cannot mark seen.
 Overlord cuts `latest_request` to 240 characters, so the id leads the text; a person who types the id into that pane also marks it seen, which only shortens the thirty seconds and is accepted.
 ac holds nothing about a particular agent CLI: detection, state, session ids, the input box and what a provider wraps around a paste are overlord's, and every 409 is treated alike.
 The conversation archive attributes a row naming a recorded delivery of its own session to ac whether or not it was seen here.

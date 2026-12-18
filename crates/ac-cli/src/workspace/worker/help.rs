@@ -12,16 +12,22 @@ pub(super) const HELP: &str = "usage: ac worker start STORE ENDPOINT KEY NAME TA
        ac worker pull STORE ENDPOINT KEY --host HOST
        ac worker peer STORE ENDPOINT TARGET -- COMMAND...
        ac worker merged
+       ac worker integrations STORE [--check]
 
 shortcut sends only the chosen default shortcut for an already reviewed draft on
 a working agent in AC_OVERLORD. Inspect the live pane and confirm interactively.
-list reports working_shortcuts. Null means that action is unqualified.
+list reports working_shortcuts and delivery. Null means that action is unqualified; delivery false
+means the daemon has no message-delivery path for that CLI on this host, null means unreported.
 
 screens builds a trusted local merge and its base in temporary checkouts and records
 the paired photographs in .git/ac-screens/MERGE for land. See docs/Landing.md.
 review reads the independent review on spilist/agent-company. land is a manual main-only
 merge from the primary checkout, leaving .git/ac-landing-pending until installation.
 merged checks that reservation and the exact push CI. See docs/Landing.md.
+integrations reads every open integration pull request from the primary checkout and says what
+the queue does with it and why. It closes and fetches nothing; rebuilding an integration writes
+only unreferenced Git objects. --check prints one line and exits 1 when a pull request is left
+for main to close, cannot be identified or lies beyond the 500 read, for a standing-condition check.
 
 offer checks an idle peer session and emits its private capabilities and survey for pull.
 pull runs on the controller with its current main KEY. It reads one fresh offer from stdin
