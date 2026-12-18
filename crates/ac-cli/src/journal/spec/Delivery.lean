@@ -417,6 +417,9 @@ rust_module rules where
   emit_fn notOwn
   emit_fn sameRoute
   emit_fn priorEvidence
+  emit_fn asMain
+  emit_fn mainRoute
+  emit_fn received
   emit_fn incoming
   emit_fn settledWait
   emit_fn retireNotice

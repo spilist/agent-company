@@ -100,3 +100,40 @@ Removing just the digest from the stored request made the next snapshot fail wit
 SQLite equality with an absent digest yields null.
 The adapter now passes false for that comparison, so an older request cannot establish the current text.
 The process regression requires a readable snapshot, pending input and a reply still owed by the successor.
+
+## Answers and moved conversations
+
+On 2026-12-18 a successor was sent eleven texts over twenty minutes, all several days old and none needing action.
+Each was an answer to a question a former main had asked on a conversation that did not follow main.
+A read-only copy of the store showed four shapes.
+
+| Shape | Messages | Why it was sent again |
+|---|---|---|
+| The former main acknowledged the answer by hand with its digest during its tenure | 5 | The evidence query kept receipts only for conversations following main |
+| The former main was typed the answer | 2 | The same filter |
+| The former main was typed the text on a main route that a worker assignment and return later broke | 1 | Generation arithmetic no longer matched |
+| The former main wrote the answer itself | 5 | Main's own posts were history only on a conversation following main |
+
+At `72332145` the [process test](../../../crates/ac-cli/src/workspace/command_test/delivery_backlog.rs) reproduced it at the stand-in receiver: after a relief the successor was typed an answer its predecessor had been seen to receive, an answer the predecessor wrote, and the one answer nobody had received.
+The messages had not stayed unread; the receipts existed and the answer route did not consult them.
+Task state played no part, so retiring texts of finished tasks would have hidden this incident and dropped a correction no main received.
+
+The missing invariant was that a text received by main duty is history for the next holder on every route that selects for main, not only on conversations following main.
+[Recipient.lean](../../../crates/ac-cli/src/journal/spec/Delivery/Recipient.lean) now states it with `mainRoute`, `asMain` and `received`.
+A returned conversation follows main again, and report and wait notices are already typed once for all mains, so the two main routes are the conversations following main and answers on conversations assigned elsewhere.
+An answer on a conversation assigned to the reading session itself keeps that session's own reading.
+
+Generation arithmetic was standing in for a fact the store did not record, whether the receiving session held main when it claimed.
+On the copy, 336 of 843 attempts made to a main in tenure sat on conversations that an assignment or return had moved since.
+A claim now records the request log position in its transaction, and a tenure holding that position proves the receipt whatever happens to the conversation later.
+Earlier attempts keep the route proofs.
+The fourteen that the unmoved-conversation rule counts on the copy all fall inside a tenure of their session by timestamp as well.
+Timestamps were not used as the proof because a clock step would drop a commander message without a trace.
+
+An unobserved send stays a receipt only where the page shows it beside the text.
+Off a main route the successor is sent that answer again.
+An answer cannot be amended, so a former main's own answer cannot change after its relief.
+A former main that amends its own post on a conversation following main after its relief is still not sent to the successor; that predates this change and remains open.
+
+On a copy of the store with a simulated relief, the installed build left thirteen texts on eleven conversations pending for the successor, the same backlog again, and this change left none while the current main had nothing unread.
+The fixture gives one answer per fact the query passes: a hand acknowledgement inside and after the tenure, a position at the bind and at the revocation, an unobserved send, a hook claim, and an earlier attempt before and after the conversation moves.
