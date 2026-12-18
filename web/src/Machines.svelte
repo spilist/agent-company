@@ -261,7 +261,7 @@
 </div>
 
 <style>
-  .worker { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .worker { display: flex; align-items: center; gap: var(--g1); min-width: 0; }
   .worker-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .machines { padding: var(--g2) var(--g3) var(--g3); font: var(--fs-meta)/1.5 var(--mono); color: var(--dim); overflow-wrap: anywhere; }
   .grid { overflow-x: auto; container-type: inline-size; }
