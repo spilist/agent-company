@@ -195,8 +195,6 @@ pub fn serial_parked(clear: bool, needs_main: bool, moved: bool, other_awaiting:
     !clear && !((needs_main && moved) && !other_awaiting)
 }
 
-/// `close` retires the pull request, `queued` leaves it to the queue's own waits, `kept` leaves it
-/// open for work that may still land, `left` leaves it for main and `unknown` decides nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Retirement {
     Close,
@@ -206,13 +204,6 @@ pub enum Retirement {
     Unknown,
 }
 
-/// `identified`: a report of this store, its base and the rebuilt integration all match the head.
-/// `onMain`: whether the source commit is an ancestor of the fetched main, when Git could tell.
-/// `held`: the report is the latest of an unfinished task and the queue has not installed it, or
-/// a fence or a merge hold names it. It is held whatever its ancestry, because the queue never
-/// reopens a closed integration.
-/// `current`: the report is its task's delivered report and still a candidate of the queue.
-/// `finished`: the task was accepted or cancelled, so nothing more will land for it.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn retirement(identified: bool, on_main: Option<bool>, held: bool, current: bool, finished: bool) -> Retirement {
@@ -241,8 +232,6 @@ pub fn retirement(identified: bool, on_main: Option<bool>, held: bool, current: 
     }
 }
 
-/// The sweep reads the provider only after main or the queue changed, and never beside a merge
-/// hold, an installation or a red main.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn retirement_due(changed: bool, hold: bool, installing: bool, red: bool) -> bool {

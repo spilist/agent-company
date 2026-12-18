@@ -358,7 +358,6 @@ fn exit_status(files: &Path) -> Option<String> {
     })
 }
 
-/// A watch check answers with its exit status: Some(false) needs attention.
 pub fn check(args: &[String]) -> Option<Result<bool>> {
     let [command, store, flag] = args else {
         return None;

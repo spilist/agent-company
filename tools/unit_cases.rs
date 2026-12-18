@@ -68,8 +68,6 @@ pub fn run(kind: &str, dir: &Path, args: &[&str]) {
     }
 }
 
-/// The open listing comes from `open`. Each closure is recorded before its reply, which `lose`
-/// withholds; a confirmed closure leaves the listing, as it does at the provider.
 pub fn retire(dir: &Path, args: &[&str]) {
     let open = || -> Vec<Value> {
         fs::read(dir.join("open"))

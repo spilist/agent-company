@@ -1,5 +1,3 @@
-//! Close integration pull requests whose source commit already reached main, and say why the
-//! others stay open. Each sweep judges every open pull request again, so nothing is recovered.
 use super::{
     Result,
     generated::{self, Retirement},
@@ -21,7 +19,6 @@ use std::{
 
 const PREFIX: &str = "ac-report-";
 const RECORD: &str = "landing-retired.json";
-/// Closures in one sweep, which runs under the store lock.
 const BATCH: usize = 10;
 const RETRY_SECONDS: u64 = 600;
 
@@ -29,17 +26,13 @@ struct Checkout<'a> {
     repo: &'a Path,
     db: &'a Connection,
     main: &'a str,
-    /// The head a merge hold names, when one exists.
     hold: Option<String>,
-    /// Whether a missing head may be fetched by its branch. A reader never fetches.
     fetch: bool,
     reports: Reports,
 }
 
-/// The fields the rule reads. A full page of pull requests would pass the transport's size limit.
 const FIELDS: &str = r#"map({number, node_id, state, head: {ref: .head.ref, sha: .head.sha, repo: {full_name: .head.repo.full_name}}, base: {ref: .base.ref, repo: {full_name: .base.repo.full_name}}})"#;
 
-/// Up to ten pages of fifty. A longer listing is judged as far as it was read.
 fn open(gh: &GitHub) -> Result<(Vec<Value>, bool)> {
     let mut all = Vec::new();
     for page in 1..=10 {
@@ -66,7 +59,6 @@ fn open(gh: &GitHub) -> Result<(Vec<Value>, bool)> {
     Ok((all, false))
 }
 
-/// Exit 1 says the commit is not an ancestor. Any other failure says nothing.
 fn ancestor(repo: &Path, commit: &str, main: &str) -> Option<bool> {
     let status = Command::new("git")
         .current_dir(repo)
@@ -81,7 +73,6 @@ fn ancestor(repo: &Path, commit: &str, main: &str) -> Option<bool> {
     }
 }
 
-/// Each report commit with its tasks and reports, read once for a survey.
 type Reports = HashMap<String, Vec<(String, String)>>;
 
 fn reports(db: &Connection) -> Result<Reports> {
@@ -105,7 +96,6 @@ fn reports(db: &Connection) -> Result<Reports> {
     Ok(all)
 }
 
-/// The report whose publication on this base carries this branch name, with its task.
 fn owner(at: &Checkout, branch: &str, base: &str, source: &str) -> Result<Option<(Value, String)>> {
     for (task, report) in at.reports.get(source).into_iter().flatten() {
         let identity = storage::digest(format!("{report}:{base}").as_bytes());
@@ -121,8 +111,6 @@ fn owner(at: &Checkout, branch: &str, base: &str, source: &str) -> Result<Option
     Ok(None)
 }
 
-/// The queue owns the latest report of an unfinished task until its installation is recorded,
-/// whatever the task's phase: a closed integration is a terminal hold it never reopens.
 fn held(at: &Checkout, task: &Value, report: &str, finished: bool, head: &str) -> Result<bool> {
     if at.hold.as_deref() == Some(head) {
         return Ok(true);
@@ -153,7 +141,6 @@ fn held(at: &Checkout, task: &Value, report: &str, finished: bool, head: &str) -
     Ok(status.as_deref() != Some("done"))
 }
 
-/// The task, report and source of an integration of this queue, or why the head is not one.
 fn identify(
     at: &Checkout,
     branch: &str,
@@ -187,7 +174,6 @@ fn identify(
     })
 }
 
-/// One open pull request as the queue reads it, or None when it is not an integration here.
 fn judge(at: &Checkout, repository: &str, pr: &Value) -> Result<Option<(Retirement, Value)>> {
     let Some(branch) = pr["head"]["ref"].as_str().filter(|name| {
         name.strip_prefix(PREFIX)
@@ -216,7 +202,6 @@ fn judge(at: &Checkout, repository: &str, pr: &Value) -> Result<Option<(Retireme
                     .iter()
                     .find(|r| r["id"] == report.as_str() && r["outcome"] == "delivered")
             });
-            // The supervisor's own candidates. An unreadable gate counts as still waiting.
             let current = phase == "reported"
                 && task["latest_report"] == report.as_str()
                 && delivered.is_some_and(|item| serial::eligible(at.db, item).unwrap_or(true));
@@ -254,8 +239,6 @@ fn judge(at: &Checkout, repository: &str, pr: &Value) -> Result<Option<(Retireme
     Ok(Some((decided, row)))
 }
 
-/// Every open integration pull request in pull request order. One that cannot be judged is
-/// unknown and does not stop the others.
 fn survey(at: &Checkout, gh: &GitHub) -> Result<(Vec<(Retirement, Value)>, bool)> {
     let (mut pulls, complete) = open(gh)?;
     pulls.sort_by_key(|pr| pr["number"].as_u64());
@@ -274,8 +257,6 @@ fn survey(at: &Checkout, gh: &GitHub) -> Result<(Vec<(Retirement, Value)>, bool)
     Ok((rows, complete))
 }
 
-/// Read the pull request again, then close it and explain it in one request, so a lost reply
-/// loses neither. One that changed since the listing is left for the next sweep.
 fn close(gh: &GitHub, row: &Value, main: &str) -> Result<()> {
     let number = row["pr"].as_u64().ok_or("Pull request number missing")?;
     let pr = gh.pull(number)?;
@@ -312,8 +293,6 @@ fn hold_head(repo: &Path) -> Option<String> {
     hold["head"].as_str().map(str::to_owned)
 }
 
-/// What one sweep leaves behind: the lines for what stays open, when to look again, and the
-/// phase of each task a line names.
 #[derive(Default)]
 struct Swept {
     lines: Vec<String>,
@@ -321,7 +300,6 @@ struct Swept {
     watch: Vec<(String, String)>,
 }
 
-/// Close what the rule closes, at most `limit` at a time.
 fn retire(
     db: &Connection,
     repo: &Path,
@@ -370,7 +348,6 @@ fn retire(
             }
         }
     }
-    // A failure waits. Otherwise the rest of a large backlog continues on the next pass.
     swept.retry = match (failed, more) {
         (true, _) => Some(now + RETRY_SECONDS),
         (false, true) => Some(now),
@@ -379,7 +356,6 @@ fn retire(
     Ok(swept)
 }
 
-/// Whether a task named by a stored line left the phase that line states.
 fn moved(db: &Connection, record: &Value) -> bool {
     let watch: Vec<(String, String)> =
         serde_json::from_value(record["watch"].clone()).unwrap_or_default();
@@ -393,8 +369,6 @@ fn moved(db: &Connection, record: &Value) -> bool {
     })
 }
 
-/// One pass. The record keeps the lines of the last sweep so the logged holds stay the same
-/// between sweeps.
 fn pass(
     root: &Path,
     repo: &Path,
@@ -437,7 +411,6 @@ fn pass(
     Ok(swept.lines)
 }
 
-/// Called by the supervisor under the store lock after its reports were stepped.
 pub(super) fn sweep(root: &Path, queue: &[(String, String)]) -> Vec<String> {
     let gh = GitHub {
         repository: REPO,

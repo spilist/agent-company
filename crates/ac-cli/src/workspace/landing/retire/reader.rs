@@ -1,4 +1,3 @@
-//! The reader's side of retirement: the same judgement without closing anything.
 use super::{Checkout, hold_head, main_ref, reports, survey};
 use crate::{
     storage,
@@ -10,8 +9,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// `ac worker integrations STORE`: the same judgement for every open integration. It closes
-/// and fetches nothing; rebuilding an integration writes only unreferenced Git objects.
 pub fn integrations(store: &Path) -> Result<Value> {
     let repo = match env::var_os("AC_LANDING_GITHUB_CHECKOUT") {
         Some(path) => PathBuf::from(path),
@@ -37,8 +34,6 @@ pub fn integrations(store: &Path) -> Result<Value> {
     Ok(json!({"main":main,"complete":complete,"integrations":rows}))
 }
 
-/// The standing-condition form: None unless a pull request waits for main to close or to
-/// identify it, otherwise one line of at most 300 characters naming the first three.
 pub(super) fn summary(view: &Value) -> Option<String> {
     let rows: Vec<&Value> = view["integrations"]
         .as_array()?
@@ -72,7 +67,6 @@ pub(super) fn summary(view: &Value) -> Option<String> {
     Some(line.chars().take(300).collect())
 }
 
-/// `ac worker integrations STORE --check`: exit 0 with nothing to say, 1 with the line.
 pub fn check(store: &Path) -> Result<bool> {
     let Some(line) = summary(&integrations(store)?) else {
         return Ok(true);

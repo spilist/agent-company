@@ -1,11 +1,7 @@
-//! The queue closes an integration it superseded once the report's commit is on main.
 use super::{helpers::wait, run};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
-/// Offer two open integrations while the last merge is being installed. Number 30 is the first
-/// integration of decision-a, whose commit never lands. Number 31 is the integration of the web
-/// report that failed its screen comparison, whose commit the merge in flight carries.
 pub(super) fn offer(root: &Path, repo: &Path) {
     let created = fs::read(root.join("created")).unwrap();
     let created: Vec<Value> = serde_json::Deserializer::from_slice(&created)
@@ -31,8 +27,6 @@ pub(super) fn offer(root: &Path, repo: &Path) {
     fs::rename(staged, root.join("open")).unwrap();
 }
 
-/// After the installation only the superseded integration was closed. The sweep reads pull
-/// requests in number order, so number 30 was already judged when 31 is closed.
 pub(super) fn check(root: &Path) {
     let closed = || fs::read_to_string(root.join("closed")).unwrap_or_default();
     wait(root, "superseded integration closed", || {

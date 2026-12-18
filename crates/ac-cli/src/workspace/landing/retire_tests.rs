@@ -19,7 +19,6 @@ impl World {
         line(self.repo(), args).unwrap()
     }
 
-    /// A worker commit on its own branch from the first base, optionally merged into main.
     fn source(&mut self, name: &str, merged: bool) -> String {
         self.git(&["switch", "-qc", name, &self.base.clone()]);
         fs::write(self.repo().join(name), name).unwrap();
@@ -54,7 +53,6 @@ impl World {
         .unwrap();
     }
 
-    /// The pull request the queue would have published for this report on the first base.
     fn publish(&mut self, number: u64, name: &str, head: &str) {
         let identity = storage::digest(format!("report-{name}:{}", self.base).as_bytes());
         let owner = json!({"full_name":REPOSITORY});
@@ -115,11 +113,6 @@ fn world() -> (World, Connection) {
 #[test]
 fn only_an_identified_integration_whose_source_reached_main_is_closed() {
     let (mut w, db) = world();
-    // 1: landed and judged. 2: unmerged work still waiting. 3: the right name on another head.
-    // 4: landed through another report while the queue still works on this one.
-    // 5: unmerged work of a cancelled task. 6: installed and awaiting judgement. 7: a fork.
-    // 8: landed, with an installation fence. 9: landed through a sibling while its task waits.
-    // 10: unmerged and reported, but no candidate of the queue.
     for (number, name, merged, phase) in [
         (1, "landed", true, "accepted"),
         (2, "waiting", false, "waiting"),
@@ -179,7 +172,6 @@ fn only_an_identified_integration_whose_source_reached_main_is_closed() {
         "is on main but the queue has not finished task task-paused",
         "is not on main and task task-ungated is reported",
     ];
-    // A lost reply is reported and tried again only after the wait.
     fs::write(w.repo().join("lose"), "").unwrap();
     let failed = w.run("first", 100);
     assert!(
@@ -189,7 +181,6 @@ fn only_an_identified_integration_whose_source_reached_main_is_closed() {
     ends(&failed[1..], &kept);
     assert_eq!(w.run("first", 99 + RETRY_SECONDS), failed);
     assert_eq!((w.count("listed"), w.count("closed")), (1, 1));
-    // One closure a pass, and the rest of the backlog on the next pass without waiting.
     fs::remove_file(w.repo().join("lose")).unwrap();
     let after = 100 + RETRY_SECONDS;
     let lines = w.run("first", after);
@@ -220,12 +211,10 @@ fn only_an_identified_integration_whose_source_reached_main_is_closed() {
         "{body}"
     );
     assert!(body.contains(&w.main) && body.contains(&w.base), "{body}");
-    // Nothing changed: the provider is not read again and the lines stay.
     assert_eq!(
         (w.run("first", after + 1), w.count("listed")),
         (lines.clone(), 3)
     );
-    // A task a line names changed phase: the line is read again.
     db.execute(
         "UPDATE tasks SET document=json_set(document,'$.state.phase','cancelled') WHERE id='task-waiting'",
         [],
@@ -237,7 +226,6 @@ fn only_an_identified_integration_whose_source_reached_main_is_closed() {
         "{judged:?}"
     );
     assert_eq!(w.count("listed"), 4);
-    // The queue changed beside a merge hold, an installation or a red main: nothing is read.
     for hold in [
         PENDING.to_owned(),
         format!("{PENDING}.red"),
