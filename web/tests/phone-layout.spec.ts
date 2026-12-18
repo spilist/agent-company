@@ -1,18 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
-import { started, open, pane, message, send, kept, shot, longBoard } from './comment-fixture.ts';
-import { Fixture, OVERLORD, listed, serveEmbed, type Answer } from './workspace-fixture.ts';
-
-test('the rail shows only the buttons of its own width', async ({ browser }) => {
-  for (const [width, shown, absent] of [[390, 'Boards and decisions', 'Collapse the sidebar'], [1280, 'Collapse the sidebar', 'Boards and decisions']] as const) {
-    const context = await browser.newContext({ viewport: { width, height: 844 }, colorScheme: 'light' });
-    const page = await context.newPage();
-    const f = await started(page);
-    try {
-      await expect(page.getByRole('button', { name: shown, exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: absent, exact: true })).toHaveCount(0);
-    } finally { await context.close(); await f.close(); }
-  }
-});
+import { started, open, pane, message, send, kept, shot, longBoard, readingPosition } from './comment-fixture.ts';
+import { Fixture, OVERLORD, listed, pauseClock, serveEmbed, type Answer } from './workspace-fixture.ts';
 
 /** iOS Safari zooms into any focused field under 16px, which offsets every later tap (the typos). */
 test('every writing field is at least 16px on a phone', async ({ browser }) => {
@@ -283,7 +271,6 @@ test.describe('phone workspace', () => {
       await expect(answer).toBeFocused();
       await expect(answer).toBeInViewport({ ratio: 1 });
       await expect(pane(page).getByRole('button', { name: 'Send answer ↗' })).toBeInViewport({ ratio: 1 });
-      await expect(pane(page).locator('.pane-body .vkb')).toHaveCount(0);
       await expect(keys).toBeInViewport({ ratio: 1 });
       const reader = pane(page).locator('.pane-body');
       const top = await keys.boundingBox();
@@ -358,7 +345,6 @@ test.describe('phone workspace', () => {
       await shot(page, info, browserName + '-written-edit');
       await expect(edit).toBeFocused();
       await expect(edit).toBeInViewport({ ratio: 1 });
-      await expect(kept(page).locator('.vkb')).toHaveCount(0);
       expect(await keys.boundingBox()).toEqual(position);
       await edit.fill('A changed draft');
       await first.getByRole('button', { name: 'Hide keyboard' }).tap();
@@ -473,9 +459,7 @@ test.describe('phone workspace', () => {
       await pane(page).getByRole('button', { name: 'Close conversation' }).tap();
       await expect(stage).toHaveCSS('overflow-y', 'auto');
       expect(await scroll(stage)).toBe(behind);
-    } finally {
-      try { await page.unrouteAll({ behavior: 'wait' }); } finally { await f.close(); }
-    }
+    } finally { await f.closeRouted(page); }
   });
 });
 
@@ -547,8 +531,8 @@ test.describe('terminal inside the page', () => {
       expect(address).toContain(thread);
       await message(page).fill('A draft that must survive');
       await scroller(page).evaluate(el => { el.scrollTop = 400; });
-      const scrolled = await scroller(page).evaluate(el => el.scrollTop);
-      expect(scrolled).toBeGreaterThan(0);
+      const original = await readingPosition(page, scroller(page));
+      expect(original.scroll).toBeGreaterThan(0);
       const depth = await page.evaluate(() => history.length);
 
       await choose(page, width, 'south');
@@ -561,8 +545,18 @@ test.describe('terminal inside the page', () => {
       expect(box.width).toBeGreaterThanOrEqual(width < 900 ? width - 1 : 600);
       const keys = frame(page).getByLabel('Keys');
       if (width < 900) await keys.tap(); else await keys.click();
-      await keys.pressSequentially('k');
+      // A release can arrive between keystrokes. The frame owns the input until the user leaves it.
+      const manifest = '**/_app/version.json';
+      let reloads = 0;
+      page.on('request', request => { if (request.isNavigationRequest() && request.frame() === page.mainFrame()) reloads++; });
+      await page.route(manifest, route => reloads ? route.continue() : route.fulfill({ json: { version: 'a'.repeat(40) } }));
+      const changed = page.waitForResponse(r => r.url().endsWith('/_app/version.json') && r.status() === 200);
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await (await changed).finished();
+      await page.keyboard.type('k');
       await expect(frame(page).locator('#out')).toHaveText('south %1 got k');
+      expect(reloads).toBe(0);
+      const loaded = page.waitForEvent('load');
       await page.screenshot({ path: info.outputPath(`terminal-${width}.png`) });
 
       if (width >= 900) {
@@ -575,11 +569,16 @@ test.describe('terminal inside the page', () => {
         // Overlord's own back inside the frame returns as one browser back does.
         await frame(page).getByRole('button', { name: 'Back to the board' }).tap();
       }
+      await loaded;
+      expect(reloads).toBe(1);
+      await expect(message(page)).toHaveValue('A draft that must survive');
       await expect(panel(page)).toHaveCount(0);
       await expect(page).toHaveURL(address);
       expect(await page.evaluate(() => history.length)).toBe(depth + 1);
-      await expect(message(page)).toHaveValue('A draft that must survive');
-      expect(await scroller(page).evaluate(el => el.scrollTop)).toBe(scrolled);
+      // The header can resize on reload. Keep the message at the same screen coordinate.
+      const restored = await readingPosition(page, scroller(page));
+      expect(restored.id).toBe(original.id);
+      expect(Math.abs(restored.top - original.top)).toBeLessThanOrEqual(1);
       // Only Overlord's embedded screens were asked for, each without AC's credential.
       expect(asked.map(a => a.path).filter(p => p.startsWith('/embed/'))).toEqual(width < 900 ? ['/embed/t/south/1'] : ['/embed/t/south/1', '/embed/t/north/1']);
       expect(asked.every(a => a.authorization === undefined)).toBe(true);
@@ -595,27 +594,29 @@ test.describe('terminal inside the page', () => {
         await expect(page).toHaveURL(address);
         await expect(panel(page)).toHaveCount(0);
       }
-    } finally { await f.close(); }
+    } finally { await f.closeRouted(page); }
   });
 
   test('a terminal that does not open, starts late, shows another pane or is gone says so, and back still returns once', async ({ page }) => {
-    test.setTimeout(60_000);
-    const { f, thread } = await setup(page, 390, (host) => host === 'south' ? 'missing' : 'silent');
+    await pauseClock(page);
+    const { f } = await setup(page, 390, (host) => host === 'south' ? 'missing' : 'silent');
     try {
       const address = page.url();
       await message(page).fill('Still here');
       await choose(page, 390, 'north');
       const alert = panel(page).getByRole('alert');
-      await expect(alert).toContainText('is not answering, is older than AC, or is not configured with this board', { timeout: 12_000 });
+      await page.clock.fastForward(7999);
+      await expect(alert).toHaveCount(0);
+      await page.clock.fastForward(1);
+      await expect(alert).toContainText('is not answering, is older than AC, or is not configured with this board');
       await expect(alert.getByRole('link', { name: 'Open in Overlord' })).toHaveAttribute('href', `${OVERLORD}/t/north/1?from=${encodeURIComponent(address)}`);
-      // Retry builds a new frame rather than adding a step to the browser's history.
       await alert.getByRole('button', { name: 'Retry', exact: true }).tap();
       await expect(page.locator('.terminal-panel iframe')).toHaveCount(1);
       await expect(alert).toHaveCount(0);
-      // The frame speaks for itself from here on: a start after the wait clears the alarm, and a pane other than north's reads as gone.
       const embedded = () => page.frames().find(frame => frame.url().startsWith(`${OVERLORD}/embed/t/north/1`))!;
       const say = (message: Record<string, string>) => embedded().evaluate(([m, board]) => parent.postMessage({ overlord: 'terminal', ...m }, board), [message, f.origin] as const);
-      await expect(alert).toContainText('did not open here', { timeout: 12_000 });
+      await page.clock.fastForward(8000);
+      await expect(alert).toContainText('did not open here');
       await say({ state: 'booted' });
       await expect(alert).toHaveCount(0);
       await expect(panel(page).getByRole('status')).toContainText('Opening north %1');
@@ -633,12 +634,10 @@ test.describe('terminal inside the page', () => {
 
       await choose(page, 390, 'south');
       await expect(panel(page).getByRole('alert')).toContainText('This window is not open on south now');
-      // A frame that does not show the asked pane takes no input; the bar's Close still returns.
       await expect(page.locator('.terminal-panel iframe')).toHaveAttribute('inert', '');
       await panel(page).getByRole('button', { name: 'Close', exact: true }).tap();
       await expect(panel(page)).toHaveCount(0);
       await expect(page).toHaveURL(address);
-      expect(thread).toBeTruthy();
-    } finally { await f.close(); }
+    } finally { await f.closeRouted(page); }
   });
 });

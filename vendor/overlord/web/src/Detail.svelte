@@ -3,10 +3,8 @@
   import { fade, fly } from 'svelte/transition';
   import { visibleFraction, cubeTransform, cubeEase, clippedFraction } from './swipe-motion';
   import { terminalSwipe } from './terminal-swipe';
-  import { watchScreen } from './live-screen';
-  import type { ScreenWatch } from './live-screen';
-  import type { Session, Snapshot, StreamStatus } from './protocol';
-  import { api, errorMessage, headers, isTransientError, parseSnapshot } from './protocol';
+  import { watchScreen, type ScreenWatch } from './live-screen';
+  import { api, errorMessage, headers, isTransientError, parseSnapshot, type Session, type Snapshot, type StreamStatus } from './protocol';
   import { base } from './format';
   import { gestures } from './gestures';
   import DetailOverlays, { type LinkMenu } from './DetailOverlays.svelte';
@@ -14,10 +12,8 @@
   import RecentLinksRail from './RecentLinksRail.svelte';
   import { terminalInput, type SendResult, type TerminalCommand } from './terminal-input';
   import { awaitingEcho } from './ansi';
-  import { sameLink } from './links';
-  import type { Link } from './links';
-  import { baseName, fileQuery, fileSize, opensInTab, parseFileInfo, shownType, viewOf, viewUrl } from './files';
-  import type { FileInfo, SaveResult, Shown } from './files';
+  import { sameLink, type Link } from './links';
+  import { baseName, fileQuery, fileSize, opensInTab, parseFileInfo, shownType, viewOf, viewUrl, type FileInfo, type SaveResult, type Shown } from './files';
   import Preview from './Preview.svelte';
   import FileDrawer from './FileDrawer.svelte';
   import type { EditorHandle } from './cm-editor';
@@ -51,8 +47,7 @@
     wasPreview = preview; resize = fitToPane && !preview;
   });
   let snapshot = $state.raw<Snapshot | null>(null), view = $state.raw<SnapshotView | null>(null);
-  let status = $state<StreamStatus>(''), visible = $state(!document.hidden), aligned = $state(false);
-  let revealed = $state(false);
+  let status = $state<StreamStatus>(''), visible = $state(!document.hidden), aligned = $state(false), revealed = $state(false);
   let revealTimer: ReturnType<typeof setTimeout> | undefined, revealLimit: ReturnType<typeof setTimeout> | undefined;
   let composing = $state(false), compositionText = $state(''), control = $state(false);
   // IME text already sent whose echo has not come back yet, and the serial of the last painted frame.
@@ -83,6 +78,7 @@
   const hasSideContent = $derived((routeDrawer !== null && !preview && !filePreview) || filePreview !== null);
   let rightPct = $state(loadRightPct());
   let initialFilePreview = $state<boolean | undefined>(undefined), syncedRoutePath = '';
+  const opening = $derived(!revealed || !(view ? renderReady : snapshot));
   const notice = $derived(detailNotice(connectionNotice, host, queued, message));
   let box = $state<HTMLDivElement>(), root = $state<HTMLDivElement>(), canvas = $state<HTMLCanvasElement>(), textarea = $state<HTMLTextAreaElement>();
   let watcher: ScreenWatch | null = null, controller: ReturnType<typeof gestures> | null = null;
@@ -572,7 +568,11 @@
   <div class="terminal-col" bind:this={termCol}>
   <div class="sbar"></div>
   <div class="terminal-surface" class:remote class:on-link={hovered !== null} use:bindNavigation use:bindGestures>
-  <div id="screen" bind:this={box} class:remote class:preparing={!revealed} aria-busy={!revealed}>
+  <!-- Outside the busy #screen, so screen readers announce it while the screen is still busy. -->
+  {#if opening && !notice && !parked && !preview && present}
+    <span class="terminal-opening" role="status">{snapshot ? 'Preparing terminal…' : 'Waiting for terminal output…'}</span>
+  {/if}
+  <div id="screen" bind:this={box} class:remote class:preparing={!revealed} aria-busy={opening}>
     <div id="term" bind:this={root} hidden={!view}><canvas bind:this={canvas} aria-hidden="true"></canvas>{#each (hovered && view?.linkBoxes(hovered)) || [] as box}<div class="link-underline" style:left={box.left + 'px'} style:top={box.top + 'px'} style:width={box.width + 'px'} style:height={box.height + 'px'}></div>{/each}</div>
     {#if !view}<pre id="plain" style:white-space={wrap ? 'pre-wrap' : 'pre'}>{snapshot?.text.replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, '') ?? ''}</pre>{/if}
   </div>

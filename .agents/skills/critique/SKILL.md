@@ -17,8 +17,10 @@ Block a contradiction or needless duplicate and defer if the necessary observati
 Identify the pending choice, consumer outcome, concrete revision or digest, evidence, exclusions and minimum observation.
 Preserve retrievable reviewed bytes: use a reachable commit or retain an immutable input snapshot whose digest is verified; a hash alone is not a retrievable subject.
 Challenge framing and alternatives at design, the specification before implementation, and integration and recovery at shipment.
-At the design boundary, challenge the Rule placement table: look for a decision, transition or selection it omits, a Handwritten row a Lean or TLA+ model could own, and a smaller alternative that was dismissed without evidence.
-At the shipment boundary, check the change against that table: a handwritten rule or test that the table does not justify, or that a model should own, is a finding.
+At design, derive the proof obligation from the outcome. Challenge omitted rules, avoidable Handwritten rows and dismissed smaller designs.
+Even for test-only changes, trace the theorem or bounded property to the executed code. Which checks does that justify deleting?
+At shipment, challenge gaps in that trace, covered tests left behind and new or retained handwritten checks without a unique boundary fault.
+Require the smallest real witness for each gap and the same fault caught before and after deletion.
 Choose perspectives that can provide different evidence, such as intent and first-use behavior versus state ownership and failure ordering.
 Do not use diff size, labels or a universal phase checklist as a substitute for choosing the consequential boundary.
 

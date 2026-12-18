@@ -1,6 +1,6 @@
 //! The part of a start that needs no workspace authority: a slot, the prompt, a window and the
 //! typed enter line. A local start and a peer start both use it.
-use super::{StartFailure, launch::begin, named, seat};
+use super::{Result, StartFailure, launch::begin, named, seat};
 use crate::{slots, workspace::delivery::overlord};
 use serde_json::{Value, json};
 use std::{
@@ -9,6 +9,21 @@ use std::{
 };
 
 const CONTROL: &str = ".ac";
+
+/// The path survives slot reuse. A delayed reply must still belong to this claim.
+pub(super) fn write(token: &str, path: PathBuf, value: impl AsRef<[u8]>) -> Result<()> {
+    Ok(slots::with_claim(token, |_| fs::write(path, value))??)
+}
+
+pub(super) fn markers(token: &str, files: &Path) -> Result<(Option<String>, bool, Option<String>)> {
+    let status = super::exit_status(files);
+    let marked = fs::read_to_string(files.join("exit")).is_ok();
+    let child = fs::read_to_string(files.join("agent"))
+        .ok()
+        .filter(|_| status.is_none());
+    // Validate after the reads, including held's worker record, without locking over I/O.
+    slots::with_claim(token, |_| (status, marked, child))
+}
 
 /// Launch adapters use the canonical checkout or its parent. Both belong to the slot.
 pub(super) fn launch_dir(tree: &Path, cwd: &str) -> bool {
@@ -35,6 +50,9 @@ pub(super) fn prompt_tail(
     checkpoint: Option<(&str, &str)>,
 ) -> String {
     let mut prompt = String::new();
+    if slug == "ac" {
+        prompt.push_str("Carry it out with the member skill, .agents/skills/member/SKILL.md in this checkout, which owns the order of the work above here.\n");
+    }
     if slug == "ac" && super::super::landing::serial::enabled() {
         prompt.push_str("Use the automatic queue handoff in docs/Landing.md. Keep a clean local worker branch. Skip worker push, PR and external review. For public repository work only, after verification and publication checks include the ac:queue evidence row. The queue owns publication, review and installation. Omit this row when publication is forbidden.\n");
     } else if slug == "ac" {
@@ -108,16 +126,32 @@ pub(super) fn window(
             return Err(StartFailure::from(error.to_string()));
         }
     };
+    let token = claim["token"].as_str().unwrap_or_default();
     let tree =
         fs::canonicalize(claim["tree"].as_str().unwrap_or_default()).map_err(StartFailure::held)?;
     let files = tree.join(".worker");
-    let _ = fs::remove_dir_all(&files);
     fs::create_dir(&files).map_err(StartFailure::held)?;
     fs::write(files.join(".gitignore"), "*\n").map_err(StartFailure::held)?;
     let ac = std::env::current_exe().map_err(StartFailure::held)?;
+    // The installer retains only two releases. A prompt can outlive both.
+    let client = ac
+        .ancestors()
+        .nth(2)
+        .filter(|dir| dir.ends_with("runtime/releases"))
+        .and_then(Path::parent)
+        .map(|runtime| runtime.join("current/ac"))
+        .filter(|path| path.canonicalize().is_ok_and(|target| target == ac));
+    let client = client.as_deref().unwrap_or(&ac).display();
     let (ac, key, at, folder) = (ac.display(), key.display(), tree.display(), files.display());
+    // Every repository gets this head, so it names nothing that only ac's checkout holds.
     let mut prompt = format!(
-        "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}.\nCarry it out with the member skill, {at}/.agents/skills/member/SKILL.md, where AC is `{ac}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.\nWait until the file {key} exists; it is your credential file. Write request files in {folder}.\n"
+        "You are worker session {name} of the workspace of the repository checked out at {at}, started for task {task}. AC is `{client}`, ENDPOINT is `{endpoint}`, KEY is {key} and TASK is {task}.
+Wait until the file {key} exists; it is your credential file. Write request files in {folder}.
+Follow the checkout's own AGENTS.md (or README) for how to work, verify and publish, and keep your work inside {at} and any slot you claim: no other checkout is yours.
+`AC workspace show ENDPOINT KEY` holds TASK in journal.tasks, the numbered requirements of its last revision being the conditions, and its conversation in threads under target {{\"kind\":\"task\",\"id\":TASK}}. `AC workspace describe take comment report wait acknowledge` gives each request, sent as a file with `AC workspace apply ENDPOINT KEY FILE`.
+After taking TASK and again immediately before reporting, refresh show. For every TASK thread with session {name}, read the full body of each incoming comment (match comments.thread to threads.id), inspect attachments and apply corrections. With your own KEY, acknowledge each incoming message you read using thread, comment (its id) and digest (amended.digest if present, otherwise source.snapshot) from that reading. Use a fresh request key per version. On a missing read or further edit, repeat this check and update your evidence before retrying.
+Take TASK, comment your plan on its conversation, do the work, then report one evidence entry per condition, the commit if you made one and the check you ran as gate. If only someone else can unblock you, send wait naming who and what to wait for, and raise an act that cannot be undone on the conversation instead of doing it. Then end your turn.
+"
     );
     prompt.push_str(tail);
     let files = files.join(CONTROL);
@@ -137,11 +171,8 @@ pub(super) fn window(
     }
     let (begun, _) = begin(&record, &tree, &files).map_err(StartFailure::held)?;
     let cwd = begun.cwd.to_string_lossy();
-    let save = |record: &Value| fs::write(files.join("worker.json"), record.to_string());
-    let release_slot = || {
-        slots::release(claim["token"].as_str().unwrap_or_default(), false)
-            .map_err(StartFailure::held)
-    };
+    let save = |record: &Value| write(token, files.join("worker.json"), record.to_string());
+    let release_slot = || slots::release(token, false).map_err(StartFailure::held);
     save(&record).map_err(StartFailure::held)?;
     let release = |error: String| {
         release_slot()?;
@@ -197,7 +228,7 @@ pub(super) fn window(
     );
     if let Some(hold) = super::machines::network::before_start(&record)? {
         // The shell exists. Let the ordinary identity-checked close and release finish it.
-        fs::write(files.join("exit"), "network hold").map_err(StartFailure::held)?;
+        write(token, files.join("exit"), "network hold").map_err(StartFailure::held)?;
         return Ok(Window::Held(hold));
     }
     if let Some(refusal) =

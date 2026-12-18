@@ -158,13 +158,26 @@ def rustSource : String :=
 
 def bools : List Bool := [false, true]
 
-/-- A visible server comment replaces its local echo even if its receipt is still in flight. -/
-def echo (observed committed active : Bool) : String :=
-  if observed then "" else if committed then "Saved" else if active then "Sending…" else "Receipt unknown"
+/-- A draft or batch entry may outlive the start of its command. Only a pending
+command has a receipt to wait for. Observation and commitment win over both. -/
+def echo (observed committed pending active saving : Bool) : String :=
+  if observed then "" else if committed then "Saved"
+  else if pending then if active then "Sending…" else "Receipt unknown"
+  else if saving then "Saving draft…" else "Waiting for earlier messages…"
 
-theorem echo_disappears_exactly_on_observation (observed committed active : Bool) :
-    echo observed committed active = "" ↔ observed = true := by
-  cases observed <;> cases committed <;> cases active <;> decide
+theorem echo_disappears_exactly_on_observation (o c p a s : Bool) :
+    echo o c p a s = "" ↔ o = true := by
+  cases o <;> cases c <;> cases p <;> cases a <;> cases s <;> decide
+
+theorem waits_are_distinct :
+    [echo false false false false true, echo false false false false false,
+     echo false false true true false, echo false false true false false,
+     echo false true false false false].Nodup := by decide
+
+theorem receipt_precedes_draft (p a s : Bool) :
+    echo false true p a s = "Saved" ∧
+    echo false false true a s = echo false false true a false := by
+  constructor <;> rfl
 
 /-- Scan messages newest first. Only a message of mine can claim its conversation. -/
 def recent (own alreadyShown : Bool) : Bool := own && !alreadyShown
@@ -175,14 +188,29 @@ theorem recent_is_mine_once (own alreadyShown : Bool) :
 /-- Existing active-time budget for one commands fetch, including its response body. -/
 def receiptTimeoutMs : Nat := 15000
 
-theorem unknown_exactly_without_observation_receipt_or_active_fetch (observed committed active : Bool) :
-    echo observed committed active = "Receipt unknown" ↔
-      observed = false ∧ committed = false ∧ active = false := by
-  cases observed <;> cases committed <;> cases active <;> decide
+theorem unknown_exactly_for_unobserved_inactive_pending (o c p a s : Bool) :
+    echo o c p a s = "Receipt unknown" ↔
+      o = false ∧ c = false ∧ p = true ∧ a = false := by
+  cases o <;> cases c <;> cases p <;> cases a <;> cases s <;> decide
+
+/-- Existing local text needs recovery on entry. A mounted editor owns its new text. -/
+def recover (pending localText mounted : Bool) : Bool :=
+  pending || (localText && !mounted)
+
+/-- A successful new request on the first view needs no conversation observation. -/
+def received (first current discuss : Bool) : Bool :=
+  first && current && discuss
+
+theorem typing_does_not_escalate (text : Bool) : recover false text true = false := by
+  cases text <;> decide
+
+theorem receipt_only_for_current_request (first current discuss : Bool) :
+    received first current discuss = true ↔ first = true ∧ current = true ∧ discuss = true := by
+  simp [received, and_assoc]
 
 /-- A phone opened at the company's own address reads the small first view of decisions and
 boards. It reads the full board as before when the address names a place, when the identity keeps
-written drafts, a saved submission or text a composer keeps on the device (known only once the
+written drafts, a saved submission or pre-existing text on the device (known only once the
 first view names the identity), and once
 anything that needs the full board was asked for. -/
 def firstRead (narrow root written saved asked : Bool) : Bool :=
@@ -211,6 +239,22 @@ theorem a_full_board_asked_during_a_first_read_is_read_next (gotFirst stillFirst
     again gotFirst stillFirst = true ↔ gotFirst = true ∧ stillFirst = false := by
   cases gotFirst <;> cases stillFirst <;> decide
 
+/-- A full board read while this page's own draft write or send was on its way may hold drafts
+older than that change. It is drawn without its drafts and without its tag, so the next read
+answers in full and brings in drafts kept elsewhere; a kept tag always names the drafts shown. -/
+def takesDrafts (current unchanged : Bool) : Bool := current && !unchanged
+
+def keepsTag (current : Bool) : Bool := current
+
+def readsAgain (current : Bool) : Bool := !current
+
+/-- Drafts are replaced only by an answer whose tag is kept, so a kept tag names the drafts shown;
+an answer whose drafts are skipped keeps no tag and is always read again. -/
+theorem a_kept_tag_names_the_drafts_shown (current unchanged : Bool) :
+    (keepsTag current = true → takesDrafts current unchanged = true ∨ unchanged = true) ∧
+      (keepsTag current = false → takesDrafts current unchanged = false ∧ readsAgain current = true) := by
+  cases current <;> cases unchanged <;> decide
+
 def tlaSource : String :=
   "---- MODULE ReceiptRules ----\n" ++
   "ReceiptTimeoutMs == " ++ toString receiptTimeoutMs ++ "\n" ++
@@ -218,7 +262,7 @@ def tlaSource : String :=
   String.intercalate "\n  [] " (bools.flatMap fun o => bools.flatMap fun c => bools.map fun a =>
     "    observed = " ++ (toString o).toUpper ++ " /\\ committed = " ++ (toString c).toUpper ++
     " /\\ active = " ++ (toString a).toUpper ++ " -> " ++
-    (toString (echo o c a == "Receipt unknown")).toUpper) ++ "\n====\n"
+    (toString (echo o c true a false == "Receipt unknown")).toUpper) ++ "\n====\n"
 
 def tsSource : String :=
   "// Generated from journal/spec/Compose.lean.\n" ++
@@ -238,9 +282,16 @@ def tsSource : String :=
   "export function amending(answer: boolean, blank: boolean, unchanged: boolean): Amending {\n" ++
   "  return amendings[Number(answer) * 4 + Number(blank) * 2 + Number(unchanged)]!;\n}\n" ++
   "const echoes = [" ++ String.intercalate ", " (bools.flatMap fun o => bools.flatMap fun c =>
-    bools.map fun a => "'" ++ echo o c a ++ "'") ++ "] as const;\n" ++
-  "export function echo(observed: boolean, committed: boolean, active: boolean) {\n" ++
-  "  return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;\n}\n" ++
+    bools.flatMap fun p => bools.flatMap fun a => bools.map fun s =>
+      "'" ++ echo o c p a s ++ "'") ++ "] as const;\n" ++
+  "export function echo(observed: boolean, committed: boolean, pending: boolean, active: boolean, saving: boolean) {\n" ++
+  "  return echoes[Number(observed) * 16 + Number(committed) * 8 + Number(pending) * 4 + Number(active) * 2 + Number(saving)]!;\n}\n" ++
+  "export function recover(pending: boolean, localText: boolean, mounted: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.flatMap fun p => bools.flatMap fun t =>
+    bools.map fun m => toString (recover p t m)) ++ "][Number(pending) * 4 + Number(localText) * 2 + Number(mounted)]!;\n}\n" ++
+  "export function received(first: boolean, current: boolean, discuss: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.flatMap fun f => bools.flatMap fun c =>
+    bools.map fun d => toString (received f c d)) ++ "][Number(first) * 4 + Number(current) * 2 + Number(discuss)]!;\n}\n" ++
   "/** Whether this page reads the first view: a phone at the root, nothing written or saved, nothing asked. */\n" ++
   "export function firstRead(narrow: boolean, root: boolean, written: boolean, saved: boolean, asked: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.flatMap fun n => bools.flatMap fun r => bools.flatMap fun w =>
@@ -254,6 +305,16 @@ def tsSource : String :=
   "export function again(gotFirst: boolean, stillFirst: boolean): boolean {\n" ++
   "  return [" ++ String.intercalate ", " (bools.flatMap fun g => bools.map fun f =>
     toString (again g f)) ++ "][Number(gotFirst) * 2 + Number(stillFirst)]!;\n}\n" ++
+  "/** Whether a full board answer replaces the drafts shown: only when no local draft change crossed it. */\n" ++
+  "export function takesDrafts(current: boolean, unchanged: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.flatMap fun c => bools.map fun u =>
+    toString (takesDrafts c u)) ++ "][Number(current) * 2 + Number(unchanged)]!;\n}\n" ++
+  "/** Whether its tag is kept for the next read; never when its drafts were skipped. */\n" ++
+  "export function keepsTag(current: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.map fun c => toString (keepsTag c)) ++ "][Number(current)]!;\n}\n" ++
+  "/** Whether the full board is read again at once; exactly when its drafts were skipped. */\n" ++
+  "export function readsAgain(current: boolean): boolean {\n" ++
+  "  return [" ++ String.intercalate ", " (bools.map fun c => toString (readsAgain c)) ++ "][Number(current)]!;\n}\n" ++
   "export const receiptTimeoutMs = " ++ toString receiptTimeoutMs ++ ";\n" ++
   "export const draftLimit = " ++ toString draftLimit ++ ";\n"
 

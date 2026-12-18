@@ -8,6 +8,7 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 pub(super) struct Selection {
     session: Option<String>,
+    seat: Option<bool>,
 }
 
 /// How long the stats view keeps one answer: the waits are shown to the minute.
@@ -27,6 +28,11 @@ pub(super) async fn snapshot(
     Query(selection): Query<Selection>,
     headers: axum::http::HeaderMap,
 ) -> std::result::Result<Response, (StatusCode, Json<Value>)> {
+    if selection.seat == Some(true) {
+        return blocking(move || store::seat_view(&app.root, &actor.0))
+            .await
+            .map(IntoResponse::into_response);
+    }
     // The first read is the board's rows cut down to what a phone draws first.
     let kind = match headers.get("ac-view").and_then(|v| v.to_str().ok()) {
         Some("board") => "board",
@@ -65,12 +71,12 @@ pub(super) async fn snapshot(
             "{:?}{}{session:?}{overlord:?}{chosen:?}{kind}",
             app.started, actor.0
         );
-        let tag = format!("\"{}\"", store::tag(&app.root, &view)?);
+        let tag = format!("\"{}\"", store::tag(&app.root, &view, app.revision())?);
         if known.is_some_and(|known| known.to_str().is_ok_and(|known| known.contains(&tag))) {
             return Ok(json!({"tag": tag}));
         }
         let first = kind == "first";
-        let mut shown = store::snapshot(&app.root, session, Some(&actor.0), first)?;
+        let mut shown = store::snapshot(&app.root, session, Some(&actor.0), first, &mut |_| {})?;
         // Select titles and opening messages from the typed rows without allocating
         // JSON for every task report, revision body and comment in the workspace.
         let rows = first.then(|| {

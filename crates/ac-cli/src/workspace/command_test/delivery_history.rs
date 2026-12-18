@@ -133,15 +133,13 @@ fn an_answer_before_a_main_handoff_is_selected_for_the_next_main_with_several_pe
 }
 
 /// Real-size smoke: with installed-size data (thousands of requests, two thousand
-/// comments across many threads) one `ac workspace admin-show` stays fast and
-/// succeeds. Wall time alone cannot tell the 3b8e549 regression apart on every
-/// host, so the deterministic regression catcher is the structural test in
-/// delivery/store/tests.rs (per-row request scans must not return) plus the
-/// handoff selection test above; restoring the per-comment or per-answer
-/// request-log scan fails those. The data is made here; no outside store copy
-/// is read.
+/// comments across many threads) one `ac workspace admin-show` succeeds with every
+/// instruction and reader. Wall time depends on machine load, so the regression
+/// catcher is the structural test in delivery/store/tests.rs (per-row request scans
+/// and per-message delivery reads must not return) plus the handoff selection test
+/// above. The data is made here; no outside store copy is read.
 #[test]
-fn a_real_size_show_stays_fast() {
+fn a_real_size_show_keeps_every_instruction() {
     let mut w = Workspace::new();
     w.open();
     let thread = "ws-request-task".to_owned();
@@ -235,8 +233,29 @@ fn a_real_size_show_stays_fast() {
          FROM workspace_comments c WHERE thread='filler-thread-150';
          COMMIT;",
     ).unwrap();
+    // The server installed the operation index; the shipped history fill must
+    // search it instead of parsing every request of this store.
+    let history = include_str!("../delivery/main_history.sql");
+    let fill = history
+        .split(';')
+        .find(|s| s.trim_start().starts_with("INSERT INTO main_events"))
+        .unwrap();
+    db.execute_batch(history).unwrap();
+    let plan: Vec<String> = db
+        .prepare(&format!("EXPLAIN QUERY PLAN {fill}"))
+        .unwrap()
+        .query_map([], |r| r.get(3))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let indexed = plan
+        .iter()
+        .any(|l| l.contains("USING INDEX workspace_request_operation"));
+    let scanned = plan
+        .iter()
+        .any(|l| l.starts_with("SCAN workspace_requests"));
+    assert!(indexed && !scanned, "{plan:?}");
     drop(db);
-    let started = std::time::Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env(
             "AC_REPOSITORIES",
@@ -246,19 +265,10 @@ fn a_real_size_show_stays_fast() {
         .arg(&w.store)
         .output()
         .unwrap();
-    let elapsed = started.elapsed();
     assert!(
         output.status.success(),
         "admin-show on the gate store: {}",
         String::from_utf8_lossy(&output.stderr)
-    );
-    // Installed fast path is ~0.7s on a 54M store; 3s leaves margin both ways
-    // for a smoke bound. (On the installed store the reverted scan takes
-    // seconds more; on synthetic data the planner can differ, which is why
-    // the structural test above, not this clock, catches the regression.)
-    assert!(
-        elapsed < std::time::Duration::from_secs(3),
-        "one real-size show took {elapsed:?}"
     );
     let view: Value = serde_json::from_slice(&output.stdout).unwrap();
     let instructions = view["main_brief"]["instructions"].as_array().unwrap();

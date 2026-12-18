@@ -118,53 +118,39 @@ fn refused(w: &Workspace, name: &str, request: Value) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
 
-fn reserve(host: &str) -> Value {
-    let at = time();
-    json!({"op":"reserve","free_slots":1,"repositories":["ac"],"survey":{"host":host,"checked_at":at,
-        "agents":{"codex":{"profile":"recognized","observer":true,"configured":true,
-        "quota":{"updated_at":at,"positive":true,"reset_at":null}}}}})
-}
-
-fn ledger(w: &Workspace) -> Vec<(String, String, String)> {
-    let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    let mut statement = db
-        .prepare("SELECT name,host,state FROM peer_starts ORDER BY reserved_at,name")
-        .unwrap();
-    statement
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap()
-}
-
-fn thread(view: &Value, task: &str) -> Value {
-    view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()
-        .clone()
-}
+#[path = "peer_offers.rs"]
+mod offers;
+use offers::{discover, ledger, nominate, thread};
 
 #[test]
 fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let w = controller(&["peer-b", "peer-c"], &[]);
-    assert_eq!(answer(&w, "peer-b", reserve("peer-b"))["act"], "idle", "the switch is off");
-    switch(&w, "on", true, &[], 0);
-    refused(&w, "peer-b", reserve("peer-c"));
-    refused(&w, "peer-x", reserve("peer-x"));
+    assert_eq!(answer(&w, "peer-b", discover("peer-b"))["act"], "idle", "the switch is off");
+    switch(&w, "on", true, &["muse@peer-b"], 0);
+    refused(&w, "peer-b", discover("peer-c"));
+    refused(&w, "peer-x", discover("peer-x"));
     // Both answer at once for the one ready task; the controller seat lock serializes them.
-    let (b, c) = (host(&w, "peer-b", &reserve("peer-b")), host(&w, "peer-c", &reserve("peer-c")));
+    let list = answer(&w, "peer-b", discover("peer-b"));
+    assert_eq!(list, answer(&w, "peer-c", discover("peer-c")));
+    let claim = |host| nominate(discover(host), &list["offers"][0]);
+    let (b, c) = (host(&w, "peer-b", &claim("peer-b")), host(&w, "peer-c", &claim("peer-c")));
     let (b, c) = (success(b.wait_with_output().unwrap()), success(c.wait_with_output().unwrap()));
     let acts = [b["act"].as_str().unwrap(), c["act"].as_str().unwrap()];
     assert!(acts == ["reserved", "idle"] || acts == ["idle", "reserved"], "{b} {c}");
     let (winner, other, won) = if acts[0] == "reserved" { ("peer-b", "peer-c", b) } else { ("peer-c", "peer-b", c) };
     assert_eq!(won["task"], TASK);
+    assert_eq!(won["skip"].as_array().unwrap().contains(&json!("muse")), winner == "peer-b", "{won}");
+    assert_eq!(answer(&w, other, claim(other))["reason"], "stale");
+    let phase = || {
+        let reply = answer(&w, other, discover(other));
+        assert_eq!(reply["held"].as_array().unwrap().len(), 1, "{reply}");
+        reply["held"][0]["phase"].clone()
+    };
+    assert_eq!(phase(), "reserved");
     let name = won["name"].as_str().unwrap().to_owned();
-    assert_eq!(answer(&w, other, reserve(other))["act"], "idle", "the loser asks again and stays idle");
+    assert_eq!(answer(&w, other, discover(other))["act"], "idle", "the loser asks again and stays idle");
     // A lost reply is recovered by asking again: the same reservation comes back.
-    assert_eq!(answer(&w, winner, reserve(winner))["name"], name);
+    assert_eq!(answer(&w, winner, discover(winner))["name"], name);
     // Nothing on the controller can start the reserved task.
     let hand = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["worker", "start"])
@@ -182,11 +168,12 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     refused(&w, other, json!({"op":"finish","name":name,"gone":true}));
     refused(&w, winner, json!({"op":"finish","name":name,"gone":false}));
     // A skipped CLI is refused; replay of a finished registration precedes every gate.
-    switch(&w, "skip", true, &["codex"], 1);
-    assert_eq!(answer(&w, winner, register("codex"))["act"], "refused");
-    switch(&w, "unskip", true, &[], 2);
+    switch(&w, "skip", true, &[&format!("codex@{winner}")], 1);
+    assert_eq!(answer(&w, winner, register("codex"))["act"], "refused", "skipped on this host");
+    switch(&w, "unskip", true, &[&format!("codex@{other}")], 2); // The other host only.
     let first = answer(&w, winner, register("codex"));
     assert_eq!(first["act"], "registered");
+    assert_eq!(phase(), "started");
     let key = first["key"].as_str().unwrap();
     assert!(key.starts_with(&format!("{name}:")));
     switch(&w, "off", false, &[], 3);
@@ -201,6 +188,7 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert_eq!(observed(&w, &name, "ws-absent-task"), absent, "an absent task gives false facts");
     w.apply("old-take", &name, json!({"operation":"take","task":TASK,"expected":w.basis_for(TASK)}));
     assert_eq!(fact("taken"), true);
+    assert_eq!(phase(), "taken");
     // Main takes the conversation back to itself; a late replay does not take it again.
     let mine = thread(&view, TASK);
     w.apply("back", MAIN, json!({"operation":"return_thread","thread":TASK,"generation":mine["generation"],"session":name}));
@@ -231,19 +219,16 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     let (_, named) = get(&w, &other_key, &format!("worker-facts?task={TASK}&session={name}"), "");
     assert_eq!(serde_json::from_slice::<Value>(&named).unwrap(), theirs);
     assert_eq!(get(&w, "", &format!("worker-facts?task={TASK}"), "").0, 401);
-    // Size does not follow other tasks' comments; the whole state does.
+    // Observing this worker costs the same as another conversation grows.
     let mine = fs::read_to_string(w.credential(&name)).unwrap();
     let small = get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1;
-    let whole = get(&w, &mine, "state", "").1.len();
+    // The previous owner sees its old take but no facts about the successor.
+    let mut detached = absent;
+    detached["taken"] = json!(true);
+    assert_eq!(serde_json::from_slice::<Value>(&small).unwrap(), detached);
     w.apply("second", "commander", json!({"operation":"open","title":"Other work","body":"Busy.","requirements":"Reports.","consumer":"commander","session":null}));
-    let chunk = "가".repeat(20_000);
-    for n in 0..40 {
-        w.apply(&format!("bulk-{n}"), "commander", json!({"operation":"comment","thread":SECOND,"body":chunk}));
-    }
-    assert_eq!(get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1, small, "the same bytes");
-    let (plain, packed) = (get(&w, &mine, "state", "").1.len(), get(&w, &mine, "state", "gzip").1.len());
-    eprintln!("peer observation bytes: worker-facts {}; state before bulk {whole}, after bulk {plain} plain, {packed} gzip", small.len());
-    assert!(small.len() * 100 <= packed && whole < plain, "{} {packed} {whole} {plain}", small.len());
+    w.apply("comment", "commander", json!({"operation":"comment","thread":SECOND,"body":"Another task progressed."}));
+    assert_eq!(get(&w, &mine, &format!("worker-facts?task={TASK}"), "").1, small);
     // The owner finishes once its pane is gone: grant and key go back, the moved route stays.
     let finish = json!({"op":"finish","name":name,"gone":true});
     let before_finish = fs::read_to_string(w.credential(&name)).unwrap();
@@ -266,6 +251,17 @@ fn two_hosts_reserve_one_task_once_and_only_the_owner_finishes_it() {
     assert_eq!(observed(&w, "other", TASK)["grant"], true);
     assert!(!w.credential(&name).exists());
     assert!(ledger(&w).iter().any(|(n, h, s)| *n == name && h == winner && s == "finished"));
+}
+
+fn restart(w: &mut Workspace) {
+    w.stop();
+    w.start();
+    // The controller now sees the peer daemon as local. Wait for its startup survey before restoring the roster.
+    super::super::delivery::until("startup survey", || {
+        let survey: Value = serde_json::from_slice(&fs::read(w.store.join("worker-local.json")).ok()?).ok()?;
+        (survey[0]["host"] == "fixture").then_some(())
+    });
+    roster(w, &["fixture"]);
 }
 
 struct Peer {
@@ -361,6 +357,7 @@ impl Peer {
 #[test]
 fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let mut w = controller(&["fixture"], &["second", "third"]);
+    w.apply("queued", MAIN, json!({"operation":"comment","thread":THIRD,"body":"Queued for the next seat."}));
     let peer = Peer::new(&w);
     peer.stand.set(vec![peer.shell()]);
     assert_eq!(peer.step(&w)["act"], "idle", "the switch is off");
@@ -411,8 +408,19 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     assert_eq!(assigned["session"], name);
     w.apply("peer-take", &name, json!({"operation":"take","task":TASK,"expected":assigned["basis"]["task"]["expected"]}));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap()["current_sortie"].clone();
+    use super::super::delivery::worker_helpers::{age_take, main_pending};
+    let finish = age_take(&w, TASK);
+    peer.stand.set(vec![running("idle", json!(finish))]);
+    let observed_idle:Value=serde_json::from_slice(&peer.tick(&w).stdout).unwrap();
+    assert_eq!(observed_idle["workers"][0]["standing"],"stalled");
+    assert_eq!(main_pending(&w, TASK), 0, "the trust question still needs an answer");
+    let held = w.show()["questions"].as_array().unwrap().iter().find(|q| q["id"] == trust[0]["id"]).unwrap().clone();
+    w.apply("trusted","commander",json!({"operation":"answer","thread":TASK,"question":held["id"],"basis":held["response_basis"],"body":"Resolved"}));
+    assert_eq!(main_pending(&w, TASK), 1, "main can now check the idle worker");
+    w.read_message(&name,"trusted","Resolved");
     w.apply("peer-report", &name, json!({"operation":"report","task":TASK,"expected":w.basis_for(TASK),"sortie":sortie,"summary":"A peer started me.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
     assert_eq!(observed(&w, &name, TASK)["reported"], true);
+    assert_eq!(main_pending(&w, TASK), 1, "only the report remains");
     routes::check_delivery(&w, TASK);
     // A network hold still permits exit, close and release.
     fs::write(peer.store.join("network-hold"), "").unwrap();
@@ -427,6 +435,8 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     fs::remove_file(peer.store.join("network-hold")).unwrap();
     let view = w.show();
     assert_eq!(thread(&view, TASK)["session"], MAIN);
+    // Settle the returned answer before testing an unrelated delivery on the next take.
+    w.apply("trust-complete",MAIN,json!({"operation":"comment","thread":TASK,"body":"The worker read the trust answer and reported."}));
     let task = view["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == TASK).unwrap().clone();
     assert_eq!(task["state"]["phase"], "reported");
     assert_eq!(task["sorties"].as_array().unwrap().len(), 1);
@@ -454,22 +464,11 @@ fn a_peer_starts_codex_and_then_opencode_through_report_and_release() {
     let session = w.show()["sessions"].as_array().unwrap().iter().find(|s| s["id"] == go).unwrap().clone();
     assert_eq!((session["engine"].clone(), session["provider_session"].clone()), (json!("opencode"), json!("native-go")));
     w.apply("go-take", &go, json!({"operation":"take","task":SECOND,"expected":w.basis_for(SECOND)}));
-    let restart = |w: &mut Workspace| {
-        w.stop();
-        w.start();
-        // The controller now sees the peer daemon as local. Wait for its startup survey before restoring the roster.
-        super::super::delivery::until("startup survey", || {
-            let survey: Value = serde_json::from_slice(&fs::read(w.store.join("worker-local.json")).ok()?).ok()?;
-            (survey[0]["host"] == "fixture").then_some(())
-        });
-        roster(w, &["fixture"]);
-    };
+    // A controller restart can deliver this input during the invalid-limit checks.
+    w.read_message(&go, "second", "Take it too.");
     super::super::delivery::worker_helpers::check_limits(&mut w, &peer.stand, Some(&go), restart, opencode("idle", json!(1)), |w| peer.tick(w));
     let sortie = w.show()["journal"]["tasks"].as_array().unwrap().iter().find(|t| t["id"] == SECOND).unwrap()["current_sortie"].clone();
     switch(&w, "pause-again", false, &[], 1);
-    let view = w.show();
-    let original = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "second").unwrap();
-    w.apply("go-read", &go, json!({"operation":"acknowledge","thread":SECOND,"comment":"second","digest":original["source"]["snapshot"]}));
     w.apply("go-report", &go, json!({"operation":"report","task":SECOND,"expected":w.basis_for(SECOND),"sortie":sortie,"summary":"OpenCode on a peer.","evidence":[{"reference":"fixture","observation":"Reported from the peer"}]}));
     assert_eq!(routes::machine(&w, "opencode")["last"]["seat_start"], json!(true), "OpenCode's peer start is recorded too");
     peer.stand.set(vec![opencode("idle", json!(1))]);

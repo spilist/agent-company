@@ -39,36 +39,26 @@ fn run(root: &Path, program: &str, args: &[&str], automatic: bool) -> Result<()>
     Ok(())
 }
 
-fn build(repo: &Path, out: &Path, revision: &str, automatic: bool) -> Result<()> {
-    let claim = slots::claim(repo, &format!("screens-{revision}"), revision)?;
-    let token = claim["token"].as_str().ok_or("Missing screen slot token")?;
-    let built = stage(&claim, out, automatic);
-    slots::release(token, true).map_err(|e| format!("Release screen slot {token}: {e}"))?;
-    built
-}
-
-fn stage(claim: &Value, out: &Path, automatic: bool) -> Result<()> {
-    let root = Path::new(claim["tree"].as_str().ok_or("Missing screen checkout")?);
-    if root.join("web/node_modules").is_symlink() {
-        return Err("Screen build needs private web dependencies".into());
-    }
-    run(
-        root,
-        "cargo",
-        &[
-            "build",
-            "--quiet",
-            "--locked",
-            "--bin",
-            "ac",
-            "--target-dir",
-            "target",
-        ],
-        automatic,
-    )?;
-    for args in [&["ci", "--ignore-scripts"][..], &["run", "workspace"]] {
-        run(&root.join("web"), "npm", args, automatic)?;
-    }
+// Build in the comparison's own clone so the queue never waits for a work slot.
+fn build(root: &Path, out: &Path, automatic: bool) -> Result<()> {
+    // The checkout stays on this revision until both builds have ended.
+    let args = [
+        "build",
+        "--quiet",
+        "--locked",
+        "--bin",
+        "ac",
+        "--target-dir",
+        "target",
+    ];
+    std::thread::scope(|scope| -> Result<()> {
+        let cli = scope.spawn(|| run(root, "cargo", &args, automatic).map_err(|e| e.to_string()));
+        let web = [&["ci", "--ignore-scripts"][..], &["run", "workspace"]]
+            .into_iter()
+            .try_for_each(|cmd| run(&root.join("web"), "npm", cmd, automatic));
+        cli.join().map_err(|_| "Screen build worker panicked")??;
+        web
+    })?;
     fs::create_dir(out)?;
     fs::copy(root.join("target/debug/ac"), out.join("ac"))?;
     let assets = out.join("workspace");
@@ -172,9 +162,12 @@ fn compare(repo: &Path, pair: &Pair, automatic: bool) -> Result<Value> {
     fs::write(repository.join("README.md"), "First use\n")?;
     let repositories = root.join("repositories.json");
     fs::write(&repositories, json!({"ac":repository}).to_string())?;
+    let source = root.join("source");
+    let origin = repo.to_str().ok_or("The checkout path must be UTF-8")?;
+    slots::line(&root, &["clone", "-q", "-n", "--shared", origin, "source"])?;
     for (side, revision) in [("before", pair.base), ("after", pair.merge)] {
-        let checkout = root.join(side);
-        build(repo, &checkout, revision, automatic)?;
+        slots::line(&source, &["checkout", "-q", "-f", "--detach", revision])?;
+        build(&source, &root.join(side), automatic)?;
     }
     seed(&store)?;
     for side in ["before", "after"] {

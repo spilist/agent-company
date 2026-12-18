@@ -7,6 +7,7 @@ use std::{
     process::Command,
 };
 
+mod cache;
 pub mod generated;
 mod trust;
 
@@ -37,8 +38,12 @@ slot is released. release leaves the worktree detached, so a branch that was che
 slot can be deleted or checked out elsewhere.
 
 Slots live in AC_SLOTS, by default ~/.cache/agent-company/slots; AC_SLOT_COUNT sets how many,
-three by default. A released slot larger than AC_SLOT_MEGABYTES, 3072 by default, drops the
-files that Git ignores, so each slot keeps at most about one build. `ac slot rules` prints the claim rules.";
+three by default. Release trims ignored files only when the visible size in whole MiB
+exceeds AC_SLOT_MEGABYTES (3072 by default). An incomplete first scan warns and gives a
+lower bound. If that bound exceeds the limit, release asks Git to clear all ignored files
+directly. If a complete scan shows an excess, Git tries the root target/ first. Release
+skips the full clean only if that succeeds and a complete second scan fits the limit.
+`ac slot rules` prints the claim rules.";
 
 #[derive(Serialize, Deserialize)]
 struct Holder {
@@ -49,13 +54,14 @@ struct Holder {
 struct Slot {
     generation: u64,
     holder: Option<Holder>,
+    #[serde(default)]
+    prepare_failed: bool,
 }
 
 #[derive(Serialize, Deserialize, Default)]
 struct State {
     slots: Vec<Slot>,
-    /// This inventory's identity, stamped on every worker board row. One
-    /// random value per slot root; `None` is a legacy file.
+    /// One identity per root stamped on worker rows. Legacy files have none.
     #[serde(default)]
     inventory: Option<String>,
 }
@@ -70,32 +76,6 @@ fn root() -> Result<PathBuf> {
     }
 }
 
-fn megabytes_limit() -> Result<u64> {
-    match std::env::var("AC_SLOT_MEGABYTES") {
-        Ok(text) => Ok(text
-            .parse()
-            .map_err(|_| "AC_SLOT_MEGABYTES must be a number")?),
-        Err(_) => Ok(generated::default_megabytes()),
-    }
-}
-fn size(path: &Path) -> u64 {
-    let Ok(kind) = fs::symlink_metadata(path) else {
-        return 0;
-    };
-    if kind.is_file() {
-        return kind.len();
-    }
-    if !kind.is_dir() {
-        return 0;
-    }
-    fs::read_dir(path)
-        .map(|entries| entries.flatten().map(|entry| size(&entry.path())).sum())
-        .unwrap_or(0)
-}
-
-pub(crate) fn capacity() -> Result<usize> {
-    count()
-}
 fn count() -> Result<usize> {
     let count = match std::env::var("AC_SLOT_COUNT") {
         Ok(text) => text.parse().map_err(|_| "AC_SLOT_COUNT must be a number")?,
@@ -152,16 +132,20 @@ fn new_inventory() -> Result<String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+fn lock(root: &Path) -> Result<fs::File> {
     fs::create_dir_all(root)?;
-    let lock = fs::File::create(root.join("lock"))?;
-    lock.lock()?;
+    let file = fs::File::create(root.join("lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
+fn locked<T>(root: &Path, act: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+    let _lock = lock(root)?;
     let mut state = load(root)?;
     let count = count()?;
     if state.slots.len() < count {
         state.slots.resize_with(count, Slot::default);
     }
-    // One inventory identity per slot root, fixed at the first write.
     if state.inventory.is_none() {
         state.inventory = Some(new_inventory()?);
     }
@@ -189,7 +173,7 @@ const UNFINISHED: [&str; 6] = [
 fn tracked_worker_commit(repository: &Path, commit: &str) -> Result<bool> {
     let out = git(
         repository,
-        &["ls-tree", "-r", "--name-only", commit, "--", ".worker"],
+        &["ls-tree", "--full-tree", commit, "--", ".worker"],
     )?;
     Ok(!out.is_empty())
 }
@@ -205,13 +189,7 @@ fn prepare(
     directory: &Path,
     commit: &str,
 ) -> Result<()> {
-    if tracked_worker_commit(repository, commit)? {
-        return Err(format!(
-            "Slot preparation refused: repository tracks .worker at {}; the slot would delete tracked content and return a dirty tree",
-            commit
-        )
-        .into());
-    }
+    fs::create_dir_all(directory)?;
     let tree = directory.join("tree");
     if tree.join(".git").exists() && shared(&tree).ok().as_deref() == Some(shared_directory) {
         let private = PathBuf::from(line(&tree, &["rev-parse", "--absolute-git-dir"])?);
@@ -227,16 +205,20 @@ fn prepare(
         git(&tree, &["clean", "--force", "--force", "-d"])?;
     } else {
         if tree.exists() {
+            let root = directory.parent().ok_or("A slot lies in its root")?;
+            crate::conversations::retire_slot_hooks(root, tree.strip_prefix(root)?)?;
             fs::remove_dir_all(&tree)?;
         }
         git(repository, &["worktree", "prune"])?;
         let tree = tree.to_str().ok_or("The slot path must be UTF-8")?;
         git(repository, &["worktree", "add", "--detach", tree, commit])?;
     }
-    // A new holder never inherits the earlier holder's worker record.
-    // Only untracked worker metadata is deleted; a tracked .worker was refused above,
-    // so deleting it here never makes a clean checkout dirty.
-    let _ = fs::remove_dir_all(tree.join(".worker"));
+    // Git clean may leave ignored metadata. Never pass it to another holder.
+    if let Err(e) = fs::remove_dir_all(tree.join(".worker"))
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(e.into());
+    }
     empty(&directory.join("scratch"))
 }
 
@@ -252,76 +234,85 @@ pub(crate) fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Va
         return Err("OWNER is one line of at most 80 characters".into());
     }
     let shared_directory = shared(repository)?;
-    let commit = line(
-        repository,
-        &["rev-parse", "--verify", &format!("{revision}^{{commit}}")],
-    )?;
+    let checked = format!("{revision}^{{commit}}");
+    let commit = line(repository, &["rev-parse", "--verify", &checked])?;
+    if tracked_worker_commit(repository, &commit)? {
+        return Err(
+            format!("Slot preparation refused: repository tracks .worker at {commit}").into(),
+        );
+    }
     let root = root()?;
     let count = count()?;
     locked(&root, |state| {
-        let slots = &mut state.slots[..count];
-        let held: Vec<_> = slots.iter().map(|slot| slot.holder.is_some()).collect();
-        let Some(index) = generated::choose(&held).map(|index| index as usize) else {
-            let holders: Vec<_> = slots
-                .iter()
-                .zip(1..)
-                .filter_map(|(slot, number)| {
-                    Some(format!(
-                        "slot {number} is held by {}",
-                        slot.holder.as_ref()?.owner
-                    ))
-                })
-                .collect();
-            return Err(format!(
-                "No work slot is free: {}. Ask a holder to release; `ac slot list` shows each token, and a clean tree does not show that its holder has stopped, so confirm with the holder or its delegator before releasing another's claim.",
-                holders.join("; ")
-            )
-            .into());
-        };
-        let number = index + 1;
-        let directory = root.join(number.to_string());
-        fs::create_dir_all(&directory)?;
-        prepare(repository, &shared_directory, &directory, &commit).map_err(|error| {
-            format!("Slot {number} could not be prepared and stays free: {error}")
-        })?;
-        let slot = &mut slots[index];
-        slot.generation += 1;
-        slot.holder = Some(Holder {
-            owner: owner.into(),
-        });
-        Ok(json!({
-            "slot": number,
-            "token": format!("{number}.{}", slot.generation),
-            "tree": directory.join("tree"),
-            "scratch": directory.join("scratch"),
-            "commit": commit,
-        }))
+        // The flags show what this claim observes; an untried slot's older failure is not shown.
+        for slot in &mut state.slots {
+            slot.prepare_failed = false;
+        }
+        let mut unavailable = occupancy(state, count);
+        let slots = &mut state.slots[..unavailable.len()];
+        let mut errors = Vec::new();
+        while let Some(index) = generated::choose(&unavailable).map(|i| i as usize) {
+            let slot = &mut slots[index];
+            let number = index + 1;
+            let directory = root.join(number.to_string());
+            if let Err(error) = prepare(repository, &shared_directory, &directory, &commit) {
+                unavailable[index] = true;
+                slot.prepare_failed = true;
+                errors.push(format!(
+                    "Slot {number} could not be prepared and stays free: {error}"
+                ));
+                continue;
+            }
+            errors.iter().for_each(|error| eprintln!("{error}"));
+            slot.generation += 1;
+            slot.holder = Some(Holder {
+                owner: owner.into(),
+            });
+            return Ok(json!({
+                "slot": number, "token": format!("{number}.{}", slot.generation),
+                "tree": directory.join("tree"), "scratch": directory.join("scratch"), "commit": commit,
+            }));
+        }
+        if !errors.is_empty() {
+            return Err(errors.join("\n").into());
+        }
+        let holders: Vec<_> = slots
+            .iter()
+            .zip(1..)
+            .filter_map(|(s, n)| Some(format!("slot {n} is held by {}", s.holder.as_ref()?.owner)))
+            .collect();
+        Err(format!(
+            "No work slot is free: {}. Ask a holder to release; `ac slot list` shows each token, and a clean tree does not show that its holder has stopped, so confirm with the holder or its delegator before releasing another's claim.",
+            holders.join("; ")
+        ).into())
     })
 }
 
+pub(crate) fn parse_token(token: &str) -> Option<(usize, u64)> {
+    let (slot, generation) = token.split_once('.')?;
+    let slot = slot.parse().ok()?;
+    (slot > 0).then_some((slot, generation.parse().ok()?))
+}
+
+fn current(state: &mut State, (number, generation): (usize, u64)) -> Result<&mut Slot> {
+    let slot = state
+        .slots
+        .get_mut(number - 1)
+        .ok_or("TOKEN names no slot")?;
+    let same = slot.generation == generation;
+    if generated::step(slot.holder.is_some(), same, Action::Release).is_none() {
+        return Err(
+            format!("Slot {number} is no longer this token's claim; nothing changed.").into(),
+        );
+    }
+    Ok(slot)
+}
+
 pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
-    let (number, generation) = token
-        .split_once('.')
-        .and_then(|(number, generation)| {
-            Some((
-                number.parse::<usize>().ok()?,
-                generation.parse::<u64>().ok()?,
-            ))
-        })
-        .filter(|(number, _)| *number > 0)
-        .ok_or("TOKEN is the token that claim returned")?;
+    let claim @ (number, _) = parse_token(token).ok_or("TOKEN is the token that claim returned")?;
     let root = root()?;
     locked(&root, |state| {
-        let slot = state
-            .slots
-            .get_mut(number - 1)
-            .ok_or("TOKEN names no slot")?;
-        let current = slot.generation == generation;
-        if generated::step(slot.holder.is_some(), current, Action::Release).is_none() {
-            return Err(
-                format!("Slot {number} is no longer this token's claim; nothing changed.").into(),
-            );
-        }
+        let slot = current(state, claim)?;
         let directory = root.join(number.to_string());
         let tree = directory.join("tree");
         if !discard {
@@ -343,16 +334,8 @@ pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
         }
         let _ = git(&tree, &["checkout", "--detach"]);
         empty(&directory.join("scratch"))?;
-        let megabytes = size(&directory) / (1024 * 1024);
-        let trimmed = generated::overgrown(megabytes, megabytes_limit()?);
-        if trimmed {
-            let _ = git(&tree, &["clean", "--force", "--force", "-d", "-X"]);
-        }
-        // The released tree never keeps the earlier holder's worker record, under the same
-        // lock that frees the slot, so the next holder never shares it. A tracked .worker is
-        // never deleted, so a clean checkout is not made dirty; that content was refused at
-        // claim, and what remains is only generated metadata. A git error is treated as
-        // tracked (fail closed) so a damaged tree is not wiped.
+        let (megabytes, trimmed) = cache::trim(&directory, &tree)?;
+        // Leave tracked or unreadable metadata alone. Preparation checks cleanup before reuse.
         let tracked = tree.exists() && tree_has_tracked_worker(&tree).unwrap_or(true);
         if !tracked {
             let _ = fs::remove_dir_all(tree.join(".worker"));
@@ -362,34 +345,34 @@ pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
     })
 }
 
-fn read_state() -> Result<State> {
-    let root = root()?;
-    let bytes = match fs::read(root.join("state.json")) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(format!(
-                "Slot inventory {} is unavailable (state.json missing); refusing to treat it as empty",
-                root.join("state.json").display()
-            )
-            .into());
-        }
-        Err(error) => return Err(error.into()),
-    };
-    Ok(serde_json::from_slice(&bytes)?)
+fn read_state(root: &Path) -> Result<State> {
+    existing(root)?.ok_or_else(|| {
+        let file = root.join("state.json");
+        format!("Missing slot inventory {}", file.display()).into()
+    })
 }
 
 pub(crate) fn held_owners() -> Result<Vec<String>> {
-    let state = read_state()?;
-    Ok(state
+    Ok(read_state(&root()?)?
         .slots
-        .iter()
-        .filter_map(|slot| slot.holder.as_ref().map(|holder| holder.owner.clone()))
+        .into_iter()
+        .filter_map(|slot| slot.holder.map(|holder| holder.owner))
         .collect())
 }
 
-/// The inventory identity stamped on rows emitted from this root.
-pub(crate) fn inventory() -> Result<Option<String>> {
-    Ok(read_state()?.inventory)
+/// Protect local files against reuse. No network or child commands under this lock.
+pub(crate) fn with_claim<T>(token: &str, act: impl FnOnce(&str) -> T) -> Result<T> {
+    let root = root()?;
+    let _lock = lock(&root)?;
+    let mut state = read_state(&root)?;
+    current(&mut state, parse_token(token).ok_or("Invalid slot token")?)?;
+    if let Some(id) = state.inventory {
+        return Ok(act(&id));
+    }
+    let id = new_inventory()?;
+    state.inventory = Some(id.clone());
+    save(&root, &state)?;
+    Ok(act(&id))
 }
 
 /// One slot as a sweep sees it: number, generation and holder.
@@ -401,7 +384,7 @@ pub(crate) struct SlotSnapshot {
 
 /// One read of the inventory: identity plus slots, for the sweep.
 pub(crate) fn owners() -> Result<(Option<String>, Vec<SlotSnapshot>)> {
-    let state = read_state()?;
+    let state = read_state(&root()?)?;
     let map = |(index, slot): (usize, &Slot)| SlotSnapshot {
         number: index + 1,
         generation: slot.generation,
@@ -411,11 +394,23 @@ pub(crate) fn owners() -> Result<(Option<String>, Vec<SlotSnapshot>)> {
     Ok((state.inventory, slots))
 }
 
+// Claim and readers share the configured prefix. Uncreated slots start free.
+fn occupancy(state: &State, count: usize) -> Vec<bool> {
+    (0..count)
+        .map(|i| state.slots.get(i).is_some_and(|slot| slot.holder.is_some()))
+        .collect()
+}
+
+pub(crate) fn availability() -> Result<(usize, usize)> {
+    let root = root()?;
+    let _lock = lock(&root)?;
+    let mask = occupancy(&load(&root)?, count()?);
+    Ok((generated::vacancies(&mask) as usize, mask.len()))
+}
+
 pub(crate) fn list() -> Result<Value> {
     let root = root()?;
-    fs::create_dir_all(&root)?;
-    let lock = fs::File::create(root.join("lock"))?;
-    lock.lock()?;
+    let _lock = lock(&root)?;
     read(&root)
 }
 
@@ -432,15 +427,19 @@ pub(crate) fn stamp() -> Option<Vec<u8>> {
 
 /// The slot record as starters read it: a missing record holds nothing.
 fn load(root: &Path) -> Result<State> {
+    Ok(existing(root)?.unwrap_or_default())
+}
+
+fn existing(root: &Path) -> Result<Option<State>> {
     let record = root.join("state.json");
     match fs::read(&record) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes).map_err(|error| {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes).map_err(|error| {
             format!(
                 "{} is damaged ({error}). Moving it aside frees every slot, so the next claim resets each tree and earlier tokens work again: do it only after every holder has committed its work, and have holders claim again.",
                 record.display()
             )
-        })?),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(State::default()),
+        })?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.into()),
     }
 }
@@ -454,6 +453,7 @@ fn read(root: &Path) -> Result<Value> {
             let holder = slot.and_then(|slot| slot.holder.as_ref());
             json!({
                 "slot": number,
+                "prepare_failed": slot.is_some_and(|s| s.prepare_failed),
                 "owner": holder.map(|holder| &holder.owner),
                 "token": slot.filter(|_| holder.is_some()).map(|slot| format!("{number}.{}", slot.generation)),
                 "tree": root.join(number.to_string()).join("tree"),

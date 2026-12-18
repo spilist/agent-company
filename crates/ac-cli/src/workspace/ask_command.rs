@@ -1,21 +1,13 @@
 use super::*;
 use std::path::Path;
 
-fn upload(endpoint: &str, credential: &Path, path: &str) -> Result<String> {
-    let bytes = std::fs::read(path)?;
-    let (agent, url, key) = client::connection(endpoint, credential, "images", 30)?;
-    let mut response = agent
-        .post(&url)
-        .header("authorization", &key)
-        .send(&bytes[..])?;
-    let value: serde_json::Value = response.body_mut().read_json()?;
-    if !response.status().is_success() {
-        return Err("Image upload was refused".into());
-    }
-    value["id"]
-        .as_str()
-        .map(str::to_string)
-        .ok_or_else(|| "Image upload returned no digest".into())
+fn context(endpoint: &str, credential: &Path, thread: &str) -> Result<serde_json::Value> {
+    client::call(
+        endpoint,
+        credential,
+        &format!("question-context?thread={thread}"),
+        None,
+    )
 }
 
 fn ask_view(
@@ -23,42 +15,16 @@ fn ask_view(
     credential: &Path,
     thread: &str,
 ) -> Result<(serde_json::Value, Option<String>)> {
-    let view = client::call(endpoint, credential, "state", None)?;
-    let basis = view["threads"]
-        .as_array()
-        .and_then(|threads| {
-            threads
-                .iter()
-                .find(|t| t["id"] == thread)
-                .map(|t| t["basis"].clone())
-        })
-        .ok_or_else(|| -> Box<dyn std::error::Error> {
-            format!("Conversation {thread} not found").into()
-        })?;
-    let supersede = view["questions"].as_array().and_then(|questions| {
-        questions
-            .iter()
-            .find(|q| {
-                q["thread"] == thread
-                    && q["answer"].is_null()
-                    && q["superseded_by"].is_null()
-                    && matches!(q["state"].as_str(), Some("stale") | Some("mending"))
-            })
-            .and_then(|q| q["id"].as_str().map(str::to_string))
-    });
-    Ok((basis, supersede))
+    let mut view = context(endpoint, credential, thread)?;
+    let supersede = match view["state"].as_str() {
+        Some("stale" | "mending") => view["id"].as_str().map(str::to_owned),
+        _ => None,
+    };
+    Ok((view["basis"].take(), supersede))
 }
 
 fn question_stale(endpoint: &str, credential: &Path, thread: &str, id: &str) -> bool {
-    let Ok(view) = client::call(endpoint, credential, "state", None) else {
-        return false;
-    };
-    view["questions"].as_array().is_some_and(|questions| {
-        questions
-            .iter()
-            .find(|q| q["id"] == id)
-            .is_some_and(|q| q["thread"] == thread && q["state"] == "stale")
-    })
+    context(endpoint, credential, thread).is_ok_and(|v| v["id"] == id && v["state"] == "stale")
 }
 
 pub fn run(thread: &str, body: &str, tail: &[&str]) -> Result<()> {
@@ -170,7 +136,11 @@ fn send(
         image_ids.push(id.clone());
     }
     for path in image_files {
-        image_ids.push(upload(&endpoint, Path::new(&credential), path)?);
+        image_ids.push(client::upload_image(
+            &endpoint,
+            Path::new(&credential),
+            path,
+        )?);
     }
     if image_ids.len() > 8 {
         return Err("Keep a question to at most eight images".into());

@@ -118,6 +118,20 @@ pub fn basis(db: &Connection, thread: &str) -> Result<wiki::Basis> {
     Ok(basis)
 }
 pub fn all(db: &Connection) -> Result<Vec<Thread>> {
+    read(db, |id, _| {
+        let basis = basis(db, id)?;
+        Ok(ConversationBasis {
+            coverage: basis.coverage.clone(),
+            basis,
+        })
+    })
+}
+
+/// Routing and holds are shared. Only a conversation view needs message coverage and wiki heads.
+pub fn read<C>(
+    db: &Connection,
+    context: impl Fn(&str, &Target) -> Result<C>,
+) -> Result<Vec<Thread<C>>> {
     let rows = db
         .prepare("SELECT id,target,revision,generation,session,route_role FROM workspace_threads ORDER BY rowid")?
         .query_map([], |row| {
@@ -133,18 +147,17 @@ pub fn all(db: &Connection) -> Result<Vec<Thread>> {
         .collect::<rusqlite::Result<Vec<_>>>()?;
     rows.into_iter()
         .map(|(id, target, revision, generation, session, route_role)| {
-            let basis = basis(db, &id)?;
+            let target = serde_json::from_str(&target)?;
             let hold_seconds = held(db, &id)?;
             Ok(Thread {
+                context: context(&id, &target)?,
                 id,
-                target: serde_json::from_str(&target)?,
+                target,
                 revision: u64::try_from(revision)?,
                 generation: u64::try_from(generation)?,
                 session,
                 route_role,
                 hold_seconds,
-                coverage: basis.coverage.clone(),
-                basis,
             })
         })
         .collect()
@@ -162,10 +175,22 @@ pub fn route(db: &Connection, thread: &str, session: Option<&str>) -> Result<()>
 /// Returns the observed route to main without revising the task or invalidating its report.
 pub fn return_to_main(
     db: &Connection,
-    thread: &str,
-    generation: u64,
-    session: &str,
+    root: &std::path::Path,
+    command: &Command,
 ) -> Result<serde_json::Value> {
+    let Command::ReturnThread {
+        thread,
+        session,
+        generation,
+        peer_recall,
+    } = command
+    else {
+        return Err("A conversation return is required".into());
+    };
+    let generation = *generation;
+    if *peer_recall == Some(true) {
+        super::worker::machines::retire::check_return(db, root, session, thread)?;
+    }
     let main = super::lifecycle::main_session(db)?;
     let (current_session, current_generation): (Option<String>, i64) = db.query_row(
         "SELECT session,generation FROM workspace_threads WHERE id=?1",
@@ -285,14 +310,14 @@ pub fn hold(
 
 /// The task whose own conversation this is. A thread hold there keeps ready work out of pickup
 /// for the pool, the seat, the goal rows and the three-hour check alike.
-pub fn own_task(thread: &Thread) -> Option<&str> {
+pub fn own_task<C>(thread: &Thread<C>) -> Option<&str> {
     match &thread.target {
         Target::Task { id } if *id == thread.id => Some(id),
         _ => None,
     }
 }
 
-pub fn task_held(threads: &[Thread], task: &str) -> bool {
+pub fn task_held<C>(threads: &[Thread<C>], task: &str) -> bool {
     threads
         .iter()
         .any(|t| own_task(t) == Some(task) && t.hold_seconds > 0)

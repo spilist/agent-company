@@ -8,9 +8,10 @@ use serde_json::{Value, json};
 use std::fs;
 
 const SESSION: &str = "00000000-0000-4000-8000-000000000001";
+const SLASH: &str = "<command-message>relieve</command-message>\n<command-name>/relieve</command-name>\n<command-args>Take main.</command-args>";
 
 /// One row of each shape copied from a Claude Code 2.1.337 transcript, with neutral text,
-/// identities and paths.
+/// identities and paths. The slash, skill-body and command-output shapes were seen in 2.1.352.
 fn shape(name: &str, uuid: &str, second: u8, text: &str) -> Value {
     let mut row = match name {
         "typed" | "queued" => json!({
@@ -57,6 +58,28 @@ fn shape(name: &str, uuid: &str, second: u8, text: &str) -> Value {
             "sentAtMs": 1796691677787u64, "turnOrigin": "task-notification",
             "turnPromptId": "00000000-0000-4000-8000-0000000000bb",
             "turnPosition": {"promptIndex": 8, "turnIndex": 14}, "slug": "neutral-slug"
+        }),
+        // A skill invoked by a slash command: the person's origin, and no prompt source.
+        "slash" => json!({
+            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
+            "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
+            "message": {"role": "user", "content": text},
+            "origin": {"kind": "human"}, "turnOrigin": "human",
+            "turnPromptId": "00000000-0000-4000-8000-0000000000bb",
+            "turnPosition": {"promptIndex": 1, "turnIndex": 1}
+        }),
+        "skill-body" => json!({
+            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
+            "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
+            "message": {"role": "user", "content": [{"type": "text", "text": text}]},
+            "isMeta": true, "turnCompanion": true, "rowSource": "local"
+        }),
+        // Output of a local command inside a person's turn: the turn's origin is not the row's.
+        "command-output" => json!({
+            "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
+            "promptId": "00000000-0000-4000-8000-0000000000bb", "type": "user",
+            "message": {"role": "user", "content": text}, "rowSource": "local",
+            "turnOrigin": "human"
         }),
         "command" => json!({
             "parentUuid": "00000000-0000-4000-8000-0000000000aa", "isSidechain": false,
@@ -121,6 +144,8 @@ fn each_real_row_shape_yields_its_origin_fields() {
     };
     assert_eq!(read("typed"), person);
     assert_eq!(read("queued"), person);
+    // The turn's origin on command output is not the row's.
+    assert_eq!(read("command-output"), Marks::default());
     assert_eq!(read("queued-attachment"), person);
     assert_eq!(read("notification"), automated);
     assert_eq!(read("notification-attachment"), automated);
@@ -170,6 +195,9 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         row
     };
     let both = |first, second| format!("{} {}", notice(first), notice(second));
+    // No such row was seen; it holds that a human origin does not carry a meta row in.
+    let mut marked = shape("meta", "marked", 26, "A meta row beside a human origin.");
+    marked["origin"] = json!({"kind": "human"});
     let mut rows = vec![
         shape("meta", "meta", 0, "<local-command-caveat>Neutral caveat."),
         shape(
@@ -207,6 +235,20 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         shape("typed", "half", 18, &notice("delivery-f")),
         shape("typed", "mixed", 19, &both("delivery-g", "delivery-b")),
         shape("typed", "after-mixed", 20, &notice("delivery-g")),
+        shape("slash", "slash", 21, SLASH),
+        shape(
+            "skill-body",
+            "skill-body",
+            22,
+            "Base directory for this skill.",
+        ),
+        shape(
+            "command-output",
+            "command-output",
+            23,
+            "<local-command-stdout>Set model.</local-command-stdout>",
+        ),
+        marked,
     ];
     let write = |rows: &[Value]| {
         let lines: String = rows.iter().map(|row| row.to_string() + "\n").collect();
@@ -214,7 +256,7 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
     };
     write(&rows);
     let receipt = import("claude", &store, std::slice::from_ref(&log)).unwrap();
-    assert_eq!(receipt[0].inserted, 16);
+    assert_eq!(receipt[0].inserted, 17);
     let archived = read(&store, SESSION, Some("attached")).unwrap();
     let attached = &archived.entries[2].event;
     assert_eq!(
@@ -250,6 +292,7 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
         "quoted",
         "rewound",
         "continued",
+        "slash",
     ];
     let sent = ["delivered", "unseen", "delivered-busy", "pair"];
     let unknown = ["repeated", "foreign", "half", "mixed", "after-mixed"];
@@ -262,6 +305,15 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
     assert!(found.deliveries_read);
     assert_eq!(found.statements[0].text, exact);
     assert_eq!(found.statements[0].time, "2026-12-08T00:00:02.000Z");
+    assert_eq!(found.statements[6].text, SLASH);
+    let invoked = crate::journal::Source {
+        session: SESSION.into(),
+        event: "slash".into(),
+        snapshot: receipt[0].snapshot.clone(),
+    };
+    let journal = rusqlite::Connection::open_in_memory().unwrap();
+    let cited = crate::journal::intent::preserved(&journal, &store, &invoked);
+    assert_eq!(cited.unwrap().0.id, "slash");
     assert!(plain(&found.statements).starts_with(&format!(
         "## 2026-12-08T00:00:02.000Z typed\n\n````text\n{exact}\n````\n\n## "
     )));
@@ -271,13 +323,13 @@ fn statements_are_the_persons_messages_and_deliveries_are_not() {
     assert!(!unread.deliveries_read);
     assert_eq!(unread.statements.len(), 10);
     let unread = statements(&store, &absent, SESSION, Sender::Person).unwrap();
-    assert_eq!(unread.statements.len(), 5);
+    assert_eq!(unread.statements.len(), 6);
 
-    rows.push(shape("typed", "later", 21, "Typed after the first import."));
-    rows.push(shape("typed", "late-repeat", 22, &notice("delivery-a")));
+    rows.push(shape("typed", "later", 24, "Typed after the first import."));
+    rows.push(shape("typed", "late-repeat", 25, &notice("delivery-a")));
     write(&rows);
     let again = import("claude", &store, std::slice::from_ref(&log)).unwrap();
-    assert_eq!((again[0].inserted, again[0].replayed), (2, 16));
+    assert_eq!((again[0].inserted, again[0].replayed), (2, 17));
     assert_eq!(events(Sender::Person), [&person[..], &["later"]].concat());
     assert_eq!(events(Sender::SentByAc), sent);
     assert_eq!(

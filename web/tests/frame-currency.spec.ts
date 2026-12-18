@@ -69,6 +69,15 @@ test('the board and conversation follow the reported currency of an interpretati
   const goals = page.locator('main').getByRole('region', { name: 'Goals', exact: true });
   await expect(goals.locator('.head .count')).toHaveText('0 open · 1 closed awaiting a decision');
   await expect(goals.locator('[data-goal="goal"] [data-closed]')).toHaveText('Closed · awaiting a decision');
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.reload();
+    const jump = page.getByRole('button', { name: 'Go to goals', exact: true });
+    await expect(jump).toBeVisible();
+    await jump.click();
+    await expect(goals).toBeFocused();
+    await expect(goals.locator('[data-goal="goal"] [data-closed]')).toBeInViewport({ ratio: 1 });
+  }
   expect(commands).toEqual([]);
 });
 
@@ -189,12 +198,28 @@ test('a missed refresh marks the cached quota bar stale until recovery', async (
 });
 
 for (const width of [390, 1280]) {
-  test(`Machines keeps help and every host before the first check at ${width}px`, async ({ page }, info) => {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+  test(`Tokens and Machines open only on request, including in Terminals at ${width}px`, async ({ page }, info) => {
+    const phone = width === 390;
+    await page.setViewportSize({ width, height: phone ? 844 : 800 });
     const data = await connectOverlord(page, route => route.fulfill({ json: { updated_at: Date.now(), accounts: [] } }));
-    await page.getByRole('button', { name: 'Machines', exact: true }).click();
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const tokens = button('Tokens');
+    const machines = button('Machines');
+    const usage = page.locator('.tokens');
     const panel = page.locator('.machines');
-    await expect(panel).toContainText('Check the connection to Overlord.');
+    if (!phone) await button('Collapse the sidebar').click();
+    await expect(usage).toBeHidden();
+    await expect(panel).toBeHidden();
+    expect(await tokens.evaluate(el => el.nextElementSibling?.textContent?.trim())).toBe('Machines');
+    await tokens.click();
+    await expect(usage).toBeInViewport();
+    await machines.click();
+    await expect(usage).toBeHidden();
+    const inventory = panel.getByText('No CLI observations yet.');
+    await expect(inventory).toBeInViewport();
+    await expect(inventory).toContainText('Check the connection to Overlord.');
+    await page.screenshot({ path: info.outputPath(`machines-empty-${width}.png`) });
+
     const local = { host: 'local', local: true, fresh: false, checked_at: null, agents: [] };
     data.seat!.machines = [local, { ...local, host: 'laptop', local: false }];
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -211,30 +236,9 @@ for (const width of [390, 1280]) {
     await expect(panel).toContainText('no CLI survey');
     await expect(panel.locator('.meta')).toHaveText('Peer');
     await page.screenshot({ path: info.outputPath(`unchecked-peer-${width}.png`) });
-  });
 
-  test(`Tokens and Machines open only on request, including in Terminals at ${width}px`, async ({ page }, info) => {
-    const phone = width === 390;
-    await page.setViewportSize({ width, height: phone ? 844 : 800 });
-    await connectOverlord(page, route => route.fulfill({ json: { updated_at: Date.now(), accounts: [] } }));
-    const button = (name: string) => page.getByRole('button', { name, exact: true });
-    const tokens = button('Tokens');
-    const machines = button('Machines');
-    const usage = page.locator('.tokens');
-    const inventory = page.getByText('No CLI observations yet.');
-    if (!phone) await button('Collapse the sidebar').click();
-    await expect(usage).toBeHidden();
-    await expect(inventory).toBeHidden();
-    expect(await tokens.evaluate(el => el.nextElementSibling?.textContent?.trim())).toBe('Machines');
-    await tokens.click();
-    await expect(usage).toBeInViewport();
-    await machines.click();
-    await expect(usage).toBeHidden();
-    await expect(inventory).toBeInViewport();
-    await expect(inventory).toContainText('Check the connection to Overlord.');
-    await page.screenshot({ path: info.outputPath(`machines-empty-${width}.png`) });
     await button(phone ? 'Boards and decisions' : 'Expand the sidebar').click();
-    await expect(inventory).toBeHidden();
+    await expect(panel).toBeHidden();
     await expect(usage).toBeHidden();
     await tokens.click();
     await expect(usage).toBeInViewport();
@@ -254,20 +258,20 @@ for (const width of [390, 1280]) {
     expect(clearance.left).toBeGreaterThanOrEqual(3);
     expect(clearance.right).toBeGreaterThanOrEqual(0);
     await expect(usage).toBeHidden();
-    await expect(inventory).toBeHidden();
+    await expect(panel).toBeHidden();
     await machines.click();
-    await expect(inventory).toBeInViewport();
+    await expect(peer).toBeInViewport();
     await tokens.click();
-    await expect(inventory).toBeHidden();
+    await expect(panel).toBeHidden();
     await expect(usage).toBeInViewport();
     await page.keyboard.press('Escape');
     await expect(usage).toBeHidden();
     await expect(list).toBeVisible();
     await machines.click();
     await page.setViewportSize({ width: phone ? 1280 : 390, height: 800 });
-    await expect(inventory).toBeHidden();
+    await expect(panel).toBeHidden();
     await page.setViewportSize({ width, height: 844 });
-    await expect(inventory).toBeHidden();
+    await expect(panel).toBeHidden();
   });
 }
 
@@ -356,13 +360,12 @@ test('real Overlord pane tree and keyboard work with a board composer on a phone
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
   await expect(page.getByLabel('Overlord terminals').locator('[data-tree-id="machine|%1"]')).toBeVisible();
-  await expect(page.getByLabel('Find a conversation')).toHaveCount(0);
   await expect(bar).toBeHidden();
   await usage.tap();
   await checkQuotas();
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
   await expect(page.getByLabel('Find a conversation')).toBeVisible();
-  await expect(page.getByLabel('Overlord terminals')).toHaveCount(0);
+  await expect(page.getByLabel('Overlord terminals')).toBeHidden();
   await page.getByRole('button', { name: 'Boards and decisions' }).click();
   await page.getByRole('region', { name: 'Everything else whiteboard', exact: true }).getByRole('link', { name: 'Everything else', exact: true }).click();
   // The board composer is always open now: no button tap is needed to reach it.
@@ -561,7 +564,7 @@ test('Terminals asks once per reading whatever the host count, and not at all on
     await expect(terminalHost(page, host)).toBeVisible();
   }
   await page.getByRole('button', { name: 'Terminals', exact: true }).click();
-  await expect(page.getByLabel('Overlord terminals')).toHaveCount(0);
+  await expect(page.getByLabel('Overlord terminals')).toBeHidden();
   await page.clock.runFor(30_000);
   expect(asked.length).toBe(3);
 });

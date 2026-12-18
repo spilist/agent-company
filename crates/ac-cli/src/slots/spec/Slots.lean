@@ -12,14 +12,24 @@ theorem a_count_is_valid_exactly_from_one_to_the_maximum (count : Nat) :
     validCount count = true ↔ 1 ≤ count ∧ count ≤ maximumSlots := by
   simp [validCount]
 
-/-- What a free slot may keep between claims, in megabytes; above it the ignored files go. -/
+/-- Above this size in whole MiB, release starts trimming ignored output. -/
 def defaultMegabytes : Nat := 3072
 
 def overgrown (megabytes limit : Nat) : Bool := limit < megabytes
 
-theorem a_slot_drops_its_caches_exactly_when_over_its_limit (megabytes limit : Nat) :
+theorem a_slot_trims_exactly_when_over_its_limit (megabytes limit : Nat) :
     overgrown megabytes limit = true ↔ limit < megabytes := by
   simp [overgrown]
+
+/-- Only a successful first clean and a complete measurement supply a remaining size. -/
+def clearRemainder (remaining : Option Nat) (limit : Nat) : Bool :=
+  match remaining with
+  | none => true
+  | some n => overgrown n limit
+
+theorem keep_only_a_known_remainder_within_budget (remaining : Option Nat) (limit : Nat) :
+    clearRemainder remaining limit = false ↔ ∃ n, remaining = some n ∧ n ≤ limit := by
+  cases remaining <;> simp [clearRemainder, overgrown]
 
 inductive Action where
   | claim | release
@@ -57,14 +67,52 @@ theorem a_release_drops_work_exactly_with_a_discard (uncommitted unreferenced di
 /-- The position of the slot to claim: the first that is not held. -/
 def choose (held : List Bool) : Option Nat := held.findIdx? (!·)
 
+/-- The board and a claim use the same mask before any preparation attempt. -/
+def vacancies (held : List Bool) : Nat := (held.filter (!·)).length
+
+theorem no_choice_iff_no_vacancy (held : List Bool) :
+    choose held = none ↔ vacancies held = 0 := by
+  simp [choose, vacancies, List.findIdx?_eq_none_iff, List.filter_eq_nil_iff]
+
+/-- Annotate a candidate when this CLI has no opening or cannot read the inventory. -/
+def vacancyNote (free : Option Nat) : String :=
+  if free.isNone then " (local capacity unknown)"
+  else if free == some 0 then " withheld: no empty slot for this CLI"
+  else ""
+
+theorem an_unqualified_candidate_has_a_slot (held : List Bool) :
+    vacancyNote (some (vacancies held)) = "" ↔ choose held ≠ none := by
+  simp [vacancyNote, no_choice_iff_no_vacancy]
+
 theorem the_chosen_slot_is_exactly_the_first_free_one (held : List Bool) (index : Nat) :
     choose held = some index ↔
       ∃ bound : index < held.length, step held[index] false .claim = some true ∧
         ∀ earlier (before : earlier < index), held[earlier] = true := by
   simp [choose, step, List.findIdx?_eq_some_iff_getElem]
 
+/-- A claim passes `choose` the held slots and marks each slot that fails to prepare, then chooses
+again. A mask that marks every held slot never yields a held one. -/
+theorem a_skipping_claim_never_chooses_a_held_slot (held mask : List Bool) (index : Nat)
+    (covers : ∀ slot : Nat, held[slot]? = some true → mask[slot]? = some true)
+    (chosen : choose mask = some index) : held[index]? ≠ some true := by
+  obtain ⟨bound, free, _⟩ := (the_chosen_slot_is_exactly_the_first_free_one mask index).mp chosen
+  have := ((a_claim_takes_exactly_a_free_slot _ false true).mp free).1
+  intro taken
+  simpa [List.getElem?_eq_getElem bound, this] using covers index taken
+
+/-- Marking the chosen slot leaves one candidate fewer, so a claim tries each slot at most once. -/
+theorem a_failed_slot_leaves_one_candidate_fewer (mask : List Bool) (index : Nat)
+    (chosen : choose mask = some index) :
+    (mask.set index true).count false + 1 = mask.count false := by
+  obtain ⟨bound, free, _⟩ := (the_chosen_slot_is_exactly_the_first_free_one mask index).mp chosen
+  have free := ((a_claim_takes_exactly_a_free_slot _ false true).mp free).1
+  have : 0 < mask.count false := List.count_pos_iff.mpr (free ▸ List.getElem_mem bound)
+  rw [List.count_set bound]
+  simp [free]
+  omega
+
 def readable : String :=
-  "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes the first free slot and lasts until it is released; a held slot is never taken. When every slot is held the request is refused and names the holders. A claim returns a token; releasing requires the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them. A released slot that has grown past its size limit drops the files Git ignores.\n"
+  "A machine keeps a fixed number of work slots. Each slot is one Git worktree and one scratch folder, reused by one claim after another. A claim takes the first free slot that it can prepare and lasts until it is released; a free slot it cannot prepare stays free for the next claim to try again, and a held slot is never taken. When every slot is held the request is refused and names the holders. A claim returns a token; releasing requires the token of the slot's current claim, so an earlier holder changes nothing after its slot has been claimed again. A release refuses to drop uncommitted changes or commits that no reference reaches unless it is told to discard them.\n\nRelease trims ignored files only when the visible size in whole MiB exceeds the slot limit. An incomplete first scan warns and gives a lower bound. If that bound exceeds the limit, release asks Git to clear all ignored files directly. If a complete scan shows an excess, Git first tries to remove ignored files under target/ at the worktree root. Release skips the full clean only if that succeeds and a complete second scan fits the limit.\n"
 
 def pairs : List (Bool × Bool) := [false, true].flatMap fun a => [false, true].map fun b => (a, b)
 

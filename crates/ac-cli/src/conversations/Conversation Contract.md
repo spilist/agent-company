@@ -190,12 +190,13 @@ That the read covers rewound branches is the reader's behavior, not a proof; a b
 The delivery table is read through one [workspace function](../workspace/delivery/mention.rs), from `STORE` or from `--deliveries WORKSPACE_STORE`.
 `--sender person|sent-by-ac|automated|unknown` selects another class, and `--json` prints an array of `time`, `event` and `text`.
 The field reads, the notification match, the SQL and the composition order remain outside the proof; a boundary test holds one real row of each shape.
-Codex events are attributed from the provenance kept at import, and rows the adapters do not receive, such as slash commands and compaction summaries, are not read.
+Codex events are attributed from the provenance kept at import, and rows the adapters do not receive, such as compaction summaries and command rows without a person's origin, are not read.
+A skill invoked by a slash command in Claude Code is received as a person's statement, with its text as the CLI wrote it (`<command-name>`, `<command-args>`), when the row carries its own human origin; versions that write no origin on that row leave it unread, as they do every built-in command row seen.
 The read covers what was imported; nothing imports a session automatically yet.
 When no delivery table was read the command says so in one line on stderr.
 The provider's record of a person is not proof of one: text that another program types into a terminal is recorded as a person's and returned as a person's.
 In Codex sessions from before deliveries existed this includes agent briefs; five such rows were seen in one Codex log, repeated across sibling sessions.
-The Claude Code import filter drops meta, compaction summary, sidechain, command and notification rows before the model sees them, so those marks do not fire on archived Claude Code events and `--sender automated` shows no task notification; steps two and three of the [design](<../../../../docs/design/Original Statements.md>) own changing that.
+The Claude Code import filter drops meta, compaction summary, sidechain, unmarked command and notification rows before the model sees them, so those marks do not fire on archived Claude Code events and `--sender automated` shows no task notification; steps two and three of the [design](<../../../../docs/design/Original Statements.md>) own changing that.
 Until the shared reader of step two, `citable` in the adapter crate and this sender rule are two definitions of a person's message.
 
 ## Views and limits
@@ -252,7 +253,7 @@ After compaction or resume, the hook reads at most the last 8 MiB of the session
 It reports the source path and its length when read; event-level identity and digests remain with the archive imports.
 The hook locates the source before and after the read and refuses it when the path or the file changed in between.
 The Codex adapter resolves the active rollout from the thread state and excludes harness and mixed-provenance text, the harness context blocks and analysis-channel messages.
-The Claude Code adapter takes the event's transcript and follows parent links back from the last main-thread record, so rewound branches, sidechains, meta rows, compaction summaries, API error rows and every row without a submitted-prompt mark are excluded, and a prompt queued while a turn ran is included; ancestry that leaves the inspected tail is not followed.
+The Claude Code adapter takes the event's transcript and follows parent links back from the last main-thread record, so rewound branches, sidechains, meta rows, compaction summaries, API error rows and every row without a submitted-prompt mark are excluded, and a prompt queued while a turn ran is included; the mark is a prompt source other than `system` or, on a row without one, the row's own human origin, which a slash-invoked skill carries; ancestry that leaves the inspected tail is not followed.
 Only a Claude row whose recorded origin is human is labeled as native user provenance; a prompt submitted through the SDK or print mode is labeled unknown.
 When an unlabeled session starts or is cleared, the hook instead reports one other session captured in the same checkout, from either provider, using the same bounded source read, and lists up to three more by identity, kind when examined, input count and age.
 It examines at most the 12 most recently captured sessions from the newest, stopping at the first whose provider records interactive use: a Codex thread whose source is the terminal client, or a Claude transcript whose inspected tail holds a human-origin row or a terminal entry point.

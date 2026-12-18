@@ -44,7 +44,7 @@ pub(super) fn start(w: &Workspace) -> String {
 pub(super) fn binding(generation: u64, session: &str) -> Value {
     json!({"operation":"bind","commission":"commission","generation":generation,"session":session,"reason":"Reconstruct outstanding responsibilities within the enrolled set","evidence":[{"reference":"fixture provider enrollment","observation":"The named session is registered and the expected generation was read."}]})
 }
-fn thread(w: &Workspace, id: &str) -> Value {
+pub(super) fn thread(w: &Workspace, id: &str) -> Value {
     w.show()["threads"]
         .as_array()
         .unwrap()
@@ -486,6 +486,8 @@ fn a_session_inbox_reads_the_same_board_as_the_whole_workspace() {
     }
 }
 
+#[path = "derived_work_test.rs"]
+mod derived_work_test;
 #[path = "task_sources_test.rs"]
 mod task_sources_test;
 #[path = "work_sources_test.rs"]

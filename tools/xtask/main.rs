@@ -77,18 +77,14 @@ fn cargo(args: &[&str]) -> Result {
     run(command("cargo").args(args))
 }
 
-fn ac() -> Command {
-    let mut cmd = command("cargo");
-    cmd.args(["run", "--locked", "--quiet", "--"]);
-    cmd
-}
-
 fn context() -> Result {
     prepare::own_tools()?;
-    run(ac().args(["conversations", "build-hook"]))
+    run(command(&ac()?).args(["conversations", "build-hook"]))
 }
 
-fn docs() -> Result {
+// Invoking via cargo run would pass AC package metadata to nested Cargo
+// builds and invalidate dependencies that track those environment variables.
+fn ac() -> Result<String> {
     let build = output(command("cargo").args([
         "build",
         "--locked",
@@ -104,7 +100,11 @@ fn docs() -> Result {
             binary = artifact["executable"].as_str().map(str::to_owned);
         }
     }
-    let binary = binary.ok_or("Cargo did not report the ac executable")?;
+    binary.ok_or_else(|| "Cargo did not report the ac executable".into())
+}
+
+fn docs() -> Result {
+    let binary = ac()?;
     for args in [
         "sources",
         "check docs .github .agents AGENTS.md README.md crates/ac-cli/src",
@@ -120,7 +120,7 @@ fn docs() -> Result {
 
 fn structural() -> Result {
     pins::doctor()?;
-    run(command("nose").args(["query", "crates", "all"]))?;
+    run(command(pins::nose()?.as_deref().unwrap_or("nose")).args(["query", "crates", "all"]))?;
     cargo(&["shear", "--locked", "--deny-warnings", "."])?;
     cargo(&[
         "deny",
@@ -203,11 +203,15 @@ fn suite(program: &str, hosted: bool) -> Result<Command> {
 }
 
 fn rust_tests(args: &[&str], hosted: bool) -> Result {
-    tools("build", &["--bin", "landing-fixture"])?;
-    test_with_runner(args, hosted, &[])
+    run(rust_suite(hosted)?.args(args))
 }
 
-fn test_with_runner(args: &[&str], hosted: bool, wrapper: &[&str]) -> Result {
+fn rust_suite(hosted: bool) -> Result<Command> {
+    tools("build", &["--bin", "landing-fixture"])?;
+    test_command(hosted, &[])
+}
+
+fn test_command(hosted: bool, wrapper: &[&str]) -> Result<Command> {
     let mut cmd = command("cargo");
     cmd.args(["test", "--locked"]);
     if !hosted {
@@ -230,34 +234,9 @@ fn test_with_runner(args: &[&str], hosted: bool, wrapper: &[&str]) -> Result {
     } else if env::var("GITHUB_ACTIONS").as_deref() != Ok("true") {
         return Err("Direct test execution requires GitHub Actions".into());
     }
-    run(cmd
-        .env(
-            "RUST_TEST_THREADS",
-            env::var("RUST_TEST_THREADS").unwrap_or_else(|_| "6".into()),
-        )
-        .args(args))
-}
-
-fn focused(domain: &str) -> Result {
-    if domain
-        .split('/')
-        .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-        || !Path::new("crates/ac-cli/src").join(domain).is_dir()
-    {
-        return Err("Expected a domain such as slots or workspace/duty".into());
-    }
-    formal::focused(domain)?;
-    // libtest selects the union, including translation checks already in the domain.
-    let filter = format!("{}::", domain.replace('/', "::"));
-    rust_tests(&["--lib", "--", &filter, "every_translated_rule"], false)?;
-    let test = format!("{domain}-command");
-    if fs::read_to_string("crates/ac-cli/Cargo.toml")?
-        .lines()
-        .any(|line| line == format!("name = \"{test}\""))
-    {
-        rust_tests(&["--test", &test], false)?;
-    }
-    Ok(())
+    let threads = env::var("RUST_TEST_THREADS").unwrap_or_else(|_| "6".into());
+    cmd.env("RUST_TEST_THREADS", threads);
+    Ok(cmd)
 }
 
 fn tools(action: &str, args: &[&str]) -> Result {
@@ -271,7 +250,7 @@ fn tools(action: &str, args: &[&str]) -> Result {
         .args(args))
 }
 
-fn check_rust() -> Result {
+fn format_rust() -> Result {
     cargo(&["fmt", "--all", "--", "--check"])?;
     cargo(&[
         "fmt",
@@ -279,7 +258,10 @@ fn check_rust() -> Result {
         "tools/Cargo.toml",
         "--",
         "--check",
-    ])?;
+    ])
+}
+
+fn clippy() -> Result {
     cargo(&[
         "clippy",
         "--locked",
@@ -299,35 +281,54 @@ fn phase(name: &str, f: impl FnOnce() -> Result) -> Result {
     result
 }
 
+fn together(first: impl FnOnce() -> Result, second: impl FnOnce() -> Result + Send) -> Result {
+    std::thread::scope(|scope| {
+        let other = scope.spawn(second);
+        first().and(other.join().expect("Verification worker"))
+    })
+}
+
 fn verify_suites(hosted: bool) -> Result {
-    main_receiver::cases()?;
-    phase("Hook tests", || hook::test(hosted))?;
-    phase("Context hook", context)?;
-    phase("Rust format and Clippy", check_rust)?;
+    let hooks = || {
+        main_receiver::cases()?;
+        phase("Hook tests", || hook::test(hosted))
+    };
     let rust = || phase("Rust tests", || rust_tests(&[], hosted));
+    let daemon = || phase("Native daemon", || overlord::prepare(hosted));
     if hosted {
-        rust()?;
+        hooks()?;
+        // Separate Cargo workspaces. Only the ignored seat tests below need both builds.
+        together(rust, daemon)?;
     } else {
-        web::checks()?;
+        let models = || phase("TLC models and broken variants", formal::models);
+        let checks = || {
+            hooks()?;
+            phase("Context hook", context)?;
+            phase("Clippy", clippy)?;
+            web::checks()
+        };
         let browser = || web::playwright(false);
-        if env::var_os("RUST_TEST_THREADS").is_none()
-            && std::thread::available_parallelism().is_ok_and(|n| n.get() >= 10)
-        {
-            std::thread::scope(|scope| {
-                let web = scope.spawn(browser);
-                rust().and(web.join().expect("Playwright worker"))
-            })?;
+        let cpus = std::thread::available_parallelism().map_or(0, |n| n.get() as u64);
+        let threads = generated::parallel_rust(cpus);
+        if generated::overlap_suites(env::var_os("RUST_TEST_THREADS").is_some(), threads) {
+            // TLC reads checked-in models and has private scratch space per JVM.
+            together(checks, models)?;
+            let suite = || run(rust_suite(false)?.env("RUST_TEST_THREADS", threads.to_string()));
+            together(|| phase("Rust tests", suite), browser)?;
         } else {
+            models()?;
+            checks()?;
             rust()?;
             browser()?;
         }
+        daemon()?;
     }
     phase("Native worker observers", || overlord::observers(hosted))
 }
 
 fn verify_docs() -> Result {
     phase("Documentation", docs)?;
-    run(ac()
+    run(command(&ac()?)
         .args(["company", "describe", "--json"])
         .stdout(Stdio::null()))?;
     phase("Structural checks", structural)
@@ -372,6 +373,7 @@ fn verify_local() -> Result {
         prepare::own_tools()?;
         prepare::tools_share()?;
     }
+    phase("Rust format", format_rust)?;
     phase("Doctor", pins::doctor)?;
     verify_docs()?;
     if slot {
@@ -379,7 +381,6 @@ fn verify_local() -> Result {
     }
     phase("Lean", formal::build)?;
     phase("Generated freshness", || formal::each("check-generated"))?;
-    phase("TLC models and broken variants", formal::models)?;
     verify_suites(false)
 }
 
@@ -394,7 +395,7 @@ fn main() -> Result {
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
     match args.as_slice() {
         [] | ["verify"] => verify(),
-        ["test", domain] => focused(domain.strip_prefix("D=").unwrap_or(domain)),
+        ["test", domain] => formal::focused(domain.strip_prefix("D=").unwrap_or(domain)),
         ["rust-test", args @ ..] => rust_tests(args, false),
         ["isolation-test"] => isolation(false),
         ["isolated"] => helper("isolated"),
@@ -427,7 +428,7 @@ fn main() -> Result {
         ["install-overlord", prefix @ ..] if prefix.len() <= 1 => {
             overlord::stage(prefix.first().copied())
         }
-        ["worker-observers"] => overlord::observers(false),
+        ["worker-observers"] => overlord::prepare(false).and_then(|()| overlord::observers(false)),
         ["upgrade"] => prepare::upgrade(),
         ["tools-share"] => prepare::tools_share(),
         ["web-share"] => prepare::share(),
@@ -465,7 +466,7 @@ fn main() -> Result {
         }
         ["format-docs"] => run(command("awiki").args(["format", "-root", ".", "-recursive"])),
         ["docs-verify"] => docs(),
-        ["mutation"] => run(ac().args(["mutation", "daily", ".worker"])),
+        ["mutation"] => run(command(&ac()?).args(["mutation", "daily", ".worker"])),
         ["ci-seed-request"] => ci::seed_request(),
         ["ci-plan"] => ci::plan(),
         ["ci-test"] => ci::cases(),
@@ -477,6 +478,9 @@ fn main() -> Result {
             isolation(true)?;
             verify_suites(true)
         }
+        ["ci-static"] => phase("Rust format", format_rust)
+            .and_then(|()| phase("Context hook", context))
+            .and_then(|()| phase("Clippy", clippy)),
         ["ci-docs"] => {
             pins::bootstrap()?;
             verify_docs()

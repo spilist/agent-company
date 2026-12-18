@@ -4,8 +4,16 @@ namespace AcDocs
 
 open Lean
 
-def ciSkip (push latestGreen sameTree : Bool) : Bool :=
-  push && latestGreen && sameTree
+def ciReusable (latestGreen sameTree : Bool) : Bool :=
+  latestGreen && sameTree
+
+def ciSkip (push verified : Bool) : Bool :=
+  push && verified
+
+theorem reuse_exact (push green same : Bool) :
+    ciSkip push (ciReusable green same) = true ↔
+      push = true ∧ green = true ∧ same = true := by
+  simp [ciSkip, ciReusable]
 
 def ciRun (draft skip : Bool) : Bool :=
   !draft && !skip
@@ -13,8 +21,18 @@ def ciRun (draft skip : Bool) : Bool :=
 def ciSeed (skip changedOrUnknown : Bool) : Bool :=
   skip && changedOrUnknown
 
-def docsOnly (pull known nonempty plain : Bool) : Bool :=
-  pull && known && nonempty && plain
+def ciInspect (pull run skip : Bool) : Bool :=
+  (pull && run) || skip
+
+def docsOnly (pull run known nonempty plain : Bool) : Bool :=
+  pull && run && known && nonempty && plain
+
+/-- If no path is needed, even an unknown diff cannot alter either decision. -/
+theorem paths_irrelevant (pull run skip known nonempty plain changed : Bool)
+    (unused : ciInspect pull run skip = false) :
+    docsOnly pull run known nonempty plain = false ∧ ciSeed skip changed = false := by
+  simp only [ciInspect, Bool.or_eq_false_iff] at unused
+  simp [docsOnly, ciSeed, unused.1, unused.2]
 
 def jobPasses (run docsProfile docsJob success skipped : Bool) : Bool :=
   success || (skipped && (!run || (docsProfile && !docsJob)))
@@ -25,11 +43,37 @@ def workflowAllowed (hasRun directCargo shellOverride : Bool) : Bool :=
 def dashboardFits (compressed : Nat) : Bool :=
   0 < compressed && compressed ≤ 102400
 
+def browserWorkers : Nat := 4
+
+/-- Zero keeps the suites serial. Count harness workers, not OS processes. -/
+def parallelRust (cpus : Nat) : Nat :=
+  if cpus < 10 then 0 else if cpus < 16 then cpus - browserWorkers else 12
+
+def overlapSuites (explicitThreads : Bool) (threads : Nat) : Bool :=
+  !explicitThreads && 0 < threads
+
+theorem parallel_rust_fills_budget (explicitThreads : Bool) (cpus : Nat) :
+    (overlapSuites explicitThreads (parallelRust cpus) = true ↔ explicitThreads = false ∧ 10 ≤ cpus) ∧
+    (10 ≤ cpus → 6 ≤ parallelRust cpus ∧ parallelRust cpus ≤ 12 ∧
+      parallelRust cpus + browserWorkers ≤ cpus ∧
+      (parallelRust cpus = 12 ∨ parallelRust cpus + browserWorkers = cpus)) := by
+  by_cases small : cpus < 10
+  · simp [parallelRust, overlapSuites, small, Nat.not_le_of_gt small]
+  · by_cases medium : cpus < 16 <;>
+      simp [overlapSuites, parallelRust, browserWorkers, small, medium, Nat.le_of_not_lt small] <;> omega
+
 def pruneCache (main lean verify closedPull : Bool) (newer : Nat) : Bool :=
   closedPull || (main && ((lean && 2 ≤ newer) || (verify && 1 ≤ newer)))
 
 def sourceAllowed (rust formal installShell svelte : Bool) : Bool :=
   rust || formal || installShell || svelte
+
+def sourceWithin (found base head : Nat) : Bool :=
+  found ≤ base && found ≤ head
+
+theorem source_cannot_grow (found base head : Nat)
+    (ok : sourceWithin found base head = true) : found ≤ base ∧ found ≤ head := by
+  simpa [sourceWithin] using ok
 
 def inventoryAccepts (found listed previous : Nat) : Bool :=
   found == listed && listed ≤ previous
@@ -46,6 +90,21 @@ def mutationFailed (invalid unlisted stale incomplete empty errors : Bool) : Boo
 
 def mutationSucceeded (runnerOk fresh applied released : Bool) : Bool :=
   runnerOk && fresh && applied && released
+
+/-- The daily test review reads clear only when the change since the reviewed commit was
+observed and no changed test file is left unreviewed. -/
+def testReviewClear (observed : Bool) (unreviewed : Nat) : Bool :=
+  observed && unreviewed == 0
+
+theorem test_review_clear_needs_observation (observed : Bool) (unreviewed : Nat)
+    (clear : testReviewClear observed unreviewed = true) :
+    observed = true ∧ unreviewed = 0 := by
+  simpa [testReviewClear] using clear
+
+/-- The reviewed commit moves only through an explicit review of an observed range that states
+its reason. -/
+def testReviewAdvances (observed reasoned : Bool) : Bool :=
+  observed && reasoned
 
 def lengthAccepts (lines : Nat) (record : Option Nat) : Bool :=
   match record with

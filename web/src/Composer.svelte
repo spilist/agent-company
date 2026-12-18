@@ -8,6 +8,11 @@
   import { attachments, contextOf, pressed, type Draft, type ImageRef, type Outbox, type Target } from './workspace.ts';
   let { recovery, context, target, thread, outbox, upload, loadImage, label, placeholder, report = undefined, sendLabel = 'Send', wrote = () => {}, grouped = false }: { recovery?: Snippet; context: string; target: Target; thread: string | null; outbox: Outbox; upload: (file: File) => Promise<ImageRef>; loadImage: (id: string) => Promise<string>; label: string; placeholder: string; report?: string; sendLabel?: string; wrote?: () => void; grouped?: boolean } = $props();
   let body = $state('');
+  import { browserTimings } from './browserTimings.svelte.ts';
+  const timings = browserTimings();
+  function edit(start?: number) {
+    if (thread) timings?.measure('comment', start, editor);
+  }
   const dock = keyboardDock();
   const keyboardOpen = $derived(dock.current?.flush === finishInput);
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -43,6 +48,7 @@
   // Only the pending range differs from the draft. A cancelled contact restores the selected text.
   function display(text: string) {
     if (inline === text || !editor) return;
+    if (text) edit();
     const end = inline ? cursorStart + inline.length : cursorEnd;
     editor.setRangeText(text || body.slice(cursorStart, cursorEnd), cursorStart, end, 'end');
     inline = text;
@@ -66,6 +72,7 @@
     if (text.includes('\x1b') || !editor) return;
     text = limited(text);
     if (!text || text !== inline) {
+      if (text || inline || cursorStart !== cursorEnd) edit();
       editor.setRangeText(text, cursorStart, inline ? cursorStart + inline.length : cursorEnd, 'end');
     }
     if (text) followEnd();
@@ -160,6 +167,7 @@
   let keeping = $state<Held | null>(null);
   let unkept = $state('');
   let input: HTMLInputElement;
+  const conversationDraft = $derived(Boolean(thread));
   const key = $derived(outbox.actor === 'commander' ? `ac.compose.${context}` : `ac.compose.actor.${outbox.actor}.${context}`);
   const previewed = (id: string) => outbox.outgoing.some(item => item.id === id);
   const mine = $derived(outbox.items.filter(item => contextOf(item.command) === context));
@@ -228,7 +236,7 @@
       else localStorage.setItem(storage, record);
       if (unchanged) initial.original = record;
     };
-    if (!thread || empty || keeping !== previousKeep) flushDraft();
+    if (!conversationDraft || empty || keeping !== previousKeep) flushDraft();
     else saveTimer ??= setTimeout(flushDraft, 180);
     previousKeep = keeping;
   });
@@ -311,6 +319,9 @@
 <svelte:window onpagehide={flushDraft} />
 <svelte:document onvisibilitychange={() => { if (document.hidden) flushDraft(); }} />
 {#snippet thumb(id: string)}{#await loadImage(id)}<span class="muted">…</span>{:then url}<a href={url} target="_blank" rel="noreferrer" aria-label="Enlarge attached image"><img src={url} alt="Attached" /></a>{:catch}<span class="muted">Image unavailable</span>{/await}{/snippet}
+{#snippet pendingImages()}
+  {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}><span>×</span></button></span>{/each}</div>{/if}
+{/snippet}
 <form class="composer" class:keyboard-open={keyboardOpen} class:thread-composer={!!thread} class:board-keyboard={!thread && keyboardOpen} aria-label={`${label} composer`} onsubmit={e => { e.preventDefault(); void outbox.sendAll(prepareSend); }}>
   {#if mine.length || removed || arriving}<div class="kept-list" class:editing={!!editing}>
     {#each mine as item (item.id)}
@@ -333,7 +344,7 @@
   </div>{/if}
   {@render recovery?.()}
   <textarea class="text" aria-label={label} bind:this={editor!} value={shown} use:grow={shown} inputmode={keyboardOpen ? "none" : "text"}
-    onbeforeinput={finishInput} oninput={e => { body = e.currentTarget.value; rememberCursor(); }}
+    onbeforeinput={finishInput} oninput={e => { if (e.isTrusted) edit(e.timeStamp); body = e.currentTarget.value; rememberCursor(); }}
     onpointerdown={e => {
       finishInput();
       touch = e.pointerType === 'touch';
@@ -344,7 +355,7 @@
       if (touch && !keyboardOpen) toggleKeyboard();
     }} onkeyup={rememberCursor} rows="1" {placeholder} maxlength="65536" onpaste={paste}
     onkeydown={e => { finishInput(); keyed(e, write); }}></textarea>
-  {#if images.length}<div class="thumbs">{#each images as image, index}<span class="thumb">{@render thumb(image.id)}<button type="button" class="unattach" aria-label="Remove attached image" onclick={() => images = images.filter((_, i) => i !== index)}><span>×</span></button></span>{/each}</div>{/if}
+  {#if !grouped || keyboardOpen}{@render pendingImages()}{/if}
   <div class="row">
     <input bind:this={input!} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple tabindex="-1" aria-label="Attach images" onchange={() => { void attach([...input.files ?? []]); input.value = ''; }} />
     <button class="attach" type="button" aria-label="Attach an image" title={uploading ? 'Preserving image…' : 'Attach an image'} disabled={!outbox.online || uploading} onclick={() => input.click()}><span aria-hidden="true">{#if uploading}…{:else}{#if !grouped}+{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>{/if}{/if}</span></button>
@@ -358,6 +369,7 @@
       <span aria-hidden="true">{#if !grouped}➤{:else}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>{/if}{#if total > 1}<sup>{total}</sup>{/if}</span><span id={hint + "-send"} class="tip" role="tooltip">{sendHint}</span>
     </button>
   </div>
+  {#if grouped && !keyboardOpen}{@render pendingImages()}{/if}
   {#if unkept}<p class="problem" role="status">{unkept}</p>{/if}
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   {#if keyboardOpen && dock.host === 'local'}{@render keys()}{/if}
@@ -378,7 +390,6 @@
   }
   :global(.board-stack) > .composer:not(.board-keyboard):focus-within { border-color: var(--fg); }
   :global(.board-stack) > .composer:not(.board-keyboard) > :not(.text, .row) { grid-column: 1 / -1; }
-  :global(.board-stack) > .composer:not(.board-keyboard) > .thumbs { order: 1; }
   :global(.board-stack) > .composer:not(.board-keyboard) .text { padding-inline: var(--g2) 0; border: 0; background: transparent; }
   :global(.board-stack) > .composer .row { gap: var(--g0); align-items: end; }
   /* The controls share the first line with the input, so their hints open below them, inside the page. */

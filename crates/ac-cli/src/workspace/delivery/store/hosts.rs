@@ -1,6 +1,8 @@
 use super::{Delivery, NOW, Result, generated, overlord};
 use rusqlite::Connection;
 
+pub(in crate::workspace) mod reach;
+
 pub(super) fn runs(provider: &str, pane: &overlord::Pane) -> bool {
     pane.session_id
         .as_deref()
@@ -15,7 +17,33 @@ pub(super) struct HostRead {
     pub(super) problem: String,
 }
 
-fn read_host(base: String, name: String) -> HostRead {
+impl HostRead {
+    pub(super) fn busy(&self, local: &Self, pane: &overlord::Pane) -> String {
+        if self.name == local.name {
+            return pane.state.clone();
+        }
+        let state = match pane.state.as_str() {
+            word @ ("working" | "needs_you") => word,
+            _ => "",
+        };
+        if !self
+            .name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            || !overlord::pane_id(&pane.pane)
+        {
+            return state.to_owned();
+        }
+        let location = format!("Overlord {} {}", self.name, pane.pane);
+        if state.is_empty() {
+            location
+        } else {
+            format!("{state} · {location}")
+        }
+    }
+}
+
+pub(super) fn read_host(base: String, name: String) -> HostRead {
     match overlord::sessions(&base) {
         Ok(panes) => HostRead {
             name,

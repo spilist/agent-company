@@ -13,7 +13,7 @@ No finding in the server fallback.
 Seventy-three requests were sent with a browser's navigation `Accept`, `*/*`, an image `Accept`, JSON and none.
 Every `200` body was `index.html` or an existing asset; `..`, `%2e%2e`, `%2f`, `%5c`, a double slash and `%00` paths, including ones aimed at `commander.key` beside the store, returned the page for an HTML request and `404` otherwise.
 `HEAD` on a deep address returns the page's headers; `POST`, `PUT`, `DELETE` and `OPTIONS` return `405`.
-Every response, the fallback included, carries `cache-control: no-store`, the content security policy, `x-frame-options: DENY`, `nosniff` and the referrer policy.
+At the initial review every response, the fallback included, carried `cache-control: no-store`, the content security policy, `x-frame-options: DENY`, `nosniff` and the referrer policy.
 `/agent-company/api/state` without a credential still returns `401`; `/agent-company/api/identity` returns the credential only with the tailnet login and source headers and `403` when `Sec-Fetch-Site` is `cross-site`, as before.
 The `Accept` test is a substring match, so `text/htmlx` and `text/html;q=0` receive the page; a browser's script, style, image and `fetch` requests send no `text/html` and receive `404`, which is the property that matters.
 The fallback response has no `ETag` or `Last-Modified` and adds `charset=utf-8`, unlike `/agent-company/`; with `no-store` nothing depends on that.
@@ -74,3 +74,13 @@ The delegator accepted the first four findings below and deferred the rest, and 
 - Known limit, deferred: a conversation that leaves the snapshot while open closes without a notice, and one that arrives after its address was judged not found stays not found until reload.
 - Known limit, deferred: `/agent-company/api` and `/agent-company/api/` return the page to an HTML request, and `/agent-company/index.html` shows the not-found notice; a route for the API root was tried and did not take those two paths from the static service, so it is not a one-line fix.
 - Not pinned: the replace for a moved conversation has no test, since no operation in the fixture moves a conversation.
+
+## Reopening the board on a phone
+
+The workspace now negotiates compression for static files. Only a successful 200 JavaScript or CSS response under `/agent-company/_app/immutable/` can be reused by the private browser cache for one year.
+This relies on the build giving changed bundles new URLs. The entry page, HTML fallback, release manifest, API responses and errors keep `no-store`.
+The [address check](../../../web/tests/addresses.spec.ts) requests a built script with gzip and checks the fallback under a missing immutable script URL.
+
+In an isolated two-conversation Chromium run at 390 × 844, with fourfold CPU throttling, 90 ms latency and 10 Mbps down, the second frame after the first enabled board button took 1143 ms cold and 1115 ms on return.
+With compression and caching it took 831 ms and 488 ms. The 266717-byte page script transferred 84803 bytes cold and needed no transfer on return.
+These are individual observations. They do not establish a device latency bound or measure keyboard response.

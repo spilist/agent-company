@@ -41,7 +41,29 @@ pub(super) fn path(root: &Path, session: Option<&str>) -> Result<PathBuf> {
         }
     }
 }
-fn valid(value: &str) -> bool {
+pub(super) fn secret() -> Result<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|_| "Cannot generate access credential")?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+/// Write a new owner-only secret file; one that appeared meanwhile is kept.
+pub(super) fn create(path: &Path, value: &str) -> Result<()> {
+    let parent = path.parent().ok_or("Credential directory is missing")?;
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    file.write_all(value.as_bytes())?;
+    file.as_file().sync_all()?;
+    match file.persist_noclobber(path) {
+        Ok(_) => Ok(fs::File::open(parent)?.sync_all()?),
+        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+pub(super) fn valid(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 pub fn key(root: &Path, session: Option<&str>) -> Result<String> {
@@ -56,18 +78,11 @@ pub fn key(root: &Path, session: Option<&str>) -> Result<String> {
     let parent = path.parent().ok_or("Credential directory is missing")?;
     storage::create_directory(parent)?;
     if !path.exists() {
-        let mut bytes = [0u8; 32];
-        getrandom::fill(&mut bytes).map_err(|_| "Cannot generate access credential")?;
-        let secret: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let value = session.map_or_else(|| secret.clone(), |id| format!("{id}:{secret}"));
-        let mut file = tempfile::NamedTempFile::new_in(parent)?;
-        file.write_all(value.as_bytes())?;
-        file.as_file().sync_all()?;
-        match file.persist_noclobber(&path) {
-            Ok(_) => fs::File::open(parent)?.sync_all()?,
-            Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => (),
-            Err(e) => return Err(e.into()),
-        }
+        let secret = secret()?;
+        create(
+            &path,
+            &session.map_or_else(|| secret.clone(), |id| format!("{id}:{secret}")),
+        )?;
     }
     let value = fs::read_to_string(path)?;
     let secret = match session {

@@ -255,12 +255,22 @@ impl Level {
     }
 }
 
-#[derive(Debug, Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reading {
     pub subject: String,
     pub level: Level,
     pub summary: String,
+}
+
+#[derive(Debug, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadingEdit {
+    pub reporter: String,
+    // Null identifies the first report. A missing version is a malformed edit.
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+    pub report_sequence: Option<u64>,
+    pub present: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -281,7 +291,7 @@ pub struct Condition {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct Thread {
+pub struct Thread<C = ConversationBasis> {
     pub id: String,
     pub target: Target,
     pub revision: u64,
@@ -290,6 +300,12 @@ pub struct Thread {
     pub route_role: Option<String>,
     /// Seconds automated input waits here before it may start a turn; zero starts one at once.
     pub hold_seconds: u64,
+    #[serde(flatten)]
+    pub context: C,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ConversationBasis {
     pub coverage: super::wiki::Coverage,
     pub basis: super::wiki::Basis,
 }
@@ -350,6 +366,9 @@ pub struct SeatStatus {
     pub(crate) machines: Vec<super::worker::machines::Machine>,
     pub enabled: bool,
     pub skip: Vec<String>,
+    /// Skip entries naming a machine that no reading or roster knows, so they skip nothing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_skip: Vec<String>,
     pub version: u64,
     pub reason: Option<String>,
 }
@@ -409,6 +428,8 @@ pub struct View {
     /// What the viewer wrote and has not sent; nobody else is shown it.
     pub drafts: Vec<super::drafts::Draft>,
     pub conditions: Vec<Condition>,
+    /// Latest committed observe by this viewer, even if every subject was retracted.
+    pub own_report_sequence: Option<u64>,
     pub occurrences: super::duty::Count,
     /// Where an occurrence without an owner, and a reporter's outage, are raised.
     pub main_conversation: Option<String>,
@@ -442,4 +463,12 @@ pub struct WorkerLimit {
     pub finished_at: u64,
     pub retry_after_ms: Option<u64>,
     pub provider_session: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkerIdle {
+    pub provider_session: String,
+    pub finished_at: u64,
+    pub stage: super::worker::generated::Idle,
 }

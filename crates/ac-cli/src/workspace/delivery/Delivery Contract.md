@@ -6,25 +6,44 @@ The [adoption design](<../../../../../docs/design/Overlord Adoption.md>) records
 On a conversation following main, a change of holder preserves main's own posts and exact receipts as history.
 A new holder sees these in the conversation without receiving them again as fresh input.
 Explicit session assignments retain per-session delivery, including the independent route for a worker and an answer to main on that worker's conversation.
+That answer is asked the same history: one a main wrote, or one main duty already received, is not sent to a later main.
+Its question keeps the answer, and a successor reads answered questions and owed replies from the workspace, not from typed text.
 A new comment, an amendment without a matching receipt and input posted during a vacancy remain eligible under the usual rules.
 
 A [parked installation request](<../../../../../docs/design/reviews/Installation Notice.md>) follows the main-only report notice route.
 Each pending scan and claim checks the active report, integration, observed base, saved review and current installation choice before including it.
+Once the ac queue installs a report that main judges, the next action changes from the queue to main's assessment. The queue records one main-only notice for that change, keyed by task and report, including for a report installed before the notice existed.
+Each pending scan and claim includes it only while the report is current and installed, main is its consumer, and the Board's `assessing` holds, so a question or recorded wait still blocks it. The scan builds the Board's own row for the task (`board::work_row`, `GoalWork::hold_report`) and asks it, so the notice reads the same questions, waits and judge as the Board; the row stays unqueued because only installed reports are read (Board `an_installed_report_is_assessed_as_unqueued`). A three-hour premortem notice on the same report names the same action. It is not typed while this notice can still be delivered or after main has acknowledged it.
 
 Automatic delivery skips an unchanged duty post when the matching occurrence has ended and the author matches [duty accounting](../duty/mod.rs).
 It also skips a controller verdict when the original take on that task recorded the rejection at the post’s workspace timestamp and the task is currently accepted or cancelled.
 Reopening the task restores ordinary selection. Missing evidence, amendments and requests for replies keep ordinary selection too.
-Neither exclusion records a read or changes what a worker must acknowledge before reporting.
+It skips a [worker's report notice](<../../../../../docs/design/reviews/Report Judgment.md>) when the consumer held main duty at the instant of assessing that exact report.
+The notice and assessment IDs locate their requests on the same task.
+The assessment request sequence must fall inside the consumer's recorded main tenure.
+A handoff or reopening preserves that judgment. Missing proof, a judgment during a vacancy or a different report keeps the notice eligible.
+An ordinary worker wait also leaves automatic delivery while the task is accepted if main later accepted its latest report.
+The original wait must explicitly rule out uncertainty and name either no commit or the accepted commit.
+A worker limit, amendment or request for a reply stays eligible. Reopening restores the wait.
+None of these exclusions records a read or changes what a worker must acknowledge before reporting.
 
 The [recipient rules](../../journal/spec/Delivery/Recipient.lean) use [binding history](main_history.sql) in request order.
-For a text still held by a former main, the evidence is either a hand acknowledgement of its exact digest during that tenure or a retained attempt on the same main route.
+Each read rebuilds that history from its own snapshot, through the operation index the server installs at start, so no earlier read's history is reused.
+For a text still held by a former main, the evidence is either a hand acknowledgement of its exact digest during that tenure or a retained attempt that main duty received.
 A legacy hand acknowledgement without a digest cannot establish the text received and leaves the message eligible.
 The attempt must carry that message and digest, match the indexed attempt identity, thread, session and generation, and name the registered provider session.
+A claim records in its attempt the last sequence of the request log, read inside the claim's transaction.
+An attempt that was observed or handed to a hook was received as main when a tenure of its session holds that position, from the bind's own sequence up to but excluding the sequence that ended it, whatever the conversation was assigned to later and also when that session was the conversation's own assignee.
+An unobserved attempt, and one recorded before claims carried the position, prove it only by their route.
 Each bind or revocation increments the generation on a continuous main route.
 Returning a conversation from a worker starts a new route.
-An automatic attempt before that return or across a migrated return with unknown generation cannot suppress input on the new route.
+An attempt without that proof before that return or across a migrated return with unknown generation cannot suppress input on the new route.
+Off a main route an attempt without that proof counts only while the conversation still has the attempt's generation and is not assigned to that session, since only main's routes select a text for a session that is not the assignee.
+An unobserved send therefore never outlives a return or a reassignment: the next main is sent its text.
+A claim committed just before a relief can be typed just after it; it stays that tenure's receipt.
 
 An uncertain retained attempt blocks automatic retry on the same route even across relief.
+On a conversation that does not follow main the page shows no previous receipt, so there an attempt that was neither observed nor handed to a hook leaves the answer eligible for the next main, and a later such attempt does not replace an earlier receipt.
 A successful refusal rollback removes the attempt and restores eligibility.
 The [history query](store/prior.rs) collects eligible evidence once per pending scan so [selection](store/selection.rs) can look up a message without scanning all attempts to the same recipient.
 The page uses that same evidence in `delivery.prior_main` to distinguish a hand acknowledgement, a hook claim, a send without observation and a seen attempt.
@@ -48,6 +67,8 @@ The controller holds `AC_OVERLORD`; without it nothing is delivered and pending 
 Every two seconds, while input is pending or an attempt is in flight, it reads `GET /api/sessions?watcher=1` with a two-second limit and requires `pane`, `state`, `state_approx`, `pending_questions`, `session_id` and `latest_request` of every pane.
 It also reads `GET /api/peers`, and reads each peer overlord's sessions the same way, so a session on another machine is addressed by overlord's own peer list: input is sent only to the one answering host where exactly one pane runs the session, it waits with the down host named while its host does not answer, and the same session on two hosts reads ambiguous with nothing sent.
 A receiver is ready when overlord answered and exactly one pane has the registered provider session as `session_id`, and that pane is not approximate, is `idle` and has no pending question.
+Before the first attempt, a busy peer’s detail can locate the worker using the last observation from the same poll. Only one answering host and one matching, non-approximate pane can yield a location. A silent host remains unknown. This observation grants no permission to type.
+Remote busy detail shows only the state words `working` and `needs_you`. An unknown state contributes no text. The location is `Overlord NAME %NUMBER` when the operator’s registered peer name contains only ASCII letters, digits, hyphens and underscores and the pane is `%` followed by one or more ASCII digits. The name is trusted as an identifier. Other names, including addresses with dots, spaces and non-ASCII names, remain routable but show only the allowed state, as do malformed pane IDs. The formatter uses no endpoint URL, screen or credential. Local detail is unchanged.
 Each other case is its own reason, stored once per change with overlord's state word or error and shown beside the pending input: unconfigured, unanswered, unmatched, ambiguous, approximate, busy, question, or occupied while an earlier text to that session is in flight.
 ac decides busy, approximate and question itself before asking, although overlord would refuse them too, so that a receiver that is plainly not ready costs no record and undo at every reading.
 Main and the other sessions have independent two-second polling clocks so a slow worker send cannot delay the next main pass.
@@ -57,10 +78,18 @@ The pane and host are never configured, and nothing rebinds a session whose prov
 A conversation is due when a non-automated author wrote any of its unread input, or its oldest unread message is at least as old as its [hold](<../../../../../docs/design/Delivery Class.md>); a conversation without a hold and a stored time that cannot be read are due.
 An author is automated when its session's engine is one of ac's own reporter kinds, `watch` and `systemd`; these are ac's names, every other engine is an agent, and no agent is listed anywhere.
 Landing decisions and automatic review records have source kind `landing_review`. They stay out of typed delivery, conversation coverage and reply accounting. An ordinary report card reply remains a message. A review request from the controller uses the main-only report notice route.
+At delivery selection, reconstruct the request from each subsequent main review on that task and report and the review sequence preceding the request.
+Only an unedited pass or blocker matching the exact request retires it from pending and typed delivery.
+A later verdict never revives an answered notification. A changed or restored discussion after an intervening decision gets a distinct request.
+An amended or unknown verdict cannot retire a request. This changes neither acknowledgements nor the latest decision used for merge.
 
 A session whose engine is an agent engine and that was not main at write time is a worker session. A worker session's comment is a conversation record: it is selected for no receiver, pending counts only selected (typed) rows, and direct means a deliverable non-automated row. It stays readable in the conversation (show) and is never typed to main, to a successor worker, or to its author; a returned thread's worker progress is not typed to main either. Journal documents are never typed; report and wait notices (structured source kind `report_notice` or `wait_notice`) are typed once to the current main and counted for main only, never to a successor worker or the author. Open promises and decisions are never typed and never counted; a comment bound to a report follows the same rule, and its anchor is ignored for delivery. What main receives is a report or wait notice through delivery once (task, title, summary/commit/evidence details or reason/resume_when/uncertain/commit, gate status and observation for reports, so that one text suffices to decide), plus typed answers as above; a worker asks through report or wait notice (blocking) or a promise (show only, non-blocking, stating the assumption and continuing). A pending notice waits for the next main and is delivered once globally: once any main has claimed it (attempt recorded, undo on 409 reverses it), no later main retypes it; an acked notice's amendment is not retyped, an unacked notice types once with its latest text.
 A [worker limit observation](<../worker/Worker Contract.md#opencode-worker-limits>) is also a wait notice.
 Its fixed text describes a past failure while the task stays running.
+The latest [idle observation](<../worker/Worker Contract.md#idle-after-taking-work>) can reach main on the same route while its take, assignment and grant remain current.
+An open workspace question pauses delivery.
+The [goal check](../schedule/premortem.rs) defers its running reminder to an active idle observation and can resume after it clears.
+Pending and claim filter only the original observation, preserving edits and ordinary waits.
 A send needs a ready receiver, a due conversation and no attempt for that session that is unseen and younger than thirty seconds.
 Among due conversations those without a hold or with direct input go first, then the one whose unread input is oldest, and one reading sends at most one text to a session.
 
@@ -74,11 +103,13 @@ A message always leaves with its latest text.
 A receiver holds the latest text it was given of each message, so a message its author amended before the receiver was given it leaves once, like any other.
 A message amended after the receiver was given an earlier text is unread again and leaves once more, as a correction: its line adds that its author corrected it, when, and that it replaces the text the receiver was given.
 Several amendments made before that text leaves are one correction, and an author is never sent a correction of its own message.
-An [OpenCode worker](<../worker/Worker Contract.md#coordinating-active-work>) can report only after explicitly acknowledging each current text selected for it on every conversation still assigned to it for that task.
+Before reporting, a [worker](<../worker/Worker Contract.md#coordinating-active-work>) explicitly acknowledges selected main and commander texts posted or amended after its take on every conversation still assigned to it for that task.
+The successful request sequence orders the take and latest text even at identical timestamps. Main authorship belongs to the original post across handoffs.
+OpenCode continues to require every selected current text, including earlier history. A worker can still wait without reporting.
 [Selection](store/selection.rs) checks the reporting session's successful `acknowledge` requests against each latest digest inside the report transaction.
 This uses the same recipient rules as delivery. A provisional attempt can hide pending input until refusal, so neither an attempt nor its observation substitutes for a read.
-An intervening post or edit rejects the report and names the message to read. A restart preserves the requests and a successful report replay keeps its original receipt.
-The receipt attests to the session's declared reading. It cannot prove comprehension or that a correction was applied.
+An intervening post or edit rejects the report and lists the missing messages and conversations to read together. A restart preserves the requests and a successful report replay keeps its original receipt.
+The receipt attests to the session's declared reading. It cannot undo earlier action or prove comprehension or that a correction was applied.
 
 A session that acknowledges a message by hand names the digest of the text it read and then holds that text, unless it already holds a later one; a session that was typed the original and acknowledges it after an amendment is therefore still owed the correction, once.
 A latest amendment that cannot be read fails the claim; the original is not typed in its place.
@@ -110,8 +141,11 @@ Typing is not reading, work completion or knowledge incorporation, and a typed t
 ## The hook channel
 
 Input the commander wrote for a session whose [adapter](<../../conversations/Conversation Contract.md#agent-adapters>) reports a character limit also enters a running turn through that session's own hook, as additional context at its next tool boundary or at its stop, which then continues the turn; nothing is typed for it, typing into an idle receiver stays as above, and the [design](<../../../../../docs/design/Reaching A Busy Receiver.md>) records the choice, the limits and what was observed.
-At every reading the controller alone writes `$XDG_RUNTIME_DIR/agent-company/pending/PROVIDER_SESSION`, holding its loopback endpoint and the path of that session's credential, for exactly the sessions with such unread input, and removes every other marker there that names its own endpoint, so a controller sharing the folder keeps its markers and one left by a controller on another port stays until removed by hand.
-`ac conversations pending AGENT`, configured for tool boundaries and stop in `.claude/settings.json` and `.codex/hooks.json` under a five-second limit, starts no child unless a marker's name occurs in the event; with one it hands the event to the context hook's verified generation, where `ac` refuses any moment a subagent raised and otherwise makes one authenticated `POST /api/hook-claims` under a two-second limit.
+At every reading the controller alone writes `$XDG_RUNTIME_DIR/agent-company/pending/PROVIDER_SESSION`, holding its loopback endpoint and the path of that session's credential, for exactly the sessions with such unread input.
+It removes unneeded markers only when both the endpoint and the store's session credential path match.
+A marker left by another store on a reused port or by a controller on another port stays until removed by hand.
+`ac conversations pending AGENT`, configured for tool boundaries and stop in `.claude/settings.json` and `.codex/hooks.json` under a five-second limit, starts no child unless a marker's name occurs in the event; with one it hands the event to the context hook's verified generation, where `ac` refuses any moment a subagent raised and otherwise, for an adapter with a mid-turn limit, makes one authenticated `POST /api/hook-claims` under a two-second limit.
+For reply checks the controller remembers only the last empty answer, keyed by authenticated actor, provider session, peer support and the data version observed before the read. A change, restart or missing version forces a fresh read. Nonempty answers are always read anew for deadlines. Input claims never use this shortcut.
 The controller grants a claim, typed or by hook, inside the transaction that records the attempt and its acknowledgements, only to the registered provider session with unread input and no attempt in flight, so two racing hooks get the text once and a hook claim and a typed send to one session never both go.
 The text is the typed text of the commander's messages alone under a first line that states who posted it, where and when, within the adapter's limit; the adapter renders it as additional context and never as a decision.
 A hook attempt is never watched or marked seen: the page reads "Handed to the agent's hook at" and its time, which means claimed, and if the CLI discards the output the words are lost and still shown as handed.
@@ -135,7 +169,34 @@ Unit tests cover the renderer and the migration, and [process tests](../command_
 A remote test drives the controller against two stand-ins: while the peer does not answer the input waits with the host named and no attempt is recorded, on reconnect one attempt is posted to the peer with its host recorded, the peer's latest request marks it seen, a restart posts nothing again, and the same session on both hosts reads ambiguous with no post.
 No test reaches a real daemon or pane; overlord's own behaviour was qualified by hand, as the adoption design records.
 
-The controller keeps the bound main session's hook marker independent of delivery or reply state and refreshes it before a successful workspace command returns. Before blocking, the hook checks that the `ac` resolved on PATH advertises reply and resolve support (v1); if not, it warns and permits the action. At Stop it lists outstanding replies and blocks at most three consecutive times for the same list; after that it permits Stop and the existing dashboard still shows the replies. A changed list starts a new count. Peer requests leave tools available for investigation regardless of age. For a commander message at least three minutes old, PreToolUse denies tool calls except a simple `ac workspace reply`, `ask`, `resolve`, or `show` command. The three-minute overdue gate starts no earlier than installation or upgrade, so pre-existing debt has a grace period. PostToolBatch cannot prevent an already completed action. The command allowance rejects shell control operators and substitutions. This is a local hook guard, not an authorization boundary: a missing marker or untrusted or disabled hook can leave a gap. When the controller or credential cannot be read, the hook warns and permits the action. A reached limit does not itself send a debt-specific overlord notification; the normal idle transition may produce an overlord notification when enabled.
+A [reply route](../reply_config.rs) names the controller endpoint and the main credential file.
+Under a short directory lock, the exclusive store writer publishes the new route before retiring previous ports for that conversation.
+Startup also finishes this cleanup if the current route already exists alongside others.
+Removing or replacing a claim requires a regular file named by the digest of its recorded loopback endpoint and an exact session credential path in this store.
+If another store used the port and its claim occupies the same name, publication fails before changing the pending marker.
+Readers and publishers refuse a conflicting lock.
+Automatic selection requires a single regular file in the conversation directory with a name matching the recorded endpoint digest.
+The reader refuses a symbolic link in place of the conversation directory or route file.
+Explicitly supplying both the endpoint and credential still bypasses discovery.
+[Restart checks](<../../../../../docs/design/reviews/Workspace Listener.md>) cover the port handoff.
+
+The controller keeps the bound main session's hook marker independent of delivery or reply state and refreshes it before a successful workspace command returns. Before blocking, the hook checks that the `ac` resolved on PATH advertises reply and resolve support (v1); if not, it warns and permits tool use. At Stop it lists outstanding replies and blocks at most three consecutive times for the same list; after that it permits Stop and the existing dashboard still shows the replies. A changed list starts a new count. Peer requests leave tools available for investigation regardless of age. For a commander message at least three minutes old, PreToolUse denies tool calls except a simple `ac workspace reply`, `ask`, `resolve`, or `show` command. The three-minute overdue gate starts no earlier than installation or upgrade, so pre-existing debt has a grace period. PostToolBatch cannot prevent an already completed action. The command allowance rejects shell control operators and substitutions. This is a local hook guard, not an authorization boundary: a missing marker, an untrusted or disabled hook, or one killed at its time limit can leave a gap. If a reply check fails, the main hook permits tool use and reports the failure stage or HTTP status without the response body. Each call still checks. With a writable runtime directory the hook remembers the last error per session in `reply-error`, warns again when it changes or recurs after success, and always warns at Stop. Failure to claim input is reported separately. A reached limit does not itself send a debt-specific overlord notification; the normal idle transition may produce an overlord notification when enabled.
+
+At Stop, or when the main session has an empty error marker, a lost connection before response headers can resume the read-only reply check within the original request budget.
+[The retry rule](../../journal/spec/Delivery/Recipient.lean) excludes input claims and, except at Stop, a session with a remembered failure.
+HTTP errors, body errors and timeouts still report immediately.
+The next hook always makes a fresh check.
+
+A main marker requires a reply check even for an adapter without a mid-turn input channel.
+Only adapters with a limit request input after that check.
+[Hook warnings](<../../../../../docs/design/reviews/Hook Warning Delivery.md>) also reach the agent through supported tool context or one Stop continuation when the event explicitly reports stop_hook_active as false.
+This includes a matched pending event whose context hook is missing, unverified, stale or fails.
+A continuation carries the failure stage and a request to check delivery without resending uncertain work.
+The reply limit itself never asks for another continuation.
+Only the reply-check failure has change memory, so another persisting fault repeats its context at each supported tool boundary and costs one continuation per turn.
+A Claude main usually receives a reply-check failure first at PreToolUse, which carries no context, so its model learns of it at the next first Stop.
+A failure of a launch hook without a matched pending event, at SessionStart or UserPromptSubmit, or of a pending hook whose event cannot be read, still reaches only the operator.
+Main owns these three gaps and revisits them when operation shows a repeated report, a Claude main, or a capture-only launch failure.
 
 Codex uses the same Stop and PreToolUse decisions where its local hook interface supports them.
 Before a supported tool call, a trusted Codex hook for the bound main adds a short instruction to read `owed_replies` as main and reply on the workspace page.

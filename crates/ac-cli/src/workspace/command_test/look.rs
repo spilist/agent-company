@@ -100,14 +100,18 @@ fn look_copies_the_store_without_the_runtime_backups_or_captures() {
     ] {
         std::fs::create_dir_all(from.join(dir)).unwrap();
     }
-    std::fs::write(from.join("journal.sqlite3"), "journal").unwrap();
+    let source = rusqlite::Connection::open(from.join("journal.sqlite3")).unwrap();
+    source.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE sample(v); INSERT INTO sample VALUES (42); BEGIN; DELETE FROM sample").unwrap();
     std::fs::write(from.join("credentials/commander.key"), "secret").unwrap();
     std::fs::write(from.join("runtime/releases/x/ac"), "ac").unwrap();
     let to = directory.path().join("copy");
     ac_cli::workspace::look::copy_store(&from, &to).unwrap();
     assert_eq!(
-        std::fs::read(to.join("journal.sqlite3")).unwrap(),
-        b"journal"
+        rusqlite::Connection::open(to.join("journal.sqlite3"))
+            .unwrap()
+            .query_row("SELECT v FROM sample", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        42
     );
     assert_eq!(
         std::fs::read(to.join("credentials/commander.key")).unwrap(),
@@ -140,12 +144,18 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
     fs::create_dir_all(current.join("workspace")).unwrap();
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), current.join("ac")).unwrap();
     fs::write(current.join("workspace/index.html"), "page").unwrap();
-    fs::write(root.join("look.mjs"), "").unwrap();
+    let web = root.join("builtin-checkout/web");
+    fs::create_dir_all(&web).unwrap();
+    fs::create_dir(root.join("photos")).unwrap();
+    fs::write(web.join("playwright.config.ts"), "").unwrap();
+    super::upgrade_test::fixture_link(&root.join("node"));
     let done = Command::new(env!("CARGO_BIN_EXE_ac"))
         .args(["workspace", "look"])
         .arg(&w.store)
         .arg(root.join("photos"))
-        .env("AC_LOOK_WEB_DIR", root)
+        .env("AC_LOOK_WEB_DIR", web)
+        .env("SERIAL_FIXTURE", root)
+        .env("PATH", root)
         .env("XDG_RUNTIME_DIR", &run)
         .output()
         .unwrap();
@@ -154,5 +164,43 @@ fn installed_capture_keeps_the_callers_reply_routes_and_main_marker() {
         "{}",
         String::from_utf8_lossy(&done.stderr)
     );
+    assert!(String::from_utf8_lossy(&done.stdout).contains("Captured into"));
+    assert!(root.join("photos/rules.json").is_file());
     assert_eq!(digest(&run), before);
+}
+
+#[test]
+fn a_checkout_without_the_capture_script_is_named() {
+    use std::fs;
+    let mut w = Workspace::new();
+    w.stop();
+    let root = w.directory.path();
+    let current = w.store.join("runtime/current");
+    fs::create_dir_all(current.join("workspace")).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), current.join("ac")).unwrap();
+    fs::write(current.join("workspace/index.html"), "page").unwrap();
+    let web = root.join("old/web");
+    fs::create_dir_all(&web).unwrap();
+    // An earlier configuration only exports settings, so node exits 0 and measures nothing.
+    fs::write(web.join("playwright.config.ts"), "").unwrap();
+    std::os::unix::fs::symlink("/usr/bin/true", root.join("node")).unwrap();
+    let done = Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["workspace", "look"])
+        .arg(&w.store)
+        .arg(root.join("photos"))
+        .env("AC_LOOK_WEB_DIR", &web)
+        .env("PATH", root)
+        .env("XDG_RUNTIME_DIR", root.join("run"))
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&done.stderr);
+    assert!(!done.status.success());
+    assert!(
+        error.contains(&format!(
+            "{} exited without measurements",
+            web.join("playwright.config.ts").display()
+        )),
+        "{error}"
+    );
+    assert!(!root.join("photos/rules.json").exists());
 }

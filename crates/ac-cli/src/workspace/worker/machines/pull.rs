@@ -134,7 +134,7 @@ pub(in crate::workspace::worker) fn pull(
         return Err("Use the current main credential and a separate worker session".into());
     }
     let policy = policy(root)?;
-    let view = client::json_call(endpoint, key, "state", None)?;
+    let view = client::json_call(endpoint, key, seat::STATE, None)?;
     offer.validate(&view, session, &policy)?;
     let host = &offer.survey.host;
     let occupied = view["threads"]
@@ -194,7 +194,9 @@ pub(in crate::workspace::worker) fn pull(
             let fit = offer.survey.agents.get(&offer.agent).is_some_and(|r| {
                 r.fit(
                     &offer.agent,
-                    settings.skip.contains(&offer.agent),
+                    settings
+                        .skipped_for(&offer.survey.host)
+                        .contains(&offer.agent),
                     current,
                     time,
                 )

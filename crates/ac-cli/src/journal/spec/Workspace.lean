@@ -2,6 +2,8 @@ import Lean
 import Translate
 import Workspace.Answers
 import Workspace.Reviews
+import Workspace.Requests
+import Workspace.Seat
 namespace AcWorkspace
 inductive Action where
   | register | grant | revoke | open | discuss | context | comment | assign | returnThread | take
@@ -115,17 +117,6 @@ def seatAssignAllowed (seat ready : Bool) : Bool := !seat || ready
 
 theorem seat_cannot_assign_nonready : seatAssignAllowed true false = false := by decide
 
-def granted (actor scope capability revoked : Bool) : Bool := actor && scope && capability && !revoked
-
-def commissioned (actor scope capability revoked generation enrolled : Bool) : Bool :=
-  granted actor scope capability revoked && generation && enrolled
-
-theorem replaced_binding_denied (actor scope capability revoked enrolled : Bool) :
-    commissioned actor scope capability revoked false enrolled = false := by simp [commissioned]
-
-theorem revoked_commission_denied (actor scope capability generation enrolled : Bool) :
-    commissioned actor scope capability true generation enrolled = false := by simp [commissioned, granted]
-
 theorem enrolled_successor_witness :   allowed .bind (fun g => g != .commander) = true := by decide
 
 theorem delegated_interpretation_witness :   allowed .interpret (fun g => g != .commander) = true := by decide
@@ -219,10 +210,16 @@ theorem a_peer_request_needs_another_session_on_the_main_route (session mainRout
 def replyOwed (requested : Bool) (messageOrder replyOrder resolutionOrder : Nat) : Bool :=
   requested && replyOrder < messageOrder && resolutionOrder < messageOrder
 
-theorem reply_owed_without_response : replyOwed true 1 0 0 = true := by decide
+theorem reply_owed_exactly (requested : Bool) (msg reply resolution : Nat) :
+    replyOwed requested msg reply resolution = true ↔
+      requested = true ∧ max reply resolution < msg := by
+  simp [replyOwed, Nat.max_lt, and_assoc]
 
-theorem a_later_reply_clears_debt (messageOrder : Nat) :
-    replyOwed true messageOrder messageOrder 0 = false := by simp [replyOwed]
+theorem settled_without_resolution (msg reply resolution : Nat)
+    (h : replyOwed true msg reply 0 = false) :
+    replyOwed true msg reply resolution = false := by
+  simp [replyOwed] at *
+  omega
 
 /-- A reading stands for the present only while its source keeps reporting: past its validity it
 is shown as unknown, whatever level it last carried. -/
@@ -252,7 +249,7 @@ def Action.operation (a : Action) : String :=
 def Action.fields : Action → List (String × String)
   | .register => [("session", "String"), ("engine", "String"), ("provider_session", "String"), ("label", "String")]
   | .grant => [("session", "String"), ("scope", "super::types::Scope"), ("capabilities", "Vec<Capability>"), ("source", "crate::journal::Source"), ("reason", "String")]
-  | .revoke => [("grant", "String"), ("reason", "String")]
+  | .revoke => [("grant", "String"), ("cancelled_peer", "Option<String>"), ("reason", "String")]
   | .open => [("title", "String"), ("body", "String"), ("requirements", "String"), ("session", "Option<String>"), ("consumer", "String"), ("repository", "Option<String>")]
   | .discuss => [("target", "super::types::Target"), ("body", "String"), ("follow_up", "Option<String>"), ("session", "Option<String>"), ("images", "Option<Vec<String>>"), ("image_releases", "Option<Vec<Option<String>>>")]
   | .context => [("thread", "String"), ("revision", "u64"), ("target", "super::types::Target"), ("reason", "String")]
@@ -264,10 +261,10 @@ def Action.fields : Action → List (String × String)
   | .partition => [("thread", "String"), ("source", "String"), ("digest", "String"), ("previous", "Option<String>"), ("spans", "Vec<super::partition::Span>")]
   | .resolveReply => [("thread", "String"), ("source", "String"), ("digest", "String"), ("reason", "String")]
   | .assign => [("thread", "String"), ("generation", "u64"), ("expected", "Option<crate::journal::Expected>"), ("session", "Option<String>"), ("reason", "String"), ("resume_report", "Option<String>"), ("resume_trigger", "Option<String>"), ("seat_ready", "Option<bool>")]
-  | .returnThread => [("thread", "String"), ("generation", "u64"), ("session", "String")]
+  | .returnThread => [("thread", "String"), ("generation", "u64"), ("session", "String"), ("peer_recall", "Option<bool>")]
   | .take => [("task", "String"), ("expected", "crate::journal::Expected")]
   | .report => [("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>"), ("commit", "Option<String>"), ("gate", "Option<crate::journal::Gate>")]
-  | .wait => [("worker_limit", "Option<super::types::WorkerLimit>"), ("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("reason", "String"), ("resume_when", "String"), ("uncertain", "bool"), ("commit", "Option<String>")]
+  | .wait => [("worker_limit", "Option<super::types::WorkerLimit>"), ("worker_idle", "Option<super::types::WorkerIdle>"), ("task", "String"), ("expected", "crate::journal::Expected"), ("sortie", "String"), ("reason", "String"), ("resume_when", "String"), ("uncertain", "bool"), ("commit", "Option<String>")]
   | .assess => [("task", "String"), ("expected", "crate::journal::Expected"), ("report", "String"), ("verdict", "crate::journal::Verdict"), ("summary", "String"), ("evidence", "Vec<crate::journal::Evidence>")]
   | .revise => [("task", "String"), ("expected", "crate::journal::Expected"), ("title", "String"), ("requirements", "String"), ("consumer", "String"), ("reason", "String")]
   | .cancel => [("task", "String"), ("expected", "crate::journal::Expected"), ("reason", "String")]
@@ -293,8 +290,8 @@ def Action.fields : Action → List (String × String)
   | .placeGoal => [("mission", "String"), ("area", "String"), ("previous", "Option<String>"), ("reason", "String"), ("mission_revision", "Option<u64>"), ("display_title", "Option<String>")]
   | .repository => [("slug", "String"), ("remote", "Option<String>"), ("reason", "String")]
   | .amend => [("thread", "String"), ("comment", "String"), ("body", "String")]
-  | .observe => [("valid_seconds", "u64"), ("unknown_seconds", "Option<u64>"), ("settle_seconds", "Option<u64>"), ("readings", "Vec<super::types::Reading>")]
-  | .retract => [("subjects", "Vec<String>")] | .endReporter => [("reporter", "String"), ("report_sequence", "u64"), ("observed_at", "String"), ("reason", "String")]
+  | .observe => [("valid_seconds", "u64"), ("unknown_seconds", "Option<u64>"), ("settle_seconds", "Option<u64>"), ("readings", "Vec<super::types::Reading>"), ("edit_reading", "Option<super::types::ReadingEdit>")]
+  | .retract => [("subjects", "Vec<String>"), ("report_sequence", "Option<u64>")] | .endReporter => [("reporter", "String"), ("report_sequence", "u64"), ("observed_at", "String"), ("reason", "String")]
   | .releaseTarget => [("slug", "String"), ("destination", "String"), ("host", "String"), ("executor", "String"), ("settings", "std::collections::BTreeMap<String, bool>"), ("expected", "Option<String>")]
   | .release => [("slug", "String"), ("destination", "String"), ("expected", "String"), ("revision", "String")]
   | .releaseClaim => [("slug", "String"), ("destination", "String"), ("host", "String"), ("release", "String"), ("verified_revision", "String")]
@@ -313,7 +310,7 @@ def rustCommands : String :=
   "#[serde(tag = \"operation\", rename_all = \"snake_case\", deny_unknown_fields)]\n" ++
   "pub enum Command {\n" ++ String.join (actions.map fun a =>
     "    " ++ a.name ++ " {\n" ++ String.join (a.fields.map fun (name, type) =>
-      (if name == "worker_limit" || (a == .placeGoal && (name == "mission_revision" || name == "display_title")) || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "landing_review" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
+      (if name == "edit_reading" || a == .retract && name == "report_sequence" || name == "peer_recall" || name == "cancelled_peer" || name == "worker_limit" || name == "worker_idle" || (a == .placeGoal && (name == "mission_revision" || name == "display_title")) || name == "rationale" || name == "seat_ready" || name == "opinion_only" || name == "landing_review" || name == "request_reply" || name == "reply_digest" || name == "images" || name == "image_releases" || name == "about" || name == "grounds" || name == "evidence_html" || name == "unknown_seconds" || name == "settle_seconds" || name == "repository" || name == "remote" || name == "in_reply_to" || name == "outcome" || name == "outcome_kind" || name == "outcome_reference" || name == "outcome_phase" || name == "gate" || (name == "report" && a == .comment) || (name == "reason" && (a == .comment || a == .messageOutcome)) then "        #[serde(default, skip_serializing_if = \"Option::is_none\")]\n" else "") ++
       "        " ++ name ++ ": " ++ type ++ ",\n") ++ "    },\n") ++ "}\n\n" ++
   "impl Command {\n    pub fn action(&self) -> Action {\n        match self {\n" ++
   String.join (actions.map fun a => "            Self::" ++ a.name ++ " { .. } => Action::" ++ a.name ++ ",\n") ++
@@ -328,7 +325,7 @@ def readable : String :=
   "Workspace mutations require an authenticated actor and check delegated authority inside the committing transaction.\n\n" ++
   "| Operation | Required facts |\n|---|---|\n" ++
   String.join (actions.map fun a => "| " ++ a.operation ++ " | " ++ String.intercalate ", " ((required a).map Guard.name) ++ " |\n") ++
-  "\nThe commander or the administration key registers sessions and changes grants, and that key passes nothing else; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. A delivered review finding is settled by a holder of the publish grant or by the author of the proposal it was delivered on; the latest disposition of a finding stands and every earlier one stays recorded. A sent message is amended only by the identity that wrote it; the original stays recorded. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\nAn identity also retracts its own named subjects, which removes exactly those readings and leaves every other reading's time and level untouched; a retracted reading ends its occurrence.\nA session that manages the whole workspace may end another reporter that stopped: naming the reporter, sequence and time of its last report removes its readings only while that sequence is current and all readings still carry that time, and a later report stands as any report.\n"
+  "\nThe commander or the administration key registers sessions and changes grants, and that key passes nothing else; only the commander changes commissions. Binding requires the active expected generation and an enrolled successor; original commissions remain the authority. Registered participants can contribute without adopting decisions. A delivered review finding is settled by a holder of the publish grant or by the author of the proposal it was delivered on; the latest disposition of a finding stands and every earlier one stays recorded. A sent message is amended only by the identity that wrote it; the original stays recorded. Frames and interpretations require a current complete basis; answers also require the named respondent and unanswered question. Capability, scope and revocation are distinct from identity and routing. Existing journal consumer, revision, generation and owner checks still apply. Publication repeats coverage, original authority and review checks during recovery, including successor reconciliation. External review provenance is recorded, not cryptographically attested. A registered identity reports readings only under its own name; a reading grants no authority and starts no delivery, and past the validity its source declared it is shown as unknown.\nAn identity retracts its own named subjects, ending those occurrences and preserving all other readings. For retract, report_sequence guards against a newer report. Omission or null retracts unconditionally.\nA session that manages the whole workspace may end another reporter that stopped: naming the reporter, sequence and time of its last report removes its readings only while that sequence is current and all readings still carry that time, and a later report stands as any report.\n"
 
 theorem an_action_is_allowed_exactly_for_an_identified_actor_with_every_required_fact
     (action : Action) (facts : Guard → Bool) :
@@ -347,19 +344,6 @@ theorem a_commission_holds_exactly_for_a_grant_at_the_current_generation_of_an_e
     commissioned actor scope capability revoked generation enrolled = true ↔
       granted actor scope capability revoked = true ∧ generation = true ∧ enrolled = true := by
   simp [commissioned, and_assoc]
-
-theorem a_review_counts_exactly_when_every_fact_holds_and_nothing_blocks
-    (subject independent complete available disposed blockers : Bool) :
-    reviewEligible subject independent complete available disposed blockers = true ↔
-      subject = true ∧ independent = true ∧ complete = true ∧ available = true ∧ disposed = true ∧
-        blockers = false := by
-  simp [reviewEligible, and_assoc]
-
-theorem review_is_ready_exactly_with_at_most_two_required_all_eligible_and_no_blocker
-    (required eligible : Nat) (blockers : Bool) :
-    reviewReady required eligible blockers = true ↔
-      required ≤ 2 ∧ required ≤ eligible ∧ blockers = false := by
-  simp [reviewReady, and_assoc]
 
 theorem a_reading_is_fresh_exactly_within_its_validity (age valid : Nat) :
     fresh age valid = true ↔ age ≤ valid := by simp [fresh]
@@ -415,13 +399,47 @@ def partitionDestination (kind : String) (found emptyUnknown hasReason : Bool) :
   if kind == "unknown" then emptyUnknown
   else (kind == "work" || kind == "answered" || kind == "promise" || kind == "declined") && found && (!(kind == "declined") || hasReason)
 
-/-- A reconstructed historical source stands only when its entire saved coverage agrees. -/
-def historicalSourceKnown (count last digest : Bool) : Bool := count && last && digest
+inductive HistoricalSource where
+  | unknown | dated | reusable
+  deriving Repr, DecidableEq
 
-theorem historical_source_wrong_digest_unknown (count last : Bool) :
-    historicalSourceKnown count last false = false := by simp [historicalSourceKnown]
+/-- A matching prefix can be reused across work times only if no row has any amendment. -/
+def historicalSource (count last digest edited : Bool) : HistoricalSource :=
+  if count && last && digest then
+    if edited then .dated else .reusable
+  else .unknown
+
+theorem history_verified_iff (count last digest edited : Bool) :
+    historicalSource count last digest edited ≠ .unknown ↔ count ∧ last ∧ digest := by
+  cases edited <;> simp [historicalSource, Bool.and_eq_true, and_assoc]
+
+theorem reusable_iff (count last digest edited : Bool) :
+    historicalSource count last digest edited = .reusable ↔ count ∧ last ∧ digest ∧ ¬edited := by
+  cases edited <;> simp [historicalSource, Bool.and_eq_true, and_assoc]
+  split <;> decide
+
+/-- The reader sees the same ordered rows and every amendment in one snapshot.
+    The two work times may choose different eligible versions on an edited row. -/
+theorem reusable_versions_agree {α : Type} (rows : List (List α)) (left right : α → Bool)
+    (count last digest edited : Bool)
+    (all_edits : ∀ xs ∈ rows, xs ≠ [] → edited = true)
+    (reuse : historicalSource count last digest edited = .reusable) :
+    rows.map (fun xs => xs.find? left) = rows.map (fun xs => xs.find? right) := by
+  obtain ⟨_, _, _, noEdits⟩ := (reusable_iff ..).mp reuse
+  apply List.map_congr_left
+  intro xs mem
+  by_cases empty : xs = []
+  · simp [empty]
+  · exact (noEdits (all_edits xs mem empty)).elim
+
+/-- Guard a delayed removal with the version read from the board. -/
+def reportCurrent (seen : Nat) (version : Option Nat) : Bool := version == some seen
+theorem later_report_kept (seen later : Nat) (changed : seen < later) :
+    reportCurrent seen (some later) = false := by simp [reportCurrent, Nat.ne_of_gt changed]
 
 rust_module rules where
+  emit_fn editReading
+  emit_fn reportCurrent
   emit_type Action
   emit_type Guard "#[allow(dead_code)]"
   emit_type Capability "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
@@ -439,11 +457,14 @@ rust_module rules where
   emit_fn seatAssignAllowed
   emit_fn granted
   emit_fn commissioned
+  emit_fn shownJudge
+  emit_fn judges
+  emit_fn seated
   emit_fn recognizes
   emit_fn installationBound
   emit_fn compatibleReview
+  emit_type ReviewFacts
   emit_fn reviewEligible
-  emit_fn reviewBound
   emit_fn reviewReady
   emit_fn disposer
   emit_fn reviewCommitRecordable
@@ -456,7 +477,9 @@ rust_module rules where
   emit_fn partitionSpan
   emit_fn partitionComplete
   emit_fn partitionDestination
-  emit_fn historicalSourceKnown
+  emit_type HistoricalSource
+  emit_fn historicalSource
+  emit_fn replays
   emit_type Source
   emit_type Identity
   emit_fn identity

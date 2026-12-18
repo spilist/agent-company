@@ -1,17 +1,18 @@
-use super::{generated, store as attempts};
+use super::{Mark, generated, store as attempts, types::Channel};
+use crate::workspace::reply_config::{self, folder};
 use crate::{
     journal::store::validate_key,
     storage,
     workspace::{Result, client, credentials, store},
 };
-use ac_agents::{Agent, Hook};
+use ac_agents::{Agent, Hook, Moment};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    env, fs,
+    fs,
     io::{Read, Seek, Write},
-    path::{Path, PathBuf},
+    path::Path,
     process::{Command, Stdio},
     sync::Mutex,
     time::{Duration, Instant},
@@ -19,84 +20,27 @@ use std::{
 
 static MARK_LOCK: Mutex<()> = Mutex::new(());
 
-fn folder() -> Option<PathBuf> {
-    let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|folder| !folder.is_empty())?;
-    Some(PathBuf::from(runtime).join("agent-company/pending"))
-}
-
-fn replace(path: &Path, content: &str) -> std::io::Result<()> {
-    if fs::read_to_string(path).ok().as_deref() == Some(content) {
-        return Ok(());
-    }
-    let parent = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("Missing marker directory"))?;
-    storage::create_directory(parent)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    temporary.write_all(content.as_bytes())?;
-    temporary.persist(path).map_err(|e| e.error)?;
-    Ok(())
-}
-
-fn reply_routes(db: &Connection, root: &Path, endpoint: &str) -> Result<()> {
-    let Some(runtime) = env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) else {
-        return Err("No runtime directory for reply routing".into());
-    };
-    let directory = PathBuf::from(runtime).join("agent-company/replies");
-    storage::create_directory(&directory)?;
-    let name = storage::digest(endpoint.as_bytes());
-    let main = crate::workspace::lifecycle::main_session(db)?;
-    let mut wanted = BTreeMap::new();
-    if let Some(main) = main {
-        let credential = credentials::file(root, &main)?;
-        let threads = crate::workspace::threads::all(db)?;
-        let assigned = threads
-            .iter()
-            .filter(|t| t.session.as_ref() == Some(&main))
-            .map(|t| &t.id);
-        let owed = crate::workspace::owed::project(db, &threads)?;
-        let requests = owed.iter().filter(|r| r.session == main).map(|r| &r.thread);
-        for thread in assigned.chain(requests) {
-            validate_key(thread)?;
-            wanted.insert(
-                thread.clone(),
-                format!("{endpoint}\n{}\n", credential.display()),
-            );
-        }
-    }
-    for entry in fs::read_dir(&directory)? {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() {
-            continue;
-        }
-        let thread = entry.file_name().to_string_lossy().into_owned();
-        if !wanted.contains_key(&thread) {
-            let path = entry.path().join(&name);
-            if fs::read_to_string(&path).is_ok_and(|s| s.starts_with(&format!("{endpoint}\n"))) {
-                fs::remove_file(path)?;
-                let _ = fs::remove_dir(entry.path());
-            }
-        }
-    }
-    for (thread, content) in wanted {
-        replace(&directory.join(thread).join(&name), &content)?;
-    }
-    Ok(())
-}
-
-fn sync(folder: &Path, own: &str, wanted: &BTreeMap<String, String>) -> std::io::Result<()> {
+fn sync(
+    folder: &Path,
+    root: &Path,
+    endpoint: &str,
+    wanted: &BTreeMap<String, String>,
+) -> std::io::Result<()> {
     storage::create_directory(folder)?;
     for entry in fs::read_dir(folder)? {
         let name = entry?.file_name();
-        let ours =
-            fs::read_to_string(folder.join(&name)).is_ok_and(|marker| marker.starts_with(own));
-        if ours && !name.to_str().is_some_and(|name| wanted.contains_key(name)) {
+        if !name.to_str().is_some_and(|name| wanted.contains_key(name))
+            && let Ok(marker) = reply_config::read_regular(&folder.join(&name))
+            && reply_config::owned_endpoint(root, marker.strip_suffix("main\n").unwrap_or(&marker))
+                == Some(endpoint)
+        {
             fs::remove_file(folder.join(name))?;
         }
     }
     for (name, marker) in wanted {
-        if fs::read_to_string(folder.join(name)).ok().as_ref() != Some(marker) {
-            replace(&folder.join(name), marker)?;
+        let path = folder.join(name);
+        if fs::read_to_string(&path).ok().as_ref() != Some(marker) {
+            reply_config::write(folder, &path, marker)?;
         }
     }
     Ok(())
@@ -106,24 +50,34 @@ pub(in crate::workspace) fn mark(
     db: &Connection,
     root: &Path,
     endpoint: &str,
-) -> Result<(Vec<String>, bool)> {
+    scope: Mark<'_>,
+) -> Result<(BTreeMap<String, bool>, bool)> {
     let _guard = MARK_LOCK.lock().map_err(|_| "Hook marker lock failed")?;
-    let (mut owed, mut wanted, own) = (vec![], BTreeMap::new(), format!("{endpoint}\n"));
-    for waiting in attempts::pending(db, None)? {
-        let session = store::load_session(db, &waiting.session)?;
+    let mut waiting = BTreeMap::new();
+    for row in attempts::marker_rows(db, &scope)? {
+        let held = waiting.entry(row.session).or_default();
+        *held = generated::pending_commander(*held, !row.commander.is_empty());
+    }
+    if matches!(scope, Mark::Dispatch(Some(id)) if !waiting.contains_key(id)) {
+        return Ok((BTreeMap::new(), false));
+    }
+    let (mut wanted, own) = (BTreeMap::new(), format!("{endpoint}\n"));
+    for (id, needs_hook) in &mut waiting {
+        let session = store::load_session(db, id)?;
         let limited =
             ac_agents::agent(&session.engine).is_some_and(|agent| agent.limit().is_some());
-        if generated::hooked(!waiting.commander.is_empty(), limited) {
+        *needs_hook = generated::hooked(*needs_hook, limited);
+        if *needs_hook {
             let named = validate_key(&session.provider_session).is_ok();
             if let (true, Ok(credential)) = (named, credentials::file(root, &session.id)) {
                 let marker = format!("{own}{}\n", credential.display());
                 wanted.insert(session.provider_session, marker);
             }
-            owed.push(session.id);
         }
     }
-    if let Some(main) = crate::workspace::lifecycle::main_session(db)? {
-        let session = store::load_session(db, &main)?;
+    let main = crate::workspace::lifecycle::main_session(db)?;
+    if let Some(main) = &main {
+        let session = store::load_session(db, main)?;
         validate_key(&session.provider_session)?;
         let credential = credentials::file(root, &session.id)?;
         wanted.insert(
@@ -131,13 +85,19 @@ pub(in crate::workspace) fn mark(
             format!("{own}{}\nmain\n", credential.display()),
         );
     }
-    let marked = folder().is_some_and(|folder| sync(&folder, &own, &wanted).is_ok());
-    if crate::workspace::lifecycle::main_session(db)?.is_some() {
-        reply_routes(db, root, endpoint)?;
-    } else if folder().is_some() {
-        let _ = reply_routes(db, root, endpoint);
+    let routes = reply_config::publish(
+        db,
+        root,
+        endpoint,
+        main.as_deref(),
+        matches!(scope, Mark::Startup),
+    );
+    if main.is_some() {
+        routes?;
     }
-    Ok((owed, marked))
+    let marked =
+        folder("pending").is_some_and(|folder| sync(&folder, root, endpoint, &wanted).is_ok());
+    Ok((waiting, marked))
 }
 
 pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
@@ -146,12 +106,14 @@ pub fn hand(root: &Path, actor: &str, provider: &str) -> Result<Value> {
     let limit = adapter.and_then(|agent| agent.limit());
     let limit = limit.ok_or("This session's adapter has no mid-turn channel")?;
     let known = generated::Receiver::Ready;
-    let text = attempts::claim(&mut db, root, (actor, provider, None), known, Some(limit))?;
+    let channel = Channel::Hook(limit);
+    let text = attempts::claim(&mut db, root, (actor, provider, None), known, channel)?;
     Ok(json!({"text": text.map(|(_, text)| text)}))
 }
 
 pub fn replies(root: &Path, actor: &str, provider: &str, peer_replies: bool) -> Result<Value> {
-    let db = storage::read_database(&root.join("journal.sqlite3"))?;
+    let conn = storage::read_database(&root.join("journal.sqlite3"))?;
+    let db = conn.unchecked_transaction()?;
     let session = store::load_session(&db, actor)?;
     if session.provider_session != provider {
         return Err("The hook session does not match this credential".into());
@@ -237,7 +199,7 @@ fn escape_available() -> bool {
 }
 
 fn reply_file(directory: &str, session: &str) -> Option<fs::File> {
-    let dir = folder()?.parent()?.join(directory);
+    let dir = folder(directory)?;
     storage::create_directory(&dir).ok()?;
     fs::OpenOptions::new()
         .read(true)
@@ -287,15 +249,14 @@ fn stop_limit(session: &str, identity: &str) -> bool {
     count < 3
 }
 
-fn warning(reason: &str) -> String {
-    format!("{}\n", json!({"systemMessage":reason}))
-}
-
 pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
+    let warning = |reason: &str| agent.hook_warning(hook, event, reason);
+    if !generated::momentary(hook.subagent) || validate_key(&hook.session).is_err() {
+        return String::new();
+    }
+    let marker_path = || folder("pending").map(|dir| dir.join(&hook.session));
     let run = || {
-        let carried = generated::momentary(hook.subagent);
-        validate_key(&hook.session).ok().filter(|()| carried)?;
-        let marker = fs::read_to_string(folder()?.join(&hook.session)).ok()?;
+        let marker = fs::read_to_string(marker_path()?).ok()?;
         let mut marker_lines = marker.lines();
         let endpoint = marker_lines.next()?;
         let credential = marker_lines.next()?;
@@ -305,48 +266,56 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 "Workspace reply gate disabled: the ac on PATH cannot perform reply and resolve. Upgrade it before relying on the hook.",
             ));
         }
-        let failure = || {
-            if is_main {
-                warning(
-                    "Workspace reply gate disabled: the controller or credential is unavailable.",
-                )
-            } else {
-                String::new()
-            }
-        };
         // Lock before reading the list so a slower hook cannot restore an older snapshot.
         // Contention skips only the hint. Every hook must still check overdue replies.
-        let hint = if hook.moment == ac_agents::Moment::PreTool
+        let hint = if hook.moment == Moment::PreTool
             && generated::track_replies(is_main, agent.pre_tool_context())
         {
             reply_file("reply-hint", &hook.session).filter(|file| file.try_lock().is_ok())
         } else {
             None
         };
-        let query = || -> Option<Value> {
-            let (http, url, key) =
-                client::connection(endpoint, credential.as_ref(), "hook-replies", 2).ok()?;
-            let mut response = http
-                .post(&url)
-                .header("authorization", &key)
-                .send_json(json!({"session":hook.session,"peer_replies":true}))
-                .ok()?;
-            if !response.status().is_success() {
-                return None;
+        // A persistent outage must not charge every tool call the restart wait. Stop still waits.
+        let error = is_main
+            .then(|| reply_file("reply-error", &hook.session))
+            .flatten();
+        let recover = is_main
+            && (hook.moment == Moment::Stop
+                || error
+                    .as_ref()
+                    .is_some_and(|f| f.metadata().is_ok_and(|m| m.len() == 0)));
+        let query =
+            |route, payload| client::hook(endpoint, credential.as_ref(), route, payload, recover);
+        let response = query(
+            "hook-replies",
+            json!({"session":hook.session,"peer_replies":true}),
+        )
+        .and_then(|r| {
+            if r["owed"].is_array() {
+                Ok(r)
+            } else {
+                Err("Controller response lacks a reply list.".into())
             }
-            response.body_mut().read_json().ok()
+        });
+        // Suppress only repeated notices. Every call still checks for replies.
+        let changed = is_main
+            && error
+                .filter(|f| f.try_lock().is_ok())
+                .and_then(|f| remember(f, response.as_ref().err().map_or("", String::as_str)).ok())
+                .unwrap_or(true);
+        let response = match response {
+            Ok(r) => r,
+            Err(reason) if is_main && (changed || hook.moment == Moment::Stop) => {
+                return Some(warning(&format!("Reply check skipped. {reason}")));
+            }
+            Err(_) => return Some(String::new()),
         };
-        let Some(response) = query() else {
-            return Some(failure());
-        };
-        let Some(owed) = response["owed"].as_array() else {
-            return Some(failure());
-        };
+        let owed = response["owed"].as_array()?;
         let routes_work = owed.iter().all(|item| {
             let Some(thread) = item["thread"].as_str() else {
                 return false;
             };
-            crate::workspace::reply_config::read(thread).is_ok_and(|(route, key)| {
+            reply_config::read(thread).is_ok_and(|(route, key)| {
                 route == endpoint
                     && fs::canonicalize(key)
                         .ok()
@@ -391,13 +360,15 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 .collect();
             Some(storage::digest(&serde_json::to_vec(&identities).ok()?))
         };
-        if hook.moment == ac_agents::Moment::Stop {
+        if hook.moment == Moment::Stop {
             let identity = identity()?;
             if owed.is_empty() {
                 let _ = stop_limit(&hook.session, &identity);
             } else if !stop_limit(&hook.session, &identity) {
-                return Some(warning(
-                    "Workspace replies remain on the dashboard; Stop limit reached.",
+                return Some(agent.render(
+                    hook.moment,
+                    Some("Workspace replies remain on the dashboard; Stop limit reached."),
+                    None,
                 ));
             } else {
                 return Some(format!(
@@ -406,7 +377,7 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
                 ));
             }
         }
-        if hook.moment == ac_agents::Moment::PreTool {
+        if hook.moment == Moment::PreTool {
             if owed.iter().any(|item| {
                 item["old"] == true && item["actor"].as_str().is_none_or(|a| a == "commander")
             }) {
@@ -436,23 +407,21 @@ pub fn ask(agent: &dyn Agent, hook: &Hook, event: &Value) -> String {
             }
             return Some(String::new());
         }
-        let (http, url, key) =
-            client::connection(endpoint, credential.as_ref(), "hook-claims", 2).ok()?;
-        let mut answer = http
-            .post(&url)
-            .header("authorization", &key)
-            .send_json(json!({"session":hook.session}))
-            .ok()?;
-        let answer: Value = answer.body_mut().read_json().ok()?;
+        if !generated::hooked(true, agent.limit().is_some()) {
+            return Some(String::new());
+        }
+        let answer = match query("hook-claims", json!({"session":hook.session})) {
+            Ok(r) => r,
+            Err(reason) => {
+                return Some(warning(&format!("Workspace input check failed. {reason}")));
+            }
+        };
         Some(answer["text"].as_str().map_or_else(String::new, |text| {
             agent.render(hook.moment, None, Some(text))
         }))
     };
     run().unwrap_or_else(|| {
-        let marker_exists = generated::momentary(hook.subagent)
-            && validate_key(&hook.session).is_ok()
-            && folder().is_some_and(|path| path.join(&hook.session).exists());
-        if marker_exists {
+        if marker_path().is_some_and(|path| path.exists()) {
             return warning("Workspace reply gate disabled: the hook marker is unreadable.");
         }
         String::new()

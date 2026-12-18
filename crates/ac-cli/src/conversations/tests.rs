@@ -381,7 +381,7 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
             "user",
             "abcdefghij",
             json!("<task-notification>"),
-            json!({"rowSource": "recorded", "promptSource": "system"}),
+            json!({"rowSource": "recorded", "promptSource": "system", "origin": {"kind": "human"}}),
         ),
         typed.clone(),
         claude_row(
@@ -478,7 +478,7 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
         "an unknown-origin prompt is not a person's source"
     );
     assert!(cite("abcde").is_err());
-    // Some CLI versions write command, interrupt and teammate rows without any marker.
+    // Some CLI versions write command, interrupt and teammate rows unmarked; a turn origin is none.
     rows.push(claude_row(
         "user",
         "abcdefghijk",
@@ -489,7 +489,7 @@ fn claude_transcripts_share_the_archive_with_origin_and_exact_rows() {
         "user",
         "abcdefghijkl",
         json!("<command-name>/compact</command-name>"),
-        json!({"origin": {"kind": "human"}}),
+        json!({"turnOrigin": "human"}),
     ));
     rows.push(claude_row(
         "assistant",

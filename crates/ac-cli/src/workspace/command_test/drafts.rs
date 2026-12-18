@@ -50,17 +50,6 @@ fn remove(w: &Workspace, actor: &str, id: &str, revision: u64) -> (u16, Value) {
     )
 }
 
-fn shown(w: &Workspace, actor: &str) -> Value {
-    super::success(
-        std::process::Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "show"])
-            .arg(&w.endpoint)
-            .arg(w.credential(actor))
-            .output()
-            .unwrap(),
-    )
-}
-
 #[test]
 fn a_draft_is_its_authors_alone_stays_out_of_the_message_record_and_leaves_exactly_as_stored() {
     let w = Workspace::new();
@@ -74,11 +63,18 @@ fn a_draft_is_its_authors_alone_stays_out_of_the_message_record_and_leaves_exact
     let view = w.show();
     assert_eq!(view["drafts"], json!([kept]));
     assert_eq!(view["drafts"][0]["command"], note("Written on the phone"));
-    for field in ["comments", "threads", "delivery", "questions", "goals"] {
+    for field in ["comments", "threads", "questions", "goals"] {
         assert_eq!(view[field], before[field], "a draft changes no {field}");
     }
+    // `receivers` is the delivery clock's own reading of each pane; it changes with time alone.
+    let sent = |view: &Value| {
+        let mut delivery = view["delivery"].clone();
+        delivery.as_object_mut().unwrap().remove("receivers");
+        delivery
+    };
+    assert_eq!(sent(&view), sent(&before), "a draft changes no delivery");
     assert_eq!(view["journal"]["entries"], before["journal"]["entries"]);
-    assert_eq!(shown(&w, "worker-a")["drafts"], json!([]));
+    assert_eq!(w.show_as("worker-a")["drafts"], json!([]));
 
     let theirs = keep(&w, "worker-a", "draft-1", 1, &note("Taken"));
     assert_eq!(theirs.0, 409, "{theirs:?}");

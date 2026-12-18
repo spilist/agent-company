@@ -4,7 +4,7 @@ about: Compare a proposal with alternatives against a concrete outcome.
 labels: design
 ---
 
-Describe the problem, affected consumer, and constraints that make this decision necessary.
+State the required consumer outcome, constraints and proof obligation. Even for test-only changes, trace the rule to execution through generation or checked correspondence.
 
 ## Existing practice
 
@@ -27,8 +27,8 @@ Name the smaller approach that was tried or considered and why it was dropped.
 
 ## Rule placement
 
-Give one row per decision, transition or selection this design introduces or changes.
-Decisions live in Lean and concurrency in TLA+; a Handwritten row says why a model cannot hold the rule and which test remains.
+Give one row per new or changed decision, transition or selection.
+Name the Lean theorem for a decision or the TLA+ property and bounds for concurrency. For Handwritten, explain the model gap and name the test.
 When there is none, replace the table with the line `This design introduces or changes no decision, transition or selection.`
 
 | Rule | Lives in | Why a model cannot hold it | Remaining test |
@@ -37,9 +37,9 @@ When there is none, replace the table with the line `This design introduces or c
 
 ## Recommendation
 
-Explain the choice and the assumption most likely to change it; link the original request and relevant decisions.
+Explain the choice and the assumption most likely to change it. Link the original request and relevant decisions.
 
 ## Acceptance
 
-From the original request, name a wrong outcome that would still meet the written conditions.
-Describe the smallest observation that rules it out for the consumer.
+Which violation of the original request could still pass? Remove covered checks and show what catches the same fault before and after.
+For each retained or new handwritten test, show the smallest real execution that exposes a fault the others miss.

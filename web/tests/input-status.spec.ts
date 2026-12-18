@@ -1,11 +1,15 @@
-import { test, expect } from '@playwright/test';
-import { Fixture } from './workspace-fixture.ts';
+import { test, expect, type Locator } from '@playwright/test';
+import { Fixture, wake } from './workspace-fixture.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DeliveryAttempt } from '../src/workspace.ts';
 
+async function expectUpdate(target: Locator, label: string) {
+  await wake(target.page());
+  await expect(target).toContainText(label);
+}
+
 test('latest input updates on both surfaces and does not inherit another attempt or local receipt', async ({ page }) => {
-  test.setTimeout(60000);
   const f = new Fixture();
   try {
     await f.start(); await f.connect(page);
@@ -20,32 +24,34 @@ test('latest input updates on both surfaces and does not inherit another attempt
     const note = page.locator(`[data-thread="${threadId}"]`);
     const pane = page.getByRole('complementary', { name: 'Selected conversation' });
     const check = async (label: string) => { await expect(note.getByLabel('Latest input delivery')).toContainText(label); await expect(pane.getByLabel('Latest input delivery')).toContainText(label); };
-    await check('Waiting to deliver');
-    let observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
+    const update = async (label: string) => {
+      await wake(page);
+      await expect(note.locator('h3')).toHaveText(message.body);
+      await check(label);
+    };
+    await update('Waiting to deliver');
     snapshot.delivery.attempts.push({ ...attempt, id: 'other-receiver', session: 'another-session' }, { ...attempt, id: 'other-message', messages: [{ id: 'older', digest: 'older' }] }); message.body = 'Seen other attempts';
-    await observed; await expect(note.locator('h3')).toHaveText('Seen other attempts'); await check('Waiting to deliver');
+    await update('Waiting to deliver');
     snapshot.delivery.receivers.push({ session: thread.session, receiver: 'busy', label: 'Waiting: the receiver is not idle', detail: 'working', observed_at: new Date().toISOString() });
-    await check('Waiting: the receiver is not idle · working');
+    await update('Waiting: the receiver is not idle · working');
     snapshot.delivery.attempts.push(attempt); message.acknowledged_by.push('fixture-codex');
-    await check('Delivered; not yet seen');
-    attempt.hook = true; await check("Handed to the agent's hook at "); delete attempt.hook;
+    await update('Delivered; not yet seen');
+    attempt.hook = true; await update("Handed to the agent's hook at "); delete attempt.hook;
     attempt.problem = 'overlord answered 500';
-    await check('Delivered; not yet seen · overlord answered 500');
+    await update('Delivered; not yet seen · overlord answered 500');
     await pane.getByText('Delivery', { exact: true }).click();
     await expect(pane.getByLabel('Input delivery', { exact: true })).toContainText('Delivered; not seen · overlord answered 500 attempt');
     attempt.problem = 'Not delivered: the refusal could not be taken back (database is locked)';
-    await check('Not delivered: the refusal could not be taken back (database is locked)');
+    await update('Not delivered: the refusal could not be taken back (database is locked)');
     await expect(pane.getByLabel('Input delivery', { exact: true })).toContainText('Not delivered: the refusal could not be taken back (database is locked) attempt');
     const status = (await note.getByLabel('Latest input delivery').textContent()) ?? '';
     expect(status.trim()).toBe('Latest message: Not delivered: the refusal could not be taken back (database is locked)');
     attempt.seen_at = new Date().toISOString();
-    await check('Seen by fixture-codex');
-    observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
+    await update('Seen by fixture-codex');
     thread.session = 'fixture-claude'; message.body = 'Reassigned receiver';
-    await observed; await expect(note.locator('h3')).toHaveText('Reassigned receiver'); await check('Waiting to deliver');
-    observed = page.waitForResponse(response => response.url().endsWith('/api/state'));
+    await update('Waiting to deliver');
     thread.session = 'fixture-codex'; message.body = 'Restored receiver';
-    await observed; await expect(note.locator('h3')).toHaveText('Restored receiver'); await check('Seen by fixture-codex');
+    await update('Seen by fixture-codex');
     await page.route('**/api/commands', route => route.abort('failed'), { times: 1 });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A new message with unknown receipt');
     await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
@@ -84,18 +90,19 @@ test('main relief retains the actual receipt and shows who still owes a reply', 
     const message = f.show().comments.find(c => c.thread === thread)!;
     await f.read('fixture-codex', message);
     const status = page.getByRole('complementary', { name: 'Selected conversation' }).getByLabel('Latest input delivery');
-    await expect(status).toContainText('Seen by fixture-codex');
+    await expectUpdate(status, 'Seen by fixture-codex');
     await f.apply('fixture-claude', { operation: 'bind', commission: f.show().commissions[0].id, generation: 1, session: 'fixture-claude', reason: 'Relief', evidence: [{ reference: 'fixture', observation: 'Enrolled successor' }] });
-    await expect(status).toContainText('Previous main receipt · reply due');
+    await expectUpdate(status, 'Previous main receipt · reply due');
     const original = page.getByRole('complementary', { name: 'Selected conversation' }).getByRole('article').first();
     await original.getByLabel('Message options').click();
     await expect(original.getByText('Recorded for fixture-codex')).toBeVisible();
     await original.getByLabel('Message options').click();
     await f.apply('fixture-claude', { operation: 'comment', thread, body: 'The successor has replied.' });
+    await wake(page);
     await expect(status).not.toContainText('reply due');
     await expect(status).toContainText('Previous main receipt');
     await f.apply('commander', { operation: 'amend', thread, comment: message.id, body: 'A changed instruction' });
-    await expect(status).toContainText('Not delivered: AC_OVERLORD is not set');
+    await expectUpdate(status, 'Not delivered: AC_OVERLORD is not set');
   } finally { await f.close(); }
 });
 
@@ -115,18 +122,18 @@ test('a prior unobserved send keeps its uncertainty and the reply obligation', a
     view.delivery.attempts.push(attempt);
     await page.route('**/api/state', route => route.fulfill({ json: view }));
     const status = page.getByRole('complementary', { name: 'Selected conversation' }).getByLabel('Latest input delivery');
-    await expect(status).toContainText('Previous main · Sent, not yet seen · reply due');
+    await expectUpdate(status, 'Previous main · Sent, not yet seen · reply due');
     const original = page.getByRole('complementary', { name: 'Selected conversation' }).getByRole('article').first();
     await original.getByLabel('Message options').click();
     await expect(original.getByText('Recorded for fixture-claude')).toBeVisible();
     await original.getByLabel('Message options').click();
     attempt.problem = 'overlord answered 500';
-    await expect(status).toContainText('Sent, not yet seen · overlord answered 500 · reply due');
+    await expectUpdate(status, 'Sent, not yet seen · overlord answered 500 · reply due');
     attempt.seen_at = new Date().toISOString();
     prior.evidence = 'seen';
-    await expect(status).toContainText('Previous main · Seen by fixture-claude · reply due');
+    await expectUpdate(status, 'Previous main · Seen by fixture-claude · reply due');
     attempt.seen_at = null; attempt.hook = true; prior.evidence = 'hook';
-    await expect(status).toContainText("Handed to the agent's hook at");
+    await expectUpdate(status, "Handed to the agent's hook at");
   } finally { await f.close(); }
 });
 
@@ -245,9 +252,10 @@ test('a rejected submission clears pending and reports the rejection while the m
     await expect(page.getByText('Fixture rejected this input')).toBeVisible();
     const kept = page.getByRole('group', { name: 'Written message', exact: true });
     await expect(kept).toContainText('Written; not sent');
-    await expect(kept).toContainText('Keep the rejected draft');
-    await expect(kept.getByRole('button', { name: 'Edit', exact: true })).toBeEnabled();
-    await expect(page.getByRole('button', { name: 'Retry saved submission' })).toHaveCount(0);
+    await kept.getByRole('button', { name: 'Edit', exact: true }).click();
+    const edit = page.getByRole('textbox', { name: 'Edit written message', exact: true });
+    await expect(edit).toHaveValue('Keep the rejected draft');
+    await expect(edit).toBeEditable();
   } finally { await f.close(); }
 });
 
@@ -301,25 +309,25 @@ test('a decision shows main and owner delivery independently beside the answer o
     await page.route('**/api/state', route => route.fulfill({ json: view }));
     const mine = page.getByRole('article', { name: 'Message from You', exact: true });
     const receipt = mine.filter({ hasText: answer.body }).getByLabel('Latest input delivery');
-    await expect(receipt).toContainText('Main · Waiting: the receiver is not idle · working');
+    await expectUpdate(receipt, 'Main · Waiting: the receiver is not idle · working');
     await expect(receipt).toContainText('Seen by fixture-claude');
     await expect(mine.filter({ hasText: 'Owner only' })).not.toContainText('working');
     receiver.receiver = 'unanswered'; receiver.label = 'Waiting: overlord did not answer'; receiver.detail = '';
-    await expect(receipt).toContainText('overlord did not answer');
+    await expectUpdate(receipt, 'overlord did not answer');
     const messages = [{ id: answer.id, digest: answer.source.snapshot }];
     view.delivery.receivers = [{ ...receiver, receiver: 'ready', label: 'Waiting to deliver', detail: 'overlord: agent input is not clear', refused: messages }];
-    await expect(receipt).toContainText('input is not clear');
+    await expectUpdate(receipt, 'input is not clear');
     const nearby = view.comments[0];
     view.delivery.pending = [{ thread: id, session: main, count: 2, commander: [nearby.id, answer.id] }];
     view.delivery.receivers[0].refused = [...messages, { id: nearby.id, digest: 'older-text' }];
     const other = mine.filter({ hasText: 'Owner only' }).getByLabel('Message delivery');
-    await expect(other).toContainText('Main · Waiting to deliver');
+    await expectUpdate(other, 'Main · Waiting to deliver');
     await expect(other).not.toContainText('input is not clear');
     await receipt.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('waiting.png') });
     view.delivery.pending = [];
     view.delivery.attempts.push({ id: 'sent', thread: id, session: main, provider_session: 'provider', generation: 1, messages, sent_at: now, seen_at: now });
-    await expect(receipt).toContainText('Seen by fixture-codex');
+    await expectUpdate(receipt, 'Seen by fixture-codex');
     await expect(receipt).not.toContainText('input is not clear');
     await page.screenshot({ path: info.outputPath('recovered.png') });
   } finally { await f.close(); }

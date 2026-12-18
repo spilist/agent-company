@@ -1,0 +1,9 @@
+A failed closure at the front of a full batch can prevent later eligible integrations from ever being attempted. Given two eligible integrations and a one-attempt batch, repeated failure of the first must not stop the second from being attempted on the next retry.
+
+The isolated `failed_first_closure_does_not_starve_later_integrations` test makes both provider PATCH requests fail. Before the repair its requests were `pulls/1, pulls/1`, rather than `pulls/1, pulls/2`. The provider double records each request; this is not a live GitHub observation.
+
+The survey returned both eligible integrations, but the sweep counted each failed attempt against its limit and every retry started from the first row. The retry record stored a time but no position. The missing invariant was that a bounded retry must eventually offer each eligible integration an attempt even when earlier attempts continue failing. The sweep now records the last attempted PR when more remain and resumes after it on the next survey, retaining the attempt limit and retry delay. The focused test observes the provider-facing requests; the supervisor fixture separately exercises the queue calling the sweep. Neither establishes a live provider closure.
+
+The standing check deliberately excludes ordinary closable rows, so repeated closure failure is visible in supervisor hold lines rather than that check. Main should investigate a closable integration that survives repeated sweeps. A live closure and the continued protection of unmerged work remain for main to observe after installation. The related missing-task rescan concern is unproven: no task deletion path was found in the repository. Queue holds and installation remain separate boundaries covered by the existing fixture. No broader retry scheduler change is inferred from this one boundary.
+
+The surrounding queue contract is in [Landing](../../Landing.md#superseded-integrations).

@@ -3,10 +3,11 @@
 //!
 //! The production store is copied read-only to a disposable directory outside the
 //! store, the installed build (`STORE/runtime/current`) serves the copy on a free
-//! loopback port, and `web/look.mjs` captures six screens at phone and desktop
-//! widths plus the machine-checkable product rules. Nothing in the production
-//! store is written, and the production service is left running.
+//! loopback port, and `web/playwright.config.ts` captures six screens at phone and desktop
+//! widths plus the machine-checkable product rules. SQLite may update reader marks in the
+//! shared WAL index. Stored data and the running service are left alone.
 
+mod rules;
 use super::Result;
 use std::{
     fs,
@@ -28,12 +29,17 @@ post-it, the file explorer and the company links index at 390x844 touch and
 Photographs and the rule list go to OUTDIR (default ./look-<date>).
 
 The copy lives in a temporary directory outside STORE and is removed when the
-command ends; the production store and the production service are never
-written or restarted. The capture script is web/look.mjs of the ac checkout
+command ends. Stored data is preserved and the service stays running.
+SQLite may update reader marks in journal.sqlite3-shm.
+The capture script is web/playwright.config.ts of the ac checkout
 run from, or the directory named by AC_LOOK_WEB_DIR; run `cargo xtask web-bootstrap`
 there first, or the command says so and stops without touching anything.";
 
-const UNCOPIED: [&str; 5] = [
+const UNCOPIED: [&str; 9] = [
+    "journal.sqlite3",
+    "journal.sqlite3-wal",
+    "journal.sqlite3-shm",
+    "journal.sqlite3-journal",
     "runtime",
     "backups",
     "evidence",
@@ -43,6 +49,16 @@ const UNCOPIED: [&str; 5] = [
 
 pub fn copy_store(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
+    // Pin one snapshot even when a writer commits between backup steps.
+    let journal = crate::storage::read_database(&from.join("journal.sqlite3"))?;
+    let snapshot = journal.unchecked_transaction()?;
+    snapshot.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
+    snapshot.backup(
+        rusqlite::MAIN_DB,
+        to.join("journal.sqlite3"),
+        None::<fn(rusqlite::backup::Progress)>,
+    )?;
+    snapshot.commit()?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let name = entry.file_name();
@@ -90,11 +106,14 @@ fn wait_listening(stdout: std::process::ChildStdout) -> Result<Receiver<String>>
         }
     });
     let deadline = Instant::now() + Duration::from_secs(15);
-    while Instant::now() < deadline {
-        if let Ok(line) = recv.recv_timeout(Duration::from_millis(100))
-            && line.starts_with("Workspace listening on ")
-        {
-            return Ok(recv);
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        match recv.recv_timeout(left) {
+            Ok(line) if line.starts_with("Workspace listening on ") => return Ok(recv),
+            Ok(_) => (),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err("The disposable server closed its output before readiness".into());
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
         }
     }
     Err("The disposable server did not start listening within 15 seconds".into())
@@ -103,17 +122,21 @@ fn wait_listening(stdout: std::process::ChildStdout) -> Result<Receiver<String>>
 fn web_dir(checkout: Option<&Path>) -> Result<PathBuf> {
     if let Some(dir) = std::env::var_os("AC_LOOK_WEB_DIR") {
         let dir = PathBuf::from(dir);
-        if dir.join("look.mjs").is_file() {
+        if dir.join("playwright.config.ts").is_file() {
             return Ok(dir);
         }
-        return Err(format!("AC_LOOK_WEB_DIR {} holds no look.mjs", dir.display()).into());
+        return Err(format!(
+            "AC_LOOK_WEB_DIR {} holds no playwright.config.ts",
+            dir.display()
+        )
+        .into());
     }
     let mut dir = checkout
         .map(Path::to_owned)
         .map_or_else(std::env::current_dir, Ok)?;
     loop {
         let web = dir.join("web");
-        if web.join("look.mjs").is_file() && web.join("package.json").is_file() {
+        if web.join("playwright.config.ts").is_file() && web.join("package.json").is_file() {
             return Ok(web);
         }
         match dir.parent().filter(|_| checkout.is_none()) {
@@ -155,15 +178,19 @@ fn look(store: &str, out: Option<&str>) -> Result<()> {
     if !store.is_dir() {
         return Err(format!("{} is not a workspace store directory", store.display()).into());
     }
-    let runtime = store.join("runtime/current");
+    let current = store.join("runtime/current");
+    // Keep serving and reading the key with the same release across a switch.
+    let missing = || {
+        format!(
+            "No installed build at {}; install the build first (./install.sh)",
+            current.display()
+        )
+    };
+    let runtime = current.canonicalize().map_err(|_| missing())?;
     let ac = runtime.join("ac");
     let assets = runtime.join("workspace");
     if !ac.is_file() || !assets.join("index.html").is_file() {
-        return Err(format!(
-            "No installed build at {}; install the build first (./install.sh)",
-            runtime.display()
-        )
-        .into());
+        return Err(missing().into());
     }
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -221,17 +248,38 @@ pub(super) fn serve_and_capture(
     let port = free_port()?;
     let address = format!("127.0.0.1:{port}");
     let origin = format!("http://127.0.0.1:{port}");
-    let mut command = Command::new(ac);
+    let this = std::env::current_exe()?;
+    let direct = ac.canonicalize()? == this;
+    // An upgrade can replace the caller's PATH entry while we copy the store.
+    // Reopen the running image even after its old name has been unlinked.
+    let mut command = Command::new(if cfg!(target_os = "linux") {
+        Path::new("/proc/self/exe")
+    } else {
+        &this
+    });
+    command.arg("workspace");
+    if direct {
+        command.arg("serve");
+    } else {
+        // A comparison can run a release predating the stdin option.
+        command
+            .arg("look-serve")
+            .arg(std::process::id().to_string())
+            .arg(ac);
+    }
     command
-        .args(["workspace", "serve"])
         .arg(&copy)
         .arg(assets)
         .arg(&address)
         .arg(&origin)
+        .stdin(Stdio::piped())
         .env_clear()
         .env("HOME", scratch)
         .env("XDG_RUNTIME_DIR", scratch)
         .stdout(Stdio::piped());
+    if direct {
+        command.arg("--exit-on-stdin-close");
+    }
     let automatic = fixture.as_ref().is_some_and(|f| f.automatic);
     if automatic {
         command.stderr(Stdio::null());
@@ -241,36 +289,95 @@ pub(super) fn serve_and_capture(
     } else if let Some(file) = super::repositories::host_file() {
         command.env("AC_REPOSITORIES", file);
     }
+    // The parent death signal follows this thread, so it must outlive the child.
     let mut child = command.spawn()?;
     let stdout = child.stdout.take().expect("stdout is piped above");
     let outcome = (|| -> Result<()> {
         let _lines = wait_listening(stdout)?;
         let token = key_text(ac, &copy)?;
         let web = web_dir(fixture.map(|f| f.checkout))?;
+        fs::create_dir_all(out)?;
+        let measurements = scratch.join("measurements.json");
         let mut driver = Command::new("node");
         driver
-            .arg(web.join("look.mjs"))
+            .arg(web.join("playwright.config.ts"))
             .current_dir(&web)
             .env("AC_LOOK_ORIGIN", &origin)
             .env("AC_LOOK_OUTDIR", out)
-            .env("AC_LOOK_TOKEN", &token);
+            .env("AC_LOOK_TOKEN", &token)
+            .env("AC_LOOK_MEASUREMENTS", &measurements);
         if automatic {
             super::landing::bounded_for(driver, &[], Duration::from_secs(300))
                 .map_err(|e| format!("Screen browser failed. {e}"))?;
-            return Ok(());
-        }
-        let status = driver.status()?;
-        if !status.success() {
+        } else if let status = driver.status()?
+            && !status.success()
+        {
             return Err(format!(
                 "The capture script exited with {status}; the photographs in {} are incomplete",
                 out.display()
             )
             .into());
         }
-        println!("Captured into {}", out.display());
+        if !measurements.is_file() {
+            return Err(format!(
+                "{} exited without measurements. Update that checkout to a revision with the capture script, and run the Node version its package.json names",
+                web.join("playwright.config.ts").display()
+            )
+            .into());
+        }
+        let failed = rules::report(&origin, out, &measurements)?;
+        // The queue's comparison keeps the service output quiet, as the driver's own output is.
+        if !automatic {
+            for line in failed {
+                println!("{line}");
+            }
+            println!("Captured into {}", out.display());
+        }
         Ok(())
     })();
-    let _ = child.kill();
-    let _ = child.wait();
+    // On Linux the other build replaces the launcher and has the same PID.
+    // Elsewhere wait closes the sole writer so the launcher can reap its child.
+    if cfg!(target_os = "linux") || direct {
+        let _ = child.kill();
+    }
+    child.wait()?;
     outcome
+}
+
+/// Protect an older build without an intermediate process that could itself die.
+#[cfg(target_os = "linux")]
+pub(super) fn serve(parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
+    use rustix::process::{
+        Pid, Signal, getppid, parent_process_death_signal, set_parent_process_death_signal,
+    };
+    use std::os::unix::process::CommandExt;
+    let expected = parent.parse::<i32>()?;
+    set_parent_process_death_signal(Some(Signal::KILL))?;
+    // The owner may already have exited before the signal was armed.
+    if parent_process_death_signal()? != Some(Signal::KILL)
+        || getppid().map(Pid::as_raw_pid) != Some(expected)
+    {
+        return Err("Cannot confirm the capture owner".into());
+    }
+    Err(Command::new(ac)
+        .args(["workspace", "serve"])
+        .args(args)
+        .exec()
+        .into())
+}
+
+/// A foreign build may predate the stdin option. Only this process holds its
+/// child handle. Owner loss before readiness closes the same pipe.
+#[cfg(not(target_os = "linux"))]
+pub(super) fn serve(_parent: &str, ac: &str, args: [&str; 4]) -> Result<()> {
+    let mut server = Command::new(ac)
+        .args(["workspace", "serve"])
+        .args(args)
+        .stdin(Stdio::null())
+        .spawn()?;
+    let read = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+    let _ = server.kill();
+    server.wait()?;
+    read?;
+    Ok(())
 }

@@ -1,6 +1,9 @@
 pub(crate) mod public;
 mod sources;
-pub(crate) use generated::{mutation_failed, mutation_succeeded, publish_mutation};
+mod styles;
+pub(crate) use generated::{
+    mutation_failed, mutation_succeeded, publish_mutation, test_review_advances, test_review_clear,
+};
 mod generated;
 mod length;
 pub mod relations;
@@ -178,13 +181,14 @@ fn collect(path: &Path, every: bool, files: &mut BTreeSet<PathBuf>) -> io::Resul
     Ok(())
 }
 
-pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr|design|files] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs template design\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules\n       ac docs sources\n       ac docs public COMMIT";
+pub const USAGE: &str = "usage: ac docs check [--profile metadata|adr|design|files] [--json] [FILE_OR_DIRECTORY ...]\n       ac docs template design\n       ac docs graph [--json] [FILE_OR_DIRECTORY ...]\n       ac docs rules\n       ac docs sources\n       ac docs styles\n       ac docs public COMMIT";
 
 pub const HELP: &str =
     "Check document contracts and inspect declared relations without changing files.
 
   check                Validate optional metadata, required ADR metadata or design notes.
-  sources              Check source and public inventories, worktree and commit history.
+  sources              Check source growth and public exposure against Git history.
+  styles               Check Svelte style measurements from standard input.
   public COMMIT        Check outgoing history from origin/main to a full commit ID.
   template             Print a design note to fill in, generated with its check.
   graph                Check both relation forms and report declarations and derived relations.
@@ -226,6 +230,9 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     }
     if let ["pre-push", _, _, _] = values.as_slice() {
         return public::hook().map_err(|e| e.to_string());
+    }
+    if values == ["styles"] {
+        return styles::check().map_err(|e| e.to_string());
     }
     if values == ["sources"] {
         return sources::check().map_err(|e| e.to_string());

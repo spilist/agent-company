@@ -49,7 +49,8 @@ Arithmetic other than adding to a number, `let`, characters and nested options h
 Samples come from the types: every value of a finite type; the numbers 0, 1, 2, 2^32, 2^64 − 2 and 2^64 − 1 and those around each literal the definition mentions; the strings `a`, `ab` and `ac` and its literals; and for a list the empty list, each element, each ordered pair and each pair behind a repeated element.
 The literals are added when a parameter holds a number or a string anywhere inside it, so a rule that compares a field of a structure is sampled at the strings it compares with.
 A set of more than eight facts is sampled at all false, all true, the 342 assignments within two facts of either, and 300 fixed scattered ones.
-Nothing is thinned: more than twelve numbers or eight strings fails the Lean build, and a list over more than twelve element samples or a rule over more than 100,000 rows fails the `cases` command and so the test.
+The Lean build rejects pools over twelve numbers or eight strings. A function with just one `Nat` argument has no Cartesian product, so it can have up to 256 numeric boundary samples. When it exceeds twelve, the comparison includes all 256 byte values and every larger boundary. This covers the entire input of the worker’s [chassis classifier](../../crates/ac-cli/src/journal/spec/Rotation.lean).
+The `cases` command rejects lists over twelve element samples and rules over 100,000 rows. No pool is truncated.
 One harness, `compare` in `crates/ac-cli/src/testing/lean.rs`, runs a spec's `cases` command and calls the generated reader; each spec has one test, `every_translated_rule_matches_its_lean_definition_on_every_sample`, that names its modules, so a domain adds one line and no harness.
 
 The recipe for a domain is: require the translator in the spec's `lakefile.toml`, import `Translate`, list the types and definitions under `rust_module`, replace the typed text in the emitter by the module's `rust`, add the module to the spec's `cases` command and to the domain's test, then delete the domain's `model_tests.rs`, its Lean evaluator and its `Main.lean` commands.
@@ -60,12 +61,11 @@ A survey of the unit and process tests outside the slot and duty folders found n
 The transition, board, authority, delivery, publication, file and source-origin rules of the journal spec and the conversation, issue, slot, company and duty rules are converted, with the length rule and the relation vocabulary of the document spec.
 The rest keep their comparison files until converted.
 
-| Domain | Comparison lines left | What conversion needs |
-|---|---|---|
-| Provider name | 29 | `category` mentions five numbers, which is 21 samples against the limit of twelve, and `valid` reads a string whose samples hold neither the empty string nor one past its length bound of 64, so the start state and the bound could be changed unseen; it also needs characters, which have no arm. |
-| Duty keys and hidden characters | 40 | `keyAllowed` and `dutyKey` read lists of characters and `hidden` names forty code points, against the limit of twelve numbers; the common translator now covers `kept` and the other eighteen duty rules. |
-| Document metadata | 125 | The rules read `Lean.Json` through `getStr?`, `getArr?`, `getObj?`, `getNat?` and `getObjValD`; it has no Rust form, a document is a recursive value keyed by more than eight strings, and `Shape` is recursive through `optional`. |
-| Relation inference | 84 | The Rust closure is handwritten because it records which declarations support each edge, which the Lean `closure` does not compute; the comparison is of that algorithm, not of emitted text. |
+| Domain | What the comparison still checks |
+|---|---|
+| Duty keys and hidden characters | Lean generates key samples and proves that the expanded list equals the hidden predicate. The compiled Rust check compares every Unicode scalar with that list. This covers the emitter, while the choice of ranges and unsampled keys remain outside the check. |
+| Document metadata | The rules read `Lean.Json` through `getStr?`, `getArr?`, `getObj?`, `getNat?` and `getObjValD`; it has no Rust form, a document is a recursive value keyed by more than eight strings, and `Shape` is recursive through `optional`. |
+| Relation inference | Lean supplies the graphs and inferred edges. Rust checks JSON round trips, compares edge sets and reconstructs every path from real declaration indices. The support theorem proves existence without selecting the indices. |
 
 Five restatements were needed and are not hidden.
 The issue facts are thirteen Booleans, so every rule over them is compared at all 8,192 combinations: enough alternatives is read by the translated `enough`, and whether the placement table has rows and whether all of them are placed are read in the Markdown adapter through the translated `rule_row_placed`; `design_requires_alternatives` and `handwritten_rule_requires_reason_and_test` take the count and the rows the facts were read from.
@@ -84,7 +84,9 @@ The request is the commander's founding instruction to use Lean 4 and TLA+ so th
 ## Acceptance
 
 `make verify` passes with fewer test lines and fewer emitter text lines than `e3a6812`: comparison files went from 1,304 to 617 lines and lines of emitter text in the journal and conversation specs from 290 to 155.
-With the later domains the comparison files hold 279 lines, and handwritten Rust, Rust test and Lean lines together went from 28,837 at `bc9f724` to 28,453.
+In that later measurement, handwritten Rust, Rust test and Lean lines together went from 28,837 at `bc9f724` to 28,453.
+Count the remaining dedicated comparison files in the checkout with `git ls-files -z -- '*/model_tests.rs' | xargs -0 wc -l`.
+This excludes comparisons embedded in other tests.
 Changing one operator in a generated function fails the comparison, and so does changing a Lean definition without regenerating; where a theorem pins the definition, the change fails the Lean build first.
 Every deleted test is listed below with what covers it; each is covered by the comparison rows of the named functions, and by the named theorem where there is one.
 

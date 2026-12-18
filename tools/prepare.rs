@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{Result, git, web::npm};
+use crate::{Result, git, together, web::npm};
 
 fn run(program: &str, args: &[&str]) -> Result {
     crate::run(crate::command(program).args(args))
@@ -135,11 +135,15 @@ fn install(store: &Path, revision: &str) -> Result {
         &["-xf", ".tools/upgrade-stage/source.tar", "-C", STAGE],
     )?;
     run("cargo", &["xtask", "bootstrap-tools"])?;
-    npm(WEB, &["ci", "--ignore-scripts"])?;
-    run("cargo", &["xtask", "formal"])?;
+    together(
+        || npm(WEB, &["ci", "--ignore-scripts"]),
+        || run("cargo", &["xtask", "formal"]),
+    )?;
     run("cargo", &["xtask", "context-hook-build"])?;
-    run("cargo", &["build", "--release", "--locked", "-p", "ac-cli"])?;
-    npm(WEB, &["run", "workspace"])?;
+    together(
+        || run("cargo", &["build", "--release", "--locked", "-p", "ac-cli"]),
+        || npm(WEB, &["run", "workspace"]),
+    )?;
     clean(revision)?;
     let settings = location("AC_SETTINGS", ".config/agent-company/workspace.env")?;
     run(

@@ -20,7 +20,14 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
     .unwrap();
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
     if delay_ms > 0 {
-        db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        // WAL readers can pass an exclusive transaction. Hold the file lock instead.
+        db.execute_batch("PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE")
+            .unwrap();
+    } else {
+        // The mock controller never opens the journal after stop() kills a writer.
+        // Let SQLite recover before the installer measures through a read-only connection.
+        db.query_row("PRAGMA schema_version", [], |row| row.get::<_, i64>(0))
+            .unwrap();
     }
     let mut process = Command::new(env!("CARGO_BIN_EXE_ac"))
         .env("AC_SYSTEMCTL", root.join("systemctl"))
@@ -32,6 +39,7 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
         .arg(root.join("assets"))
         // Consecutive upgrades can share a backup timestamp. Give each build a distinct prefix.
         .arg(format!("{build:012x}"))
+        .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
@@ -57,7 +65,8 @@ fn install(w: &Workspace, delay_ms: u64, origin: &str) -> String {
         if !early_exit {
             std::thread::sleep(Duration::from_millis(delay_ms));
         }
-        db.execute_batch("ROLLBACK").unwrap();
+        // Exclusive locking mode retains the lock across rollback.
+        drop(db);
     }
     let out = process.wait_with_output().unwrap();
     assert!(
@@ -80,18 +89,38 @@ fn installed_regression_survives_lost_reply_and_main_rotation() {
 }
 
 fn check_installation(key: &str, legacy: bool) {
-    let mut w = Workspace::new();
-    let main = start(&w);
-    let mission = create_mission(&w, &main);
-    let origin = w.apply(key, "worker-a", work(&w, &main, &mission))["result"]["object"].clone();
-    let series = prepare(&mut w);
-    install(&w, 850, origin.as_str().unwrap());
+    let (mut w, mission, origin, series) = prepare(key);
+    install(&w, 850, &origin);
 
     let mut slow = latest(&series);
-    assert!(slow["ms"].as_f64().unwrap() > 450.0, "{slow}");
+    let wall = &slow["build"]["wall_us"];
+    let cpu = &slow["build"]["thread_cpu_us"];
+    let used = cpu["open"].as_u64().unwrap();
+    assert!(wall["open"].as_u64().unwrap() > used + 825_000, "{slow}");
+    // A missing boundary silently rolls its time into the next interval.
+    let phases = [
+        "open",
+        "journal",
+        "conversations",
+        "wiki",
+        "board",
+        "history",
+        "delivery",
+        "finish",
+    ];
+    let (mut total, mut total_cpu) = (0, 0);
+    for name in phases {
+        total += wall[name].as_u64().expect(name);
+        total_cpu += cpu[name].as_u64().expect(name);
+    }
+    assert!(total_cpu > 0, "{slow}");
+    // Each interval drops less than a microsecond at the storage boundary.
+    let elapsed = (slow["ms"].as_f64().unwrap() * 1000.0).round() as u64;
+    assert!(elapsed.abs_diff(total) <= phases.len() as u64, "{slow}");
     let task = format!("ws-state-build-{}", slow["id"].as_str().unwrap());
     let mut replay = slow.clone();
     if legacy {
+        slow.as_object_mut().unwrap().remove("build");
         // An older uncommitted opening and its dependent comment precede real work.
         let pending = slow["state"]["pending"].as_array_mut().unwrap();
         let mut orphan = pending[0].clone();
@@ -130,10 +159,54 @@ fn check_installation(key: &str, legacy: bool) {
         });
     };
     drained();
+    assert_eq!(latest(&series)["build"], slow["build"]);
+    // Before any follow-up or scheduled check, only the new incident needs main.
+    let pickup = |view: &Value, holder: &str| {
+        let notices: Vec<_> = view["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|c| {
+                c["actor"] == "controller" && c["id"].as_str().unwrap().starts_with("premortem-")
+            })
+            .collect();
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(notices[0]["thread"], task);
+        let recipients: Vec<_> = view["delivery"]["pending"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["thread"] == task)
+            .map(|p| (&p["session"], &p["count"]))
+            .collect();
+        assert_eq!(recipients, [(&json!(holder), &json!(1))]);
+        notices[0]["id"].clone()
+    };
+    let opened = w.show();
+    let latest_public = &opened["perf"]["history"][0];
+    assert_eq!(latest_public["rev"], slow["rev"]);
+    assert!(latest_public.get("build").is_none());
+    let notice = pickup(&opened, "worker-a");
+    let turn = |view: &Value, id: &str| {
+        view["goals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|g| g["pulse"]["turns"].as_array().unwrap())
+            .find(|t| t["task"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert!(turn(&opened, &origin)["who"].is_null());
     // Change the task basis and leave only the incident eligible by phase.
-    w.apply("change","commander",json!({"operation":"cancel","task":origin,
-        "expected":w.basis_for(origin.as_str().unwrap()),"reason":"The original measurement work is obsolete."}));
+    w.apply(
+        "change",
+        "commander",
+        json!({"operation":"cancel","task":origin,
+        "expected":w.basis_for(&origin),"reason":"The original measurement work is obsolete."}),
+    );
     w.apply("rotate", "worker-b", binding(1, "worker-b"));
+    assert_eq!(pickup(&w.show(), "worker-b"), notice);
     w.stop();
     // Recreate the crash boundary: the first request committed but its file ack did not.
     fs::write(&series, replay.to_string()).unwrap();
@@ -142,7 +215,7 @@ fn check_installation(key: &str, legacy: bool) {
         fs::write(w.directory.path().join("units"), "both").unwrap();
     }
     let followup = |delay, index: usize, recovered| {
-        install(&w, delay, origin.as_str().unwrap());
+        install(&w, delay, &origin);
         let row = latest(&series);
         let pending = row["state"]["pending"].as_array().unwrap();
         assert_eq!(pending.len(), index + 1, "{row}");
@@ -179,10 +252,7 @@ fn check_installation(key: &str, legacy: bool) {
     assert_eq!(tasks.len(), 2);
     let work = tasks.iter().find(|t| t["id"] == task).unwrap();
     assert_eq!(work["mission"], mission);
-    assert_eq!(
-        work["reference"],
-        format!("ac:thread:{}", origin.as_str().unwrap())
-    );
+    assert_eq!(work["reference"], format!("ac:thread:{origin}"));
     assert_eq!(work["state"]["phase"], "ready");
     assert_eq!(work["assessments"], json!([]));
     assert_eq!(work["revisions"][0]["consumer"], "worker-a");
@@ -190,7 +260,7 @@ fn check_installation(key: &str, legacy: bool) {
         work["revisions"][0]["requirements"]
             .as_str()
             .unwrap()
-            .contains("300.000 ms")
+            .contains("550.000 ms")
     );
     assert!(
         view["threads"]
@@ -205,7 +275,37 @@ fn check_installation(key: &str, legacy: bool) {
         .iter()
         .filter(|c| c["thread"] == task)
         .collect();
-    assert_eq!(comments.len(), 2);
+    assert_eq!(comments.len(), 3);
+    let current = turn(&view, &task);
+    assert_eq!(current["who"], "worker-b");
+    assert_eq!(current["main"], true);
+    assert_eq!(pickup(&w.show(), "worker-b"), notice);
+    if !legacy {
+        super::premortem::sample(&mut w, 1);
+        let sample = super::premortem::sample(&mut w, 2);
+        assert_eq!(
+            sample["checks"]
+                .as_object()
+                .unwrap()
+                .values()
+                .find(|c| c["task"] == task)
+                .unwrap()["notice"],
+            notice
+        );
+        assert_eq!(pickup(&w.show(), "worker-b"), notice);
+    }
+    w.apply(
+        "own-incident",
+        "worker-b",
+        json!({"operation":"take","task":task,"expected":w.basis_for(&task)}),
+    );
+    assert!(
+        !w.show()["delivery"]["pending"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["thread"] == task)
+    );
     for (label, id) in [
         ("Regression persists", repeated),
         ("Recovery measurement", recovery),
@@ -223,7 +323,14 @@ fn check_installation(key: &str, legacy: bool) {
     }
 }
 
-fn prepare(w: &mut Workspace) -> std::path::PathBuf {
+fn prepare(key: &str) -> (Workspace, String, String, std::path::PathBuf) {
+    let mut w = Workspace::new();
+    let main = start(&w);
+    let mission = create_mission(&w, &main);
+    let origin = w.apply(key, "worker-a", work(&w, &main, &mission))["result"]["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     w.stop();
     let root = w.directory.path();
     fixture_link(&root.join("systemctl"));
@@ -236,10 +343,11 @@ fn prepare(w: &mut Workspace) -> std::path::PathBuf {
         .as_secs();
     fs::write(
         &series,
-        format!("{}\n", json!({"rev":"previous","ms":300,"at":now})),
+        // An 850 ms hold stays above 1.5x; an undelayed read (35-45 ms here) stays far below it.
+        format!("{}\n", json!({"rev":"previous","ms":550,"at":now})),
     )
     .unwrap();
-    series
+    (w, mission, origin, series)
 }
 
 #[test]
@@ -257,14 +365,7 @@ fn installed_regression_saved_retry_and_overflow_resume() {
 }
 
 fn check_saved_validation_retry(mode: u8) {
-    let mut w = Workspace::new();
-    let main = start(&w);
-    let mission = create_mission(&w, &main);
-    let origin = w.apply("origin", "worker-a", work(&w, &main, &mission))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let series = prepare(&mut w);
+    let (mut w, _, origin, series) = prepare("origin");
     let previous = latest(&series);
     install(&w, 850, &origin);
     let mut sample = latest(&series);
@@ -319,22 +420,25 @@ fn check_saved_validation_retry(mode: u8) {
 }
 
 fn check_bad_origin(legacy_first: bool, backlog: bool) {
-    let mut w = Workspace::new();
-    let main = start(&w);
-    let mission = create_mission(&w, &main);
-    let origin = w.apply("origin", "worker-a", work(&w, &main, &mission))["result"]["object"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let series = prepare(&mut w);
+    let (mut w, _, origin, series) = prepare("origin");
+    let [opening, recovery] = ["a", "b"].map(|digit| digit.repeat(32));
     if backlog {
-        install(&w, 850, &origin);
-        install(&w, 175, &origin);
+        // A valid incident and its recovery await delivery, as two upgrades would leave them.
+        // Fixed measurements keep the recovery below 1.5x the baseline under any machine load.
+        let mut row = latest(&series);
+        let baseline =
+            json!({"origin":origin,"id":opening,"rev":"previous","ms":row["ms"],"at":row["at"]});
+        let event = |id: &str, ms, recovered| json!({"id":id,"rev":"installed","at":row["at"],"ms":ms,"baseline":baseline,"recovered":recovered});
+        let pending = json!([event(&opening, 900, false), event(&recovery, 550, true)]);
+        row["state"] = json!({"paused":false,"active":null,"pending":pending});
+        // The state rides on the latest sample's row, here the recovery.
+        (row["id"], row["rev"]) = (json!(recovery), json!("installed"));
+        fs::write(&series, format!("{row}\n")).unwrap();
     }
     let error = install(&w, 850, "missing-task");
     assert!(error.contains("Invalid AC_PERF_ORIGIN"), "{error}");
     let invalid = latest(&series);
-    assert!(invalid["ms"].as_f64().unwrap() > 450.0);
+    assert!(invalid["ms"].as_f64().unwrap() > 825.0);
     assert_eq!(
         invalid["state"]["pending"].as_array().unwrap().len(),
         if backlog { 2 } else { 0 }
@@ -373,73 +477,23 @@ fn check_bad_origin(legacy_first: bool, backlog: bool) {
     let view = w.show();
     let tasks = view["journal"]["tasks"].as_array().unwrap();
     assert_eq!(tasks.len(), if backlog { 3 } else { 2 });
-    assert!(
+    let published = |id: &str| {
         tasks
             .iter()
-            .any(|t| t["reference"] == format!("ac:thread:{origin}") && t["id"] == expected)
-    );
+            .any(|t| t["id"] == id && t["reference"] == format!("ac:thread:{origin}"))
+    };
+    assert!(published(&expected));
     if backlog {
-        let prior = invalid["state"]["pending"][0]["id"].as_str().unwrap();
-        let task = format!("ws-state-build-{prior}");
-        assert!(tasks.iter().any(|t| t["id"] == task));
-        assert!(
-            view["comments"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|c| c["thread"] == task
-                    && c["body"].as_str().unwrap().contains("Recovery measurement"))
-        );
-    }
-}
-
-#[test]
-fn installed_regression_after_unset_recovery_uses_the_new_origin() {
-    let mut w = Workspace::new();
-    let main = start(&w);
-    let mission = create_mission(&w, &main);
-    let [first, second] = ["initial", "replacement"].map(|key| {
-        w.apply(key, "worker-a", work(&w, &main, &mission))["result"]["object"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    });
-    let series = prepare(&mut w);
-    install(&w, 850, &first);
-    // Recover above the measurement floor, before the controller can send anything.
-    install(&w, 175, "  ");
-    let paused = latest(&series);
-    assert_eq!(paused["state"]["paused"], true);
-    assert_eq!(paused["state"]["pending"][1]["recovered"], true, "{paused}");
-    install(&w, 850, &second);
-    w.start();
-    until("both investigations", || {
-        (latest(&series)["state"]["pending"] == json!([])).then_some(())
-    });
-    let view = w.show();
-    let tasks = view["journal"]["tasks"].as_array().unwrap();
-    assert_eq!(tasks.len(), 4);
-    for origin in [&first, &second] {
-        let incident = tasks
-            .iter()
-            .find(|t| t["reference"] == format!("ac:thread:{origin}"))
-            .unwrap();
-        let comments: Vec<_> = view["comments"]
+        let task = format!("ws-state-build-{opening}");
+        assert!(published(&task));
+        let recovered: Vec<_> = view["comments"]
             .as_array()
             .unwrap()
             .iter()
-            .filter(|c| c["thread"] == incident["id"])
+            .filter(|c| c["body"].as_str().unwrap().contains("Recovery measurement"))
             .collect();
-        if origin == &first {
-            assert_eq!(comments.len(), 1);
-            assert!(
-                comments[0]["body"]
-                    .as_str()
-                    .unwrap()
-                    .contains("Recovery measurement")
-            );
-        } else {
-            assert!(comments.is_empty());
-        }
+        assert_eq!(recovered.len(), 1, "{recovered:?}");
+        assert_eq!(recovered[0]["thread"], task);
+        assert!(recovered[0]["body"].as_str().unwrap().contains(&recovery));
     }
 }

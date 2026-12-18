@@ -10,6 +10,12 @@ mod types;
 mod unread;
 
 pub(super) use hook::mark;
+
+pub(super) enum Mark<'a> {
+    Startup,
+    Refresh,
+    Dispatch(Option<&'a str>),
+}
 pub use hook::{ask, hand, replies};
 #[cfg(test)]
 pub(crate) use mention::NOTICE;
@@ -17,7 +23,10 @@ pub(crate) use mention::mentions;
 pub use overlord::{host, quotas};
 pub(super) use panes::facts;
 pub use panes::{Watch, chosen};
-pub(super) use store::{check_report, main_history};
+pub(super) use store::{check_report, hosts::reach::reach, main_history};
 pub use store::{held, project, tick};
 pub use types::Projection;
 pub const RULES: &str = generated::RULES;
+
+#[cfg(test)]
+pub(super) use store::selected_ids;

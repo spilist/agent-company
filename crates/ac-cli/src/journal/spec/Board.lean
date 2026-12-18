@@ -32,6 +32,16 @@ theorem a_retro_is_due_exactly_when_last_plus_period_has_been_reached
     retroDue lastDue now periodSecs = true ↔ lastDue + periodSecs ≤ now := by
   simp [retroDue]; omega
 
+/-- Follow directly linked work until it ends, showing an acceptance once. -/
+def retroAction (phase : Phase) (freshAcceptance : Bool) : Bool :=
+  !finished phase || (phase == .accepted && freshAcceptance)
+
+theorem retro_action_exactly_when_open_or_newly_accepted (phase : Phase) (fresh : Bool) :
+    retroAction phase fresh = true ↔
+    phase = .ready ∨ phase = .running ∨ phase = .waiting ∨ phase = .reported ∨
+      (phase = .accepted ∧ fresh = true) := by
+  cases phase <;> cases fresh <;> decide
+
 /-- Whether a journal entry was recorded before the interpretation; times are milliseconds and
 `none` is a time that could not be read. -/
 def earlier (frame : Nat) : Option Nat → Bool
@@ -265,6 +275,12 @@ theorem assessment_exactly_for_unblocked_report (c u h q : Bool) (p : Phase) :
     assessing c u h q p = (p == .reported && c && !u && !h && !q) := by
   cases p <;> cases c <;> cases u <;> cases h <;> cases q <;> decide
 
+/-- The queue step is none once the queue is done, so an installed report is assessed as unqueued
+and the installed-report notice, which reads only `done` rows, leaves its row unqueued. -/
+theorem an_installed_report_is_assessed_as_unqueued (c u h a e p r m b : Bool) (ph : Phase) :
+    assessing c u h (queueStep a e true p r m b).isSome ph = assessing c u h false ph := by
+  simp [queue_step_exactly_while_pending]
+
 def status (t : Thread) : Status :=
   if t.asked then .yourDecision
   else if t.outdated then .questionStale
@@ -395,11 +411,14 @@ rust_module rules where
   emit_foreign Raised as Attention
   emit_foreign Level as Level
   emit_fn finished
+  emit_fn phases
+  emit_fn finishedPhases
   emit_fn decisionEnabled
   emit_fn decisionPush
   emit_fn goalClosed
   emit_fn wipRoom
   emit_fn retroDue
+  emit_fn retroAction
   emit_fn earlier
   emit_fn frameCurrent
   emit_type Work

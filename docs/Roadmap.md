@@ -1,108 +1,186 @@
-Build a usable company through small consumer-visible results, starting with development tools and one real formal contract.
-The sequence follows the [accepted decisions](Decisions.md); runnable commands belong to [development](Development.md).
-The [operating coverage map](<Operating Coverage.md>) tracks narrowed behavior and unmigrated responsibilities against original intent.
-The [intent-restoration flow](<design/Intent Restoration.md>) is qualified for delegated decisions and conversation-based knowledge; its [record](<design/Delegated Workspace Qualification.md>) preserves the observed limits.
-
-The [growth gate research](<design/Growth Gate.md>) records the legacy size checks and the unresolved measurement decisions for the requested new gate.
-
-## One company across conversations
-
-The [end picture](<design/End Picture.md#one-memory-across-conversations>) sets the direction.
-Qualify each step with a consumer who can continue work without reconstructing a conversation.
-
-1. Use a Codex side discussion and the web board to verify source preservation, later corrections, links to work and discovery by a successor.
-   Distinguish recovered records from automatic capture and surface any missing interval.
-   Then exercise the same actions through the first daily chat client, including a decision whose author and scope survive a retry.
-2. Start with [one shared goal](<design/Several Repositories.md#one-goal-across-repositories>) and work in distinct checkouts.
-   Compare the local rules with current company principles and execute only approved changes.
-   Check an unchanged second visit and a project that needs no work.
-3. Match work to observed capabilities and qualify one reservation across machines, including a disconnected host and a lost report.
-   Exercise a request from outside the release host with a disposable target and verify the deployed revision before retry.
-4. Use a presentation site as a consumer outside ac.
-   Compare first view, direct entry in the middle, next slide and return under a slow connection before and after loading media on demand.
-   Separate public comments and moderation from private editing and anchored change requests.
-   Follow one request through revision, side-by-side comparison after reorder, and HTML and PDF export.
-5. Extend [proof-based verification](<design/Proofs Replace Tests.md>) to one interaction from local feedback through receipt to completion or visible uncertainty and recovery.
-   Specify time assumptions and suspension in TLA+, derive transition rules from Lean and measure the browser and process boundaries that remain.
-   Check the Aside CLI on Linux and macOS separately from the browser host.
-   Compare Aside, Playwright and agent-browser on the same task before replacing any harness.
-   Distinguish headless runs, authenticated desktop sessions and real mobile devices.
-
-## Development foundation
-
-Use actual owned inputs and representative violations to qualify each tool before treating its gate as complete.
-
-| Area | Remaining work |
-|---|---|
-| Structure | Extend the existing duplication and dependency-use checks with boundaries when new owned crates or packages require them. |
-| Rust | Cargo-deny now checks advisories and sources; reconsider nextest and build/cache tools when a measured bottleneck justifies them. |
-| Web | Oxlint and rev-dep complement type, accessibility and browser checks; qualify tsrs when stable and useful for the Svelte integration. |
-| Formal methods | Extend the rule IL for demonstrated needs; expand the bounded journal model when distributed adoption and ownership are introduced; move the remaining domains to the [translated rules and single comparison](<design/Proofs Replace Tests.md>). |
-| Issue admission | Extend the [local admission adapter](<../crates/ac-cli/src/issues/Issue Contract.md>) with credential boundaries and reconciliation of external edits. |
-| CI and machines | Extend the hosted verification workflow with shared resource budgets and queue/latency measurements for self-hosted runners. |
-
-Here, tsrs is the Rust implementation of the TypeScript compiler, not the Rust-to-TypeScript type exporter.
-The [tool qualification](<design/Development Tool Qualification.md>) records adopted gates, failure probes and deferral reasons.
-Compare tool correctness and cold, warm, no-op, and small-edit cost on the same revision and host.
-Judge scheduling by observed user waiting time, including agent and CI contention.
+One commander can speak once, correct course from another conversation and see the result in the product without chasing a session.
+This page owns the end picture and the order of missions.
+The [live board](../web/Workspace.md) owns current assignments, waits, observations and decisions.
+The [decisions](Decisions.md) own the constraints on how we get there.
 
 ## Smallest company
 
-Use the [conversation importer and context reader](<../crates/ac-cli/src/conversations/Conversation Contract.md>) to trace implementation work back to preserved intent.
-The [operations journal](<../crates/ac-cli/src/journal/Journal Contract.md>) now connects preserved requests to missions, tasks, sorties, reports and consumer assessments through CLI operations, with a [shared snapshot view](../web/Journal.md).
-The [live workspace](../web/Workspace.md) adds native request and comment intake, explicit session assignment, a durable CLI inbox and source-backed delegated technical assessment.
-Its receiver contract supports existing Codex and Claude sessions without claiming that registration proves liveness or that inbox reads start a turn.
-The [wiki publication boundary](<../crates/ac-cli/src/workspace/wiki/Wiki Contract.md>) adds reviewed Markdown conclusions from general conversations, complete message coverage, original-grant recovery and visible invalidation after new input, requirements or file changes.
-The [workspace delivery contract](<design/Workspace Delivery.md>) now has an [installed local Codex qualification](<design/Workspace Delivery Qualification.md>) for autonomous content reads and receipts, with uncertainty and routing fences.
-The [conversation workspace](<design/Conversation Completion Qualification.md>) now has an actual local Codex observation from ordinary input through claimed work, same-task successor takeover and an independently discovered repair under standing responsibility.
-The earlier [pilot](<design/Conversation Workspace Qualification.md>) and [recovery attempt](<design/Conversation Pilot Recovery Qualification.md>) remain failed windows; the later [direct-start correction](<design/Workspace Delivery Qualification.md#direct-start-correction>) reused the established native path.
-Extend this bounded result to sustained operation and provider recovery, measure aggregate coordination cost, and add MCP only for a demonstrated consumer need.
-The [session recovery design](<design/Session Recovery.md>) and [long-session scaling work](<design/Conversation Scaling.md>) record the current recovery boundary, measurements and remaining work.
-The stored-source models are narrower than their [contract](<../crates/ac-cli/src/conversations/Conversation Contract.md#stored-sources>): check the restore model at a log length of three, tie Lean's agreement to the recorded digest, and model migration, rebuild and container numbering.
-The checkout hook captures Codex and Claude Code input, supports compact/resume recovery for both, and gives a new session of either CLI the latest other session in the same checkout; the [qualification](<design/Context Recovery Qualification.md#cross-provider-handoff>) records the observed bounds.
-A new session is offered the latest predecessor whose provider records interactive use, and the measured hook costs on the actual long Main source are recorded there.
-The archive now imports Claude Code transcripts with the same snapshot digests and event identities as Codex logs, observed on the actual first Claude session in an isolated store.
-It does not yet hand off across checkouts or machines, select among rewound Claude branches, or activate recovery for a separately running Main.
-Next have a person judge an interactive handoff in each direction, then have the handoff name archived event identities, and migrate journal source admission for Codex events to the established-human-origin rule that Claude Code events already follow.
-The [structure view](../web/Structure.md) already renders the authored operating model; connect its authored structure to observed garrison and member state as those adapters become available.
-Use the journal for real ac improvements and qualify each new operating boundary before expanding orchestration.
-The local journal qualifies competing claims, interruption, restart and requirement changes; extend this to main handoff, disconnected hosts and conflicting decision adoption.
-Add multiple hosts, CI resource coordination, and product adapters through the same contracts.
+Company means a military unit under [commander’s intent](<adr/Company and Conversations.md>).
+The human commander sets direction, decides exceptions and can inspect or correct what the unit understood.
+One replaceable operations officer (main) keeps the whole picture, resolves conflicts and accounts for the outcome across products.
+Members see the same situation, choose useful work and methods within their authority, and report what changed for the consumer.
+The controller preserves evidence, runs routine checks and recovers interrupted work.
+Measure response delays and idle cost before changing whether main is continuously staffed.
+Relief changes the officer, never the unit’s memory or the scope of an order.
 
-Before replacing runtime behavior, trace each existing trigger through its state owner, delivery path, receiver, and recovery evidence.
-The [runtime research](<design/Initial Design Research.md#live-session-delivery>) records inspected paths; the [isolated CLI qualification](<design/Live CLI Delivery Qualification.md>) establishes local autonomous responses from both engines and records the remote authentication limit.
-Under the [overlord adoption](<design/Overlord Adoption.md>) the controller types unread input into Claude Code and Codex panes through the local overlord daemon, and the pane connectors, their units and the receipt protocol are removed.
-Overlord was qualified by hand on this host; the installed workspace has not yet delivered through it.
-Next install that release, then reach other hosts through overlord's peers.
-A conversation can carry a [hold](<design/Delivery Class.md>): automated input waits and leaves as one batch, while input from a person or an agent and conversations without a hold start a turn at once.
-The installed workspace held three probe events for a minute and delivered them to a Codex pane as one batch, under the earlier connector.
-The page opens from the commander's [tailnet identity](<design/reviews/Tailnet Identity.md>) without a typed access key.
-The commander set the direction for the legacy watch loop on 2026-12-08: main's first duty is conversation with the commander, and most of what that loop sends to main is not an event that needs a turn.
-In its last seven days the loop passed 2,570 lines to main, of which 207 were the commander's comments.
-Answers to a request return to the conversation that asked; standing conditions such as a stalled queue, a red main or a stalled deployment appear on the board without waking a session; an event with no owner gets one noninteractive run that fixes it, hands it to an owner or raises it to main.
-The line that asks main to supply missing Korean titles is not migrated.
-Review-round findings stay with main, and the open question is how to make them more useful input, not fewer.
-A probe that posted failed systemd units as comments and a Claude Code wake hook were built and removed under this direction.
-[Standing conditions](<design/Board Conditions.md>) can now appear above the boards as current levels reported by host checks, and turn unknown when their reporter goes quiet.
-The first step of the [duty run](<design/Duty Run.md>) is built and not yet installed: each [occurrence](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) of a condition is recorded, posted once to the owner its check names or to main, shown with who was told, and counted per week, and a silent reporter is one outage that the controller raises to main.
-The installed workspace shows nine such conditions for the legacy runtime on one host, and the legacy loop still wakes main for them.
-Each machine now keeps a fixed number of [work slots](<../crates/ac-cli/src/slots/Slot Contract.md>), reused by one claim after another, for reviews, probes and implementation.
-Their rules were then [reduced](<design/Slots Less.md>) to claims that last until released, after a claim lapsed unnoticed while its work waited for review.
-Next install that step, name owners in the host's checks and read a week of ownerless occurrences before deciding on the provider run, keep [original statements](<design/Original Statements.md>) once and readable alone, then trace review-round findings from finding to disposition to result.
-A session takes the main role by [relief](<design/Relief.md>), a skill over the existing commission requests; the first relief on the installed workspace, from the Codex main to the Claude Code session of this checkout, is next.
-Before main's conversation moves here, settle [who may write under which name and where](<design/Workspace Authority.md>): agents have written as the commander, and any registered identity can comment anywhere.
-The page now shows what the server reads and decides little itself; its [review](<design/reviews/Page Renders.md>) leaves open that an outdated interpretation still counts under **Needs me**, that currency compares wall-clock times, and that the latest-input status, the pane's related work, the knowledge panel's selection and the commander's name are still decided in the page.
-Carry over two behaviours of the legacy page when main's conversation moves here: comments are written first and sent together, and sent comments from every page reach main in one turn.
-The commander decided on 2026-12-09 that panes, agent state, typing, the live terminal and push belong to overlord; the [adoption design](<design/Overlord Adoption.md>) fixes the boundary, what ac deletes and the order of work, beginning with the Linux port and one delivery by hand.
-Cover local tmux and SSH delivery, busy sessions, interactive questions, disconnection, uncertain submission, and main reassignment.
-Migrate the existing watch loops, cron jobs, hooks, and services with explicit ownership and old-trigger shutdown; live input delivery does not depend on the later web terminal renderer.
+Set priorities once across products.
+A product has enduring [areas of responsibility](Areas.yaml), a mission has a finish, and a task runs in the repository that can contribute to that finish.
+A quiet product needs no invented activity.
+Count an outcome once even when several repositories deliver it.
 
-## Terminal integration
+To qualify [delivery](<design/Live CLI Delivery Qualification.md>), follow local and remote input through busy sessions, interactive questions, disconnection during submission and reassignment of main.
+Before retiring a hook, timer or service, verify the new owner, delivery and recovery, then confirm the old trigger stops.
 
-Reuse the incoming terminal and mobile keyboard implementation when available.
-That implementation is overlord: the page frames overlord's own screen for one terminal at overlord's origin instead of drawing a terminal, as the [adoption design](<design/Overlord Adoption.md#page>) describes.
-Keep terminal sessions connected to their goals and conversations without blocking the earlier company work.
-The [original board proposal](<design/End Picture.md#original-board-proposal>) records the earlier sequence for joining the board and terminal.
-The product's [areas](Areas.yaml) name its five lasting concerns and what good means in each; their [design](<design/Areas.md>) records the borders and what the legacy learned, and the page does not draw them yet.
+## One memory across conversations
 
-The [growth gate](<design/Growth Gate.md>) limits individual handwritten source files and reports category totals.
+Grok Bot is the intended first daily conversation.
+AC keeps the record and coordinates action, and the web board shows the whole situation and supports detailed decisions.
+The commander can instead start in a terminal, a side conversation or the board and continue elsewhere without a handoff ritual.
+
+For example, the commander asks for a link to a presentation, then corrects which edition to use while main is busy.
+A member on another machine sees the correction before reporting.
+A successor can open the original words, see the precise edition delivered, and follow the link to the right slide.
+The commander need never choose a free session or repeat the correction.
+
+Preserve speaker, order, source, revisions and gaps.
+Keep the latest interpretation next to the original, expected effect, evidence, remaining difference and next action.
+Name who can act now, or the condition for resuming, separately from who will judge the result.
+Distinguish capture, delivery, reading, application and consumer verification.
+An agent interprets meaning in context, while explicit records govern authority, freshness and duplicate effects.
+
+## Next missions in order
+
+Start with one real request and improve the weakest step that prevents its completion.
+Work on independent steps in parallel when capacity permits.
+The order below guides investment, without imposing a serial release train.
+
+| Mission | Starting evidence and gap on 16 December 2026 | Observation that closes the gap |
+|---|---|---|
+| Carry a correction from Grok Bot to the product | [Codex and Claude recovery](<design/Context Recovery Qualification.md#cross-provider-handoff>) and web conversations exercise parts of the path. A live Grok Bot round trip is outstanding. | Ask in Grok Bot, correct from the web while main is busy, change officer, then retrieve the result and original evidence in Grok Bot. A lost reply and retry leave one request and one authorized effect. |
+| Finish a real request across products | A site and its presentation tool preserved a stable slide reference after insertion. A synthetic recording exposed a risk of mixing old material with current images. | Reopen the audience question after editing the deck. Recover the exact slide, assets and spoken answer for that session. Verify through the supported entry point and distinguish local evidence from publication. |
+| See and steer the unit from a phone | Goals, decisions, product links and [terminal controls](../web/Workspace.md#the-terminal-inside-the-page) exist. Even with an empty decision inbox, reports can be waiting on main. | From a cold open, identify what changed, what is stuck and who acts next. Send a correction once, see its effect, open the right terminal when needed and return with context and drafts intact. |
+| Let the right machine take and finish the work | Peers can select from shared work. A connected machine can still have every slot held by a reported session. | A capable peer claims once, resumes after disconnection and frees a clean slot without guessing that a draft is empty. A second eligible machine can use the permitted release environment and verify the deployed version before retry. |
+| Recover without a reminder | The three-hour check has identified stalled reports. Other tasks finishing tells us little about their recovery. | Follow the same incident through detection, ownership, action and verified recovery. Warn once while unresolved, reopen on a fresh failure and detect a missing check. A successor can explain any remaining delay. |
+| Spend less for the next comparable outcome | Review can overlap CI, yet moving bases still generate repeat integrations. Some browser and process checks duplicate formal rules. | Remove a measured source of waiting or repeated work. Show that a real failing case is still detected and the next result costs less without moving the wait elsewhere. |
+
+## First conversation to qualify
+
+1. Trace one request, follow-up correction and status lookup through the existing [conversation records](<../crates/ac-cli/src/conversations/Conversation Contract.md>) and [journal](<../crates/ac-cli/src/journal/Journal Contract.md>).
+   Rehearse with Codex and the board if the intended client is unavailable.
+   Record exactly where manual transfer remains.
+2. Establish which Grok Bot surface can preserve sender, message identity, edits, reply destination and private connectivity.
+   Identify the first unsupported action before choosing an adapter or MCP.
+   A client may propose work without acquiring command authority.
+   The [custom connector](https://docs.grok.com/grok-bot/mcp) is the surface examined so far: a remote HTTPS server with a fixed header over Streamable HTTP, called from the provider's servers, or through the member's device once that device joins the tailnet.
+   Its documentation describes no sender or message identity, the server cannot call it, and it exposes no prompts, sampling or subscriptions; an address that only the tailnet reaches is the first unsupported action for a call from the provider's servers.
+   The [HTTP entry](<../crates/ac-cli/src/workspace/Workspace Contract.md#connected-conversation-over-http>) answers that surface on this machine and is not yet opened to it: no Grok Bot connection and no request from another machine has been observed.
+   The first real connection must show which protocol version the client requests, whether it accepts a port other than 443 and whether its model can supply stable conversation and message identifiers.
+3. Start with reading the status and grounds of that request.
+   Then admit a scoped write, replay it after losing the acknowledgement and check the original speaker and scope on the board.
+   An unresolved identity, missing interval or changed scope must be visible before action.
+4. Repeat with Grok Bot without anyone forwarding messages.
+   Lose the acknowledgement before [relief](<design/Relief.md>) and retry the same write after relief.
+   Verify one request and one authorized effect under the original speaker and scope, then return the product evidence in Grok Bot.
+   Without a briefing, the successor must show who corrected what, in which order, and how the correction changed the delivered result.
+   A simulation qualifies only the boundary it exercised.
+
+## How the unit operates
+
+- **Board and terminal.** Show changes and exceptions first, then goals, conditions, conversations and evidence on demand.
+  Reuse Overlord’s input, preview and terminal controls within AC, preserving its authority boundary and the way back.
+  Measure first useful action and visible input delay on the intended device.
+  Distinguish an emulated viewport, desktop WebKit and a physical phone, and report headless runs separately from authenticated desktop sessions.
+- **Independent members.** Each host considers its stable capabilities and current connection, quota, load, free disk, tools and permissions before pulling work.
+  A mobile host on a metered link defers large transfers.
+  Reserve work once and show host readiness, actual start, delivered report and consumer acceptance separately.
+  Transfer the exact candidate to a capable host when verification requires it.
+- **Shared environments.** Let an authorized member request the capability to use a repository, file, browser or release credential from any suitable host.
+  Keep secrets out of conversation history.
+  Reuse an existing provider when it meets the need.
+  Test disconnect and lost acknowledgement against a disposable target before a live effect.
+- **Product stewardship.** Onboard a repository by comparing its local rules with shared principles, proposing the smallest useful change and respecting its owner’s scope.
+  Check a second visit and a product needing no changes.
+  Management of a repository grants no blanket deployment permission.
+- **Initiative.** Routine recovery belongs to the unit.
+  Escalate genuine choices with evidence, options and consequences.
+  Recheck the exact revision, review, replies and authority before integration.
+  Apply the [landing rules](Landing.md) to reviewer silence and preserve hard stops.
+  Capture recurring PR friction, review unnecessary tests daily and verify the fix on the next occurrence.
+
+## Formal verification outcomes
+
+The [verification prompt](<Lean and TLA+ Verification Prompt.md#connect-the-proof-to-observed-defects>) owns the six defect targets and their present gaps.
+These are planned outcomes, not evidence that the defects are already detected.
+Keep the existing [Lean translator and sample comparison](<design/Proofs Replace Tests.md>) until a connected replacement is qualified.
+
+1. Reduce non-annotation code comments first, judged by the linter rejecting them so general, documentation and module comments are 0.
+2. Build the reading side: compare each existing rule's generated sample rows before and after and attach only changed rows as a Korean table to the installation decision.
+   Pilot the judge-seat rule; the entire Korean changed-row table must fit on one phone screen, and overflow fails the check.
+   A person must recognize the changed seat.
+3. Extend proof through fact computation, starting with delivery receipt evidence; stored-record fact computation is proof work rather than an uncovered boundary.
+   Reintroduce the omitted SQL receipt and observe the connected check fail.
+4. Model adapter event order in TLA+, starting with token revalidation around wait and execution and stopped-machine progress.
+   Reintroduce each defect and check the model property and its correspondence to the actual adapter, with fairness and failure assumptions stated.
+5. Cache TLC results by the hashes of the model, configuration, tool version and every transitive module input, including generated modules imported by the model.
+   Check that changing only an imported module invalidates the cache, deliberately cause an invalid cache hit and demonstrate its detection, and retain the full pre-merge CI run until selective execution is shown safe for proofs and irrelevant to process tests.
+6. Migrate a domain to the [one-way IL source](<adr/Specification Origin.md#later-choice-2026-12-18>).
+   Judge by handwritten Lean lines as well as the same-workload comparison of verification time per change, handwritten lines and missed defects.
+
+The [issue review](https://github.com/spilist/agent-company/issues/885) accepts a compact rule and change table in place of a comprehensive claim-to-evidence table.
+Record whether each comparison is exhaustive or sampled after the higher-priority steps, and inventory handwritten wrappers with the tests or mutations that expose their faults as candidates for proof expansion.
+Limit model-to-implementation correspondence pilots to the two event-order defects above before considering other models.
+
+In parallel with proof qualification, collect representative real slash-log samples, including the changed format, and check that the decoder catches the reintroduced regression.
+Bring the external peer-tick script into the repository and exercise its path and key behavior, including the original fault; moving the script alone is not a passing check.
+Retain boundary tests where proofs do not cover real formats, files, processes, HTTP or browsers.
+After ac is qualified, apply the approach to jangpyo, spkaloud, stdy.blog and slide.stdy.blog, judged by the same outcomes and checks in each repository.
+
+A recorded CI run measured Rust at 449 seconds, web at 404, docs at 167 and formal at 139; proof was not the bottleneck in that run.
+Do not infer a speedup from proof alone: compare the same workload and count checks actually replaced.
+
+## Remaining checks within missions
+
+- **Presentation.** On a slow connection, compare first view, direct entry mid-deck, advance and return before and after loading media on demand.
+  Separate public comments and moderation from private editing and anchored feedback.
+  Follow a change through reordering, side-by-side comparison and HTML and PDF export.
+- **Conversation recovery.** Have a person judge interactive handoff in both directions between providers and trace the result to archived event identities.
+  Check human origin for both providers, rewound branches, cross-machine recovery and conflicting decisions across relief.
+  For [stored sources](<../crates/ac-cli/src/conversations/Conversation Contract.md#stored-sources>), check restore at log length three, tie Lean agreement to the recorded digest and model migration, rebuild and container numbering.
+- **Board.** Recheck the [page review](<design/reviews/Page Renders.md>) against current server records, especially whether an answered request still appears under Needs me.
+  Verify that comments composed across pages reach main together and that the original author and posting authority survive delivery.
+- **Operations.** Connect the [structure view](../web/Structure.md) to observed host and member state.
+  Review a week of ownerless [occurrences](<../crates/ac-cli/src/workspace/Workspace Contract.md#occurrences>) before deciding how to handle them automatically.
+  Trace review findings through disposition to the result.
+- **Verification.** Check [issue admission](<../crates/ac-cli/src/issues/Issue Contract.md>) across credential boundaries and reconcile external edits.
+  Qualify shared runner budgets under contention and extend the journal model to distributed ownership.
+  Trace input through receipt, uncertainty and recovery with explicit timing and suspension assumptions.
+
+## What 100 times better means
+
+For the same consumer outcome, compare additional commander interventions, elapsed time from request to use, machine and token cost, repeated verification and publication, handwritten code, false alarms and missed failures.
+Pair each cost with an observable quality result.
+Separate queue time from execution, local from remote usage, and measured values from missing data.
+Keep the baseline, scope and counterexample with the report.
+A faster step is evidence about that step alone.
+
+Use [Lean and TLA+](<design/Proofs Replace Tests.md>) to derive decisions and explore interleavings under stated assumptions.
+Retire duplicate paths and assertions when their failure modes are covered.
+Keep the smallest checks of real boundaries such as browser persistence, process exit, network loss and delivery.
+Use temporary faults and screenshots to resolve a specific uncertainty.
+Keep evidence that future consumers will need.
+
+## Decisions that changed the picture
+
+These are interpretations of the commander’s recorded corrections from December 9–16, 2026, in order.
+The original conversations retain exact words, attachments and permission boundaries.
+
+| Earlier proposal or failure | Governing direction |
+|---|---|
+| December 9–10 · [Board proposal](<design/End Picture.md#original-board-proposal>) and early phone use | Use the command structure, visual hierarchy and progressive disclosure. A product has lasting concerns. Keep a small adjustable limit on open missions. |
+| December 11–12 · Repeated prompts, stale decisions and device failures | Preserve original speech before interpreting it. Show feedback immediately and distinguish receipt from completion. Ask once for a real decision, preserve the answer and test the return path. |
+| December 13 · A side conversation had to brief a busy officer | One memory across clients is the destination. Grok Bot is the first intended daily route. Codex and web let us start now. No special handoff skill should be required in normal use. |
+| December 14 · Product progress was hidden by work on AC itself | Structure the board around outcomes across products. Keep product ownership and a single chain of responsibility even when work runs elsewhere. |
+| December 15 · A link opened a separate terminal, and silence hid stalled work | A link alone failed the control-and-return job. Preserve the AC context. Show what moved even when no decision is owed. Restore periodic anticipation of failure, daily test pruning and learning from PR friction. |
+| December 15–16 · A mobile peer changed networks and work crossed repositories | Members pull from shared intent under current constraints. Access should follow authorized use across hosts. Later permission for distributed development leaves publication and credentials separately scoped. |
+| December 16 · Direction must outlive a chat goal | Run coordination through AC. Judge success by fewer repeated corrections and stronger consumer results, even after the initiating session stops. |
+
+When a correction changes the destination or mission order, update this page and align the board.
+Keep the source and superseded choice discoverable.
+Preserve accepted work and active task contracts when rearranging the display.
+A changed requirement needs its own revision and fresh evidence.
+
+The [coverage map](<Operating Coverage.md>) tracks narrower responsibilities.
+The [development guide](Development.md) and [tool qualifications](<design/Development Tool Qualification.md>) record implementation constraints.
+Check the Aside CLI separately from its browser host on Linux and macOS.
+Compare Aside, Playwright and agent-browser on the same task before retiring a harness.
+The [workspace delivery observations](<design/Workspace Delivery Qualification.md>), [session recovery design](<design/Session Recovery.md>) and [Overlord adoption](<design/Overlord Adoption.md>) document earlier boundaries.

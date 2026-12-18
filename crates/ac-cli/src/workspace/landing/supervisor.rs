@@ -55,7 +55,7 @@ pub(super) fn builtin_scope(db: &Connection, provider: &Path) -> Result<Option<S
     Ok(Some(slug))
 }
 
-pub(super) fn task_repository(db: &Connection, task: &Value) -> Result<String> {
+pub(in crate::workspace) fn task_repository(db: &Connection, task: &Value) -> Result<String> {
     let mission = task["mission"].as_str().ok_or("Task mission missing")?;
     let document: String = db.query_row(
         "SELECT document FROM missions WHERE id=?1",
@@ -90,10 +90,7 @@ fn tick(
     // Older stores already have the table without these columns.
     let _ = tx.execute_batch("ALTER TABLE landing_progress ADD COLUMN review_commit TEXT;");
     let _ = tx.execute_batch("ALTER TABLE landing_progress ADD COLUMN review_receipt TEXT;");
-    // Rotation counts real attempts, not time. Older stores start every report at zero.
-    let _ = tx.execute_batch(
-        "ALTER TABLE landing_progress ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;",
-    );
+    checks::prepare_turns(&tx)?;
     tx.execute_batch("CREATE TABLE IF NOT EXISTS landing_install_fence(task TEXT PRIMARY KEY, report TEXT NOT NULL, merged_commit TEXT NOT NULL) STRICT;
         CREATE TRIGGER IF NOT EXISTS landing_fence_task_update BEFORE UPDATE ON tasks WHEN EXISTS(SELECT 1 FROM landing_install_fence WHERE task=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;
         CREATE TRIGGER IF NOT EXISTS landing_fence_task_delete BEFORE DELETE ON tasks WHEN EXISTS(SELECT 1 FROM landing_install_fence WHERE task=OLD.id) BEGIN SELECT RAISE(ABORT,'Task installation is in flight'); END;
@@ -112,7 +109,10 @@ fn tick(
     if serial && (scope.as_deref() != Some("ac") || !serial::enabled()) {
         return Err("The ac queue requires the ac slug and managed installation".into());
     }
+    let mains = crate::workspace::lifecycle::Mains::read(&tx)?;
     let mut candidates = Vec::new();
+    // A notice that cannot be written never stops the queue; it is reported like a hold.
+    let mut untold = Vec::new();
     {
         let mut rows = tx.prepare(
             "SELECT document FROM tasks WHERE json_extract(document,'$.state.phase')='reported'",
@@ -150,6 +150,20 @@ fn tick(
                 )
                 .optional()?;
             if !pending(status.as_deref()) {
+                // Only the ac queue holds a report on the Board; elsewhere the judge's turn never changed.
+                if serial && status.as_deref() == Some("done") {
+                    let work = Work {
+                        task: id.into(),
+                        report: report.into(),
+                        commit: commit.into(),
+                    };
+                    if let Err(error) = super::notice::installed(&tx, &mains, &actor, &task, &work)
+                    {
+                        untold.push(format!(
+                            "Assessment notice for report {report} not recorded. {error}"
+                        ));
+                    }
+                }
                 continue;
             }
             candidates.push((
@@ -198,6 +212,7 @@ fn tick(
         )?;
     }
     let mut pass = checks::Pass::default();
+    pass.reasons.extend(untold);
     if serial {
         checks::prepare(&tx)?;
         let checkout = serial::checkout()?;
@@ -225,7 +240,7 @@ fn tick(
                     Err(error) => {
                         pass.reasons
                             .push(format!("Queue report {} held. {error}", work.report));
-                        None
+                        checks::Priority::Parked(None)
                     }
                 },
             )?;
@@ -242,11 +257,18 @@ fn tick(
                 .push(format!("Queue report {} held. {error}", work.report));
         }
     }
+    if serial {
+        pass.reasons.extend(super::retire::sweep(root, &seen));
+    }
     if !pass.reasons.is_empty() {
         *hold = Some(pass.reasons.join("\n"));
     }
     if serial {
-        return Ok(Some(Duration::from_secs(5)));
+        return Ok(Some(if pass.rescan {
+            Duration::ZERO
+        } else {
+            Duration::from_secs(5)
+        }));
     }
     // The red-main reading is board state, not report state: refresh it every
     // controller cycle even when no report is waiting (comment-landing-legacy-freeze).

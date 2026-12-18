@@ -23,6 +23,7 @@ does not know keep their text and order in the file, and the file before the
 write is copied beside it as FILE.bak for restore. init never changes a real account,
 touches another machine, edits systemd units, or installs anything; for
 overlord and other machines it prints the apply text.
+For --bind use 127.0.0.1:PORT or [::1]:PORT so the local CLI can connect.
 
 --check reads the file and prints one line per problem: what is wrong, where it
 is written, and the exact fix. It recomputes every derived value from the

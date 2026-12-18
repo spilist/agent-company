@@ -1,6 +1,6 @@
 use super::{
     Result, generated, threads,
-    types::{Command, Request, Thread},
+    types::{Command, Request},
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -57,20 +57,31 @@ pub fn check_request(db: &Connection, request: &Request, session: bool) -> Resul
     Ok(())
 }
 
-pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
+pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
     super::delivery::main_history::ensure(db)?;
     let main = super::lifecycle::main_session(db)?;
     let mut owed = Vec::new();
+    // Gather the peer requests once across all routes, including peers on threads
+    // since reassigned. Only commander input is superseded by a later message.
     let mut messages = db.prepare(
         "WITH inputs AS (
-            SELECT r.sequence,c.actor,c.id,c.latest_digest,COALESCE(a.body,c.body) AS body,COALESCE(a.recorded_at,c.recorded_at) AS recorded_at
-            FROM delivery_posts c LEFT JOIN workspace_amendments a ON a.sequence=c.latest
+            SELECT r.sequence,c.actor,c.id,c.latest_digest,c.latest,
+                   c.thread,t.session,t.route_role IS 'main' AS follows,t.rowid AS position,
+                   max(r.sequence) FILTER (WHERE c.actor='commander') OVER (PARTITION BY c.thread) AS newest
+            FROM delivery_posts c JOIN workspace_threads t ON t.id=c.thread
+            LEFT JOIN workspace_amendments a ON a.sequence=c.latest
             JOIN workspace_requests r ON r.key=COALESCE(a.id,c.id)
             JOIN workspace_requests original ON original.key=c.id
-            WHERE c.thread=?1 AND (c.actor='commander' OR json_extract(original.request,'$.command.request_reply')=1)
+            WHERE c.actor='commander' OR c.id IN (
+                SELECT key FROM workspace_requests WHERE json_extract(request,'$.command.request_reply')=1
+            )
         )
-        SELECT * FROM inputs WHERE actor!='commander' OR sequence=(SELECT MAX(sequence) FROM inputs WHERE actor='commander')
-        ORDER BY sequence")?;
+        SELECT i.sequence,i.actor,i.id,i.latest_digest,coalesce(a.body,c.body),coalesce(a.recorded_at,c.recorded_at),
+               i.thread,i.session,i.follows
+        FROM inputs i JOIN workspace_comments c ON c.id=i.id
+        LEFT JOIN workspace_amendments a ON a.sequence=i.latest
+        WHERE i.actor!='commander' OR i.sequence=i.newest
+        ORDER BY i.position,i.sequence")?;
     let mut replies = db.prepare(&format!(
         "SELECT COALESCE(MAX(r.sequence),0) FROM delivery_posts c JOIN workspace_requests r ON r.key=c.id
          WHERE c.thread=?1 AND responder(?3,c.main_author,c.actor=?2)
@@ -79,56 +90,51 @@ pub fn project(db: &Connection, threads: &[Thread]) -> Result<Vec<OwedReply>> {
          AND {}",
         threads::MESSAGE
     ))?;
-    for thread in threads {
-        let mut rows = messages.query([&thread.id])?;
-        while let Some(row) = rows.next()? {
-            let message_order: i64 = row.get(0)?;
-            let actor: String = row.get(1)?;
-            let peer = actor != "commander";
-            let follows_main = peer || thread.route_role.as_deref() == Some("main");
-            let Some(session) = (if peer { &main } else { &thread.session }) else {
-                continue;
-            };
-            let comment: String = row.get(2)?;
-            let digest: String = row.get(3)?;
-            let reply_order: i64 = if !peer {
-                replies.query_row(params![thread.id, session, follows_main], |r| r.get(0))?
-            } else {
-                db.query_row(
+    let mut rows = messages.query([])?;
+    while let Some(row) = rows.next()? {
+        let thread: String = row.get(6)?;
+        let assigned: Option<String> = row.get(7)?;
+        let message = u64::try_from(row.get::<_, i64>(0)?)?;
+        let actor: String = row.get(1)?;
+        let peer = actor != "commander";
+        let follows_main = peer || row.get::<_, bool>(8)?;
+        let Some(session) = (if peer { &main } else { &assigned }) else {
+            continue;
+        };
+        let comment: String = row.get(2)?;
+        let digest: String = row.get(3)?;
+        let reply_order: i64 = if !peer {
+            replies.query_row(params![thread, session, follows_main], |r| r.get(0))?
+        } else {
+            db.query_row(
                     "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
                      WHERE o.thread=?1 AND o.source=?2 AND o.kind='answered' AND json_extract(r.request,'$.command.reply_digest')=?3",
-                    params![thread.id, comment, digest], |r| r.get(0))?
-            };
-            let resolution_order: i64 = db.query_row(
+                    params![thread, comment, digest], |r| r.get(0))?
+        };
+        let reply = u64::try_from(reply_order)?;
+        if !generated::reply_owed(true, message, reply, 0) {
+            continue;
+        }
+        let resolution_order: i64 = db.query_row(
                 "SELECT COALESCE(MAX(r.sequence),0) FROM workspace_message_outcomes o JOIN workspace_requests r ON r.key=o.id
                  WHERE o.thread=?1 AND o.source=?2 AND o.kind='resolved'
                  AND responder(?5,EXISTS(SELECT 1 FROM main_binds b WHERE b.session=o.reference
                      AND b.sequence<r.sequence AND r.sequence<b.until),o.reference=?3)
                  AND length(trim(o.reason))>0 AND json_extract(r.request,'$.command.digest')=?4",
-                params![thread.id, comment, session, digest, follows_main], |r| r.get(0))?;
-            if generated::reply_owed(
-                true,
-                u64::try_from(message_order)?,
-                u64::try_from(reply_order)?,
-                u64::try_from(resolution_order)?,
-            ) {
-                owed.push(OwedReply {
-                    thread: thread.id.clone(),
-                    comment,
-                    digest,
-                    session: session.clone(),
-                    actor,
-                    body: row.get(4)?,
-                    recorded_at: row.get(5)?,
-                });
-            }
+                params![thread, comment, session, digest, follows_main], |r| r.get(0))?;
+        if generated::reply_owed(true, message, reply, u64::try_from(resolution_order)?) {
+            owed.push(OwedReply {
+                thread: thread.clone(),
+                comment,
+                digest,
+                session: session.clone(),
+                actor,
+                body: row.get(4)?,
+                recorded_at: row.get(5)?,
+            });
         }
     }
     Ok(owed)
-}
-
-pub fn all(db: &Connection) -> Result<Vec<OwedReply>> {
-    project(db, &threads::all(db)?)
 }
 
 fn current(

@@ -22,6 +22,9 @@ pub struct Delivery {
     pub generation: u64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hook: bool,
+    /// The request log's last sequence when the claim committed; absent on earlier attempts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log: Option<u64>,
     pub messages: Vec<Message>,
 }
 
@@ -72,4 +75,9 @@ pub struct Projection {
     pub attempts: Vec<Attempt>,
     pub receivers: Vec<Observation>,
     pub pending: Vec<Pending>,
+}
+
+pub(super) enum Channel<'a> {
+    Hook(u64),
+    Pane(&'a mut String),
 }

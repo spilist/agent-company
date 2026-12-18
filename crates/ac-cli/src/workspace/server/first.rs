@@ -98,7 +98,11 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
             threads.extend(text(&thread["id"]));
         }
     }
-    let threads = kept(&view["threads"], "id", &threads);
+    let mut threads = kept(&view["threads"], "id", &threads);
+    // The phone's first screen draws no conversation's derived work; the board read carries it.
+    for thread in &mut threads {
+        thread.as_object_mut().map(|row| row.remove("derived"));
+    }
     targets.extend(threads.iter().map(|t| t["target"].clone()));
 
     let mut tasks: BTreeSet<String> = worked;
@@ -148,7 +152,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         .map(|f| only(f, &["id", "title"]))
         .collect();
     // A conversation drawn by its title (another one needing the viewer, or a decision's subject)
-    // and without a frame is named by its first message.
+    // needs the first ordinary message only when neither a frame nor the task supplies its title.
     let subjects: BTreeSet<String> = questions
         .iter()
         .filter(|q| q["about"]["kind"] == "thread")
@@ -157,6 +161,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
     let mut unnamed: BTreeSet<String> = threads
         .iter()
         .filter(|t| t["interpretation"]["frame"].is_null())
+        .filter(|t| t["target"]["kind"] != "task" || t["target"]["id"] != t["id"])
         .filter(|t| {
             t["status"]["also_needs_me"] == true
                 || t["id"].as_str().is_some_and(|id| subjects.contains(id))
@@ -165,7 +170,7 @@ pub(super) fn project(view: &Value, work: &[Task], messages: &[Comment]) -> Resu
         .collect();
     let mut comments = Vec::new();
     for comment in messages {
-        if unnamed.remove(&comment.thread) {
+        if !comment.landing_review && unnamed.remove(&comment.thread) {
             comments.push(json!({"thread": comment.thread, "body": comment.body}));
         }
     }

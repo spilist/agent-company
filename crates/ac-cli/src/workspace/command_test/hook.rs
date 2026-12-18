@@ -44,7 +44,7 @@ fn hook_for(
     if !installed.exists() {
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), &installed).unwrap();
     }
-    ac.env("PATH", &bin);
+    ac.env_clear().env("PATH", &bin);
     ac.env("XDG_RUNTIME_DIR", runtime);
     feed(ac.env("HOME", w.directory.path()), &event.to_string())
 }
@@ -78,6 +78,8 @@ fn check_warning(child: Child, text: &str) {
             .is_some_and(|message| message.contains(text)),
         "expected warning about {text}, got {output}"
     );
+    let only_message = output["decision"].is_null() && output["hookSpecificOutput"].is_null();
+    assert!(only_message, "warning outside a first Stop: {output}");
 }
 
 fn handed(w: &Workspace) -> String {
@@ -114,9 +116,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
     assert_eq!(std::fs::read_to_string(&marker).unwrap(), named);
     let noted = |w: &Workspace, note: &str| {
         let off = format!("working · Mid-turn channel is off: {note}");
-        until(note, || {
-            (receiver(w, "busy")["detail"] == off).then_some(())
-        });
+        super::idle::wait_receiver(w, "busy", Some(&off));
     };
     noted(&w, "this session's hook has not claimed yet");
     for name in ["PostToolBatch", "Stop"] {
@@ -154,7 +154,10 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
         "http://127.0.0.1:1/agent-company\n/key\n",
     )
     .unwrap();
-    std::fs::write(folder.join("stale"), format!("{}\n/key\n", w.endpoint)).unwrap();
+    let other = folder.join("other-store");
+    let foreign = format!("{}\n/other/credentials/worker-a.key\nmain\n", w.endpoint);
+    std::fs::write(&other, &foreign).unwrap();
+    std::fs::write(folder.join("stale"), named).unwrap();
     until("its own markers removed", || {
         (!marker.exists() && !folder.join("stale").exists()).then_some(())
     });
@@ -162,6 +165,7 @@ fn the_commanders_input_is_handed_once_to_its_sessions_own_hook_and_never_also_t
         folder.join("another").exists(),
         "another controller's marker stays"
     );
+    assert_eq!(std::fs::read_to_string(other).unwrap(), foreign);
     let side = json!({"operation":"open","title":"Side","body":"second","requirements":"Handed.","session":"worker-a","consumer":"commander"});
     let side = w.apply("side", "commander", side)["result"]["object"].clone();
     until("a marker", || marker.exists().then_some(()));
@@ -222,7 +226,7 @@ fn the_hook_entry_starts_nothing_without_a_marker_naming_its_session() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::create_dir(tmp.path().join(".git")).unwrap();
     let folder = tmp.path().join("agent-company/pending");
-    let event = r#"{"session_id":"mine","hook_event_name":"Stop"}"#;
+    let event = r#"{"session_id":"mine","hook_event_name":"Stop","stop_hook_active":false}"#;
     let run = || {
         let mut entry = Command::new(env!("CARGO_BIN_EXE_ac"));
         entry
@@ -236,7 +240,9 @@ fn the_hook_entry_starts_nothing_without_a_marker_naming_its_session() {
     std::fs::write(folder.join("other"), "").unwrap();
     assert_eq!(run(), "", "another session's marker");
     std::fs::write(folder.join("mine"), "").unwrap();
-    assert!(run().contains("unavailable"));
+    let failed: Value = serde_json::from_str(&run()).unwrap();
+    assert_eq!(failed["decision"], "block");
+    assert!(failed["reason"].as_str().unwrap().contains("unavailable"));
 }
 
 fn bind_main(w: &Workspace) {
@@ -248,16 +254,7 @@ fn bind_main(w: &Workspace) {
         super::super::import_records(w, &w.directory.path().join("source.jsonl"), &records);
     let source = json!({"session":"source-session","event":"source-event","snapshot":snapshot});
     w.apply("commission", "commander", json!({"operation":"commission","role":"main","sessions":["worker-a"],"scope":{"kind":"company"},"capabilities":["create","work","manage","assess","publish"],"source":source,"reason":"Fixture main responsibility"}));
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg("worker-a")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    super::delivery_relief::key(w, "worker-a");
     w.apply("bind", "worker-a", json!({"operation":"bind","commission":"commission","generation":0,"session":"worker-a","reason":"Fixture main","evidence":[{"reference":"fixture","observation":"Session enrolled"}]}));
 }
 
@@ -267,11 +264,17 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
     let runtime = w.directory.path().join("run");
     let codex = |name, fields| hook_for(&w, name, fields, &runtime, "codex");
     let pre = || codex("PreToolUse", json!({"tool_name":"Read"}));
+    // A long board read must not prevent binding or hide the new debt
+    // behind a previous empty hook response.
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.execute_batch("BEGIN; SELECT count(*) FROM workspace_sessions")
+        .unwrap();
     assert_eq!(said(pre()), "", "before binding");
     bind_main(&w);
     assert_eq!(said(codex("PreToolUse", json!({"agent_id":"sub"}))), "");
     let both = [pre(), pre()].map(said);
     assert_eq!(both.iter().filter(|s| !s.is_empty()).count(), 1, "{both:?}");
+    db.execute_batch("ROLLBACK").unwrap();
     let notice: Value = serde_json::from_str(&both.concat()).unwrap();
     assert_eq!(
         notice,
@@ -300,7 +303,32 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
     assert_eq!(view["comments"][0]["acknowledged_by"], json!([]));
     assert_eq!(view["owed_replies"][0]["body"], "Private edit");
     say(&w, "worker-a", &thread, "answered");
+    assert_eq!(said(codex("Stop", json!({"stop_hook_active":false}))), "");
     assert_eq!(said(pre()), "");
+    let broken = w.directory.path().join("broken");
+    let pending = broken.join("agent-company/pending");
+    std::fs::create_dir_all(&pending).unwrap();
+    std::fs::write(
+        pending.join(OWN),
+        format!("{}\n/missing\nmain\n", w.endpoint),
+    )
+    .unwrap();
+    let failed = |event, fields| -> Value {
+        serde_json::from_str(&said(hook_for(&w, event, fields, &broken, "codex"))).unwrap()
+    };
+    let tool = failed("PreToolUse", json!({"tool_name":"Read"}));
+    let context = &tool["hookSpecificOutput"]["additionalContext"];
+    assert!(
+        context
+            .as_str()
+            .unwrap()
+            .contains(tool["systemMessage"].as_str().unwrap())
+    );
+    let stop = failed("Stop", json!({"stop_hook_active":false}));
+    assert_eq!(stop["decision"], "block");
+    assert_eq!(stop["reason"], *context);
+    let again = failed("Stop", json!({"stop_hook_active":true}));
+    assert_eq!(again, json!({"systemMessage":stop["systemMessage"]}));
     say(&w, "commander", &thread, "another");
     let file = std::fs::File::open(runtime.join("agent-company/reply-hint").join(OWN)).unwrap();
     file.lock().unwrap();
@@ -321,7 +349,7 @@ fn codex_main_gets_one_private_reminder_per_change_without_claiming_input() {
 
 #[test]
 fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
-    let (w, _stand, thread) = begun(
+    let (mut w, _stand, thread) = begun(
         "claude",
         vec![pane("%1", "claude", OWN, "working", json!({}))],
     );
@@ -331,10 +359,9 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
         .path()
         .join("run/agent-company/pending")
         .join(OWN);
-    assert!(
-        marker.exists(),
-        "binding writes the main marker before returning"
-    );
+    assert!(marker.exists(), "binding writes the main marker");
+    w.stop();
+    w.start();
     let _ = handed(&w);
     let blocked: Value = serde_json::from_str(&said(hook(&w, "Stop", json!({})))).unwrap();
     assert_eq!(blocked["decision"], "block");
@@ -389,12 +416,17 @@ fn owed_reply_blocks_stop_and_overdue_tools_until_a_reply_is_recorded() {
     check("reply route");
     // The running controller recreates its own files. Only change the isolated marker.
     let missing = unrouted.join("missing");
-    std::fs::write(
-        pending.join(OWN),
-        format!("{}\n{}\nmain\n", w.endpoint, missing.display()),
-    )
-    .unwrap();
+    let alternate = format!("{}\n{}\nmain\n", w.endpoint, missing.display());
+    std::fs::write(pending.join(OWN), &alternate).unwrap();
     check("credential is unavailable");
+    let read = || hook_in(&w, "PreToolUse", json!({"tool_name":"Read"}), &unrouted);
+    assert_eq!(said(read()), "", "same outage");
+    std::fs::write(&missing, "invalid").unwrap();
+    check_warning(read(), "HTTP 401");
+    std::fs::copy(&marker, pending.join(OWN)).unwrap();
+    check_warning(read(), "reply route");
+    std::fs::write(pending.join(OWN), alternate).unwrap();
+    check_warning(read(), "HTTP 401");
     let denied: Value = serde_json::from_str(&said(hook(
         &w,
         "PreToolUse",

@@ -1,3 +1,4 @@
+use super::generated::{seat_retry, seat_seconds};
 use super::seat::{read_state, reserved_db};
 use rusqlite::OptionalExtension;
 use serde_json::Value;
@@ -16,27 +17,28 @@ fn state_get(store: &Path, key: &str) -> Option<String> {
     read_state(store, key)
 }
 
-pub(super) fn backoff_delay(failures: u64) -> i64 {
-    match failures {
-        1 => 8,
-        2 => 60,
-        3 => 300,
-        _ => 900,
-    }
-}
-
-pub(super) fn seat_cooldown(store: &Path, task: &str, basis: &str) -> Option<i64> {
+/// The deadline and ` after: ` the first line of the failure that set it, so a board never shows
+/// only a wait.
+pub(super) fn seat_cooldown(store: &Path, task: &str, basis: &str) -> Option<(i64, String)> {
     let value: Value =
         serde_json::from_str(state_get(store, &format!("backoff:{task}")).as_deref()?).ok()?;
     let deadline = value["deadline"].as_i64()?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?
-        .as_secs() as i64;
-    (value["basis"].as_str() == Some(basis) && deadline > now).then_some(deadline)
+        .as_secs();
+    (value["basis"].as_str() == Some(basis)
+        && !super::generated::retry_due(now, deadline.try_into().ok()?))
+    .then(|| {
+        let cause = value["cause"].as_str().filter(|cause| !cause.is_empty());
+        (
+            deadline,
+            cause.map(|c| format!(" after: {c}")).unwrap_or_default(),
+        )
+    })
 }
 
-pub(super) fn seat_backoff_set(store: &Path, task: &str, basis: &str) {
+pub(super) fn seat_backoff_set(store: &Path, task: &str, basis: &str, error: &str) {
     let key = format!("backoff:{task}");
     let failures = state_get(store, &key)
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
@@ -45,15 +47,24 @@ pub(super) fn seat_backoff_set(store: &Path, task: &str, basis: &str) {
         .unwrap_or(0)
         .saturating_add(1)
         .min(4);
+    let delay = seat_seconds(seat_retry(failures));
     let deadline = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
-        .map(|since| since.as_secs() as i64 + backoff_delay(failures));
+        .and_then(|since| since.as_secs().checked_add(delay))
+        .and_then(|deadline| i64::try_from(deadline).ok());
+    let cause: String = error
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .take(200)
+        .collect();
     if let Some(deadline) = deadline {
         state_set(
             store,
             &key,
-            &serde_json::json!({"basis": basis, "deadline": deadline, "failures": failures})
+            &serde_json::json!({"basis": basis, "deadline": deadline, "failures": failures, "cause": cause})
                 .to_string(),
         );
     }

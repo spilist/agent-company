@@ -23,7 +23,7 @@ fn transient_validation_failure_does_not_pause_pending_work() {
     append(root, "same", 850., Some("valid")).unwrap();
     let before = read_rows(&series_file(root)).unwrap();
     let event = head(&before).unwrap().id.clone();
-    append_with_validation(root, "same", 850., Some("valid"), true, true).unwrap();
+    append_with_validation(root, "same", 850., Some("valid"), true, true, None).unwrap();
     let after = read_rows(&series_file(root)).unwrap();
     assert_eq!(head(&after).unwrap().id, event);
     assert!(!after.last().unwrap().state.as_ref().unwrap().paused);
@@ -60,7 +60,7 @@ fn retries_preserve_sample_order_after_database_recovery() {
     fs::create_dir_all(root.join("runtime/current")).unwrap();
     fs::write(root.join("runtime/current/revision"), "same").unwrap();
     append(root, "same", 300., None).unwrap();
-    append_with_validation(root, "same", 850., Some("valid"), true, true).unwrap();
+    append_with_validation(root, "same", 850., Some("valid"), true, true, None).unwrap();
     append(root, "same", 300., None).unwrap();
     valid_origins(root, &["valid"]);
     tick(root, "unused", &mut None).unwrap();
@@ -84,15 +84,17 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
         state: None,
         local_ms: None,
         ci: None,
+        build: None,
         rev: "same".into(),
         at: now_secs(),
         ms: 850.,
     };
-    for index in 0..(MAX_LINES + 10) {
+    let limit = crate::workspace::duty::generated::sample_limit() as usize;
+    for index in 0..(limit + 10) {
         let origin = if index % 2 == 0 { Some("valid") } else { None };
         state.record(origin, None, &row, true, false, index == 0);
     }
-    assert_eq!(state.retries.len(), MAX_LINES);
+    assert_eq!(state.retries.len(), limit);
     assert!(state.retry_overflowed());
     let first = state.overflow_first.clone();
     state.record(Some("valid"), None, &row, true, true, true);
@@ -142,7 +144,7 @@ fn corrected_origin_retains_slowdown_after_invalid_measurement() {
     fs::create_dir_all(root.join("runtime/current")).unwrap();
     fs::write(root.join("runtime/current/revision"), "same").unwrap();
     append(root, "same", 300., None).unwrap();
-    append_with_validation(root, "same", 850., None, true, false).unwrap();
+    append_with_validation(root, "same", 850., None, true, false, None).unwrap();
     append(root, "same", 850., Some("valid")).unwrap();
     let rows = read_rows(&series_file(root)).unwrap();
     assert_eq!(
@@ -178,23 +180,36 @@ fn unset_origin_keeps_measurements_and_pauses_the_queue() {
     tick(root, "unused", &mut None).unwrap();
     assert!(head(&rows()).is_none());
     append(root, "same", 1200., None).unwrap();
-    let series = rows();
-    let state = series.last().unwrap().state.as_ref().unwrap();
-    assert_eq!(state.pending.len(), 2);
-    assert_eq!(state.pending[0].baseline.origin.as_deref(), Some("first"));
-    assert!(state.pending[1].recovered);
-    assert_eq!(state.pending[1].baseline.origin.as_deref(), Some("first"));
+    let paused = rows();
+    assert!(head(&paused).is_none());
+    let sample = paused.last().unwrap();
+    let queued = &sample.state.as_ref().unwrap().pending;
+    assert_eq!(queued.len(), 2);
+    assert!(queued[1].recovered);
+
     append(root, "same", 3000., Some("second")).unwrap();
     let series = rows();
-    let active = series
-        .last()
-        .unwrap()
-        .state
-        .as_ref()
-        .unwrap()
-        .active
-        .as_ref()
-        .unwrap();
+    let latest = series.last().unwrap();
+    let state = latest.state.as_ref().unwrap();
+    let [first, recovery, second] = state.pending.as_slice() else {
+        panic!("unexpected incident queue: {:?}", state.pending);
+    };
+    assert_eq!(head(&series).unwrap().id, queued[0].id);
+    assert_eq!(first.baseline.origin.as_deref(), Some("first"));
+    assert_eq!(first.baseline.id, first.id);
+    assert!(!first.recovered);
+    assert_eq!(recovery.id, sample.id);
+    assert_ne!(recovery.id, first.id);
+    assert!(recovery.recovered);
+    assert_eq!(recovery.baseline.id, first.id);
+    assert_eq!(recovery.baseline.origin.as_deref(), Some("first"));
+    assert_ne!(second.id, first.id);
+    assert_eq!(second.id, latest.id);
+    assert_eq!(second.baseline.id, second.id);
+    assert_eq!(second.baseline.origin.as_deref(), Some("second"));
+    assert!(!second.recovered);
+    let active = state.active.as_ref().unwrap();
+    assert_eq!(active.id, second.id);
     assert_eq!(active.origin.as_deref(), Some("second"));
 }
 

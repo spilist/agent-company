@@ -8,7 +8,6 @@ use std::{
     path::Path,
     process::exit,
 };
-
 fn append(path: &Path) -> fs::File {
     fs::OpenOptions::new()
         .create(true)
@@ -16,7 +15,6 @@ fn append(path: &Path) -> fs::File {
         .open(path)
         .unwrap()
 }
-
 fn record_request(dir: &Path, name: &str) -> ! {
     let path = dir.join(name);
     let pending = path.with_extension("pending");
@@ -28,7 +26,6 @@ fn record_request(dir: &Path, name: &str) -> ! {
     fs::rename(pending, path).unwrap();
     exit(1);
 }
-
 fn github(dir: &Path, args: &[&str]) {
     let [
         "api",
@@ -44,6 +41,10 @@ fn github(dir: &Path, args: &[&str]) {
     };
     let path = url.strip_prefix("repos/spilist/agent-company/").unwrap();
     let queue = env::var_os("SERIAL_FIXTURE").is_some();
+    let retired = *method == "PATCH" || (path.starts_with("pulls/3") && rest.is_empty());
+    if queue && (path.starts_with("pulls?state=open") || retired) {
+        return unit_cases::retire(dir, args);
+    }
     if queue
         && *method == "GET"
         && let Ok(prefix) = fs::read_to_string(dir.join("fail-read"))
@@ -53,6 +54,8 @@ fn github(dir: &Path, args: &[&str]) {
         exit(1);
     }
     let key = match (*method, path, rest) {
+        ("GET", "pulls/7/reviews?per_page=1", []) => "reviews",
+        ("GET", "pulls/7/comments?per_page=1", []) => "inline",
         ("GET", query, []) if queue && query.starts_with("pulls?") => {
             let branch = query
                 .split_once("%3A")
@@ -114,17 +117,17 @@ fn github(dir: &Path, args: &[&str]) {
         ("GET", "actions/runs/8/attempts/1/jobs?per_page=100", []) => "original-jobs",
         ("GET", "actions/runs/8/jobs?per_page=100", []) => "push",
         ("PUT", "pulls/7/merge", ["--input", "-"]) => {
-            let hold = if queue {
-                "builtin-checkout/.git/ac-landing-pending"
-            } else {
-                "hold"
-            };
+            let pending = "builtin-checkout/.git/ac-landing-pending";
+            let hold = if queue { pending } else { "hold" };
             assert!(dir.join(hold).metadata().unwrap().len() > 0);
             record_request(dir, "sent");
         }
         _ => panic!("unexpected gh request {args:?}"),
     };
     print!("{}", fs::read_to_string(dir.join(key)).unwrap());
+    if key == "inline" && dir.join("sent").exists() {
+        writeln!(append(&dir.join("inline-reads")), "read").unwrap();
+    }
     if key == "comments" && dir.join("next-comments").exists() {
         fs::rename(dir.join("next-comments"), dir.join(key)).unwrap();
     }
@@ -184,9 +187,19 @@ fn build(program: &str, args: &[&str]) {
     let store = env::var_os("AC_STORE").unwrap();
     let store = Path::new(&store);
     let outcome = env::var("OUTCOME").unwrap_or_default();
+    // Leave usable output behind so the next step cannot mask an ignored exit status.
+    let finish = |step: &str| {
+        if outcome == step {
+            exit(1);
+        }
+    };
     match (program, args) {
         ("cargo", ["xtask", "upgrade"]) => {
             let rev = env::var("AC_INSTALL_REVISION").unwrap();
+            let gate = store.join("serial");
+            if gate.is_file() {
+                fs::File::open(gate).unwrap().lock().unwrap();
+            }
             let pending = store.join("runtime/upgrade-pending");
             assert!(
                 fs::read_to_string(&pending)
@@ -211,16 +224,6 @@ fn build(program: &str, args: &[&str]) {
                     store.parent().unwrap().join("nondefault-settings.env")
                 );
             }
-            if store.join("serial").is_file() {
-                let gate = store.parent().unwrap().join("builtin2-install-gate");
-                for _ in 0..600 {
-                    if gate.exists() {
-                        break;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-                assert!(gate.exists());
-            }
             fs::create_dir_all(store.join("runtime/current")).unwrap();
             fs::write(store.join("runtime/current/revision"), rev).unwrap();
             fs::remove_file(pending).unwrap();
@@ -236,9 +239,12 @@ fn build(program: &str, args: &[&str]) {
             if *target == "bootstrap-tools" {
                 fs::write(".tools/ready", "").unwrap();
             }
+            finish(target);
         }
         ("cargo", ["build", "--release", "--locked", "-p", "ac-cli"]) => {
-            assert!(Path::new(".tools/ready").is_file())
+            assert!(Path::new(".tools/ready").is_file());
+            fs::write(".tools/upgrade-stage/release", "").unwrap();
+            finish("release");
         }
         ("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"]) => {
             println!("{}", store.parent().unwrap().join("primary/.git").display())
@@ -252,43 +258,32 @@ fn build(program: &str, args: &[&str]) {
                 "--",
                 "npm",
                 "--prefix",
-                "web",
-                "ci",
-                "--ignore-scripts",
-            ],
-        ) => {
-            writeln!(append(&store.join("calls")), "web-bootstrap").unwrap();
-        }
-        (
-            "npm",
-            [
-                "exec",
-                "--yes",
-                "--package=npm@12.2.3",
-                "--",
-                "npm",
-                "--prefix",
-                ".tools/upgrade-stage/web",
+                prefix,
                 action @ ..,
             ],
         ) => {
+            if *prefix == "web" {
+                assert_eq!(action, ["ci", "--ignore-scripts"]);
+                writeln!(append(&store.join("calls")), "web-bootstrap").unwrap();
+                return;
+            }
+            assert_eq!(*prefix, ".tools/upgrade-stage/web");
             assert!(Path::new(".tools/ready").is_file());
-            let web = Path::new(".tools/upgrade-stage/web");
+            let web = Path::new(prefix);
             let lock = fs::read(web.join("package-lock.json")).unwrap();
             assert_eq!(lock, b"new");
             let installed = web.join("node_modules/installed");
             match action {
                 ["ci", "--ignore-scripts"] => {
-                    if outcome == "dependency" {
-                        exit(1);
-                    }
                     fs::create_dir(web.join("node_modules")).unwrap();
                     fs::write(installed, lock).unwrap();
+                    finish("dependency");
                 }
                 ["run", "workspace"] => {
                     assert_eq!(lock, fs::read(installed).unwrap());
                     assert!(web.join("../vendor/overlord/web/data").is_file());
                     fs::create_dir_all(web.join("dist/workspace")).unwrap();
+                    finish("assets");
                 }
                 _ => panic!("unexpected npm action {args:?}"),
             }
@@ -296,6 +291,7 @@ fn build(program: &str, args: &[&str]) {
         ("ac", ["workspace", "upgrade", target, _, assets, rev]) => {
             assert_eq!(store, Path::new(target));
             assert!(Path::new(assets).is_dir());
+            assert!(Path::new(".tools/upgrade-stage/release").is_file());
             let current = store.join("runtime/current");
             fs::create_dir_all(&current).unwrap();
             fs::write(
@@ -311,6 +307,7 @@ fn build(program: &str, args: &[&str]) {
     }
 }
 
+const READING: &str = r#"[{"screen":"level0","size":"1280x800","file":"level0-1280x800.png","overflow":0,"chrome":"","squares":[],"duplicateThread":false,"boardCounts":[],"smallestControls":[]}]"#;
 fn screen(root: &Path, program: &str, args: &[&str]) {
     match (program, args) {
         ("cargo", ["build", ..]) => {
@@ -319,7 +316,7 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
                 exit(1);
             }
             fs::create_dir_all("target/debug").unwrap();
-            std::os::unix::fs::symlink(root.join("screen-ac"), "target/debug/ac").unwrap();
+            fs::copy(root.join("screen-ac"), "target/debug/ac").unwrap();
         }
         ("npm", ["ci", "--ignore-scripts"]) => (),
         ("npm", ["run", "workspace"]) => {
@@ -329,7 +326,7 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
         ("node", [driver]) => {
             assert_eq!(
                 Path::new(driver),
-                root.join("builtin-checkout/web/look.mjs")
+                root.join("builtin-checkout/web/playwright.config.ts")
             );
             let out = std::path::PathBuf::from(env::var_os("AC_LOOK_OUTDIR").unwrap());
             if root.join("pause-driver").exists() {
@@ -337,9 +334,8 @@ fn screen(root: &Path, program: &str, args: &[&str]) {
                 eprintln!("fixture browser unavailable");
                 exit(1);
             }
-            fs::create_dir_all(&out).unwrap();
-            for file in fs::read_dir(root.join("photos")).unwrap() {
-                let file = file.unwrap();
+            fs::write(env::var_os("AC_LOOK_MEASUREMENTS").unwrap(), READING).unwrap();
+            for file in fs::read_dir(root.join("photos")).unwrap().flatten() {
                 fs::copy(file.path(), out.join(file.file_name())).unwrap();
             }
             if out.ends_with("after") {
@@ -367,7 +363,7 @@ fn main() {
         let dir = path.parent().unwrap();
         return match kind.split_once('-').unwrap().0 {
             "github" => github_cases::run(&kind, dir, &args),
-            "case" => landing_cases::run(&kind, dir, &args),
+            "case" => landing_cases::run(&kind, dir),
             "unit" => unit_cases::run(&kind, dir, &args),
             _ => panic!("unknown fixture {kind}"),
         };
@@ -447,6 +443,13 @@ fn main() {
             fs::write("../ran", env::var("AC_UPGRADE_REVISION").unwrap()).unwrap();
         }
         "systemd-run" => fs::write(path.with_file_name("args"), args.join("\n")).unwrap(),
+        "unit-status"
+            if path
+                .with_file_name("store/runtime/upgrade-pending")
+                .is_file() =>
+        {
+            println!("ActiveState=activating")
+        }
         "unit-status" => println!(
             "LoadState=loaded\nActiveState=active\nSubState=exited\nResult=success\nExecMainStatus=0"
         ),
@@ -462,22 +465,7 @@ fn main() {
                 .code()
                 .unwrap(),
         ),
-        "fake-systemd-run" => {
-            use std::os::unix::process::CommandExt;
-            writeln!(
-                append(&path.with_file_name("launches")),
-                "{}",
-                args.last().unwrap()
-            )
-            .unwrap();
-            #[expect(clippy::zombie_processes, reason = "emulate detached systemd launch")]
-            std::process::Command::new(args[6])
-                .args(&args[7..])
-                .process_group(0)
-                .stdout(std::process::Stdio::null())
-                .spawn()
-                .unwrap();
-        }
+        "fake-systemd-run" => landing_cases::launch(path.parent().unwrap(), &args),
         "gh-response" => {
             let dir = path.parent().unwrap();
             fs::write(dir.join("args"), args.join(" ")).unwrap();

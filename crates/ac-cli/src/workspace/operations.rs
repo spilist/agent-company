@@ -84,14 +84,13 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
     }
     let key = format!("ws-{}", request.key);
     let run = |suffix: &str, command: JournalCommand| -> Result<Value> {
-        Ok(serde_json::to_value(journal::store::apply_in(
-            db,
-            root,
-            &JournalRequest {
-                key: format!("{key}{suffix}"),
-                actor: request.actor.clone(),
-                command,
-            },
+        let request = JournalRequest {
+            key: format!("{key}{suffix}"),
+            actor: request.actor.clone(),
+            command,
+        };
+        Ok(serde_json::to_value(super::lifecycle::record(
+            db, root, &request,
         )?)?)
     };
     let dispatched = match &request.command {
@@ -273,13 +272,12 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             Ok(json!({"thread":thread,"comment":comment,"acknowledged_by":request.actor}))
         }
         Command::Take { task, expected } => {
-            let mut result = run(
-                "",
-                JournalCommand::Claim {
-                    task: task.clone(),
-                    expected: *expected,
-                },
-            )?;
+            super::worker::machines::retire::check_take(db, root, &request.actor)?;
+            let claim = JournalCommand::Claim {
+                task: task.clone(),
+                expected: *expected,
+            };
+            let mut result = run("", claim)?;
             if assigned.is_none() {
                 threads::route(db, task, Some(&request.actor))?;
             }
@@ -295,7 +293,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             commit,
             gate,
         } => {
-            super::delivery::check_report(db, task, &request.actor)?;
+            super::delivery::check_report(db, task, &request.actor, sortie)?;
             let stored = match gate {
                 Some(g) if g.observation.trim().is_empty() => {
                     return Err(format!(
@@ -336,9 +334,14 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
         Command::Wait {
             worker_limit: Some(_),
             ..
-        } => notice::limit(db, request, assigned.as_deref(), at),
+        }
+        | Command::Wait {
+            worker_idle: Some(_),
+            ..
+        } => notice::observation(db, request, assigned.as_deref(), at),
         Command::Wait {
             worker_limit: None,
+            worker_idle: None,
             task,
             expected,
             sortie,
@@ -410,11 +413,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 },
             )
         }
-        Command::ReturnThread {
-            thread,
-            generation,
-            session,
-        } => threads::return_to_main(db, thread, *generation, session),
+        Command::ReturnThread { .. } => threads::return_to_main(db, root, &request.command),
         Command::Assign {
             thread,
             generation,
@@ -488,7 +487,6 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             Ok(json!({"thread":thread,"session":session,"generation": u64::try_from(current)? + 1}))
         }
     };
-    // The first write after the deadline second records the overdue notice for an open promise.
     super::promises::mark_overdue(db, at)?;
     let skip = match &request.command {
         Command::Promise { .. } => Some(request.key.as_str()),

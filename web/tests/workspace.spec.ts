@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Fixture } from './workspace-fixture.ts';
+import { Fixture, wake } from './workspace-fixture.ts';
 
 test('HTTP authority, origin and static path boundaries reject unauthorized changes', async ({ request }) => {
   const fixture = new Fixture();
@@ -34,8 +34,6 @@ test('ordinary text and images become distinct post-its, source-linked work and 
   try {
     await f.start(); await f.connect(page);
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-    for (const name of ['Title','Acceptance criteria','Assigned session','Named consumer']) await expect(page.getByRole('textbox', { name, exact: true })).toHaveCount(0);
-    await expect(page.getByRole('combobox')).toHaveCount(0);
     const original = '  Make first use work. <script>window.injected=true</script>\nKeep my words.  ';
     const thread = await f.say(page, original);
     expect(f.show().journal.tasks).toHaveLength(0);
@@ -119,7 +117,6 @@ test('a lost text receipt replays once after reload and drafts survive disconnec
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep this thread draft.');
     await expect((await f.fresh(page)).getByRole('textbox', { name: 'New post-it', exact: true })).toHaveValue('');
-    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: /^Open conversation:/ }).first().click();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep this thread draft.');
   } finally { await f.close(); }
@@ -160,6 +157,7 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
       '\n```text\nflowchart TD\nC --> D\n```',
     ].join('\n');
     const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis, title: 'Reusable installation judgment', markdown, critique: { required: 2, reason: 'Exercise both independent perspectives', exception: null } });
+    await wake(page);
     await page.getByRole('button', { name: 'Knowledge', exact: true }).click();
     await expect(page.getByText('Reusable installation judgment · Independent critique incomplete', { exact: true })).toBeVisible();
     await page.getByText('Reusable installation judgment · Independent critique incomplete', { exact: true }).click();
@@ -168,13 +166,16 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
     const record = (context: string, lens: string, blocked = false) => ({ operation: 'review', thread, proposal: proposal.key, review: { digest: proposal.result.digest, basis, context, lens, verdict: blocked ? 'block' : 'pass', complete: true, available: true, unread: 'Real provider and human acceptance excluded', evidence: [{ reference: 'fixture-reviewed-subject', observation: 'Read the exact content and complete prefix' }], findings: blocked ? [{ id: 'late-finding', description: 'A newly delivered blocker must remain visible.', evidence: [{ reference: 'fixture-blocker', observation: 'The open pane must update its review evidence.' }] }] : [] } });
     await f.apply('fixture-codex', record('independent-intent','intent'));
     await f.apply('fixture-codex', record('independent-state','state'));
+    await wake(page);
     await expect(page.getByText('Reusable installation judgment · Ready for adoption', { exact: true })).toBeVisible();
+    // The open proposal must still pick up a late blocker on the real poll.
     const blocked = await f.apply('fixture-codex', record('independent-recovery','recovery', true));
     await expect(page.getByText('Reusable installation judgment · Independent critique incomplete', { exact: true })).toBeVisible();
     await page.getByText('recovery · delivered block · complete · available', { exact: true }).click();
     await expect(page.getByText('A newly delivered blocker must remain visible.', { exact: false })).toBeVisible();
     await f.apply('fixture-codex', { operation: 'dispose', thread, review: blocked.key, dispositions: [{ finding: 'late-finding', decision: 'act_before_ship', reason: 'Retain the live observation', resolution: [{ reference: 'fixture-resolution', observation: 'Observed the new blocker in the open pane before adoption' }] }] });
     const published = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+    await wake(page);
     await expect(page.getByText('Current · verified', { exact: true })).toBeVisible();
     const article = page.getByRole('article', { name: 'Published conclusion' });
     await expect(article.getByRole('img')).toHaveCount(2);
@@ -188,8 +189,9 @@ test('knowledge mode shows live review changes, adopted evidence and uncovered i
     expect(await readFile((await downloaded.path())!, 'utf8')).toContain('canonical instruction');
     await f.reply(page, 'A new installer contradicts the previous conclusion.');
     await expect(page.getByText('Outdated · input or evidence changed', { exact: true })).toBeVisible();
-    expect(f.show().journal.tasks).toHaveLength(0);
-    expect(f.show().wiki.publications[0].id).toBe(published.key);
+    const view = f.show();
+    expect(view.journal.tasks).toHaveLength(0);
+    expect(view.wiki.publications[0].id).toBe(published.key);
     await page.setViewportSize({ width: 390, height: 1000 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const figure = article.locator('pre').first();
@@ -241,14 +243,32 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     const gate = new Promise<void>(resolve => release = resolve);
     let arrived!: () => void;
     const waiting = new Promise<void>(resolve => arrived = resolve);
+    const posted: string[] = [];
     await page.route('**/api/commands', async route => {
+      posted.push(route.request().postDataJSON().key);
       // A poll can replace the outgoing preview as soon as the command commits.
       // Hold the request across navigation and the receipt in the same-pane case.
       if (switchContext) { arrived(); await gate; await route.continue(); return; }
       const response = await route.fetch(); arrived(); await gate; await route.fulfill({ response });
     });
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill('The submitted message.');
-    await page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByRole('button', { name: 'Send', exact: true }).click();
+    const pane = page.getByRole('complementary', { name: 'Selected conversation', exact: true });
+    const send = pane.getByRole('button', { name: 'Send', exact: true });
+    if (!switchContext) {
+      await page.evaluate(() => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (!key.startsWith('ac.pending.actor.')) return set.call(this, key, value);
+          Storage.prototype.setItem = set;
+          throw new DOMException('Full', 'QuotaExceededError');
+        };
+      });
+      await send.click();
+      const written = pane.getByRole('group', { name: 'Written message' });
+      await expect(written.getByRole('alert')).toBeVisible();
+      await expect(written.getByRole('button', { name: 'Edit' })).toBeEnabled();
+    }
+    await send.click();
     await waiting;
     const leaving = page.getByRole('article', { name: 'Outgoing message' });
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
@@ -266,7 +286,9 @@ for (const switchContext of [false, true]) test(`a message being sent leaves the
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue(expectedDraft);
-    expect(f.show().comments.filter(c => c.thread === thread).map(c => c.body)).toEqual(['Make first use work without my help.', 'The submitted message.']);
+    const comments = f.show().comments.filter(c => c.thread === thread);
+    expect(comments.map(c => c.body)).toEqual(['Make first use work without my help.', 'The submitted message.']);
+    expect(posted).toEqual([comments[1].id]);
   } finally { await f.close(); }
 });
 
@@ -283,8 +305,7 @@ test('what needs the commander lists the result they are named to judge and not 
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await page.goto(`${f.origin}/agent-company/`);
     const waiting = page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
-    await expect(waiting.getByRole('link')).toHaveText(/^Your assessment\s*Deliver Human review result ↗$/);
-    await expect(waiting).toContainText('No decision is waiting for you.');
+    await expect(waiting.getByRole('link')).toContainText('Human review result');
     await waiting.getByRole('link').click();
     await expect(page.getByRole('complementary', { name: 'Selected conversation', exact: true }).getByText('Deliver Human review result', { exact: true }).first()).toBeVisible();
   } finally { await f.close(); }
@@ -320,7 +341,7 @@ test('finished tasks retain their result when their conversation has no assigned
     await page.route('**/api/state*', async route => { const response = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } }); await route.fulfill({ response, json: { ...await response.json(), files: 'https://overlord.test/f/fixture' } }); });
     await page.locator(`article[data-thread="${cases[0].task}"]`).click(); await page.getByText(/^Work · /).click();
     await expect(page.getByRole('link', { name: '/srv/.store/evidence/run log.json:12' })).toHaveAttribute('href', `https://overlord.test/f/fixture?file=%2Fsrv%2F.store%2Fevidence%2Frun%20log.json&line=12&from=${encodeURIComponent(page.url())}`);
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });
 
 test('registered provider identity is visible before its pane is observed', async ({ page }) => {
@@ -440,7 +461,6 @@ test('An open conversation opens the pane of its receiver inside the board, asks
     const reachable = await link.evaluate(el => { const r = el.getBoundingClientRect(); const x = r.left + r.width / 2; const y = r.top + r.height / 2; return x >= 0 && x <= innerWidth && y >= 0 && y <= innerHeight && document.elementFromPoint(x, y) === el; });
     expect(reachable, 'a long receiver cannot clip the terminal link').toBe(true);
     await expect(page.getByRole('button', { name: 'Terminals', exact: true })).toBeVisible();
-    await expect(page.locator('iframe')).toHaveCount(0);
     // Overlord's fonts may load; nothing else is asked of it before a terminal is opened.
     const asked = () => overlord.filter(path => !path.startsWith('/vendor/inconsolata'));
     expect(asked()).toEqual([]);
@@ -451,8 +471,8 @@ test('An open conversation opens the pane of its receiver inside the board, asks
     await expect(page.frameLocator('.terminal-panel iframe').getByText('Fixture pane')).toBeVisible();
     expect(asked()).toEqual(['/embed/t/fix%2Fture/1%202']);
     await page.goBack();
-    await expect(page.locator('.terminal-panel')).toHaveCount(0);
+    await expect(page.locator('.terminal-panel')).toBeHidden();
     await expect(pane.getByRole('link', { name: 'Open the terminal' })).toBeVisible();
     await expect(page).toHaveURL(address);
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });

@@ -141,21 +141,22 @@ fn go_windows() -> Value {
     json!([{"label":"5h","remaining":70},{"label":"7d","remaining":30},{"label":"month","remaining":50}])
 }
 
+fn try_enter(root: &Path, name: &str) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_ac"))
+        .args(["worker", "enter", name])
+        .env("AC_SLOTS", root.join("slots"))
+        .env("HOME", root.join("wrong"))
+        .env("PATH", "/usr/bin:/bin")
+        .env("TMUX_PANE", "%5")
+        .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/changed")
+        .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/changed-free")
+        .output()
+        .unwrap()
+}
+
 pub(crate) fn enter(root: &Path, home: &Path, cli: &str, name: &str) {
     let tree = root.join("slots/1/tree");
     let files = tree.join(".worker");
-    let enter = || {
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["worker", "enter", name])
-            .env("AC_SLOTS", root.join("slots"))
-            .env("HOME", root.join("wrong"))
-            .env("PATH", "/usr/bin:/bin")
-            .env("TMUX_PANE", "%5")
-            .env("AC_WORKER_MODEL_OPENCODE", "opencode-go/changed")
-            .env("AC_WORKER_FREE_MODEL_OPENCODE", "opencode/changed-free")
-            .output()
-            .unwrap()
-    };
     let store = home.join(".local/share/opencode/opencode.db");
     if cli == "opencode" && store.exists() {
         let db = rusqlite::Connection::open(&store).unwrap();
@@ -167,11 +168,10 @@ pub(crate) fn enter(root: &Path, home: &Path, cli: &str, name: &str) {
             .unwrap();
         };
         change("another");
-        assert!(!enter().status.success());
-        assert!(!files.join(".ac/entered").exists());
+        entry::assert_login_refused(root, name);
         change("account-private");
     }
-    let output = enter();
+    let output = try_enter(root, name);
     assert!(
         output.status.success(),
         "{}",

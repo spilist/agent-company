@@ -197,7 +197,7 @@ impl State {
             return;
         }
         if !replay && (transient || !self.retries.is_empty()) {
-            if retry_full(self.retries.len() as u64, MAX_LINES as u64) {
+            if retry_full(self.retries.len() as u64) {
                 if !self.retry_overflow {
                     eprintln!(
                         "Performance validation backlog exceeded its limit; some incident transitions were not retained"
@@ -216,8 +216,10 @@ impl State {
             }
             let mut current = current.clone();
             current.state = None;
+            current.build = None;
             let previous = previous.cloned().map(|mut row| {
                 row.state = None;
+                row.build = None;
                 Box::new(row)
             });
             self.retries.push(Retry {

@@ -6,9 +6,9 @@
     "node": ">=26.14.0"
   },
   "scripts": {
-    "lint": "node scripts/visual-rules.mjs && oxlint --deny-warnings src tests *.mjs *.ts && rev-dep config run --lint-config",
-    "build": "node build.mjs",
-    "journal": "node journal.mjs",
+    "lint": "node render.ts styles | cargo run --quiet --locked -- docs styles && oxlint --deny-warnings src tests *.ts && rev-dep config run --lint-config",
+    "build": "node render.ts company",
+    "journal": "node render.ts journal",
     "check": "svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "playwright test",
     "workspace": "vite build"

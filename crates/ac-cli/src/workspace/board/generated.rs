@@ -13,6 +13,19 @@ pub fn finished(x: Phase) -> bool {
     }
 }
 
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn phases() -> Vec<Phase> {
+    vec![Phase::Ready, Phase::Running, Phase::Waiting, Phase::Reported, Phase::Accepted, Phase::Cancelled]
+}
+
+/// Terminal phases used by the CLI summary and by its filters on later snapshots.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn finished_phases() -> Vec<Phase> {
+    (&phases()).iter().filter(|&&a| finished(a)).cloned().collect::<Vec<_>>()
+}
+
 /// A configured decision route needs an endpoint and explicit consent.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
@@ -50,6 +63,13 @@ pub fn wip_room(open_count: u64, max_open: u64) -> bool {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn retro_due(last_due: u64, now: u64, period_secs: u64) -> bool {
     (period_secs <= now) && (last_due <= now.saturating_sub(period_secs))
+}
+
+/// Follow directly linked work until it ends, showing an acceptance once.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn retro_action(phase: Phase, fresh_acceptance: bool) -> bool {
+    !finished(phase) || ((phase == Phase::Accepted) && fresh_acceptance)
 }
 
 /// Whether a journal entry was recorded before the interpretation; times are milliseconds and
@@ -491,14 +511,21 @@ pub fn pulse_before(x: Option<u64>, x_1: Option<u64>) -> bool {
 }
 
 /// Who holds a turn: the judge, the session of the task's own conversation for its worker (as on
-/// the waiting list), and nobody named for pickup.
+/// the waiting list), and the routed session for manual pickup.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn turn_who(turn: Turn, judge: &str, session: &Option<String>) -> Option<String> {
+pub fn turn_who(manual: bool, turn: Turn, judge: &str, session: &Option<String>) -> Option<String> {
     match turn {
         Turn::Judge => Some(judge.to_owned()),
         Turn::Worker => session.to_owned(),
-        _ => None,
+        Turn::Pickup => {
+            if manual {
+                session.to_owned()
+            } else {
+                None
+            }
+        }
+        Turn::None => None,
     }
 }
 
@@ -1286,11 +1313,14 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     use crate::test_lean::Case;
     Some(match name {
         "finished" => finished(Case::read(&args[0])).show(),
+        "phases" => phases().show(),
+        "finished_phases" => finished_phases().show(),
         "decision_enabled" => decision_enabled(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "decision_push" => decision_push(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "goal_closed" => goal_closed(&<Vec<Phase>>::read(&args[0])).show(),
         "wip_room" => wip_room(Case::read(&args[0]), Case::read(&args[1])).show(),
         "retro_due" => retro_due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "retro_action" => retro_action(Case::read(&args[0]), Case::read(&args[1])).show(),
         "earlier" => earlier(Case::read(&args[0]), Case::read(&args[1])).show(),
         "frame_current" => frame_current(Case::read(&args[0]), Case::read(&args[1]), &<Vec<Option<u64>>>::read(&args[2])).show(),
         "named" => named(&<String>::read(&args[0]), &<Option<String>>::read(&args[1]), &<Vec<String>>::read(&args[2]), &<Vec<(String, String)>>::read(&args[3])).show(),
@@ -1320,7 +1350,7 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "turn_since" => turn_since(Case::read(&args[0]), Case::read(&args[1])).show(),
         "reopened_at" => reopened_at(Case::read(&args[0]), Case::read(&args[1])).show(),
         "pulse_before" => pulse_before(Case::read(&args[0]), Case::read(&args[1])).show(),
-        "turn_who" => turn_who(Case::read(&args[0]), &<String>::read(&args[1]), &<Option<String>>::read(&args[2])).show(),
+        "turn_who" => turn_who(Case::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2]), &<Option<String>>::read(&args[3])).show(),
         "former_main" => former_main(Case::read(&args[0]), Case::read(&args[1])).show(),
         "accepted_before" => accepted_before(Case::read(&args[0]), Case::read(&args[1])).show(),
         "latest_known" => latest_known(Case::read(&args[0]), Case::read(&args[1])).show(),

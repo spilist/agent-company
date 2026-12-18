@@ -15,18 +15,21 @@ The current workflow already caches Cargo artifacts and package downloads, and L
 
 | Option | Capability and tradeoffs | Evidence |
 |---|---|---|
-| Cache Lake builds, run independent model groups together, and reduce debug information | Retains every check, bounds parallel model groups to three and keeps line-level debug locations. | The initial run spent 36 seconds on Lean and 90 seconds on serial models. |
+| Cache Lake builds, run independent model groups together, and reduce debug information | Retains every check, shares full models and broken variants among four workers and keeps line-level debug locations. | The initial run spent 36 seconds on Lean and 90 seconds on serial models. |
 | Share one Cargo target directory across slots | Reuses more artifacts, but slot cleanup and concurrent builds would share ownership and the hook assumes a local target. | Slot release owns its ignored files and the context hook reads `target/debug/ac`. |
 | Keep the existing serial pipeline | Adds no scheduling or cache machinery, but repeats the measured costs. | The warm run still spent two minutes in TLC under contention. |
 
 ## Local verification
 
+The [runner](../../tools/xtask/main.rs) checks generated files before starting the [independent model and build checks](<reviews/Local Verification.md>).
 On a 36-CPU Linux host, one isolated run spent 276 seconds in the workspace command tests and another 252 seconds in Playwright.
 The local runner builds and checks the web application before overlapping Playwright with the Rust tests.
 Playwright reads the host debug executable and built assets while Cargo targets the explicit host triple in a separate output directory.
 Both runners finish before the native observer rebuilds the shared dashboard.
 Either failure fails verification.
-Ten available CPUs cover the default six Rust test threads and four browser workers.
+The [local budget](<reviews/Local Verification.md#local-test-threads>) reserves four workers for Playwright.
+With at least ten available CPUs, the Rust harness gets the remainder up to twelve threads. This counts test workers. Each can launch more processes.
+With fewer CPUs or an unavailable count, the suites run in sequence with the usual six Rust threads.
 Use an explicit `RUST_TEST_THREADS` setting to keep the suites serial on a constrained host.
 The total includes the work before and after both suites, so adding individual phase times would double count the overlap.
 
@@ -59,12 +62,19 @@ Dropped because observation would not reduce the measured repeated work or slot 
 
 ## Rule placement
 
-This design introduces or changes no decision, transition or selection.
+| Rule | Lives in | Why a model cannot hold it | Remaining test |
+| --- | --- | --- | --- |
+| Browser count, parallel Rust width and whether to overlap the two pairs | [Lean](../../crates/ac-cli/src/docs/spec/Contract.lean) | The [generated functions](../../tools/xtask/generated.rs) run before the project is built | Translation comparison |
+| Observe CPU availability and explicit thread settings, launch and join the suites | Handwritten | The [runner](../../tools/xtask/main.rs) reads OS observations and waits for child processes | [Isolated harness and failure observations](<reviews/Local Verification.md#local-test-threads>) |
 
 ## Recommendation
 
 Reuse Lake artifacts on CI with the Lean toolchain and sources in the key, and leave freshness validation to Lake.
-Run the existing model groups concurrently with distinct metadata and JVM temporary paths and unchanged broken-variant expectations.
+Run the full searches first and let the next free worker take the next model or broken variant. Each run has its own metadata and JVM temporary directory.
+On a shared 36-core host, `cargo xtask model-check` took 69.58 and 77.66 seconds with fixed groups and 39.51 and 42.12 seconds with four workers sharing the work. User CPU stayed between 398 and 429 seconds.
+All four runs observed the same 24 models, state counts and 63 expected invariant violations. This measures the model phase alone, and a hosted runner with fewer cores may differ.
+With warm caches, `cargo xtask test slots` took 13.3 to 13.4 seconds with all eight Lean builds and 4.5 to 4.6 seconds with just its own build and comparison. Both ran the ten process tests.
+A failing broken variant prints TLC's output, and every worker's failure is printed before the run fails.
 Set Cargo development debug information to line tables and report elapsed phase times with the system `time` command.
 The hosted cache service evicts entries under its storage limit; this does not create a shared slot cache.
 Reconsider concurrency if a hosted runner has insufficient memory or measured wall time regresses.

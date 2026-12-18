@@ -5,6 +5,8 @@ use std::fs;
 
 #[path = "serial_queue/helpers.rs"]
 mod helpers;
+#[path = "serial_queue/retired.rs"]
+mod retired;
 use helpers::{handoff_while_waiting, pause, twice, wait, web_trial};
 
 #[test]
@@ -24,7 +26,7 @@ fn exercise_queue(close_first: bool) {
     let bin = root.join("builtin-bin");
     fs::create_dir_all(repo.join("tools")).unwrap();
     fs::create_dir(repo.join("web")).unwrap();
-    fs::write(repo.join("web/look.mjs"), "").unwrap();
+    fs::write(repo.join("web/playwright.config.ts"), "").unwrap();
     fs::write(repo.join("web/package.json"), "{}").unwrap();
     fs::create_dir(&bin).unwrap();
     for file in [
@@ -113,6 +115,7 @@ fn exercise_queue(close_first: bool) {
     }
     w.stop();
     w.start();
+    let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let revision = w.store.join("runtime/current/revision");
     let hold = repo.join(".git/ac-landing-pending");
     // One publication lane: at most one recorded publisher, however many reports wait.
@@ -137,18 +140,16 @@ fn exercise_queue(close_first: bool) {
     for (turn, position) in [0usize, 1, 2, 3, 4, 0, 3].into_iter().enumerate() {
         let report = &reports[position];
         let index = position.saturating_sub(2);
-        wait(&root, "PR creation", || root.join("created").exists());
+        // A new publication may already be recorded when the previous hold disappears.
         let find = || {
             let bytes = fs::read(root.join("created")).ok()?;
-            serde_json::Deserializer::from_slice(&bytes)
+            let pr = serde_json::Deserializer::from_slice(&bytes)
                 .into_iter::<Value>()
-                .flatten()
-                .find_map(|pr| {
-                    let branch = pr["head"].as_str()?.to_owned();
-                    let head = git(&["rev-parse", &format!("origin/{branch}")]);
-                    (git(&["show", "-s", "--format=%P", &head]) == format!("{base} {report}"))
-                        .then_some((branch, head))
-                })
+                .nth(turn)?
+                .ok()?;
+            let branch = pr["head"].as_str()?.to_owned();
+            let head = git(&["rev-parse", &format!("origin/{branch}")]);
+            Some((branch, head))
         };
         wait(&root, "matching integration", || find().is_some());
         let (branch, head) = find().unwrap();
@@ -202,9 +203,7 @@ fn exercise_queue(close_first: bool) {
         if close_first {
             save("ci", json!({"workflow_runs":[]}));
             wait(&root, "no Verify run yet", || {
-                fs::read_to_string(root.join("server.stderr"))
-                    .unwrap_or_default()
-                    .contains(&format!("No Verify pull_request run found for {head}"))
+                log().contains(&format!("No Verify pull_request run found for {head}"))
             });
             assert_eq!(lane(), ["ws-decision-a-report"]);
             let mut closed = pr.clone();
@@ -213,31 +212,13 @@ fn exercise_queue(close_first: bool) {
             save(branch, closed);
             continue;
         }
-        let green = |sha: &str| {
-            save(
-                "original-jobs",
-                json!({"total_count":1,"jobs":[{"name":"verify","run_id":8,"run_attempt":1,"head_sha":sha,"conclusion":"success"}]}),
-            );
-            let original = json!({"id":8,"run_attempt":1,"event":"push","name":"Verify","head_sha":sha,
-                "head_branch":"main","status":"completed","conclusion":"success"});
-            save("main", json!({"workflow_runs":[original]}));
-            save("original", original);
-        };
+        let green = |sha: &str| helpers::green(save, sha);
         green(&base);
         let mut comments = json!([{"id":12,"user":{"login":"spilist"},
             "body":format!("Independent review · Ready\nReviewed head: {head}\nBase: {base}\n\nNo blockers.")}]);
-        save("comments", comments.clone());
         let name = ["decision-a", "decision-b", "first", "second", "third"][position];
-        let task = format!("ws-{name}-task");
-        let task = task.as_str();
-
-        let current = [
-            "ws-decision-a-report",
-            "ws-decision-b-report",
-            "ws-first-report",
-            "ws-second-report",
-            "ws-third-report",
-        ][position];
+        let task: &str = &format!("ws-{name}-task");
+        let current: &str = &format!("ws-{name}-report");
         if turn == 2 {
             // An earlier review names another head: the receipt waits until the new one arrives.
             save(
@@ -245,77 +226,97 @@ fn exercise_queue(close_first: bool) {
                 json!([{"id":12,"user":{"login":"spilist"},
                 "body":"Independent review · Ready\nReviewed head: 0000000000000000000000000000000000000000\nBase: 0000000000000000000000000000000000000000\n\nNo blockers."}]),
             );
-            // A run in flight keeps the lane: no second integration may be published meanwhile.
-            save(
-                "ci",
-                json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":head,
-                "status":"in_progress","conclusion":null,"pull_requests":[pr]}]}),
-            );
-            wait(&root, "CI in flight", || {
-                fs::read_to_string(root.join("server.stderr"))
-                    .unwrap_or_default()
-                    .contains("status in_progress")
-            });
-            assert_eq!(
-                lane(),
-                vec![current.to_owned()],
-                "{}",
-                fs::read_to_string(root.join("server.stderr")).unwrap_or_default()
-            );
+        } else {
+            save("comments", comments.clone());
+        }
+        let clock = (turn == 4).then(|| {
+            for channel in ["comments", "reviews", "inline"] {
+                save(channel, json!([]));
+            }
+            helpers::elapsed(&repo, task, current, report, &head, &base)
+        });
+        let running = |status: &str| helpers::running(save, &head, &pr, status);
+        let pending = || helpers::pending(&root, &head);
+        let check_lane = || {
+            assert_eq!(lane(), vec![current.to_owned()], "{}", log());
             assert_eq!(branches().lines().count(), turn + 1);
+        };
+        let mut prior = None;
+        if matches!(turn, 0 | 2) {
+            if turn == 0 {
+                // Verify keeps the lane even after main approves the current discussion.
+                running("queued");
+                let early = helpers::review(&w, task, &head, None);
+                helpers::judge(&w, task, current, "early", &early);
+                prior = Some(early);
+            }
+            let before = pending();
+            running("in_progress");
+            wait(&root, "CI in flight", || pending() > before);
+            check_lane();
             assert!(!helpers::notified(&w, task, &head), "still waiting for CI");
             helpers::check_wait(&w.show(), task, "Check publication", true);
-            // Fail each read once with Verify still active. A subsequent observation of
-            // the same run proves the holder resumed before anybody else could publish.
+        }
+        let reply = |updated: &mut Value| {
+            updated
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":13,"user":{"login":"worker"},"body":"Follow-up evidence"}));
+            save("comments", updated.clone());
+        };
+        if turn == 0 {
+            reply(&mut comments);
+        }
+        if turn == 2 {
+            // Fail each read once with Verify still active, in pass order. Only the lane holder
+            // runs and a failed pass reads nothing more, so each next failure proves the holder
+            // resumed: a new holder would stop at its own lookup. Verify then succeeds at once: the
+            // review wait below needs that holder past the Verify read, and checks the lane there.
             for prefix in [
-                "actions/workflows/verify.yml/runs?event=pull_request",
-                "pulls/7",
                 "pulls?",
+                "pulls/7",
+                "actions/workflows/verify.yml/runs?event=pull_request",
             ] {
-                let pending = || {
-                    fs::read_to_string(root.join("server.stderr"))
-                        .unwrap_or_default()
-                        .matches("status in_progress")
-                        .count()
-                };
-                let before = pending();
                 fs::write(root.join("staging"), prefix).unwrap();
                 fs::rename(root.join("staging"), root.join("fail-read")).unwrap();
                 wait(&root, "failed GitHub read", || {
                     root.join("read-failed").exists()
                 });
                 fs::remove_file(root.join("read-failed")).unwrap();
-                wait(&root, "same Verify run resumed", || pending() > before);
-                assert_eq!(lane(), vec![current.to_owned()]);
-                assert_eq!(branches().lines().count(), turn + 1);
             }
         }
+        // The supervisor prints a hold only when it changes; pending CI never shows this one.
+        let missing = || log().matches("No complete Independent review").count();
+        let reviewed = missing();
         save(
             "jobs",
-            json!({"total_count":2,"jobs":[{"name":"verify","head_sha":head,"conclusion":"success",
-            "steps":[{"name":format!("Record tree for PR #7 base {base} merge {merged}"),"conclusion":"success"},{"name":format!("Verified tree {tree}"),"conclusion":"success"}]},
-            {"name":"docs","head_sha":head,"conclusion":"success"}]}),
+            json!({"total_count":2,"jobs":[{"name":"verify","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success",
+            "steps":[{"name":format!("Record tree for PR #7 base {base} merge {merged}"),"status":"completed","conclusion":"success"},
+            {"name":format!("Verified tree {tree}"),"status":"completed","conclusion":"success"}]},
+            {"name":"docs","run_id":9,"run_attempt":1,"head_sha":head,"status":"completed","conclusion":"success"}]}),
         );
-        save(
-            "ci",
-            json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":head,
+        let verified = || {
+            save(
+                "ci",
+                json!({"workflow_runs":[{"id":9,"run_attempt":1,"event":"pull_request","name":"Verify","head_sha":head,
             "status":"completed","conclusion":"success","pull_requests":[pr]}]}),
-        );
+            )
+        };
+        // One wrong snapshot, then a fresh verified merge on the replacement base.
+        if turn == 6 {
+            pause(&w, task, "pause-merge", "worker-b");
+            web_trial(&root, &repo, &merged, &head, verified);
+        } else {
+            if turn == 3 {
+                git(&["push", "origin", &format!("+{head}:refs/pull/7/merge")]);
+            }
+            verified();
+        }
         if turn == 2 {
             // The next external review has not arrived. The lane must stay with this report;
             // releasing it here would publish a second integration on the same base.
-            wait(&root, "review pending", || {
-                fs::read_to_string(root.join("server.stderr"))
-                    .unwrap_or_default()
-                    .contains("No complete Independent review")
-            });
-            assert_eq!(
-                lane(),
-                vec![current.to_owned()],
-                "{}",
-                fs::read_to_string(root.join("server.stderr")).unwrap_or_default()
-            );
-            assert_eq!(branches().lines().count(), turn + 1);
+            wait(&root, "review pending", || missing() > reviewed);
+            check_lane();
             save("comments", comments.clone());
         }
         let mut closed = pr.clone();
@@ -326,37 +327,26 @@ fn exercise_queue(close_first: bool) {
             "commit",
             json!({"sha":merged,"tree":{"sha":tree},"parents":[{"sha":base},{"sha":head}]}),
         );
-        if index == 1 {
-            git(&["push", "origin", &format!("+{head}:refs/pull/7/merge")]);
-        }
         if turn == 3 {
             failed_screen_head = Some(head.clone());
             wait(&root, "screen failure yields", || {
-                fs::read_to_string(root.join("server.stderr"))
-                    .unwrap_or_default()
-                    .contains("differ from Verify")
+                log().contains("differ from Verify")
             });
             assert!(!hold.exists() && !root.join("sent").exists());
             continue;
         }
-        if turn == 6 {
-            pause(&w, task, "pause-merge", "worker-b");
-        }
-        if index == 1 {
-            web_trial(&root, &repo, &merged);
-        }
+        let review = helpers::review(&w, task, &head, prior.as_ref());
         if turn <= 2 {
-            // External review has arrived, but main has yet to interpret it.
-            wait(&root, "main review pending", || {
-                w.show()["comments"].as_array().unwrap().iter().any(|c| {
-                    c["thread"] == task && c["id"].as_str().unwrap().starts_with("review-needed-")
-                })
-            });
             assert_eq!(lane(), vec![current.to_owned()]);
             assert_eq!(branches().lines().count(), turn + 1);
+            assert!(!root.join("sent").exists());
         }
         assert!(!helpers::notified(&w, task, &head), "undecided");
-        helpers::judge(&w, task, current, &head, turn == 5);
+        if clock.is_some() {
+            helpers::judge_silence(&w, task, current, &review);
+        } else {
+            helpers::judge(&w, task, current, &head, &review);
+        }
         if position < 2 {
             // Turn 5 parks decision-a again on the new base; decision-b's hold keeps it unpublished.
             helpers::parked(&mut w, &root, turn.min(1) + 1, turn == 1, task, &head);
@@ -383,40 +373,41 @@ fn exercise_queue(close_first: bool) {
             assert_eq!(screens["photos"].as_array().unwrap().len(), 12);
         }
         if turn == 6 {
-            comments
-                .as_array_mut()
-                .unwrap()
-                .push(json!({"id":13,"user":{"login":"worker"},"body":"Follow-up evidence"}));
-            save("comments", comments.clone());
+            reply(&mut comments);
         }
         wait(&root, "old push held", || {
-            fs::read_to_string(root.join("server.stderr"))
-                .unwrap_or_default()
-                .contains(&format!("No matching Verify push run for {merged}"))
+            log().contains(&format!("No matching Verify push run for {merged}"))
         });
         assert!(hold.exists());
         assert_ne!(fs::read_to_string(&revision).ok(), Some(merged.clone()));
         assert!(lane().len() <= 1, "one publication lane: {:?}", lane());
         let sent: Value = serde_json::from_slice(&fs::read(root.join("sent")).unwrap()).unwrap();
         assert_eq!(sent["sha"], head);
+        if clock.is_some() {
+            save("inline", json!([{"id":42}]));
+        }
         green(&merged);
+        if let Some(path) = clock {
+            twice(&root, "inline-reads");
+            assert!(!path.exists());
+            assert!(!w.store.join("landing-install.json").exists());
+            let prior = serde_json::from_slice::<Value>(&fs::read(&hold).unwrap()).unwrap();
+            save("comments", comments.clone());
+            let late = helpers::review(&w, task, &head, Some(&prior["review"]));
+            assert!(
+                late["reference"]
+                    .as_str()
+                    .unwrap()
+                    .contains("issuecomment-12")
+            );
+            assert!(!w.store.join("landing-install.json").exists());
+            helpers::judge(&w, task, current, "late", &late);
+        }
         if turn == 6 {
-            let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
             let reason = "Installation decision no longer clear";
             let original = fs::read(&hold).unwrap();
             let prior = &serde_json::from_slice::<Value>(&original).unwrap()["review"];
-            let evidence: Value = super::until("updated discussion notice", || {
-                w.show()["comments"].as_array()?.iter().find_map(|c| {
-                    if c["thread"] != task || !c["id"].as_str()?.starts_with("review-needed-") {
-                        return None;
-                    }
-                    let current: Value = serde_json::from_str(
-                        c["body"].as_str()?.split_once("docs/Landing.md for ")?.1,
-                    )
-                    .ok()?;
-                    (&current != prior).then_some(current)
-                })
-            });
+            let evidence = helpers::review(&w, task, &head, Some(prior));
             assert!(!w.store.join("landing-install.json").exists());
             assert_eq!(fs::read(&hold).unwrap(), original);
             let decide = |key: &str, verdict: &str| {
@@ -435,10 +426,15 @@ fn exercise_queue(close_first: bool) {
             assert!(!w.store.join("landing-install.json").exists() && hold.exists());
             decide("late-block", "blocker");
             w.apply("clear-install", "commander", json!({"operation":"withdraw_question","thread":helpers::elsewhere(&w),"question":"pause-install","reason":"Settled"}));
+            fs::write(root.join("polls"), "").unwrap();
+            twice(&root, "polls");
+            assert!(!root.join("launches").exists());
             wait(&root, "late main blocker", || {
                 log().contains("Installation review held")
             });
             assert!(!w.store.join("landing-install.json").exists() && hold.exists());
+            let activating = root.join("unit-status.fixture");
+            fs::write(&activating, "unit-activating").unwrap();
             decide("resolve-block", "pass");
             assert_eq!(log().matches(reason).count(), 1);
             wait(&root, "installation reserved", || {
@@ -450,11 +446,13 @@ fn exercise_queue(close_first: bool) {
             // An unrelated superseded report must not prevent the owner from completing.
             db.execute("INSERT INTO landing_progress(task,report,status) VALUES('superseded','old','active')", []).unwrap();
             assert!(hold.exists() && w.store.join("landing-install.json").exists());
+            retired::offer(&root, &repo);
             comments
                 .as_array_mut()
                 .unwrap()
                 .push(json!({"id":14,"user":{"login":"worker"},"body":"After launch"}));
             save("comments", comments);
+            fs::remove_file(activating).unwrap();
             w.start();
             wait(&root, "installed receipt", || !hold.exists());
             let saved: String = db
@@ -474,7 +472,7 @@ fn exercise_queue(close_first: bool) {
         assert_eq!(serde_json::from_slice::<Value>(&requests).unwrap(), sent);
         let launches = fs::read_to_string(root.join("launches")).unwrap();
         assert_eq!(launches.lines().collect::<Vec<_>>(), [merged.as_str()]);
-        for file in ["created", "sent", "launches"] {
+        for file in ["sent", "launches"] {
             fs::remove_file(root.join(file)).unwrap();
         }
         base = merged;
@@ -485,6 +483,7 @@ fn exercise_queue(close_first: bool) {
             && repo.join("third").exists()
     );
     assert!(!repo.join("manual").exists());
+    retired::check(&root);
     let view = w.show();
     helpers::check_wait(&view, "ws-first-task", "Awaiting judgement", false);
     helpers::check_repair(&w);

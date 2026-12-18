@@ -1,19 +1,11 @@
 use super::Workspace;
+use super::delivery::worker::{AGENT, STARTER};
 use super::delivery::{Overlord, pane, until};
+use super::seat_loop;
 use serde_json::{Value, json};
 use std::{os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 const TASK: &str = "ws-request-task";
-const STARTER: &str = "z-main";
-const AGENT: &str = "#!/bin/sh\npwd > seen\nprintf '%s\\n' \"$@\" >> seen\nenv | cut -d= -f1 > seen.env\nn=0\nwhile [ ! -e go ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\nexit 7\n";
-
-fn git(project: &Path, args: &[&str]) {
-    let identity = ["-c", "user.name=F", "-c", "user.email=f@example.test"];
-    let mut git = Command::new("git");
-    git.arg("-C").arg(project).args(identity).args(args);
-    assert!(git.status().unwrap().success());
-}
-
 #[test]
 fn the_controller_starts_one_worker_for_a_ready_task_and_it_reports_without_main() {
     discovery::pickup("codex", false);
@@ -36,76 +28,13 @@ fn pickup_through(
 ) {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
-    let project = root.join("project");
-    std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
-    );
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(
-        root.join("repositories.json"),
-        json!({"ac": project}).to_string(),
-    )
-    .unwrap();
-    std::fs::create_dir(root.join("codex-home")).unwrap();
-    std::fs::write(
-        root.join("codex-home/auth.json"),
-        json!({"tokens":{"account_id":"account-private"}}).to_string(),
-    )
-    .unwrap();
-    std::fs::write(
-        root.join("agents.json"),
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
+    seat_loop::project(&root);
     let stand = Overlord::start(&w, vec![]);
     if discover {
         discovery::install(&root, &stand, cli);
     }
     w.start();
-    w.apply(
-        "starter",
-        "commander",
-        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
-    );
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(STARTER)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    w.apply(
-        "request",
-        "commander",
-        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
-    );
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "manage",
-        "commander",
-        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
-    );
-    w.apply(
-        "commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
-    );
-    w.apply(
-        "bind",
-        STARTER,
-        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
+    seat_loop::ready_task(&w);
     w.apply(
         "other",
         "commander",
@@ -130,11 +59,7 @@ fn pickup_through(
     );
     before_enable(&mut w, &stand);
     if w.show()["seat"]["enabled"] == false {
-        w.apply(
-            "seat-on",
-            "commander",
-            json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
-        );
+        seat_loop::enable(&w);
     }
     let (_created, record) = super::delivery::worker_helpers::worker_record(&stand, TASK);
     assert_eq!(record["agent"], cli);
@@ -215,98 +140,60 @@ fn pickup_through(
 fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();
-    let project = root.join("project");
-    std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(root.join("bin")).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
-    );
-    std::fs::write(root.join("bin/codex"), AGENT).unwrap();
-    std::fs::set_permissions(root.join("bin/codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    std::fs::write(
-        root.join("repositories.json"),
-        json!({"ac": project}).to_string(),
-    )
-    .unwrap();
-    std::fs::create_dir(root.join("codex-home")).unwrap();
-    std::fs::write(
-        root.join("codex-home/auth.json"),
-        json!({"tokens":{"account_id":"account-private"}}).to_string(),
-    )
-    .unwrap();
+    let project = seat_loop::project(&root);
     let agents = root.join("agents.json");
-    std::fs::write(
-        &agents,
-        json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":true}])
-            .to_string(),
-    )
-    .unwrap();
-    std::fs::write(root.join("seat-enabled"), "").unwrap();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
     std::fs::write(
         &agents,
         json!([{"agent":"codex","account":"codex:1a40d318853e04e906f7","enabled":false}])
             .to_string(),
     )
     .unwrap();
+    // A claim that skips an unpreparable slot 1 adds its note after the tick's own reason; the
+    // outage's ticks fail before claiming, so the note stays until the reason is read.
+    let first = root.join("slots/1");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::set_permissions(&first, PermissionsExt::from_mode(0o500)).unwrap();
+    let slot = |args: &[&str]| -> Value {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ac"));
+        command
+            .arg("slot")
+            .args(args)
+            .env("AC_SLOTS", root.join("slots"))
+            .env("AC_SLOT_COUNT", "5");
+        serde_json::from_slice(&command.output().unwrap().stdout).unwrap()
+    };
+    let probe = slot(&["claim", project.to_str().unwrap(), "probe"]);
+    assert_eq!(probe["slot"], 2);
+    slot(&["release", probe["token"].as_str().unwrap(), "--discard"]);
+    std::fs::set_permissions(&first, PermissionsExt::from_mode(0o700)).unwrap();
     let stand = Overlord::start(&w, vec![]);
     w.start();
-    w.apply(
-        "starter",
-        "commander",
-        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
-    );
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(STARTER)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    w.apply(
-        "request",
-        "commander",
-        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
-    );
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "manage",
-        "commander",
-        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
-    );
-    w.apply(
-        "commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
-    );
-    w.apply(
-        "bind",
-        STARTER,
-        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
-    w.apply(
-        "seat-on",
-        "commander",
-        json!({"operation":"seat_loop","enabled":true,"skip":[],"reason":"Turn it on","expected":0}),
-    );
+    seat_loop::ready_task(&w);
+    seat_loop::enable(&w);
     std::thread::sleep(std::time::Duration::from_secs(7));
     assert!(stand.posts(201).is_empty(), "no window during the outage");
     let db = rusqlite::Connection::open(w.store.join("worker-resume.sqlite")).unwrap();
-    let count: Option<i64> = db
-        .query_row("SELECT count FROM attempts WHERE task=?1", [TASK], |r| {
-            r.get(0)
-        })
-        .ok();
-    assert_eq!(count, Some(0), "pre-slot failure refunded: {count:?}");
-    let reason = w.show()["seat"]["reason"].as_str().unwrap_or("").to_owned();
+    let (count, backoff, cooldown): (i64, String, String) = db
+        .query_row(
+            "SELECT count, datetime(deadline,'unixepoch'),
+                    datetime(json_extract(value,'$.deadline'),'unixepoch')
+             FROM attempts JOIN retry_after USING(task)
+             JOIN seat_state ON key='backoff:' || task WHERE task=?1",
+            [TASK],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(count, 0, "pre-slot failure refunded");
+    let view = w.show();
+    let reason = view["seat"]["reason"].as_str().unwrap();
     assert!(
-        reason.starts_with("backoff until ") || reason.starts_with("cooldown until "),
-        "waiting names its deadline: {reason}"
+        reason.starts_with(&format!("backoff until {backoff} (at "))
+            || reason.starts_with(&format!("cooldown until {cooldown} after: No ")),
+        "waiting names its deadline and the failure behind it: {reason}"
+    );
+    assert!(
+        reason.ends_with(" UTC). Slot 1 failed its last preparation"),
+        "{reason}"
     );
     std::fs::write(
         &agents,
@@ -326,6 +213,8 @@ fn a_momentary_cli_outage_refunds_instead_of_sunsetting_the_task() {
         !created["record"].as_str().unwrap().is_empty(),
         "same task starts after the outage heals"
     );
+    let reason = w.show()["seat"]["reason"].as_str().unwrap().to_owned();
+    assert!(!reason.contains("failed its last preparation"), "{reason}");
     w.apply(
         "seat-skip",
         "commander",
@@ -361,42 +250,7 @@ fn an_unskipped_cli_returns_after_a_failed_file_replacement() {
     std::fs::write(root.join("resume-enabled"), "").unwrap();
     let _stand = Overlord::start(&w, vec![]);
     w.start();
-    w.apply(
-        "starter",
-        "commander",
-        json!({"operation":"register","session":STARTER,"engine":"claude","provider_session":"main","label":STARTER}),
-    );
-    assert!(
-        Command::new(env!("CARGO_BIN_EXE_ac"))
-            .args(["workspace", "key"])
-            .arg(&w.store)
-            .arg(STARTER)
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
-    w.apply(
-        "request",
-        "commander",
-        json!({"operation":"open","title":"Seat work","body":"Take it.","requirements":"Reports.","consumer":"commander","session":null}),
-    );
-    let source = w.show()["comments"][0]["source"].clone();
-    w.apply(
-        "manage",
-        "commander",
-        json!({"operation":"grant","session":STARTER,"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main manages"}),
-    );
-    w.apply(
-        "commission",
-        "commander",
-        json!({"operation":"commission","role":"main","sessions":[STARTER],"scope":{"kind":"company"},"capabilities":["manage","work"],"source":source,"reason":"Main owns returned conversations"}),
-    );
-    w.apply(
-        "bind",
-        STARTER,
-        json!({"operation":"bind","commission":"commission","generation":0,"session":STARTER,"reason":"Main is active","evidence":[{"reference":"fixture","observation":"Main is registered"}]}),
-    );
+    seat_loop::ready_task(&w);
     w.apply(
         "seat-skip",
         "commander",

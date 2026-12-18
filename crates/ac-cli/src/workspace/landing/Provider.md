@@ -1,12 +1,14 @@
 For ac, follow the [landing guide](../../../../../docs/Landing.md).
 With the built-in GitHub provider and `spilist/agent-company`, the [supervisor](supervisor.rs) selects the [serial queue](serial.rs) in process.
 Only explicit queue reports enter it.
-It uses the external Ready review on the integration, the manual Verify and screen gates and the primary checkout with a detached installer.
+It uses the external Ready review or the [queue silence interval](../../../../../docs/Landing.md#queue-silence-interval) on the integration.
+Both paths use the manual Verify and screen gates and the primary checkout with a detached installer.
 On a main handoff the supervisor recovers an existing review only when its author was main at write time and the exact request and authenticated receipt agree.
 A verified integration waiting solely for a missing main installation choice produces one main-only report notice for the task, report, head and base.
 The [installation notice investigation](<../../../../../docs/design/reviews/Installation Notice.md>) records the evidence required at selection and delivery.
 The [handoff test](<../../../../../docs/design/reviews/Landing Review Replay.md>) checks duplicate comments and fence release during an open decision.
 The [queue review](<../../../../../docs/design/reviews/Serial Landing.md>) covers ordering and recovery.
+The queue [closes](retire.rs) an integration it superseded once the report's commit is on main.
 
 ## Other repositories and external providers
 
@@ -27,7 +29,7 @@ A queue provider declares `mode: "queue"`, `queue_policy_verified`, `queue_state
 
 The built-in GitHub adapter is opt-in: set `AC_LANDING_PROVIDER=builtin:github`, `AC_LANDING_GITHUB_REPO=OWNER/REPOSITORY`, `AC_LANDING_GITHUB_SLUG`, `AC_LANDING_GITHUB_CHECKOUT`, `AC_LANDING_MANAGED_INSTALL=1`, and `AC_LANDING_REVIEW_CMD`, alongside the current main credential and workspace store. `AC_LANDING_REVIEW_CMD` names one non-interactive reviewer executable (for example a `muse`/`codex exec` wrapper); it receives requirements, evidence and diff as JSON on stdin, has up to 55 seconds, and returns `{"verdict":"pass"|"blocker"|"unknown","detail":...,"conditions":[{"condition":...,"verdict":...,"basis":...}]}` on stdout. Set `AC_LANDING_PROVIDER_SECONDS=60` when the reviewer needs more than the default 30 seconds. Without it the adapter reports `unknown` (검토 없음) and never merges. The `main_state` operation returns the red-main reading without a report, and the supervisor refreshes that reading every cycle. The adapter also requires the [main review decision](../../../../../docs/Landing.md#review-decision) for the exact GitHub discussion.
 It checks the latest report-bound main comment against fresh evidence on observation and again before merge.
-A missing review or an unreadable response holds the merge.
+A missing review or an unreadable response [holds the merge](<../../../../../docs/design/reviews/Unanswered Reviews.md>) even after the other reviewer passes.
 An outstanding decision produces a `review_request` report notice for main.
 Either blocker wins, and both reviewers must pass.
 It merges the exact reported head without an update round and reads workflow runs for that exact head plus the last on-main push. A changed head waits for reconciliation. Cancelled, startup and timeout runs rerun once on the same head; test failures report without a rerun; a failure only on already-failing-on-main jobs waits for main to go green. Conflicts and confirmed merge rejections name the owner's copy at most three times; a review blocker names the needed observed claim at most twice. A red main freezes merges. Merge is conditional on the head, and installation uses the observed merged commit. An uncertain merge or install retains the fence for reconciliation. Tests use fake GitHub and an isolated installation; production must be reviewed before enabling it.

@@ -1,6 +1,6 @@
 use super::{Result, types::*};
 use crate::{
-    journal,
+    journal::{self, types::Task},
     workspace::{board::generated as board, generated, operations::nonblank, types::Request},
 };
 use rusqlite::{Connection, params};
@@ -30,46 +30,23 @@ use super::super::landing::oid;
 /// conversation is about a task whose latest report carries one. `None` means no head is
 /// expected (document-only work or a report without a commit). A new head therefore
 /// retires the old review even when the proposal itself is unchanged.
-fn task_of(db: &Connection, proposal: &Proposal) -> Result<Option<journal::types::Task>> {
+fn task_of(db: &Connection, proposal: &Proposal) -> Result<Option<Task>> {
     let target = crate::workspace::threads::target(db, &proposal.thread)?;
     let crate::workspace::types::Target::Task { id } = target else {
         return Ok(None);
     };
-    Ok(journal::store::load::<journal::types::Task>(
-        db,
-        "SELECT document FROM tasks WHERE id=?1",
-        &id,
-    )
-    .ok())
+    Ok(super::task(db, &id).ok())
 }
-fn expected_commit(db: &Connection, proposal: &Proposal) -> Result<Option<String>> {
-    let Some(task) = task_of(db, proposal)? else {
-        return Ok(None);
-    };
-    let latest = task
-        .latest_report
+
+fn expected_commit<'a>(proposal: &Proposal, task: Option<&'a Task>) -> Option<&'a String> {
+    let task = task?;
+    let commit = |id: &String| task.reports.iter().find(|r| &r.id == id)?.commit.as_ref();
+    task.latest_report
         .as_ref()
-        .and_then(|id| task.reports.iter().find(|r| &r.id == id))
-        .and_then(|r| r.commit.clone());
-    if latest.is_some() {
-        return Ok(latest);
-    }
-    // No latest commit (gitless report or none yet): fall back to the basis report, still None.
-    let Some(basis) = proposal.basis.as_ref() else {
-        return Ok(None);
-    };
-    let Some(task_basis) = basis.task.as_ref() else {
-        return Ok(None);
-    };
-    let Some(report_id) = task_basis.report.as_ref() else {
-        return Ok(None);
-    };
-    Ok(task
-        .reports
-        .iter()
-        .find(|r| &r.id == report_id)
-        .and_then(|r| r.commit.clone()))
+        .and_then(commit)
+        .or_else(|| commit(proposal.basis.as_ref()?.task.as_ref()?.report.as_ref()?))
 }
+
 fn unresolved(entry: &RecordedReview) -> bool {
     entry.review.findings.iter().any(|f| {
         let settled = entry.dispositions.iter().find(|d| d.finding == f.id);
@@ -92,35 +69,25 @@ fn blocking(entry: &RecordedReview) -> bool {
 fn receipt_key(review: &Review) -> Option<&str> {
     review.receipt.as_deref().map(str::trim)
 }
-fn eligible(proposal: &Proposal, entry: &RecordedReview, want: &Option<String>) -> bool {
+fn eligible(proposal: &Proposal, entry: &RecordedReview, want: Option<&String>) -> bool {
     let review = &entry.review;
-    let credited = review.complete && review.available && evidence(&review.evidence);
-    let commit_matches = match (want, review.commit.as_ref()) {
-        (Some(want), Some(got)) => got == want,
-        (Some(_), None) => false,
-        (None, None) => true,
-        (None, Some(_)) => false,
-    };
-    let receipt_present = receipt_key(review).is_some_and(|r| !r.is_empty());
-    // A receipt is required only where a head is expected; gitless work keeps its old rule.
-    let receipt_ok = if want.is_some() {
-        receipt_present
-    } else {
-        true
-    };
-    generated::review_eligible(
-        proposal.digest == review.digest && proposal.basis.as_ref() == Some(&review.basis),
-        !proposal.author_context.is_empty() && proposal.author_context != review.context,
-        review.complete && evidence(&review.evidence),
-        review.available && review.verdict != Verdict::Defer,
-        review
+    generated::review_eligible(&generated::ReviewFacts {
+        subject: proposal.digest == review.digest && proposal.basis.as_ref() == Some(&review.basis),
+        independent: !proposal.author_context.is_empty()
+            && proposal.author_context != review.context,
+        complete: review.complete && evidence(&review.evidence),
+        available: review.available && review.verdict != Verdict::Defer,
+        disposed: review
             .findings
             .iter()
             .all(|f| entry.dispositions.iter().any(|d| d.finding == f.id)),
-        blocking(entry),
-    ) && generated::review_bound(credited, commit_matches, receipt_ok)
+        blockers: blocking(entry),
+        commit_matches: want == review.commit.as_ref(),
+        expects_head: want.is_some(),
+        receipt_present: receipt_key(review).is_some_and(|r| !r.is_empty()),
+    })
 }
-pub fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> {
+fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> {
     let mut entries: Vec<RecordedReview> = journal::store::query(
         db,
         "SELECT document FROM workspace_reviews WHERE proposal=?1 ORDER BY rowid",
@@ -146,7 +113,7 @@ pub fn recorded(db: &Connection, proposal: &str) -> Result<Vec<RecordedReview>> 
 fn credited<'a>(
     proposal: &Proposal,
     entries: impl IntoIterator<Item = &'a RecordedReview>,
-    want: &Option<String>,
+    want: Option<&String>,
 ) -> Vec<&'a RecordedReview> {
     let mut receipts = HashSet::new();
     let mut contexts = HashSet::new();
@@ -165,18 +132,30 @@ fn credited<'a>(
         .collect()
 }
 pub fn ready(db: &Connection, proposal: &Proposal) -> Result<bool> {
-    let Some(critique) = &proposal.critique else {
+    if proposal.critique.is_none() {
         return Ok(false);
+    }
+    Ok(assessed(db, proposal, task_of(db, proposal)?.as_ref())?.0)
+}
+
+/// Read the history once so the proposal and its status use the same rows.
+pub(super) fn assessed(
+    db: &Connection,
+    proposal: &Proposal,
+    task: Option<&Task>,
+) -> Result<(bool, Vec<RecordedReview>)> {
+    let Some(critique) = &proposal.critique else {
+        return Ok((false, recorded(db, &proposal.id)?));
     };
     selection(critique)?;
     let entries = recorded(db, &proposal.id)?;
-    let want = expected_commit(db, proposal)?;
-    let blockers = entries.iter().any(blocking);
-    Ok(generated::review_ready(
+    let want = expected_commit(proposal, task);
+    let ready = generated::review_ready(
         u64::from(critique.required),
-        credited(proposal, &entries, &want).len() as u64,
-        blockers,
-    ))
+        credited(proposal, &entries, want).len() as u64,
+        entries.iter().any(blocking),
+    );
+    Ok((ready, entries))
 }
 /// The status one report card shows for its own commit, from the reviews recorded with exactly
 /// that commit on the proposals of the task's conversations, and the receipt of the first credited one.
@@ -188,7 +167,6 @@ pub fn report_status(
     let Some(commit) = commit else {
         return (board::review_status(false, false, false, false), None);
     };
-    let want = Some(commit.clone());
     let (mut blocked, mut delivered_block, mut covered, mut receipt) = (false, false, false, None);
     for (proposal, all) in proposals {
         // A finding left unresolved on any head or plan of the task blocks every card.
@@ -200,7 +178,7 @@ pub fn report_status(
         // A stored block without findings cannot be settled, so it holds only its own head.
         blocked |= entries.iter().any(|e| blocking(e));
         delivered_block |= entries.iter().any(|e| e.review.verdict == Verdict::Block);
-        let credited = credited(proposal, *all, &want);
+        let credited = credited(proposal, *all, Some(commit));
         let needed = proposal
             .critique
             .as_ref()
@@ -258,8 +236,9 @@ pub fn record(
             return Err("A review receipt must point to this review's own saved result, which no other review of the proposal cites".into());
         }
     }
-    let want = expected_commit(db, proposal)?;
-    let named = match (&review.commit, task_of(db, proposal)?) {
+    let task = task_of(db, proposal)?;
+    let want = expected_commit(proposal, task.as_ref());
+    let named = match (&review.commit, &task) {
         (Some(commit), Some(task)) => task
             .reports
             .iter()
@@ -268,7 +247,7 @@ pub fn record(
     };
     if !generated::review_commit_recordable(
         review.commit.is_some(),
-        review.commit.is_some() && review.commit == want,
+        review.commit.is_some() && review.commit.as_ref() == want,
         named,
     ) {
         return Err("Review commit names a head that a later report replaced".into());
@@ -296,7 +275,7 @@ pub fn record(
         ],
     )?;
     Ok(
-        serde_json::json!({"review":request.key,"eligible":eligible(proposal,&entry,&want),"ready":ready(db,proposal)?}),
+        serde_json::json!({"review":request.key,"eligible":eligible(proposal,&entry,want),"ready":ready(db,proposal)?}),
     )
 }
 pub fn dispose(

@@ -22,7 +22,7 @@ def tableHead (columns : List String) : String :=
   "| " ++ String.intercalate " | " columns ++ " |\n|" ++ String.join (columns.map fun _ => "---|") ++ "\n"
 
 def designBody : String :=
-  "Describe the problem, affected consumer, and constraints that make this decision necessary.\n\n" ++
+  "State the required consumer outcome, constraints and proof obligation. Even for test-only changes, trace the rule to execution through generation or checked correspondence.\n\n" ++
   s!"## {practiceSection}\n\nStart with the existing implementation, what you can reuse and what that lets you delete.\n" ++
   "If reuse fails, show the gap or where you looked and found nothing.\n\n" ++
   "## Comparison\n\nCompare the proposal with at least " ++ toString minimumAlternatives ++
@@ -30,12 +30,12 @@ def designBody : String :=
   tableHead comparisonColumns ++ "| Proposal | | |\n" ++
   String.join ((List.range minimumAlternatives).map fun i => s!"| Alternative {i + 1} | | |\n") ++
   s!"\n## {smallerSection}\n\nName the smaller approach that was tried or considered and why it was dropped.\n\n" ++
-  s!"## {rulesSection}\n\nGive one row per decision, transition or selection this design introduces or changes.\n" ++
-  s!"Decisions live in Lean and concurrency in TLA+; a {handwrittenHome} row says why a model cannot hold the rule and which test remains.\n" ++
+  s!"## {rulesSection}\n\nGive one row per new or changed decision, transition or selection.\n" ++
+  s!"Name the Lean theorem for a decision or the TLA+ property and bounds for concurrency. For {handwrittenHome}, explain the model gap and name the test.\n" ++
   s!"When there is none, replace the table with the line `{noRulesStatement}`\n\n" ++
   tableHead ruleColumns ++ s!"| | {homeNames} | | |\n" ++
-  "\n## Recommendation\n\nExplain the choice and the assumption most likely to change it; link the original request and relevant decisions.\n\n" ++
-  "## Acceptance\n\nFrom the original request, name a wrong outcome that would still meet the written conditions.\nDescribe the smallest observation that rules it out for the consumer.\n"
+  "\n## Recommendation\n\nExplain the choice and the assumption most likely to change it. Link the original request and relevant decisions.\n\n" ++
+  "## Acceptance\n\nWhich violation of the original request could still pass? Remove covered checks and show what catches the same fault before and after.\nFor each retained or new handwritten test, show the smallest real execution that exposes a fault the others miss.\n"
 
 def designTemplate : String :=
   "---\nname: Design\nabout: Compare a proposal with alternatives against a concrete outcome.\nlabels: design\n---\n\n" ++ designBody

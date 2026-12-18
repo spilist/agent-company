@@ -1,6 +1,7 @@
 import Lean
 import Translate
 import Emit
+import Worker.Observation
 
 namespace AcWorker
 
@@ -22,26 +23,60 @@ def retryAllowed (sameBasis : Bool) (attempts : Nat) : Bool :=
 def retryDelay (failures : Nat) : Nat :=
   if failures < 2 then 2 else 8
 
+/-- Per-task seat cooldown, independent of no-window resume attempts. -/
+inductive SeatRetry where
+  | first | second | third | capped
+  deriving DecidableEq, Repr
+
+def seatRetry (n : Nat) : SeatRetry :=
+  if n == 1 then .first else if n == 2 then .second else if n == 3 then .third else .capped
+
+def seatSeconds : SeatRetry → Nat
+  | .first => 8
+  | .second => 60
+  | .third => 300
+  | .capped => 900
+
+def seatDelay (n : Nat) := seatSeconds (seatRetry n)
+
+theorem seat_delay_schedule (n : Nat) (positive : 0 < n) :
+    (seatDelay n = 8 ↔ n = 1) ∧ (seatDelay n = 60 ↔ n = 2) ∧
+    (seatDelay n = 300 ↔ n = 3) ∧ (seatDelay n = 900 ↔ 4 ≤ n) ∧
+    seatDelay (min n 4) = seatDelay n ∧ seatDelay n ≤ 900 := by
+  by_cases h : n ≤ 3
+  · have : n = 1 ∨ n = 2 ∨ n = 3 := by omega
+    rcases this with rfl | rfl | rfl <;> decide
+  · simp [seatDelay, seatRetry, seatSeconds, show min n 4 = 4 by omega,
+      show n ≠ 1 by omega, show n ≠ 2 by omega, show n ≠ 3 by omega, show 4 ≤ n by omega]
+
 def retryDue (now deadline : Nat) : Bool := deadline ≤ now
 
-/-- A ready task may be picked by the seat loop exactly when it is untaken, unheld and
-has no open predecessor question or automatic installation incident. No idle worker is required: a fresh mission with only
-ready work may still be picked. -/
-def seatCandidate (ready taken held predecessor routed incident : Bool) : Bool :=
-  ready && !taken && !held && !predecessor && routed && !incident
+theorem retry_waits_exactly_until_the_deadline (now deadline : Nat) :
+    retryDue now deadline = false ↔ now < deadline := by
+  simp [retryDue]
 
-theorem seat_candidate_excludes_automatic_incidents (ready taken held predecessor routed incident : Bool) :
-    seatCandidate ready taken held predecessor routed incident = true ↔
-      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧ routed = true ∧ incident = false := by
-  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;> cases incident <;> decide
+/-- A ready task must also be released by its goal, have a usable route and be free of
+a take, hold, open predecessor question or automatic installation incident. -/
+def seatCandidate (ready taken held predecessor routed incident goalAllows : Bool) : Bool :=
+  ready && !taken && !held && !predecessor && routed && !incident && goalAllows
 
-/-- A task that is no candidate with a route, no open predecessor and no incident is no
-candidate under any predecessor, route or incident status, so a tick can rule it out from the journal alone. -/
-theorem favorable_facts_bound_every_candidate (ready taken held predecessor routed incident : Bool)
-    (h : seatCandidate ready taken held false true false = false) :
-    seatCandidate ready taken held predecessor routed incident = false := by
-  cases ready <;> cases taken <;> cases held <;> cases predecessor <;> cases routed <;>
-    simp_all [seatCandidate]
+theorem seat_candidate_exact (ready taken held predecessor routed incident goalAllows : Bool) :
+    seatCandidate ready taken held predecessor routed incident goalAllows = true ↔
+      ready = true ∧ taken = false ∧ held = false ∧ predecessor = false ∧
+      routed = true ∧ incident = false ∧ goalAllows = true := by
+  simp [seatCandidate, and_assoc]
+
+/-- Ask only what the journal can decide, granting every remaining condition. -/
+def seatPossible (ready taken held : Bool) : Bool :=
+  seatCandidate ready taken held false true false true
+
+/-- Before looking up the thread we may assume no hold. A known hold must be real. -/
+theorem favorable_facts_bound_every_candidate
+    (ready taken knownHeld held predecessor routed incident goalAllows : Bool)
+    (sound : knownHeld = true → held = true)
+    (h : seatPossible ready taken knownHeld = false) :
+    seatCandidate ready taken held predecessor routed incident goalAllows = false := by
+  cases ready <;> cases taken <;> cases knownHeld <;> simp_all [seatPossible, seatCandidate]
 
 /-- What one seat-loop tick may do. `start` opens one interactive session; `idle` starts
 nothing. Landing priority applies within the repository. -/
@@ -140,6 +175,28 @@ def overtaken (phase : Phase) (repair paused shipped : Bool) (before current : N
         | .ready => decide (before < current)
         | _ => false))
 
+/-- Compare the journal outcome before applying the revision and generation checks.
+An absent or unrecognized outcome never authorizes cleanup. -/
+def reportOvertaken (phase : Phase) (repair : Bool) (outcome : String) (committed : Bool)
+    (before current : Nat) (same : Bool) : Bool :=
+  overtaken phase repair (outcome == "waiting" || outcome == "uncertain")
+    (committedDelivery (outcome == "delivered") committed) before current same
+
+theorem report_overtaken_iff (phase : Phase) (repair : Bool) (outcome : String)
+    (committed : Bool) (b n : Nat) (same : Bool) :
+    reportOvertaken phase repair outcome committed b n same = true ↔
+      same = true ∧ idle phase = true ∧ b ≤ n ∧
+      ((repair = true ∧ outcome = "delivered" ∧ committed = true) ∨
+       (repair = false ∧ (outcome = "waiting" ∨ outcome = "uncertain") ∧
+         (phase = .cancelled ∨ (phase = .ready ∧ b < n)))) := by
+  cases repair <;> cases phase <;>
+    simp [reportOvertaken, overtaken, committedDelivery, idle, and_assoc]
+
+theorem both_waits_are_overtaken_together (phase : Phase) (repair committed : Bool)
+    (b n : Nat) (same : Bool) :
+    reportOvertaken phase repair "waiting" committed b n same =
+      reportOvertaken phase repair "uncertain" committed b n same := by
+  rfl
 theorem a_rejected_repair_is_overtaken (n : Nat) :
     overtaken .ready true false true n n true = true := by simp [overtaken, idle]
 
@@ -213,17 +270,11 @@ def trustAlert (f : Facts) (child detected : Bool) : Bool :=
 theorem no_trust_alert_without_a_detected_dialog (f : Facts) (child : Bool) :
     trustAlert f child false = false := by simp [trustAlert]
 
-/-- Where a session stands. -/
-inductive Standing where
-  | released | leftWork | vanished | foreign | owing | ended | died | seen | unseen | finished
-  | finishing | quit | stalled | working | exitPending
-  deriving Repr, DecidableEq
-
 /-- An unmarked reported worker needs a recorded exit even while assigned.
 A failed pane listing can look empty while the agent still runs. -/
 def stand (f : Facts) : Standing :=
   if f.gone then
-    if f.marked || (if f.reported then f.exited else f.assigned) then
+    if f.marked || (if f.reported then f.exited else f.assigned && (!f.taken || f.exited)) then
       (if f.dirty then .leftWork else .released)
     else .vanished
   else if f.assigned && !f.alive && f.exited && f.matching then
@@ -250,8 +301,66 @@ def Standing.act : Standing → Act
   | .finished => .exit
   | .unseen => .wait
   | .finishing => .wait
+  | .retiring => .wait
   | .working => .wait
   | _ => .look
+
+/-- Within the same inventory, a later claim or a release ends this stamp. -/
+def claimEnded (stamp current : Nat) (held : Bool) : Bool :=
+  decide (stamp < current) || (stamp == current && !held)
+
+theorem current_holder_survives (n : Nat) : claimEnded n n true = false := by simp [claimEnded]
+
+theorem ended_stays_ended (stamp current : Nat) (held : Bool)
+    (ended : claimEnded stamp current held = true) :
+    claimEnded stamp current false = true ∧ claimEnded stamp (current + 1) true = true := by
+  simp [claimEnded] at *
+  omega
+
+/-- The counter and board effects of one refused exit. -/
+structure ExitRefusal where
+  count : Nat
+  blocked : Bool
+  deriving Repr, DecidableEq
+
+/-- Only consecutive refusals for the same reason carry over. -/
+def exitRefusal (old : Option String) (prior : Option Nat) (reason : String) : ExitRefusal :=
+  match old == some reason, prior with
+  | true, some n =>
+    ⟨match AcJournal.bump n true with | some next => next | none => AcJournal.limit,
+      decide (2 ≤ n)⟩
+  | _, _ => ⟨1, false⟩
+
+theorem exit_refusal_exact (old : Option String) (prior : Option Nat) (reason : String) :
+    let step := exitRefusal old prior reason
+    (step.blocked = true ↔ 3 ≤ step.count) ∧
+    step.count = min AcJournal.limit (if old = some reason then prior.getD 0 + 1 else 1) := by
+  have enough : 3 ≤ AcJournal.limit := by decide
+  cases prior <;> by_cases h : old = some reason <;>
+    simp [exitRefusal, h, AcJournal.bump] <;> grind
+
+/-- Cancellation never authorizes input. Only a recorded exit and a missing
+pane together can release the recalled peer, subject to the clean tree check.
+The same exit evidence permits finish after a lost registration reply. -/
+def peerStand (f : Facts) (retiring : Bool) : Standing :=
+  if retiring || (!f.registered && f.gone && f.exited) then
+    if !f.gone then .retiring
+    else if !f.exited then .vanished
+    else if f.dirty then .leftWork else .released
+  else stand f
+
+theorem recalled_peer_release (f : Facts) :
+    (peerStand f true).act = .release ↔ f.gone = true ∧ f.exited = true ∧ f.dirty = false := by
+  unfold peerStand
+  grind [Standing.act]
+
+theorem lost_reply_cleanup (f : Facts) (unconfirmed : f.registered = false)
+    (gone : f.gone = true) (exited : f.exited = true) (clean : f.dirty = false) :
+    (peerStand f false).act = .release := by
+  simp [peerStand, unconfirmed, gone, exited, clean, Standing.act]
+
+theorem cancelled_peer_holds_live_pane (f : Facts) (live : f.gone = false) :
+    (peerStand f true).act = .wait := by simp [peerStand, live, Standing.act]
 
 /-- Losing an assignment says nothing about a draft in the running CLI. -/
 def restartStanding (gone exited rested pending : Bool) : Standing :=
@@ -277,6 +386,7 @@ def Standing.says : Standing → String
   | .seen => "Registering the session overlord reports"
   | .unseen => "Waiting: overlord reports no exact session id yet; a dialog in the pane looks the same"
   | .finished => "Typing the exit text: the work is reported or nothing was taken"
+  | .retiring => "Waiting: the peer keeps its slot until its agent exits"
   | .finishing => "Waiting: the work is reported and the agent is still in its turn"
   | .exitPending => "Look: exit reserved, child exit unconfirmed. Check the worker before acting."
   | .quit => "Look: the agent exited without a report"
@@ -300,12 +410,12 @@ theorem a_pane_is_closed_exactly_when_marked_matching_and_owing_no_report :
       ((f.assigned = true ∧ f.alive = false ∧ f.exited = true) ∨ (f.taken = false ∨ f.reported = true)) := by facts
 
 theorem a_slot_is_released_exactly_after_its_dead_pane_is_gone_with_no_uncommitted_work :
-    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ (f.reported = false ∧ f.assigned = true) ∨ (f.reported = true ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
+    ∀ f : Facts, (stand f).act = .release ↔ f.dirty = false ∧ ((f.gone = true ∧ (f.marked = true ∨ (f.reported = false ∧ f.assigned = true ∧ (f.taken = false ∨ f.exited = true)) ∨ (f.reported = true ∧ f.exited = true))) ∨ (f.gone = false ∧ f.matching = true ∧ f.assigned = true ∧ f.alive = false ∧ f.exited = true ∧ f.marked = false)) := by
   facts
 
-/-- A missing pane cannot establish exit after a report or loss of assignment. -/
+/-- A missing pane cannot establish exit after a take, a report or loss of assignment. -/
 theorem a_missing_pane_alone_never_releases_a_worker :
-    ∀ f : Facts, f.gone = true → f.marked = false → (f.reported = true ∨ f.assigned = false) → f.exited = false →
+    ∀ f : Facts, f.gone = true → f.marked = false → (f.taken = true ∨ f.reported = true ∨ f.assigned = false) → f.exited = false →
       (stand f).act ≠ .release := by facts
 
 theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_or_asks_a_person :
@@ -313,42 +423,18 @@ theorem a_pass_waits_exactly_for_an_unseen_or_unrested_agent_and_otherwise_acts_
       f.exited = false ∧ (f.registered = false ∧ f.certain = false ∨
         f.registered = true ∧ f.rested = false) := by facts
 
-/-- Only the exact running assignment can attribute a terminal limit to this worker. -/
-def limitAlert (standing : Standing) (assigned same : Bool) (kind : String)
-    (taken failure finished : Nat) : Bool :=
-  standing == .stalled && assigned && same &&
-    (kind == "go_limit" || kind == "free_limit") &&
-    decide (taken ≤ failure) && decide (failure ≤ finished)
-
-theorem old_failure_is_irrelevant (s : Standing) (a b : Bool) (k : String) (t f i : Nat)
-    (old : f < t) : limitAlert s a b k t f i = false := by
-  simp [limitAlert, Nat.not_le_of_lt old]
-
-theorem no_foreign_alert (s : Standing) (a : Bool) (k : String) (t f i : Nat) :
-    limitAlert s a false k t f i = false := by simp [limitAlert]
-
-theorem transient_is_not_exhaustion (s : Standing) (a b : Bool) (t f i : Nat) :
-    limitAlert s a b "rate_limit" t f i = false := by simp [limitAlert]
-
-/-- An observation is a notice only for the current assigned OpenCode worker.
-The existing wait authority must already have been checked. -/
-def limitNotice (current assigned registered matchingKey : Bool) : Bool :=
-  current && assigned && registered && matchingKey
-
-theorem no_stale_notice (a r k : Bool) : limitNotice false a r k = false := by simp [limitNotice]
-
-/-- A new resolution starts a distinct episode within a sortie. -/
-def limitEpisode (sortie kind : String) (resolved : Nat) : String :=
-  sortie ++ ":" ++ kind ++ ":" ++ toString resolved
-
 rust_module rules where
   emit_fn trustAdd
   emit_fn trustRemove
   emit_fn resume
   emit_fn retryAllowed
   emit_fn retryDelay
+  emit_type SeatRetry
+  emit_fn seatRetry
+  emit_fn seatSeconds
   emit_fn retryDue
   emit_fn seatCandidate
+  emit_fn seatPossible
   emit_type SeatAct "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn landingFull
   emit_fn seatAct
@@ -357,12 +443,23 @@ rust_module rules where
   emit_fn idle
   emit_fn committedDelivery
   emit_fn overtaken
+  emit_fn reportOvertaken
   emit_fn restartEvidence
   emit_fn displaced
   emit_fn trustAlert
   emit_type Standing "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn stand
+  emit_fn claimEnded
+  emit_type ExitRefusal
+  emit_fn exitRefusal
+  emit_fn peerStand
   emit_fn restartStanding
+  emit_type Idle "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn advance
+  emit_fn firstStage
+  emit_fn idleTime
+  emit_fn observable
+  emit_fn observation
   emit_fn limitAlert
   emit_fn limitNotice
   emit_fn limitEpisode
@@ -370,6 +467,6 @@ rust_module rules where
   emit_fn Standing.act
   emit_fn Standing.says
 
-def rustSource : String := "// Generated from journal/spec/Worker.lean.\n" ++ "use crate::journal::generated::Phase;\n" ++ rules.rust
+def rustSource : String := "// Generated from journal/spec/Worker.lean.\n" ++ "use crate::journal::generated::{Phase, bump, limit};\n" ++ rules.rust
 
 end AcWorker

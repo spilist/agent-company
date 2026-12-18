@@ -9,8 +9,8 @@ use tiny_http::{Method, Request, Response};
 use super::Http;
 use super::assets::{GHOSTTY_EXT, GHOSTTY_JS, is_font_alias, serve_static, serve_web_asset};
 use super::http_util::{
-    Resp, add_cors_headers, add_header, add_security_headers, err, header, is_embed, json_resp, query, with_headers,
-    with_mutation,
+    Resp, Sandboxed, add_cors_headers, add_header, add_security_headers, err, header, is_embed, json_resp, query,
+    sandboxed, with_headers, with_mutation,
 };
 use super::scan::{Session, requested_panes, session_json};
 use super::seen::{save_seen, stop_fingerprint, sync_seen};
@@ -104,71 +104,6 @@ pub(super) fn peers_answer(cfg: &super::Config, board: Option<&str>) -> Value {
     answer
 }
 
-/// What a GET under `/view/` or `/ext/` asks for. A previewed document runs in a
-/// sandbox, so its requests for its own files carry `Origin: null` (or no origin), a
-/// cross-site label and no referrer: exactly what a sandboxed frame on any other
-/// site sends. The address therefore has to carry the proof. Each of these paths
-/// starts with this daemon's key, which a page learns only by being navigated to:
-/// the redirect answers nothing but a navigation, whose answer the page that
-/// started it cannot read, and relative links in the document then keep the key.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Sandboxed<'a> {
-    /// `<pane>/<absolute path>` of a file to preview.
-    View(&'a str),
-    /// `<extension id>/<asset path>` of a previewer extension.
-    Ext(&'a str),
-    /// The shared stylesheet, the same for everyone and linked by an absolute path.
-    Theme,
-    /// A navigation to an address without the key: where to send it.
-    Redirect(String),
-    Refused,
-}
-
-fn is_view_key(segment: &str) -> bool {
-    segment.len() == 32 && segment.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-fn same_key(segment: &str, key: &str) -> bool {
-    segment.len() == key.len() && segment.bytes().zip(key.bytes()).fold(0, |diff, (a, b)| diff | (a ^ b)) == 0
-}
-
-pub(super) fn sandboxed<'a>(url: &'a str, key: &str, navigating: bool) -> Sandboxed<'a> {
-    let (path, query) = url.find('?').map_or((url, ""), |at| url.split_at(at));
-    if path == "/ext/theme.css" {
-        return Sandboxed::Theme;
-    }
-    let Some(prefix) = ["/view/", "/ext/"].into_iter().find(|prefix| path.starts_with(prefix)) else {
-        return Sandboxed::Refused;
-    };
-    let rest = &path[prefix.len()..];
-    match rest.split_once('/') {
-        Some((segment, tail)) if same_key(segment, key) => {
-            if prefix == "/view/" {
-                Sandboxed::View(tail)
-            } else {
-                Sandboxed::Ext(tail)
-            }
-        }
-        _ if !navigating => Sandboxed::Refused,
-        // A key from before a restart is replaced, so an open preview can be reloaded. A pane
-        // is a number and never has this shape; an extension id can, so `/ext/` keeps it.
-        Some((segment, tail)) if prefix == "/view/" && is_view_key(segment) => {
-            Sandboxed::Redirect(format!("{prefix}{key}/{tail}{query}"))
-        }
-        _ => Sandboxed::Redirect(format!("{prefix}{key}/{rest}{query}")),
-    }
-}
-
-/// 128 random bits in hex, new at every start.
-pub(super) fn new_view_key() -> String {
-    let mut bytes = [0u8; 16];
-    if let Err(e) = getrandom::getrandom(&mut bytes) {
-        eprintln!("overlord: no random source for the preview key: {e}");
-        std::process::exit(1);
-    }
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 impl Http {
     pub(super) fn check_access(
         &self,
@@ -211,6 +146,18 @@ impl Http {
         )
     }
 
+    fn try_respond_file(&self, req: &Request, allowed_origin: Option<&str>) -> Option<Response<std::fs::File>> {
+        if req.method() != &Method::Get || req.url().split('?').next() != Some("/api/file") {
+            return None;
+        }
+        let mut resp = self.try_stream_binary_file(req.url())?;
+        if let Some(o) = allowed_origin {
+            add_cors_headers(&mut resp, o);
+        }
+        add_security_headers(&mut resp, false, None);
+        Some(resp)
+    }
+
     pub(super) fn handle(&self, mut req: Request) {
         let origin = header(&req, "Origin").map(str::to_string);
         let allowed_origin = origin
@@ -223,6 +170,12 @@ impl Http {
             .or_else(|| self.check_access(&req, origin.as_deref(), allowed_origin.as_deref()));
         if refusal.is_none() && req.method() == &Method::Get && req.url().split('?').next() == Some("/api/live") {
             self.start_live(req, allowed_origin);
+            return;
+        }
+        if refusal.is_none()
+            && let Some(file_resp) = self.try_respond_file(&req, allowed_origin.as_deref())
+        {
+            let _ = req.respond(file_resp);
             return;
         }
         let resp = self.answer(&mut req, refusal, allowed_origin.as_deref());
@@ -285,19 +238,26 @@ impl Http {
         let path = url.split('?').next().unwrap_or("");
         match req.method() {
             Method::Options => Response::from_data(Vec::new()).with_status_code(204),
-            Method::Get => self.route_get(path, &url, header(req, "Sec-Fetch-Mode") == Some("navigate")),
+            Method::Get => self.route_get(path, &url, req),
             Method::Post => self.route_post(path, req),
             _ => err(404, "not found"),
         }
     }
 
-    fn route_get(&self, path: &str, url: &str, navigating: bool) -> Resp {
+    fn route_get(&self, path: &str, url: &str, req: &Request) -> Resp {
         if is_embed(path) && self.board_origin.is_none() {
             return err(404, "no board is configured to show this terminal");
         }
         if let Some(resp) = serve_web_asset(path).or_else(|| serve_static(path)) {
             return resp;
         }
+        if path.starts_with("/view/") || path.starts_with("/ext/") {
+            return self.serve_sandboxed(url, header(req, "Sec-Fetch-Mode") == Some("navigate"));
+        }
+        self.api_get(path, url, req)
+    }
+
+    fn api_get(&self, path: &str, url: &str, req: &Request) -> Resp {
         match path {
             "/api/file" => self.api_file(url),
             "/api/git-status" => self.api_git_status(url),
@@ -321,9 +281,8 @@ impl Http {
                 json_resp(200, &lock(&self.quotas))
             }
             "/api/settings" => json_resp(200, &json!(crate::settings::get())),
-            "/api/sessions" => self.api_sessions_get(url),
+            "/api/sessions" => self.api_sessions_get(req, url),
             "/api/screen" => self.api_screen(url),
-            p if p.starts_with("/view/") || p.starts_with("/ext/") => self.serve_sandboxed(url, navigating),
             _ => err(404, "not found"),
         }
     }
@@ -376,13 +335,17 @@ impl Http {
         json_resp(200, &crate::metrics::since(since))
     }
 
-    fn api_sessions_get(&self, url: &str) -> Resp {
+    fn api_sessions_get(&self, req: &Request, url: &str) -> Resp {
         let q = query(url);
         if q.contains_key("active") {
             crate::push::note_client_active();
         }
         let is_watcher = q.get("watcher").is_some_and(|v| v == "1");
-        self.api_sessions(!is_watcher)
+        let client_tag = q
+            .get("etag")
+            .map(String::as_str)
+            .or_else(|| header(req, "If-None-Match"));
+        self.api_sessions(!is_watcher, client_tag)
     }
 
     fn api_push_subscribe(&self, req: &mut Request) -> Resp {
@@ -447,14 +410,24 @@ impl Http {
         })
     }
 
-    fn api_sessions(&self, touch_quota: bool) -> Resp {
+    fn api_sessions(&self, touch_quota: bool, client_tag: Option<&str>) -> Resp {
         if touch_quota {
             crate::quota::touch();
         }
         let list = self.local_session_values();
-        json_resp(
-            200,
-            &json!({ "host": self.cfg.name, "now": crate::now_ms(), "sessions": list }),
+        let tag = serde_json::to_vec(&list)
+            .map(|b| crate::files::etag(&b))
+            .unwrap_or_default();
+        if !tag.is_empty() && client_tag == Some(tag.as_str()) {
+            return with_headers(
+                Response::from_data(Vec::new()).with_status_code(304),
+                &[("ETag", tag.as_str()), ("Access-Control-Expose-Headers", "ETag")],
+            );
+        }
+        let body = json!({ "host": self.cfg.name, "now": crate::now_ms(), "sessions": list });
+        with_headers(
+            json_resp(200, &body),
+            &[("ETag", tag.as_str()), ("Access-Control-Expose-Headers", "ETag")],
         )
     }
 

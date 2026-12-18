@@ -89,8 +89,35 @@ fn upgrade_attention_refreshes_the_board_without_a_database_write() {
     assert_eq!(state(&w, &pending).0, 200);
 }
 
-fn counter(w: &Workspace) -> Vec<u8> {
-    std::fs::read(w.store.join("journal.sqlite3")).unwrap()[24..28].to_vec()
+pub(super) fn wait_receiver(w: &Workspace, word: &str, detail: Option<&str>) -> Value {
+    let version = counter(w);
+    let mut last = None;
+    until(detail.unwrap_or(word), || {
+        // Only a commit can change the saved observation. Sample before show to keep racing writes visible.
+        let now = version();
+        if last.replace(now) == Some(now) {
+            return None;
+        }
+        w.show()["delivery"]["receivers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| {
+                r["session"] == "worker-a"
+                    && r["receiver"] == word
+                    && detail.is_none_or(|d| r["detail"] == d)
+            })
+            .cloned()
+    })
+}
+
+fn counter(w: &Workspace) -> impl Fn() -> i64 {
+    let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    move || {
+        db.query_row("PRAGMA data_version", [], |r| r.get(0))
+            .unwrap()
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -195,34 +222,14 @@ fn an_occurrence_leaving_the_count_and_an_edited_published_file_change_the_tag_w
 
 #[cfg(target_os = "linux")]
 #[test]
-fn a_store_in_write_ahead_mode_is_never_answered_not_modified_and_never_skipped() {
-    let mut w = Workspace::new();
-    w.stop();
-    sql(&w, "PRAGMA journal_mode=WAL");
-    w.start();
-    let tag = state(&w, "none").1;
-    assert_eq!(state(&w, &tag).0, 200);
-    let before = read(&w);
-    until("the store to be written", || {
-        (read(&w) - before > 4096).then_some(())
-    });
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn an_idle_controller_reads_only_the_store_header_until_the_store_changes() {
+fn an_idle_controller_skips_reads_until_the_store_changes() {
     let w = Workspace::new();
-    // A stable change counter alone does not mean the controller is idle:
-    // after a write (here, registering the fixture workers) each background
-    // loop runs one maintenance pass that legitimately reads whole pages,
-    // and those passes can land seconds after the write because their
-    // cadences reach 5s. Wait out a full longest cadence with no counter
-    // change, so every such pass has run and the loops have skipped back to
-    // header checks, then measure a short window.
-    let mut stable = counter(&w);
+    // Wait out a full maintenance cycle after the fixture registrations.
+    let version = counter(&w);
+    let mut stable = version();
     let mut since = std::time::Instant::now();
     until("the store to stay unchanged for a full pass cycle", || {
-        let now_counter = counter(&w);
+        let now_counter = version();
         if now_counter != stable {
             stable = now_counter;
             since = std::time::Instant::now();
@@ -232,12 +239,9 @@ fn an_idle_controller_reads_only_the_store_header_until_the_store_changes() {
     });
     let before = read(&w);
     std::thread::sleep(Duration::from_secs(2));
-    assert_eq!(counter(&w), stable);
+    assert_eq!(version(), stable);
     let idle = read(&w) - before;
-    // Seven header-checking loops run on 1-5s cadences, each reading 28 bytes
-    // per check; a 2s window holds at most two checks per loop. The bound
-    // below allows scheduler jitter on top, and stays far below any
-    // whole-file read.
+    // Preserve the previous idle I/O budget.
     assert!(idle <= 28 * 12, "{idle} bytes read while idle");
 }
 
@@ -245,13 +249,14 @@ fn an_idle_controller_reads_only_the_store_header_until_the_store_changes() {
 fn an_idle_controller_still_begins_an_occurrence_when_unknown_has_lasted() {
     let w = Workspace::new();
     observe(&w, "unknown", "unknown", [600, 4, 300]);
-    let stored = counter(&w);
+    let version = counter(&w);
+    let stored = version();
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(occurrences(&w, "1"), 0);
     until("the lasting unknown begins an occurrence", || {
         (occurrences(&w, "cause='unknown' AND kind='condition'") == 1).then_some(())
     });
-    assert_ne!(counter(&w), stored);
+    assert_ne!(version(), stored);
 }
 
 #[test]

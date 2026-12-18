@@ -27,3 +27,18 @@ The [keyboard tests](../../../web/tests/phone-keyboard.spec.ts) already wait for
 The unchanged response in reading is computed before registration and needs no server in the callback.
 Keep ordinary close available for fixtures without page routes.
 Independent review focused on release order and on distinguishing successful navigation from a swallowed handler failure.
+
+## Embedded terminal checks
+
+The [terminal tests](../../../web/tests/phone-layout.spec.ts) share a routed board read.
+After returning to the conversation, the page can poll again while the fixture shuts down.
+The delayed terminal check failed with `route.fetch: socket hang up (ECONNRESET)` on that read.
+A temporary Chromium probe started an authenticated board fetch in the handler and began teardown one millisecond later.
+Immediate shutdown reset one request and refused two connections.
+Waiting for active routes returned HTTP 200 three times.
+This demonstrates the failure mechanism without establishing the exact timing of the original reset.
+Both callers now use the existing routed cleanup so the final terminal assertion can finish independently of the poll.
+
+A second Chromium probe paused the fixture process during a routed state fetch, began teardown and resumed the process.
+Direct close reset the connection, while routed cleanup delivered the rewritten board value.
+The terminal command, workspace, repository files and seat loop checks also drain live state rewrites before shutdown.

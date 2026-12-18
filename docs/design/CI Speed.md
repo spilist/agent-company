@@ -46,6 +46,7 @@ The same successful aggregate must identify the merged pull request and match th
 A [missing run association](<reviews/Build Commands.md#matching-the-merged-pull-request>) can occur after merge, so the plan still considers that run and requires both steps before skipping.
 A missing proof, including a run from before this change, runs full CI.
 The [scope cases](../../tools/xtask/ci_tests.rs) cover the consecutive-merge replay, missing proof, a later failure, Lean cache seeding and a skipped required job.
+The [receipt check](<reviews/CI Receipt.md>) binds each successful job to the observed run, attempt and head before reusing its steps.
 The workflow needs only read access for that comparison.
 
 ## Rule placement
@@ -64,6 +65,10 @@ The workflow needs only read access for that comparison.
 ## Recommendation
 
 Classify the change in a plan job; run formal proofs with model checks, Rust with native observers, documentation, and web in parallel jobs; aggregate them under the same `verify` check name; run only the documentation job for docs-only pull requests; skip draft pull requests; never cancel main runs; skip a main push only when its merged tree equals the tree its green pull-request run verified and run full CI otherwise; cache Playwright browsers by the package lock, installing only system libraries on a hit.
+
+The hosted Rust job runs the AC tests alongside the dashboard build, daemon tests and daemon build in the separate Overlord workspace. Both must succeed before the seat tests launch that daemon. Local verification keeps the daemon work after the browser and Rust suites to avoid a third concurrent build.
+
+On full runs the documentation job checks Rust formatting and Clippy after its structural checks. Both jobs already build the CLI and xtask, so the move lets tests start earlier without another build of either binary.
 
 ## Acceptance
 

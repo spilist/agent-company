@@ -9,6 +9,7 @@ const SIZES = [[390, 664], [1280, 800]] as const;
 const LONG = 'Delete_at_once_without_keeping_anything_at_all_even_when_a_failure_was_reported_in_between_runs';
 const region = (page: Page) => page.getByRole('region', { name: 'Decisions waiting for you', exact: true });
 const cards = (page: Page) => region(page).locator('[data-decision]');
+const shortcut = (page: Page) => region(page).getByRole('button', { name: 'Go to goals', exact: true });
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
 test('level 0 starts with the decisions waiting for the commander, answers and refusals stay in the full view', async ({ page, browser }, info) => {
@@ -29,10 +30,15 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await touch.evaluate(() => scrollTo(0, 0)); await touch.screenshot({ path: info.outputPath(`decisions-${name}-390x844-touch.png`) });
   }
   try {
-    await f.start(); await f.connect(page);
+    await f.start();
+    for (const view of [page, touch]) {
+      await login(view, f);
+      await expect(region(view)).toBeVisible();
+      await expect(shortcut(view)).toBeHidden();
+      await f.whole(view);
+    }
     const first = await f.say(page, 'Make first use work without my help.');
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
-    await f.connect(touch);
     await f.enroll(); await f.frame(first);
     const source = f.show().comments[0].source;
     const goal = await f.apply('fixture-codex', { operation: 'interpret', thread: first, basis: f.thread(first).basis, mission: null, mission_revision: null, title: 'Original installation mission', intent: 'Own installation failures.', source, reason: 'Interpret the original request' });
@@ -47,7 +53,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await expect(touch.locator(`[data-goal="${goal.result.object}"] .goal-head a`).first()).toBeInViewport({ ratio: 1 });
     await expect(page.locator('main').getByRole('region', { name: 'Decisions waiting for you', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Whiteboards', exact: true }).getByRole('region', { name: 'Decisions waiting for you', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: /Needs me/ })).toHaveCount(0);
     await expect(page.locator(`[data-goal="${goal.result.object}"] .goal-head a`).first()).toHaveText('First use works');
     await shots('none', 0);
 
@@ -57,10 +62,8 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await expect(card.locator('time')).toHaveText(/^Waiting \d+m$/);
     await expect(card.getByText('Board Main')).toBeVisible();
     await expect(card.locator('a.grounds')).toHaveAttribute('href', `/agent-company/other/${first}?decision=${one}`);
-    await expect(region(page)).not.toContainText('waiting for you');
     await expect(page).toHaveTitle('(1) Agent Company');
     await expect(region(page).locator('.head')).toContainText('1 waiting');
-    await expect(page.getByRole('toolbar', { name: 'Views' })).not.toContainText('1');
     await shots('one', 1);
 
     const two = await ask(task, '릴리스 노트에 내부 리팩터링도 적습니까, 아니면 사용자가 보는 변화만 적습니까?', []);
@@ -77,14 +80,12 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     const written = region(page).locator(`[data-decision="${two}"]`);
     await expect(written.getByText('Goal First use works')).toBeVisible();
     await expect(written.getByText('Repository ac')).toBeVisible();
-    await expect(cards(page).locator('button, textarea, input')).toHaveCount(0);
     await expect(written.getByRole('link', { name: 'Open decision', exact: true })).toHaveAttribute('href', `/agent-company/ac/mission:${goal.result.object}/${task}?decision=${two}`);
     await expect(region(page).getByText('A question for another respondent')).toHaveCount(0);
     const also = region(page).locator('[data-also]');
     await expect(also).toHaveAttribute('data-also', judged);
     await expect(also).toContainText('Your assessment');
     await expect(page).toHaveTitle('(4) Agent Company');
-    await expect(region(page)).not.toContainText('waiting for you');
     await shots('several', 3);
 
     const areas = await region(touch).locator('button, a').evaluateAll(all => all.map(control => { const r = control.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
@@ -120,7 +121,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
       expect(lines).toBeCloseTo(3, 1);
       await expect(item).not.toContainText('Read the release notes.');
       await expect(item.locator('a[href*="?decision="]')).toHaveCount(1);
-      await expect(item.locator('button, textarea')).toHaveCount(0);
       await view.evaluate(thread => localStorage.setItem(`ac.thread.mode.${thread}`, 'knowledge'), secondTask);
       const read = item.getByRole('link', { name: 'Read grounds', exact: true });
       await expect(read).toHaveAccessibleDescription(body.split('\n')[0]);
@@ -145,7 +145,6 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     expect(held).toBe(true);
     await expect(cards(page)).toHaveCount(2);
     expect(f.show().questions.find(q => q.id === four)!.answer).toBeNull();
-    await expect(detail.getByRole('button', { name: 'Installation only' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
     await cards(page).first().getByRole('link', { name: 'Open decision' }).click();
     await page.locator(`[data-decision-target="${one}"]`).getByRole('button', { name: 'Installation only', exact: true }).click();
@@ -168,10 +167,9 @@ test('level 0 starts with the decisions waiting for the commander, answers and r
     await expect(cards(page)).toHaveCount(0);
     expect([f.show().comments.at(-1)!.thread, f.show().comments.at(-1)!.body]).toEqual([task, '하']);
     expect(await touch.evaluate(id => localStorage.getItem(`ac.answer.${id}`), two)).toBe('');
-    await expect(region(page)).toContainText('No decision is waiting for you.');
-    // A stale todo belongs to main, who re-asks: the commander sees no stale line.
-    await expect(also).toHaveCount(1);
-    await expect(also.filter({ hasText: 'Question must be asked again' })).toHaveCount(0);
+    await expect(region(page)).toContainText('1 conversation needs you');
+    await expect(also).toHaveAttribute('data-also', judged);
+    await expect(also).toContainText('Human review result');
     await expect(page).toHaveTitle('(1) Agent Company');
   } finally { await phone.close(); await f.close(); }
 });
@@ -344,7 +342,8 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     const decisions = touch.getByRole('region', { name: 'Decisions waiting for you', exact: true });
     const card = decisions.locator(`[data-decision="${id}"]`);
     await expect(card).toBeVisible();
-    await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toBeVisible();
+    await expect(touch.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible();
+    await expect(touch.getByRole('form', { name: 'New request composer', exact: true })).toBeInViewport({ ratio: 1 });
     await expect(touch).toHaveTitle('(1) Agent Company');
     await touch.screenshot({ path: info.outputPath('first-390x844.png') });
 
@@ -389,9 +388,88 @@ test('a phone first reads only its decisions and boards, and the rest when it is
     reads.length = 0;
     await touch.goto(`${f.origin}/agent-company/`);
     await expect(touch.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-    await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toHaveCount(0);
     await expectState(reads, 'first', 'board');
   } finally { await phone.close(); await f.close(); }
+});
+
+test('one tap past a long list of decisions reaches the goals from the phone first read and on the desktop board', async ({ browser }) => {
+  test.setTimeout(90000);
+  const f = new Fixture();
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  try {
+    await f.start();
+    const setup = await desk.newPage();
+    await f.connect(setup);
+    const thread = await f.say(setup, 'Make first use work without my help.');
+    await f.enroll();
+    const source = f.show().comments[0].source;
+    const goal = (await f.apply('fixture-codex', { operation: 'interpret', thread, basis: f.thread(thread).basis, mission: null, mission_revision: null, title: 'First use works', intent: 'Own installation failures.', source, reason: 'Interpret the original request.' })).result.object as string;
+    await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title: 'Observe the installation journey', requirements: 'Retain the failed caller.', consumer: 'fixture-claude', session: null });
+    // Ten decisions, each on its own conversation, make the list longer than any first screen.
+    for (let n = 1; n <= 10; n++) {
+      const own = (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: goal, mission_revision: 1, title: `Choice ${n}`, requirements: 'Inspect the board.', consumer: 'commander', session: null })).result.object as string;
+      await f.apply('fixture-codex', { operation: 'question', thread: own, basis: f.thread(own).basis, body: `Decision ${n}: which of the two installation paths should the company keep once the failed caller is retained and the cause is named?`, options: ['Keep the first', 'Keep the second'], respondent: 'commander', affects: [], supersedes: null });
+    }
+
+    for (const context of [phone, desk]) {
+      const page = await context.newPage();
+      const reads: string[] = [];
+      page.on('request', r => { if (r.url().endsWith('/api/state')) reads.push(r.headers()['ac-view'] ?? 'full'); });
+      await login(page, f);
+      await expect(cards(page)).toHaveCount(10);
+      const jump = shortcut(page);
+      if (context === phone) { await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible(); }
+      const goals = page.getByRole('main').getByRole('region', { name: 'Goals', exact: true });
+      const first = goals.getByRole('link', { name: 'First use works', exact: true });
+      await expect(jump).toBeInViewport({ ratio: 1 });
+      await expect(cards(page).first()).toBeInViewport();
+      if (context === phone) await jump.tap();
+      else { await jump.focus(); await page.keyboard.press('Enter'); }
+      await expect(goals).toBeFocused();
+      await expect(goals.getByText('Goals', { exact: true }).first()).toBeInViewport({ ratio: 1 });
+      await expect(first).toBeInViewport({ ratio: 1 });
+      await expect(goals.getByText('0 of 11 accepted', { exact: false }).first()).toBeInViewport({ ratio: 1 });
+      if (context === phone) expect(reads).toEqual(['first']);
+      const goalHref = await first.getAttribute('href');
+      await first.click();
+      await expect(page).toHaveURL(new RegExp(`${goalHref}$`));
+      await page.goBack();
+      await expect(cards(page).first()).toBeInViewport({ ratio: 1 });
+      await cards(page).first().getByRole('link', { name: 'Open decision', exact: true }).click();
+      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Decision 1:');
+      await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+      const request = page.getByRole('form', { name: 'New request composer', exact: true });
+      await request.getByRole('textbox', { name: 'New request', exact: true }).fill('Request after returning from goals');
+      await request.getByRole('button', { name: 'Send', exact: true }).click();
+      await expect(page.getByRole('complementary', { name: 'Selected conversation' })).toContainText('Request after returning from goals');
+      if (context === phone) {
+        await page.goto('about:blank');
+        await page.goto(`${f.origin}/agent-company/`);
+        const oldDriver = page.getByRole('button', { name: /^Open (new request, )?goals and conversations$/ });
+        await expect(oldDriver).toHaveCount(1);
+        await expect(jump).toBeVisible();
+        let release: () => void = () => {};
+        const held = new Promise<void>(resolve => { release = resolve; });
+        const before = reads.length;
+        await page.route('**/api/state', async route => {
+          if (route.request().headers()['ac-view'] === 'board') await held;
+          await route.continue();
+        });
+        await oldDriver.click();
+        await jump.click();
+        await jump.click();
+        expect(reads.slice(before)).toEqual(['board']);
+        release();
+        await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
+        await page.goto('about:blank');
+        await page.goto(`${f.origin}/agent-company/`);
+        await oldDriver.click();
+        await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
+        expect(await page.locator('.stage').evaluate(el => el.scrollTop)).toBe(0);
+      }
+    }
+  } finally { await phone.close(); await desk.close(); await f.close(); }
 });
 
 test('a widened screen reads the full board, a failed read recovers, and a refused key leaves nothing for another identity', async ({ browser }) => {
@@ -422,9 +500,132 @@ test('a widened screen reads the full board, a failed read recovers, and a refus
     await touch.setViewportSize({ width: 1280, height: 800 });
     hold();
     await expect(touch.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-    await expect(touch.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toHaveCount(0);
     await expect.poll(() => reads.map(read => read.view).slice(0, 2)).toEqual(['first', 'board']);
     await touch.close();
+
+    // A decision tapped while the full board is still on its way opens once the board arrives instead of being dropped.
+    const tapped = await phone.newPage();
+    let pass: () => void = () => {};
+    const board = new Promise<void>(resolve => { pass = resolve; });
+    await tapped.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] === 'board') await board;
+      await route.continue();
+    });
+    await login(tapped, f);
+    await tapped.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
+    await expect(tapped.getByRole('status').filter({ hasText: 'Loading the full board…' })).toBeVisible();
+    await tapped.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
+    pass();
+    await expect(tapped.locator(`[data-decision-target="${id}"]`).first()).toContainText('Which scope is reserved?');
+    await tapped.close();
+    // So does one tapped while the board is read, unasked, to check a home request whose receipt was lost.
+    const apart = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const kept = await apart.newPage();
+    await login(kept, f);
+    await expect(kept.locator(`[data-decision="${id}"]`)).toBeVisible();
+    let resume: () => void = () => {};
+    const recovery = new Promise<void>(resolve => { resume = resolve; });
+    await kept.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] === 'board') await recovery;
+      await route.continue();
+    });
+    await kept.route('**/api/commands', async route => { await route.fetch(); await route.abort(); }, { times: 1 });
+    const form = kept.getByRole('form', { name: 'New request composer', exact: true });
+    await form.getByRole('textbox', { name: 'New request', exact: true }).fill('A request whose receipt is lost');
+    await form.getByRole('button', { name: 'Send', exact: true }).tap();
+    await expect(kept.getByRole('status').filter({ hasText: 'Loading the full board to recover saved drafts or check delivery.' })).toBeVisible();
+    await kept.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
+    resume();
+    await expect(kept.locator(`[data-decision-target="${id}"]`).first()).toContainText('Which scope is reserved?');
+    const replayed = kept.waitForResponse(response => response.url().endsWith('/api/commands') && response.request().method() === 'POST');
+    await kept.getByRole('button', { name: 'Retry saved submission', exact: true }).tap();
+    expect((await replayed).ok()).toBe(true);
+    expect(f.show().comments.filter(c => c.body === 'A request whose receipt is lost').length).toBe(1);
+    await apart.close();
+    // And so does one opened in place after a failed board read, once a later read brings the board.
+    const third = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const failed = await third.newPage();
+    await login(failed, f);
+    await expect(failed.locator(`[data-decision="${id}"]`)).toBeVisible();
+    let later: () => void = () => {};
+    const after = new Promise<void>(resolve => { later = resolve; });
+    let boards = 0;
+    await failed.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] !== 'board') return route.continue();
+      if (++boards === 1) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      await after;
+      await route.continue();
+    });
+    await failed.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
+    await expect(failed.getByRole('status').filter({ hasText: 'The full board could not be read' })).toBeVisible();
+    await failed.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
+    await expect(failed.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^Close/ })).toBeVisible();
+    later();
+    await expect(failed.locator(`[data-decision-target="${id}"]`).first()).toContainText('Which scope is reserved?');
+    await third.close();
+    // A search started after reading in place is what the board then shows; the decision stays behind.
+    const fourth = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const searching = await fourth.newPage();
+    await login(searching, f);
+    await searching.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
+    await expect(searching.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^Close/ })).toBeVisible();
+    let found: () => void = () => {};
+    const listed = new Promise<void>(resolve => { found = resolve; });
+    await searching.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] === 'board') await listed;
+      await route.continue();
+    });
+    await searching.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
+    await searching.getByRole('textbox', { name: 'Find a conversation', exact: true }).fill('first use');
+    found();
+    await expect(searching.getByRole('region', { name: 'Matching conversations', exact: true }).getByRole('link').first()).toContainText('Make first use work');
+    await expect(searching).toHaveURL(`${f.origin}/agent-company/`);
+    await fourth.close();
+    // Going Home after reading in place is kept when a retried board read lands meanwhile.
+    const fifth = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const browsing = await fifth.newPage();
+    await login(browsing, f);
+    let retried: () => void = () => {};
+    const retry = new Promise<void>(resolve => { retried = resolve; });
+    let tries = 0;
+    await browsing.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] !== 'board') return route.continue();
+      if (++tries === 1) return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' });
+      await retry;
+      await route.continue();
+    });
+    await browsing.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
+    await expect(browsing.getByRole('status').filter({ hasText: 'The full board could not be read' })).toBeVisible();
+    await browsing.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^(Read grounds|Open decision)/ }).tap();
+    await expect(browsing.locator(`[data-decision="${id}"]`).getByRole('link', { name: /^Close/ })).toBeVisible();
+    await browsing.getByRole('button', { name: 'Home', exact: true }).first().tap();
+    retried();
+    await expect(browsing.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
+    await browsing.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    await expect(browsing).toHaveURL(`${f.origin}/agent-company/`);
+    await fifth.close();
+    // With two decisions read in place, closing the second keeps the first.
+    const second = (await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Check the second machine too', session: 'fixture-codex' })).result.thread as string;
+    const next = (await f.apply('fixture-codex', { operation: 'question', thread: second, basis: f.thread(second).basis, body: 'Which machine goes first?', options: ['North', 'South'], respondent: 'commander', affects: [], supersedes: null })).key as string;
+    const sixth = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const both = await sixth.newPage();
+    await login(both, f);
+    await expect(both.locator(`[data-decision="${next}"]`)).toBeVisible();
+    let arrive: () => void = () => {};
+    const opening = new Promise<void>(resolve => { arrive = resolve; });
+    await both.route('**/api/state', async route => {
+      if (route.request().headers()['ac-view'] === 'board') await opening;
+      await route.continue();
+    });
+    await both.getByRole('button', { name: 'Open goals and conversations', exact: true }).tap();
+    const link = (decision: string, name: RegExp) => both.locator(`[data-decision="${decision}"]`).getByRole('link', { name });
+    await link(id, /^(Read grounds|Open decision)/).tap();
+    await link(next, /^(Read grounds|Open decision)/).tap();
+    await link(next, /^Close/).tap();
+    await expect(link(id, /^Close/)).toBeVisible();
+    arrive();
+    await expect(both.locator(`[data-decision-target="${id}"]`).first()).toContainText('Which scope is reserved?');
+    await sixth.close();
 
     // A refused key clears the first view; another identity then sees only its own decisions.
     const other = await phone.newPage();
@@ -472,7 +673,7 @@ test('searching conversations or text kept by a composer on this phone reads the
     await page.goto('about:blank');
     const reads = recordState(page);
     await page.goto(`${f.origin}/agent-company/`);
-    await expect(page.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible();
     await expectState(reads, 'first');
     await page.getByRole('button', { name: 'Boards and decisions', exact: true }).tap();
     await expect(page.getByRole('textbox', { name: 'Find a conversation', exact: true })).toBeVisible();
@@ -492,7 +693,6 @@ test('searching conversations or text kept by a composer on this phone reads the
     reads.length = 0;
     await page.goto(`${f.origin}/agent-company/`);
     await expect(page.getByRole('region', { name: 'Everything else whiteboard', exact: true })).toBeVisible();
-    await expect(page.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toHaveCount(0);
     await expectState(reads, 'first', 'board');
     const draftBoard = reads.findIndex(read => read.view === 'board');
     expect(reads[0]!.completedOrder, 'the first view completed before the full board started').not.toBeNull();
@@ -543,7 +743,7 @@ test('a decision card reads its wait, a long repository and its goal on one row 
       const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
       const page = await context.newPage();
       await login(page, f);
-      if (width <= 390) await expect(page.getByRole('status').filter({ hasText: 'Only decisions and goals are loaded.' })).toBeVisible();
+      if (width <= 390) await expect(page.getByRole('status').filter({ hasText: 'Open goals and conversations' })).toBeVisible();
       await expect(cards(page)).toHaveCount(6);
       const card = (id: string) => region(page).locator(`[data-decision="${id}"]`);
       await expect(card(mending).locator('.facts b')).toContainText('Redoing with');

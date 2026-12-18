@@ -24,7 +24,12 @@ pub(super) fn step(
     let mut db = storage::database(&root.join("journal.sqlite3"))?;
     {
         let tx = journal::store::begin(&mut db)?;
-        tx.execute("INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'active') ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='active'", params![work.task, work.report])?;
+        tx.execute(
+            "INSERT INTO landing_progress(task,report,status) VALUES(?1,?2,'active')
+             ON CONFLICT(task) DO UPDATE SET report=excluded.report,status='active',
+             attempts=0,after_sequence=NULL,turn=NULL WHERE landing_progress.report<>excluded.report",
+            params![work.task, work.report],
+        )?;
         tx.commit()?;
     }
     let mut observed = if serial {
@@ -88,6 +93,7 @@ pub(super) fn step(
         tx.commit()?;
         return Ok(());
     }
+    let mut check_changed = false;
     let tx = if serial {
         let check = checks::snapshot(&tx, work)?;
         let owner = match checks::reserve(&tx, work, &check) {
@@ -101,7 +107,7 @@ pub(super) fn step(
         tx.commit()?;
         if !owner {
             let parked = match pass.priority(None, root, actor, work, &check) {
-                Ok(rank) => rank.is_none(),
+                Ok(rank) => matches!(rank, checks::Priority::Parked(_)),
                 Err(error) => {
                     release_lane(root, work)?;
                     return Err(error);
@@ -129,6 +135,7 @@ pub(super) fn step(
             tx.commit()?;
             return Ok(());
         }
+        check_changed = observed["check"].is_object() && observed["check"] != check;
         checks::record(&tx, work, &observed)?;
         tx
     } else {
@@ -267,8 +274,18 @@ pub(super) fn step(
         _ => (),
     }
     tx.commit()?;
-    if serial && result["action"] == "done" {
-        serial::cleanup(root, work)?;
+    if serial {
+        let done = result["action"] == "done";
+        if done {
+            serial::cleanup(root, work)?;
+        }
+        pass.rescan |= super::generated::serial_rescan(
+            check_changed,
+            result["captured"].is_string(),
+            result["action"] == "fence_install"
+                && result["merged_commit"].as_str() != fenced.as_deref(),
+            done,
+        );
     }
     Ok(())
 }

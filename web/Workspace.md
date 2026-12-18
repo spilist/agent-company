@@ -37,6 +37,9 @@ An imported image by itself cannot establish the release at capture.
 
 ## Writing
 
+On a phone at the workspace root, **New request** works alongside Decisions before the full board loads.
+A confirmed request shows **Request received** and keeps the next text in place. **Open goals and conversations** loads the full board.
+The page also loads it to recover previously saved work or check an uncertain delivery. Retry uses the original request key.
 The initial Main whiteboard is available without creating a goal or supplying task metadata.
 An input belongs to what it writes to: an open conversation has its **Message** input at the bottom of its own pane, in every view of the pane, and a whiteboard has only **New post-it**, which opens an input inside that whiteboard; an answer to a decision takes pasted or attached images like any message, and they stay with the recorded answer.
 No input floats over the page.
@@ -60,7 +63,11 @@ In that editor every save key saves the edit and sends nothing else, Escape leav
 A conversation opens at its latest message unless a decision link names the reading position.
 At the bottom it follows messages and images as they arrive.
 Scroll up to keep reading in place and use **New messages** to return to the bottom.
-When you send a conversation message, its text and image previews appear there immediately as **Sending…**, then **Saved** until the workspace shows the matching comment.
+A comment the workspace marks as a landing review record shows folded as **Landing review record** on its report card or in the conversation, apart from replies. Open it to read the record exactly as written, with its attachments. In the conversation, **Message options** shows the source and receipt, and the author can edit under the usual answer restrictions. Report cards and the reader keep records read-only. It is neither install approval nor the current merge state, raises no **New messages** and never stands in a conversation's preview.
+When you send a conversation message, its text and image previews appear there as **Saving draft…** while the workspace keeps your text.
+**Waiting for earlier messages…** means the message is queued behind another submission.
+**Sending…** begins when its own request starts, and **Saved** lasts until the workspace shows the matching comment.
+The 15-second receipt deadline starts with that request.
 While reading above the bottom you can jump to the outgoing message with its status button.
 These labels describe the submission only.
 The delivery indicator reports what the receiver has seen.
@@ -94,7 +101,39 @@ This is a display preference. It leaves tasks, promises, delivery and reply obli
 Tap **Machines** on the left rail to check [CLI readiness and last work](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#machine-evidence>).
 Choose a status for its reason and reports, a machine for its latest check, or the question mark beside Auto for help.
 Machines without a current check or any reports appear below the table.
+Select a machine's heading as the commander to list the agent sessions Overlord shows there that are [not registered with ac](<../crates/ac-cli/src/workspace/worker/Worker Contract.md#every-machine-in-one-reading>), each with what it lacks.
 When Overlord is configured, **Tokens** just above it opens the [quota bar](../vendor/overlord/web/src/QuotaBar.svelte).
+The commander can also open **Tokens → AC usage & weekly change** without Overlord.
+Choose the last hour, day or seven days and use **Refresh** to read new records.
+The first read indexes local Codex and Claude logs for registered sessions and their discovered children, and reads OpenCode messages from its local database.
+Subsequent reads resume from stored offsets and message update times.
+Switching periods while another report is indexing waits for that report to finish.
+If a separate writer prevents refresh, the selected period shows saved readings with a warning.
+Use **Refresh** after the writer finishes to include new usage and weekly samples.
+Each event counts under the role its session held at that moment, recomputed on every read.
+Main runs from a bind of the main commission until the next bind or its revocation, and worker lasts while a work grant is unrevoked; anything else is unknown.
+Enrollment alone and manage grants never make a session main.
+A child counts once even if registered.
+Nested subagents use the role of the session at the root of their spawn chain at each event.
+Their own grants cannot change that role.
+An unresolved chain gives an unknown owner.
+For the same provider session, main takes precedence over work.
+The [observed subtotal](<../docs/design/reviews/Usage Period Boundaries.md>) includes new input, cache writes and output, with cache reads shown separately.
+Missing fields, unreadable sessions and remote work limit coverage.
+Weekly percentages cover whole accounts, including use outside the workspace.
+Each local account number stays fixed across periods.
+The change in percentage points starts at the first sample in the selected period with the current reset time.
+Samples come from the enabled seat timer and on-demand reads and expire after seven days.
+
+Expand the acceptance line to follow a task to its evidence.
+The period uses the consumer acceptance date.
+The landing record confirms installation for the accepted report but does not date the installation.
+For a new user-visible result, the consumer can use an assessment evidence reference of `ac:product:<stable-outcome-name>` with the observed result.
+Reuse that name within the repository for the same benefit and omit it on rechecks and administrative closure.
+Only the first qualifying name and change with passing verification and a reviewed installation contributes to the ratio.
+Other acceptances stay visible, including those without surviving installation records.
+The ratio includes carried work and does not attribute a particular task's cost or prove freedom from regressions.
+
 Neither table opens when you expand the sidebar or select Terminals.
 Terminals joins the machine survey to Overlord by exact host name. A fresh survey can show ready CLIs. Only Overlord supplies pane links. A surveyed host missing from the terminal list is unavailable, while a host that answered with an empty list has no panes.
 Choose the other button to switch tables.
@@ -142,6 +181,7 @@ Open **History** beside **Decisions** to read past answers, withdrawals and repl
 For a choice recognized from a comment, the decision closes when the choice is recorded.
 A later question explicitly replacing an answered question leaves the original decision time intact.
 History uses the questions and answer comments on the full board. On a phone’s first visit, tapping **History** loads that board and opens the list even when no decision is waiting.
+**Go to goals** beside **History** moves focus past the decisions to the displayed goals. It uses the goals already on the phone or full board, including closed goals with pending decisions, without another read.
 Expand a question to see its outcome and grounds. **Open in conversation** goes to the original question, including attached evidence.
 **Commander** includes choices recognized from a commander comment. **Main** appears when at least one answer qualifies and includes only answers whose linked comment records the respondent as main when written (`main_at_write: true`).
 Answers without that evidence remain under **All** with their respondent. History never adds to the waiting count or grants approval.
@@ -155,6 +195,7 @@ An explicit subject takes precedence. Otherwise a distinct page title in the que
 An exact page title in a message also becomes a link. Surround it with quotation marks or spaces to separate it from adjacent words. Ambiguous titles stay plain.
 **Read grounds** opens the conversation at the full question with its Markdown grounds, static evidence page and up to eight images expanded when present.
 A question without grounds uses **Open decision**.
+Before a phone loads the full board, either one opens the question in place; if the full board then arrives, for any reason, the conversation opens at that question, unless you used anything outside the decisions, other than a notice such as **Reconnect**, went back, wrote or sent meanwhile, and never over the menu, a panel or a terminal you opened.
 A choice sends the optional opinion with the answer. **Comment** sends text for main to review. **Note only** leaves the question open and excludes the note from answer recognition.
 A choice or **Answer ↗** closes the question and removes it from the list.
 If the question changes before submission, the conversation shows its current state.
@@ -166,8 +207,9 @@ A new question replaces the open one in that conversation.
 The earlier message shows who replaced it, and a withdrawn question shows who withdrew it and why.
 When the withdrawn question is the last message, the post-it previews the withdrawal reason.
 The waiting time compares the device's clock with the time the question was recorded, so a device clock that runs ahead shows a longer wait.
-A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it; the count beside **Decisions** counts the cards alone.
-With no question waiting the head reads **No decision is waiting for you.**
+A conversation that needs the connected identity without a question, a question that must be asked again, a result they are named to judge or an interpretation that asks the commander to look, is one line under the cards that opens it.
+The **Decisions** heading counts question cards when present. Otherwise it counts conversations needing the reader, or says **No decision is waiting for you.** when both lists are empty.
+A task's own conversation uses its current title unless a frame names it. A separate discussion of that task can still take its title from its first message.
 The server lists the decisions and marks those conversations; the page draws that list and filters nothing itself.
 Completed and cancelled tasks retain their outcome when no conversation receiver is assigned; the post-it footer shows routing separately.
 An inline question accepts a choice or written response only against its current subject and intended respondent.
@@ -267,6 +309,7 @@ Run `ac workspace reply --request THREAD "TEXT"` in a conversation routed to mai
 The waiting list shows the requester and recipient. A normal worker comment records progress without requesting a reply.
 Main uses the comment ID and current digest from `owed_replies` with `ac workspace reply --to THREAD COMMENT DIGEST "TEXT"` or `ac workspace resolve THREAD COMMENT DIGEST "REASON"`.
 Each action handles one request and leaves any commander message open.
+When main turns a conversation into work, its conversation in `ac workspace show` or the `status` of `ac workspace mcp` lists that work under `derived`, with who took each task last and what came back, so a participant need not ask again.
 
 ## Use a delegated CLI
 
@@ -319,7 +362,15 @@ This records the words and promise together. On the first page, open promises ar
 
 A promise may also bind one observable outcome by adding `outcome_kind` (`task`, `comment`, or `commit`), `outcome_reference` (the task id, the comment id, or a full 40-character Git commit id), and for `task` also `outcome_phase` (the journal phase, such as `accepted`, that completes it). The page and `show` report `checkable` (whether kind, record, and phase can be judged) and `outcome_holds` (whether the bound record has matched). A condition that cannot be judged or is wrong stays open and the page shows the promise as `확인 불가`. When the bound outcome is observed exactly matching, the next write closes that promise and records the matching record id as its evidence, shown on the page's closed promises; the write that binds or rebinds a promise does not close it, so correcting a condition rejudges without a silent close. A commit is judged in the promise's repository checkout (the host's `repositories.json` mapping): the exact match is the commit being an ancestor of `origin/main` (`git merge-base --is-ancestor`). A commit that exists but is not on main stays open and checkable; without the checkout, or when git cannot answer, it stays open as `확인 불가`. The human path is unchanged: to finish a bound promise, `resolve_promise` must carry the bound reference as `evidence` after the outcome happened. Resolving records only that promise. To finish one, send `resolve_promise` with `thread`, `promise` (the promise comment ID), and either `evidence` (an existing task or comment ID, or a full 40-character Git commit ID) or `reason` (for withdrawal), leaving the other null. Resolution posts a comment in the conversation. Only the promise's owner may resolve it.
 
-An overdue open promise is notified exactly once: the first write at or after its deadline records `notified_at`, later writes keep it, and the page does not alert again. Its owner can fix a wrong condition with `rebind_promise` (`thread`, `promise`, `outcome_kind`, `outcome_reference`, `outcome_phase`); the promise stays open, keeps its first notification, and the next `show` rejudges the new condition. A closed promise cannot be rebound.
+For work that can start, create the task with `work.in_reply_to` before reporting progress.
+For a check that must wait, main can use `ac workspace reply --promise THREAD SOURCE YYYY-MM-DDTHH:MM:SSZ 'TEXT'` in a main conversation.
+Use the commander comment ID as SOURCE and specify the deadline in UTC.
+The schedule records an unbound promise once after its deadline even without new writes.
+For a promise made by main in a main conversation it posts a reminder there in the same transaction.
+Only current main can receive it, and resolution or binding before claim suppresses delivery.
+Bound promises keep their first overdue write marker.
+`notified_at` does not establish receipt.
+Its owner can fix a wrong condition with `rebind_promise` (`thread`, `promise`, `outcome_kind`, `outcome_reference`, `outcome_phase`); the promise stays open, keeps its first notification, and the next `show` rejudges the new condition. A closed promise cannot be rebound.
 
 On a reply, supply `in_reply_to` with the commander message ID; use `outcome: "declined"` and a nonblank `reason` when it will not be done. On a `work` request, supply `in_reply_to` to link the created task in the same operation. To link a result already recorded, use `message_outcome`, naming `thread`, the message ID as `source`, `kind` (`answered`, `work`, or `declined`), and `reference` to the existing reply comment or task. For `declined`, also supply a nonblank `reason`. Messages without such a link say no outcome is recorded; older messages are not guessed from adjacent text. `ac workspace describe promise resolve_promise rebind_promise message_outcome` gives the operation fields.
 
@@ -445,9 +496,64 @@ tailscale serve --bg --set-path /agent-company http://127.0.0.1:4817/agent-compa
 ```
 
 Verify the resulting URL, asset requests and API calls from a tailnet client; inspect `tailscale serve status --json` to confirm the exact handler.
-This deployment uses Serve's tailnet scope, without enabling Funnel.
+This deployment uses Serve's tailnet scope, without enabling Funnel for the workspace or its port.
 Do not reset unrelated Serve handlers when deploying or removing this service.
 Without `AC_COMMANDER_LOGIN`, the browser capability remains required in addition to tailnet membership.
+
+## Remote conversation entry
+
+The [HTTP entry](<../crates/ac-cli/src/workspace/Workspace Contract.md#connected-conversation-over-http>) lets a hosted client read the board and one conversation, and in `write` mode leave statements there.
+Opening it beyond this machine is the commander's decision, as are the path, the mode and the session.
+
+The token is the boundary only for a client that has no other way in.
+A device that joins the tailnet as the commander's own user is the commander to the [identity route](<../crates/ac-cli/src/workspace/Workspace Contract.md>) and reaches every tailnet-only service the policy allows it.
+Before connecting such a client, give its device a tag, which carries no user login, and a tailnet policy that allows the tag only this entry's port; then confirm from the device that the workspace and the terminal service no longer answer.
+Repeat that check whenever the client's device is replaced, because a device that joins again starts without the tag.
+
+1. Register a session used only for this entry as the commander with the `register` operation, which `ac workspace describe register` explains, under a name that says it is remote, create its credential with `ac workspace key STORE SESSION`, and choose the conversation it connects to.
+2. Start the entry on its own loopback port; the first start creates the token file.
+
+   ```sh
+   ac workspace mcp-http 127.0.0.1:4819 TOKEN_FILE http://127.0.0.1:4817/agent-company SESSION_CREDENTIAL THREAD read
+   ```
+
+3. Publish only `/mcp` of that port, on a port that serves nothing else.
+   A client whose device has joined the tailnet needs only Serve:
+
+   ```sh
+   tailscale serve --bg --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
+   ```
+
+   A client that can call only from its provider's servers needs [Funnel](https://tailscale.com/docs/features/tailscale-funnel) instead, which the tailnet policy must allow for this machine and which puts the hostname in certificate transparency logs:
+
+   ```sh
+   tailscale funnel --bg --https=10000 --set-path /mcp http://127.0.0.1:4819/mcp
+   ```
+
+4. Confirm with `tailscale serve status` and `tailscale funnel status` that only this handler has the scope you chose and the workspace port keeps its tailnet scope.
+5. Give the client the URL with this machine's full tailnet name, the port and `/mcp`, and the header `Authorization: Bearer` followed by the token.
+6. From the client's side, repeat one call without the header, with one character of the token changed and with the token; only the last may return anything but `401`.
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer TOKEN' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' https://MACHINE.TAILNET:10000/mcp
+   ```
+
+   On the Serve path a request from outside the tailnet must fail to connect at all.
+7. When the client's own calls fail with the token, read the entry's standard error.
+   A `403` means the client sends an `Origin` header, and a `400` that it names a protocol version other than the one the entry answers; either line shows the value.
+   When there is no line, the token did not match; repeat the previous step.
+   Neither has been observed with a real hosted client, nor has a client that disconnects after `initialize`.
+
+The client's provider stores the token.
+A holder of the token reads the whole connected conversation and the board, which names goals, tasks, sessions, panes, conversations, questions, standing conditions and reports.
+In `write` mode it also posts there as the session, which wakes the receiver without limit, and can take a relay identity before the real statement arrives.
+A statement left through the entry is an unverified quote by that session and opens no work.
+The client sees an answer only when it reads the conversation again, because the server cannot call it.
+The entry's standard error shows each admitted message and how many requests were refused without the token in between; a caller who holds connections open can deny the entry, which reads and writes nothing for them.
+
+To close the entry, remove the token file, which refuses every new request and every request not yet handed to the workspace, then stop the process and remove the handler with `tailscale serve --https=10000 --set-path /mcp off` or `tailscale funnel --https=10000 --set-path /mcp off`.
+A call already handed on is not recalled by either step and may still write for up to a minute.
+To change the token, remove the file and start the entry again, which creates a token nobody has seen, and update the client's header.
 
 ## Recovery
 
@@ -476,7 +582,7 @@ Overlord refuses source and data types such as `.json` and `.log` on a dot-path 
 List the store's `evidence` folder there when installing overlord, for example `OVERLORD_FILE_ROOTS=$HOME/.local/share/agent-company/evidence scripts/install.sh`, which writes it into the overlord unit.
 The link opens only on a device that can reach overlord's page, which on this tailnet waits for the host tag.
 Remove `AC_FILES_CONFIG` from `~/.config/agent-company/workspace.env` and delete the JSON file it named; nothing reads either.
-Diff is in overlord: the file explorer here is commander-only and draws only its own search, text, sanitized-markdown and raster-image previews from the registered checkout, and its **변경사항 보기** link opens overlord's file screen for that host (`/f/HOST`) in the same tab when overlord is configured, where changes and diff are shown in the pane drawer for the pane in that checkout; nothing here renders changes or diff, and SVG, PDF and images over 1 MiB have no preview.
+Diff is in overlord: the file explorer here is commander-only and provides search, text and raster-image previews from the registered checkout, and its **변경사항 보기** link opens overlord's file screen for that host (`/f/HOST`) in the same tab when overlord is configured, where changes and diff are shown in the pane drawer for the pane in that checkout; nothing here renders changes or diff, and SVG, PDF and images over 1 MiB have no preview.
 
 ## Open a receiver's terminal
 
@@ -553,7 +659,9 @@ Wiki opens with the latest current publication and its opening line.
 **Earlier publications** holds the remaining current pages, newest first.
 **Archive** holds outdated, historical and unavailable pages.
 Expand **Documents** to browse each repository’s `docs` folder and its listed subfolders. A single repository opens automatically. On phones the list shows filenames without preview lines.
-The commander can open a document in the reader and use the browser’s Back button to return to its row. Use **Files** to explore the rest of the checkout.
+Links and Files open checkout Markdown in the same reader without reloading the app. Back returns to the selected row. **Source** and **Preview** switch views of the same response. The file opens as soon as the checkout authorizes the read. References and **Linked from** can arrive later with the board.
+Choose **Copy Markdown** to copy the complete source, including formatting. If the browser blocks clipboard access, copy the selected source manually.
+Use **Files** to explore the rest of the checkout.
 **Other links** holds the remaining groups and the company index.
 Its **Waits, last 7 days** counts each wait from the receipt that made the task wait to the one that started a worker, recorded a report, or accepted or cancelled it; an open wait counts up to the end time shown. While Links is open the page reads the statistics again every minute, and at once on opening Links, even when nothing was written.
 Only an open question names who holds that time, when its respondent is the commander or the session holding main; a direct answer closes it at its comment and a recognized comment at its recognition; after an answer or a ready receipt the next start is main's or automatic resume's, and the rest stays unattributed.
@@ -564,7 +672,7 @@ The workspace remembers the publication for this account across devices. Previou
 Select a published title in **Knowledge**, **Links** or the goal’s recent work to read it.
 For articles with multiple section headings, **Contents** follows the section in view and lets you jump to another.
 On a phone, tap **Contents** to expand it.
-Use **← Links** from any reader view to open the list, including after a direct visit.
+Use **← Files** or **← Links** to return to the list you opened. A direct visit offers **← Links**. If you close the file drawer and go forward to the document, **← Back** returns to the workspace.
 Share the browser address `/agent-company/?wiki=PUBLICATION_ID` to keep that revision, including after a later publication.
 Follow a link in the article to read another publication, a repository document, a conversation or a decision in the same column.
 A unique title or document path in inline code opens the same way.
@@ -577,7 +685,7 @@ Use **Back** and **Forward** in the reader or your browser to return to the prev
 |---|---|---|
 | Follow an explicit destination and infer only a unique title | [Repository.inferPage](../crates/ac-cli/src/journal/spec/Repository.lean) and the [reader index](src/readerLinks.ts) | The index counts distinct published heads and listed document addresses. An explicit publication ID keeps its revision. |
 | Interpret a whole inline code span | [Repository.codeReference](../crates/ac-cli/src/journal/spec/Repository.lean) and the reader index | A published path identifies its revision. Other indexed names use the unique title rule without retrying their parts. Checkout paths start at the repository root unless an explicit `./` or `../` uses the source directory. Unlisted public paths can still reach the file service. |
-| Browse and leave the reader | [Links](src/Links.svelte) and [reader navigation](src/WikiArticle.svelte) | Native disclosures group the server’s document rows by checkout and folder. A static link opens the list independently of browser history. |
+| Browse and leave the reader | [Links](src/Links.svelte) and [reader navigation](src/WikiArticle.svelte) | Native disclosures group the server’s document rows by checkout and folder. A direct visit keeps a static link to the list. |
 | Resolve references and backlinks | The [Rust renderer](../crates/ac-cli/src/workspace/wiki/view.rs) preserves relative Markdown targets as inert data. The reader matches browser URLs and text in the sanitized DOM. | The commander can follow Markdown and YAML paths in registered checkouts. A GitHub document link opens the working copy and keeps the cited URL available. Code blocks and unrelated sites stay unchanged. |
 | Restore a visit | [Browser history](src/Reader.svelte) and [layout measurements](src/release.svelte.ts) | The [reader test](tests/company-stats.spec.ts) and [history review](<../docs/design/reviews/Reader History.md>) cover separate visits, late file responses, repeated titles and diagrams. |
 Open **Knowledge** in a conversation to read adopted Markdown, its sources, review evidence and outstanding input.

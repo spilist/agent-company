@@ -1,9 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { receiptTimeoutMs } from '../src/compose.generated.ts';
+import { echo, receiptTimeoutMs } from '../src/compose.generated.ts';
 import { Fixture } from './workspace-fixture.ts';
-import { message, open, pane, send, shot, started } from './comment-fixture.ts';
+import { markSend, message, open, pane, send, shot, started } from './comment-fixture.ts';
+
+const saving = echo(false, false, false, false, true);
+const queued = echo(false, false, false, false, false);
+const sending = echo(false, false, true, true, false);
+const unknown = echo(false, false, true, false, false);
+const saved = echo(false, true, false, false, false);
 
 function gate() {
   let release!: () => void;
@@ -71,12 +77,13 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       await pane(page).getByLabel('Attach images').setInputFiles(files);
       await expect(pane(page).getByAltText('Attached', { exact: true })).toHaveCount(3);
       await message(page).fill('Inspect these together');
-      await page.route('**/api/drafts/*', async route => { await draft.wait; await route.continue(); });
-      await page.route('**/api/commands', async route => { await post.wait; await route.continue(); });
+      const trace: string[] = [];
+      await page.route('**/api/drafts/*', async route => { trace.push('draft'); await draft.wait; trace.push('release'); await route.continue(); });
+      await page.route('**/api/commands', async route => { trace.push('command'); await post.wait; await route.continue(); });
       await page.route('**/api/state', async route => { await state.wait; await route.continue(); });
       const requested = page.waitForRequest('**/api/commands');
       await send(page).click();
-      await expect(preview.getByRole('status')).toHaveText('Sending…');
+      await expect(preview.getByRole('status')).toHaveText(saving);
       await expect(preview.getByText('Inspect these together')).toBeInViewport();
       await expect(preview.getByRole('img')).toHaveCount(3);
       await expect(pane(page).getByText('Inspect these together')).toHaveCount(1);
@@ -85,11 +92,12 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       await expect(send(page).getByRole('tooltip')).toBeHidden();
       draft.release();
       await requested;
+      await expect(preview.getByRole('status')).toHaveText(sending);
       await expect(preview).toBeInViewport();
       await expect(page.locator('[data-thread] .kept, .send-written')).toHaveCount(0);
       await shot(page, info, `sending-${width}`);
       post.release();
-      await expect(preview.getByRole('status')).toHaveText('Saved');
+      await expect(preview.getByRole('status')).toHaveText(saved);
       await expect(log.getByText('Inspect these together')).toBeInViewport();
       state.release();
       await expect(preview).toHaveCount(0);
@@ -99,6 +107,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       await expect(message(page)).toBeFocused();
       await expect(message(page)).toHaveValue('Next draft');
       expect(await y(message(page))).toBeCloseTo(input, 0);
+      expect(trace).toEqual(['draft', 'release', 'command']);
     } finally { draft.release(); post.release(); state.release(); await f.close(); }
   });
 
@@ -217,25 +226,25 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
       // Hold one request until the browser's own deadline. The other cases fail immediately.
       const stalled = width === 390 && author === 'commander';
       if (stalled) test.setTimeout(info.timeout + receiptTimeoutMs);
-      let fetchedAt = 0;
+      if (stalled) await markSend(page);
       await page.route('**/api/commands', route => {
         keys.push(route.request().postDataJSON().key);
         if (keys.length > 1) return route.continue();
-        fetchedAt = performance.now();
         if (!stalled) return route.abort('failed');
       });
       await message(page).fill('Recoverable');
-      const startSend = performance.now();
       await send(page).click();
       const log = pane(page).locator('.conversation');
       const status = log.getByRole('status');
-      if (stalled) await expect(status.filter({ hasText: 'Sending…' })).toBeVisible();
-      const echoMs = performance.now() - startSend;
-      await expect(status.filter({ hasText: 'Receipt unknown' })).toBeVisible(stalled ? { timeout: info.timeout } : {});
+      if (stalled) await expect(status.filter({ hasText: sending })).toBeVisible();
+      await expect(status.filter({ hasText: unknown })).toBeVisible(stalled ? { timeout: info.timeout } : {});
       if (stalled) {
-        const recoveryMs = performance.now() - startSend, deadlineMs = performance.now() - fetchedAt;
-        console.log({ echoMs, recoveryMs, deadlineMs, receiptTimeoutMs });
-        expect(recoveryMs).toBeGreaterThanOrEqual(receiptTimeoutMs);
+        const { beforeCommandMs, deadlineMs } = await page.evaluate(() => ({
+          beforeCommandMs: performance.measure('preparation', 'send', 'command').duration,
+          deadlineMs: performance.measure('receipt', 'command').duration,
+        }));
+        console.log({ beforeCommandMs, deadlineMs, receiptTimeoutMs });
+        expect(deadlineMs).toBeGreaterThanOrEqual(receiptTimeoutMs);
         // The deadline counts from the commands fetch (Receipt.tla); allow polling and rendering, not a second budget.
         expect(deadlineMs).toBeLessThan(receiptTimeoutMs + 2000);
       }
@@ -337,7 +346,7 @@ for (const [width, height] of [[1280, 800], [390, 844]]) test.describe(`${width}
 
 test('identical comments survive a stale poll and each reconcile by request key', async ({ page, browserName }) => {
   const f = await started(page);
-  const stale = gate(), receipt = gate();
+  const stale = gate(), first = gate(), receipt = gate();
   try {
     const thread = f.show().comments[0].thread;
     for (const id of ['one', 'two']) await f.keep('commander', id, 0, { operation: 'comment', thread, body: 'Same text' });
@@ -348,23 +357,32 @@ test('identical comments survive a stale poll and each reconcile by request key'
     await page.route('**/api/state', async route => { await stale.wait; await route.fulfill(unchanged); }, { times: 1 });
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await poll;
+    const trace: string[] = [];
     await page.route('**/api/commands', async route => {
+      const key = route.request().postDataJSON().key;
+      trace.push(key);
+      if (key === 'one') { await first.wait; trace.push('release'); }
       const response = await route.fetch();
-      if (route.request().postDataJSON().key === 'two') await receipt.wait;
+      if (key === 'two') await receipt.wait;
       await route.fulfill({ response });
     });
+    const requested = page.waitForRequest('**/api/commands');
     await send(page).click();
+    await requested;
     const log = pane(page).locator('.conversation');
+    await expect(log.getByRole('status')).toHaveText([sending, queued]);
+    first.release();
     await expect.poll(() => f.show().comments.filter(c => c.body === 'Same text')).toHaveLength(2);
     await expect(log.getByText('Same text')).toHaveCount(2);
-    await expect(log.getByRole('status')).toHaveText(['Saved', 'Sending…']);
+    await expect(log.getByRole('status')).toHaveText([saved, sending]);
     stale.release();
     await expect(log.getByRole('status')).toHaveCount(0);
     await expect(log.getByText('Same text')).toHaveCount(2);
     receipt.release();
     await refresh(page);
     await expect(log.getByText('Same text')).toHaveCount(2);
-  } finally { stale.release(); receipt.release(); await f.close(); }
+    expect(trace).toEqual(['one', 'release', 'two']);
+  } finally { stale.release(); first.release(); receipt.release(); await f.close(); }
 });
 
 for (const phase of ['draft', 'batch', 'queued write']) test(`switching identity during a ${phase} stops the outgoing queue`, async ({ page }) => {
@@ -452,10 +470,10 @@ test.describe('touch composer during delivery', () => {
       await send(page).tap();
       await expect(log.getByText('Confirm the latest observation')).toBeInViewport();
       if (retry) {
-        await expect(log.getByRole('status')).toHaveText('Receipt unknown');
+        await expect(log.getByRole('status')).toHaveText(unknown);
         await page.getByRole('button', { name: 'Retry saved submission' }).tap();
       }
-      await expect(log.getByRole('status')).toHaveText('Sending…');
+      await expect(log.getByRole('status')).toHaveText(sending);
       await earlier.evaluate(el => el.scrollIntoView({ block: 'start' }));
       const position = () => earlier.evaluate(el => el.getBoundingClientRect().top - el.closest('.pane-body')!.getBoundingClientRect().top);
       const before = await position();

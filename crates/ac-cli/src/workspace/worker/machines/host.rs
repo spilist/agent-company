@@ -1,19 +1,12 @@
 //! A peer with no session asks the controller, through one command bound to its host, to reserve
 //! ready work, register the CLI it started, raise a trust dialog and finish. The main key never
 //! leaves the controller; the peer receives one session key with work on one task.
-use super::{
-    Result, Survey, history, now, peer,
-    pull::{input, on_roster, policy},
-    rules, seat,
-};
+use super::{Result, Survey, history, pull::input, rules, seat};
 use crate::{
     storage,
     workspace::{
         client, credentials, lifecycle,
-        worker::{
-            generated, named, prompt_tail, reclaim, repository, resume, seat_settings, source,
-            trust_alert,
-        },
+        worker::{named, reclaim, resume, seat_settings, source, trust_alert},
     },
 };
 use rusqlite::{Connection, OptionalExtension, params};
@@ -24,13 +17,19 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const TRIGGER: &str = "peer";
+mod offers;
+pub(in crate::workspace) mod retire;
 const TABLE: &str = "CREATE TABLE IF NOT EXISTS peer_starts(name TEXT PRIMARY KEY, task TEXT NOT NULL, host TEXT NOT NULL, expected TEXT NOT NULL, generation INTEGER NOT NULL, reserved_at INTEGER NOT NULL, agent TEXT, state TEXT NOT NULL CHECK(state IN ('reserved','registered','finished'))) STRICT;";
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub(in crate::workspace::worker) enum Request {
+    Discover {
+        survey: Survey,
+        free_slots: usize,
+    },
     Reserve {
+        choice: Value,
         survey: Survey,
         repositories: Vec<String>,
         free_slots: usize,
@@ -84,12 +83,15 @@ pub(super) fn ledger(store: &Path) -> Result<Connection> {
     Ok(db)
 }
 
-fn read_ledger(store: &Path) -> Result<Option<Connection>> {
+fn read_ledger(store: &Path, wait: bool) -> Result<Option<Connection>> {
     let path = store.join("worker-resume.sqlite");
-    if !path.exists() {
+    if !path.try_exists()? {
         return Ok(None);
     }
     let db = storage::read_database(&path)?;
+    if !wait {
+        db.busy_timeout(std::time::Duration::ZERO)?;
+    }
     let table: Option<i64> = db
         .query_row(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='peer_starts'",
@@ -102,7 +104,7 @@ fn read_ledger(store: &Path) -> Result<Option<Connection>> {
 
 /// Reservations not yet finished. A ledger that exists but cannot be read stops every starter.
 pub(in crate::workspace::worker) fn open(store: &Path) -> Result<Vec<Reservation>> {
-    let Some(db) = read_ledger(store)? else {
+    let Some(db) = read_ledger(store, true)? else {
         return Ok(Vec::new());
     };
     let mut statement = db.prepare(&format!("{COLUMNS} WHERE state!='finished'"))?;
@@ -126,7 +128,7 @@ pub(super) struct PeerStart {
 /// finished row with its CLI is evidence of a start; a reserved row may hide a registration
 /// whose ledger update was lost, so it leaves its session's origin unknown.
 pub(super) fn evidence(store: &Path) -> Option<Vec<PeerStart>> {
-    let Some(db) = read_ledger(store).ok()? else {
+    let Some(db) = read_ledger(store, true).ok()? else {
         return Some(Vec::new());
     };
     let mut statement = db
@@ -183,126 +185,28 @@ impl Controller<'_> {
         client::acting_call(self.endpoint, &self.key, None, "commands", Some(&request))
     }
 
-    /// The reply to a new or replayed reservation. Its skip list adds every CLI this survey cannot
-    /// start on its route, so a peer that picks its own CLI never falls back to a default model.
-    fn reserved(&self, row: &Reservation, survey: &Survey) -> Result<Value> {
-        let slug = repository(&self.view, &json!(row.task))?;
-        let mut skip = self.settings.skip.clone();
-        for agent in survey.unrouted() {
-            if !skip.contains(&agent) {
-                skip.push(agent);
-            }
-        }
-        Ok(
-            json!({"act":"reserved","name":row.name,"task":row.task,"repository":slug,
-            "skip":skip,"tail":prompt_tail(&self.view, &row.task, &slug, None)}),
-        )
-    }
-
-    fn reserve(
+    fn register(
         &self,
         journal: &Connection,
-        survey: &Survey,
-        repositories: &[String],
-        free: usize,
+        name: &str,
+        agent: &str,
+        provider: &str,
     ) -> Result<Value> {
-        if survey.host != self.host {
-            return Err("Peer survey names another host".into());
-        }
-        on_roster(&self.view, self.host)?;
-        let db = ledger(self.root)?;
-        let mine: Vec<Reservation> = open(self.root)?
-            .into_iter()
-            .filter(|r| r.host == self.host)
-            .collect();
-        let reserved = mine.iter().find(|r| r.state == "reserved");
-        // A replay needs no journal read, so a lost reply is recovered whatever the tasks hold.
-        let mut occupying = None;
-        for row in mine.iter().filter(|_| reserved.is_none()) {
-            let registered = row.state != "reserved";
-            let reported =
-                peer::reported(peer::task_document(journal, &row.task)?.as_ref(), &row.name);
-            if rules::peer_occupies(registered, reported) {
-                occupying = Some(row);
-                break;
-            }
-        }
-        // A lost reply is recovered by asking again; a worker that reported only retires, so it
-        // keeps its peer slot but leaves the host to the next reservation.
-        match rules::peer_reserve(reserved.is_some(), occupying.is_some()) {
-            rules::PeerReserve::Replay => {
-                return self.reserved(reserved.ok_or("No reserved row")?, survey);
-            }
-            rules::PeerReserve::Busy => {
-                let row = occupying.ok_or("No occupying row")?;
-                return Ok(json!({"act":"busy","name":row.name,"task":row.task}));
-            }
-            rules::PeerReserve::Fresh => {}
-        }
-        let unoccupied = occupying.is_none();
-        let pulled = policy(self.root)?;
-        let held = resume::held_all(self.root)?;
-        let (mut candidates, landing) = seat::available(&self.view, &self.main, journal)?;
-        candidates
-            .retain(|t| !pulled.tasks.contains_key(t) && !resume::already_held(&held, t, true));
-        let act = generated::seat_act(
-            self.settings.enabled,
-            landing,
-            free > 0,
-            !candidates.is_empty(),
-        );
-        if act != generated::SeatAct::Start {
-            return Ok(json!({"act":"idle","enabled":self.settings.enabled,"free_slots":free}));
-        }
-        let time = now();
-        let checked = survey.checked_at;
-        let current =
-            rules::offer_current(time.saturating_sub(checked), checked.saturating_sub(time));
-        let fit = survey.agents.iter().any(|(agent, reading)| {
-            reading.fit(agent, self.settings.skip.contains(agent), current, time)
-        });
-        for task in candidates {
-            let mapped = repositories.contains(&repository(&self.view, &json!(task))?);
-            if !rules::peer_start(current, fit, mapped, unoccupied) {
-                continue;
-            }
-            let thread =
-                named(&self.view["threads"], "id", &json!(task)).ok_or("No task conversation")?;
-            let entry =
-                named(&self.view["journal"]["tasks"], "id", &json!(task)).ok_or("No task")?;
-            let generation = entry["state"]["generation"].as_u64().unwrap_or(1);
-            let basis = entry["latest_report"].as_str().unwrap_or_default();
-            if !resume::due(self.root, &task, basis, TRIGGER)? {
-                continue;
-            }
-            let reserved = resume::reserve(
-                self.root,
-                &task,
-                basis,
-                TRIGGER,
-                generation,
-                &self.view["sessions"],
-            )?;
-            let Some(name) = reserved else { continue };
-            let expected = thread["basis"]["task"]["expected"].to_string();
-            // Any later move of the conversation, even back to main, changes its generation.
-            let route = thread["generation"]
-                .as_i64()
-                .ok_or("Conversation has no generation")?;
-            db.execute(
-                "INSERT INTO peer_starts(name,task,host,expected,generation,reserved_at,agent,state) VALUES(?1,?2,?3,?4,?5,unixepoch('now'),NULL,'reserved')",
-                params![name, task, self.host, expected, route],
-            )?;
-            let row = named_row(&db, &name)?.ok_or("The reservation was not recorded")?;
-            return self.reserved(&row, survey);
-        }
-        Ok(json!({"act":"idle","enabled":true,"fit":fit,"current":current}))
-    }
-
-    fn register(&self, name: &str, agent: &str, provider: &str) -> Result<Value> {
         let db = ledger(self.root)?;
         let row = named_row(&db, name)?.filter(|r| r.state != "finished");
         let owned = row.as_ref().is_some_and(|r| r.host == self.host);
+        // An old controller may already have answered B before A took
+        // another revision. Hold the window rather than refusing (closing) it.
+        if owned && row.as_ref().is_some_and(|r| r.state == "reserved") {
+            for other in open(self.root)? {
+                if other.host == self.host
+                    && other.state == "registered"
+                    && retire::occupies(journal, &other)?
+                {
+                    return Err("Another worker still occupies this peer".into());
+                }
+            }
+        }
         let session = named(&self.view["sessions"], "id", &json!(name));
         let same =
             session.is_none_or(|s| s["engine"] == agent && s["provider_session"] == provider);
@@ -325,10 +229,25 @@ impl Controller<'_> {
         // Only a complete registration replays; a partial one passes every gate again, so a
         // conversation main moved meanwhile is never taken back.
         let grant = named(&self.view["grants"], "id", &json!(format!("{name}-grant")));
+        let cancelled = match &row {
+            Some(row) if owned => retire::cancelled(journal, self.root, name, &row.task)?,
+            _ => false,
+        };
+        if rules::peer_hold(
+            owned,
+            cancelled,
+            grant.is_some_and(|g| !g["revoked_at"].is_null()),
+        ) {
+            return Err("The peer registration is retiring. Keep its window until it exits".into());
+        }
         let registered = session.is_some()
             && grant.is_some_and(|g| g["revoked_at"].is_null())
             && thread.is_some_and(|t| t["session"] == json!(name));
-        let skipped = self.settings.skip.iter().any(|s| s == agent)
+        let skipped = self
+            .settings
+            .skipped_for(self.host)
+            .iter()
+            .any(|s| s == agent)
             || ac_agents::worker::worker(agent).is_none();
         let act = rules::peer_register(
             owned && same,
@@ -434,6 +353,23 @@ impl Controller<'_> {
     }
 }
 
+/// Keeps, where the reach reading shows it, how HOST's latest request ended (`request`) or the
+/// latest read the controller refused a worker HOST started (`refusal`). Each has its own row,
+/// since a tick that is refused for one worker goes on to ask successfully for work.
+pub(super) fn note(root: &Path, host: &str, kind: &str, problem: Option<&str>) {
+    let value = json!({"at":super::now(),"ok":problem.is_none(),"problem":problem}).to_string();
+    let _ = seat::reserved_db(root).and_then(|db| {
+        db.execute("INSERT INTO seat_state(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![format!("peer_{kind}_{host}"), value])?;
+        Ok(())
+    });
+}
+
+/// The host that started worker NAME, when the ledger holds it.
+pub(super) fn starter(root: &Path, name: &str) -> Option<String> {
+    let db = read_ledger(root, true).ok()??;
+    named_row(&db, name).ok()?.map(|row| row.host)
+}
+
 /// Runs on the controller as the command a peer's SSH key is restricted to, with HOST fixed.
 pub(in crate::workspace::worker) fn serve(
     root: &Path,
@@ -441,6 +377,16 @@ pub(in crate::workspace::worker) fn serve(
     key: &Path,
     host: &str,
 ) -> Result<Value> {
+    let reply = answer(root, endpoint, key, host);
+    // Only a machine the controller's reading lists is kept, so a stray HOST leaves no row.
+    if super::readings(root).1.contains_key(host) {
+        let problem = reply.as_ref().err().map(|e| e.to_string());
+        note(root, host, "request", problem.as_deref());
+    }
+    reply
+}
+
+fn answer(root: &Path, endpoint: &str, key: &Path, host: &str) -> Result<Value> {
     // Never wait for a peer to send its request while holding the controller's seat lock.
     let request: Request = input()?;
     let lock = fs::File::create(root.join("worker-seat.lock"))?;
@@ -450,26 +396,35 @@ pub(in crate::workspace::worker) fn serve(
     let main = lifecycle::main_session(&db)?.ok_or("No current main")?;
     let key = seat::seat_credential(root, key, &main)
         .ok_or("Use the current main credential on the controller")?;
+    // Only selection reads the narrow board. Registration and recovery need full authority records.
+    let route = match &request {
+        Request::Register { .. } | Request::Trust { .. } | Request::Finish { .. } => "state",
+        _ => seat::STATE,
+    };
     let controller = Controller {
         root,
         endpoint,
         host,
-        view: client::json_call(endpoint, &key, "state", None)?,
+        view: client::json_call(endpoint, &key, route, None)?,
         settings: seat_settings::settings(&db)?,
         key,
         main,
     };
     match request {
+        Request::Discover { survey, free_slots } => {
+            controller.reserve(&db, &survey, None, free_slots)
+        }
         Request::Reserve {
+            choice,
             survey,
             repositories,
             free_slots,
-        } => controller.reserve(&db, &survey, &repositories, free_slots),
+        } => controller.reserve(&db, &survey, Some((&choice, &repositories)), free_slots),
         Request::Register {
             name,
             agent,
             provider_session,
-        } => controller.register(&name, &agent, &provider_session),
+        } => controller.register(&db, &name, &agent, &provider_session),
         Request::Trust {
             name,
             agent,

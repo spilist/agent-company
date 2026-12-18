@@ -9,6 +9,16 @@ mod questions;
 mod recognition;
 pub(super) use questions::{question, questions};
 
+pub(super) fn latest_question(db: &Connection, thread: &str) -> Result<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence DESC LIMIT 1",
+            [thread],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 pub fn authority(db: &Connection, request: &Request, facts: &mut Facts) -> Result<()> {
     match &request.command {
         Command::Frame { thread, basis, .. }
@@ -177,10 +187,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 return Err("Question evidence page must contain at most 262144 bytes".into());
             }
             super::images::content(db, &image_ids)?;
-            let last: Option<String> = db.query_row(
-                "SELECT id FROM workspace_questions WHERE thread=?1 ORDER BY sequence DESC LIMIT 1",
-                [thread], |r| r.get(0)
-            ).optional()?;
+            let last = latest_question(db, thread)?;
             let mut replaces = None;
             if let Some(id) = last {
                 let existing = question(db, &id, None)?;
@@ -422,6 +429,9 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 repository: repository.clone(),
             })?;
             threads::initial_route(db, &receipt.object, session.as_deref())?;
+            if super::perf::automatic(&receipt.object) {
+                super::schedule::premortem::manual_pickup(db, &receipt.object, at)?;
+            }
             let doc = json!({"id":request.key,"kind":"work","thread":thread,"basis":basis,"object":receipt.object,"mission":mission,"mission_revision":mission_revision,"actor":request.actor,"recorded_at":at});
             record_interpretation(db, request, thread, &doc)?;
             if let Some(source) = in_reply_to {

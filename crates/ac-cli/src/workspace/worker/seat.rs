@@ -14,6 +14,7 @@ use std::{
     time::Duration,
 };
 
+pub(super) const STATE: &str = "state?seat=true";
 pub(crate) const TRIGGER: &str = "seat";
 
 pub(crate) fn agents_path() -> Result<PathBuf> {
@@ -159,7 +160,7 @@ pub(super) fn fail(
 
 pub(crate) struct Status {
     pub enabled: bool,
-    pub skip: Vec<String>,
+    pub seat: seat_settings::Settings,
     pub version: u64,
     pub reason: Option<String>,
 }
@@ -173,11 +174,18 @@ pub(crate) fn status(store: &Path, db: &Connection) -> Status {
         (Some(reason), None) => Some(reason),
         _ => None,
     };
+    // The latest claim's preparation failures, from the record as last saved.
+    let list = slots::peek().unwrap_or_default();
+    let failed = list["slots"].as_array().into_iter().flatten();
+    let notes = failed.filter(|slot| slot["prepare_failed"] == true);
+    let notes = notes.map(|slot| format!("Slot {} failed its last preparation", slot["slot"]));
+    let reason = current.or(stored).into_iter().chain(notes);
+    let reason = reason.reduce(|a, b| format!("{a}. {b}"));
     Status {
         enabled: seat.enabled,
-        skip: seat.skip,
         version: seat.version,
-        reason: current.or(stored),
+        seat,
+        reason,
     }
 }
 
@@ -197,21 +205,20 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
         .iter()
         .filter_map(|session| session["id"].as_str())
         .collect();
-    let thread_of = |task: &str| {
-        threads
-            .iter()
-            .find(|t| t["target"] == serde_json::json!({"kind":"task","id":task}))
-    };
     let mut out: Vec<String> = Vec::new();
     for task in tasks {
         let id = task["id"].as_str().unwrap_or("");
-        if id.is_empty() || task["state"]["phase"] != "ready" {
+        let ready = task["state"]["phase"] == "ready";
+        let taken = !task["current_sortie"].is_null();
+        if id.is_empty() || !generated::seat_possible(ready, taken, false) {
             continue;
         }
-        let Some(thread) = thread_of(id) else {
+        let target = serde_json::json!({"kind":"task","id":id});
+        let Some(thread) = threads.iter().find(|t| t["target"] == target) else {
             continue;
         };
-        if thread["hold_seconds"].as_u64().unwrap_or(0) > 0 {
+        let held = thread["hold_seconds"].as_u64().unwrap_or(0) > 0;
+        if !generated::seat_possible(ready, taken, held) {
             continue;
         }
         let predecessor = questions.iter().any(|q| {
@@ -220,10 +227,7 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
                 && (q["thread"]
                     .as_str()
                     .is_some_and(|th| th == thread["id"].as_str().unwrap_or(""))
-                    || q["affects"].as_array().is_some_and(|a| {
-                        a.iter()
-                            .any(|t| t == &serde_json::json!({"kind":"task","id":id}))
-                    }))
+                    || q["affects"].as_array().is_some_and(|a| a.contains(&target)))
         });
         let mission = task["mission"].as_str().unwrap_or("");
         let goal_ok = goals.iter().any(|g| {
@@ -232,15 +236,12 @@ pub(crate) fn candidates(view: &Value, main: &str) -> Vec<String> {
                     .as_array()
                     .is_some_and(|w| w.iter().any(|x| x["task"] == id && x["undecided"] == false))
         });
-        let ready = task["state"]["phase"] == "ready";
-        let taken = !task["current_sortie"].is_null();
         let routed = match thread["session"].as_str() {
             None => true,
             Some(session) => session == main || !registered.contains(session),
         };
         let incident = crate::workspace::perf::automatic(id);
-        if goal_ok && generated::seat_candidate(ready, taken, false, predecessor, routed, incident)
-        {
+        if generated::seat_candidate(ready, taken, held, predecessor, routed, incident, goal_ok) {
             out.push(id.to_owned());
         }
     }
@@ -292,14 +293,7 @@ pub(super) fn checked_version(store: &Path) -> Option<u64> {
 }
 
 pub(super) fn free_slots() -> Result<usize> {
-    let capacity = slots::capacity()?;
-    Ok(slots::list()?["slots"]
-        .as_array()
-        .ok_or("Missing slot inventory")?
-        .iter()
-        .take(capacity)
-        .filter(|s| s["owner"].is_null())
-        .count())
+    slots::availability().map(|(free, _)| free)
 }
 
 fn tick(
@@ -341,7 +335,16 @@ fn tick(
         set_reason(store, &reason);
         return Ok(Some(Duration::from_secs(2)));
     }
-    if let Err(error) = apply_skip(store, &seat_settings.skip) {
+    // A skip that names a machine needs this machine's own name; an unread name stops the tick
+    // here, before the configuration is mirrored or a CLI is chosen.
+    let skipped = match seat_settings.skipped_here(|| seat_settings::here(&super::base()?)) {
+        Ok(skipped) => skipped,
+        Err(error) => {
+            set_reason(store, &format!("skip_host: {error}"));
+            return Ok(Some(Duration::from_secs(2)));
+        }
+    };
+    if let Err(error) = apply_skip(store, &skipped) {
         set_reason(
             store,
             &format!(
@@ -350,7 +353,7 @@ fn tick(
         );
         return Ok(Some(Duration::from_secs(2)));
     }
-    super::usage::periodic();
+    super::usage::periodic(store);
     let policy = super::machines::pull::policy(store)?;
     let free = free_slots().map_err(|error| fail(store, "list slots", error))? > 0;
     // Even the most favorable board cannot start a worker without a slot.
@@ -367,7 +370,7 @@ fn tick(
         set_reason(store, &idle.reason());
         return Ok(Some(Duration::from_secs(2)));
     }
-    let view = client::json_call(endpoint, &key, "state", None)
+    let view = client::json_call(endpoint, &key, STATE, None)
         .map_err(|error| fail(store, "read state", error))?;
     *checked = Some(seat_settings.version);
     let (mut list, landing) = available(&view, &main, &db)?;
@@ -396,25 +399,15 @@ fn tick(
         let Some(task) = task else { continue };
         let generation = task["state"]["generation"].as_u64().unwrap_or(1);
         let basis = task["latest_report"].as_str().unwrap_or("").to_owned();
-        let due = match resume::due(store, task_id, &basis, TRIGGER) {
-            Ok(due) => due,
-            Err(error) => return Err(fail(store, "check backoff", error)),
-        };
-        if !due {
+        let wait = resume::pending_deadline(store, task_id, &basis, TRIGGER)
+            .map_err(|error| fail(store, "check backoff", error))?
+            .map(|until| ("backoff", until, String::new()))
+            .or_else(|| seat_cooldown(store, task_id, &basis).map(|(t, c)| ("cooldown", t, c)));
+        if let Some((reason, deadline, cause)) = wait {
             if !reasoned {
                 set_reason(
                     store,
-                    &resume::backoff_reason(store, task_id, &basis, TRIGGER),
-                );
-                reasoned = true;
-            }
-            continue;
-        }
-        if let Some(deadline) = seat_cooldown(store, task_id, &basis) {
-            if !reasoned {
-                set_reason(
-                    store,
-                    &format!("cooldown until {}", resume::until_text(deadline)),
+                    &format!("{reason} until {}{cause}", resume::until_text(deadline)),
                 );
                 reasoned = true;
             }
@@ -458,7 +451,7 @@ fn tick(
             Err(error) => {
                 if resume::held()?.iter().all(|(owner, _)| owner != &name) {
                     resume::failed_before_window(store, task_id, &basis, TRIGGER, &name)?;
-                    seat_backoff_set(store, task_id, &basis);
+                    seat_backoff_set(store, task_id, &basis, &error.to_string());
                 }
                 problems.push(format!("{task_id}: {error}"));
                 set_reason(store, &format!("start_failed: {error}"));

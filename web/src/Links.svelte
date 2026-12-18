@@ -1,15 +1,18 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { beforeNavigate, snapshot } from '$app/navigation';
   import { addressOf, fileLink, placeOf, type WaitHeld, type Workspace } from './workspace.ts';
   import { documentAddress, documentPathOf } from './readerLinks.ts';
   import Publications from './Publications.svelte';
+  import { browserTimings } from './browserTimings.svelte.ts';
   import { clockedStats } from './statsView.svelte.ts';
+  import { openLists, reopen } from './release.svelte.ts';
   import SNAPSHOT from './company-stats.json';
-  let { data, root, endpoint, token, zoom }: { data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
+  let { data, root, endpoint, token, zoom, read }: { read: (href: string, from: HTMLElement) => void; data: Workspace; root: string; endpoint: string; token: string; zoom: (key: string) => void } = $props();
   const clocked = clockedStats(() => ({ endpoint, token, actor: data.actor, board: data.stats }));
   onMount(() => clocked.start());
   const stats = $derived(clocked.stats);
+  const timings = browserTimings();
   type Folder = { children: Map<string, Folder>; files: { name: string; target?: string; text: string }[] };
   function folder(parent: Map<string, Folder>, name: string) {
     if (!parent.has(name)) parent.set(name, { children: new Map(), files: [] });
@@ -39,29 +42,38 @@
   });
   const href = (link: Workspace['links'][number]) => link.board ? addressOf(data, root, link.board) : link.page ? root + link.page : link.path ? fileLink(data, link.path, location.href) : undefined;
   const inside = (e: MouseEvent, link: Workspace['links'][number]) => { if (!link.board || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); zoom(link.board); };
-  let documents: HTMLDetailsElement;
-  type Visit = { actor: string; href: string };
+  let reading: HTMLElement, section: HTMLElement;
+  // Back may load the page again, so a saved visit also keeps the lists open when the page was left.
+  type Visit = { actor: string; href: string; open?: ReturnType<typeof openLists> };
   let opened: Visit | undefined;
   // SvelteKit reports same-tab activation, including pointer clicks that never focus the link.
   beforeNavigate(navigation => {
     if (navigation.type !== 'link') return;
     const target = navigation.event.target;
     const link = target instanceof Element && target.closest('a');
-    const href = link && documents.contains(link) && link.getAttribute('href');
+    const href = link && reading.contains(link) && link.getAttribute('href');
     opened = href ? { actor: data.actor, href } : undefined;
   });
+  function documentClick(e: MouseEvent & { currentTarget: HTMLAnchorElement }) {
+    const link = e.currentTarget;
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey ||
+        link.origin !== location.origin || link.pathname !== root || new URLSearchParams(link.search).get('read') !== 'file') return;
+    e.preventDefault();
+    read(link.href, link);
+  }
   function restore(visit?: Visit) {
     opened = undefined;
     if (!visit || visit.actor !== data.actor) return;
-    const file = documents.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(visit.href)}"]`);
+    reopen(section, visit.open);
+    const file = reading.querySelector<HTMLAnchorElement>(`a[href="${CSS.escape(visit.href)}"]`);
     if (!file) return;
     // Forward can leave this list again without another click.
-    opened = visit;
+    opened = { actor: visit.actor, href: visit.href };
     for (let parent = file.closest('details'); parent; parent = parent.parentElement?.closest('details') ?? null) parent.open = true;
     file.focus({ preventScroll: true });
     file.scrollIntoView({ block: 'center' });
   }
-  snapshot({ id: 'document', capture: () => opened, restore });
+  snapshot({ id: 'document', capture: () => opened && { ...opened, open: openLists(section) }, restore });
   const perf = $derived(data.perf);
   const threadOf = (task: string) => data.threads.find(t => t.target.kind === 'task' && t.target.id === task);
   const taskHref = (task: string) => { const thread = threadOf(task); return thread ? addressOf(data, root, placeOf(data, thread), thread.id) : undefined; };
@@ -75,17 +87,18 @@
   const holders = (held: WaitHeld) => ([['commander', held.commander], ['main', held.main], ['released', held.released], ['no record', held.unattributed]] as const).filter(([, s]) => s > 0).map(([who, s]) => `${who} ${fmt(s)}`).join(' · ');
 </script>
 <svelte:window onpageshow={event => { if (event.persisted) restore(opened); }} />
-<section class="links" aria-label="Links">
+<section class="links" aria-label="Links" data-keep-open bind:this={section}>
   <h1>Links</h1>
-  <nav aria-label="Reading" data-sveltekit-reload>
+  <nav aria-label="Reading" data-sveltekit-reload bind:this={reading}>
     <details open>
       <summary>Wiki</summary>
       <Publications {data} {root} links={groups.wiki} />
     </details>
-    <details bind:this={documents}>
+    <details>
       <summary>Documents</summary>
       {#snippet branch(label: string, node: Folder, expanded = false)}
-        <details open={expanded}>
+        <!-- Open only when first drawn: a refresh redraws the label and must not fold what the reader opened. -->
+        <details {@attach details => { details.open = untrack(() => expanded); }}>
           <summary>{label}</summary>
           <div class="children">
             {#each node.children as [name, child] (name)}
@@ -93,7 +106,7 @@
             {/each}
             {#each node.files as { name, target, text } (name)}
               {#if target}
-                <a class="document" href={target} aria-label={name} title={text}><u>{name}</u><span>{text}</span></a>
+                <a onclick={documentClick} class="document" href={target} aria-label={name} title={text}><u>{name}</u><span>{text}</span></a>
               {:else}
                 <p class="document" title={text}><strong>{name}</strong><span>{text}</span></p>
               {/if}
@@ -118,7 +131,7 @@
       {/each}
     </details>
   {/each}
-  <details class="group">
+  <details class="group" ontoggle={e => { if (e.currentTarget.open) timings?.flush(); }}>
     <summary>Company index</summary>
     <section aria-label="Company index">
     <section aria-label="Install timings">
@@ -149,7 +162,24 @@
       <p class="muted">Newest installs first, in UTC. Local shows the last successful verification of the same Git tree. Queue and CI run show time waiting and running. A dash means no record.</p>
     {/if}
     </section>
-    <p class="muted">State build is flagged above 1.5× the previous install when the previous sample took at least 100 ms. Install timings come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>node web/scripts/company-stats.mjs</code>.</p>
+    {#if timings}
+      <section aria-label="Browser timings">
+        <h3>This browser · estimated display delay</h3>
+        {#each ['board', 'comment'] as metric}
+          {@const rows = metric === 'board' ? timings.samples.board : timings.samples.comment}
+          <p class="totals"><strong>{metric === 'board' ? 'First view' : 'Comment edit'}</strong> · {rows.length} {rows.length === 1 ? 'sample' : 'samples'}
+            {#if !rows.length} · No record{:else if rows.length < 5} · Small sample{/if}
+            {#if rows.length}<br />{rows.slice(-4).map(row => row[1]).join(' → ')} ms{/if}
+          </p>
+        {/each}
+        {#if timings.unsupported}<p>Frame timing unsupported</p>{/if}
+        {#if timings.skipped}<p>{timings.skipped}</p>{/if}
+        {#if timings.memoryOnly}<p>Storage unavailable · this page only</p>{/if}
+        <p class="muted">Latest four, oldest first. Up to 20 per measure over 7 days, local to this account.</p>
+        <p class="muted">First view starts at navigation and can end on the compact home before the full board loads. It excludes sign-in and Back or Forward visits. Comment edits start at native input or a virtual keyboard preview or edit. Nearby edits count once. Both estimates end at the second animation frame after the change and skip hidden intervals. Actual paint may differ.</p>
+      </section>
+    {/if}
+    <p class="muted">State build is flagged above 1.5× the previous install when the previous sample took at least 100 ms. Install timings come from <code>evidence/perf-series.jsonl</code>. Worker statistics come from the journal. Code growth, host timers and the pull request list use the {SNAPSHOT.date} snapshot from <code>company-stats.json</code>.</p>
     {#if stats}
       <h3>Workers per task</h3>
       <p class="totals">{stats.totals.tasks} tasks · {stats.totals.sorties} workers · {stats.totals.delivered} reported · {stats.totals.waiting} waiting · {stats.totals.uncertain} uncertain · {stats.totals.without_report} without report · {stats.totals.wasted} wasted · partial completion unknown · {stats.totals.wait_gaps} waits with a next worker</p>

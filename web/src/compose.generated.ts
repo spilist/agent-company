@@ -14,9 +14,15 @@ export type Amending = typeof amendings[number];
 export function amending(answer: boolean, blank: boolean, unchanged: boolean): Amending {
   return amendings[Number(answer) * 4 + Number(blank) * 2 + Number(unchanged)]!;
 }
-const echoes = ['Receipt unknown', 'Sending…', 'Saved', 'Saved', '', '', '', ''] as const;
-export function echo(observed: boolean, committed: boolean, active: boolean) {
-  return echoes[Number(observed) * 4 + Number(committed) * 2 + Number(active)]!;
+const echoes = ['Waiting for earlier messages…', 'Saving draft…', 'Waiting for earlier messages…', 'Saving draft…', 'Receipt unknown', 'Receipt unknown', 'Sending…', 'Sending…', 'Saved', 'Saved', 'Saved', 'Saved', 'Saved', 'Saved', 'Saved', 'Saved', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', ''] as const;
+export function echo(observed: boolean, committed: boolean, pending: boolean, active: boolean, saving: boolean) {
+  return echoes[Number(observed) * 16 + Number(committed) * 8 + Number(pending) * 4 + Number(active) * 2 + Number(saving)]!;
+}
+export function recover(pending: boolean, localText: boolean, mounted: boolean): boolean {
+  return [false, false, true, false, true, true, true, true][Number(pending) * 4 + Number(localText) * 2 + Number(mounted)]!;
+}
+export function received(first: boolean, current: boolean, discuss: boolean): boolean {
+  return [false, false, false, false, false, false, false, true][Number(first) * 4 + Number(current) * 2 + Number(discuss)]!;
 }
 /** Whether this page reads the first view: a phone at the root, nothing written or saved, nothing asked. */
 export function firstRead(narrow: boolean, root: boolean, written: boolean, saved: boolean, asked: boolean): boolean {
@@ -29,6 +35,18 @@ export function takes(gotFirst: boolean, stillFirst: boolean, shownFull: boolean
 /** Whether the full board is read at once after a first read ends. */
 export function again(gotFirst: boolean, stillFirst: boolean): boolean {
   return [false, false, true, false][Number(gotFirst) * 2 + Number(stillFirst)]!;
+}
+/** Whether a full board answer replaces the drafts shown: only when no local draft change crossed it. */
+export function takesDrafts(current: boolean, unchanged: boolean): boolean {
+  return [false, false, true, false][Number(current) * 2 + Number(unchanged)]!;
+}
+/** Whether its tag is kept for the next read; never when its drafts were skipped. */
+export function keepsTag(current: boolean): boolean {
+  return [false, true][Number(current)]!;
+}
+/** Whether the full board is read again at once; exactly when its drafts were skipped. */
+export function readsAgain(current: boolean): boolean {
+  return [true, false][Number(current)]!;
 }
 export const receiptTimeoutMs = 15000;
 export const draftLimit = 200;

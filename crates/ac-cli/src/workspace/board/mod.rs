@@ -1,9 +1,12 @@
+mod derived;
 pub(super) mod generated;
 mod waiting;
-pub(super) use waiting::queue_steps;
 pub use waiting::{Wait, pulse, waiting};
+pub(super) use waiting::{queue_steps, recorded_wait};
 mod mark;
 pub use mark::mark;
+mod row;
+pub(in crate::workspace) use row::{asks, work_row};
 mod view;
 pub use view::*;
 
@@ -203,7 +206,7 @@ fn interpretation(
     Ok(Some(Interpretation {
         frame: frame.id.clone(),
         current: generated::frame_current(
-            frame.basis == thread.basis,
+            frame.basis == thread.context.basis,
             times.millis(&frame.recorded_at)?,
             &entries,
         ),
@@ -243,6 +246,7 @@ pub fn threads(
         .map(|w| (&w.task, w))
         .collect();
     let journal = works(sources.journal);
+    let made = derived::Index::new(sources.interpretations, sources.journal);
     let decided: Vec<String> = deciding(sources.journal, &threads, sources.questions)
         .map(|(_, thread)| thread.id.clone())
         .collect();
@@ -277,10 +281,7 @@ pub fn threads(
             let work = task.and_then(|t| by_task.get(&t.id));
             let facts = generated::Thread {
                 asked: decided.contains(&thread.id),
-                assessing: work.is_some_and(|w| {
-                    let mine = sources.actor == Some(w.judge.as_str());
-                    generated::assessing(mine, w.undecided, w.held, w.queued, w.phase)
-                }),
+                assessing: work.is_some_and(|w| w.assessing(sources.actor)),
                 outdated: sources.questions.iter().any(|q| {
                     (q.state == Asking::Stale || (q.state == Asking::Mending && !q.current))
                         && q.question.thread == thread.id
@@ -316,6 +317,7 @@ pub fn threads(
                     also_needs_me: generated::also_needs_me(&facts),
                 },
                 interpretation,
+                derived: made.of(&thread.id, &by_task),
                 thread,
             })
         })
@@ -389,21 +391,15 @@ pub fn decisions(
         .collect()
 }
 
-pub fn goals(
+pub fn goals<C>(
     journal: &Journal,
-    threads: &[Thread],
+    threads: &[Thread<C>],
     questions: &[QuestionView],
     mut placements: HashMap<String, placement::Placement>,
     mut starts: HashMap<String, StartHold>,
+    mains: &crate::workspace::lifecycle::Mains,
 ) -> Vec<Goal> {
-    let asks: Vec<_> = questions
-        .iter()
-        .map(|q| {
-            let target = threads.iter().find(|t| t.id == q.question.thread);
-            let affects: Vec<_> = q.question.affects.iter().filter_map(object).collect();
-            (target.and_then(|t| object(&t.target)), affects, q.state)
-        })
-        .collect();
+    let asks = asks(threads, questions);
     journal
         .missions
         .iter()
@@ -413,56 +409,14 @@ pub fn goals(
                 .iter()
                 .filter(|task| task.mission == mission.id)
                 .map(|task| {
-                    let asked = |yours: bool| {
-                        asks.iter().any(|(target, affects, state)| {
-                            (!yours || *state == Asking::Yours)
-                                && generated::undecided(&task.id, target, affects, *state)
-                        })
-                    };
-                    let undecided = asked(false);
-                    let square = generated::condition_square(task.state.phase, undecided);
-                    let start = starts.remove(&task.id);
-                    let mut standing = generated::work_label(
-                        asked(true),
-                        undecided,
-                        start.is_some(),
-                        start.as_ref().is_some_and(|hold| hold.kind == "unread"),
-                        task.state.phase,
-                    );
-                    if let Some(hold) = start.as_ref().filter(|hold| !hold.who.is_empty()) {
-                        standing = format!("{standing} · {}", hold.who);
-                    }
-                    let mut row = GoalWork {
-                        repository: repository::repository_of(
-                            &task.repository,
-                            &mission.repository,
-                        ),
-                        conditions: conditions_of(
-                            &task.requirements().title,
-                            &task.requirements().requirements,
-                        )
-                        .into_iter()
-                        .map(|text| GoalCondition { text, square })
-                        .collect(),
-                        task: task.id.clone(),
-                        title: task.requirements().title.clone(),
-                        judge: task.requirements().consumer.clone(),
-                        phase: task.state.phase,
-                        label: generated::phase_label(task.state.phase),
-                        standing,
-                        start,
-                        queued: false,
-                        held: false,
-                        undecided,
-                        accepted: None,
-                        since: None,
-                        why: None,
-                    };
-                    row.apply_hold(
-                        task.state.phase == crate::journal::generated::Phase::Ready
-                            && super::threads::task_held(threads, &task.id),
-                    );
-                    row
+                    work_row(
+                        task,
+                        &mission.repository,
+                        threads,
+                        &asks,
+                        starts.remove(&task.id),
+                        mains,
+                    )
                 })
                 .collect();
             let phases: Vec<_> = work.iter().map(|w| w.phase).collect();

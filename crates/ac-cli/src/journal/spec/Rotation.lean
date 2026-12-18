@@ -1,3 +1,4 @@
+import Rotation.Usage
 import Lean
 import Translate
 
@@ -22,14 +23,14 @@ theorem reading_fresh_iff (atMs nowMs : Nat) (reset : Option Nat) :
 
 /-- A failed lookup belongs to the latest local collection, even when it
 retained older windows. Repeating a survey cannot renew that collection. -/
-def serviceMissing (surveyCurrent failureCurrent : Bool) : Bool :=
-  surveyCurrent && failureCurrent
+def serviceMissing (surveyCurrent : Bool) (failureAt : Option Nat) (nowMs : Nat) : Bool :=
+  surveyCurrent && failureAt.any (fun t => readingFresh t nowMs none)
 
-theorem expired_failure_cannot_be_renewed (surveyCurrent : Bool) :
-    serviceMissing surveyCurrent false = false := by simp [serviceMissing]
-
-theorem stale_survey_hides_failure (failureCurrent : Bool) :
-    serviceMissing false failureCurrent = false := by simp [serviceMissing]
+theorem service_missing_iff (survey nowMs : Nat) (failureAt : Option Nat) :
+    serviceMissing (readingFresh survey nowMs none) failureAt nowMs = true ↔
+      nowMs ≤ survey + 1200000 ∧ survey ≤ nowMs + 120000 ∧
+      ∃ t, failureAt = some t ∧ nowMs ≤ t + 1200000 ∧ t ≤ nowMs + 120000 := by
+  cases failureAt <;> simp [serviceMissing, reading_fresh_iff, and_assoc]
 
 def refreshDue (elapsedSeconds : Nat) : Bool := 300 ≤ elapsedSeconds
 
@@ -44,6 +45,24 @@ charger still moves. Neither is a declared server role, which says how the machi
 inductive Mobility where
   | portable | fixed | unknown
   deriving Repr, DecidableEq
+
+/-- SMBIOS chassis type. An unlisted code gives no evidence that the machine is fixed. -/
+def chassisMobility (code : Nat) : Mobility :=
+  if code == 8 || code == 9 || code == 10 || code == 11 || code == 14 ||
+      code == 30 || code == 31 || code == 32 then .portable
+  else if code == 3 || code == 4 || code == 5 || code == 6 || code == 7 || code == 13 ||
+      code == 15 || code == 16 || code == 17 || code == 23 || code == 24 || code == 25 ||
+      code == 28 || code == 29 then .fixed
+  else .unknown
+
+theorem chassis_partition (code : Nat) :
+    (chassisMobility code = .portable ↔ 8 ≤ code ∧ code ≤ 11 ∨ code = 14 ∨ 30 ≤ code ∧ code ≤ 32) ∧
+    (chassisMobility code = .fixed ↔ 3 ≤ code ∧ code ≤ 7 ∨ code = 13 ∨ 15 ≤ code ∧ code ≤ 17 ∨
+      23 ≤ code ∧ code ≤ 25 ∨ 28 ≤ code ∧ code ≤ 29) ∧
+    (chassisMobility code = .unknown ↔ code ∈ [0,1,2,12,18,19,20,21,22,26,27] ∨ 32 < code) := by
+  unfold chassisMobility
+  repeat' split
+  all_goals simp_all <;> omega
 
 /-- What the hardware says: a machine with its own battery moves whatever its chassis claims, and
 without one the chassis decides; a virtual machine's "Other" chassis stays unknown, never fixed. -/
@@ -93,9 +112,12 @@ theorem a_free_route_starts_without_known_go_balance :
 positive Go balance; exhausted or unknown keeps the worker on the free model alone. -/
 def goFallback (freeRoute positive : Bool) : Bool := freeRoute && positive
 
-theorem fallback_needs_known_positive_go (freeRoute positive : Bool) :
-    goFallback freeRoute positive = true → positive = true := by
-  cases freeRoute <;> cases positive <;> decide
+theorem entry_fallback_iff (freeRoute selectedPositive entryPositive : Bool)
+    (atMs nowMs : Nat) (reset : Option Nat) :
+    goFallback (goFallback freeRoute selectedPositive) (entryPositive && readingFresh atMs nowMs reset) = true ↔
+      freeRoute = true ∧ selectedPositive = true ∧ entryPositive = true ∧
+      nowMs ≤ atMs + 1200000 ∧ atMs ≤ nowMs + 120000 ∧ ∀ t ∈ reset, nowMs < t := by
+  simp [goFallback, reading_fresh_iff, and_assoc]
 
 /-- A CLI that needs a model route is offered only with one. An older peer reports no route
 for OpenCode and would run its built-in Go default, so it is never chosen automatically. -/
@@ -130,6 +152,12 @@ def choose (last : Option String) (candidates : List Candidate) : Option String 
 theorem no_candidates_yields_no_selection (last : Option String) : choose last [] = none := by
   simp [choose, finish]
 
+
+theorem unavailable_head_off_cursor (last : Option String) (c : Candidate) (rest : List Candidate)
+    (unavailable : c.available = false) (offCursor : some c.id ≠ last) :
+    choose last (c :: rest) = choose last rest := by
+  have skipped : (some c.id == last) = false := by simp [offCursor]
+  simp [choose, unavailable, skipped]
 
 theorem disabled_singleton_is_not_selected (last : Option String) (c : Candidate)
     (disabled : c.enabled = false) : choose last [c] = none := by
@@ -244,42 +272,122 @@ theorem an_old_offer_cannot_reserve (ageMs aheadMs : Nat) (old : 30000 ≤ ageMs
     peerStart (offerCurrent ageMs aheadMs) fit mapped unoccupied = false := by
   simp [peerStart, peerCandidate, offerCurrent, Nat.not_lt.mpr old]
 
-/-- Whether one open reservation keeps its host from another. A reserved row is still being
-started; a registered worker works until it reported its task, after which its standing only
-leads to the exit (`Worker.lean`), so it keeps its slot on the peer but no longer its host. -/
-def peerOccupies (registered reported : Bool) : Bool := !registered || !reported
+/-- Reassigning a thread cannot turn a cancelled or recalled window into an input target. -/
+def peerSilent (cancelled revoked : Bool) : Bool := cancelled || revoked
 
-theorem a_reservation_being_started_occupies (reported : Bool) :
-    peerOccupies false reported = true := by simp [peerOccupies]
+theorem peer_input_requires_both (cancelled revoked : Bool) :
+    peerSilent cancelled revoked = false ↔ cancelled = false ∧ revoked = false := by
+  simp [peerSilent]
 
-theorem an_unreported_worker_occupies : peerOccupies true false = true := rfl
+/-- A peer session works one task until its first report or recall. A manual
+worker can take a revision. Request replay precedes this decision. -/
+def peerCanTake (peer reported revoked : Bool) : Bool :=
+  !peer || !(reported || revoked)
 
-theorem a_reported_worker_only_retires : peerOccupies true true = false := rfl
+theorem peer_can_take_iff (peer reported revoked : Bool) :
+    peerCanTake peer reported revoked = true ↔ peer = false ∨ (reported = false ∧ revoked = false) := by
+  simp [peerCanTake]
+
+def peerRecall (registered cancelled exactGrant ownRoute reported : Bool) : Bool :=
+  registered && cancelled && exactGrant && ownRoute && !reported
+
+theorem recall_requires_cancelled_owner (r c g o p : Bool) :
+    peerRecall r c g o p = true ↔ r = true ∧ c = true ∧ g = true ∧ o = true ∧ p = false := by
+  simp [peerRecall, and_assoc]
+
+/-- Both observations are necessary even if only one prevents a new take. -/
+def peerRecalled (revoked returned authorized : Bool) : Bool :=
+  revoked && returned && !authorized
+
+/-- An older controller may already have let a reported worker take again. -/
+def peerOccupies (active reported recalled : Bool) : Bool :=
+  active || !(reported || recalled)
+
+theorem retirement_requires_evidence (a p v r w : Bool) :
+    peerOccupies a p (peerRecalled v r w) = false ↔
+      a = false ∧ (p = true ∨ (v = true ∧ r = true ∧ w = false)) := by
+  cases p <;> simp [peerOccupies, peerRecalled, and_assoc]
 
 /-- What a host's `reserve` gets, over all of its open rows. A row still reserved is replayed, so a
 lost reply never opens a second reservation; any other occupying row makes the host busy; only a
 host whose open rows all retire may get a fresh reservation. -/
 inductive PeerReserve where
-  | replay | busy | fresh
+  | replay | busy | fresh | stale
   deriving Repr, DecidableEq
 
-def peerReserve (anyReserved anyOccupying : Bool) : PeerReserve :=
-  if anyReserved then .replay
-  else if anyOccupying then .busy
+def peerReserve (anyReserved anyOccupying nominated : Bool) : PeerReserve :=
+  if anyOccupying then .busy
+  else if anyReserved then (if nominated then .stale else .replay)
   else .fresh
 
-theorem a_reserved_row_is_always_replayed (anyOccupying : Bool) :
-    peerReserve true anyOccupying = .replay := by simp [peerReserve]
+theorem discovery_recovers_a_reserved_row :
+    peerReserve true false false = .replay := rfl
 
-theorem a_fresh_reservation_needs_no_occupying_row (anyReserved anyOccupying : Bool) :
-    peerReserve anyReserved anyOccupying = .fresh → anyReserved = false ∧ anyOccupying = false := by
-  cases anyReserved <;> cases anyOccupying <;> simp [peerReserve]
+theorem a_nomination_never_replays (reserved occupied : Bool) :
+    peerReserve reserved occupied true ≠ .replay := by
+  cases reserved <;> cases occupied <;> decide
+
+theorem a_fresh_reservation_needs_no_occupying_row (reserved occupied nominated : Bool) :
+    peerReserve reserved occupied nominated = .fresh → reserved = false ∧ occupied = false := by
+  cases reserved <;> cases occupied <;> cases nominated <;> decide
 
 theorem retiring_workers_never_block_a_fresh_reservation :
-    peerReserve false (peerOccupies true true) = .fresh := rfl
+    peerReserve false (peerOccupies false true false) true = .fresh := rfl
+
+/-- A slot alone cannot attest a start. Journal evidence takes precedence over launch records. -/
+def peerPhase (reported taken reserved confirmed : Bool) : String :=
+  if reported then "reported"
+  else if taken then "taken"
+  else if reserved then "reserved"
+  else if confirmed then "started"
+  else "held"
+
+theorem started_requires_confirmation (reported taken reserved confirmed : Bool) :
+    peerPhase reported taken reserved confirmed = "started" → confirmed = true := by
+  cases reported <;> cases taken <;> cases reserved <;> cases confirmed <;> decide
+
+/-- Explain a closed gate before task-specific waits. A retry deadline is actionable
+even when other tasks require manual pickup. Each input describes the whole snapshot. -/
+def peerIdle (enabled landing free backoff held exhausted manual : Bool) : String :=
+  if !enabled then "disabled"
+  else if landing then "landing"
+  else if !free then "full"
+  else if backoff then "backoff"
+  else if held then "held"
+  else if exhausted then "exhausted"
+  else if manual then "manual"
+  else "empty"
+
+theorem backoff_precedes_manual (held exhausted : Bool) :
+    peerIdle true false true true held exhausted true = "backoff" := rfl
+
+/-- Scan the shared order until a checkout is present and no local slot holds the task. -/
+inductive PeerPick where
+  | unmapped | held | select
+  deriving Repr, DecidableEq
+
+def peerPick (mapped held priorHold : Bool) : PeerPick :=
+  if mapped && !held then .select
+  else if priorHold || (mapped && held) then .held
+  else .unmapped
+
+theorem pick_requires_local_fit (mapped held priorHold : Bool) :
+    peerPick mapped held priorHold = .select ↔ mapped = true ∧ held = false := by
+  cases mapped <;> cases held <;> cases priorHold <;> decide
+
+theorem a_later_missing_checkout_keeps_the_hold (held : Bool) :
+    peerPick false held true = .held := by cases held <;> decide
+
+/-- Refusal tells even older peers to close the window. A changed provider
+or missing registration reply gives no evidence that the window is safe to close. -/
+def peerHold (owned cancelled revoked : Bool) : Bool :=
+  owned && (cancelled || revoked)
+
+theorem cancelled_registration_holds (revoked : Bool) :
+    peerHold true true revoked = true := by simp [peerHold]
 
 /-- What the controller does with a reserved peer's registration. A registration that already
-happened is replayed before any gate, so a lost reply never strands a started worker. -/
+happened replays before switch and CLI checks unless peerHold protects the live pane. -/
 inductive PeerRegister where
   | refuse | replay | register
   deriving Repr, DecidableEq
@@ -332,15 +440,34 @@ theorem native_admission (r o s e c : Bool) :
   cases r <;> cases o <;> cases s <;> cases e <;> cases c <;> decide
 
 rust_module rules where
+  emit_fn comparableCounter
+  emit_fn productChange
+  emit_type UsageRole "#[derive(serde::Serialize)]\n#[serde(rename_all = \"lowercase\")]"
+  emit_fn usageRole
+  emit_fn usageOwner
+  emit_fn heldAt
+  emit_fn advances
+  emit_fn comparableWeek
+  emit_fn tokenDelta
+  emit_fn freshInput
   emit_type PeerNetwork "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerNetwork
   emit_fn offerCurrent
   emit_fn peerCandidate
   emit_fn peerStart
+  emit_fn peerSilent
+  emit_fn peerCanTake
+  emit_fn peerRecall
+  emit_fn peerRecalled
   emit_fn peerOccupies
   emit_type PeerReserve "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
   emit_fn peerReserve
+  emit_fn peerPhase
+  emit_fn peerIdle
+  emit_type PeerPick "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerPick
   emit_type PeerRegister "#[derive(serde::Serialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn peerHold
   emit_fn peerRegister
   emit_fn peerFinish
   emit_type Delivery
@@ -353,6 +480,7 @@ rust_module rules where
   emit_fn pickup
   emit_type Candidate
   emit_fn enabledForRotation
+  emit_fn skipCovers
   emit_fn readingFresh
   emit_fn serviceMissing
   emit_fn refreshDue
@@ -364,6 +492,7 @@ rust_module rules where
   emit_fn finish
   emit_fn choose
   emit_type Mobility "#[derive(serde::Serialize, serde::Deserialize)]\n#[serde(rename_all = \"snake_case\")]"
+  emit_fn chassisMobility
   emit_fn observedMobility
   emit_fn observeAfter
 

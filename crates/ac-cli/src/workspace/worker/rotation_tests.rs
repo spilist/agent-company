@@ -31,38 +31,24 @@ fn skips_exhausted_disabled_and_unknown_and_observes_config_changes() {
     changed[0]["enabled"] = json!(false);
     fs::write(&config, changed.to_string()).unwrap();
     assert_eq!(choose(dir.path(), &config, &quotas).unwrap(), "muse");
-    let unknown = json!({"accounts":[{"id":"c","windows":[],"error":"unavailable"}]});
-    assert!(choose(dir.path(), &config, &unknown).is_err());
-    let mut stale = json!({"accounts":[quotas["accounts"][2].clone()]});
-    stale["accounts"][0]["updated_at"] = json!(now.saturating_sub(1_200_001));
-    assert!(
-        choose(dir.path(), &config, &stale)
-            .unwrap_err()
-            .to_string()
-            .contains("2 unknown")
-    );
-    let mut exhausted = json!({"accounts":[quotas["accounts"][2].clone()]});
-    exhausted["accounts"][0]["windows"][0]["remaining"] = json!(0);
-    exhausted["accounts"][0]["windows"][0]["resets_at"] = json!(1);
-    assert!(
-        choose(dir.path(), &config, &exhausted)
-            .unwrap_err()
-            .to_string()
-            .contains("2 unknown")
-    );
-    let mut expired_positive = exhausted;
-    expired_positive["accounts"][0]["windows"][0]["remaining"] = json!(50);
-    assert!(choose(dir.path(), &config, &expired_positive).is_err());
-    let mut invalid = expired_positive;
-    for bad in [
-        json!(null),
-        json!(0),
-        json!("1"),
-        json!(-1),
-        json!(u64::MAX),
-    ] {
-        invalid["accounts"][0]["windows"][0]["resets_at"] = bad;
-        assert!(choose(dir.path(), &config, &invalid).is_err());
+    // Both enabled accounts are unknown. An expired zero is not proof of exhaustion.
+    let unknown = |sample: &Value| {
+        let readings = json!({"accounts":[sample]});
+        let err = choose(dir.path(), &config, &readings).unwrap_err();
+        assert!(err.to_string().contains("0 exhausted, 2 unknown"), "{err}");
+    };
+    unknown(&json!({"id":"c","windows":[],"error":"unavailable"}));
+    let mut sample = quotas["accounts"][2].clone();
+    sample["updated_at"] = json!(now.saturating_sub(1_200_001));
+    unknown(&sample);
+    sample["updated_at"] = json!(now);
+    sample["windows"][0]["remaining"] = json!(0);
+    sample["windows"][0]["resets_at"] = json!(1);
+    unknown(&sample);
+    sample["windows"][0]["remaining"] = json!(50);
+    for reset in json!([1, null, 0, "1", -1, u64::MAX]).as_array().unwrap() {
+        sample["windows"][0]["resets_at"] = reset.clone();
+        unknown(&sample);
     }
 }
 
@@ -88,32 +74,6 @@ fn simultaneous_starters_share_cursor() {
 }
 
 #[test]
-fn skips_an_unavailable_agent() {
-    let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("config.json");
-    fs::write(&config, r#"[{"agent":"muse","account":"a","enabled":true},{"agent":"codex","account":"b","enabled":true}]"#).unwrap();
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64;
-    let quotas = json!({"accounts":[{"id":"a","provider":"muse","updated_at":now,"windows":muse_windows(now)},{"id":"b","provider":"codex","updated_at":now,"windows":[{"remaining":10}]}]});
-    assert_eq!(
-        choose_with(
-            dir.path(),
-            &config,
-            &quotas,
-            || Ok(Vec::new()),
-            |entry| entry.agent != "muse",
-            |_| false,
-            |_| None
-        )
-        .unwrap()
-        .0,
-        "codex"
-    );
-}
-
-#[test]
 fn discovery_keeps_the_cursor_across_exhaustion_and_login_loss() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("worker-agents.json");
@@ -134,30 +94,35 @@ fn discovery_keeps_the_cursor_across_exhaustion_and_login_loss() {
     quotas["accounts"][3]["windows"] = json!([
         {"label":"5h","remaining":10},{"label":"7d","remaining":12},{"label":"month","remaining":20}
     ]);
-    let pick = |snapshot: &Value, skip: &[String], missing: &str| {
+    let pick = |snapshot: &Value, skip: &[String], absent: &str, failed: &str| {
         choose_with(
             dir.path(),
             &path,
             snapshot,
             || Ok(skip.to_vec()),
-            |_| true,
+            |entry| entry.agent != failed,
             |_| false,
-            |name| (name != missing).then(|| name.to_string()),
+            |name| (name != absent).then(|| name.to_string()),
         )
         .map(|(c, _)| c)
     };
-    assert_eq!(pick(&quotas, &[], "").unwrap(), "codex");
-    assert_eq!(pick(&quotas, &[], "").unwrap(), "claude");
-    assert!(pick(&json!({"accounts":[]}), &[], "").is_err());
-    assert_eq!(pick(&quotas, &[], "claude").unwrap(), "muse");
+    assert_eq!(pick(&quotas, &[], "", "").unwrap(), "codex");
+    assert_eq!(pick(&quotas, &[], "", "").unwrap(), "claude");
+    assert!(pick(&json!({"accounts":[]}), &[], "", "").is_err());
+    // Claude is still the cursor without a binding. Muse has quota but fails verification.
+    assert_eq!(pick(&quotas, &[], "claude", "muse").unwrap(), "opencode");
+    assert_eq!(
+        pick(&quotas, &["codex".into()], "claude", "").unwrap(),
+        "muse"
+    );
     quotas["accounts"][3]["id"] = json!("pi-account");
-    assert_eq!(pick(&quotas, &["codex".into()], "").unwrap(), "claude");
+    assert_eq!(pick(&quotas, &["codex".into()], "", "").unwrap(), "claude");
     quotas["accounts"][2]["windows"][0]["remaining"] = json!(0);
     quotas["accounts"][3]["id"] = json!("opencode");
-    assert_eq!(pick(&quotas, &[], "").unwrap(), "opencode");
+    assert_eq!(pick(&quotas, &[], "", "").unwrap(), "opencode");
     quotas["accounts"][2]["windows"][0]["remaining"] = json!(10);
     assert_eq!(
-        pick(&quotas, &["codex".into(), "claude".into()], "").unwrap(),
+        pick(&quotas, &["codex".into(), "claude".into()], "", "").unwrap(),
         "muse"
     );
     assert!(!path.exists());
@@ -185,27 +150,37 @@ fn a_free_route_starts_while_go_is_exhausted_or_unknown_and_opens_go_only_when_p
         stale["accounts"][0]["updated_at"] = json!(now - 1_300_000);
         stale
     };
-    // Without a configured pair nothing changes: exhausted, stale and missing readings exclude it.
+    // Automatic OpenCode requires a model pair. Observe the quota bit passed to goFallback.
+    let pick = |quotas: &Value| {
+        choose_with(
+            dir.path(),
+            &config,
+            quotas,
+            || Ok(vec![]),
+            |_| true,
+            |a| a == "opencode",
+            |_| None,
+        )
+    };
     for quotas in [&exhausted, &stale, &json!({"accounts":[]})] {
-        assert!(choose(dir.path(), &config, quotas).is_err());
+        assert!(!pick(quotas).unwrap().1);
     }
-    assert_eq!(choose(dir.path(), &config, &positive).unwrap(), "opencode");
-    // With the pair the free model starts anyway, and the paid Go form stays closed.
-    for quotas in [&exhausted, &stale, &json!({"accounts":[]})] {
-        assert_eq!(
-            choose_free(dir.path(), &config, quotas, "opencode").unwrap(),
-            ("opencode".into(), false)
-        );
-    }
-    assert_eq!(
-        choose_free(dir.path(), &config, &positive, "opencode").unwrap(),
-        ("opencode".into(), true)
-    );
+    // After a successful listing, a fresh response can still have an empty window.
+    let (_, selected) = pick(&positive).unwrap();
+    let listed = rotation_generated::go_fallback(true, selected);
+    let pair = launch::Pair::parse("opencode/custom-free", "opencode-go/custom").unwrap();
+    let binding = serde_json::from_value(json!({
+        "agent":"opencode","account":"go:a","home":dir.path()
+    }))
+    .unwrap();
+    let entry = |snapshot| pair.entry_config(&binding, listed, Some(snapshot));
+    assert_eq!(entry(&positive), pair.config(true));
+    assert_eq!(entry(&exhausted), pair.config(false));
     // A skipped or disabled entry stays out whatever its route.
     fs::write(
         &config,
         r#"[{"agent":"opencode","account":"go:a","enabled":false}]"#,
     )
     .unwrap();
-    assert!(choose_free(dir.path(), &config, &exhausted, "opencode").is_err());
+    assert!(pick(&exhausted).is_err());
 }

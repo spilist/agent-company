@@ -10,9 +10,35 @@ function origin(box: Element) {
   return box.matches('.pane-body') ? 0 : box.getBoundingClientRect().top;
 }
 
+// The open lists of a view marked data-keep-open, each named by the summaries that enclose it.
+function folds(box: Element) {
+  return Array.from(box.querySelectorAll<HTMLDetailsElement>('[data-keep-open] details'), details => {
+    const names = [];
+    for (let at: HTMLDetailsElement | null = details; at; at = at.parentElement?.closest('details') ?? null) {
+      names.unshift(at.querySelector(':scope > summary')?.textContent?.trim());
+    }
+    return { name: JSON.stringify(names), details };
+  });
+}
+
+/** Which lists of a view marked data-keep-open are open, to give back to reopen. */
+export function openLists(box: Element) {
+  return folds(box).map(({ name, details }) => [name, details.open] as const);
+}
+
+/** Opens and closes the lists as they were saved; a list without a saved state keeps its own. */
+export function reopen(box: Element, saved?: ReturnType<typeof openLists>) {
+  const open = new Map(saved);
+  for (const { name, details } of folds(box)) {
+    const kept = open.get(name);
+    if (kept !== undefined) details.open = kept;
+  }
+}
+
 export function position(selector: string) {
   const box = document.querySelector(selector);
   if (!box) return;
+  const open = openLists(box);
   syncConversationLayout(box);
   if (selector === '.pane-body' && box.scrollHeight - box.clientHeight - box.scrollTop <= 1) return;
   const top = box.getBoundingClientRect().top;
@@ -25,17 +51,19 @@ export function position(selector: string) {
       if (rect.left < column.right && rect.right > column.left) line = Math.max(line, rect.bottom);
     }
     const block = Array.from(article.children).findIndex(el => el.getBoundingClientRect().bottom > line);
-    if (block >= 0) return { scroll: box.scrollTop, block, offset: article.children[block].getBoundingClientRect().top - top };
+    if (block >= 0) return { scroll: box.scrollTop, block, offset: article.children[block].getBoundingClientRect().top - top, open };
   }
   const anchor = Array.from(box.querySelectorAll<HTMLElement>('[data-entry], [data-thread]'))
     .find(el => el.getBoundingClientRect().bottom > top);
   return { scroll: box.scrollTop, id: anchor?.dataset.entry ?? anchor?.dataset.thread,
-    offset: anchor && anchor.getBoundingClientRect().top - origin(box) };
+    offset: anchor && anchor.getBoundingClientRect().top - origin(box), open };
 }
 
 export function restore(selector: string, saved: ReturnType<typeof position>) {
   const box = document.querySelector(selector);
   if (!box || !saved) return;
+  // Reopen the lists first so the scroll below lands on the same rows. A position saved by an older release has none.
+  reopen(box, saved.open);
   syncConversationLayout(box);
   const article = box.querySelector('.reader .markdown');
   const block = article && saved.block !== undefined && article.children[saved.block];
@@ -78,7 +106,7 @@ export class PageRelease {
   private navigating = false;
 
   readonly version = version;
-  constructor(private root: string, private writing: () => boolean, private view: () => View) {}
+  constructor(private root: string, private writing: () => boolean, private terminalOpen: () => boolean, private view: () => View, private actor: () => string | undefined) {}
 
   async upload(file: File, endpoint: string, token: string): Promise<ImageRef> {
     if (file.size > 8 * 1024 * 1024) throw new Error('Use an image smaller than 8 MiB.');
@@ -96,13 +124,14 @@ export class PageRelease {
     try { return !!sessionStorage.getItem(positionKey); } catch { return false; /* @recovery Without storage there is no saved position. */ }
   }
 
-  restore(setView: (view: View) => void) {
+  restore(actor: string, setView: (view: View) => void) {
     const raw = sessionStorage.getItem(positionKey);
     if (!raw) return;
     sessionStorage.removeItem(positionKey);
     let saved;
     try { saved = JSON.parse(raw); } catch { return; }
-    if (saved?.url !== location.href) return;
+    // Another account never inherits this view, its scroll or its open lists; null names no account, and an older release saved none.
+    if (saved?.url !== location.href || (saved.actor !== undefined && saved.actor !== actor)) return;
     setView(saved.view);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (saved.url !== location.href) return;
@@ -122,7 +151,8 @@ export class PageRelease {
       if (!response.ok) return;
       const next = (await response.json()).version;
       if (controller.signal.aborted || document.hidden || typeof next !== 'string' || !/^[a-f0-9]{40}$/.test(next)) return;
-      this.ready = next !== this.version;
+      // Showing a pending notice on terminal close shifts the reading position before it is saved.
+      this.ready = !this.terminalOpen() && next !== this.version;
       const pair = this.version + ':' + next;
       if (sessionStorage.getItem(attemptKey) === pair) return;
       sessionStorage.removeItem(attemptKey);
@@ -131,7 +161,7 @@ export class PageRelease {
       if (active && (active === this.editor || (active instanceof HTMLTextAreaElement && active.inputMode === 'none' && active.value))) return;
       if (Array.from(document.querySelectorAll('.company-settings form')).some(form => this.settingsEdits.has(form))) return;
       if (document.querySelector('.amend, .mend-form, [aria-busy=true]')) return;
-      sessionStorage.setItem(positionKey, JSON.stringify({ url: location.href, view: this.view(),
+      sessionStorage.setItem(positionKey, JSON.stringify({ url: location.href, actor: this.actor() ?? null, view: this.view(),
         stage: position('.stage'), pane: position('.pane-body') }));
       sessionStorage.setItem(attemptKey, pair);
       this.navigating = true;

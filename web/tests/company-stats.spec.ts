@@ -2,6 +2,7 @@ import { test, expect, type Browser, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { message, open, pane, started } from './comment-fixture.ts';
 import { Fixture } from './workspace-fixture.ts';
 
 const shots = resolve('../target/web-test-results');
@@ -204,7 +205,6 @@ test('Links puts the latest publication in the first viewport and remembers veri
 			await expect(list.getByRole('link')).toHaveCount(6);
 			const tree = page.getByRole('navigation', { name: 'Reading' });
 			await expect(tree.locator(':scope > details > summary')).toHaveText(['Wiki', 'Documents']);
-			await expect(page.locator('.group summary').filter({ hasText: /^Documents/ })).toHaveCount(0);
 			await tree.getByText('Wiki', { exact: true }).click();
 			await expect(list).toBeHidden();
 			await tree.getByText('Wiki', { exact: true }).click();
@@ -218,7 +218,8 @@ test('Links puts the latest publication in the first viewport and remembers veri
 		await expect(page.locator('.publication')).toContainText('no longer matches');
 		await page.goBack();
 		await expect(first).toHaveAccessibleName('Earlier 5');
-		await list.getByText('Archive', { exact: true }).click();
+		// Back from an article keeps the lists the reader had open: the archive and the documents.
+		await expect(page.getByRole('navigation', { name: 'Reading' }).getByText('ac / docs', { exact: true })).toBeVisible();
 		const unavailable = list.getByRole('link', { name: 'Architecture' });
 		await expect(unavailable).not.toContainText('Unread');
 		await expect(unavailable).toContainText('Verified text unavailable');
@@ -548,4 +549,219 @@ test('whole inline code references respect collisions, checkout access and readi
 		await expect(code).toHaveCount(4);
 		await expect(code.locator('a')).toHaveCount(0);
 	} finally { await f.close(); }
+});
+
+test.describe('Browser timings', () => {
+	test.use({ locale: 'en-US', viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+	async function frames(page: Page) {
+		await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+	}
+
+	async function index(page: Page) {
+		return (await openIndex(page)).getByRole('region', { name: 'Browser timings' });
+	}
+
+	test('foreground board and edit estimates include delayed work and survive a visit', async ({ page }, info) => {
+		test.setTimeout(60000);
+		const f = await started(page);
+		try {
+			await expect(await index(page)).toContainText('First view · 0 samples');
+			const reads: string[] = [];
+			let delay = 0;
+			await page.route('**/api/state', async route => {
+				const view = route.request().headers()['ac-view'];
+				// The open index's own stats clock may still read once before the visit leaves it.
+				if (view !== 'stats') reads.push(view);
+				if (view === 'first' && delay) await new Promise(done => setTimeout(done, delay));
+				await route.continue();
+			});
+			const root = f.origin + '/agent-company/';
+			for (delay of [0, 800]) {
+				await page.goto(root);
+				await expect(page.locator('.first-read button')).toBeEnabled();
+				await frames(page);
+				expect([...new Set(reads)]).toEqual(['first']);
+			}
+			await f.whole(page);
+			await f.zoom(page);
+			await open(page, 'Alpha plan');
+			const field = message(page);
+			await field.press('a');
+			await frames(page);
+			await field.evaluate(el => el.addEventListener('input', () => requestAnimationFrame(() => {
+				const until = performance.now() + 300;
+				while (performance.now() < until) { /* Occupy the input task. */ }
+			}), { once: true }));
+			await field.press('b');
+			await frames(page);
+			await field.tap();
+			const keyboard = page.getByRole('group', { name: 'Virtual keyboard' });
+			await field.evaluate(el => {
+				const editor = el as HTMLTextAreaElement;
+				const original = editor.setRangeText;
+				editor.setRangeText = new Proxy(original, { apply(target, receiver, args) {
+					const until = performance.now() + 200;
+					while (performance.now() < until) { /* Delay virtual preview. */ }
+					editor.setRangeText = original;
+					return Reflect.apply(target, receiver, args);
+				} });
+			});
+			await keyboard.getByRole('button', { name: 'h', exact: true }).tap();
+			await frames(page);
+			await keyboard.getByRole('button', { name: /^Shift ·/ }).tap();
+			await frames(page);
+			await expect(field).toHaveValue('abh');
+			await pane(page).getByRole('button', { name: 'Hide keyboard' }).tap();
+			const panel = await index(page);
+			await expect(panel).toContainText('First view · 2 samples');
+			await expect(panel).toContainText('Comment edit · 3 samples');
+			await panel.screenshot({ path: info.outputPath('timings.png') });
+			await page.goto(root + '?links');
+			await page.getByText('Company index', { exact: true }).click();
+			await expect(panel).toContainText('Comment edit · 3 samples');
+			const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('ac.timings.commander')!));
+			const { board, comment } = stored;
+			expect(board).toHaveLength(2);
+			expect(board[1][1]).toBeGreaterThanOrEqual(800);
+			expect(comment[1][1]).toBeGreaterThanOrEqual(300);
+			expect(comment[2][1]).toBeGreaterThanOrEqual(200);
+			expect(Object.keys(stored)).toEqual(['board', 'comment']);
+			for (const row of [...board, ...comment]) expect(row).toEqual([expect.any(Number), expect.any(Number)]);
+			await expect(panel).toContainText(board.map((row: number[]) => row[1]).join(' → ') + ' ms');
+			await expect(panel).toContainText(comment.map((row: number[]) => row[1]).join(' → ') + ' ms');
+		} finally { await f.close(); }
+	});
+
+	test('two tabs retain each other’s batches across stale saves and cleanup', async ({ page, context }) => {
+		const f = await started(page);
+		const peer = await context.newPage();
+		try {
+			const root = f.origin + '/agent-company/';
+			await open(page, 'Alpha plan');
+			await f.connect(peer);
+			await page.evaluate(() => {
+				const now = Date.now();
+				localStorage.setItem('ac.timings.commander', JSON.stringify({
+					board: [[now - 6 * 86400000, 777]], comment: [[now, 123], [now, 123]],
+				}));
+			});
+			await peer.goto(root);
+			await expect(peer.locator('.first-read button')).toBeEnabled();
+			await frames(peer);
+			const flush = (tab: Page) => tab.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+			await flush(peer);
+			const read = () => page.evaluate(() => JSON.parse(localStorage.getItem('ac.timings.commander')!));
+			const { board, comment } = await read();
+			expect(board).toHaveLength(2);
+			expect(comment).toHaveLength(2);
+			await message(page).press('a');
+			await frames(page);
+			await flush(page);
+			const batch = await read();
+			expect(batch.board).toEqual(board);
+			expect(batch.comment).toHaveLength(3);
+			expect(batch.comment.slice(0, 2)).toEqual(comment);
+
+			await f.whole(peer);
+			await f.zoom(peer);
+			await open(peer, 'Alpha plan');
+			const advance = () => {
+				const later = Date.now() + 2 * 86400000;
+				Date.now = () => later;
+			};
+			await page.addInitScript(advance);
+			await peer.evaluate(advance);
+			await message(peer).press('b');
+			await frames(peer);
+			const panel = await index(peer);
+			await expect(panel).toContainText('Comment edit · 4 samples');
+			await expect(panel).toContainText('First view · 1 sample');
+			const saved = await read();
+			expect(saved.board).toEqual(board.slice(1));
+			expect(saved.comment.slice(0, 3)).toEqual(batch.comment);
+			expect(saved.comment).toHaveLength(4);
+			const toggle = peer.getByText('Company index', { exact: true });
+			await toggle.click();
+			await toggle.click();
+			await flush(peer);
+			await page.goto(root + '?links');
+			await page.getByText('Company index', { exact: true }).click();
+			const revisited = page.getByRole('region', { name: 'Browser timings' });
+			await expect(revisited).toContainText('Comment edit · 4 samples');
+			await expect(revisited).toContainText('First view · 1 sample');
+			expect(await read()).toEqual(saved);
+		} finally { await peer.close(); await f.close(); }
+	});
+
+	test('blocked browser history keeps foreground measurements in memory and skips hidden work', async ({ page }) => {
+		await page.addInitScript(() => {
+			const set = Storage.prototype.setItem;
+			Storage.prototype.setItem = function(key, value) {
+				if (key.startsWith('ac.timings.')) throw new Error('Unavailable');
+				return set.call(this, key, value);
+			};
+		});
+		const f = await started(page);
+		try {
+			await open(page, 'Alpha plan');
+			const field = message(page);
+			for (const deferred of [true, false]) {
+				await field.evaluate((el, later) => {
+					const interrupt = () => {
+						Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+						document.dispatchEvent(new Event('visibilitychange'));
+						Reflect.deleteProperty(document, 'hidden');
+						document.dispatchEvent(new Event('visibilitychange'));
+					};
+					el.addEventListener('input', () => later ? requestAnimationFrame(interrupt) : interrupt(), { once: true });
+				}, deferred);
+				await field.press('a');
+				await frames(page);
+			}
+			await field.press('c');
+			await frames(page);
+			await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
+			const panel = await index(page);
+			await expect(panel).toContainText('Storage unavailable');
+			await expect(panel).toContainText('Background interval excluded');
+			await expect(panel).toContainText('Comment edit · 1 sample');
+		} finally { await f.close(); }
+	});
+
+	test('only a bounded numerical batch survives disconnect and another account starts empty', async ({ page }) => {
+		const f = await started(page);
+		try {
+			await page.evaluate(() => {
+				const now = Date.now();
+				localStorage.setItem('ac.timings.commander', JSON.stringify({
+					board: [[now - 6 * 86400000, 777]], comment: Array.from({ length: 22 }, () => [now, 123]),
+				}));
+			});
+			await page.reload();
+			await open(page, 'Alpha plan');
+			await page.evaluate(() => {
+				const later = Date.now() + 2 * 86400000;
+				Date.now = () => later;
+				const set = Storage.prototype.setItem;
+				Storage.prototype.setItem = function(key, value) {
+					if (key.startsWith('ac.timings.')) document.body.dataset.writes = String(Number(document.body.dataset.writes ?? 0) + 1);
+					set.call(this, key, value);
+				};
+			});
+			const field = message(page);
+			for (const key of ['a', 'b', 'c']) { await field.press(key); await frames(page); }
+			await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
+			await page.getByRole('button', { name: 'Settings', exact: true }).click();
+			await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
+			await expect(page.locator('body')).toHaveAttribute('data-writes', '1');
+			const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('ac.timings.commander')!));
+			expect(saved.comment).toHaveLength(20);
+			expect(saved.board).toEqual([]);
+			await page.getByLabel('Access key', { exact: true }).fill(readFileSync(join(f.store, 'credentials/fixture-claude.key'), 'utf8').trim());
+			await page.getByRole('button', { name: 'Connect', exact: true }).click();
+			const panel = await index(page);
+			await expect(panel).toContainText('Comment edit · 0 samples');
+		} finally { await f.close(); }
+	});
 });

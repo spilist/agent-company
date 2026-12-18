@@ -47,7 +47,10 @@ fn view(name: &str, action: &str, args: &[&str]) -> Result {
     fs::create_dir_all("web/build")?;
     let path = format!("web/build/{name}.json");
     let temp = format!("{path}.new");
-    run(ac().arg(name).args(args).stdout(fs::File::create(&temp)?))?;
+    run(command(&ac()?)
+        .arg(name)
+        .args(args)
+        .stdout(fs::File::create(&temp)?))?;
     fs::rename(temp, path)?;
     npm("web", &["run", action])
 }
@@ -91,10 +94,8 @@ pub fn playwright(hosted: bool) -> Result {
     let mut cmd = suite("node_modules/.bin/playwright", hosted)?;
     cmd.current_dir("web").arg("test");
     if !hosted {
-        cmd.args([
-            "--workers=4",
-            "--output=../target/web-test-results/playwright",
-        ]);
+        cmd.arg(format!("--workers={}", super::generated::browser_workers()))
+            .arg("--output=../target/web-test-results/playwright");
     }
     super::phase("Playwright", || run(&mut cmd))
 }

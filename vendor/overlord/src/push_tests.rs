@@ -216,3 +216,26 @@ fn dedup_allows_needs_you_after_bell_and_fast_turns_after_cooldown() {
     // Switching shell -> agent with inherited bell must not trigger a phantom bell push.
     assert!(transition_notification("mac", &shell_snap(0), &snap("running", 0, 1, "")).is_none());
 }
+
+#[test]
+fn silent_task_completion_is_seen_after_long_idle() {
+    let mut previous = snap("idle", 0, 0, "");
+    let mut seconds = 0;
+    let mut notifications = Vec::new();
+    while seconds < 168 {
+        seconds += poll_delay(is_active_state(&previous.state)).as_secs();
+        let state = if (121..151).contains(&seconds) {
+            "working"
+        } else {
+            "idle"
+        };
+        let current = snap(state, 0, 0, "");
+        if let Some(event) = transition_notification("mac", &previous, &current) {
+            notifications.push((seconds, event.0));
+        }
+        previous = current;
+    }
+    assert_eq!(notifications, vec![(152, "idle")]);
+    assert_eq!(poll_delay(false), Duration::from_secs(12));
+    assert_eq!(poll_delay(true), Duration::from_secs(4));
+}

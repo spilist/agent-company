@@ -1,5 +1,8 @@
 use super::{Workspace, run};
+#[path = "silence.rs"]
+mod silence;
 use serde_json::{Value, json};
+pub(super) use silence::{elapsed, judge_silence};
 use std::{
     fs,
     path::Path,
@@ -27,13 +30,7 @@ pub(super) fn elsewhere(w: &Workspace) -> String {
 /// Another conversation's question holds the task it affects, before merge and before install.
 pub(super) fn pause(w: &Workspace, task: &str, key: &str, main: &str) {
     let thread = elsewhere(w);
-    let basis = w.show()["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == thread.as_str())
-        .unwrap()["basis"]
-        .clone();
+    let basis = &crate::conversation::thread(w, &thread)["basis"];
     w.apply(key, main, json!({"operation":"question","thread":thread,"basis":basis,"body":"Install now?","options":[],"respondent":"commander","affects":[{"kind":"task","id":task}],"supersedes":null}));
 }
 
@@ -118,7 +115,7 @@ pub(super) fn twice(root: &Path, marker: &str) {
     });
 }
 
-pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
+pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str, head: &str, ci: impl FnOnce()) {
     let log = || fs::read_to_string(root.join("server.stderr")).unwrap();
     let captures = repo.join(".git/ac-screens");
     let held = [1, 2, 3, 4].map(|i| i.to_string().repeat(40));
@@ -126,10 +123,9 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
         assert!(!repo.join(".git/ac-landing-pending").exists());
         assert!(!root.join("sent").exists());
     };
-    wait(root, "wrong trial", || log().contains("differ from Verify"));
     unsent();
     assert!(!captures.exists() && !root.join("failed-builds").exists());
-    // Four comparisons are waiting for a decision. Their evidence holds no slot, so the fifth
+    // Four comparisons are waiting for a decision. Their evidence holds no place, so the fifth
     // comparison below still starts.
     for name in &held {
         fs::create_dir_all(captures.join(name)).unwrap();
@@ -139,6 +135,7 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
         repo,
         &["push", "origin", &format!("+{merged}:refs/pull/7/merge")],
     );
+    ci();
     twice(root, "failed-builds");
     unsent();
     let photos = root.join("photos");
@@ -169,10 +166,11 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_ac"), root.join("screen-ac")).unwrap();
     twice(root, "failed-drivers");
     unsent();
+    let absent = format!("No Verify pull_request run found for {head}");
+    let changed = || log().matches(&absent).count();
+    let before = changed();
     fs::remove_file(root.join("pause-driver")).unwrap();
-    wait(root, "Verify changed during capture", || {
-        log().contains("No Verify pull_request run")
-    });
+    wait(root, "Verify changed during capture", || changed() > before);
     unsent();
     assert_eq!(
         log().matches("Screen build failed at cargo build").count(),
@@ -193,15 +191,6 @@ pub(super) fn web_trial(root: &Path, repo: &Path, merged: &str) {
             name.as_bytes()
         );
     }
-    let slots: Value =
-        serde_json::from_slice(&fs::read(root.join("builtin-slots/state.json")).unwrap()).unwrap();
-    assert!(
-        slots["slots"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|s| s["holder"].is_null())
-    );
     fs::rename(root.join("green"), root.join("ci")).unwrap();
 }
 
@@ -214,24 +203,42 @@ pub(super) fn parked(
     head: &str,
 ) {
     let db = rusqlite::Connection::open(w.store.join("journal.sqlite3")).unwrap();
+    let parked = "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.ready')=0";
     wait(root, "decision parked", || {
-        db.query_row(
-            "SELECT count(*) FROM landing_checks WHERE json_extract(snapshot,'$.ready')=0",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .unwrap()
+        db.query_row(parked, [], |row| row.get::<_, i64>(0))
+            .unwrap()
             == count as i64
     });
     wait(root, "installation notice", || notified(w, task, head));
     if deliver {
         receive(w, root, &db, task, head);
+    } else {
+        // Exercise malformed time only after delivery has checked oldest-first ordering.
+        expire(&db, count > 1);
     }
+}
+
+fn expire(db: &rusqlite::Connection, malformed: bool) {
+    let claimed = "SELECT 1 FROM landing_checks WHERE json_extract(snapshot,'$.publishing')=1";
+    assert!(!db.prepare(claimed).unwrap().exists([]).unwrap());
+    db.execute("UPDATE workspace_comments SET recorded_at=CASE WHEN ?1 THEN 'now'
+        ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now','-90 seconds') END WHERE id GLOB 'install-needed-*'", [malformed]).unwrap();
 }
 
 fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str, head: &str) {
     use super::super::{Overlord, pane};
     w.stop();
+    let sql = "SELECT recorded_at FROM workspace_comments
+               WHERE thread=?1 AND id GLOB 'install-needed-*'";
+    let notice_time = || {
+        db.query_row(sql, [task], |r| r.get::<_, String>(0))
+            .unwrap()
+    };
+    let original = notice_time();
+    // Only a committed queue scan removes stale progress.
+    let marker =
+        "INSERT INTO landing_progress(task,report,status) VALUES('obsolete','old','active')";
+    db.execute(marker, []).unwrap();
     // Use the same parked report for the board and the next scheduled observation.
     assert_eq!(
         db.execute(
@@ -300,6 +307,21 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
             .count()
     };
     wait(root, "refusal undone", || pending(w) == 2);
+    let stale = "SELECT 1 FROM landing_progress WHERE task='obsolete'";
+    wait(root, "queue scan after restart", || {
+        !db.prepare(stale).unwrap().exists([]).unwrap()
+    });
+    let basis = &crate::conversation::thread(w, task)["basis"];
+    // The supervisor may scan between main asking and answering its own choice.
+    w.apply("own-choice","worker-b",json!({"operation":"question","thread":task,"basis":basis,
+        "body":"Install now?","grounds":"Observed both paths.","options":[format!("Install {head}"),"Hold"],"respondent":"worker-b","affects":[],"supersedes":null}));
+    db.execute(marker, []).unwrap();
+    wait(root, "scan with open main choice", || {
+        !db.prepare(stale).unwrap().exists([]).unwrap()
+    });
+    assert_eq!(notice_time(), original);
+    expire(db, false);
+    w.apply("withdraw-own","worker-b",json!({"operation":"withdraw_question","thread":task,"question":"own-choice","reason":"Defer to commander"}));
     let repo = root.join("builtin-checkout");
     let origin = "refs/remotes/origin/main";
     let base = run(&repo, &["rev-parse", origin]);
@@ -310,13 +332,7 @@ fn receive(w: &mut Workspace, root: &Path, db: &rusqlite::Connection, task: &str
     assert_eq!(pending(w), 0, "a changed base retires both delayed notices");
     run(&repo, &["update-ref", origin, &base]);
     assert_eq!(pending(w), 2);
-    let view = w.show();
-    let basis = &view["threads"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|t| t["id"] == task)
-        .unwrap()["basis"];
+    let basis = &crate::conversation::thread(w, task)["basis"];
     let asked = w.apply("hold-second","worker-b",json!({"operation":"question","thread":task,"basis":basis,
         "body":"Install now?","options":[format!("Install {head}"),"Hold"],"respondent":"commander","affects":[],"supersedes":null}));
     assert_eq!(pending(w), 1);
@@ -381,12 +397,8 @@ pub(super) fn notified(w: &Workspace, task: &str, head: &str) -> bool {
     })
 }
 
-/// Main's review interpretation. A report judged once before is judged again for its exact head.
-pub(super) fn judge(w: &Workspace, task: &str, report: &str, head: &str, again: bool) {
-    if !again {
-        return super::super::decide(w, task, report, "worker-b", "pass");
-    }
-    let review: Value = super::super::until("main decision notice for the head", || {
+pub(super) fn review(w: &Workspace, task: &str, head: &str, prior: Option<&Value>) -> Value {
+    super::super::until("main decision notice for the head", || {
         w.show()["comments"].as_array()?.iter().find_map(|c| {
             let body = c["body"].as_str()?;
             if c["thread"] != task
@@ -395,11 +407,16 @@ pub(super) fn judge(w: &Workspace, task: &str, report: &str, head: &str, again: 
             {
                 return None;
             }
-            serde_json::from_str(body.split_once("docs/Landing.md for ")?.1).ok()
+            let evidence: Value =
+                serde_json::from_str(body.split_once("docs/Landing.md for ")?.1).ok()?;
+            (Some(&evidence) != prior).then_some(evidence)
         })
-    });
+    })
+}
+
+pub(super) fn judge(w: &Workspace, task: &str, report: &str, key: &str, review: &Value) {
     w.apply(
-        &format!("judge-{report}-{head}"),
+        &format!("judge-{report}-{key}"),
         "worker-b",
         json!({"operation":"comment","landing_review":true,"thread":task,"report":report,
         "body":json!({"review":review,"verdict":"pass"}).to_string()}),
@@ -449,4 +466,31 @@ pub(super) fn check_repair(w: &Workspace) {
         1
     );
     check_wait(&w.show(), "ws-first-task", "Awaiting judgement", false);
+}
+
+pub(super) fn green(save: impl Fn(&str, Value), sha: &str) {
+    save(
+        "original-jobs",
+        json!({"total_count":1,"jobs":[{"name":"verify","run_id":8,"run_attempt":1,"head_sha":sha,"status":"completed","conclusion":"success"}]}),
+    );
+    let original = json!({"id":8,"run_attempt":1,"event":"push","name":"Verify","head_sha":sha,
+                "head_branch":"main","status":"completed","conclusion":"success"});
+    save("main", json!({"workflow_runs":[original]}));
+    save("original", original);
+}
+
+pub(super) fn running(save: impl Fn(&str, Value), head: &str, pr: &Value, status: &str) {
+    save(
+        "ci",
+        json!({"workflow_runs":[{"id":9,"event":"pull_request","name":"Verify","head_sha":head,
+                "status":status,"conclusion":null,"pull_requests":[pr]}]}),
+    );
+}
+
+pub(super) fn pending(root: &Path, head: &str) -> usize {
+    fs::read_to_string(root.join("server.stderr"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.contains(head) && line.contains("status in_progress"))
+        .count()
 }

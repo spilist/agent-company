@@ -1,11 +1,15 @@
-use super::{Result, operations, types::*, wiki};
+use super::{Result, operations, perf::Phase, types::*, wiki};
 use crate::{journal, storage};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
-use std::{collections::HashMap, fs, path::Path};
+use std::{fs, path::Path};
 
 mod history;
+mod replay;
+mod seat_view;
 pub(super) use history::journal as read_journal;
+use replay::replay;
+pub(super) use seat_view::seat_view;
 
 #[derive(Debug)]
 pub struct ReceiptUncertain(pub(crate) String);
@@ -23,9 +27,22 @@ pub fn initialize(root: &Path) -> Result<()> {
     tx.execute_batch(super::push::outbox::SCHEMA)?;
     tx.execute_batch(include_str!("conversation_fold.sql"))?;
     tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_peer_requests ON workspace_requests(key)
+         WHERE json_extract(request,'$.command.request_reply')=1",
+    )?;
+    tx.execute_batch(
         "CREATE INDEX IF NOT EXISTS workspace_observe_by_actor
          ON workspace_requests(json_extract(request,'$.actor'),sequence)
          WHERE json_extract(request,'$.command.operation')='observe'",
+    )?;
+    // Each delivery read refills main's history from these four operations; the
+    // index keeps that read off the other requests' JSON.
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_request_operation
+         ON workspace_requests(json_extract(request,'$.command.operation'))",
+    )?;
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_dispositions_by_review ON workspace_dispositions(review)",
     )?;
     // The first retro follows the first scheduled KST time after install, so
     // the install time is fixed here, before the controller starts ticking.
@@ -111,46 +128,6 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
     Ok(receipt)
 }
 
-fn replay(db: &Connection, key: &str, encoded: &str) -> Result<Option<Value>> {
-    use rusqlite::OptionalExtension;
-    let previous: Option<(String, String)> = db
-        .query_row(
-            "SELECT request, receipt FROM workspace_requests WHERE key = ?1",
-            [key],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let Some((old, receipt)) = previous else {
-        return Ok(None);
-    };
-    if old == encoded || same_question(&old, encoded) {
-        return Ok(Some(serde_json::from_str(&receipt)?));
-    }
-    Err(crate::storage::DIFFERENT_INPUT.into())
-}
-
-fn same_question(old: &str, encoded: &str) -> bool {
-    let normalized = |text: &str| -> Option<Value> {
-        let mut view: Value = serde_json::from_str(text).ok()?;
-        let command = view.get_mut("command")?;
-        if command["operation"].as_str() != Some("question") {
-            return None;
-        }
-        // The key names the decision's own text and evidence, not the read-time
-        // basis or the throwaway choice of which stale question it replaces:
-        // a retry after the world moved must replay, never differ.
-        if let Some(fields) = command.as_object_mut() {
-            fields.remove("basis");
-            fields.remove("supersedes");
-        }
-        Some(view)
-    };
-    match (normalized(old), normalized(encoded)) {
-        (Some(a), Some(b)) => a == b,
-        _ => false,
-    }
-}
-
 /// Every reader of the journal refuses a schema this build does not know.
 pub(super) fn schema(tx: &Connection) -> Result<()> {
     let version: u32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
@@ -162,7 +139,7 @@ pub(super) fn schema(tx: &Connection) -> Result<()> {
 
 /// The workspace as `viewer` sees it; `session` narrows it to that session's conversations.
 pub fn show(root: &Path, session: Option<&str>, viewer: Option<&str>) -> Result<View> {
-    snapshot(root, session, viewer, false)
+    snapshot(root, session, viewer, false, &mut |_| {})
 }
 
 pub(super) fn snapshot(
@@ -170,19 +147,18 @@ pub(super) fn snapshot(
     session: Option<&str>,
     viewer: Option<&str>,
     first: bool,
+    measured: &mut dyn FnMut(Phase),
 ) -> Result<View> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     schema(&tx)?;
+    measured(Phase::Open);
     if let Some(id) = session {
         load_session(&tx, id)?;
     }
     let mut journal = history::journal(&tx, root)?;
-    let sessions: Vec<Session> = journal::store::query(
-        &tx,
-        "SELECT document FROM workspace_sessions ORDER BY id",
-        [],
-    )?;
+    measured(Phase::Journal);
+    let sessions = sessions(&tx)?;
     let every = super::threads::all(&tx)?;
     let threads: Vec<_> = every
         .iter()
@@ -190,7 +166,9 @@ pub(super) fn snapshot(
         .cloned()
         .collect();
     let mut comments = read_comments(&tx, &threads)?;
+    measured(Phase::Conversations);
     let wiki = wiki::project(&tx, root, &threads)?;
+    measured(Phase::Wiki);
     let frames: Vec<Frame> = journal::store::query(
         &tx,
         "SELECT document FROM workspace_frames ORDER BY sequence",
@@ -207,20 +185,24 @@ pub(super) fn snapshot(
         .transpose()?;
     let asked = all_questions.as_ref().unwrap_or(&questions);
     let possible_answers = super::brief::possible_answers(&tx, viewer, &journal, &every, asked)?;
+    let mains = super::lifecycle::Mains::read(&tx)?;
     let mut goals = super::board::goals(
         &journal,
         &every,
         asked,
         super::repositories::placement::current(&tx)?,
         super::worker::holdings::starts(root, &journal),
+        &mains,
     );
     let (perf, installed) = super::perf::projection(root);
     let rev = installed.as_ref().map(|i| i.rev.as_str());
-    super::board::pulse(
-        rev, &questions, &comments, &mut goals, &every, &journal, &tx,
-    )?;
+    super::board::pulse(rev, &questions, asked, &mut goals, &every, &journal, &tx)?;
     let decisions = super::board::decisions(&journal, &every, asked);
     let mut conditions = standing(&tx, root)?;
+    let own_report_sequence = viewer
+        .map(|actor| super::readings::report_sequence(&tx, actor))
+        .transpose()?
+        .flatten();
     super::duty::attach(&tx, &mut conditions)?;
     super::board::order(&mut conditions);
     let frames: Vec<Frame> = frames
@@ -236,6 +218,7 @@ pub(super) fn snapshot(
                     .any(|t| i["thread"] == t.id || i["object"] == t.id)
         })
         .collect();
+    measured(Phase::Board);
     // Neither thread status nor the phone menu uses reply or source history.
     let history = if first {
         None
@@ -243,13 +226,14 @@ pub(super) fn snapshot(
         Some(history::read(
             &tx,
             session,
-            &every,
             &threads,
             &interpretations,
             &mut comments,
         )?)
     };
+    measured(Phase::History);
     let delivery = super::delivery::project(&tx, session, &every)?;
+    measured(Phase::Delivery);
     super::board::mark(&mut comments, &frames, &wiki);
     let threads = super::board::threads(
         &tx,
@@ -307,20 +291,14 @@ pub(super) fn snapshot(
         super::types::SeatStatus {
             machines: super::worker::machines::project(root, &journal, &sessions, &status),
             enabled: status.enabled,
-            skip: status.skip,
+            skip: status.seat.entries().to_vec(),
+            unknown_skip: super::worker::machines::unknown_skip(root, &status.seat),
             version: status.version,
             reason: status.reason,
         }
     };
-    let mut hold_details = HashMap::new();
-    for thread in &threads {
-        if let Some(id) = super::threads::own_task(&thread.thread)
-            && let Some(detail) = super::threads::hold_detail(&tx, &thread.thread.id)?
-        {
-            hold_details.insert(id.to_owned(), detail);
-        }
-    }
-    let idle_offer = super::idle_offer::project(&journal, &threads, &goals, &hold_details);
+    let idle_offer =
+        super::idle_offer::project(&tx, &journal, threads.iter().map(|t| &t.thread), &goals)?;
     let links = super::links::all(&boards, &wiki, &repositories);
     let main_brief =
         super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?;
@@ -350,6 +328,7 @@ pub(super) fn snapshot(
         delivery,
         drafts: super::drafts::all(&tx, viewer)?,
         conditions,
+        own_report_sequence,
         occurrences: super::duty::count(&tx)?,
         main_conversation: super::duty::main_conversation(&tx)?,
         wip: super::wip::view(&tx)?,
@@ -377,7 +356,7 @@ fn standing(db: &Connection, root: &Path) -> Result<Vec<Condition>> {
     Ok(conditions)
 }
 
-pub fn tag(root: &Path, view: &str) -> Result<String> {
+pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
     let mut db = storage::read_database(&root.join("journal.sqlite3"))?;
     let tx = db.transaction()?;
     let conditions = serde_json::to_string(&standing(&tx, root)?)?;
@@ -407,8 +386,8 @@ pub fn tag(root: &Path, view: &str) -> Result<String> {
         })
         .collect::<Result<_>>()?;
     // Schedules and their samples change only with this journal revision.
-    let revision = storage::revision(root).map_or_else(
-        |_| format!("{:?}", std::time::SystemTime::now()),
+    let revision = revision.map_or_else(
+        || format!("{:?}", std::time::SystemTime::now()),
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
@@ -425,7 +404,7 @@ pub fn load_session(db: &Connection, id: &str) -> Result<Session> {
     )
 }
 
-pub(super) fn read_comments(tx: &Connection, threads: &[Thread]) -> Result<Vec<Comment>> {
+pub(super) fn read_comments<C>(tx: &Connection, threads: &[Thread<C>]) -> Result<Vec<Comment>> {
     comments_for(
         tx,
         &threads.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
@@ -479,4 +458,12 @@ pub(super) fn comments_for(tx: &Connection, ids: &[&str]) -> Result<Vec<Comment>
         });
     }
     Ok(comments)
+}
+
+fn sessions(tx: &Connection) -> Result<Vec<Session>> {
+    journal::store::query(
+        tx,
+        "SELECT document FROM workspace_sessions ORDER BY id",
+        [],
+    )
 }

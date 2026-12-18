@@ -1,5 +1,7 @@
 use super::{
-    Result, store,
+    Result,
+    delivery::Mark,
+    store,
     types::{ClientRequest, Request},
 };
 use crate::storage;
@@ -19,12 +21,16 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime},
 };
-use tower_http::{compression::CompressionLayer, services::ServeDir};
+use tower_http::{
+    compression::{Compression, CompressionLayer},
+    services::ServeDir,
+};
 
 mod clock;
 mod drafts;
 mod first;
 mod fold;
+mod headers;
 pub(super) mod identity;
 mod push;
 use clock::every;
@@ -36,6 +42,8 @@ mod terminal;
 
 pub(super) struct App {
     pub(super) root: PathBuf,
+    monitor: std::sync::Mutex<rusqlite::Connection>,
+    empty: std::sync::Mutex<Option<(i64, String, String, bool)>>,
     origin: String,
     commander_login: Option<String>,
     proxy_uid: u32,
@@ -68,7 +76,27 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     if !assets.join("index.html").is_file() {
         return Err("Build the SvelteKit workspace assets before serving".into());
     }
+    let proxy_uid = match std::env::var("AC_IDENTITY_PROXY_UID") {
+        Ok(uid) => uid.parse()?,
+        Err(_) => 0,
+    };
+    let overlord = std::env::var("AC_OVERLORD").ok().filter(|b| !b.is_empty());
+    let dashboard = overlord
+        .clone()
+        .zip(Some(terminals).filter(|s| !s.is_empty()));
+    let policy = headers::policy_for(&assets, &dashboard)?;
+    let index = std::fs::read(assets.join("index.html"))?;
     let _writer = storage::writer_lock(root)?;
+    // Resolve port zero before initializing the journal, markers or duties.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let listener = runtime.block_on(tokio::net::TcpListener::bind(address))?;
+    let address = listener.local_addr()?;
+    let local = format!("http://{address}/agent-company");
+    // Some loopback aliases can bind but cannot receive credentials from local clients.
+    super::client::validate_endpoint(&local)
+        .map_err(|_| "Bind to 127.0.0.1 or [::1] so workspace clients can connect")?;
     store::initialize(root)?;
     let installed = root.join("reply-hook-installed");
     if !installed.exists() {
@@ -77,20 +105,16 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
     super::credentials::key(root, None)?;
     super::credentials::key(root, Some("administration"))?;
     let state = Arc::new(App {
+        monitor: clock::monitor(root)?,
+        empty: Default::default(),
         root: root.canonicalize()?,
         origin: origin.into(),
         commander_login: std::env::var("AC_COMMANDER_LOGIN")
             .ok()
             .filter(|login| !login.is_empty()),
-        proxy_uid: match std::env::var("AC_IDENTITY_PROXY_UID") {
-            Ok(uid) => uid.parse()?,
-            Err(_) => 0,
-        },
+        proxy_uid,
         address,
-        overlord: std::env::var("AC_OVERLORD")
-            .ok()
-            .zip(Some(terminals))
-            .filter(|(base, page)| !base.is_empty() && !page.is_empty()),
+        overlord: dashboard,
         host: std::sync::OnceLock::new(),
         watch: Default::default(),
         started: SystemTime::now(),
@@ -98,9 +122,10 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         push_generation: std::sync::atomic::AtomicU64::new(0),
         direct: std::sync::Mutex::new(None),
     });
+    refresh_markers(&state.root, &local, Mark::Startup)?;
     every(
         1,
-        state.root.clone(),
+        state.clone(),
         "settle occurrences and run due schedules",
         move |store| {
             let settled = super::duty::tick(store)?;
@@ -111,13 +136,7 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             }
         },
     );
-    every(
-        5,
-        state.root.clone(),
-        "write daily retros",
-        super::retro::tick,
-    );
-    let overlord: Option<String> = std::env::var("AC_OVERLORD").ok().filter(|b| !b.is_empty());
+    every(5, state.clone(), "write daily retros", super::retro::tick);
     if let Some((base, _)) = state.overlord.clone() {
         let app = state.clone();
         std::thread::spawn(move || {
@@ -127,13 +146,11 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             }
         });
     }
-    let local = format!("http://{address}/agent-company");
-    refresh_markers(&state.root, &local)?;
     let perf_endpoint = local.clone();
     let mut idle_series = None;
     every(
         2,
-        state.root.clone(),
+        state.clone(),
         "deliver installation evidence",
         move |store| {
             super::perf::tick(store, &perf_endpoint, &mut idle_series)?;
@@ -141,37 +158,34 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
         },
     );
     super::worker::machines::start(&state.root, overlord.as_deref());
-    clock::delivery(&state.root, overlord, local);
+    clock::delivery(&state, overlord, local.clone());
     push::start(state.clone());
-    let worker_endpoint = format!("http://{address}/agent-company");
-    let resume_endpoint = worker_endpoint.clone();
+    let resume_endpoint = local.clone();
+    every(2, state.clone(), "resume waiting workers", move |store| {
+        super::worker::resume::configured(store, &resume_endpoint)
+    });
+    clock::landing(&state);
     every(
         2,
-        state.root.clone(),
-        "resume waiting workers",
-        move |store| super::worker::resume::configured(store, &resume_endpoint),
-    );
-    clock::landing(&state.root);
-    let seat_endpoint = worker_endpoint.clone();
-    every(
-        2,
-        state.root.clone(),
+        state.clone(),
         "start workers for fresh work",
-        move |store| super::worker::seat::configured(store, &seat_endpoint),
+        move |store| super::worker::seat::configured(store, &local),
     );
-    let policy = HeaderValue::from_str(&policy(&state.overlord, &script_hashes(&assets)?))?;
     let api = Router::new()
         .route(
             "/state",
             get(state::snapshot).layer(CompressionLayer::new()),
         )
         .route("/sidebar", get(sidebar::snapshot))
+        .route("/reach", get(sidebar::reach))
         .route("/quotas", get(sidebar::quotas))
+        .route("/usage", get(sidebar::usage))
         .route("/worker-facts", get(super::worker::machines::serve_facts))
         .route("/terminal-open", post(terminal::open))
         .route("/conversation-fold", put(fold::save))
         .route("/repo-files", get(repo_files::list))
         .route("/repo-file", get(repo_files::read))
+        .route("/question-context", get(question_context))
         .route("/commands", post(command))
         .route("/push/vapid", get(push::vapid))
         .route(
@@ -198,23 +212,13 @@ pub fn serve(root: &Path, assets: &Path, address: &str, origin: &str) -> Result<
             axum::routing::any(|| async { StatusCode::NOT_FOUND }),
         )
         .with_state(state);
-    let index = std::fs::read(assets.join("index.html"))?;
+    let files = ServeDir::new(assets).fallback(get(move |headers| page(index.clone(), headers)));
     let app = Router::new()
         .nest("/agent-company/api", api)
-        .nest_service(
-            "/agent-company",
-            ServeDir::new(&assets).fallback(get(move |headers| page(index.clone(), headers))),
-        )
-        .layer(middleware::from_fn_with_state(policy, headers));
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()?;
+        .nest_service("/agent-company", Compression::new(files))
+        .layer(middleware::from_fn_with_state(policy, headers::apply));
     runtime.block_on(async {
-        let listener = tokio::net::TcpListener::bind(address).await?;
-        println!(
-            "Workspace listening on {} at /agent-company; browser origin {origin}",
-            listener.local_addr()?
-        );
+        println!("Workspace listening on {address} at /agent-company; browser origin {origin}");
         axum::serve(
             listener,
             app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -257,69 +261,6 @@ pub fn same_origin(origin: &str, headers: &axum::http::HeaderMap) -> bool {
         || headers.get("origin").and_then(|v| v.to_str().ok()) == Some(origin)
 }
 
-/// The page's security policy; fonts come from the page itself and from overlord's origin, when one is configured.
-fn script_hashes(assets: &Path) -> std::io::Result<String> {
-    let mut hashes = Vec::new();
-    for page in ["index.html", "design/index.html"] {
-        let html = match std::fs::read_to_string(assets.join(page)) {
-            Ok(html) => html,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound && page != "index.html" => {
-                continue;
-            }
-            Err(error) => return Err(error),
-        };
-        if let Some((_, rest)) = html.split_once("content=\"script-src ")
-            && let Some((directives, _)) = rest.split_once('"')
-        {
-            for word in directives.split_whitespace() {
-                if let Some(hash) = word
-                    .strip_prefix("'sha256-")
-                    .and_then(|s| s.strip_suffix('\''))
-                    && hash.len() == 44
-                    && hash
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
-                {
-                    hashes.push(format!(" 'sha256-{hash}'"));
-                }
-            }
-        }
-    }
-    Ok(hashes.concat())
-}
-
-fn policy(overlord: &Option<(String, String)>, hashes: &str) -> String {
-    // Overlord's page may lend its fonts and show its embedded terminal in a frame; nothing else is loaded from it.
-    let overlord = match overlord {
-        Some((_, page)) if !page.is_empty() => {
-            format!("font-src 'self' {page}; frame-src {page}; ")
-        }
-        _ => String::new(),
-    };
-    format!(
-        "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; {overlord}connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'"
-    )
-}
-
-async fn headers(
-    State(policy): State<HeaderValue>,
-    request: HttpRequest<Body>,
-    next: Next,
-) -> Response {
-    let mut response = next.run(request).await;
-    let headers = response.headers_mut();
-    for (name, value) in [
-        ("cache-control", "no-store"),
-        ("x-content-type-options", "nosniff"),
-        ("referrer-policy", "no-referrer"),
-        ("x-frame-options", "DENY"),
-    ] {
-        headers.insert(name, HeaderValue::from_static(value));
-    }
-    headers.insert("content-security-policy", policy);
-    response
-}
-
 async fn page(index: Vec<u8>, headers: axum::http::HeaderMap) -> Response {
     let accept = headers
         .get("accept")
@@ -350,16 +291,16 @@ async fn command(
             "authenticated_workspace",
         )?;
         let local = format!("http://{}/agent-company", app.address);
-        refresh_markers(&app.root, &local).map_err(|e| store::ReceiptUncertain(
+        refresh_markers(&app.root, &local, Mark::Refresh).map_err(|e| store::ReceiptUncertain(
             format!("Request committed but hook marker refresh failed ({e}); retry the identical request.")))?;
         Ok(receipt)
     })
     .await
 }
 
-fn refresh_markers(root: &Path, endpoint: &str) -> Result<()> {
+fn refresh_markers(root: &Path, endpoint: &str, scope: Mark<'_>) -> Result<()> {
     let db = storage::read_database(&root.join("journal.sqlite3"))?;
-    let (_, marked) = super::delivery::mark(&db, root, endpoint)?;
+    let (_, marked) = super::delivery::mark(&db, root, endpoint, scope)?;
     if super::lifecycle::main_session(&db)?.is_some() && !marked {
         return Err("The main session's hook marker could not be written".into());
     }
@@ -382,7 +323,35 @@ async fn hook_replies(
 ) -> ApiResult {
     let provider = claim["session"].as_str().unwrap_or_default().to_owned();
     let peer_replies = claim["peer_replies"] == true;
-    blocking(move || super::delivery::replies(&app.root, &actor.0, &provider, peer_replies)).await
+    blocking(move || app.replies(actor.0, provider, peer_replies)).await
+}
+
+#[derive(serde::Deserialize)]
+struct QuestionContext {
+    thread: String,
+}
+
+async fn question_context(
+    State(app): State<Arc<App>>,
+    Extension(actor): Extension<Actor>,
+    Query(QuestionContext { thread }): Query<QuestionContext>,
+) -> ApiResult {
+    blocking(move || {
+        use super::conversation::{latest_question, question};
+        crate::journal::store::validate_key(&thread)?;
+        let mut db = storage::read_database(&app.root.join("journal.sqlite3"))?;
+        let tx = db.transaction()?;
+        store::schema(&tx)?;
+        let basis = super::threads::basis(&tx, &thread)?;
+        // Any earlier unanswered, unwithdrawn question has a successor.
+        let id = latest_question(&tx, &thread)?;
+        let state = id
+            .as_deref()
+            .map(|k| question(&tx, k, Some(&actor.0)).map(|q| q.state))
+            .transpose()?;
+        Ok(json!({"basis":basis, "id":id, "state":state}))
+    })
+    .await
 }
 
 async fn source_observation(
@@ -461,6 +430,3 @@ async fn image_read(
             .into_response(),
     }
 }
-
-#[cfg(test)]
-mod tests;

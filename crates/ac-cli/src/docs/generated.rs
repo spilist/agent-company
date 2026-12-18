@@ -105,6 +105,12 @@ pub fn workflow_allowed(has_run: bool, direct_cargo: bool, shell_override: bool)
 
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn source_within(found: u64, base: u64, head: u64) -> bool {
+    (found <= base) && (found <= head)
+}
+
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn inventory_accepts(found: u64, listed: u64, previous: u64) -> bool {
     (found == listed) && (listed <= previous)
 }
@@ -125,6 +131,22 @@ pub fn mutation_failed(invalid: bool, unlisted: bool, stale: bool, incomplete: b
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn mutation_succeeded(runner_ok: bool, fresh: bool, applied: bool, released: bool) -> bool {
     ((runner_ok && fresh) && applied) && released
+}
+
+/// The daily test review reads clear only when the change since the reviewed commit was
+/// observed and no changed test file is left unreviewed.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn test_review_clear(observed: bool, unreviewed: u64) -> bool {
+    observed && (unreviewed == 0)
+}
+
+/// The reviewed commit moves only through an explicit review of an observed range that states
+/// its reason.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn test_review_advances(observed: bool, reasoned: bool) -> bool {
+    observed && reasoned
 }
 
 #[rustfmt::skip]
@@ -238,10 +260,13 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
     Some(match name {
         "source_allowed" => source_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "workflow_allowed" => workflow_allowed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "source_within" => source_within(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "inventory_accepts" => inventory_accepts(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "publish_mutation" => publish_mutation(Case::read(&args[0]), Case::read(&args[1])).show(),
         "mutation_failed" => mutation_failed(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "mutation_succeeded" => mutation_succeeded(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "test_review_clear" => test_review_clear(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "test_review_advances" => test_review_advances(Case::read(&args[0]), Case::read(&args[1])).show(),
         "length_accepts" => length_accepts(Case::read(&args[0]), Case::read(&args[1])).show(),
         "vocabulary" => vocabulary().show(),
         "kind_name" => kind_name(Case::read(&args[0])).show(),

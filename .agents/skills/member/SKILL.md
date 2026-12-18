@@ -36,7 +36,10 @@ jq --arg t TASK '([.journal.tasks[] | select(.id == $t) | .reference | select(ty
 Leave `.worker/.ac/` to the controller. Write each request as a file in `.worker/` and send it with `AC workspace apply ENDPOINT KEY FILE`; an identical request replays its receipt.
 
 1. `take` the task; `result.key` of its receipt is your sortie.
-2. Before work, use one plan `comment` to say how each condition serves the goal and how you will check it.
+2. In one plan `comment`, start each condition with the consumer outcome and proof obligation.
+   Use [safe omission](<../../../docs/Design Meta-Patterns.md#6-safe-omission-and-reusable-evidence>) and the [verification prompt](<../../../docs/Lean and TLA+ Verification Prompt.md>) even for test-only work.
+   Trace the theorem or bounded property through generation or checked correspondence to execution, naming gaps.
+   Identify checks the proof replaces and the unique fault each new or retained handwritten check exposes.
    Cite the commander's original words and name one counterexample, a result that meets the written task yet violates those words.
    Identify the existing implementation you will reuse and what it replaces, or show why it cannot serve.
    If the task's counterexample misses the intent, resolve that conflict on the thread before building.
@@ -44,34 +47,34 @@ Leave `.worker/.ac/` to the controller. Write each request as a file in `.worker
    Give two fresh read-only reviewers the originals from `show`, the plan and the design for [critique](../critique/SKILL.md).
    Record each verdict on the thread and resolve any contradiction or unjustified duplication before building.
    Keep the reviews as [review records](<../../../crates/ac-cli/src/workspace/wiki/Wiki Contract.md#delivered-review-and-parent-disposition>): `propose` the plan and design on the task's thread with `critique` `required` 2, post each reviewer's delivered result verbatim as a `comment`, and send `review` with that comment's ID as `receipt`, one receipt per review; then `dispose` every finding.
-   Run any claim that can be run; what cannot be run is not a pass.
+   Run executable claims.
    A fix of one line that changes no behaviour may pass on your own word, with the reason named.
    A terminal statement that `show` does not hold yet is read from the requirements' verbatim quote, or from main's transcription on the thread; name that source in the report and build, since a missing record is no block.
 
 When the task cannot be taken, comment why (show-only) and stop.
 
-## OpenCode corrections
+## Task corrections
 
-OpenCode workers read incoming messages themselves after taking the task, after design, and again immediately before reporting. Repeat after long checks or a restart. Refresh `show` and read the full text on every assigned task conversation. Use your registered session name from the prompt as SESSION.
+Every worker reads incoming messages after taking the task, after design, immediately after long checks or a restart, and again just before reporting. Refresh `show` once per checkpoint and read the full text on every assigned task conversation from that snapshot. Include older posts that may have been edited. A recent-message window can miss a correction. Use your registered session name from the prompt as SESSION.
 
 ```sh
 AC workspace show ENDPOINT KEY > .worker/show.json
 jq --arg t TASK --arg s SESSION '[.threads[] | select(.session==$s and .target=={kind:"task",id:$t}) | .id] as $threads | .comments[] | select(.actor!=$s and (.thread as $id | $threads | index($id))) | {thread,id,actor,body,images,digest:(.amended.digest // .source.snapshot)}' .worker/show.json
 ```
 
-Open attachments and apply corrections before continuing. For each incoming instruction you read, send a separate request through `AC workspace apply ENDPOINT KEY FILE` using the thread, ID and digest from that same reading. Save the request in `.worker/` with a fresh key for each version.
+Open attachments and apply corrections before continuing. For each new instruction or changed version you read, send a separate request through `AC workspace apply ENDPOINT KEY FILE` using the thread, ID and digest from that same reading. Save the request in `.worker/` with a fresh key for each version.
 
 ```json
 {"key":"READ_KEY","command":{"operation":"acknowledge","thread":"THREAD","comment":"ID","digest":"DIGEST"}}
 ```
 
-Never acknowledge from a list of IDs alone or on behalf of another worker. A send can temporarily clear pending input. If a report names a missing read, refresh, read and handle that exact message, acknowledge the version you read and retry with current evidence. See [worker delivery](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>).
+A report needs your explicit acknowledgement of each selected main or commander text posted or amended since take. OpenCode also needs every other selected current text, including earlier history. Never acknowledge from IDs alone or for another worker. Delivery can clear pending input without recording your read. If refused, refresh once for the whole list, read and handle each missing text, acknowledge each version you read and recheck affected work before retrying with current evidence. See [worker delivery](<../../../crates/ac-cli/src/workspace/worker/Worker Contract.md#coordinating-active-work>).
 
 ## Work
 
 - Follow [delivery by destination](../../../docs/Landing.md) before writing anything. The branch, verification and commit steps below apply only to repository changes. Work on a new branch for those changes and keep all files inside this checkout.
 - Your CLI asks nothing, so before an act that cannot be undone (rewriting pushed history, deleting a store or anything outside the checkout, sending or publishing beyond the ac worker permission in Finish, spending money), stop and raise it as a `comment` (show-only) on the task's thread as the commander's decision, naming the act and the alternative, and continue with what does not depend on it.
-- Verify as [development](../../../docs/Development.md) says: the affected checks while iterating, `cargo xtask verify` once on the final candidate. For a pre-migration branch that still has the root Makefile, run its `make verify` and record that command until the branch integrates the Rust runner. The `report` must carry `gate` with `status` `pass` when the applicable full command ran to completion and passed, `fail` when that command ran and failed, or `not_run` when it did not run, each with a nonblank `observation` naming the command and result; the machine accepts an omitted gate and records `not_run`, checks only that a supplied gate carries a nonblank observation, and never proves the run, and the consumer may re-run the applicable command on `assess`.
+- Verify as [development](../../../docs/Development.md) says: the affected checks while iterating, `cargo xtask verify` once on the final candidate, started as a background task or session of your CLI so you keep its handle; stop a run only through the task or session your CLI returned for it, never by a name, pattern, age, working directory, or a PID or group number you noted, and when your wait for it timed out, wait on that handle again, leave every other run alone and start another only once the handle shows yours ended; if your CLI no longer knows the handle, stop nothing, start nothing and report the gate `not_run` saying so. For a pre-migration branch that still has the root Makefile, run its `make verify` and record that command until the branch integrates the Rust runner. The `report` must carry `gate` with `status` `pass` when the applicable full command ran to completion and passed, `fail` when that command ran and failed, or `not_run` when it did not run, each with a nonblank `observation` naming the command and result; the machine accepts an omitted gate and records `not_run`, checks only that a supplied gate carries a nonblank observation, and never proves the run, and the consumer may re-run the applicable command on `assess`.
 - How is yours to decide: your CLI's subagents for independent parts, or the [interactive-choice skill](../interactive-choice/SKILL.md) for interactive session or one-shot run per step.
 - A part that needs its own copy claims a [work slot](../../../docs/Development.md#disk) and releases it.
 - Read what a subagent returns before it enters your report; it is your result.
@@ -96,7 +99,7 @@ Never acknowledge from a list of IDs alone or on behalf of another worker. A sen
    Keep them as review records the same way, on a proposal of the plan and diff summary, each `review` naming in `commit` the full head the reviewer read; dispose every finding, citing the fixing commit in an Act Before Ship resolution.
    The report card shows a pass only when that head is the reported commit and no finding of any earlier head or plan stays unresolved, so review again after a later fix instead of reporting an earlier review.
    These proposals carry reviews only; never publish them, and propose a knowledge conclusion separately.
-   Run any claim that can be run; what cannot be run is not a pass.
+   Run executable claims. Remove covered checks, replay the same fault before and after, restore lost detection and report handwritten and runtime costs.
 3. What slowed this PR down and how did you reproduce it? For manual and automatic publication, use the optional [private friction comment](../../../docs/Landing.md#pr-friction) once before reporting. Skip repeats on repair.
 4. `report` with `commit` set only for repository changes to the full Git object ID of the committed result, one `evidence` entry for each completion condition, the command or file and what you observed there, `gate` with `status` `pass`/`fail`/`not_run` and its `observation`, and a `summary` that names any condition left unmet.
 5. End the turn and take no other work; the pass that follows closes the session and releases the slot.

@@ -117,3 +117,39 @@ fn the_administration_key_registers_grants_and_revokes_for_a_named_session_and_n
         json!({"operation":"bind","commission":"post","generation":0,"session":"administration","reason":"Fixture","evidence":[{"reference":"fixture","observation":"Seen."}]}),
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn provider_registration_is_visible_after_restart_without_enabling_delivery() {
+    let mut w = Workspace::new();
+    let old = w.show()["sessions"].clone();
+    let providers = ["future-cli2", "muse", "opencode", "a", "aa", "a-0"];
+    for (i, kind) in providers.iter().enumerate() {
+        let id = &format!("provider-{i}");
+        let mut command = json!({"operation":"register","session":id,"engine":kind,"provider_session":format!("native-{id}"),"label":id});
+        let first = w.apply(id, "commander", command.clone());
+        if i == 0 {
+            assert_eq!(first, w.apply(id, "commander", command.clone()));
+            command["engine"] = json!("changed");
+            let out = w.command(id, "commander", command).output().unwrap();
+            assert_eq!(out.status.code(), Some(2));
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("already identifies different input")
+            );
+        }
+    }
+    let invalid = ["", "A", "0a", " a", "a-", "a--b", "a/b", "한"];
+    for (i, kind) in invalid.iter().enumerate() {
+        assert!(!w.command(&format!("bad-{i}"),"commander",json!({"operation":"register","session":format!("bad-{i}"),"engine":kind,"provider_session":"p","label":"bad"})).output().unwrap().status.success());
+    }
+    assert!(!w.command("no-authority","worker-a",json!({"operation":"register","session":"evil","engine":"muse","provider_session":"p","label":"bad"})).output().unwrap().status.success());
+    w.stop();
+    w.start();
+    let sessions = w.show()["sessions"].as_array().unwrap().clone();
+    for row in old.as_array().unwrap() {
+        assert!(sessions.contains(row));
+    }
+    for kind in providers {
+        assert!(sessions.iter().any(|s| s["engine"] == kind));
+    }
+}

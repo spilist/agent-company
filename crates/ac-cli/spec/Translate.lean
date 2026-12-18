@@ -8,6 +8,17 @@ enumerated samples by one test. A construct no converted rule uses has no arm an
 build. -/
 namespace Translate
 
+def generate (outputs : List (String × String)) : IO UInt32 := do
+  for (path, content) in outputs do IO.FS.writeFile path content
+  return 0
+
+def checkGenerated (outputs : List (String × String)) : IO UInt32 := do
+  for (path, content) in outputs do
+    if (← IO.FS.readFile path) != content then
+      (← IO.getStderr).putStrLn s!"{path}: must match its specification. Run cargo xtask generate and review the diff."
+      return 1
+  return 0
+
 /-- Indents lines by the braces that open and close them. -/
 def indent (text : String) : String := Id.run do
   let mut depth := 0
@@ -66,8 +77,14 @@ def emitFn (declName : Name) : MetaM (Emitted × Rule) := do
   let around := if readsNats then
       (((baseNats ++ nats.flatMap fun n => [n - 1, n, n + 1]).filter (· < 2 ^ 64)).eraseDups).mergeSort (· ≤ ·) else baseNats
   let words := if readsStrs then (baseStrs ++ strs).eraseDups else baseStrs
-  if around.length > 12 || words.length > 8 then
-    throwError "Translate: {declName} would be sampled at {around.length} numbers and {words.length} strings, over the limits of 12 and 8"
+  -- A single Nat has no Cartesian product. For a large table, exercise the
+  -- entire byte domain as well as every boundary and the machine limits.
+  let unary := info.type.isForall && info.type.bindingDomain!.isConstOf ``Nat &&
+    !info.type.bindingBody!.isForall
+  let limit := if unary then 256 else 12
+  if around.length > limit || words.length > 8 then
+    throwError "Translate: {declName} would be sampled at {around.length} numbers and {words.length} strings, over the limits of {limit} and 8"
+  let around := if around.length > 12 then List.range 256 ++ around.filter (· ≥ 256) else around
   let pool := s!"\{ nats := {around}, strs := {repr words} }"
   let source := (← docs declName) ++ "#[rustfmt::skip]\n" ++ allowed ++ indent text
   return ({ source := source, arms := [arm],

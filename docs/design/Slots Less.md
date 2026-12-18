@@ -51,6 +51,9 @@ Each current rule is listed with the failure it prevents and the simpler guard, 
 Considered: always removing ignored files at release, which would remove the size limit and its option.
 Dropped because the caches kept between claims are the saving the commander named when asking for slots.
 
+An ordinary build can cross the limit on every release.
+The [slot measurements](<reviews/Slot Cache.md>) explain why removing ignored output under the root `target/` first can preserve independent builds within the same limit.
+
 Considered: removing the token and releasing by slot number.
 Dropped because a late release from an earlier holder would then free the next holder's slot, and the model shows it.
 
@@ -60,10 +63,12 @@ Dropped because a late release from an earlier holder would then free the next h
 |---|---|---|---|
 | A claim takes a free slot and never a held one; a release needs the token of the slot's current claim | Lean | | |
 | The slot to claim is the first free one | Lean | | |
+| Skipping a slot that fails to prepare never chooses a held slot and tries each slot at most once | Lean | | |
+| A slot that fails to prepare is skipped for this claim, flagged until the next claim, and tried again by it | Handwritten | Preparation is Git and filesystem work outside the model. | `a_damaged_worktree_or_a_failed_claim_does_not_block_its_slot` in `slots/command_test.rs`. |
 | A release drops work only with a discard | Lean | | |
-| A released slot over its size limit drops ignored files | Lean | | |
+| When to start trimming and when a known remaining size allows trimming to stop | Lean | | |
 | A holder keeps its claim and its content until it releases, and a release with an earlier token changes nothing | TLA+ | | |
-| Observing uncommitted changes, loose commits, the tree's repository and its size, and resetting the tree | Handwritten | Git and the filesystem are outside the model. | The process tests in `slots/command_test.rs`. |
+| Observing uncommitted changes, loose commits, the tree's repository and its size, and cleaning ignored output under the root `target/` before the whole tree | Handwritten | Git and the filesystem are outside the model. | The process tests in `slots/command_test.rs`. |
 
 ## Recommendation
 
@@ -83,4 +88,4 @@ With every slot held, a claim is refused and names each holder, however long ago
 A token taken from `list` releases a clean slot and is refused for a slot with uncommitted work unless `--discard` is given.
 An earlier token changes nothing after its slot has been claimed again.
 A record written by the earlier version, with deadlines in the past, lists its holders as held and a claim does not take them.
-`make test D=slots` passes, including a model variant that accepts any token and one that takes a held slot, each rejected by the model.
+`cargo xtask test slots` passes, including a model variant that accepts any token and one that takes a held slot, each rejected by the model.

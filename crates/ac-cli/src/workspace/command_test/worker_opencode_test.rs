@@ -1,21 +1,36 @@
 use super::*;
 
+// Replay the actual response from before a retake, independent of HTTP timing.
+fn refuse_stale_exit(w: &Workspace, reported: Value) {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    let listener = runtime
+        .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+        .unwrap();
+    let endpoint = format!("http://{}/agent-company", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/agent-company/api/state",
+        axum::routing::get(move || async move { axum::Json(reported) }),
+    );
+    runtime.spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (store, key) = (w.store.to_str().unwrap(), w.credential(STARTER));
+    refused(
+        worker(
+            w,
+            "",
+            &["pass", store, &endpoint, key.to_str().unwrap(), "w5"],
+        ),
+        "worker task changed before exit",
+    );
+}
+
 #[test]
 fn an_opencode_worker_is_started_followed_and_closed() {
     let (mut w, stand, root) = fixture();
-    let (project, bin) = (root.join("project"), root.join("bin"));
-    std::fs::create_dir_all(&project).unwrap();
-    std::fs::create_dir_all(&bin).unwrap();
-    git(&project, &["init", "--quiet"]);
-    git(
-        &project,
-        &["commit", "--quiet", "--allow-empty", "--message", "First"],
-    );
-    // A fake opencode: it records where it ran and what it was asked, then waits for `go`.
-    std::fs::write(bin.join("opencode"), AGENT).unwrap();
-    std::fs::set_permissions(bin.join("opencode"), PermissionsExt::from_mode(0o755)).unwrap();
-    w.apply("request", "commander", json!({"operation":"open","title":"Note","body":"Write a note","requirements":"A note exists.","consumer":"commander"}));
-    register_starter(&w);
+    product(&w, &root, "opencode");
     let slot = |n: u8| format!("{}/slots/{n}", root.display());
     let home = slot(1);
     let tree = format!("{home}/tree");
@@ -58,6 +73,7 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     }
     std::fs::write(format!("{files}/status"), b"{}").unwrap();
     let prompt = std::fs::read_to_string(format!("{files}/prompt.txt")).unwrap();
+    product_prompt(&prompt);
     assert!(!prompt.contains("commander.key") && prompt.contains("credentials/w5.key"));
     assert_eq!(
         worker(&w, "%9", &["enter", "w5"]).status().unwrap().code(),
@@ -106,7 +122,22 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         "w5",
         json!({"operation":"take","task":TASK,"expected":w.basis()}),
     );
-    stands(vec![agent("idle", json!({}))], "stalled");
+    // Only this pass reads the delayed idle sample. The same session has
+    // resumed by the time the supervisor can act on it.
+    let finish = super::super::worker_helpers::age_take(&w, TASK);
+    let late = agent("idle", json!({"task":{"finished_at":finish}}));
+    let (listener, base, readings) = Overlord::unreachable(vec![late.clone()]);
+    readings.then(vec![agent("working", json!({"task":null}))]);
+    Overlord::run(listener, readings.clone());
+    let observed = || {
+        let out = pass_command(&w).env("AC_OVERLORD", &base).output().unwrap();
+        assert_eq!(super::super::worker_helpers::pass_standing(out), "stalled");
+        assert!(readings.posts(200).is_empty());
+    };
+    observed();
+    readings.set(vec![late]);
+    observed();
+    assert_eq!(super::super::worker_helpers::main_pending(&w, TASK), 0);
     super::super::worker_helpers::check_limits(
         &mut w,
         &stand,
@@ -122,9 +153,54 @@ fn an_opencode_worker_is_started_followed_and_closed() {
         stand.set(panes);
         assert_eq!(pass(&w), standing);
     };
-    let original = &w.show()["comments"][0];
-    w.apply("read", "w5", json!({"operation":"acknowledge","thread":original["thread"],"comment":original["id"],"digest":original["source"]["snapshot"]}));
-    w.apply("report", "w5", json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":"ws-take","summary":"Done.","evidence":[{"reference":"fixture","observation":"Seen."}]}));
+    let report = |sortie: &str, body: &Value| json!({"operation":"report","task":TASK,"expected":w.basis(),"sortie":sortie,"summary":"Done.","evidence":[{"reference":"note","observation":body}]});
+    let read = |key: &str, body: &str| {
+        let message = &w.show_as("w5")["comments"][0];
+        assert_eq!(message["body"], body);
+        let digest = message["amended"]
+            .get("digest")
+            .unwrap_or(&message["source"]["snapshot"]);
+        w.apply(key, "w5", json!({"operation":"acknowledge","thread":message["thread"],"comment":message["id"],"digest":digest}));
+        message["body"].clone()
+    };
+    // The refusal must name the unread comment, its thread and the acknowledge step.
+    let unread = |body: &Value| {
+        let output = w
+            .command("report", "w5", report("ws-take", body))
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        let names = [&format!("read request on {TASK} "), "acknowledge request"];
+        assert!(
+            output.status.code() == Some(2) && names.iter().all(|n| said.contains(*n)),
+            "{said}"
+        );
+    };
+    unread(&json!("Done"));
+    let original = read("read", "Write a note");
+    w.apply(
+        "edit",
+        "commander",
+        json!({"operation":"amend","thread":TASK,"comment":"request","body":"Write a dated note"}),
+    );
+    unread(&original);
+    let corrected = read("reread", "Write a dated note");
+    w.apply("report", "w5", report("ws-take", &corrected));
+    // A manual worker can take a revision before the supervisor sees the first report.
+    let reported = w.show_as(STARTER);
+    w.apply("revise", "commander", json!({"operation":"revise","task":TASK,"expected":w.basis(),"title":"Write next","requirements":"Reports again.","consumer":"commander","reason":"Check another draft"}));
+    w.apply(
+        "again",
+        "w5",
+        json!({"operation":"take","task":TASK,"expected":w.basis()}),
+    );
+    stand.set(vec![agent("idle", json!({}))]);
+    refuse_stale_exit(&w, reported);
+    assert!(!Path::new(&format!("{files}/exit")).exists());
+    stands(vec![], "vanished");
+    stands(vec![agent("idle", json!({}))], "stalled");
+    assert!(!stand.posts(200).iter().any(|post| post["text"] == "exit"));
+    w.apply("next", "w5", report("ws-again", &corrected));
     stands(vec![agent("working", json!({}))], "finishing");
     stands(vec![agent("idle", json!({}))], "finished");
     let exit = stand
@@ -159,6 +235,12 @@ fn an_opencode_worker_is_started_followed_and_closed() {
     stands(vec![], "released");
     let released = w.show();
     assert_eq!(released["threads"][0]["session"], STARTER);
-    assert!(released["grants"][0]["revoked_at"].is_string());
+    assert!(
+        released["grants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["id"] == "w5-grant" && g["revoked_at"].is_string())
+    );
     assert!(!w.credential("w5").exists() && !Path::new(&files).exists());
 }

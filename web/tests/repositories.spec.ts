@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { products } from '../src/products.ts';
 import { Fixture } from './workspace-fixture.ts';
 
@@ -158,6 +160,48 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
   const phone = width === 390;
   test.use({ viewport: { width, height: phone ? 844 : 800 }, hasTouch: phone, isMobile: phone, colorScheme: phone ? 'dark' : 'light' });
 
+  test('reconnect a reader after its first board request fails', async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await f.start();
+      // Freeze polling before the first workspace mounts, including the page we leave.
+      await page.clock.install();
+      await page.clock.pauseAt(new Date(Date.now() + 1000));
+      await f.connect(page);
+      const thread = await f.say(page, 'Read this conversation.');
+      await f.enroll();
+      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
+        title: 'Reader guide', markdown: 'Read this guide.', critique: { required: 0, reason: 'Routine fixture', exception: null } });
+      const wiki = await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+      const question = await f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis,
+        body: 'Read this decision?', options: ['Yes'], respondent: 'commander', affects: [], supersedes: null });
+      for (const [query, content] of [
+        [`read=thread&id=${thread}`, 'Read this conversation.'],
+        [`wiki=${wiki.key}`, 'Read this guide.'],
+        [`read=decision&id=${question.key}`, 'Read this decision?'],
+      ]) {
+        const url = f.origin + '/agent-company/?' + query;
+        const credentials: string[] = [];
+        await page.route('**/api/state', route => {
+          credentials.push(route.request().headers().authorization);
+          return credentials.length === 1 ? route.fulfill({ status: 503 }) : route.continue();
+        });
+        await page.goto(url);
+        const notice = page.getByRole('status').filter({ hasText: 'Workspace unavailable (503).' });
+        await expect(notice).toBeVisible();
+        await expect(page.getByText(/Loading…|showing last observation/)).toHaveCount(0);
+        const key = 'Bearer ' + f.token;
+        expect(credentials).toEqual([key]);
+        await notice.getByRole('button', { name: 'Reconnect' }).click();
+        await expect(page.getByRole('article')).toContainText(content);
+        expect(credentials).toEqual([key, key]);
+        await expect(page).toHaveURL(url);
+        await expect(notice).toHaveCount(0);
+        await page.unroute('**/api/state');
+      }
+    } finally { await f.close(); }
+  });
+
   test('open a nested design and return to its row', async ({ page }, info) => {
     const f = new Fixture();
     try {
@@ -200,19 +244,136 @@ for (const width of [390, 1280]) test.describe(`document folders at ${width}px`,
       await page.screenshot({ path: info.outputPath('folders.png') });
       await design.click();
       await expect(guide).toBeVisible();
+      // A stored change redraws the folders and a new version reloads the page; the reader keeps the open lists and the row.
+      await guide.evaluate(link => link.scrollIntoView({ block: 'center' }));
+      const row = (await guide.boundingBox())!.y;
+      const redrawn = page.waitForResponse(r => r.url().endsWith('/api/state') && r.request().headers()['ac-view'] === 'board' && r.status() === 200);
+      await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: 'Change the board while it is read.' });
+      await (await redrawn).finished();
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      expect((await guide.boundingBox())?.y).toBeCloseTo(row, 0);
+      let change = true;
+      await page.route('**/_app/version.json', route => change ? route.fulfill({ json: { version: 'a'.repeat(40) } }) : route.continue());
+      const reload = page.waitForEvent('load');
+      page.once('framenavigated', () => { change = false; });
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await reload;
+      await expect.poll(async () => (await guide.boundingBox())?.y).toBeCloseTo(row, 0);
+      const start = await page.evaluate(() => performance.timeOrigin);
       if (phone) await guide.tap();
       else await guide.click();
       await expect(page.getByRole('article', { name: 'Repository document' })).toContainText('Checkout · ac / docs/design/Workspace Visual Language.md');
       await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(start);
       await page.goBack();
       await expect(guide).toBeInViewport();
       await expect(guide).toBeFocused();
+      // Back can load the page again; the other folder the reader opened stays open too.
+      await expect(decision).toBeVisible();
       await page.screenshot({ path: info.outputPath('return.png') });
+      // A folder closed after coming back stays closed when the reader leaves again by Forward.
+      await tree.getByText('adr', { exact: true }).click();
+      await expect(decision).toBeHidden();
       await page.goForward();
       await expect(page.locator('.markdown')).toContainText('Shared edges and surfaces');
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(start);
       await page.goBack();
       await expect(guide).toBeInViewport();
       await expect(guide).toBeFocused();
+      await expect(decision).toBeHidden();
+    } finally { await f.close(); }
+  });
+});
+
+test.describe('checkout reader', () => {
+  const path = '/agent-company/?read=file&repo=overlord&path=docs%2FPanes.md';
+  const source = '# Panes\n\nA **passage** with [relative](Install.md) and `Reading list`.  \n\n## Next\n\n## Details\n\n' + 'More details.\n\n'.repeat(80);
+
+  async function documents(f: Fixture) {
+    await f.start();
+    await f.apply('commander', { operation: 'repository', slug: 'overlord', remote: null, reason: 'Second checkout' });
+    const docs = join(f.directory, 'overlord', 'docs');
+    await writeFile(join(docs, 'Panes.md'), source);
+    await writeFile(join(docs, 'Install.md'), 'Other passage.');
+  }
+
+  test('read and copy while the board is held, then gain links without losing the passage', async ({ page, context }) => {
+    const f = new Fixture();
+    const board = Promise.withResolvers<void>();
+    try {
+      await documents(f);
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await f.connect(page);
+      const thread = await f.say(page, 'Review the reading list.');
+      await f.enroll();
+      const proposal = await f.apply('fixture-codex', { operation: 'propose', thread, basis: f.thread(thread).basis,
+        title: 'Reading list', markdown: '[Panes](' + path + ')', critique: { required: 0, reason: 'Routine fixture', exception: null } });
+      await f.apply('fixture-codex', { operation: 'publish', thread, proposal: proposal.key, digest: proposal.result.digest });
+      let reads = 0;
+      page.on('request', request => { if (request.url().includes('/api/repo-file?')) reads++; });
+      await page.route('**/api/state', async route => { await board.promise; await route.continue(); });
+      await page.goto(f.origin + path);
+      await expect(page.getByRole('navigation', { name: 'Contents' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'relative' })).toHaveAttribute('href', path.replace('Panes', 'Install'));
+      await page.getByRole('button', { name: 'Copy Markdown' }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(source);
+      const stage = page.locator('.reader-stage');
+      const scroll = await stage.evaluate(el => {
+        getSelection()!.selectAllChildren(el.querySelector('.markdown p')!);
+        el.scrollTop = 200;
+        return el.scrollTop;
+      });
+      expect(scroll).toBeGreaterThan(0);
+      board.resolve();
+      await expect(page.getByRole('region', { name: 'Linked from' })).toContainText('Reading list');
+      expect(await page.evaluate(() => getSelection()?.toString())).toContain('passage');
+      expect(await stage.evaluate(el => el.scrollTop)).toBe(scroll);
+      await page.evaluate(() => getSelection()!.removeAllRanges());
+      await expect(page.locator('.markdown code a')).toHaveText('Reading list');
+      expect(reads).toBe(1);
+    } finally { board.resolve(); await f.close(); }
+  });
+
+  test('manual copy and pending denial belong only to the open authorized file', async ({ page }) => {
+    const f = new Fixture();
+    try {
+      await documents(f);
+      await f.connect(page);
+      await page.goto(f.origin + path);
+      const copy = page.getByRole('button', { name: 'Copy Markdown' });
+      const field = page.getByLabel('Markdown source');
+      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: () => Promise.reject(new Error('Denied'))
+      }, configurable: true }));
+      await copy.click();
+      await expect(field).toHaveValue(source);
+      expect(await field.evaluate((el: HTMLTextAreaElement) => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(source);
+      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: () => new Promise((_, reject) => window.addEventListener('deny', () => reject(new Error('Denied')), { once: true }))
+      } }));
+      await copy.click();
+      await page.getByRole('link', { name: 'relative' }).click();
+      await expect(page.locator('.markdown')).toHaveText('Other passage.');
+      await page.evaluate(() => window.dispatchEvent(new Event('deny')));
+      await expect(field).toHaveCount(0);
+      await copy.click();
+      await page.route('**/api/state', route => route.fulfill({ status: 401 }));
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      const login = page.getByLabel('Access key', { exact: true });
+      await expect(login).toBeVisible();
+      await page.evaluate(() => window.dispatchEvent(new Event('deny')));
+      await expect(field.or(copy).or(page.locator('.markdown'))).toHaveCount(0);
+      await page.unroute('**/api/state');
+      let reads = 0;
+      await page.route('**/api/repo-file?*', route => { reads++; return route.fulfill({ status: 403 }); });
+      await login.fill(f.token);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await expect(login).toBeVisible();
+      expect(reads).toBe(0);
+      await page.getByRole('button', { name: 'Connect', exact: true }).click();
+      await expect(page.getByRole('alert')).toContainText('403');
+      await expect(field.or(copy).or(page.locator('.markdown'))).toHaveCount(0);
     } finally { await f.close(); }
   });
 });
@@ -244,6 +405,48 @@ test('modified document clicks keep their native action and leave no return targ
     await expect(tree).toBeVisible();
     await expect(file).toBeHidden();
   } finally { await f.close(); }
+});
+
+test('a version reload saved for another account restores nothing of it', async ({ page }) => {
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    const kept = (actor: string | null) => page.evaluate(actor => sessionStorage.setItem('ac.release.position', JSON.stringify({ url: location.href, actor, view: 'links' })), actor);
+    const links = page.getByRole('region', { name: 'Links', exact: true });
+    for (const other of ['fixture-codex', null]) {
+      await kept(other);
+      await page.reload();
+      await f.whole(page);
+      await expect(links).toBeHidden();
+      expect(await page.evaluate(() => sessionStorage.getItem('ac.release.position'))).toBeNull();
+    }
+    await kept('commander');
+    await page.reload();
+    await expect(links).toBeVisible();
+  } finally { await f.close(); }
+});
+
+test('a phone first view names its account in the position kept for a version reload', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const f = new Fixture();
+  try {
+    await f.start();
+    await f.connect(page);
+    await page.goto(f.origin + '/agent-company/');
+    await expect(page.getByRole('button', { name: 'Open goals and conversations', exact: true })).toBeVisible();
+    // Read the position as the reloaded page starts, before the page consumes it.
+    await page.addInitScript(() => { (window as { kept?: string | null }).kept = sessionStorage.getItem('ac.release.position'); });
+    let change = true;
+    await page.route('**/_app/version.json', route => change ? route.fulfill({ json: { version: 'a'.repeat(40) } }) : route.continue());
+    const reload = page.waitForEvent('load');
+    page.once('framenavigated', () => { change = false; });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await reload;
+    const kept = await page.evaluate(() => (window as { kept?: string | null }).kept);
+    expect(JSON.parse(kept!).actor).toBe('commander');
+  } finally { await context.close(); await f.close(); }
 });
 
 test('Back does not restore the same document address under a different account', async ({ page }) => {
@@ -279,35 +482,32 @@ test('Back does not restore the same document address under a different account'
 async function skewed(f: Fixture) {
   for (const slug of ['overlord', 'terminal-kit', 'blog']) await f.apply('commander', { operation: 'repository', slug, remote: null, reason: 'Another product of the company.' });
   const open = async (title: string) => (await f.apply('commander', { operation: 'open', title, body: title, requirements: '1. It reads.', session: null, consumer: 'commander' })).result.object as string;
-  // Work is added in the conversation that opened its goal.
-  const opener = (task: string) => f.show().comments.find(c => c.body === f.show().journal.tasks.find(t => t.id === task)!.revisions[0].title)!.thread;
   const board = await open('Keep the board readable');
   await f.enroll();
   const phone = await open('Find my turn on the phone');
-  const missionOf = (task: string) => f.show().journal.tasks.find(t => t.id === task)!.mission;
-  const work = async (task: string, title: string, repository: string, consumer = 'commander') => {
-    const thread = opener(task);
-    return (await f.apply('fixture-codex', { operation: 'work', thread, basis: f.thread(thread).basis, mission: missionOf(task), mission_revision: 1, repository, title, requirements: '1. It holds.', consumer, session: null })).result.object as string;
-  };
+  // Every new task belongs to the phone goal. Only its conversation basis can change here.
+  const mission = f.show().journal.tasks.find(t => t.id === phone)!.mission;
+  const work = async (title: string, repository: string, consumer = 'commander') =>
+    (await f.apply('fixture-codex', { operation: 'work', thread: phone, basis: f.thread(phone).basis, mission, mission_revision: 1, repository, title, requirements: '1. It holds.', consumer, session: null })).result.object as string;
   const report = async (task: string) => {
     const take = await f.apply('fixture-codex', { operation: 'take', task, expected: f.thread(task).basis.task!.expected });
     return (await f.apply('fixture-codex', { operation: 'report', task, expected: f.thread(task).basis.task!.expected, sortie: take.result.key, summary: 'Delivered.', evidence: [{ reference: 'fixture', observation: 'Observed.' }] })).result.key as string;
   };
   const accept = async (task: string) => { const reported = await report(task); return f.apply('commander', { operation: 'assess', task, expected: f.thread(task).basis.task!.expected, report: reported, verdict: 'accept', summary: 'Inspected.', evidence: [{ reference: 'fixture', observation: 'Counterexample: Nothing changed.\nRuled out by reading the result.' }] }); };
   const ask = (thread: string, body: string) => f.apply('fixture-codex', { operation: 'question', thread, basis: f.thread(thread).basis, body, options: ['Yes', 'No'], respondent: 'commander', affects: [], supersedes: null });
-  const contrast = await work(phone, 'Terminal contrast in light mode', 'overlord');
-  const upstream = await work(phone, 'Upstream the security fix', 'overlord');
-  const lag = await work(phone, 'Measure overlord input lag', 'overlord', 'fixture-claude');
-  const asked = await work(phone, 'Choose the overlord keyboard', 'overlord');
-  const kit = [await work(phone, 'Kit colours', 'terminal-kit'), await work(phone, 'Kit fonts', 'terminal-kit')];
+  const contrast = await work('Terminal contrast in light mode', 'overlord');
+  const upstream = await work('Upstream the security fix', 'overlord');
+  const lag = await work('Measure overlord input lag', 'overlord', 'fixture-claude');
+  const asked = await work('Choose the overlord keyboard', 'overlord');
+  const kit = [await work('Kit colours', 'terminal-kit'), await work('Kit fonts', 'terminal-kit')];
   await accept(contrast); await accept(upstream); for (const task of kit) await accept(task);
   // A goal closed with its question still open stays in the overview.
   await ask(board, 'Keep the old board address?'); await accept(board);
-  for (const title of ['Fold the retro', 'Name the areas', 'Keep links']) await accept(await work(phone, title, 'ac'));
+  for (const title of ['Fold the retro', 'Name the areas', 'Keep links']) await accept(await work(title, 'ac'));
   await report(lag);
   // This conversation needs the viewer's attention while a different session judges it.
   await f.apply('fixture-codex', { operation: 'frame', thread: lag, basis: f.thread(lag).basis, title: 'Input lag', summary: 'Review the measurement.', next: 'Check the timing.', attention: 'commander', links: [], evidence: [] });
-  const mine = await work(phone, 'Review terminal focus', 'overlord');
+  const mine = await work('Review terminal focus', 'overlord');
   await report(mine);
   await ask(asked, 'Which keyboard does the terminal keep?');
   for (let i = 1; i <= 6; i++) await f.apply('commander', { operation: 'discuss', target: { kind: 'main' }, body: `Retro ${i}`, session: 'fixture-codex' });
@@ -323,6 +523,7 @@ test('the company shows each product with its decisions, owners, linked work and
     await f.start();
     const t = await skewed(f);
     const view = f.show();
+    expect(new Set(view.interpretations.filter(i => i.kind === 'work').map(i => i.thread))).toEqual(new Set([t.phone]));
     // Each goal stays with ac; the work run elsewhere is counted once, where it ran.
     expect(view.goals.map(g => g.repository)).toEqual(['ac', 'ac']);
     expect(view.goals.find(g => g.title === 'Find my turn on the phone')!.met).toBe(7);
@@ -446,7 +647,6 @@ test('the company shows each product with its decisions, owners, linked work and
       await expect(kit.locator('.state')).toContainText(new RegExp(`^No open goal or work · Accepted ${earlier.work.title} \\S.* · for Find my turn on the phone in ac`));
       await expect(kit.locator('.state time')).toHaveAttribute('datetime', earlier.accepted!.at);
       await expect(kit.locator('.state a').first()).toHaveAttribute('href', new RegExp(`/${earlier.work.task}$`));
-      await expect(kit.locator('.state')).not.toContainText('acceptance time not recorded');
       await expect(page.locator('.products')).not.toContainText('Latest');
       await kit.screenshot({ path: info.outputPath(`mixed-${width}.png`) });
       await kit.getByRole('button', { name: 'All 2 accepted here', exact: true }).click();

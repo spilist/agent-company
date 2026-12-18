@@ -4,6 +4,7 @@ import { clock } from '../web/src/format';
 import {
   backoffMs,
   countUnreadSessions,
+  fetchHostSessions,
   hasShortRunningTask,
   hostConnectionNotice,
   isHostFailed,
@@ -136,9 +137,11 @@ test('countUnreadSessions counts unseen, needs_you, and pendingQuestions only on
 });
 
 test('sessionPollInterval and metricsPollInterval reflect visibility, focus, and active host', () => {
-  assert.equal(sessionPollInterval({ listVisible: true, focused: true, hasActive: false }), 2000);
+  assert.equal(sessionPollInterval({ listVisible: true, focused: true, hasActive: false, anyBusy: true }), 5000);
+  assert.equal(sessionPollInterval({ listVisible: true, focused: true, hasActive: false, anyBusy: false }), 10_000);
   assert.equal(sessionPollInterval({ listVisible: true, focused: false, hasActive: false }), 12_000);
-  assert.equal(sessionPollInterval({ listVisible: false, focused: true, hasActive: true }), 2000);
+  assert.equal(sessionPollInterval({ listVisible: false, focused: true, hasActive: true, anyBusy: true }), 5000);
+  assert.equal(sessionPollInterval({ listVisible: false, focused: true, hasActive: true, anyBusy: false }), 10_000);
   assert.equal(sessionPollInterval({ listVisible: false, focused: false, hasActive: true }), 12_000);
   assert.equal(sessionPollInterval({ listVisible: false, focused: true, hasActive: false }), 15_000);
 
@@ -164,4 +167,16 @@ test('hasShortRunningTask detects live unfinished tasks younger than 60s', () =>
     hasShortRunningTask([{ live: false, s: makeSession({ task: { started_at: 90_000, finished_at: null } }) }], now),
     false,
   );
+});
+
+test('only a 304 can reuse an old session tag when the response lacks one', async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(null, { status: 304 });
+    assert.deepEqual(await fetchHostSessions('', 'old', false), { data: null, etag: 'old' });
+    globalThis.fetch = async () => Response.json({ sessions: [] });
+    assert.deepEqual(await fetchHostSessions('', 'old', false), { data: { sessions: [] }, etag: '' });
+  } finally {
+    globalThis.fetch = original;
+  }
 });

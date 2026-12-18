@@ -37,3 +37,15 @@ CI and screen preparation still belong to the provider.
 The installation fence still owns recovery after merge.
 The change adds no wake loop or decision authority.
 Independent critique required the receiver observation in addition to the producer check.
+
+## Between the question and the answer
+
+A second publication began within the grace period despite an answer 17 seconds after the notice.
+The scan instant was not recorded. The isolated queue reproduced one ordering that permits this.
+Opening the question makes the missing-choice check false. Until the answer commits, an approved choice is also absent.
+The old scan dropped the notice age at exactly that point and claimed the next report.
+
+The receiver fixture now observes a committed scan inside that interval before expiring the original notice.
+On the old path the publishing claim was already present. The new path leaves the lane free.
+[MainChoice](../../../crates/ac-cli/src/journal/spec/Landing/Review.lean) distinguishes an open offer and proves the answered case keeps its prior eligibility.
+Only an existing notice for the reviewed head and current base supplies time. An open offer cannot create a notice or authorize installation.

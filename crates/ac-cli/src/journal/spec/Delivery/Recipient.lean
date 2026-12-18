@@ -16,6 +16,34 @@ def recipientEligible (assigned mainAnswer returnedUnread : Bool) : Bool := assi
 theorem selected_exactly_for_assignment_main_answer_or_return (assigned mainAnswer returnedUnread : Bool) :
     recipientEligible assigned mainAnswer returnedUnread = true ↔ assigned = true ∨ mainAnswer = true ∨ returnedUnread = true := by simp [recipientEligible, or_assoc]
 
+/-- Reconnect an interrupted read within its original two seconds. Times are
+absolute milliseconds since the first attempt, never a new request budget.
+The main session's hook passes fresh at Stop or when its error marker is empty. -/
+def hookRetry (route : String) (fresh : Bool) (elapsed : Nat) : Option Nat :=
+  if route == "hook-replies" && fresh then
+    if elapsed < 650 then some 650 else
+    if elapsed < 1600 then some 1600 else none
+  else none
+
+theorem hook_retry_exact (route : String) (fresh : Bool) (elapsed : Nat) :
+    (hookRetry route fresh elapsed).isSome = true ↔
+    route = "hook-replies" ∧ fresh = true ∧ elapsed < 1600 := by
+  unfold hookRetry
+  split <;> simp_all <;> split <;> simp_all <;> omega
+
+theorem hook_retry_bound (route : String) (fresh : Bool) (elapsed next : Nat)
+    (retry : hookRetry route fresh elapsed = some next) :
+    route = "hook-replies" ∧ fresh = true ∧ elapsed < next ∧ next ≤ 1600 ∧
+      (next = 650 ∨ next = 1600) := by
+  unfold hookRetry at retry
+  split at retry
+  · rename_i h
+    simp at h
+    refine ⟨h.1, h.2, ?_⟩
+    repeat
+      first | split at retry | (simp_all <;> omega)
+  · contradiction
+
 /-- A receiver never receives its own message, even when a return would otherwise redeliver it. -/
 def notOwn (actor recipient : String) : Bool := !(actor == recipient)
 
@@ -50,11 +78,41 @@ theorem prior_evidence_exactly (held hand retained identity continuous observed 
 theorem an_unobserved_claim_remains_sent :
     priorEvidence true false true true true false false = "sent" := by decide
 
-/-- Main's own posts and exact receipts stay in history across relief. -/
-def incoming (followsMain ownPost receipt : Bool) : Bool := !(followsMain && (ownPost || receipt))
-theorem incoming_exactly (followsMain ownPost receipt : Bool) :
-    incoming followsMain ownPost receipt = true ↔ followsMain = false ∨ (ownPost = false ∧ receipt = false) := by
-  cases followsMain <;> cases ownPost <;> cases receipt <;> decide
+/-- A claim records the request log's position, so once the attempt was seen or handed to a
+hook a tenure of its session containing it proves main duty received the text whatever was
+assigned later. An unobserved attempt, and one recorded before that, prove it by the route: the same main route, or a conversation still assigned
+elsewhere at the attempt's generation, which only main's routes select for another session. -/
+def asMain (logged inTenure followsMain unbroken elsewhere : Bool) : Bool :=
+  if logged then inTenure else if followsMain then unbroken else elsewhere
+theorem as_main_exactly (logged inTenure followsMain unbroken elsewhere : Bool) :
+    asMain logged inTenure followsMain unbroken elsewhere = true ↔
+      (logged = true ∧ inTenure = true) ∨ (logged = false ∧ followsMain = true ∧ unbroken = true) ∨
+      (logged = false ∧ followsMain = false ∧ elsewhere = true) := by
+  cases logged <;> cases inTenure <;> cases followsMain <;> cases unbroken <;> cases elsewhere <;> decide
+
+/-- Main duty's history is asked wherever a text is selected for main as main: a conversation
+following main, and an answer to main on a conversation assigned elsewhere. A session's own
+assigned conversation keeps its per-session reading. -/
+def mainRoute (followsMain assigned mainAnswer : Bool) : Bool := followsMain || (!assigned && mainAnswer)
+theorem main_route_exactly (followsMain assigned mainAnswer : Bool) :
+    mainRoute followsMain assigned mainAnswer = true ↔
+      followsMain = true ∨ (assigned = false ∧ mainAnswer = true) := by
+  cases followsMain <;> cases assigned <;> cases mainAnswer <;> decide
+
+/-- An unobserved send is a receipt only on a conversation following main, where the page
+shows it beside the text; elsewhere the next main is still sent the text. -/
+def received (followsMain : Bool) (evidence : String) : Bool :=
+  !(evidence == "") && (followsMain || !(evidence == "sent"))
+theorem received_exactly (followsMain : Bool) (evidence : String) :
+    received followsMain evidence = true ↔
+      evidence ≠ "" ∧ (followsMain = true ∨ evidence ≠ "sent") := by
+  simp [received]
+
+/-- Main's own posts and exact receipts stay in history across relief, on each main route. -/
+def incoming (duty ownPost receipt : Bool) : Bool := !(duty && (ownPost || receipt))
+theorem incoming_exactly (duty ownPost receipt : Bool) :
+    incoming duty ownPost receipt = true ↔ duty = false ∨ (ownPost = false ∧ receipt = false) := by
+  cases duty <;> cases ownPost <;> cases receipt <;> decide
 
 /-- Replies and resolutions belong to the holder at the time of the response. -/
 def responder (followsMain bound assigned : Bool) : Bool := if followsMain then bound else assigned
@@ -66,17 +124,15 @@ theorem responder_exactly (followsMain bound assigned : Bool) :
 def workerAuthored (session main : Bool) (engine : String) : Bool := session && !main && !automated engine
 theorem worker_authored_exactly (session main : Bool) (engine : String) : workerAuthored session main engine = true ↔ session = true ∧ main = false ∧ automated engine = false := by simp [workerAuthored]; cases session <;> cases main <;> cases automated engine <;> simp_all
 def noticeKind (kind : String) : Bool := kind == "report_notice" || kind == "wait_notice"
-def noticePending (kind : String) (isMain anyAck : Bool) : Bool := noticeKind kind && isMain && !anyAck
-theorem notice_pending_exactly (kind : String) (isMain anyAck : Bool) : noticePending kind isMain anyAck = true ↔ noticeKind kind = true ∧ isMain = true ∧ anyAck = false := by simp [noticePending]; cases noticeKind kind <;> cases isMain <;> cases anyAck <;> simp
 /-- Notices have only the main route. Landing records stay in the workspace. -/
-def selectedFor (assigned mainAnswer returnedUnread worker notice : Bool) (kind : String) : Bool :=
-  if noticeKind kind then notice
+def selectedFor (assigned mainAnswer returnedUnread worker isMain anyAck : Bool) (kind : String) : Bool :=
+  if noticeKind kind then isMain && !anyAck
   else !(kind == "landing_review") && (mainAnswer || !worker) &&
     recipientEligible assigned mainAnswer returnedUnread
 
-theorem selected_exactly (assigned mainAnswer returnedUnread worker notice : Bool) (kind : String) :
-    selectedFor assigned mainAnswer returnedUnread worker notice kind = true ↔
-      (noticeKind kind = true ∧ notice = true) ∨
+theorem selected_exactly (assigned mainAnswer returnedUnread worker isMain anyAck : Bool) (kind : String) :
+    selectedFor assigned mainAnswer returnedUnread worker isMain anyAck kind = true ↔
+      (noticeKind kind = true ∧ isMain = true ∧ anyAck = false) ∨
       (noticeKind kind = false ∧ kind ≠ "landing_review" ∧
        (mainAnswer = true ∨ (worker = false ∧ (assigned = true ∨ returnedUnread = true)))) := by
   by_cases h : noticeKind kind = true
@@ -84,14 +140,52 @@ theorem selected_exactly (assigned mainAnswer returnedUnread worker notice : Boo
   cases assigned <;> cases mainAnswer <;> cases returnedUnread <;> cases worker <;>
     simp [selectedFor, h, recipientEligible]
 
-/-- Retirement affects automatic delivery alone. Corrections and requests still need attention. -/
-def retireNotice (amended requested endedDuty verdict finished : Bool) : Bool :=
-  !amended && !requested && (endedDuty || (verdict && finished))
+/-- An ordinary wait predating main's judgment on the current report. -/
+def settledWait (certain compatible accepted mainAccepted : Bool) : Bool :=
+  certain && compatible && accepted && mainAccepted
 
-theorem retire_notice_exactly (amended requested endedDuty verdict finished : Bool) :
-    retireNotice amended requested endedDuty verdict finished = true ↔
+theorem settled_wait_exact (certain compatible accepted mainAccepted : Bool) :
+    settledWait certain compatible accepted mainAccepted = true ↔
+    certain = true ∧ compatible = true ∧ accepted = true ∧ mainAccepted = true := by
+  simp [settledWait, and_assoc]
+
+/-- Retirement affects automatic delivery alone. Corrections and requests still need attention.
+`settledNotice`: main judged this report or settled the wait through a later acceptance. -/
+def retireNotice (amended requested endedDuty verdict finished settledNotice : Bool) : Bool :=
+  !amended && !requested && (endedDuty || (verdict && finished) || settledNotice)
+
+theorem retire_notice_exactly (amended requested endedDuty verdict finished settledNotice : Bool) :
+    retireNotice amended requested endedDuty verdict finished settledNotice = true ↔
       amended = false ∧ requested = false ∧
-        (endedDuty = true ∨ (verdict = true ∧ finished = true)) := by
-  simp [retireNotice, and_assoc]
+        (endedDuty = true ∨ (verdict = true ∧ finished = true) ∨ settledNotice = true) := by
+  simp [retireNotice, and_assoc, or_assoc]
+
+/-- Input enters a running turn through its receiver's hook only when the commander wrote it and
+the session's adapter reports a character limit; all other input is typed to a ready receiver. -/
+def hooked (commander limited : Bool) : Bool := commander && limited
+
+/-- Collect commander input across the pending threads of one session. -/
+def pendingCommander (held nextRow : Bool) : Bool := held || nextRow
+
+theorem grouping_pending_threads_preserves_the_hook (rows : List Bool) (limited : Bool) :
+    hooked (rows.foldl pendingCommander false) limited =
+      rows.any (fun row => hooked row limited) := by
+  suffices h : ∀ held, hooked (rows.foldl pendingCommander held) limited =
+      (hooked held limited || rows.any (fun row => hooked row limited)) by
+    simpa [hooked] using h false
+  induction rows with
+  | nil => simp
+  | cons row rest ih =>
+    intro held
+    rw [List.foldl_cons, ih, List.any_cons]
+    cases held <;> cases row <;> cases limited <;> simp [pendingCommander, hooked]
+
+theorem refresh_preserves_the_hook (rows : List Bool) (limited : Bool) :
+    hooked ((rows.filter id).foldl pendingCommander false) limited =
+      hooked (rows.foldl pendingCommander false) limited := by
+  rw [grouping_pending_threads_preserves_the_hook, grouping_pending_threads_preserves_the_hook]
+  induction rows with
+  | nil => rfl
+  | cons row rest ih => cases row <;> simp [hooked] at ih ⊢ <;> exact ih
 
 end AcDelivery

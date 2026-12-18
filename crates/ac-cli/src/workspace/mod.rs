@@ -13,7 +13,7 @@ mod credentials;
 mod delivery;
 mod describe;
 mod drafts;
-mod duty;
+pub(crate) mod duty;
 mod evidence;
 mod generated;
 
@@ -112,19 +112,22 @@ pub use store::show;
 pub use types::{Command, Request};
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
+const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN [--exit-on-stdin-close]
        ac workspace rules
        ac workspace describe [OPERATION...]
        ac workspace key STORE [SESSION]
        ac workspace apply ENDPOINT CREDENTIAL_FILE REQUEST.json [ACTING_CREDENTIAL_FILE]
        ac workspace mcp ENDPOINT SESSION_CREDENTIAL THREAD
+       ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write
        ac workspace reply [--request] THREAD TEXT
+       ac workspace reply --promise THREAD SOURCE UTC_DEADLINE TEXT
        ac workspace reply --to THREAD COMMENT DIGEST TEXT
        ac workspace ask THREAD TEXT [--about wiki:PUBLICATION_ID | --about thread:THREAD_ID] [--option TEXT]... [--grounds TEXT | --grounds-file FILE] [--evidence-file FILE] [--image DIGEST]... [--image-file FILE]... [--respondent SESSION]
        ac workspace resolve THREAD COMMENT DIGEST REASON
        ac workspace show ENDPOINT CREDENTIAL_FILE
        ac workspace look ENDPOINT CREDENTIAL_FILE
        ac workspace inbox ENDPOINT CREDENTIAL_FILE SESSION [WAIT_SECONDS]
+       ac workspace upload-image ENDPOINT CREDENTIAL_FILE FILE
        ac workspace image ENDPOINT CREDENTIAL_FILE DIGEST NEW_FILE
        ac workspace watch --help
        ac workspace init --help
@@ -136,8 +139,10 @@ const HELP: &str = "usage: ac workspace serve STORE ASSETS ADDRESS ORIGIN
        ac workspace source-digest STORE SESSION EVENT SNAPSHOT
        ac workspace source-observation ENDPOINT CREDENTIAL_FILE ID
        ac workspace task-sources ENDPOINT CREDENTIAL_FILE TASK
+       ac workspace reach ENDPOINT CREDENTIAL_FILE [HOST]
 
-Serve under /agent-company on loopback ADDRESS behind a tailnet-only proxy.
+Serve under /agent-company behind a tailnet-only proxy. Use 127.0.0.1:PORT or [::1]:PORT for ADDRESS.
+With --exit-on-stdin-close, serve exits 0 when standard input reaches end of file and 2 when it cannot be read, dropping active connections and keeping the store.
 ENDPOINT includes /agent-company; ORIGIN is the exact browser origin.
 reply --request explicitly asks the bound main for a reply. Use your own session credential.
 reply --to answers one peer request by its comment and latest digest from owed_replies.
@@ -147,10 +152,12 @@ ask creates the same level-0 decision that a question record creates, in one lin
 --about links the decision to a published wiki revision or a conversation.
 --grounds or --grounds-file attaches Markdown grounds, --evidence-file attaches an HTML evidence page read from FILE, and --image or --image-file attaches already uploaded or local images; a new question replaces the conversation's open question. Main reviews .main_brief.possible_answers in show or inbox and can record a clear choice with recognize_answer (thread, question, current thread basis, comment, digest, choice, list later commander comment IDs in reviewed, include rationale for interpretation or follow-ups). To close a question without an answer, use apply with withdraw_question (thread, question, reason).
 Set AC_REPLY_KEY to the printed request key to retry an uncertain reply or ask with the same text.
+upload-image stores one PNG, JPEG, GIF or WebP (up to 8 MiB) and prints JSON with its SHA-256 id. Pass it in images on a separate comment. Upload alone leaves the conversation and open question unchanged.
 Ordinary apply sends key and command over HTTP; the credential determines the actor.
 Actor fields are rejected. Redirects and direct database fallback are disabled.
 A request made with the administration key names `acting` and adds that session's credential file.
 Retry identical keys and input after an uncertain response.
+reach reads every machine in the workspace's Overlord roster at once, for the commander's or the current main's key: whether each answers (or its error), each pane with the registered sessions it runs, whether ac's messages go there (input) and what delivery says of it now (receiver), what an unregistered agent session lacks, and each machine's CLI settings with their check time and its worker loop's last request. It types nothing and exits 2 when the roster is unread or HOST is not in it. Use it before reporting that a machine cannot be reached.
 show and inbox list standing conditions under `conditions`: current levels reported by checks.
 Level unknown with stale true means the reporter went quiet; a condition is not an instruction.
 The text look prints the human level-0 board as a short text: the header gives
@@ -196,7 +203,24 @@ pub fn run(args: &[String]) -> Result<()> {
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["--help" | "-h"] => println!("{HELP}"),
-        ["serve", root, assets, address, origin] => {
+        ["serve", root, assets, address, origin, owner @ ..]
+            if matches!(owner, [] | ["--exit-on-stdin-close"]) =>
+        {
+            if !owner.is_empty() {
+                // The owner holds the writer from spawn. EOF also covers death during startup.
+                std::thread::Builder::new().spawn(|| {
+                    let read = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+                    if read.is_err() {
+                        use std::io::Write;
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "Could not read the server owner's standard input"
+                        );
+                        std::process::exit(2);
+                    }
+                    std::process::exit(0);
+                })?;
+            }
             server::serve(Path::new(root), Path::new(assets), address, origin)?
         }
         ["hook-capabilities"] => println!("workspace-reply-resolve-v1"),
@@ -215,6 +239,9 @@ pub fn run(args: &[String]) -> Result<()> {
         ["upgrade", "--help" | "-h"] => println!("{}", upgrade::HELP),
         ["upgrade", tail @ ..] => upgrade::run(tail)?,
         ["look", "--help" | "-h"] => println!("{}", look::HELP),
+        ["look-serve", parent, ac, store, assets, address, origin] => {
+            look::serve(parent, ac, [store, assets, address, origin])?
+        }
         ["look", first, second] if Path::new(first).is_dir() => look::run(&[first, second])?,
         ["look", store] => look::run(&[store])?,
         ["landing-github-provider"] => landing::github_provider::run()?,
@@ -236,6 +263,10 @@ pub fn run(args: &[String]) -> Result<()> {
             Path::new(store),
             Path::new("systemctl"),
         )?)?,
+        ["upload-image", endpoint, credential, path] => {
+            let id = client::upload_image(endpoint, Path::new(credential), path)?;
+            print(&serde_json::json!({"id": id}))?;
+        }
         #[cfg(unix)]
         ["image", endpoint, credential, id, output] => {
             client::image(endpoint, Path::new(credential), id, Path::new(output))?;
@@ -258,6 +289,22 @@ pub fn run(args: &[String]) -> Result<()> {
             )?)?;
         }
         ["mcp", endpoint, credential, thread] => mcp::run(endpoint, Path::new(credential), thread)?,
+        [
+            "mcp-http",
+            address,
+            token,
+            endpoint,
+            credential,
+            thread,
+            mode,
+        ] => mcp::http::run(
+            address,
+            Path::new(token),
+            endpoint,
+            Path::new(credential),
+            thread,
+            mode,
+        )?,
         ["ask", thread, body, tail @ ..] => {
             ask_command::run(thread, body, tail)?;
         }
@@ -265,6 +312,7 @@ pub fn run(args: &[String]) -> Result<()> {
             return Err(HELP.into());
         }
         ["reply", thread, body]
+        | ["reply", "--promise", thread, _, _, body]
         | ["reply", "--request", thread, body]
         | ["reply", "--to", thread, _, _, body]
         | ["resolve", thread, _, _, body] => {
@@ -284,6 +332,9 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             crate::journal::store::validate_key(&key)?;
             let command = match args.as_slice() {
+                ["reply", "--promise", _, source, deadline, _] => {
+                    serde_json::json!({"operation":"promise","thread":thread,"source":source,"deadline":deadline,"body":body})
+                }
                 ["reply", "--request", _, _] => {
                     serde_json::json!({"operation":"comment", "thread":thread, "body":body, "request_reply":true})
                 }
@@ -321,21 +372,17 @@ pub fn run(args: &[String]) -> Result<()> {
         ["look", endpoint, credential] => {
             let view = client::call(endpoint, Path::new(credential), "state", None)?;
             let offer = &view["idle_offer"];
-            let slots = crate::slots::list().ok();
-            let free = slots
-                .as_ref()
-                .and_then(|s| s["slots"].as_array())
-                .map(|slots| slots.iter().filter(|s| s["owner"].is_null()).count());
+            let capacity = crate::slots::availability().ok();
             let mut lines = board_text::board_lines(&view, endpoint, credential);
             let offer_drill = "'.idle_offer'";
-            match free {
-                Some(count) => {
-                    lines.push(format!("empty slots {count} (ac slot list, this machine)"))
+            lines.push(match capacity {
+                Some((free, limit)) => {
+                    format!("empty slots {free} of {limit} (this CLI, ac slot list)")
                 }
-                None => lines.push("empty slots 기록 없음 (ac slot list unreadable)".to_owned()),
-            }
-            let slot_free = free.is_some_and(|count| count > 0);
-            let slot_known = free.is_some();
+                None => "empty slots unknown (this CLI, check ac slot list)".to_owned(),
+            });
+            let availability =
+                crate::slots::generated::vacancy_note(capacity.map(|(free, _)| free as u64));
             match offer["goals"].as_array() {
                 Some(goals) if !goals.is_empty() => {
                     for goal in goals {
@@ -343,23 +390,13 @@ pub fn run(args: &[String]) -> Result<()> {
                             .as_u64()
                             .map_or("기록 없음".to_owned(), |n| format!("{n} seconds"));
                         for candidate in goal["candidates"].as_array().into_iter().flatten() {
-                            if slot_known && !slot_free {
-                                lines.push(format!(
-                                    "candidate {} {} withheld: no empty slot on this machine idle {seconds} since {} goal {} {offer_drill}",
-                                    candidate["task"].as_str().unwrap_or("?"),
-                                    candidate["title"].as_str().unwrap_or(""),
-                                    goal["idle_since"].as_str().unwrap_or("기록 없음"),
-                                    goal["goal"].as_str().unwrap_or("?"),
-                                ));
-                            } else {
-                                lines.push(format!(
-                                    "candidate {} {} idle {seconds} since {} goal {} {offer_drill}",
-                                    candidate["task"].as_str().unwrap_or("?"),
-                                    candidate["title"].as_str().unwrap_or(""),
-                                    goal["idle_since"].as_str().unwrap_or("기록 없음"),
-                                    goal["goal"].as_str().unwrap_or("?"),
-                                ));
-                            }
+                            lines.push(format!(
+                                "candidate {} {}{availability} idle {seconds} since {} goal {} {offer_drill}",
+                                candidate["task"].as_str().unwrap_or("?"),
+                                candidate["title"].as_str().unwrap_or(""),
+                                goal["idle_since"].as_str().unwrap_or("기록 없음"),
+                                goal["goal"].as_str().unwrap_or("?"),
+                            ));
                         }
                     }
                 }
@@ -399,6 +436,22 @@ pub fn run(args: &[String]) -> Result<()> {
                 &format!("source-observations/{id}"),
                 None,
             )?)?
+        }
+        ["reach", endpoint, credential, host @ ..] if host.len() <= 1 => {
+            let route = match host.first() {
+                Some(host) => {
+                    crate::journal::store::validate_key(host)?;
+                    format!("reach?host={host}")
+                }
+                None => "reach".to_owned(),
+            };
+            let reading = client::call(endpoint, Path::new(credential), &route, None)?;
+            print(&reading)?;
+            // A roster that was not read or a machine it does not name is a failure, not an
+            // empty list.
+            if let Some(problem) = reading["problem"].as_str() {
+                return Err(problem.into());
+            }
         }
         ["task-sources", endpoint, credential, task] => {
             crate::journal::store::validate_key(task)?;
@@ -440,7 +493,5 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     Ok(())
 }
-#[cfg(test)]
-mod model_tests;
 #[cfg(test)]
 mod tests;

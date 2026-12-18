@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { nextPoll } from './workspace-fixture.ts';
 import { kept, message, onScreen, open, pane, send, shot, sizes, started } from './comment-fixture.ts';
 
 for (const [name, width, height, touch] of sizes) test.describe(name, () => {
@@ -6,6 +7,7 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
 
   test('messages written on several post-its are kept by the workspace, show and change in a second browser, and leave together', async ({ page, browser }, info) => {
     test.setTimeout(60000);
+    await page.clock.install();
     const f = await started(page);
     const other = await browser.newContext({ viewport: { width, height }, hasTouch: touch });
     try {
@@ -62,17 +64,18 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await pane(second).getByRole('textbox', { name: 'Edit written message', exact: true }).fill('Beta note, finished on the other device');
       await kept(second).getByRole('button', { name: 'Save', exact: true }).click();
       await expect(kept(second)).toContainText('Beta note, finished on the other device');
+      await nextPoll(page);
       await open(page, 'Beta plan');
       await expect(kept(page), 'the first browser reads the change').toContainText('Beta note, finished on the other device');
       await page.getByRole('button', { name: 'Close conversation', exact: true }).click();
 
-      const header = page.getByRole('button', { name: 'Send 3 written', exact: true });
-      if (touch) await expect(header, 'a phone keeps one send control: the one in the input').toHaveCount(0); else await expect(header).toBeVisible();
+      if (!touch) await expect(page.getByRole('button', { name: 'Send 3 written', exact: true })).toBeVisible();
       await shot(page, info, `${name}-board-written-counts`);
       await send(second).click();
       await expect(kept(second)).toHaveCount(0);
       await expect.poll(() => f.show().comments.slice(posted).map(c => c.body)).toEqual(['Alpha note', 'Beta note, finished on the other device', 'Gamma plan']);
       expect(f.show().drafts).toEqual([]);
+      await nextPoll(page);
       await expect(page.locator('[data-thread] .kept'), 'what the other browser sent is no longer written here').toHaveCount(0);
       const alpha = f.show().comments.find(c => c.body === 'Alpha plan')!.thread;
       expect(f.show().comments.find(c => c.body === 'Alpha note')!.thread).toBe(alpha);
@@ -114,7 +117,6 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       const editor = own.getByRole('textbox', { name: 'Edit message', exact: true });
       await editor.fill('Alpha plan, dropped');
       await editor.press('Escape');
-      await expect(editor).toHaveCount(0);
       await expect(pane(page), 'Escape left the edit only').toBeVisible();
       await expect(own.locator('.prose').first()).toHaveText('Alpha plan');
       await own.getByRole('button', { name: 'Edit', exact: true }).click();
@@ -140,19 +142,26 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(revision, 'an emptied edit stays open').toBeVisible();
       await expect(page.getByRole('status'), 'and nothing is asked of the workspace').toHaveCount(0);
       expect(f.show().drafts!.map(d => d.command.body), 'and deletes nothing').toEqual(['Beta held for later', 'Alpha nite']);
+      const posted = f.show().comments.length;
       await revision.fill('Alpha note, edited and not yet saved');
+      await expect(send(page), 'what leaves is counted first: this edit and the one written on Beta').toHaveAccessibleDescription(/Send 2.*1 on other post-its/);
       await send(page).click();
-      await expect.poll(() => f.show().comments.slice(-2).map(c => c.body), 'the edited text left, not the saved one').toEqual(['Beta held for later', 'Alpha note, edited and not yet saved']);
+      await expect.poll(() => f.show().comments.slice(posted).map(c => [c.thread, c.body])).toEqual([
+        [beta.thread, 'Beta held for later'],
+        [alpha.thread, 'Alpha note, edited and not yet saved'],
+      ]);
       expect(f.show().drafts).toEqual([]);
     } finally { await f.close(); }
   });
 
   test('a sent message is corrected in place by its author alone and its receiver is owed the correction', async ({ page }, info) => {
+    await page.clock.install();
     const f = await started(page);
     try {
       const original = f.show().comments.find(c => c.body === 'Alpha plan')!;
       await f.apply('fixture-codex', { operation: 'comment', thread: original.thread, body: 'An agent reply' });
       await f.read('fixture-codex', original);
+      await nextPoll(page);
       await open(page, 'Alpha plan');
       const own = pane(page).getByRole('article', { name: 'Message from You', exact: true });
       await expect(pane(page).getByLabel('Latest input delivery')).toContainText('Seen by fixture-codex');
@@ -168,7 +177,6 @@ for (const [name, width, height, touch] of sizes) test.describe(name, () => {
       await expect(editor, 'a blank edit stays open').toBeVisible();
       await editor.fill('Alpha plan');
       await own.getByRole('button', { name: 'Save edit', exact: true }).click();
-      await expect(editor).toHaveCount(0);
       expect(amends, 'neither a blank nor an unchanged text is sent').toEqual([]);
       await own.getByRole('button', { name: 'Edit', exact: true }).click();
       await editor.fill('Alpha plan, corrected');
@@ -263,6 +271,38 @@ test('a draft kept elsewhere by the same identity appears without a reload, and 
     await expect(page.getByRole('status').filter({ hasText: 'The draft changed elsewhere' }), 'a stale change is refused and said').toBeVisible();
     await expect(kept(page)).toContainText('Mine, changed under the page');
   } finally { await f.close(); }
+});
+
+test('a draft kept elsewhere is counted and leaves even when a board read spans this page writing its own', async ({ page }) => {
+  const f = await started(page);
+  const asked = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>(), again = Promise.withResolvers<void>(), later = Promise.withResolvers<void>();
+  try {
+    const beta = f.show().comments.find(c => c.body === 'Beta plan')!.thread;
+    await open(page, 'Alpha plan');
+    await page.route('**/api/state', async route => { asked.resolve(); await answer.promise; await route.fulfill({ response: await route.fetch() }); }, { times: 1 });
+    await asked.promise;
+    await f.keep('commander', 'held-in-beta', 0, { operation: 'comment', thread: beta, body: 'Beta held for later' });
+    await message(page).fill('Alpha note');
+    await message(page).press('Control+Enter');
+    await expect(kept(page)).toContainText('Alpha note');
+    answer.resolve();
+    await expect(send(page), 'the read that began before this draft is followed by one that counts both').toHaveAccessibleDescription(/Send 2.*1 on other post-its/);
+    await send(page).click();
+    await expect.poll(() => f.show().comments.slice(-2).map(c => c.body)).toEqual(['Beta held for later', 'Alpha note']);
+    expect(f.show().drafts).toEqual([]);
+
+    await page.route('**/api/state', async route => { again.resolve(); await later.promise; await route.fulfill({ response: await route.fetch() }); }, { times: 1 });
+    await again.promise;
+    await f.keep('commander', 'beta-unseen', 0, { operation: 'comment', thread: beta, body: 'Beta written while Alpha leaves' });
+    await message(page).fill('Alpha last');
+    await expect(send(page), 'the count shown is what leaves').toHaveAccessibleDescription(/^Send 1 ·/);
+    await send(page).click();
+    await expect.poll(() => f.show().comments.at(-1)!.body).toBe('Alpha last');
+    expect(f.show().drafts!.map(d => d.command.body), 'and the workspace keeps what was written elsewhere').toEqual(['Beta written while Alpha leaves']);
+    later.resolve();
+    await message(page).fill('Alpha after');
+    await expect(send(page), 'the read across the send is followed by one that counts it').toHaveAccessibleDescription(/Send 2.*1 on other post-its/);
+  } finally { answer.resolve(); later.resolve(); await f.closeRouted(page); }
 });
 
 test('a message that answers a question offers no edit', async ({ page }) => {

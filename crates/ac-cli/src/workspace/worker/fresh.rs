@@ -2,14 +2,11 @@ use crate::workspace::task_time::timestamp;
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 
-fn row<'a>(view: &'a Value, acting: Option<&'a str>, subject: &'a str) -> Option<&'a Value> {
+pub(super) fn row<'a>(view: &'a Value, acting: Option<&str>, subject: &str) -> Option<&'a Value> {
     view["conditions"]
         .as_array()?
         .iter()
         .find(|c| c["session"] == json!(acting) && c["subject"].as_str() == Some(subject))
-}
-pub fn has_row(view: &Value, acting: Option<&str>, subject: &str) -> bool {
-    row(view, acting, subject).is_some()
 }
 pub fn fresh_row(view: &Value, acting: Option<&str>, subject: &str, summary: &str) -> bool {
     let Some(c) = row(view, acting, subject) else {
@@ -39,7 +36,7 @@ pub fn fresh_row(view: &Value, acting: Option<&str>, subject: &str, summary: &st
 }
 #[cfg(test)]
 mod tests {
-    use super::{fresh_row, has_row};
+    use super::{fresh_row, row};
     use serde_json::json;
     use time::{Duration, OffsetDateTime, format_description::well_known::Rfc3339};
     fn stamped(secs_ago: i64) -> String {
@@ -94,11 +91,14 @@ mod tests {
             "Worker w5 exit blocked",
             "a"
         ));
-        assert!(has_row(
-            &view("a", 3600, 1, false),
-            Some("w5"),
-            "Worker w5 exit blocked"
-        ));
-        assert!(!has_row(&view("a", 3600, 1, false), Some("w5"), "other"));
+        assert!(
+            row(
+                &view("a", 3600, 1, false),
+                Some("w5"),
+                "Worker w5 exit blocked"
+            )
+            .is_some()
+        );
+        assert!(row(&view("a", 3600, 1, false), Some("w5"), "other").is_none());
     }
 }

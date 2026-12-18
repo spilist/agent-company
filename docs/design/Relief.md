@@ -4,6 +4,7 @@ profile: design
 
 One direct invocation of the `relieve` skill by the commander assigns the current Codex or Claude Code session as main, the replaceable [operations officer](<../adr/Company and Conversations.md>).
 The incoming session completes registration and the change of holder, checks who can receive input and reads what it inherits.
+The invocation counts once the imported log holds it as the commander's statement; a Claude Code slash invocation does when its row carries a human origin, and where a CLI version records none the skill asks for one plain designating line.
 The commander needs to know who holds the role, whether messages can reach that session and whether the landing queue can continue.
 
 ## Existing practice

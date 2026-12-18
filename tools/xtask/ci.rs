@@ -1,6 +1,10 @@
 use super::{Result, command, env, fs, generated::*, git, output, run};
 use serde_json::{Value, json};
-use std::{io::Write, path::Path, process::Stdio};
+use std::{collections::BTreeMap, io::Write, path::Path, process::Stdio};
+
+#[path = "../../crates/ac-cli/src/workspace/landing/verify_job.rs"]
+mod verify_job;
+use verify_job::{complete_list, recorded_pair, successful_job, unique_step, verified_tree};
 
 fn api(path: &str) -> Result<Value> {
     let repo = env::var("GITHUB_REPOSITORY")?;
@@ -15,15 +19,37 @@ fn oid(text: &str) -> bool {
         && text.bytes().any(|b| b != b'0')
 }
 
-#[derive(Default)]
-struct Proof {
-    green: bool,
-    same: bool,
+fn latest_verify<'a>(data: &'a Value, sha: &str, number: u64) -> Result<(u64, &'a Value)> {
+    let mut runs = BTreeMap::new();
+    for run in complete_list(data, "workflow_runs")? {
+        let id = run["id"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .ok_or("Invalid run ID")?;
+        if run["name"] != "Verify" || run["event"] != "pull_request" || run["head_sha"] != sha {
+            return Err("Unexpected Verify run".into());
+        }
+        if runs.insert(id, run).is_some() {
+            return Err("Duplicate Verify run".into());
+        }
+    }
+    // Merged runs can lose their PR links. Only skip a run known to belong
+    // to other PRs. An unassigned success still needs both stamps.
+    runs.into_iter()
+        .rfind(|(_, run)| {
+            run["pull_requests"].as_array().is_none_or(|links| {
+                links.is_empty()
+                    || links
+                        .iter()
+                        .any(|p| p["number"].as_u64().is_none_or(|n| n == 0 || n == number))
+            })
+        })
+        .ok_or_else(|| "Missing Verify run".into())
 }
 
-fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<Proof> {
+fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>) -> Result<bool> {
     if !oid(head) || !oid(base) || !oid(tree) {
-        return Ok(Proof::default());
+        return Ok(false);
     }
     let pulls = get("pulls?state=closed&sort=updated&direction=desc&per_page=30")?;
     let pr = pulls
@@ -42,71 +68,37 @@ fn proof(head: &str, base: &str, tree: &str, get: impl Fn(&str) -> Result<Value>
         .filter(|s| oid(s))
         .ok_or("Missing PR head")?;
     let runs = get(&format!(
-        "actions/workflows/verify.yml/runs?head_sha={sha}&event=pull_request&per_page=20"
+        "actions/workflows/verify.yml/runs?head_sha={sha}&event=pull_request&per_page=100"
     ))?;
-    let latest = runs["workflow_runs"]
-        .as_array()
-        .and_then(|runs| {
-            runs.iter()
-                .filter(|r| r["name"] == "Verify" && r["head_sha"] == sha)
-                // Merged runs may lose their PR list. Never look past an
-                // unassigned newer failure. Success still needs both stamps.
-                .filter(|run| {
-                    run["pull_requests"].as_array().is_none_or(|links| {
-                        links.is_empty() || links.iter().any(|p| p["number"] == number)
-                    })
-                })
-                .max_by_key(|r| r["id"].as_u64())
-        })
-        .ok_or("Missing Verify run")?;
-    let id = latest["id"].as_u64().ok_or("Invalid run ID")?;
+    let (id, latest) = latest_verify(&runs, sha, number)?;
     let green = latest["status"] == "completed" && latest["conclusion"] == "success";
     if !green {
-        return Ok(Proof::default());
+        return Ok(false);
     }
+    let attempt = latest["run_attempt"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or("Invalid Verify attempt")?;
     let jobs = get(&format!("actions/runs/{id}/jobs?per_page=100"))?;
-    let mut aggregates = jobs["jobs"]
-        .as_array()
-        .ok_or("Missing jobs")?
-        .iter()
-        .filter(|j| j["name"] == "verify");
-    let job = aggregates.next().ok_or("Missing aggregate")?;
-    if aggregates.next().is_some() || job["conclusion"] != "success" {
-        return Ok(Proof::default());
-    }
-    let steps = job["steps"].as_array().ok_or("Missing steps")?;
-    let same = unique_step(steps, "Verified tree ") == Some(tree)
-        && unique_step(steps, "Record tree for PR ")
-            .and_then(|stamp| stamp.strip_prefix(&format!("#{number} base {base} merge ")))
-            .is_some_and(oid);
-    Ok(Proof { green, same })
+    let steps = successful_steps(&jobs, "verify", id, attempt, sha)?;
+    let same = verified_tree(steps, sha) == Some(tree)
+        && recorded_pair(steps, number, sha).is_some_and(|(tested_base, _)| tested_base == base);
+    Ok(ci_reusable(green, same))
 }
 
-fn unique_step<'a>(steps: &'a [Value], prefix: &str) -> Option<&'a str> {
-    let mut matches = steps.iter().filter_map(|s| {
-        let value = s["name"].as_str()?.strip_prefix(prefix)?;
-        Some((value, s["conclusion"] == "success"))
-    });
-    match (matches.next(), matches.next()) {
-        (Some((value, true)), None) => Some(value),
-        _ => None,
-    }
+fn successful_steps<'a>(
+    data: &'a Value,
+    name: &str,
+    id: u64,
+    attempt: u64,
+    head: &str,
+) -> Result<&'a [Value]> {
+    let job = successful_job(data, name, id, head, |a| a == attempt)?;
+    Ok(job["steps"].as_array().ok_or("Missing steps")?)
 }
 
 fn requested(data: &Value, id: u64, head: &str) -> Result<bool> {
-    let jobs = data["jobs"].as_array().ok_or("Missing jobs")?;
-    let mut plans = jobs.iter().filter(|job| job["name"] == "plan");
-    let plan = plans.next().ok_or("Missing plan")?;
-    if data["total_count"] != jobs.len()
-        || plans.next().is_some()
-        || plan["run_id"] != id
-        || plan["run_attempt"] != 1
-        || plan["head_sha"] != head
-        || plan["conclusion"] != "success"
-    {
-        return Err("No matching original push plan".into());
-    }
-    let steps = plan["steps"].as_array().ok_or("Missing plan steps")?;
+    let steps = successful_steps(data, "plan", id, 1, head)?;
     Ok(unique_step(steps, "Scope self-test") == Some(" (seed Lean)"))
 }
 
@@ -140,7 +132,7 @@ fn changed(dir: &Path, base: &str, head: &str) -> Result<Vec<String>> {
     Ok(paths.split_terminator('\0').map(String::from).collect())
 }
 
-fn plain(dir: &Path, head: &str, path: &str) -> bool {
+fn plain(path: &str) -> bool {
     (matches!(path, "AGENTS.md" | "README.md")
         || (path.starts_with("docs/") && path.ends_with(".md")))
         && !path
@@ -149,9 +141,16 @@ fn plain(dir: &Path, head: &str, path: &str) -> bool {
         && ![".spec.md", ".fixture.md", ".test.md"]
             .iter()
             .any(|s| path.ends_with(s))
+}
+
+fn independent(dir: &Path, head: &str, files: &[String]) -> bool {
+    !files.is_empty()
+        && files.iter().all(|p| plain(p))
         && command("git")
             .current_dir(dir)
-            .args(["grep", "-q", "-F", "-e", path, head, "--", ":!*.md"])
+            .args(["grep", "-q", "-F"])
+            .args(files.iter().flat_map(|p| ["-e", p.as_str()]))
+            .args([head, "--", ":!*.md"])
             .status()
             .is_ok_and(|s| s.code() == Some(1))
 }
@@ -165,17 +164,20 @@ fn lean(path: &str) -> bool {
                 || path.ends_with("/lake-manifest.json")))
 }
 
-fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, proof: Proof) -> Value {
+fn classify(dir: &Path, event: &str, draft: bool, base: &str, head: &str, verified: bool) -> Value {
     let pull = event == "pull_request";
-    let skip = ci_skip(event == "push", proof.green, proof.same);
+    let skip = ci_skip(event == "push", verified);
     let run = ci_run(pull && draft, skip);
-    let paths = changed(dir, base, head).ok();
+    let paths = ci_inspect(pull, run, skip)
+        .then(|| changed(dir, base, head).ok())
+        .flatten();
     let files = paths.as_deref().unwrap_or_default();
     let docs = docs_only(
         pull,
+        run,
         paths.is_some(),
         !files.is_empty(),
-        run && files.iter().all(|p| plain(dir, head, p)),
+        run && independent(dir, head, files),
     );
     let seed = ci_seed(skip, paths.is_none() || files.iter().any(|p| lean(p)));
     json!({"profile":if docs {"docs-only"} else {"full"}, "run":run, "skip":skip, "seed":seed})
@@ -189,10 +191,10 @@ pub fn plan() -> Result {
     let verified = if event == "push" && git(&["rev-parse", "HEAD"])? == head {
         proof(&head, &get("CI_BASE_SHA"), &tree, api).unwrap_or_else(|e| {
             eprintln!("No matching verification ({e}). Running full CI.");
-            Proof::default()
+            false
         })
     } else {
-        Proof::default()
+        false
     };
     let mut result = classify(
         Path::new("."),

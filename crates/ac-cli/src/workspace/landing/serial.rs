@@ -48,12 +48,16 @@ pub(super) fn eligible(db: &Connection, report: &Value) -> Result<bool> {
     if mode.is_none() {
         return Ok(false);
     }
-    let passed = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM workspace_report_gates WHERE report=?1 AND status='pass')",
-        [report["id"].as_str().ok_or("Missing report")?],
-        |r| r.get(0),
-    )?;
+    let passed = gate_passed(db, report["id"].as_str().ok_or("Missing report")?)?;
     Ok(generated::serial_entry(passed, mode.is_some(), &mode))
+}
+
+pub(in crate::workspace) fn gate_passed(db: &Connection, report: &str) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM workspace_report_gates WHERE report=?1 AND status='pass')",
+        [report],
+        |r| r.get(0),
+    )?)
 }
 
 pub(super) fn checkout() -> Result<PathBuf> {
@@ -83,7 +87,7 @@ fn fetch(repo: &Path) -> Result<String> {
     line(repo, &["rev-parse", "--verify", "refs/remotes/origin/main"])
 }
 
-fn integrate(repo: &Path, base: &str, commit: &str) -> Result<Option<(String, String)>> {
+pub(super) fn integrate(repo: &Path, base: &str, commit: &str) -> Result<Option<(String, String)>> {
     if !oid(base) || !oid(commit) || line(repo, &["cat-file", "-t", commit])? != "commit" {
         return Err("Invalid queue input".into());
     }
@@ -229,6 +233,7 @@ fn publish(
             }
             Ok(facts)
         }
+        Ok(progress) if progress["ci"] == "pending" => Ok(progress),
         Ok(progress) if progress["terminal_hold"].is_string() => Ok(json!({
             "terminal_hold":true, "review_detail":label,
             "hold_reason":format!("Queue {label} held. {}", progress["terminal_hold"].as_str().unwrap())
@@ -240,7 +245,9 @@ fn publish(
             "review_detail":label, "check":progress,
             "hold_reason":progress["reason"].as_str().map(|reason| format!("Queue {label} held. {reason}"))
         })),
-        Ok(progress) if progress["captured"].is_string() => Ok(json!({"review_detail":label})),
+        Ok(progress) if progress["captured"].is_string() => {
+            Ok(json!({"review_detail":label, "captured":progress["captured"]}))
+        }
         Ok(merged) => Ok(json!({"review":"pass",
             "review_detail":format!("{label}. Merged {}. Waiting for Verify push.", merged["merged"])})),
     }
@@ -288,8 +295,10 @@ fn proof(root: &Path, repo: &Path, gh: &GitHub, actor: &str, work: &Work) -> Res
         );
     }
     let head = hold["head"].as_str().ok_or("Missing integration head")?;
-    let receipt = super::external::collect(
+    let receipt = super::absence::collect(
         gh,
+        pending.parent().ok_or("Missing hold directory")?,
+        work,
         hold["pr"].as_u64().ok_or("Missing reserved PR")?,
         head,
         hold["base"].as_str().ok_or("Missing reserved base")?,

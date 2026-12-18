@@ -56,6 +56,16 @@ test('a slow write shows its text as being written at once, keeps what is typed 
     await page.goto(`${f.origin}/agent-company/main/${alpha}`);
     await expect(kept(page)).toHaveCount(2);
     await expect(message(page), 'one it never kept does, before what was typed since').toHaveValue('Asked and never answered\ntyped after');
+    await page.unroute('**/api/drafts/**');
+    await pane(page).getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await open(page, 'Beta plan');
+    await pane(page).getByRole('button', { name: 'Close conversation', exact: true }).click();
+    await open(page, 'Alpha plan');
+    await expect(message(page)).toHaveValue('Asked and never answered\ntyped after');
+    await message(page).press('Control+End');
+    await message(page).pressSequentially(' edited');
+    await send(page).click();
+    await expect.poll(() => f.show().comments.filter(c => c.body === 'Asked and never answered\ntyped after edited').map(c => c.thread)).toEqual([alpha]);
   } finally { await f.close(); }
 });
 
@@ -147,6 +157,7 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
       await route.fulfill({ response, json: { ...await response.json(), overlord: 'https://overlord.test', panes } });
     });
     const tokens = page.getByRole('button', { name: 'Tokens', exact: true });
+    await expect(page.getByRole('button', { name: 'Terminals', exact: true })).toBeVisible();
     await expect(tokens).toBeVisible();
     await expect(link).toHaveCount(0);
     const before = (await owner.boundingBox())!;
@@ -158,13 +169,11 @@ test('on a phone the link to the terminal is a 44px touch target that moves noth
     linked = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(link).toBeVisible();
-    await expect(pane(page).getByRole('button', { name: 'Open terminal' })).toHaveCount(0);
-    await expect(owner).not.toContainText('tmux pane');
     const target = (await link.boundingBox())!;
     expect(Math.min(target.width, target.height)).toBeGreaterThanOrEqual(44);
     expect(target.y + target.height, 'it does not reach into the view buttons').toBeLessThanOrEqual(views.y);
     expect((await owner.boundingBox())!, 'its line stays where it was').toEqual(before);
     expect(await link.evaluate(el => document.elementFromPoint(el.getBoundingClientRect().x + 20, el.getBoundingClientRect().y + 4) === el), 'the top of the target reaches the link').toBe(true);
     await shot(page, info, 'p664-terminal-link');
-  } finally { await f.close(); }
+  } finally { await f.closeRouted(page); }
 });

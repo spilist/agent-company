@@ -1,4 +1,5 @@
 //! Landing uses an explicitly configured provider. The ac queue requires a single main writer.
+mod absence;
 mod bounded;
 pub(super) mod checks;
 mod evidence;
@@ -11,6 +12,9 @@ pub mod installer;
 pub(super) mod manual;
 pub(super) mod notice;
 pub mod repair;
+pub(super) mod retire;
+#[cfg(test)]
+mod review_tests;
 pub(super) mod screens;
 pub(super) mod serial;
 mod stale;
@@ -243,12 +247,11 @@ pub fn pass_observed(
     {
         return Err("observed object ID is invalid".into());
     }
-    if o.ci.as_deref().is_some_and(|c| {
-        !matches!(
-            c,
-            "pending" | "success" | "failure" | "cancelled" | "startup_failure" | "timed_out"
-        )
-    }) {
+    if o.ci
+        .as_deref()
+        .is_some_and(|c| !matches!(c, "pending" | "success" | "failure"))
+        && !generated::infra_failure(&o.ci)
+    {
         return Err("unknown CI state".into());
     }
     if o.main_ci

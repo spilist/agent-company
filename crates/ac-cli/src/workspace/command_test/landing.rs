@@ -6,11 +6,20 @@ use std::{
 };
 
 pub(super) fn start_provider(w: &mut Workspace, kind: &str, pickup: &str) {
+    enable_provider(w, kind);
+    take(w, pickup);
+}
+
+/// Restart the server with the landing supervisor on; its first pass sees every report so far.
+pub(super) fn enable_provider(w: &mut Workspace, kind: &str) {
     let path = w.directory.path().join("landing-provider");
     crate::process_support::fixture(&path, kind);
     fs::write(w.directory.path().join("landing-enabled"), "").unwrap();
     w.stop();
     w.start();
+}
+
+pub(super) fn take(w: &Workspace, pickup: &str) {
     w.apply(
         pickup,
         "worker-a",
@@ -129,8 +138,8 @@ fn managed_install_runs_upgrade_in_the_exact_merged_checkout() {
     fs::write(w.store.join("check-settings"), "").unwrap();
     super::upgrade_test::fixture_link(&bin.join("cargo"));
     let root = w.directory.path();
-    crate::process_support::fixture(&root.join("fake-systemd-run"), "case-systemd-run");
-    crate::process_support::fixture(&root.join("fake-systemctl"), "case-systemctl");
+    super::upgrade_test::fixture_link(&root.join("fake-systemd-run"));
+    super::upgrade_test::fixture_link(&root.join("unit-status"));
     let state = root.join("landing-state");
     fs::write(root.join("revisions"), json!([head, merged]).to_string()).unwrap();
     fs::write(root.join("managed-landing"), "").unwrap();

@@ -14,9 +14,10 @@ export function documentPathOf(row: Workspace['links'][number]) {
   return row.path?.match(/(?:^|.*\/)(docs\/.+)$/)?.[1];
 }
 
-export function documentAddress(data: Workspace, root: string, repo: string, path: string) {
-  if (data.actor !== 'commander' || !data.repositories.some(r => r.slug === repo && r.checkout) ||
-    !documentPath.test(path) || path.includes('\\') || path.split('/').some(p => !p || p.startsWith('.'))) return;
+export function documentAddress(data: Workspace | null, root: string, repo: string, path: string) {
+  // Before the board arrives, repo-file enforces commander and registered checkout access.
+  if (data && (data.actor !== 'commander' || !data.repositories.some(r => r.slug === repo && r.checkout))) return;
+  if (!repo || !documentPath.test(path) || path.includes('\\') || path.split('/').some(p => !p || p.startsWith('.'))) return;
   return root + '?' + new URLSearchParams({ read: 'file', repo, path });
 }
 
@@ -28,12 +29,12 @@ function github(remote: string | null) {
   return remote?.match(/^https:\/\/github\.com\/([^/]+\/[^/]+?)\/?$/i)?.[1].replace(/\.git$/, '').toLowerCase();
 }
 
-export function readerLinks(data: Workspace, root: string) {
-  const repositories = data.actor === 'commander' ? data.repositories.filter(r => r.checkout) : [];
+export function readerLinks(data: Workspace | null, root: string) {
+  const repositories = data?.actor === 'commander' ? data.repositories.filter(r => r.checkout) : [];
   const files = new Map<string, Link>();
   const titles = new Map<string, Link | null>();
   const exact = new Map<string, Link>();
-  const pages = data.wiki.publications.filter(p => p.state === 'published');
+  const pages = data?.wiki.publications.filter(p => p.state === 'published') ?? [];
   function index(key: string, link: Link) {
     if (!key) return;
     titles.set(key, titles.has(key) && titles.get(key)?.href !== link.href ? null : link);
@@ -46,7 +47,7 @@ export function readerLinks(data: Workspace, root: string) {
       title: files.get(href)?.title ?? repo + ' · ' + path
     };
   }
-  for (const row of data.links ?? []) {
+  for (const row of data?.links ?? []) {
     if (!row.path || !row.repository) continue;
     const path = documentPathOf(row);
     const link = path && file(row.repository, path);
@@ -64,8 +65,8 @@ export function readerLinks(data: Workspace, root: string) {
     exact.set(page.id, link);
     if (page.head) index(page.title, link);
   }
-  const threads = new Set(data.threads.map(t => t.id));
-  const questions = new Map(data.questions.map(q => [q.id, q]));
+  const threads = new Set(data?.threads.map(t => t.id));
+  const questions = new Map(data?.questions.map(q => [q.id, q]));
   function record(id: string) {
     if (threads.has(id)) return { href: readThread(root, id), title: 'Conversation · ' + id };
     const question = questions.get(id);
@@ -140,7 +141,7 @@ export function readerLinks(data: Workspace, root: string) {
     return result;
   }
   function decisionLinks(q: Question) {
-    if (q.about) return subjects(data, root, q);
+    if (data && q.about) return subjects(data, root, q);
     const found = new Map<string, string>();
     for (const part of parts(q.body + '\n' + (q.grounds ?? ''))) {
       if (part.link) found.set(part.link.href, part.title);
@@ -211,7 +212,7 @@ export function readerLinks(data: Workspace, root: string) {
       }
     }
     const page = pages.find(p => wikiAddress(root, p.id) === address);
-    if (page) {
+    if (data && page) {
       for (const q of questions.values()) {
         if (decisionLinks(q).some(link => link.href === address)) incoming.set(readDecision(root, q.id), 'Decision · ' + q.body);
       }

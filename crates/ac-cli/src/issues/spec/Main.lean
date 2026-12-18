@@ -33,15 +33,8 @@ def main (args : List String) : IO UInt32 := do
   let outputs := [("crates/ac-cli/src/issues/generated.rs", rustSource ++ rules.rust),
     (".github/ISSUE_TEMPLATE/Design.md", designTemplate)]
   match args with
-  | ["generate"] =>
-    for (path, value) in outputs do IO.FS.writeFile path value
-    return 0
-  | ["check-generated"] =>
-    for (path, value) in outputs do
-      if (← IO.FS.readFile path) != value then
-        (← IO.getStderr).putStrLn s!"{path}: must match its specification. Run cargo xtask generate and review the diff."
-        return 1
-    return 0
+  | ["generate"] => Translate.generate outputs
+  | ["check-generated"] => Translate.checkGenerated outputs
   | ["cases"] =>
     (← IO.getStdout).putStrLn (← IO.ofExcept (Translate.casesJson [("issues", rules)])).compress
     return 0

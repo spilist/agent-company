@@ -2,40 +2,12 @@
 profile: design
 ---
 
-One person directs work across repositories, machines and agents through a single organization.
-The commander can think aloud, decide and correct course from any connected conversation without checking which session is free or carrying a summary between them.
-ac preserves the evidence and coordinates the work.
-The web workspace gives the whole picture and room for detailed decisions.
+This is the historical board design and its alternatives.
+The [roadmap](../Roadmap.md) owns the current end picture, including later corrections and the next missions.
 
 ## One memory across conversations
 
-The destination is continuity across interchangeable clients.
-The first intended daily conversation is with Grok Bot, with ac operating behind it.
-Start with Codex and the web workspace, which already have real consumers.
-An adapter can expose status, evidence, recorded statements, goal proposals and decisions through the existing authority rules.
-Which operations to offer through MCP and how to reach the service privately remain open.
-
-This updates the operating assumptions behind S9–S16 below.
-
-- **S11 and S14.** Preserve the original speaker, source, order, revisions and gaps as input arrives, even while main is busy.
-  Distinguish a user's words from a client's summary, an interpretation from a decision, and permission from execution.
-  Show what was recorded, delivered, read and acted on separately.
-  A correction should reach the affected work with its evidence, without sending every transcript to every worker.
-  The commander can inspect and correct the current understanding.
-  Ordinary conversation requires no handoff command.
-- **S12, S15 and S16.** Keep one point of accountability across the company.
-  [Relief](Relief.md) changes the holder of a role.
-  It does not transfer ownership of the organization's memory.
-  Move routine observation and retries to the controller, implementation and review to workers, and exceptional judgment to the responsible person or officer.
-  Measure delays and idle cost before changing whether main is continuously staffed.
-- **S10 and S13.** A worker asks for the capability needed, such as an authenticated browser, a particular device or a permitted release environment.
-  Recheck the host, tools, quota and free capacity at assignment and reserve the work once.
-  Show readiness, actual start, delivered report and acceptance separately.
-  The current [worker contract](<../../crates/ac-cli/src/workspace/worker/Worker Contract.md#peer-readings>) limits automatic starts to the controller's host.
-- **S9 and S17.** Set daily priorities once for the person.
-  Keep [work in different repositories](<Several Repositories.md#one-goal-across-repositories>) under the goal it serves.
-  Leave quiet projects alone until a request or an observation warrants work.
-  Count lost and duplicate instructions, time the person spent waiting, idle checks, tokens, CI time and redundant code removed.
+The [daily conversation and continuity goal](../Roadmap.md#one-memory-across-conversations) and [staffing criteria](../Roadmap.md#smallest-company) supersede the assumptions below.
 
 ## Original board proposal
 
@@ -101,6 +73,8 @@ Three corrections to main's reply `reply-end-picture-20261210`, read as an opini
 
 ## Comparison
 
+This comparison predates the [embedded terminal](../../web/Workspace.md#the-terminal-inside-the-page).
+
 Overlord's frontend is Svelte 5 with Vite and no SvelteKit, 86 files and about 19,900 lines embedded in the daemon, with one hand-written router, root-absolute paths throughout and no base path.
 
 | Option | Capability and tradeoffs | Evidence |
@@ -149,7 +123,10 @@ Left to step 11, since the main board holds such conversations today.
 
 ## Recommendation
 
-Adopt the link, and make the two pages one product by the way back, the header entry and the shared look.
+This historical recommendation has been superseded for terminal control.
+See the [current direction](../Roadmap.md#how-the-unit-operates) and [how to control a terminal inside the board](../../web/Workspace.md#the-terminal-inside-the-page).
+
+The original proposal joined the two pages with a link, a way back, a header entry and a shared look.
 
 1. A record that meets a live pane or a file links to overlord in the same tab: a post-it's session, its terminal, a stored path.
 2. Overlord stays its own origin and its own product; what it lacks goes to it, and only its sidebar and back behaviour are adjusted on our branch.
@@ -217,6 +194,9 @@ He said in `4d2ded4c-f79b-48ed-8d74-0d7d3ab0c512` that he does not know yet; sho
 The assumption most likely to change this is that a same look and a way back are enough to feel like one product; if he still meets a seam on the phone, name it and repair that joint before considering the frame again.
 
 ## Acceptance
+
+These historical checks predate the [current conversation test](../Roadmap.md#first-conversation-to-qualify) and [embedded terminal controls](../../web/Workspace.md#the-terminal-inside-the-page).
+The same-tab and framing requirements below no longer apply to terminal control.
 
 - Leave main occupied while a side conversation proposes an action, revises it and settles on a different direction.
   A successor finds the latest intent and original evidence from the relevant goal, explains the change and identifies the next work without asking for a recap.

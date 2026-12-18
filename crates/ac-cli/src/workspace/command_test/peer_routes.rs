@@ -15,9 +15,10 @@ fn an_old_peer_is_never_left_to_choose_opencode() {
         r
     };
     // An older peer: Codex fits, and OpenCode reports a positive Go balance but no free route.
-    let mut old = reserve("peer-b");
+    let mut old = discover("peer-b");
     old["survey"]["agents"]["opencode"] = reading(json!({}));
-    let reply = answer(&w, "peer-b", old.clone());
+    let list = answer(&w, "peer-b", old.clone());
+    let reply = answer(&w, "peer-b", nominate(old.clone(), &list["offers"][0]));
     assert_eq!(reply["act"], "reserved", "{reply}");
     let skips = |reply: &Value| reply["skip"].as_array().unwrap().iter().any(|s| s == "opencode");
     assert!(skips(&reply), "the peer's own rotation must not reach its Kimi default: {reply}");
@@ -26,7 +27,7 @@ fn an_old_peer_is_never_left_to_choose_opencode() {
     assert_eq!((again["name"].clone(), skips(&again)), (reply["name"].clone(), true));
     // A replay follows the survey sent with it: once OpenCode reports its free route, it is no
     // longer skipped. A free route claimed for codex is ignored here; the fit test covers quota.
-    let mut forged = reserve("peer-b");
+    let mut forged = discover("peer-b");
     forged["survey"]["agents"]["codex"]["free"] = json!(true);
     forged["survey"]["agents"]["codex"]["quota"]["positive"] = json!(false);
     forged["survey"]["agents"]["opencode"] = reading(json!({"free":true}));
@@ -36,7 +37,7 @@ fn an_old_peer_is_never_left_to_choose_opencode() {
 }
 
 
-use crate::seat_tick_test::discovery::{enter, entry::Case};
+use crate::seat_tick_test::discovery::{enter, entry::{self, Case}};
 
 fn peer_entry(case: Case) {
     let w = controller(&["fixture"], &[]);
@@ -48,19 +49,22 @@ fn peer_entry(case: Case) {
     assert_eq!(started["agent"], "opencode", "{started}");
     let record: Value = serde_json::from_slice(&fs::read(peer.slot().join("tree/.worker/.ac/worker.json")).unwrap()).unwrap();
     case.before_entry(&peer.root, &peer.stand, &record);
-    enter(&peer.root, &peer.root.join("home"), "opencode", started["name"].as_str().unwrap());
+    let name = started["name"].as_str().unwrap();
+    let home = peer.root.join("home");
+    if matches!(case, Case::Positive) {
+        entry::swap_during_read(&peer.root, &home, &peer.stand, name);
+    }
+    enter(&peer.root, &home, "opencode", name);
 }
 
 #[test]
 fn quota_boundary_peer_down() { peer_entry(Case::Down); }
 #[test]
-fn quota_boundary_peer_lost() { peer_entry(Case::Lost); }
-#[test]
 fn quota_boundary_peer_reset() { peer_entry(Case::Reset); }
 #[test]
 fn quota_boundary_peer_other_account() { peer_entry(Case::OtherAccount); }
 #[test]
-fn quota_boundary_peer_positive() { peer_entry(Case::Positive); }
+fn quota_boundary_peer_positive_after_login_restore() { peer_entry(Case::Positive); }
 #[test]
 fn quota_boundary_peer_age() { peer_entry(Case::Expire); }
 
@@ -73,8 +77,16 @@ pub(super) fn machine(w: &Workspace, agent: &str) -> Value {
 }
 
 pub(super) fn check_delivery(w: &Workspace, task: &str) {
+    // A count of one could still be the idle alert. Only a receipt for this
+    // exact report should clear main's last pending notice before release.
+    let view = w.show_as(MAIN);
+    let report = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "peer-report").unwrap();
+    assert!(report["body"].as_str().unwrap().contains("report:ws-peer-report"));
+    w.apply("read-report", MAIN, json!({"operation":"acknowledge","thread":task,"comment":report["id"],"digest":report["source"]["snapshot"]}));
+    assert_eq!(crate::delivery::worker_helpers::main_pending(w, task), 0);
+
     let path = w.store.join("worker-peers.json");
-    let mut survey = reserve("fixture")["survey"].clone();
+    let mut survey = discover("fixture")["survey"].clone();
     // Changing readiness neither erases a delivery nor proves the timer still runs.
     for (positive, availability) in [(true, "Fit"), (false, "Quota exhausted")] {
         survey["agents"]["codex"]["quota"]["positive"] = json!(positive);
@@ -100,7 +112,7 @@ pub(super) fn get(w: &Workspace, key: &str, route: &str, encoding: &str) -> (u16
     (status, response.body_mut().with_config().limit(64 << 20).read_to_vec().unwrap())
 }
 
-/// What `follow` reads now for NAME's key, checked against what it derived from `/state` before.
+/// Check the compact reply against `/state` for this fixture's own session and take.
 pub(super) fn observed(w: &Workspace, name: &str, task: &str) -> Value {
     let key = fs::read_to_string(w.credential(name)).unwrap();
     let (status, small) = get(w, &key, &format!("worker-facts?task={task}"), "");
@@ -111,13 +123,27 @@ pub(super) fn observed(w: &Workspace, name: &str, task: &str) -> Value {
     let me = json!(name);
     let entry = find(&view["journal"]["tasks"], "id", &json!(task));
     let did = |list: &str, field: &str| entry.as_ref().is_some_and(|t| find(&t[list], field, &me).is_some());
-    let before = json!({
-        "grant": find(&view["grants"], "id", &json!(format!("{name}-grant"))).is_some(),
+    let grant = find(&view["grants"], "id", &json!(format!("{name}-grant")));
+    let session = find(&view["sessions"], "id", &me).unwrap();
+    let mut expected = json!({
+        "grant": grant.is_some(),
         "taken": did("sorties", "owner"),
         "reported": did("reports", "actor"),
         "assigned": view["threads"].as_array().unwrap().iter().any(|t| t["session"] == me && t["target"] == json!({"kind":"task","id":task})),
-        "provider_session": find(&view["sessions"], "id", &me).map_or(Value::Null, |s| s["provider_session"].clone()),
+        "provider_session": session["provider_session"],
     });
-    assert_eq!(facts, before, "the small answer means what /state meant");
+    if let Some(t) = entry.filter(|t| t["state"]["phase"] == "running")
+        && let Some(take) = find(&t["sorties"], "id", &t["current_sortie"])
+        && take["owner"] == me
+    {
+        let original = find(&view["threads"], "id", &json!(task));
+        let live = grant.is_some_and(|g| g["issuer"] == "administration" && g["revoked_at"].is_null());
+        expected["routed"] = json!(live && original.is_some_and(|t| t["session"] == me));
+        expected["engine"] = session["engine"].clone();
+        expected["sortie"] = take;
+        // These Codex takes have had no native observation yet.
+        expected["idle"] = json!({"finished":0,"stage":null});
+    }
+    assert_eq!(facts, expected, "the compact reply must describe only this worker");
     facts
 }

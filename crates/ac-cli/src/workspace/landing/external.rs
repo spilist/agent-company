@@ -84,11 +84,27 @@ pub(super) fn snapshot(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Decision {
+    internal_passes: Option<[String; 2]>,
     review: crate::journal::Evidence,
     verdict: String,
 }
 
+impl Decision {
+    fn choice(self, original: bool, same: bool, internal: bool) -> Option<String> {
+        let distinct = self.internal_passes.is_some_and(|[a, b]| {
+            !a.trim().is_empty() && !b.trim().is_empty() && a.trim() != b.trim()
+        });
+        generated::review_current(original, same, internal, self.verdict == "pass", distinct)
+            .then_some(self.verdict)
+    }
+}
+
 impl Receipt {
+    fn internal(&self) -> bool {
+        self.evidence["observation"]
+            .as_str()
+            .is_some_and(|s| s.starts_with(super::absence::LABEL))
+    }
     pub fn matches(&self, row: &Value) -> bool {
         self.evidence == *row
     }
@@ -106,11 +122,8 @@ impl Receipt {
         });
         let choice = latest.and_then(|c| {
             let decision: Decision = serde_json::from_str(c["body"].as_str()?).ok()?;
-            generated::review_current(
-                c["amended"].is_null(),
-                self.matches(&serde_json::to_value(decision.review).ok()?),
-            )
-            .then_some(decision.verdict)
+            let same = self.matches(&json!(&decision.review));
+            decision.choice(c["amended"].is_null(), same, self.internal())
         });
         let evidence = &self.evidence;
         if generated::review_blocked(&choice) {
@@ -126,52 +139,60 @@ impl Receipt {
         } else {
             // The notice key hashes this detail. A restored discussion needs a new
             // notice after an intervening decision, but repeated polls replay it.
-            let since = latest
-                .and_then(|c| c["sequence"].as_u64())
-                .map(|n| format!(" after review record {n}"))
-                .unwrap_or_default();
-            (
-                "unknown".into(),
-                format!(
-                    "Main review required for {task} report {report}{since}. Read the review and replies, then record pass/blocker/unknown per docs/Landing.md for {evidence}"
-                ),
-            )
+            let since = latest.and_then(|c| c["sequence"].as_u64());
+            ("unknown".into(), self.request(task, report, since))
         }
+    }
+
+    fn request(&self, task: &str, report: &str, since: Option<u64>) -> String {
+        let instruction = if self.internal() {
+            "Read two independent internal reviews of this integration. For pass include their distinct references as internal_passes per docs/Landing.md for"
+        } else {
+            "Read the review and replies, then record pass/blocker/unknown per docs/Landing.md for"
+        };
+        let since = since
+            .map(|n| format!(" after review record {n}"))
+            .unwrap_or_default();
+        format!(
+            "Main review required for {task} report {report}{since}. {instruction} {}",
+            self.evidence
+        )
     }
 }
 
-/// Combine internal (AC_LANDING_REVIEW_CMD) and external verdicts into the single
-/// review slot the Lean shaAction gates on. Either blocker wins; either unknown
-/// holds the lane; both pass passes.
-pub fn combine(internal: (String, String), external: (String, String)) -> (String, String) {
-    let (iv, id) = internal;
-    let (ev, ed) = external;
-    if iv == "blocker" || ev == "blocker" {
-        let detail = match (iv == "blocker", ev == "blocker") {
-            (true, true) => format!("{id} / {ed}"),
-            (true, false) => id,
-            (false, true) => ed,
-            (false, false) => unreachable!(),
-        };
-        return ("blocker".into(), detail);
-    }
-    if iv == "unknown" || ev == "unknown" {
-        let detail = if id.is_empty() {
-            ed
-        } else if ed.is_empty() {
-            id
-        } else {
-            format!("{id} / {ed}")
-        };
-        return ("unknown".into(), detail);
-    }
-    // Both pass: keep both bases visible.
-    let detail = if id.is_empty() {
-        ed
-    } else if ed.is_empty() {
-        id
-    } else {
-        format!("{id} / {ed}")
+// Recreate the exact request from the decision, never parse a controller message.
+// A new discussion or a restored receipt after another decision has its own request.
+pub(in crate::workspace) fn answered(
+    text: &str,
+    task: &str,
+    report: &str,
+    since: Option<u64>,
+    body: &str,
+    original: bool,
+) -> bool {
+    let Ok(decision) = serde_json::from_str::<Decision>(body) else {
+        return false;
     };
-    ("pass".into(), detail)
+    let receipt = Receipt {
+        evidence: json!(&decision.review),
+    };
+    let same = text == receipt.request(task, report, since);
+    generated::review_answered(&decision.choice(original, same, receipt.internal()))
+}
+
+/// Combine internal (AC_LANDING_REVIEW_CMD) and external verdicts into the single
+/// review slot the Lean shaAction gates on. The verdict is Lean `combineReview`: either
+/// blocker wins, either unknown holds the lane, both pass passes. A blocker's detail names only
+/// the blocking side, so a repair carries the reason that blocked it.
+pub fn combine(internal: (String, String), external: (String, String)) -> (String, String) {
+    let verdict = generated::combine_review(&Some(internal.0.clone()), &Some(external.0.clone()))
+        .unwrap_or_else(|| "unknown".into());
+    let sides = [internal, external];
+    let detail = sides
+        .iter()
+        .filter(|(v, d)| !d.is_empty() && (verdict != "blocker" || v == "blocker"))
+        .map(|(_, d)| d.as_str())
+        .collect::<Vec<_>>()
+        .join(" / ");
+    (verdict, detail)
 }

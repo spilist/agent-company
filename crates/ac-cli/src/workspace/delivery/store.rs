@@ -19,9 +19,10 @@ mod prior;
 mod selection;
 pub(in crate::workspace) use selection::check_report;
 use selection::{UNREAD, rules};
+pub(super) use selection::{marker_rows, pending};
 const WATCHED: &str = "FROM workspace_deliveries d WHERE seen_at IS NULL AND json_extract(document,'$.hook') IS NULL AND rowid=(SELECT MAX(rowid) FROM workspace_deliveries WHERE session=d.session)";
 const NOW: &str = "SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')";
-mod hosts;
+pub(in crate::workspace) mod hosts;
 use hosts::{HostRead, matching_pane, observe, read_hosts, runs};
 pub(in crate::workspace) mod main_history;
 mod observation;
@@ -74,19 +75,27 @@ impl Waiting {
     }
 }
 
-pub(super) fn pending(db: &Connection, session: Option<&str>) -> Result<Vec<Pending>> {
-    pending_for(db, session, &threads::all(db)?)
-}
-
-fn pending_for(db: &Connection, session: Option<&str>, every: &[Thread]) -> Result<Vec<Pending>> {
+fn pending_for<C>(
+    db: &Connection,
+    session: Option<&str>,
+    every: &[Thread<C>],
+    markers_only: bool,
+    deadline: impl Fn(&str, &str) -> Result<Option<String>>,
+) -> Result<Vec<Pending>> {
     rules(db)?;
     prior::refresh(db)?;
     crate::workspace::landing::notice::refresh(db, every)?;
+    crate::workspace::landing::notice::refresh_assessments(db, every)?;
     crate::workspace::schedule::premortem::refresh(db, every)?;
     let mut pending = vec![];
     let main = super::super::lifecycle::main_session(db)?;
+    let suffix = if markers_only {
+        "AND c.actor='commander'"
+    } else {
+        ""
+    };
     let mut unread = db.prepare(&format!(
-        "SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander') {UNREAD}"
+        "SELECT COUNT(*),json_group_array(c.id) FILTER (WHERE c.actor='commander') {UNREAD} {suffix}"
     ))?;
     for thread in every {
         let mut recipients = Vec::new();
@@ -107,7 +116,7 @@ fn pending_for(db: &Connection, session: Option<&str>, every: &[Thread]) -> Resu
             if count > 0 {
                 pending.push(Pending {
                     commander: serde_json::from_str(&ids)?,
-                    due_at: Waiting::read(db, &thread.id, session)?.due_at(db)?,
+                    due_at: deadline(&thread.id, session)?,
                     thread: thread.id.clone(),
                     session: session.to_owned(),
                     count: usize::try_from(count)?,
@@ -148,7 +157,9 @@ pub fn project(db: &Connection, session: Option<&str>, every: &[Thread]) -> Resu
     for seen in &mut receivers {
         seen.label = generated::receiver_label(seen.receiver);
     }
-    let pending = pending_for(db, session, every)?;
+    let pending = pending_for(db, session, every, false, |thread, id| {
+        Waiting::read(db, thread, id)?.due_at(db)
+    })?;
     let prior_main = db
         .prepare(
             "SELECT p.comment,p.session,p.evidence,p.attempt FROM prior_main p
@@ -188,8 +199,12 @@ pub(super) fn claim(
     root: &Path,
     (id, provider, host): (&str, &str, Option<&str>),
     known: Receiver,
-    limit: Option<u64>,
+    channel: Channel<'_>,
 ) -> Result<Option<(String, String)>> {
+    let limit = match channel {
+        Channel::Hook(n) => Some(n),
+        Channel::Pane(_) => None,
+    };
     let tx = journal::store::begin(db)?;
     let session = store::load_session(&tx, id)?;
     let at: String = tx.query_row(NOW, [], |r| r.get(0))?;
@@ -215,6 +230,12 @@ pub(super) fn claim(
     let (true, Some((_, _, thread))) = (granted, first) else {
         return Ok(None);
     };
+    if crate::workspace::worker::machines::retire::silent(&tx, root, id)? {
+        if let Channel::Pane(detail) = channel {
+            *detail = "Input held: this peer worker has retired".into();
+        }
+        return Ok(None);
+    }
     let mut rows = tx
         .prepare(&format!("SELECT id,digest,actor,recorded_at,{ENGINE},source,body,sequence,{HELD},{LATEST} {UNREAD} ORDER BY sequence"))?
         .query_map(params![thread, session.id], Unread::read)?
@@ -235,9 +256,8 @@ pub(super) fn claim(
         let fact = "The commander posted this on the workspace page at";
         heading.insert_str(0, &format!("{fact} {}, delivery {id}\n", rows[0].at));
     }
-    let reply = format!(
-        "\nReply on the page: ac workspace reply {thread} 'TEXT'\nAsk the commander a decision on the page: ac workspace ask {thread} 'TEXT' (ask needs manage)\n"
-    );
+    let commander = kind == "main" && rows.iter().any(|r| r.actor == "commander");
+    let reply = render::reply(&thread, commander);
     let mut blocks = vec![];
     for row in &rows {
         blocks.push(render::block(
@@ -266,6 +286,7 @@ pub(super) fn claim(
         thread: thread.clone(),
         generation: u64::try_from(generation)?,
         hook: limit.is_some(),
+        log: Some(prior::position(&tx)?),
         messages: rows[..count]
             .iter()
             .map(|row| Message {
@@ -306,19 +327,14 @@ pub fn tick(
     primary: bool,
 ) -> Result<Option<Duration>> {
     let path = root.join("journal.sqlite3");
-    let (owed, marked, open);
-    let mut waiting: Vec<String> = {
+    let (mut waiting, marked, open);
+    {
         let db = storage::read_database(&path)?;
         let main = super::super::lifecycle::main_session(&db)?;
         if primary && main.is_none() {
             return Ok(Some(Duration::MAX));
         }
         let belongs = |id: &str| (main.as_deref() == Some(id)) == primary;
-        let waiting: Vec<String> = pending(&db, None)?
-            .into_iter()
-            .map(|p| p.session)
-            .filter(|s| belongs(s))
-            .collect();
         let watched: Vec<Delivery> =
             journal::store::query(&db, &format!("SELECT document {WATCHED}"), [])?;
         open = watched
@@ -329,26 +345,24 @@ pub fn tick(
             && super::super::owed::all(&db)?
                 .iter()
                 .any(|o| belongs(&o.session));
-        if waiting.is_empty() && open.is_empty() && !nudging {
-            if !primary {
-                hook::mark(&db, root, endpoint)?;
-            }
+        let idle = open.is_empty() && !nudging;
+        let only_if_pending = main.as_deref().filter(|_| primary && idle);
+        (waiting, marked) =
+            hook::mark(&db, root, endpoint, super::Mark::Dispatch(only_if_pending))?;
+        waiting.retain(|id, _| belongs(id));
+        if waiting.is_empty() && idle {
             return Ok(Some(Duration::MAX));
         }
-        (owed, marked) = hook::mark(&db, root, endpoint)?;
-        waiting
-    };
-    waiting.sort();
-    waiting.dedup();
+    }
     let hosts = read_hosts(base);
     let mut db = storage::database(&path)?;
     observe(&db, &hosts, open)?;
-    for session in waiting {
+    for (session, needs_hook) in waiting {
         if let Err(error) = serve(
             &mut db,
             root,
             &hosts,
-            (&session, owed.contains(&session).then_some(marked)),
+            (&session, needs_hook.then_some(marked)),
         ) {
             eprintln!("Agent Company could not deliver input to {session}: {error}");
         }
@@ -415,7 +429,7 @@ fn serve(
             Receiver::Busy => holding
                 .first()
                 .and_then(|host| {
-                    matching_pane(host, &session.provider_session).map(|pane| pane.state.clone())
+                    matching_pane(host, &session.provider_session).map(|p| host.busy(&hosts[0], p))
                 })
                 .unwrap_or_default(),
             _ => String::new(),
@@ -438,7 +452,7 @@ fn serve(
                 (!host.name.is_empty()).then_some(host.name.as_str()),
             ),
             known,
-            None,
+            Channel::Pane(&mut detail),
         )?
     {
         match overlord::deliver(&host.base, pane, &session.provider_session, &id, &text) {
@@ -478,6 +492,9 @@ fn serve(
         target.as_ref().map(|(h, p)| (h.base.as_str(), p.as_str())),
     )
 }
+
+#[cfg(test)]
+pub(in crate::workspace) use selection::selected_ids;
 
 #[cfg(test)]
 mod tests;

@@ -1,3 +1,6 @@
+mod actions;
+mod friction;
+
 use super::{
     Result,
     board::generated::retro_due,
@@ -208,6 +211,7 @@ fn due(db: &Connection) -> Result<Option<(String, String)>> {
 }
 
 struct Retrospective {
+    actions: String,
     completed: Vec<String>,
     blocked: Vec<String>,
     decisions: Vec<String>,
@@ -305,6 +309,7 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
         })
         .collect();
     Ok(Retrospective {
+        actions: actions::summary(db, &tasks)?,
         completed,
         blocked,
         decisions,
@@ -313,72 +318,25 @@ fn collect(db: &Connection, start: &str, end: &str) -> Result<Retrospective> {
     })
 }
 
-/// Only the first comment per task and cause counts. After the first window,
-/// the body posted in the same transaction separates runs even within a second.
-fn friction(db: &Connection, start: &str, end: &str) -> Result<Vec<String>> {
-    let mut query = db.prepare(
-        "SELECT substr(t.target_key,6), c.id, c.body, c.recorded_at, c.sequence >
-            (SELECT max(p.sequence) FROM workspace_retros r JOIN workspace_comments p
-             ON p.thread=r.thread AND p.id=r.id||'-body')
-         FROM workspace_comments c JOIN workspace_threads t ON t.id=c.thread
-         WHERE t.target_key GLOB 'task:*' AND c.body GLOB 'ac:friction:*'
-         ORDER BY c.sequence",
-    )?;
-    let mut rows = query.query([])?;
-    let mut groups = std::collections::BTreeMap::new();
-    let mut observed = std::collections::BTreeSet::new();
-    while let Some(row) = rows.next()? {
-        let body: String = row.get(2)?;
-        let Some((cause, evidence)) = body["ac:friction:".len()..].split_once(char::is_whitespace)
-        else {
-            continue;
-        };
-        if cause.is_empty()
-            || cause.len() > 48
-            || !cause
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-            || evidence.trim().is_empty()
-        {
-            continue;
-        }
-        let task: String = row.get(0)?;
-        let at: String = row.get(3)?;
-        let after_body: Option<bool> = row.get(4)?;
-        if after_body.is_none() && at[..19.min(at.len())] > end[..19] {
-            continue;
-        }
-        let fresh = after_body.unwrap_or_else(|| in_window(&at, start, end));
-        if cause != "none" {
-            observed.insert(task.clone());
-        }
-        groups
-            .entry(cause.to_owned())
-            .or_insert_with(std::collections::BTreeMap::new)
-            .entry(task)
-            .or_insert((row.get::<_, String>(1)?, fresh));
-    }
-    let mut lines = Vec::new();
-    for (cause, mut tasks) in groups {
-        let label = if cause == "none" {
-            tasks.retain(|task, _| !observed.contains(task));
-            "마찰 없음"
-        } else {
-            &cause
-        };
-        if tasks.values().any(|(_, new)| *new) {
-            let sources = tasks
-                .iter()
-                .map(|(task, (id, _))| format!("{task}/{id}"))
-                .collect::<Vec<_>>();
-            lines.push(format!(
-                "{label} · 누적 {}건 · {}",
-                tasks.len(),
-                sources.join(", ")
-            ));
-        }
-    }
-    Ok(lines)
+/// The daily mutation run's test review as last reported, so that main reads it once a day;
+/// a missing or expired reading says so instead of passing for "nothing to judge".
+fn test_review(db: &Connection) -> Result<String> {
+    // Freshness is the board's own rule, so the retro and the board never disagree.
+    let readings = super::readings::all(db)?;
+    let line = |subject: &str| match readings
+        .iter()
+        .filter(|c| c.subject == subject)
+        .max_by_key(|c| &c.observed_at)
+    {
+        None => "관측되지 않았습니다".to_owned(),
+        Some(c) if c.stale => format!("만료된 읽기 ({}): {}", c.observed_at, c.summary),
+        Some(c) => format!("{} ({}): {}", c.reported.name(), c.observed_at, c.summary),
+    };
+    Ok(format!(
+        "일일 테스트 검토\n- {}\nOverlord 양방향 점검\n- {}\n메인은 새 변경과 열린 PR을 대조하고 도입·독립 기여·보류 근거를 남기세요. 미관측이면 양쪽을 직접 확인하세요.",
+        line("mutation test review"),
+        line("Overlord exchange")
+    ))
 }
 
 fn section(name: &str, items: &[String]) -> String {
@@ -475,15 +433,17 @@ pub fn tick(root: &Path) -> Result<Option<Duration>> {
         r.overdue
     );
     let body = format!(
-        "회고 {start} ~ {end} (UTC)\n{summary}\n{}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
+        "회고 {start} ~ {end} (UTC)\n{}\n{summary}\n{}\n{}\n{}\n{}\n{}\n{}\n레거시에서 옮긴 것\n- 이관 원장이 없어 확인할 수 없습니다.",
+        r.actions,
         section("끝난 일", &r.completed),
         section("막힌 일", &r.blocked),
         section("사령관 결정", &r.decisions),
         section("열린 약속", &r.promises),
         section(
             "PR 마찰 (미기록은 미확인) · 반복 원인 하나의 담당자와 다음 작업 결과를 답글로 남기세요",
-            &friction(&tx, &start, &end)?
+            &friction::lines(&tx, &start, &end)?
         ),
+        test_review(&tx)?,
     );
     tx.execute(
         "INSERT OR IGNORE INTO workspace_threads(id,target_key,target,revision,generation,session) VALUES (?1,'main',?2,1,1,NULL)",

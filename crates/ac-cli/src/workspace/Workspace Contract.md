@@ -29,7 +29,17 @@ The controller holds it for its lifetime; `workspace admin-apply` and `journal a
 Both controller startup and administrative mutation refuse while another writer holds the lock.
 `admin-apply STORE REQUEST.json` accepts an explicit actor and labels its receipt `local_administration`; it is not delegated workflow evidence.
 `admin-show STORE` remains a read-only local observation.
-`ac workspace upgrade` times one `show()` after the units come back and appends `{rev, at, ms, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock; the lock file is never unlinked); `show()` and the level-0 text board carry one `perf` line (current, previous, ratio) at attention above 1.5x the previous install (legacy `bin/perf_metrics.py:18`), unknown on first, missing, stale (48h), unreadable series or a latest revision other than the installed one; the ETag includes that `perf` status; a measurement failure is printed and never fails the install.
+`ac workspace upgrade` times one full workspace snapshot after the units come back and appends `{rev, at, ms, build?, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock with a stable lock file).
+Elapsed `ms` covers the same read as `show()` through the return of the view, before dropping it, checking the origin or recording the append time `at`.
+The optional private `build` records the approximate start in Unix milliseconds and counts of conversation threads, comments and proposals.
+Each [phase](<../../../../docs/design/reviews/Installed Read Timing.md>) has elapsed and installer thread CPU times in microseconds.
+On Linux, `run_queue_us` is the change in reported scheduling delay around the whole read.
+Missing clocks are null and a zero counter alone cannot rule out contention.
+Older rows and unknown diagnostic shapes remain usable.
+Board history and ETags omit these diagnostics, and incident decisions ignore them.
+`show()` and the level-0 text board carry one `perf` line (current, previous, ratio) at attention above 1.5x the previous install (legacy `bin/perf_metrics.py:18`), unknown on first, missing, stale (48h), unreadable series or a latest revision other than the installed one.
+The ETag includes that status.
+A measurement failure is printed and never fails the install.
 Each new install has a random attempt ID. The latest row also carries the active regression baseline and undelivered work or comment evidence across pruning.
 A controller clock sends the first regression as authenticated work under the performance origin task’s mission, using the bound main as consumer and routing to the main role.
 Set `AC_PERF_ORIGIN` to an existing task ID in the settings file passed to `ac workspace upgrade`.
@@ -54,6 +64,13 @@ Queue time runs from workflow creation to the first non-skipped job start, then 
 Retries, missing times and inconsistent ordering leave CI timing unknown.
 
 The server binds to loopback and serves built assets only under `/agent-company`.
+Before initializing the journal or starting duties it [binds the listener](<../../../../docs/design/reviews/Workspace Listener.md>) and checks that [workspace clients](client.rs) can use the resulting HTTP endpoint.
+Use `127.0.0.1:PORT` or `[::1]:PORT`.
+Other loopback aliases can bind on some systems but clients refuse to send credentials to them.
+For port zero the kernel selects the port.
+Markers, workers and the startup message use that same local address.
+Readiness is announced after building the router.
+The configured browser origin stays independent.
 All API reads and writes require a credential; a supplied browser Origin must exactly match the configured origin.
 Authenticated non-browser clients may omit Origin; the server grants no CORS access.
 When `AC_COMMANDER_LOGIN` is set, `GET /api/identity` returns the commander credential and is the one API route that needs no credential.
@@ -77,7 +94,7 @@ Every call uses the ordinary authenticated HTTP client and rejects commander and
 The bridge reads the workspace snapshot locally and returns only the selected thread's records.
 Connect a client only when it may read the full thread and post as that session.
 
-- `status` reads the thread, frames and interpretations.
+- `status` reads the thread, with its `derived` work, frames and interpretations.
   `evidence` reads the messages in order with sources, amendments and acknowledgements.
   `decisions` pairs each question with its recorded answer and actor if present.
 - `record_statement` posts a session comment labeled as an unverified quote with the supplied provider-qualified `conversation`, `event`, `revision` and verbatim `text`.
@@ -94,6 +111,38 @@ The bridge derives the request key from the thread, tool and source identifiers 
 Retry identical arguments after an uncertain outcome, even across restarts.
 A changed body under that identity is refused.
 The [process test](command_test/mcp.rs) runs the bridge against a disposable controller and checks replay, attribution, thread scope and a separate commander answer.
+
+## Connected conversation over HTTP
+
+A client that can only add a URL and a header, such as a Grok Bot custom connector, reaches the same bridge through `ac workspace mcp-http ADDRESS TOKEN_FILE ENDPOINT SESSION_CREDENTIAL THREAD read|write`.
+The tools, their arguments, the request keys and the refusal of commander and administration credentials are those of the stdio bridge.
+The entry starts only on a loopback address, with a session credential, an existing thread, a usable token file and the mode named; the operator's reverse proxy decides who can reach it.
+
+- The token is `mcp-` followed by 64 hexadecimal digits, which no workspace credential matches, so a workspace credential cannot serve as the token.
+  A missing `TOKEN_FILE` is created with a new token and owner-only access, and its path is printed, never the token.
+  The file is read at each check and counts only as a regular file without group or other access, so replacing it changes the token without a restart.
+  Removing it refuses every new request and every request not yet handed on.
+- A request that carries an `Origin` header receives `403` with an empty body whatever else it carries, because no browser is a client of this entry.
+- Any other request whose `Authorization: Bearer` value differs from the token receives `401` with an empty body, before its path, method, body or other headers are considered.
+  Both hold for every well-formed request; the HTTP layer may answer a malformed one itself.
+- A request with the token and an `MCP-Protocol-Version` header receives `400` with an empty body unless every value of that header is `2025-11-25`, and that includes `initialize`; a request without the header is admitted.
+  An undecodable or repeated value of either header counts as present.
+  An admitted request to another path receives `404`, another method `405`, and a body over 1 MiB or slower than ten seconds `413` or `408`.
+- The token is compared again after the body has arrived, immediately before the message is handed on, and a request that fails then receives `401`.
+  A call past that check is not recalled by removing the token or stopping the entry: it makes up to two workspace requests, each limited to 30 seconds.
+- The transport is [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with JSON responses and no session: `initialize` is answered at any time with protocol version `2025-11-25`, a notification with `202`, and any other request stands alone.
+  The entry sends no stream and no cross-origin headers, limits neither the request rate nor concurrent requests, and does not time out an idle or slow connection.
+- `read` offers and runs only the tools without arguments; `write` adds `record_statement`, `propose_goal` and `suggest_answer`.
+- `status` also carries `board`, the lines of `ac workspace look` for the connected session without the local endpoint and credential path.
+  The board names goals, tasks, sessions, panes, conversations, questions, standing conditions and reports across the company, with their states, counts, waiting reasons and build timing, and holds no message text.
+- Each admitted JSON-RPC message writes one line to standard error with its method, the tool name or the requested protocol version and client name, and the number of requests refused since the previous admitted message, not counting the refusals written as their own line.
+  A request with the token that is refused for its `Origin` or protocol version writes one line with that value, quoted and cut to 80 characters, or `undecodable`.
+  A request refused without the token writes nothing and is only counted.
+  Arguments, results and the token are not written.
+
+The entry carries the role of its session, so a holder of the token writes in the thread as that session whatever role it later receives.
+The [process test](command_test/mcp_http.rs) runs the entry on a real socket and checks near-miss tokens against real reads and writes, refusal before an unsent body, reconnection, origins and protocol versions with and without the token, work from another conversation on the board without its text, a reply read back, a token replaced or removed while an admitted request's body is awaited, token replacement, file access and links, what the entry writes about itself, read mode and the start refusals.
+The [operations guide](../../../../web/Workspace.md#remote-conversation-entry) owns exposure and shutdown.
 
 ## Delegation and consumer authority
 
@@ -115,10 +164,25 @@ Assignment alone grants none of them.
 An execution grant permits atomic pickup of eligible unassigned work or work routed to the actor.
 Journal generation and sortie checks still fence competing or stale owners.
 Management authority permits revision, cancellation, context changes and routing within scope.
-Assessment requires both an assessment grant and the current task's named consumer.
+Assessment requires both an assessment grant and the current task's judging seat.
 The [journal acceptance rule](<../journal/Journal Contract.md#consumer-assessment>) checks the consumer's evidence against the current numbered counterexamples.
 The receipt records the specific authority and authenticated actor; task requirements and assessments retain consumer provenance.
 A technical consumer may assess its own implementation when explicitly authorized, while independent critique remains a different context claim.
+
+### The judging seat
+
+The named consumer holds a task's judging seat, with one exception: a consumer that has held the main role was named as main, so the seat follows the role.
+After a change of main, the current main assesses the standing report on its existing revision, from its own observation; `revise` is not needed and the report is not released.
+The former main no longer judges it, even with an assessment grant of its own, and nobody does while no main is bound.
+A main that inherits the seat never judges a report it delivered itself; that report needs the commander's revision, and until then the views name the former main.
+A session named as an independent judge loses its seat the same way once it has held main and been relieved.
+To name a judge independent of the role, name the commander or a session that has never held main.
+Naming a former main is not refused, because automatic revisions carry the consumer over; every view shows the seat's holder at once.
+Board rows, the waiting list, the pulse, the installed-report notice, the premortem, the retro summary and the owed wiki conclusion name the same seat; while it is vacant they name the former main, which the pulse marks as former.
+The notice of an installed report is told once per report, so a successor reads an earlier one in the conversation.
+The bind history decides who held main and who holds it now; the Lean rules `judgeSeat`, `judges`, `shownJudge` and `seated` in the [seat definition](../journal/spec/Workspace/Seat.lean) decide the rest.
+The assessment records the session that judged, and usage counts an accepted change when that session judged from the seat.
+Only the workspace's `lifecycle::record` tells the journal who holds the seat; any other journal caller keeps the named consumer.
 Only actual human input establishes human acceptance; access to the commander credential is not evidence that a human supplied a particular judgment.
 
 Registered participants can contribute messages, proposals and independent-review records without authority to adopt decisions.
@@ -191,7 +255,7 @@ Explicit links between retro periods take precedence.
 The same projection checks old answer links, decision lists, push capture and goal conditions.
 If the premise changes while a question is redone, it also reads as stale with `question_stale`, `needs_me` true and `also_needs_me`.
 The redoing card reads `mending` while the thread carries that stale signal.
-Without an explicit replacement, identical text, respondent, alternatives, affected targets and evidence reuse a question still awaiting an answer.
+Without an explicit replacement, identical text, respondent, ordered alternatives, affected targets, subject and evidence [reuse a current question still awaiting an answer](../journal/spec/Board/Questions.lean).
 `withdraw_question` requires `manage` on the conversation, its unsettled question ID and a nonblank reason.
 It ends any redo and keeps the actor, reason and time in `withdrawal` on the question.
 A withdrawn question stays closed across later asks and retro periods.
@@ -211,7 +275,11 @@ Open questions retain the full original comment as `choice`.
 The answer points to the comment itself and locks both messages against amendment.
 The question records the interpreting actor, request key, choice, optional rationale, source digest and time in `recognition`.
 The suggestion leaves the brief when the question leaves the active decisions.
-A repeated request key with the same content replays the original receipt with its basis and supersedes choice left out of the comparison.
+A repeated request key replays its original receipt for identical bytes.
+For different bytes, the [replay rule](../journal/spec/Workspace/Requests.lean) requires two questions with identical request fields, including `actor` and `acting`.
+Only the question's `basis` and `supersedes` may differ.
+The [adapter](store/replay.rs) distinguishes absent fields from JSON null and compares nested values in full.
+The [retry checks](<../../../../docs/design/reviews/Question Retry Receipts.md>) cover the field comparison and the receipt printed for each key.
 A new key with the same text after an answer posts a new decision. Scheduled retros leave all decisions unchanged.
 Answer origin derives from the authenticated actor, so a registered session's answer cannot become preserved human intent.
 An unrelated sibling thread does not invalidate the question, and neither does new input (including an amendment) in its own thread.
@@ -231,6 +299,11 @@ The asker (main) replaces a stale question with `supersedes`; the commander open
 `wip` sets the open-goal limit, commander only, from 1 to 100 with a reason; at or above the limit `open` and a new-mission `interpret` are refused with the open count and the limit, while `work` under an existing goal still opens, and `show` carries `wip` with `max_open_goals`, `open_goals` and `full`.
 `retro` sets the KST clock time and the interval of 1 to 168 hours. Only the commander can change these settings, with a reason.
 The controller posts one summary to a new conversation routed to main for each due period.
+The opening section uses [retroAction](../journal/spec/Board.lean) on distinct tasks created by work interpretations of earlier retro conversations.
+It carries unfinished work forward and shows accepted work when the matching assessment is at least as recent as the previous post, including ties at millisecond precision.
+Acceptance concerns the task only. The consumer is asked to compare evidence when the same event recurs and reply with an experiment or reason to defer.
+The heading and whole rows have a 2048-byte budget, with new acceptances first and task IDs ordered within each group.
+An overflow notice points to the source conversations’ derived tasks and journal history.
 It records open goal capacity, accepted work, reports of waiting, commander answers, open promises and the approximation for legacy activity.
 The historical `retro.latest.next_proposal` field carries the summary for new windows. Older records keep their original text.
 Main chooses follow-up work within the existing goals. A concrete decision reserved to the commander requires a separate question.
@@ -238,13 +311,15 @@ A scheduled report creates no question or decision push and preserves earlier qu
 The period check is translated from `retroDue`. Process tests exercise KST timing, collection and two periods around an explicit decision.
 `take`, `report`, `wait`, `assess`, `revise` and `cancel` identify a task and use its observed journal basis.
 A `take` that follows a `reject` delivers the latest reject in its result with current requirements and as a `controller` comment in the same transaction; a reject whose requirements differ is marked for the older revision, and `worker start` appends the same summary to its prompt.
-A [worker limit](<worker/Worker Contract.md#opencode-worker-limits>) uses the optional typed `worker_limit` field on `wait`.
-This observation requires the same work grant and the currently assigned OpenCode session, its provider identity, running sortie, current basis and episode key.
+A supervisor can use one typed field on `wait`, either `worker_limit` for an [OpenCode limit](<worker/Worker Contract.md#opencode-worker-limits>) or `worker_idle` for [idle work](<worker/Worker Contract.md#idle-after-taking-work>).
+Each observation requires the same work grant and the assigned session, its provider identity, running sortie, current basis and episode key.
 It requires `uncertain: true`, empty reason and resume text and no commit.
 The controller constructs the notice from typed fields and commits it with the receipt without changing the journal.
+The first idle observation of a turn and confirmation of resumption leave only a receipt.
+An idle alert requires a prior observation of the same completion that is still open.
 The supervisor observes the provider locally, so the controller relies on the worker for that evidence.
-Older controllers reject the unknown field.
-Without it the ordinary journal wait still applies.
+A peer omits idle observations when its controller lacks the feature. Older controllers reject the unknown field.
+Without either field the ordinary journal wait still applies.
 
 A `report` may carry `gate` with `status` `pass`, `fail` or `not_run` and a nonblank `observation`, stored in `workspace_report_gates` and enriched into `show`, `look` and the web report cards; an omitted gate is stored as `not_run`, a blank observation or any other malformed shape is refused with the shape, `wait` rows carry no gate row, and a gate `fail` does not block `assess`.
 `revise` names the new consumer as well as requirements and rationale.
@@ -256,19 +331,24 @@ All prior requirements, reports and assessments remain readable.
 The workspace client reads a snapshot of at most 64 MiB and any other response through it of at most 16 MiB, after decoding; a larger snapshot is refused as too large, while a write whose receipt is too large leaves its outcome unknown.
 One read transaction builds the complete thread list once. A session inbox shows its assigned threads and filters `owed_replies` by receiver. Main retains its peer requests even when another session owns the thread. Delivery selection, main instructions, main waiting deliveries and board decisions use the complete list. Open work and waiting tasks follow the visible journal.
 No thread list or prepared unread query survives the read. A later request observes changes in assignment, acknowledgements and amendments.
+`workspace ask` reads `GET /api/question-context?thread=ID` before sending and to check the returned question for staleness.
+One authenticated read returns the thread basis and the latest question's ID and viewer state, both null before the first question.
+An earlier unanswered, unwithdrawn question has a successor, so only the latest can be stale or mending.
+The write checks the basis again.
 `GET /api/state` carries an `ETag` and answers `304` without the snapshot when `If-None-Match` names it; except for `AC-View: stats` below, the tag changes with any stored change, a reading turning stale, an occurrence leaving the seven-day count, a published file's or an area catalogue's size or modification time, the reader, the selected session, the requested view and a controller restart.
 The web board requests `AC-View: board` to omit audit entries and read only mission IDs and revision titles from the journal alongside complete tasks. Without that header the full journal remains available.
 The statistics in the board change with time as well as with the store: an open wait grows and a closed one leaves the seven-day window. While Links is shown the page also requests `AC-View: stats`, which answers only `{stats}` read from the journal, the conversations, their questions and the seat record. Its tag is the controller start, the reader and the current sixty-second interval (`AC_STATS_REFRESH_SECONDS` overrides it for tests). Within one interval it answers `304` without reading the store; the board's tag still carries every stored change, and the page draws whichever statistics were observed later.
 A phone opened at the company's root first requests `AC-View: first`: the viewer's decisions, the boards and only the rows they name, cut from the board view of the same read, with `view: "first"` and the count of the viewer's drafts in `written`.
 The rows are the questions of each decision with what it replaced and what replaced it, the conversations of the decisions, those needing the viewer and those of the machines' last work, task and mission titles, goal titles and states, and the sessions, frame titles, first messages and published page titles that name them.
-The page keeps this view apart from the board and draws only decisions, their grounds read in place and the menu from it. Writing, conversations, goals and any other address read the board; [Compose.lean](../journal/spec/Compose.lean) decides when the first view is read and that a late one never replaces the board.
+The page keeps this view apart from the board and draws the request field, decisions, their grounds read in place, goal progress and the menu from it. A new request is written and sent from this view; conversations, goals and any other address read the board, and so does recovering a saved submission, written drafts or kept text, with the reason shown. A decision opened in place there stays with the reader when the board replaces the view, whatever started the board read: its conversation opens at the last such question once the board arrives on the boards view, unless the reader used a control outside the decisions meanwhile (a notice such as Reconnect does not count), went back, wrote or sent, or changed identity, and never over an open menu on a phone, a panel, a terminal or settings; using a control in another open decision makes that one the last, reading a decision in place supersedes an action queued earlier, and a control outside a decision drops the answer it queued; a first view read again ends any recovery notice; [Compose.lean](../journal/spec/Compose.lean) decides when the first view is read and that a late one never replaces the board, and that a board answer read across this page's own draft change takes neither its drafts nor its tag and is read again.
 The existing compression layer negotiates zstd or gzip for the snapshot.
 The CLI requests gzip on snapshot reads, including session views, and also accepts a plain response.
 The [peer read check](<../../../../docs/design/reviews/Peer Snapshot Reads.md>) covers the worker’s first read before take and the decoded size bound.
 The uncompressed and compressed responses share a tag and answer a matching conditional request with `304`.
 A `304` carries `Vary: AC-View`, and a reader whose only `Accept-Encoding` is `identity;q=0` is answered `406`.
-A store in write-ahead mode keeps no change counter, so the controller then answers every poll in full and skips no pass.
-A journal file replaced under a running controller with an equal change counter is not noticed until the next write, so replacing the store requires a restart, as the upgrade does.
+The controller uses SQLite WAL on local storage so a long board read can coexist with a commit and a new hook read.
+One connection used only for observation supplies PRAGMA data_version for the lifetime of the controller. Failed observations force full reads and maintenance passes.
+Stop the controller before replacing the store. Preserve the WAL with its database for recovery. Live screen capture uses SQLite backup to include committed frames.
 It includes existing journal tasks even if no workspace route was recorded.
 The snapshot is read for the credential's identity, and the page renders what it says without deciding it again; [Board.lean](<../journal/spec/Board.lean>) holds the rules.
 `inbox` narrows the journal it returns to the session's conversations, but every reading below is taken from the whole journal first, so `show` and `inbox` agree for the same identity.
@@ -277,6 +357,7 @@ The snapshot is read for the credential's identity, and the page renders what it
 `work_sources` projects each visible conversation-first `work` interpretation's source thread at its saved coverage basis: it proposes message versions by recorded time, and exposes commander events only if the message count, last identity and complete coverage digest match.
 A missing or malformed basis, changed bytes, a same-time ambiguity that does not match the digest, or an amended commander message whose original has non-text content gives `unknown` with no historical messages; the original attachment remains on its conversation.
 This is the conversation recorded by `work`, not a claim that all relevant input was captured or that delegated `open` cites its request; current and later conversation messages remain separate.
+`reach ENDPOINT CREDENTIAL_FILE [HOST]` gives the commander and the current main [every machine in one reading](<worker/Worker Contract.md#every-machine-in-one-reading>).
 `task-sources ENDPOINT CREDENTIAL_FILE TASK` derives the worker's `origin` from the same snapshot on every outcome, naming records by ID and count without copying bodies.
 Its `kind` is `work` when a `work` interpretation names the task, `commander_open` when the commander wrote the task's first revision and `delegated_open` otherwise; `words` follows [SourceOrigin.lean](<../journal/spec/SourceOrigin.lean>) `originWords`: `verified` with at least one recovered commander message, `none_in_scope` for a verified scope without one, and `unknown` for an unlinked, unverified or missing source, so a delegated `open` or an absent projection never reads as zero.
 `scope` gives the covered message count, the commander's count and the rest, which are citations, peer requests or notices; `mission_source` is the authority the mission cites, `requirements_by` the actor of the revision that last changed the requirements, and `missing` one sentence per unknown.
@@ -291,6 +372,13 @@ Lean proves that what needs the reader is such a conversation or one that `also_
 `state` is one of `your_decision`, `question_stale`, `your_assessment`, `new_input`, `knowledge_stale`, `needs_owner`, `your_attention`, `commander_attention`, `main_to_resolve`, `awaiting`, `conversation` or `work`, decided in that order of precedence except that finished work reads as `work` before `needs_owner`. A reported task's stale question reads `question_stale` before `your_assessment`, so the commander is told to fix the question before judging the report.
 Every `label` and `status` word here is display wording and may change; `state`, `mark` and `note` are the stable keys.
 Each conversation also carries its `interpretation`: the latest `frame` and whether it is still `current`.
+Each conversation carries `derived` when `work` made tasks from it, so its participants find who took that work and what came back without a message in the conversation.
+The tasks are those Lean `named` gives over the `work` interpretations alone; `concerned` is not used, since it widens to every task of a named goal and would show a sibling task this conversation never produced, and a task that only references the conversation is not listed either.
+Each entry gives the task's `title` and current `revision`, its `interpretation` with who made it, when, and `read_up_to`, the conversation's extent then, which is not the message the work came from: no record links a peer's message to the work made after it.
+`phase`, `label`, `standing`, `since`, `why` and `accepted` are copied from the task's row under its goal in the same snapshot.
+`take` is the task's last sortie, by its owner, with the revision it was taken against, and `result` the last report or wait with its outcome, commit, gate status, resume condition and the consumer's last verdict on it; `current` says whether each is still the task's own, since rework, a revision, a reassignment, cancellation or a changed goal ends both without erasing them, while acceptance keeps both; `result` names the `sortie` it came from.
+The phone's first view leaves `derived` out of its conversation rows.
+A narrowed session view takes the tasks, takes and results from the whole journal, so an entry can name a task its own journal leaves out, while the copied standing is the one that view computes for the task's goal row, which the view may not list, so a hold decided in a conversation outside the view is not reflected there.
 An interpretation stops being current when the conversation's basis changes or a journal entry about what it concerns is recorded at or after it; a time that cannot be read never establishes currency.
 It concerns its conversation's target, its links and the goals and work that conversation was interpreted into, with each such task's mission and each such mission's tasks.
 `goals` lists each mission as closed once it has work and all of it is accepted or cancelled, with how much of that work is `met`, accepted by its consumer, and how much `dropped`, cancelled; each piece of work lists its `conditions`, the numbered lines of its task's requirements, or its title when it has none, each with a `square` that is its task's state: met when accepted, dropped when cancelled, undecided while a question leaves it open, and otherwise unmet.
@@ -314,7 +402,7 @@ Directory listings return at most 2,000 visible regular files or directories, an
 The browser exposes no write operations.
 A document is listed from the first 4096 bytes of a regular file, and a symbolic link, to a file or to a folder, is never followed.
 An `answer` may carry preserved `images`, kept with its message as a comment's are.
-Each goal's `work` lists its tasks with the `judge`, the consumer named to assess it, the `phase` with its `label`, the `standing` words the goal list shows and whether it is `undecided`: a question that is neither answered nor superseded was asked in a conversation about that task or names it in `affects`, whatever the task's phase.
+Each goal's `work` lists its tasks with the `judge`, the holder of its [judging seat](#the-judging-seat) now (`accepted.by` names who judged), the `phase` with its `label`, the `standing` words the goal list shows and whether it is `undecided`: a question that is neither answered nor superseded was asked in a conversation about that task or names it in `affects`, whatever the task's phase.
 A task holds the completion conditions that share one judge and one piece of work, so the lines inside its requirements have no state of their own; `work` adds a task when a judge or a state differs, and adding one to a closed goal opens it again.
 A goal is `untouched` while all its work is ready and none is undecided, and the page then shows only its line; accepted work is counted and not listed unless it is undecided.
 `standing` is `Your decision` when such a question is the viewer's to answer; otherwise it is the phase's words, `Awaiting judgement` for reported work, after `Undecided` when any such question is open.
@@ -437,7 +525,8 @@ The [operating coverage map](<../../../../docs/Operating Coverage.md>) keeps liv
 ## Provider identity
 
 Registered sessions carry a provider kind as an opaque identifier, not an adapter, execution path or authority.
-The [provider definition](../journal/spec/Provider.lean) generates its syntax predicate, checked by independent Lean evaluation.
+The [provider definition](../journal/spec/Provider.lean) generates its syntax predicate, with a proof that agreement on four states and every byte suffices for the UTF-8 fold and length bound.
+A generated test compares the compiled step with direct Lean results and probes the unproved Rust wrapper. Registration exercises the CLI boundary.
 The commander may register an unknown syntactically valid kind; registration does not enable delivery or prove a provider is running.
 Delivery types to whichever pane overlord reports as running the registered provider session; the kind is shown and decides nothing there.
 Schema 7 preserves existing session and request rows while preventing older controllers and snapshot readers from opening the upgraded journal; older standalone key tooling is not protected by that schema gate.
@@ -454,7 +543,7 @@ The [upgrade procedure](../../../../docs/Landing.md#installation-and-recovery) o
 It requires a registered identity, so the commander credential cannot report, and an identity can change only the readings stored under its own name.
 A report carries `valid_seconds` from 1 to 86400, optionally `unknown_seconds` from 1 to 86400, and at most fifty readings, each with a distinct one-line `subject` of at most 120 characters, a `level` of `ok`, `attention` or `unknown`, and a one-line `summary` of at most 300 characters that may be empty.
 The controller keeps one row per source and subject: `since` moves only when the level changes, `observed_at` and the summary move with every report, and a subject absent from a report is removed.
-The snapshot lists every row under `conditions` for every authenticated reader, with the reporting identity as `session`.
+The snapshot lists every row under `conditions` with the reporting identity as `session`. The viewer's `own_report_sequence` counts the latest committed observe even after all its rows are retracted and is null before the first report. An optional `edit_reading` object takes `reporter`, that value as `report_sequence` (required even when null) and `present`, whether the viewer reported the single supplied subject. The controller checks the identity, sequence and membership in one transaction. It rebuilds the report with the other surviving subjects at their reported levels and applies the same limit, timing and settlement rules to the entire set. A missing or null object keeps full replacement.
 `since` is when the row's present level began, so a level that passes through `unknown`, as after one check timeout, starts again, and a row that went stale and resumed at the same level keeps its earlier time.
 Every report is stored as a request, and nothing prunes them.
 A row whose last report is older than its validity, or whose time cannot be read or lies more than two seconds ahead, is listed with level `unknown`, `stale` true and its last reported level under `reported`; Lean proves that such a reading is not fresh and stays so until a new report.
@@ -469,7 +558,7 @@ It checks the subjects against the report rule before its first round, retries a
 The checks are trusted host configuration run with the reporter's own privileges and must only read.
 Its [process tests](command_test.rs) cover replacement of a set, an unchanged `since`, silence turning readings unknown, refusal of the commander and of malformed reports, the mapping of exit statuses, a summary cut at the limit and a helper left holding a check's output; a unit test covers a late, a future and an unreadable report time.
 
-`retract` removes the reporting identity's named subjects and nothing else: at most fifty distinct one-line subjects like a report, each removed in the same transaction, while every other reading keeps its `since`, `observed_at` and time settings. It needs a registered identity like `observe`, and a subject that is not reported removes nothing, so a retry is harmless. A retracted reading ends its occurrence in the same settling pass, and removing every row of a silent reporter ends its outage the same way, without the reporter having to come back. Unlike `observe` it never refreshes the rows it keeps, so a reporter that went quiet stays shown as quiet. Schema stays 26: no table changed, so an older build opens a store with retracts. An older build that does not know `retract` refuses the request, so the clearing waits until the store's server is upgraded; swap binaries atomically.
+`retract` removes the reporting identity's named subjects and nothing else: at most fifty distinct one-line subjects like a report, each removed in the same transaction, while every other reading keeps its `since`, `observed_at` and time settings. It needs a registered identity like `observe`, and a subject that is not reported removes nothing, so a retry is harmless. A retracted reading ends its occurrence in the same settling pass, and removing every row of a silent reporter ends its outage the same way, without the reporter having to come back. Unlike `observe` it never refreshes the rows it keeps, so a reporter that went quiet stays shown as quiet. Worker cleanup supplies the optional `report_sequence` of the observed report. The controller checks it against the latest committed observe in the removal transaction, even when all values are identical. A mismatch refuses the whole request before settling. Omitting the field or passing null retains the original unconditional operation. Schema stays 26. Older servers refuse the added field. Drain old worker passes before relying on the guard, since older clients can still send unconditional requests.
 
 `end_reporter` ends a reporter that stopped, on the word of a registered session holding `manage` for the whole workspace, because a stopped reporter can no longer retract its own readings and nobody may report in its name.
 It names the `reporter`, the `report_sequence` and `observed_at` copied together from one of its conditions in `show`, and a one-line `reason` that says who decided and where.
@@ -498,7 +587,7 @@ A reporter's outage is an occurrence of the reporter itself: it begins when ever
 One outage covers all of that reporter's conditions, and Lean proves that silence shorter than the stated time begins none, that an open outage begins no second, and that a reporter back for less than the settle time keeps its outage, so going down again is the same outage and no second post.
 
 The controller applies these rules to a source's rows inside each `observe`, before and after it stores the report, and once a second to every row from its own clock.
-It skips that pass and the delivery pass while the journal file's change counter is unchanged: the first until two seconds before an age can next cross a stated limit, the second while no input waits and no delivery is unseen.
+It skips that pass and the delivery pass while the observed data version is unchanged: the first until two seconds before an age can next cross a stated limit, the second while no input waits and no delivery is unseen.
 Ages are whole seconds from the stored times: fine from `since`, reported unknown from the later of `since` and the return, silence from the end of the validity of the last report, and a return from the first report after silence; a time that cannot be read is age zero.
 Schema 11 adds `unknown_seconds`, `settle_seconds` and the time of the last return to the readings and the `workspace_occurrences` table, in which one index allows one open occurrence per source, kind and subject and another one outage per source and last report.
 Beginning an occurrence removes ended ones that the Lean rule does not keep: those that began more than 35 days ago or lie beyond the 2,000 newest, and Lean proves that nothing older or further back is kept.
@@ -550,11 +639,11 @@ Two reporters on one credential replace each other's sets, so each round ends th
 Any registered identity may comment in any conversation, so the reporter's credential can post anywhere under the reporter's name.
 The [authority design](<../../../../docs/design/Workspace Authority.md>) proposes confining a reporter to its own posts.
 
-The occurrence, outage, owner, telling, placement and label rules are translated from their Lean definitions and compared with them by the domain's single rule comparison; one [differential test](duty/model_tests.rs) compares the key, hidden-character and retention rules, which stay emitted by hand, and `cargo xtask test workspace/duty` runs the proofs, both models and that test.
-[Process tests](command_test/duty.rs) run the controller and a real `ac workspace watch` for what the models cannot reach: the SQL that finds, ages and bounds occurrences, the controller's clock, the watcher's loop and the conversations a post lands in.
-They cover an owned condition that posts once across restarts of both processes and again after settled fine, with the summary after the observation sentence; one that flaps through unknown; one that flaps to fine inside the settle time; one naming main as owner that stays on the board by default; one opting in that reaches main's pane once across restarts; one with nowhere to go and a named owner without a conversation; a stopped reporter; and pruning by age and by rank with a summary and a subject that carry hidden characters.
-One test sends reports directly, because the controller is what acts: brief silence tells nobody, lasting silence is told once in the conversation the commander wrote to last although another session wrote elsewhere, a foreign session is refused the controller's and another reporter's key, back and down again inside the settle time is one outage, and a key already held leaves the next outage recorded and untold.
-Another shows that silence does not count toward a condition's unknown time.
+`cargo xtask test workspace/duty` checks the proofs, models, [generated tables and Rust](duty/spec/Main.lean), and compiled rules against Lean samples, including a [separate comparison](duty/generated.rs) for keys and hidden characters.
+`outage_telling_uses_the_ownerless_fallback` lets [Outage.tla](duty/spec/Outage.tla) use the generated `Tell` table for `tellOutage` on every combination of open and told, assuming the controller reads both flags correctly from storage.
+[Process tests](command_test/duty.rs) check the first post to an eligible owner before renewal can mask a miss, follow a waiting occurrence through assignment, flaps and recurrence, and count deliveries of opted-in checks and outages to main's pane after restart.
+The stopped `watch` test charges the simulated fresh interval to the alert deadline, while one direct test lets two subjects expire on the real clock to check routing, reserved keys, interrupted recovery and the difference between silence and dropping an active subject.
+A second direct test applies a return before the next clock tick to check that the transaction announces overdue silence before replacing the reading and restarts the condition's unknown interval.
 [A third](command_test/reporter_end.rs) ends one silent reporter by the sequence and time of its last report beside a reporter with the same subjects and a silent one nobody named, then a second whose outage main was already told: the ending is refused without company `manage`, for another time, for a reporter with no readings and for a reason of two lines; it leaves the other reporters' rows and outages as they were, posts nothing about the ended outage when main's conversation appears later while the others are told once, ends the told outage without another post, and after a later report from the ended reporter a replay of the ending removes nothing and a new ending with the old sequence is refused even when both reports have the same time, also after a restarted controller.
 
 ## Upgrade

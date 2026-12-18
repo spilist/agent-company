@@ -64,7 +64,13 @@ fn checkpoint(commit: &Option<String>) -> Result<()> {
     Ok(())
 }
 
-pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -> Result<()> {
+pub fn change(
+    task: &mut Task,
+    mission: &Mission,
+    request: &Request,
+    judges: Option<bool>,
+    at: &str,
+) -> Result<()> {
     let (action, expected) = match &request.command {
         Command::Claim { expected, .. } => (Action::Claim, expected),
         Command::Report { expected, .. } => (Action::Report, expected),
@@ -109,7 +115,7 @@ pub fn change(task: &mut Task, mission: &Mission, request: &Request, at: &str) -
                 && s.owner == request.actor
                 && same_basis(s.basis, *expected)
         }),
-        consumer: task.requirements().consumer == request.actor,
+        consumer: judges.unwrap_or(task.requirements().consumer == request.actor),
         report: report.is_some_and(|r| {
             Some(&r.id) == task.latest_report.as_ref()
                 && Some(&r.sortie) == task.current_sortie.as_ref()

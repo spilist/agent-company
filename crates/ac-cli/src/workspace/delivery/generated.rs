@@ -1,12 +1,56 @@
 // Generated from journal/spec/Delivery.lean.
 pub const RULES: &str = "Input is typed into a receiver's pane through overlord. A receiver is ready when overlord answered, exactly one pane runs the registered provider session, and that pane is certainly identified, idle and without an open question. A session on another machine is addressed the same way through overlord's peers: input is sent only to the one answering host that holds the session, it waits while its host does not answer, and two hosts holding it reads as ambiguous with nothing sent. A conversation with a hold is due once its oldest unread input has waited that long or a non-automated author has written unread input; without a hold it is always due. An author is automated when its session's engine is one of ac's reporter kinds, watch and systemd. An unread commander message takes precedence over an idle reminder to main. One typed text holds the oldest unread messages of one due conversation, at most fifty and at most 12288 bytes; a message too large to type alone is replaced by a line naming it. The attempt and the acknowledgement of its messages are recorded before the request, and an attempt is never typed again. A session receives no second text while an attempt is unseen and younger than thirty seconds. An attempt is seen when a certainly identified pane of its session shows a request naming it. A receiver holds the latest text it was given of each message: an amended message it has not received leaves once with its latest text, and one it already holds is owed once more, as a correction that names what it replaces. An acknowledgement made by hand names the text that was read and never lowers what the receiver holds, and a refused attempt takes back only the text it gave, never a text the receiver acknowledged by hand. Input the commander wrote for a session whose adapter reports a character limit is also handed, as context and never typed, to that session's own hook at a stop or a tool boundary that no subagent raised; the claim is granted to the registered provider session with unread input and no attempt in flight, and its text stays under the adapter's limit and starts with a line stating who posted it, where and when. A worker session's comment is a conversation record: it is never typed to any session and stays readable in the conversation, except a report or wait notice identified by its structured source kind which is typed once to the current main; a worker asks through its report or wait notice, an open promise (show only), or an answer; only the commander's, the current main's, automated, non-session system comments, and report or wait notices to main are typed, with an answer to the current main's question preempting suppression. On a main route a new holder inherits main’s exact delivery receipts and responses. A receipt alone leaves a reply owed. Resolving a reply preserves the instruction. Typing, work completion and knowledge incorporation are distinct.\n";
 
-/// OpenCode has no guarded composer observation. Its worker must explicitly read
-/// selected task input before a report, even during a provisional send.
+/// The direct service can explicitly throttle. An adapter's HTTP success still needs
+/// a receipt before the event can be acknowledged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PushOutcome {
+    Delivered,
+    Retry,
+    Rejected,
+    Uncertain,
+}
+
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn needs_read_receipt(engine: &str) -> bool {
-    *engine == *(&"opencode".to_owned())
+pub fn push_status(direct: bool, family: u64, status: u64) -> PushOutcome {
+    if family == 2 {
+        PushOutcome::Delivered
+    } else if direct && (status == 429) {
+        PushOutcome::Retry
+    } else if family == 4 {
+        PushOutcome::Rejected
+    } else {
+        PushOutcome::Uncertain
+    }
+}
+
+/// One endpoint. Legacy adapters may report only sent. Compare each count directly
+/// so no machine-width sum can turn malformed evidence into permission to resend.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn push_receipt(sent: Option<u64>, rejected: Option<u64>, unknown: Option<u64>, skipped: Option<u64>) -> PushOutcome {
+    if sent.is_some_and(|x_6| (x_6 == 1)) {
+        PushOutcome::Delivered
+    } else if sent.is_some_and(|x| (x == 0)) && unknown.is_some_and(|x_1| (x_1 == 0)) {
+        if rejected.is_some_and(|x_4| (x_4 == 0)) && skipped.is_some_and(|x_5| (x_5 == 1)) {
+            PushOutcome::Retry
+        } else if rejected.is_some_and(|x_2| (x_2 == 1)) && skipped.is_some_and(|x_3| (x_3 == 0)) {
+            PushOutcome::Rejected
+        } else {
+            PushOutcome::Uncertain
+        }
+    } else {
+        PushOutcome::Uncertain
+    }
+}
+
+/// Of the selected task messages, OpenCode must read all. Other workers must
+/// read main and commander texts posted or corrected during this sortie.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn needs_read_receipt(engine: &str, actor: &str, main: bool, taken: u64, written: u64) -> bool {
+    (*engine == *(&"opencode".to_owned())) || ((main || (*actor == *(&"commander".to_owned()))) && (taken < written))
 }
 
 /// A conversation is due when a non-automated author wrote unread input (`direct`) or its
@@ -31,6 +75,25 @@ pub fn automated(engine: &str) -> bool {
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn recipient_eligible(assigned: bool, main_answer: bool, returned_unread: bool) -> bool {
     (assigned || main_answer) || returned_unread
+}
+
+/// Reconnect an interrupted read within its original two seconds. Times are
+/// absolute milliseconds since the first attempt, never a new request budget.
+/// The main session's hook passes fresh at Stop or when its error marker is empty.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn hook_retry(route: &str, fresh: bool, elapsed: u64) -> Option<u64> {
+    if (*route == *(&"hook-replies".to_owned())) && fresh {
+        if elapsed < 650 {
+            Some(650)
+        } else if elapsed < 1600 {
+            Some(1600)
+        } else {
+            None
+        }
+    } else {
+        None
+    }
 }
 
 /// A receiver never receives its own message, even when a return would otherwise redeliver it.
@@ -69,18 +132,59 @@ pub fn prior_evidence(held: bool, hand: bool, retained: bool, identity: bool, co
     }
 }
 
-/// Main's own posts and exact receipts stay in history across relief.
+/// A claim records the request log's position, so once the attempt was seen or handed to a
+/// hook a tenure of its session containing it proves main duty received the text whatever was
+/// assigned later. An unobserved attempt, and one recorded before that, prove it by the route: the same main route, or a conversation still assigned
+/// elsewhere at the attempt's generation, which only main's routes select for another session.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn incoming(follows_main: bool, own_post: bool, receipt: bool) -> bool {
-    !(follows_main && (own_post || receipt))
+pub fn as_main(logged: bool, in_tenure: bool, follows_main: bool, unbroken: bool, elsewhere: bool) -> bool {
+    if logged {
+        in_tenure
+    } else if follows_main {
+        unbroken
+    } else {
+        elsewhere
+    }
+}
+
+/// Main duty's history is asked wherever a text is selected for main as main: a conversation
+/// following main, and an answer to main on a conversation assigned elsewhere. A session's own
+/// assigned conversation keeps its per-session reading.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn main_route(follows_main: bool, assigned: bool, main_answer: bool) -> bool {
+    follows_main || (!assigned && main_answer)
+}
+
+/// An unobserved send is a receipt only on a conversation following main, where the page
+/// shows it beside the text; elsewhere the next main is still sent the text.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn received(follows_main: bool, evidence: &str) -> bool {
+    !(*evidence == *(&"".to_owned())) && (follows_main || !(*evidence == *(&"sent".to_owned())))
+}
+
+/// Main's own posts and exact receipts stay in history across relief, on each main route.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn incoming(duty: bool, own_post: bool, receipt: bool) -> bool {
+    !(duty && (own_post || receipt))
+}
+
+/// An ordinary wait predating main's judgment on the current report.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn settled_wait(certain: bool, compatible: bool, accepted: bool, main_accepted: bool) -> bool {
+    ((certain && compatible) && accepted) && main_accepted
 }
 
 /// Retirement affects automatic delivery alone. Corrections and requests still need attention.
+/// `settledNotice`: main judged this report or settled the wait through a later acceptance.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn retire_notice(amended: bool, requested: bool, ended_duty: bool, verdict: bool, finished: bool) -> bool {
-    (!amended && !requested) && (ended_duty || (verdict && finished))
+pub fn retire_notice(amended: bool, requested: bool, ended_duty: bool, verdict: bool, finished: bool, settled_notice: bool) -> bool {
+    (!amended && !requested) && ((ended_duty || (verdict && finished)) || settled_notice)
 }
 
 /// Replies and resolutions belong to the holder at the time of the response.
@@ -107,18 +211,12 @@ pub fn notice_kind(kind: &str) -> bool {
     (*kind == *(&"report_notice".to_owned())) || (*kind == *(&"wait_notice".to_owned()))
 }
 
-#[rustfmt::skip]
-#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn notice_pending(kind: &str, is_main: bool, any_ack: bool) -> bool {
-    (notice_kind(kind) && is_main) && !any_ack
-}
-
 /// Notices have only the main route. Landing records stay in the workspace.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
-pub fn selected_for(assigned: bool, main_answer: bool, returned_unread: bool, worker: bool, notice: bool, kind: &str) -> bool {
+pub fn selected_for(assigned: bool, main_answer: bool, returned_unread: bool, worker: bool, is_main: bool, any_ack: bool, kind: &str) -> bool {
     if notice_kind(kind) {
-        notice
+        is_main && !any_ack
     } else {
         (!(*kind == *(&"landing_review".to_owned())) && (main_answer || !worker)) && recipient_eligible(assigned, main_answer, returned_unread)
     }
@@ -406,12 +504,25 @@ pub fn batch(left: u64, room: u64, x: &[u64]) -> u64 {
     }
 }
 
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn selected(heading: u64, sizes: &[u64]) -> u64 {
+    batch(budget(heading), most(), sizes)
+}
+
 /// Input enters a running turn through its receiver's hook only when the commander wrote it and
 /// the session's adapter reports a character limit; all other input is typed to a ready receiver.
 #[rustfmt::skip]
 #[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
 pub fn hooked(commander: bool, limited: bool) -> bool {
     commander && limited
+}
+
+/// Collect commander input across the pending threads of one session.
+#[rustfmt::skip]
+#[allow(unused_parens, unused_variables, clippy::needless_borrow, clippy::deref_addrof, clippy::match_like_matches_macro, clippy::unnecessary_to_owned, clippy::redundant_slicing, clippy::useless_vec)]
+pub fn pending_commander(held: bool, next_row: bool) -> bool {
+    held || next_row
 }
 
 /// A hook moment carries input only when no subagent raised it.
@@ -518,6 +629,28 @@ pub fn delivered(s: Standing) -> bool {
 
 #[cfg(test)]
 #[rustfmt::skip]
+impl crate::test_lean::Case for PushOutcome {
+    fn read(value: &serde_json::Value) -> Self {
+        match value[0].as_str().unwrap() {
+            "Delivered" => Self::Delivered,
+            "Retry" => Self::Retry,
+            "Rejected" => Self::Rejected,
+            "Uncertain" => Self::Uncertain,
+            other => panic!("{other}"),
+        }
+    }
+    fn show(&self) -> serde_json::Value {
+        match self {
+            Self::Delivered => serde_json::json!(["Delivered"]),
+            Self::Retry => serde_json::json!(["Retry"]),
+            Self::Rejected => serde_json::json!(["Rejected"]),
+            Self::Uncertain => serde_json::json!(["Uncertain"]),
+        }
+    }
+}
+
+#[cfg(test)]
+#[rustfmt::skip]
 impl crate::test_lean::Case for Pane {
     fn read(value: &serde_json::Value) -> Self {
         Self { idle: crate::test_lean::Case::read(&value[0]), approximate: crate::test_lean::Case::read(&value[1]), asked: crate::test_lean::Case::read(&value[2]) }
@@ -584,20 +717,26 @@ impl crate::test_lean::Case for Standing {
 pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value> {
     use crate::test_lean::Case;
     Some(match name {
-        "needs_read_receipt" => needs_read_receipt(&<String>::read(&args[0])).show(),
+        "push_status" => push_status(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "push_receipt" => push_receipt(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "needs_read_receipt" => needs_read_receipt(&<String>::read(&args[0]), &<String>::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
         "due" => due(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "automated" => automated(&<String>::read(&args[0])).show(),
         "recipient_eligible" => recipient_eligible(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "hook_retry" => hook_retry(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "not_own" => not_own(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "same_route" => same_route(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
         "prior_evidence" => prior_evidence(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), Case::read(&args[6])).show(),
+        "as_main" => as_main(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "main_route" => main_route(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
+        "received" => received(Case::read(&args[0]), &<String>::read(&args[1])).show(),
         "incoming" => incoming(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "retire_notice" => retire_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4])).show(),
+        "settled_wait" => settled_wait(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3])).show(),
+        "retire_notice" => retire_notice(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5])).show(),
         "responder" => responder(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
         "worker_authored" => worker_authored(Case::read(&args[0]), Case::read(&args[1]), &<String>::read(&args[2])).show(),
         "notice_kind" => notice_kind(&<String>::read(&args[0])).show(),
-        "notice_pending" => notice_pending(&<String>::read(&args[0]), Case::read(&args[1]), Case::read(&args[2])).show(),
-        "selected_for" => selected_for(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), &<String>::read(&args[5])).show(),
+        "selected_for" => selected_for(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), Case::read(&args[3]), Case::read(&args[4]), Case::read(&args[5]), &<String>::read(&args[6])).show(),
         "runs" => runs(&<String>::read(&args[0]), &<String>::read(&args[1])).show(),
         "is_idle" => is_idle(&<String>::read(&args[0])).show(),
         "receiver" => receiver(Case::read(&args[0]), Case::read(&args[1]), Case::read(&args[2]), &<Vec<Pane>>::read(&args[3])).show(),
@@ -621,7 +760,9 @@ pub fn rule(name: &str, args: &[serde_json::Value]) -> Option<serde_json::Value>
         "budget" => budget(Case::read(&args[0])).show(),
         "oversize" => oversize(Case::read(&args[0]), Case::read(&args[1])).show(),
         "batch" => batch(Case::read(&args[0]), Case::read(&args[1]), &<Vec<u64>>::read(&args[2])).show(),
+        "selected" => selected(Case::read(&args[0]), &<Vec<u64>>::read(&args[1])).show(),
         "hooked" => hooked(Case::read(&args[0]), Case::read(&args[1])).show(),
+        "pending_commander" => pending_commander(Case::read(&args[0]), Case::read(&args[1])).show(),
         "momentary" => momentary(Case::read(&args[0])).show(),
         "debt_gate" => debt_gate(Case::read(&args[0]), Case::read(&args[1])).show(),
         "track_replies" => track_replies(Case::read(&args[0]), Case::read(&args[1])).show(),

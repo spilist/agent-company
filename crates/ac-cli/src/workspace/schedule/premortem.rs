@@ -5,6 +5,7 @@ use crate::journal::generated::Phase;
 use crate::workspace::{
     board, conversation, duty, landing, repositories, retro, task_time, threads,
     types::{QuestionView, Thread},
+    worker::outcome::Episode,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -30,9 +31,58 @@ fn pickup(task: &str, revision: u64, generation: u64) -> String {
     )
 }
 
-fn pause(
+// The seat deliberately skips installation incidents. Use the scheduled pickup
+// identity now, so the next sample observes the same notice even after a restart.
+pub(in crate::workspace) fn manual_pickup(db: &Connection, task: &str, at: &str) -> Result<()> {
+    let basis = threads::basis(db, task)?
+        .task
+        .ok_or("Missing pickup basis")?
+        .expected;
+    let key = format!(
+        "premortem-{}",
+        pickup(task, basis.revision, basis.generation)
+    );
+    if db
+        .prepare("SELECT 1 FROM workspace_comments WHERE id=?1")?
+        .exists([&key])?
+    {
+        return Ok(());
+    }
+    let body = format!(
+        "Main must take or delegate {task}. Automatic pickup is disabled for installation incidents. Check current measurements before judging recovery."
+    );
+    retro::post(db, &key, task, &body, at)
+}
+
+fn pickup_since(task: &crate::journal::types::Task) -> &str {
+    task.assessments
+        .last()
+        .filter(|a| {
+            generated::dates_pickup(
+                a.verdict == crate::journal::Verdict::Reject,
+                a.basis.revision == task.state.revision,
+                a.basis.generation == task.state.generation,
+            )
+        })
+        .map_or(&task.requirements().recorded_at, |a| &a.recorded_at)
+}
+
+fn pickup_age(since: &str, observed: &str) -> Option<u64> {
+    // Subtract before truncating so a fractional second cannot trigger an early notice.
+    let elapsed = task_time::timestamp(observed)? - task_time::timestamp(since)?;
+    elapsed.whole_seconds().try_into().ok()
+}
+
+#[test]
+fn pickup_age_counts_only_complete_seconds() {
+    let since = "2026-01-01T00:00:00.501Z";
+    assert_eq!(pickup_age(since, "2026-01-01T03:00:00.500Z"), Some(10799));
+    assert_eq!(pickup_age(since, "2026-01-01T03:00:00.501Z"), Some(10800));
+}
+
+fn pause<C>(
     db: &Connection,
-    threads: &[Thread],
+    threads: &[Thread<C>],
     questions: &[QuestionView],
     task: &str,
     report: &str,
@@ -43,28 +93,21 @@ fn pause(
         let (reason, by) = threads::hold_detail(db, task)?.unwrap_or_default();
         return Ok(Some(json!({"hold":reason,"by":by})));
     }
-    landing::manual::report_wait(questions, task, report, || {
-        let selected = threads
-            .iter()
-            .filter(|t| t.id == task)
-            .cloned()
-            .collect::<Vec<_>>();
-        Ok(json!(crate::workspace::store::read_comments(
-            db, &selected
-        )?))
-    })
+    board::recorded_wait(db, questions, task, report)
 }
 
 pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, String)> {
     let journal = crate::workspace::store::read_journal(db, root)?;
     let threads = threads::all(db)?;
     let questions = conversation::questions(db, &threads, None)?;
+    let mains = crate::workspace::lifecycle::Mains::read(db)?;
     let mut goals = board::goals(
         &journal,
         &threads,
         &questions,
         repositories::placement::current(db)?,
         crate::workspace::worker::holdings::starts(root, &journal),
+        &mains,
     );
     let mut hints = json!({});
     let records = journal.tasks.iter().map(|t| (t.id.as_str(), t)).collect();
@@ -166,13 +209,12 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                     let Some(at) = prior["at"].as_str() else {
                         continue;
                     };
-                    // Preserve the first observation through missed routes or short intervals.
-                    (
-                        "checks",
-                        event,
-                        prior["checks"][event]["since"].as_str().unwrap_or(at),
-                        "",
-                    )
+                    let since = if ready {
+                        pickup_since(task)
+                    } else {
+                        prior["checks"][event]["since"].as_str().unwrap_or(at)
+                    };
+                    ("checks", event, since, "")
                 }
                 _ => continue,
             };
@@ -184,22 +226,32 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                     |r| r.get(0),
                 )
                 .optional()?;
-            let told = author.as_deref() == Some("controller");
+            // Don't spend the per-take fallback on a worker already reporting this pause.
+            let idle = if task.state.phase == Phase::Running {
+                Episode::current(db, &task.id, event)?
+            } else {
+                None
+            };
+            let told = author.as_deref() == Some("controller") || idle.is_some();
             let paused = if report.is_empty() {
                 pause(db, &threads, &questions, &task.id, report, ready)?
             } else {
                 report_pause
             };
-            let age = task_time::seconds(since)
-                .and_then(|at| u64::try_from(at).ok())
-                .and_then(|at| now.checked_sub(at));
+            let age = if ready {
+                pickup_age(since, &journal.observed_at)
+            } else {
+                task_time::seconds(since)
+                    .and_then(|at| u64::try_from(at).ok())
+                    .and_then(|at| now.checked_sub(at))
+            };
             let mut state = generated::risk(
                 age.unwrap_or_default(),
                 paused.is_some(),
                 told,
                 main.is_some() && author.is_none(),
             );
-            let judge = &task.requirements().consumer;
+            let judge = &work.judge;
             let queue = &hints[report];
             let step = work.step().unwrap_or_default();
             let mut action = generated::follow_up(
@@ -227,11 +279,11 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                     .map_or_else(|| "unknown".into(), |n| n.to_string());
                 let observation = if let Some(start) = work.start.as_ref().filter(|_| ready) {
                     format!(
-                        "is ready but held by an earlier start ({}) since the {since} sample",
+                        "is ready but held by an earlier start ({}), ready since {since}",
                         start.grounds
                     )
                 } else if ready {
-                    format!("is still ready without a take since the {since} sample")
+                    format!("has been ready without a take since {since}")
                 } else if report.is_empty() {
                     format!(
                         "sortie {event} owned by {} still running without a report since the {since} sample",
@@ -262,7 +314,7 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
                 "pickup":ready,
                 "goal":id, "task":task.id, "judge":judge, "since":since,
                 "age_seconds":age, "state":state, "pause":paused,
-                "notice":(told||state=="outstanding").then_some(key),
+                "notice":idle.or_else(||(told||state=="outstanding").then_some(key)),
                 "landing":queue,"next":action, "latest_main_comment":response
             });
         }
@@ -301,17 +353,15 @@ pub(super) fn sample(db: &Connection, root: &Path, now: u64) -> Result<(String, 
 
 /// A paused or superseded report cannot wake main after a delayed delivery.
 /// Read only pending notice keys before consulting the board in the claim transaction.
-pub(in crate::workspace) fn refresh(
-    db: &Connection,
-    threads: &[crate::workspace::types::Thread],
-) -> Result<()> {
+pub(in crate::workspace) fn refresh<C>(db: &Connection, threads: &[Thread<C>]) -> Result<()> {
     db.execute_batch(
         "CREATE TEMP TABLE IF NOT EXISTS live_premortems(id TEXT PRIMARY KEY) WITHOUT ROWID;
                       DELETE FROM live_premortems;",
     )?;
     let mut pending = db.prepare(
-        "SELECT c.id FROM workspace_comments c
-        WHERE c.id GLOB 'premortem-*' AND c.actor='controller'
+        "SELECT c.id,c.thread FROM workspace_comments c
+        WHERE ((c.id GLOB 'premortem-*' AND c.actor='controller')
+               OR (c.id GLOB 'worker-idle-*' AND json_extract(c.source,'$.kind')='wait_notice'))
         AND NOT EXISTS(SELECT 1 FROM workspace_acknowledgements a
         JOIN workspace_commissions m ON m.session=a.session AND m.role='main' WHERE a.comment=c.id)",
     )?;
@@ -320,22 +370,54 @@ pub(in crate::workspace) fn refresh(
     let mut current = None;
     while let Some(row) = rows.next()? {
         let key = row.get_ref(0)?.as_str()?;
-        let event = &key["premortem-".len()..];
-        if current.is_none() {
-            current = latest(db)?;
-        }
-        let Some(view) = current.as_ref() else {
-            continue;
-        };
-        let (bucket, phase, field, report) = if view["checks"][event].is_object() {
-            ("checks", "running", "$.current_sortie", "")
+        let thread = row.get_ref(1)?.as_str()?;
+        let idle = key.starts_with("worker-idle-");
+        let observation;
+        let event = if idle {
+            observation = db.query_row("SELECT json_extract(request,'$.command.sortie')
+               FROM workspace_requests WHERE key=?1 AND json_extract(request,'$.command.worker_idle.stage')='alert'",
+               [key], |r|r.get::<_,String>(0)).optional()?;
+            let Some(event) = observation.as_deref() else {
+                continue;
+            };
+            event
         } else {
-            ("reports", "reported", "$.latest_report", event)
+            &key["premortem-".len()..]
         };
-        let Some(task) = view[bucket][event]["task"].as_str() else {
-            continue;
+        let (task, phase, field, report, ready) = if idle {
+            (thread, "running", "$.current_sortie", "", false)
+        } else if crate::workspace::perf::automatic(thread) {
+            if !threads
+                .iter()
+                .any(|t| t.id == thread && t.route_role.as_deref() == Some("main"))
+            {
+                continue;
+            }
+            (thread, "ready", "", "", true)
+        } else {
+            if current.is_none() {
+                current = latest(db)?;
+            }
+            let Some(view) = current.as_ref() else {
+                continue;
+            };
+            let (bucket, phase, field, report) = if view["checks"][event].is_object() {
+                ("checks", "running", "$.current_sortie", "")
+            } else {
+                ("reports", "reported", "$.latest_report", event)
+            };
+            let Some(task) = view[bucket][event]["task"].as_str() else {
+                continue;
+            };
+            (
+                task,
+                phase,
+                field,
+                report,
+                view[bucket][event]["pickup"] == true,
+            )
         };
-        if view[bucket][event]["pickup"] == true {
+        if ready {
             let basis = db.query_row(
                 "SELECT json_extract(document,'$.state.revision'), json_extract(document,'$.state.generation')
                  FROM tasks WHERE id=?1 AND json_extract(document,'$.state.phase')='ready'",
@@ -354,6 +436,24 @@ pub(in crate::workspace) fn refresh(
         {
             continue;
         }
+        if phase == "running"
+            && !ready
+            && Episode::current(db, task, event)?.as_deref() != idle.then_some(key)
+        {
+            continue;
+        }
+        // An installed report's own notice, still deliverable or read by main, names the same action.
+        if !report.is_empty()
+            && db
+                .prepare(
+                    "SELECT 1 FROM live_assessments WHERE id=?1 UNION ALL
+                    SELECT 1 FROM workspace_acknowledgements a JOIN workspace_commissions m
+                    ON m.session=a.session AND m.role='main' WHERE a.comment=?1",
+                )?
+                .exists([landing::notice::assess_key(task, report)])?
+        {
+            continue;
+        }
         if questions.is_none() {
             questions = Some(conversation::questions(db, threads, None)?);
         }
@@ -363,7 +463,7 @@ pub(in crate::workspace) fn refresh(
             questions.as_deref().unwrap_or_default(),
             task,
             report,
-            view[bucket][event]["pickup"] == true,
+            ready,
         )?
         .is_none()
         {

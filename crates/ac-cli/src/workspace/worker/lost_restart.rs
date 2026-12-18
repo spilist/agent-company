@@ -134,14 +134,11 @@ impl Restart<'_> {
                                 let generation = |v: &Value| v["generation"].as_u64();
                                 let same = generation(basis).is_some()
                                     && generation(basis) == generation(state);
-                                generated::overtaken(
+                                generated::report_overtaken(
                                     phase,
                                     repair,
-                                    r["outcome"] == "waiting" || r["outcome"] == "uncertain",
-                                    generated::committed_delivery(
-                                        r["outcome"] == "delivered",
-                                        r["commit"].is_string(),
-                                    ),
+                                    r["outcome"].as_str().unwrap_or_default(),
+                                    r["commit"].is_string(),
                                     before,
                                     current,
                                     same,

@@ -26,5 +26,51 @@ With `OVERLORD_BOARD` set, `/embed/t/<host>/<pane>` serves the dashboard as one 
 Without a board that path answers 404.
 
 The workspace enables the optional `showOtherLimits` on `QuotaBar` to keep a limiting named quota visible without hovering.
-The default Overlord layout remains unchanged.
+Overlord leaves this quota option off by default.
 The workspace layout and Overlord stylesheet import the same [theme](web/src/theme.css) for the list and quota icons.
+
+## Daily exchange
+
+Reviewed upstream `d126b98c4eeaf99c0420e7ff3cff52b926a2fcf5` on 2026-12-18 for home filesystem availability, load history during outages, three merged fixes and the local Go meter adapter.
+The daily published mutation observation checks the public main ref and the vendor
+files changed, apart from these notes, since this line last changed. Main compares
+both directions and checks open upstream pull requests, then advances the commit or,
+when local changes stay here, rewrites the date and short reason after the commit.
+Keep the marker on a line of its own.
+Record what was taken, already present, deliberately left out and offered back.
+No automatic pull, push or installation follows a ref change.
+
+The five commits since `b2e8dea0` add the home space gauge and merge three fixes
+already carried here. The earlier import includes conditional session reads, file
+streaming, link and preview repairs, short chart gap interpolation, live screen and
+preedit repairs and keyboard spacing.
+
+- From `c163207a` and `5e189ce`, each existing `/api/metrics?since=…` read includes
+  the current total and user-available bytes on the daemon user's home filesystem.
+  The working directory may be on another filesystem. The daemon reads this once
+  per request, outside the sample lock, and keeps it out of the history journal.
+- The dashboard and its Design Atlas share [MachineStats](web/src/MachineStats.svelte).
+  **Home free** shows the available amount next to MEM. The fill includes reserved
+  blocks and uses the local quota colors for the remaining fraction. Zero is
+  `0 B`. Missing, invalid, offline and failed readings show a dash. A paused list
+  or lost connection invalidates the disk value of an outstanding read. Valid
+  CPU, GPU and memory samples still advance the history cursor. Session recovery
+  alone cannot bring back the number. The next valid metrics read can update it
+  even without new samples. The read-only ac sidebar keeps its own host status, and
+  embedded terminals skip metrics polling.
+- [PR 37](https://github.com/corca-ai/overlord/pull/37) filters unfamiliar quota
+  providers before combining accounts. Keep the local theme and account badges.
+  [PR 38](https://github.com/corca-ai/overlord/pull/38) matches the Rust and
+  browser handling of international bare links and their shared examples.
+  [PR 39](https://github.com/corca-ai/overlord/pull/39) matches the fixed
+  12-second idle and 4-second active checks for [silent completions](<../../docs/design/reviews/Overlord Silent Completion.md>).
+  All three merged upstream. Keep the targeted push delivery and the regression
+  cases for an account ID collision and a silent task following prolonged idle.
+- Local changes retain peer and board access checks, terminal renderer and font
+  preloading, the accessible waiting message and safe-area spacing. Preview URL
+  parsing and key generation live in [the HTTP helpers](src/daemon/http_util.rs).
+  API dispatch and the OpenCode observer are split to meet the vendor's limits.
+
+The extra protection against stale readings is local. Upstream's size-optimized
+release profile still awaits an install build-time comparison. This review covers
+source and isolated fixtures. Deployment and live observation remain separate.

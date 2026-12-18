@@ -1,11 +1,11 @@
 //! One tick on a peer: follow the worker this machine started, or reserve one ready task from
 //! the controller and start a CLI for it. Every act that needs workspace authority goes to the
 //! controller through COMMAND; the peer keeps only the started worker's own key.
-use super::{Result, network, overlord, rotation, seat, survey};
+use super::{Result, network, overlord, retire, rotation, rules, seat, survey};
 use crate::{
     slots,
     workspace::{
-        client, credentials, repositories,
+        credentials, repositories,
         server::{Actor, ApiResult, App, blocking},
         worker::{StartFailure, base, generated, held, outcome, reclaim, resume, window},
     },
@@ -15,53 +15,13 @@ use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{Read, Write},
+    io::Write,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
     sync::Arc,
-    time::{Duration, Instant},
 };
 
-const ANSWER: Duration = Duration::from_secs(120);
-
-/// Sends one request to the controller command and reads its one JSON answer.
-/// A missing or late answer changes nothing here; the same request is sent again next tick.
-fn ask(command: &[&str], request: &Value) -> Result<Value> {
-    let (program, args) = command.split_first().ok_or("Name the controller command")?;
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    child
-        .stdin
-        .take()
-        .ok_or("No controller input")?
-        .write_all(request.to_string().as_bytes())?;
-    let mut stdout = child.stdout.take().ok_or("No controller output")?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        let _ = (&mut stdout).take(1024 * 1024).read_to_end(&mut bytes);
-        bytes
-    });
-    let deadline = Instant::now() + ANSWER;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if Instant::now() > deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("The controller did not answer; nothing was changed here".into());
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-    let bytes = reader.join().map_err(|_| "Controller output was lost")?;
-    if !status.success() {
-        return Err(format!("The controller refused: {status}; nothing was changed here").into());
-    }
-    Ok(serde_json::from_slice(&bytes)?)
-}
+mod transport;
+use transport::ask;
 
 fn key_path(store: &Path, name: &str) -> Result<PathBuf> {
     credentials::path(store, Some(name))
@@ -141,28 +101,9 @@ fn finish(store: &Path, command: &[&str], name: &str, token: &str) -> Result<()>
     Ok(())
 }
 
-/// TASK's journal document, absent for an unknown task.
-pub(super) fn task_document(
-    db: &rusqlite::Connection,
-    task: &str,
-) -> Result<Option<crate::journal::types::Task>> {
-    let document: Option<String> = db
-        .query_row("SELECT document FROM tasks WHERE id = ?1", [task], |row| {
-            row.get(0)
-        })
-        .optional()?;
-    Ok(document.map(|d| serde_json::from_str(&d)).transpose()?)
-}
-
-/// Whether SESSION reported TASK. The peer's `follow` and the controller's `reserve` read this one
-/// fact, so they cannot disagree on whether a worker only retires.
-pub(super) fn reported(task: Option<&crate::journal::types::Task>, session: &str) -> bool {
-    task.is_some_and(|t| t.reports.iter().any(|r| r.actor == session))
-}
-
 /// What `follow` reads about its own worker, served as `/worker-facts?task=TASK` for the session
 /// of the presented key only. The same rows `/state` shows, without the rest of the workspace, so
-/// the answer stays about a hundred bytes however many tasks and comments the workspace holds.
+/// the answer includes only the current take and bounded observation evidence.
 /// A revoked grant still counts, and an absent task gives false facts, as in `/state`.
 fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     let mut db = crate::storage::read_database(&root.join("journal.sqlite3"))?;
@@ -179,8 +120,13 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
             .flatten())
     };
     let target = format!("task:{task}");
-    let task = task_document(&tx, task)?;
-    let assigned = "SELECT id FROM workspace_threads WHERE session = ?1 AND target_key = ?2";
+    let authority = retire::revoked(&tx, session, task)?;
+    let cancelled = retire::cancelled(&tx, root, session, task)?;
+    let route = text(
+        "SELECT id FROM workspace_threads WHERE session=?1 AND target_key=?2 ORDER BY id=?3 DESC LIMIT 1",
+        &[session, &target, task],
+    )?;
+    let task = retire::task_document(&tx, task)?;
     let registered = text(
         "SELECT document FROM workspace_sessions WHERE id = ?1",
         &[session],
@@ -190,13 +136,27 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     let mut facts = json!({
         "grant": text("SELECT id FROM workspace_grants WHERE id = ?1", &[&format!("{session}-grant")])?.is_some(),
         "taken": task.as_ref().is_some_and(|t| t.sorties.iter().any(|s| s.owner == session)),
-        "reported": reported(task.as_ref(), session),
-        "assigned": text(assigned, &[session, &target])?.is_some(),
+        "reported": retire::reported(task.as_ref(), session),
+        "assigned": route.is_some(),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
-    if registered.is_some_and(|s| s.engine == "opencode") {
-        facts["sortie"] = json!(outcome::active(&serde_json::to_value(&task)?, session));
-        if let Some(task) = task {
+    if rules::peer_silent(cancelled, authority == Some(true))
+        || (facts["reported"] == true && retire::active(&tx, session)?)
+    {
+        facts["retiring"] = json!(true);
+    }
+    if let (Some(reg), Some(task)) = (registered, task)
+        && let Some(take) = task.sorties.iter().find(|s| {
+            Some(&s.id) == task.current_sortie.as_ref()
+                && s.owner == session
+                && task.state.phase == crate::journal::generated::Phase::Running
+        })
+    {
+        facts["sortie"] = json!(take);
+        facts["engine"] = json!(reg.engine);
+        facts["routed"] = json!(authority == Some(false) && route.as_ref() == Some(&task.id));
+        facts["idle"] = json!(outcome::Episode::last(&tx, &task.id, &take.id)?);
+        if reg.engine == "opencode" {
             let mut notices = tx.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND actor=?2 AND id LIKE 'worker-limit-%' ORDER BY sequence DESC LIMIT 2")?;
             facts["comments"] = json!(
                 notices
@@ -213,46 +173,53 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
 #[derive(serde::Deserialize)]
 pub(in crate::workspace) struct Observed {
     task: String,
+    retirement: Option<bool>,
 }
 
 /// GET handler for `/worker-facts`: [`own_facts`] of the presented key's session, never another's.
 pub(in crate::workspace) async fn serve_facts(
     State(app): State<Arc<App>>,
     Extension(Actor(actor)): Extension<Actor>,
-    Query(Observed { task }): Query<Observed>,
+    Query(Observed { task, retirement }): Query<Observed>,
 ) -> ApiResult {
     blocking(move || {
         crate::journal::store::validate_key(&task)?;
-        own_facts(&app.root, &actor, &task)
+        let facts = own_facts(&app.root, &actor, &task)?;
+        // Older peers might type exit into an idle cancelled worker, or
+        // release its slot on a missed listing. They still run discovery.
+        if facts["retiring"] == true && retirement != Some(true) {
+            let problem = "Update the peer before cleaning up this cancelled worker";
+            if let Some(host) = super::host::starter(&app.root, &actor) {
+                super::host::note(&app.root, &host, "refusal", Some(problem));
+            }
+            return Err(problem.into());
+        }
+        Ok(facts)
     })
     .await
 }
 
 fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str) -> Result<Value> {
     let (token, tree, files, record) = held(name)?;
-    let mark = |file: &str| fs::read_to_string(files.join(file)).ok();
-    let (status, marked) = (super::super::exit_status(&files), mark("exit").is_some());
-    let child = mark("agent").filter(|_| status.is_none());
+    let (status, marked, child) = window::markers(&token, &files)?;
     let ours = |p: &&overlord::Pane| {
         let shell = json!(p.pid) == record["pid"] && json!(p.started) == record["started"];
         json!(p.pane) == record["pane"] && (shell || Some(p.pid.to_string()) == child)
     };
     let here = |p: &&overlord::Pane| ours(p) && json!(p.cwd) == record["cwd"];
     let panes = overlord::sessions(base)?;
+    let key = key_path(store, name)?;
+    let read = || transport::facts(endpoint, &key, &record["task"]);
+    let seen = read()?;
+    let recheck = || -> Result<()> {
+        if read()? != seen {
+            return Err("The worker task changed before cleanup. Keeping the slot.".into());
+        }
+        Ok(())
+    };
     let pane = panes.iter().find(ours);
     let agent = pane.filter(|p| p.agent != "shell" && !p.state_approx);
     let certain = agent.and_then(|p| p.session_id.as_deref());
-    let asked = |p: &overlord::Pane| p.pending_questions > 0 || !p.task["finished_at"].is_u64();
-    // Without its key the worker can have taken nothing, so the journal facts are all false.
-    let key = key_path(store, name)?;
-    let seen = match key.exists() {
-        true => {
-            let task = record["task"].as_str().unwrap_or_default();
-            crate::journal::store::validate_key(task)?;
-            client::json_call(endpoint, &key, &format!("worker-facts?task={task}"), None)?
-        }
-        false => Value::Null,
-    };
     let dirty = !slots::uncommitted(&tree)?.is_empty();
     let facts = generated::Facts {
         gone: pane.is_none(),
@@ -263,21 +230,26 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         exited: status.is_some(),
         taken: seen["taken"] == true,
         reported: seen["reported"] == true,
-        rested: agent.is_some_and(|p| p.state == "idle" && !asked(p)),
+        rested: agent.is_some_and(outcome::rested),
         dirty,
         assigned: seen["assigned"] == true,
         alive: agent.is_some(),
     };
-    let standing = generated::stand(&facts);
+    let standing = generated::peer_stand(&facts, seen["retiring"] == true);
+    // A historical cancellation can keep cleanup in retiring during a new take.
     outcome::Check {
         record: &record,
         agent,
         facts: &facts,
-        registered: seen["provider_session"].as_str(),
+        assigned: seen["routed"].as_bool().unwrap_or(facts.assigned),
+        registered: seen["provider_session"]
+            .as_str()
+            .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
+        last: serde_json::from_value(seen["idle"].clone())?,
         sortie: &seen["sortie"],
         comments: &seen["comments"],
     }
-    .sync(endpoint, &key)?;
+    .sync(base, endpoint, &key)?;
     let mut act = generated::standing_act(standing);
     let mut says = generated::standing_says(standing);
     let agent_name = record["agent"].as_str().unwrap_or_default();
@@ -294,7 +266,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             command,
             &json!({"op":"trust","name":name,"agent":agent_name,"request":request}),
         )?;
-        fs::write(files.join("trust-asked"), "")?;
+        window::write(&token, files.join("trust-asked"), "")?;
     }
     match (act, pane_id, certain) {
         (generated::Act::Register, _, Some(session)) => {
@@ -322,7 +294,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 // The CLI holds no key. Close its window and mark it ended; a later tick releases
                 // the slot through the ordinary release once the pane is seen gone.
                 overlord::close(base, pane_id)?;
-                fs::write(files.join("exit"), "")?;
+                window::write(&token, files.join("exit"), "")?;
                 act = generated::Act::Close;
                 says = format!("Refused by the controller; closing the window: {reply}");
             } else {
@@ -331,6 +303,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             }
         }
         (generated::Act::Exit, Some(pane_id), _) => {
+            recheck()?;
             let worker =
                 ac_agents::worker::worker(agent_name).ok_or("AGENT is not a known agent")?;
             let session = seen["provider_session"].as_str();
@@ -347,7 +320,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 _ => None,
             };
             match refused {
-                None => fs::write(files.join("exit"), "")?,
+                None => window::write(&token, files.join("exit"), "")?,
                 Some(reason) => {
                     act = generated::Act::Look;
                     let summary =
@@ -360,6 +333,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
             if !overlord::sessions(base)?.iter().any(|p| here(&p)) {
                 return Err("The pane changed; nothing was closed".into());
             }
+            recheck()?;
             overlord::close(base, pane_id)?;
         }
         (generated::Act::Release, ..) => {
@@ -368,6 +342,7 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 act = generated::Act::Look;
                 says = format!("Look: pane {live} still runs {program} in the slot of {name}");
             } else {
+                recheck()?;
                 finish(store, command, name, &token)?;
             }
         }
@@ -425,9 +400,7 @@ pub(in crate::workspace::worker) fn tick(
     Ok(answer)
 }
 
-/// With a free slot, asks the controller for one reservation and starts a CLI for it. A replayed
-/// reservation names a worker this peer already holds a slot for; it is being followed, so no
-/// second window opens for it (`Locked` in PeerHost.tla).
+/// Choose one local fit. Discovery also recovers a lost reply without opening a second window.
 fn start(
     store: &Path,
     endpoint: &str,
@@ -443,12 +416,52 @@ fn start(
         return Ok(hold);
     }
     let (survey, _) = survey(base)?;
-    let mapped: Vec<String> = repositories::checkouts()
-        .into_iter()
-        .filter_map(|(slug, path)| path.is_dir().then_some(slug))
-        .collect();
-    let request = json!({"op":"reserve","survey":survey,"repositories":mapped,"free_slots":free});
-    let reply = ask(command, &request)?;
+    let request = json!({"op":"discover","survey":survey,"free_slots":free});
+    let mut reply = ask(command, &request)?;
+    if reply["act"] == "offers" {
+        let local = resume::held()?;
+        let mapped = repositories::checkouts();
+        let mut blocked = None;
+        let offers = reply["offers"].as_array().ok_or("Missing peer offers")?;
+        let mut reason = rules::PeerPick::Unmapped;
+        let choice = offers.iter().find(|row| {
+            let available = row["repository"]
+                .as_str()
+                .and_then(|slug| mapped.get(slug))
+                .is_some_and(|path| path.is_dir());
+            let held = row["task"]
+                .as_str()
+                .is_none_or(|id| resume::already_held(&local, id, true));
+            reason = rules::peer_pick(available, held, blocked.is_some());
+            if reason == rules::PeerPick::Held {
+                blocked.get_or_insert(&row["task"]);
+            }
+            reason == rules::PeerPick::Select
+        });
+        let Some(choice) = choice else {
+            let mut wait = json!({"act":"idle","reason":reason,"held":reply["held"]});
+            if reason == rules::PeerPick::Held {
+                let task = blocked.ok_or("Missing held task")?;
+                wait["act"] = json!("look");
+                wait["task"] = task.clone();
+                wait["says"] = json!(format!(
+                    "Look: this peer still holds a slot for task {task}"
+                ));
+            }
+            return Ok(wait);
+        };
+        // Discovery can outlive the path it started on. Do not claim an offer on a restricted link.
+        if let Some(mut hold) = network::hold(store) {
+            hold["held"] = reply["held"].take();
+            return Ok(hold);
+        }
+        let claim = json!({"op":"reserve","choice":choice,"survey":survey,"repositories":[choice["repository"]],"free_slots":seat::free_slots()?});
+        let result = ask(command, &claim)?;
+        if result["act"] == "reserved" && result["task"] != choice["task"] {
+            return Err("Controller returned a different task".into());
+        }
+        reply = result;
+    }
     if reply["act"] != "reserved" {
         return Ok(reply);
     }

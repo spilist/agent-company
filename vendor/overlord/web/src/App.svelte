@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Detail, { type VkbHandler } from './Detail.svelte';
   import type VirtualKeyboard from './VirtualKeyboard.svelte';
   import PaneTree from './PaneTree.svelte';
@@ -18,17 +18,17 @@
   import { cubeEase } from './swipe-motion';
   import { attachQuotaAlignment, attachViewportFit } from './viewport';
   import { hasOpenModal, isCoarsePointer, prefersReducedMotion } from './dom-guards';
-  import Spark from './Spark.svelte';
+  import MachineStats from './MachineStats.svelte';
   import QuotaBar from './QuotaBar.svelte';
   import { parseQuotas, codexAccountNumbers, nextQuotaPollAt, quotaRows, type Quotas } from './quotas';
-  import { merge, parseMetrics, type Metrics } from './metrics';
+  import { MetricsPoller } from './metrics-poll';
   import { api, errorMessage, parseSessions, parseTailnet, record, headers, type Peer, type Session, type Sessions, type TailPeer } from './protocol';
   import { updateFavicon } from './favicon';
   import { offerAcPushEnrollment } from './ac-push-bridge';
-  import { backoffMs, countUnreadSessions, createHost, hasShortRunningTask, hostConnectionNotice, isHostFailed, configuredBoard, isHostOnline, loadCachedQuotas, loadInitialPeers, metricsPollInterval, saveCachedQuotas, saveCachedSessions, sessionPollInterval, sortSessionRows, type Host } from './host-state';
+  import { backoffMs, countUnreadSessions, createHost, fetchHostSessions, hasActiveSessions, hasShortRunningTask, hostConnectionNotice, isHostFailed, configuredBoard, isHostOnline, loadCachedQuotas, loadInitialPeers, saveCachedQuotas, saveCachedSessions, sessionPollInterval, sortSessionRows, type Host } from './host-state';
   interface Selection { host: Host; pane: string }
   const lastOkAt = new Map<string, number>();
-  let hosts = $state<Host[]>([]), selected = $state<Selection | null>(null), hostData = $state.raw<Record<string, Sessions | null>>({}), hostMetrics = $state.raw<Record<string, Metrics | null>>({});
+  let hosts = $state<Host[]>([]), selected = $state<Selection | null>(null), hostData = $state.raw<Record<string, Sessions | null>>({});
   let tailnet = $state<Record<string, TailPeer>>({}), tailnetAt = 0;
   let now = $state(Date.now()), wide = $state(false), focused = $state(document.hasFocus()), board = $state<BoardLink | null>(null);
   const metricsNow = $derived(Math.floor(now / 5000) * 5000);
@@ -52,7 +52,8 @@
   let sideWidth = $state<number | null>(loadSideWidth());
   let viewportWidth = $state(window.innerWidth);
   const sideMode = $derived(mobileRailActive ? 'rail' : sidebarMode(sideWidth, wide));
-  const statsVisible = $derived(listVisible && sideMode !== 'rail');
+  const statsVisible = $derived(!embed && listVisible && sideMode !== 'rail');
+  const metrics = new MetricsPoller(() => !stopped && !document.hidden && statsVisible, () => focused);
   const typo = $derived(activeTypography(settings, wide));
   $effect(() => {
     const s = document.documentElement.style;
@@ -63,7 +64,8 @@
   $effect(() => {
     const s = document.documentElement.style;
     if (wide && sideWidth !== null) s.setProperty('--side-w', `${clampSideWidth(sideWidth, viewportWidth)}px`); else s.removeProperty('--side-w');
-    if (statsVisible && !document.hidden) hosts.forEach((h) => { if (!h.metricsTimer && !h.metricsBusy) void pollMetrics(h); });
+    const visible = statsVisible, peers = hosts;
+    untrack(() => peers.forEach((h) => { if (!visible) metrics.pause(h); else if (!h.metricsTimer) void metrics.poll(h); }));
   });
   const bindSplit = (node: HTMLElement): { destroy: () => void } => attachSplitHandle(node, (w) => { sideWidth = w; });
   function stepSplit(delta: number): void {
@@ -73,9 +75,7 @@
     saveSideWidth(next);
   }
   let quotas = $state<Record<string, Quotas>>({});
-  // The quota summary's 5h, 7d and month columns stand exactly above the CPU, GPU and
-  // MEM columns of the machines below. Those belong to the tree's own grid, whose
-  // tracks depend on its content, so their place is measured rather than repeated.
+  // Align the quota values with the machine stats measured in the tree's grid.
   let listpane = $state<HTMLDivElement>(), listEl = $state<HTMLDivElement>(), quotaColumns = $state('');
   let listFromBottom: number | null = null;
   $effect.pre(() => { void sideMode; if (listEl) listFromBottom = listEl.scrollHeight - listEl.clientHeight - listEl.scrollTop; });
@@ -173,20 +173,15 @@
   $effect(() => { updateFavicon(unread); });
   const setHostData = (name: string, data: Sessions): void => { hostData = { ...hostData, [name]: data }; };
   async function refreshHostSessions(host: Host): Promise<void> {
-    try { host.lastRaw = ''; setHostData(host.name, parseSessions(await api(host.url, '/api/sessions'))); }
+    try { host.lastRaw = ''; host.etag = ''; setHostData(host.name, parseSessions(await api(host.url, '/api/sessions'))); }
     catch { void poll(host); }
   }
+  function markHostOk(h: Host): number { const okAt = Date.now(); lastOkAt.set(h.name, okAt); if (!h.connected) h.connected = true; if (h.fails !== 0) h.fails = 0; if (h.error !== null) h.error = null; return okAt; }
+  function recordHostError(h: Host, e: unknown): void { h.fails++; h.error = errorMessage(e); if (isHostFailed(h)) metrics.invalidate(h); }
   function applyPollData(h: Host, data: Sessions): void {
-    const okAt = Date.now();
-    const raw = JSON.stringify(data);
-    const changed = raw !== h.lastRaw || h.error !== null || !h.connected;
-    lastOkAt.set(h.name, okAt);
-    if (!h.connected) h.connected = true;
-    if (h.fails !== 0) h.fails = 0;
-    if (h.error !== null) h.error = null;
+    const raw = JSON.stringify(data), changed = raw !== h.lastRaw || h.error !== null || !h.connected, okAt = markHostOk(h);
     if (changed) {
-      h.lastRaw = raw; h.savedAt = okAt;
-      now = okAt;
+      h.lastRaw = raw; h.savedAt = okAt; now = okAt;
       setHostData(h.name, data);
       saveCachedSessions(h.name, data, okAt);
     }
@@ -194,7 +189,8 @@
     const openSession = data.sessions.find((s) => s.pane === selected?.pane);
     if (openSession?.unseen) markSeen(h, openSession.pane);
   }
-  const pollInterval = (h: Host): number => h.error ? backoffMs(h.fails) : sessionPollInterval({ listVisible, focused, hasActive: selected?.host.name === h.name });
+  const pollInterval = (h: Host): number => h.error ? backoffMs(h.fails) : sessionPollInterval({ listVisible, focused, hasActive: selected?.host.name === h.name, anyBusy: hasActiveSessions(hostData[h.name]?.sessions) });
+  function applyPollResult(h: Host, res: { data: Sessions | null; etag: string }): void { h.etag = res.etag; if (res.data) applyPollData(h, res.data); else markHostOk(h); }
   async function poll(h: Host): Promise<void> {
     clearTimeout(h.timer); h.timer = undefined;
     if (stopped || document.hidden || h.polling) return;
@@ -202,25 +198,12 @@
     const revision = h.mutation;
     try {
       const active = touch || navigator.maxTouchPoints > 0 || document.hasFocus();
-      const data = parseSessions(await api(h.url, active ? '/api/sessions?active=1' : '/api/sessions'));
-      if (!stopped && revision === h.mutation) applyPollData(h, data);
-    } catch (e) { if (!stopped && revision === h.mutation) { h.fails++; h.error = errorMessage(e); } }
+      const res = await fetchHostSessions(h.url, h.connected ? h.etag : '', active);
+      if (!stopped && revision === h.mutation) applyPollResult(h, res);
+    } catch (e) { if (!stopped && revision === h.mutation) recordHostError(h, e); }
     finally { h.polling = false; }
     void lookupTailnet();
     if (!stopped && !document.hidden) h.timer = setTimeout(() => { void poll(h); }, pollInterval(h));
-  }
-  // Load history: one full hour on first contact, then only new 5 s samples.
-  // Paused while hidden or while a phone shows a terminal over the list.
-  async function pollMetrics(h: Host): Promise<void> {
-    clearTimeout(h.metricsTimer); h.metricsTimer = undefined;
-    if (stopped || document.hidden || h.metricsBusy || !statsVisible) return;
-    h.metricsBusy = true;
-    try {
-      const next = parseMetrics(await api(h.url, `/api/metrics?since=${hostMetrics[h.name]?.samples.at(-1)?.seq ?? 0}`));
-      if (!stopped) hostMetrics = { ...hostMetrics, [h.name]: merge(hostMetrics[h.name] ?? null, next) };
-    } catch { /* host status is reported by session polling */ }
-    finally { h.metricsBusy = false; }
-    if (!stopped && !document.hidden && statsVisible) h.metricsTimer = setTimeout(() => { void pollMetrics(h); }, h.error ? backoffMs(h.fails) : metricsPollInterval(focused));
   }
   async function lookupTailnet(): Promise<void> {
     if (stopped || Date.now() - tailnetAt < 15000 || !hosts.some((h) => h.error)) return;
@@ -308,7 +291,8 @@
     const target = hostData[host.name]?.sessions.find((s) => s.pane === pane);
     if (target && target.unseen) {
       host.mutation++;
-      host.lastRaw = '';
+      // An optimistic read changes the local list even if /api/seen fails.
+      host.lastRaw = ''; host.etag = '';
       setHostData(host.name, { sessions: hostData[host.name]!.sessions.map((s) => (s.pane === pane ? { ...s, unseen: false } : s)) });
     }
     if (!isHostOnline(host)) return;
@@ -328,7 +312,7 @@
     if (next) { warmPanes = touchWarmPanes(warmPanes, next); markSeen(next.host, next.pane); }
     else if (!document.hidden) {
       now = Date.now();
-      hosts.forEach((h) => { void poll(h); void pollMetrics(h); });
+      hosts.forEach((h) => { void poll(h); void metrics.poll(h); });
       void pollQuotas();
     }
   }
@@ -440,6 +424,8 @@
     select({ host: found, pane: route.pane });
   }
   onMount(() => {
+    // Preload the renderer and fonts alongside peer discovery. Detail owns the fallback.
+    if (parseRoute(location.pathname)) void import('./terminal').catch(() => {});
     if (!embed) offerAcPushEnrollment();
     const ctrl = new AbortController();
     const { signal } = ctrl;
@@ -448,19 +434,15 @@
       const wasVisible = listVisible;
       if (wide !== media.matches) cancelTurn();
       wide = media.matches;
-      if (!wasVisible && wide && !document.hidden) {
-        now = Date.now();
-        hosts.forEach((h) => { void pollMetrics(h); });
-        void pollQuotas();
-      }
+      if (!wasVisible && wide && !document.hidden) { now = Date.now(); void pollQuotas(); }
     };
     updateWide();
     media.addEventListener('change', updateWide, { signal });
-    const wake = (): void => { now = Date.now(); scheduleClock(); hosts.forEach((h) => { void poll(h); void pollMetrics(h); }); void pollQuotas(); };
+    const wake = (): void => { now = Date.now(); scheduleClock(); hosts.forEach((h) => { void poll(h); void metrics.poll(h); }); void pollQuotas(); };
     const visibility = (): void => {
       if (document.hidden) {
         stopClock(); stopQuotaTimer();
-        hosts.forEach((h) => { clearTimeout(h.timer); clearTimeout(h.metricsTimer); });
+        hosts.forEach((h) => { clearTimeout(h.timer); metrics.pause(h); });
         releaseAllSticky();
       } else { wake(); }
     };
@@ -470,7 +452,7 @@
     };
     document.addEventListener('visibilitychange', visibility, { signal });
     document.addEventListener('keydown', keydown, { signal });
-    window.addEventListener('pagehide', releaseAllSticky, { signal });
+    window.addEventListener('pagehide', () => { hosts.forEach((h) => { metrics.pause(h); }); releaseAllSticky(); }, { signal });
     window.addEventListener('pageshow', (e) => { if (e.persisted) wake(); }, { signal });
     window.addEventListener('focus', () => { focused = true; if (!document.hidden) wake(); }, { signal });
     window.addEventListener('blur', () => { focused = false; }, { signal });
@@ -494,7 +476,7 @@
     })();
     return () => {
       stopped = true; cancelTurn(); clearTimeout(moveErrorTimer); stopClock(); stopQuotaTimer();
-      hosts.forEach((h) => { clearTimeout(h.timer); clearTimeout(h.metricsTimer); });
+      hosts.forEach((h) => { clearTimeout(h.timer); metrics.pause(h); });
       ctrl.abort(); detachViewport();
     };
   });
@@ -516,7 +498,7 @@
         {#snippet machineStats(peer)}
           {@const host = hosts.find((h) => h.name === peer.name)}
           {#if host && sideMode !== 'rail'}
-            {#each [['CPU', 'cpu'], ['GPU', 'gpu'], ['MEM', 'mem']] as const as [label, key] (key)}<Spark {label} {key} now={metricsNow} showLabel={true} metrics={hostMetrics[host.name] ?? null} stale={!isHostOnline(host)} />{/each}
+            <MachineStats now={metricsNow} metrics={metrics.readings.get(host.name) ?? null} stale={!isHostOnline(host)} />
           {/if}
         {/snippet}
         {#snippet machineStatus(peer)}

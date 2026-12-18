@@ -31,35 +31,25 @@ pub fn cases() -> Result {
     };
     let base = commit("src/code.rs", "docs/input.md")?;
     let code = commit("src/new.rs", "code")?;
+    // The only referenced path sorts between two independent notes.
+    fs::create_dir(dir.join("docs"))?;
+    fs::write(dir.join("docs/a.md"), "text")?;
     let docs = commit("docs/plain notes.md", "text")?;
     let input = commit("docs/input.md", "contract")?;
     let spec = commit("crates/ac-cli/src/docs/spec/Rules.lean", "rules")?;
     let toolchain = commit("lean-toolchain", "toolchain")?;
     let other = commit("crates/ac-cli/src/docs/spec/readme.txt", "other")?;
     let tree = git(&["rev-parse", "HEAD^{tree}"])?;
-    let pull =
-        |draft, a: &str, b: &str| classify(dir, "pull_request", draft, a, b, Proof::default());
+    let pull = |draft, a: &str, b: &str| classify(dir, "pull_request", draft, a, b, false);
     assert_eq!(pull(true, &base, &code)["run"], false);
     assert_eq!(pull(false, &base, &code)["profile"], "full");
     assert_eq!(pull(false, &code, &docs)["profile"], "docs-only");
-    assert_eq!(pull(false, &docs, &input)["profile"], "full");
+    assert_eq!(pull(false, &code, &input)["profile"], "full");
     assert_eq!(pull(false, &code, &code)["profile"], "full");
     assert_eq!(pull(false, &input, &docs)["profile"], "full");
     assert_eq!(pull(false, "bad", &docs)["profile"], "full");
     assert_eq!(pull(false, &input, &spec)["seed"], false);
-    let push = |a: &str, b: &str, verified| {
-        classify(
-            dir,
-            "push",
-            false,
-            a,
-            b,
-            Proof {
-                green: verified,
-                same: true,
-            },
-        )
-    };
+    let push = |a: &str, b: &str, verified| classify(dir, "push", false, a, b, verified);
     assert_eq!(
         push(&base, &code, true),
         json!({"profile":"full","run":false,"skip":true,"seed":false})
@@ -68,19 +58,33 @@ pub fn cases() -> Result {
     assert_eq!(push(&spec, &toolchain, true)["seed"], true);
     assert_eq!(push(&toolchain, &other, true)["seed"], false);
     assert_eq!(push(&base, &spec, false)["seed"], false);
-    assert_eq!(push(&code, &docs, false)["profile"], "full");
+    assert_eq!(
+        push(&code, &docs, false),
+        json!({"profile":"full","run":true,"skip":false,"seed":false})
+    );
     assert_eq!(push("unknown", &other, true)["seed"], true);
-    let marked = json!({"name":"Scope self-test (seed Lean)","conclusion":"success"});
+    let step = |name: &str| json!({"name":name,"status":"completed","conclusion":"success"});
+    let marked = step("Scope self-test (seed Lean)");
     let mut response = json!({"total_count":1,"jobs":[{"name":"plan","run_id":8,
-        "run_attempt":1,"head_sha":spec,"conclusion":"success","steps":[marked]}]});
+        "run_attempt":1,"head_sha":spec,"status":"completed","conclusion":"success","steps":[marked]}]});
     assert!(requested(&response, 8, &spec)?);
     assert!(requested(&response, 9, &spec).is_err());
     assert!(requested(&response, 8, &code).is_err());
+    response["total_count"] = json!(2);
+    assert!(requested(&response, 8, &spec).is_err());
+    response["total_count"] = json!(1);
+    response["jobs"][0]["status"] = json!("in_progress");
+    assert!(requested(&response, 8, &spec).is_err());
+    response["jobs"][0]["status"] = json!("completed");
+    let failed =
+        json!({"name":"Scope self-test (seed Lean)","status":"completed","conclusion":"failure"});
     for steps in [
         json!([]),
-        json!([{"name":"Scope self-test","conclusion":"success"}]),
-        json!([{"name":"Scope self-test (seed Lean)","conclusion":"failure"}]),
+        json!([step("Scope self-test")]),
+        json!([failed]),
+        json!([{"name":"Scope self-test (seed Lean)","status":"in_progress","conclusion":"success"}]),
         json!([marked, marked]),
+        json!([marked, failed]),
     ] {
         response["jobs"][0]["steps"] = steps;
         assert!(!requested(&response, 8, &spec)?);
@@ -88,44 +92,62 @@ pub fn cases() -> Result {
     response["jobs"][0]["run_attempt"] = json!(2);
     assert!(requested(&response, 8, &spec).is_err());
     let verify = |id: u64, number: u64, result: &str| {
-        json!({"name":"Verify","head_sha":code,"id":id,"status":"completed",
+        json!({"name":"Verify","event":"pull_request","head_sha":code,"id":id,"run_attempt":1,"status":"completed",
             "conclusion":result,"pull_requests":[{"number":number}]})
     };
     let green = verify(1, 7, "success");
     let failed = verify(2, 7, "failure");
     let foreign = verify(3, 8, "success");
-    let probe = |runs: Value, seen: &str, stamp: &str| {
-        let evidence = proof(&other, &base, &tree, |path| {
+    let read = |page: Value, attempt: u64, seen: &str, stamp: &str| {
+        proof(&other, &base, &tree, |path| {
             if path.starts_with("pulls?") {
                 Ok(
                     json!([{"number":7,"merge_commit_sha":other,"merged_at":"now","base":{"ref":"main"},"head":{"sha":code}}]),
                 )
             } else if path.starts_with("actions/workflows/verify.yml/runs?") {
-                Ok(json!({"workflow_runs":runs}))
+                Ok(page.clone())
             } else if path == "actions/runs/1/jobs?per_page=100"
                 || path == "actions/runs/3/jobs?per_page=100"
             {
-                let recorded = if path.starts_with("actions/runs/3/") {
-                    format!("Record tree for PR #8 base {base} merge {other}")
+                let (id, recorded) = if path.starts_with("actions/runs/3/") {
+                    (
+                        3,
+                        format!("Record tree for PR #8 base {base} merge {other}"),
+                    )
                 } else {
-                    stamp.to_owned()
+                    (1, stamp.to_owned())
                 };
                 Ok(
-                    json!({"jobs":[{"name":"verify","conclusion":"success","steps":[
-                        {"name":format!("Verified tree {seen}"),"conclusion":"success"},
-                        {"name":recorded,"conclusion":"success"}
+                    json!({"total_count":1,"jobs":[{"name":"verify","conclusion":"success",
+                        "run_id":id,"status":"completed",
+                        "run_attempt":attempt,"head_sha":code,"steps":[
+                        step(&format!("Verified tree {seen}")),step(&recorded)
                     ]}]}),
                 )
             } else {
                 Err("Unexpected GitHub call".into())
             }
-        })?;
-        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(
-            classify(dir, "push", false, &base, &other, evidence)["skip"] == true,
-        )
+        })
     };
+    let page =
+        |runs: Value| json!({"total_count":runs.as_array().unwrap().len(),"workflow_runs":runs});
+    let probe = |runs, seen: &str, stamp: &str| read(page(runs), 1, seen, stamp);
     let stamp = format!("Record tree for PR #7 base {base} merge {other}");
     assert!(probe(json!([green]), &tree, &stamp)?);
+    let partial = json!({"total_count":2,"workflow_runs":[green]});
+    assert!(read(partial, 1, &tree, &stamp).is_err());
+    for key in ["id", "name", "head_sha", "event"] {
+        let mut incomplete = failed.clone();
+        incomplete.as_object_mut().unwrap().remove(key);
+        assert!(probe(json!([incomplete, green]), &tree, &stamp).is_err());
+    }
+    for id in [0, 1] {
+        assert!(probe(json!([verify(id, 7, "failure"), green]), &tree, &stamp).is_err());
+    }
+    let mut rerun = green.clone();
+    rerun["run_attempt"] = json!(2);
+    assert!(probe(json!([rerun]), &tree, &stamp).is_err());
+    assert!(read(page(json!([rerun])), 2, &tree, &stamp)?);
     assert!(!probe(json!([green]), &base, &stamp)?);
     assert!(!probe(json!([green]), "", &stamp)?);
     assert!(!probe(json!([green, failed]), &tree, &stamp)?);
@@ -136,10 +158,17 @@ pub fn cases() -> Result {
     assert!(!probe(json!([green, pending, foreign]), &tree, &stamp)?);
     pending["pull_requests"] = json!([]);
     assert!(!probe(json!([green, pending]), &tree, &stamp)?);
+    pending["pull_requests"] = json!([{}]);
+    assert!(!probe(json!([green, pending]), &tree, &stamp)?);
     assert!(probe(json!([foreign, green]), &tree, &stamp)?);
     assert!(!probe(json!([green]), &tree, "")?);
     assert!(!probe(json!([green]), &tree, &stamp.replace("#7", "#8"))?);
     assert!(!probe(json!([green]), &tree, &stamp.replace(&base, &code))?);
+    assert!(!probe(
+        json!([green]),
+        &tree,
+        &stamp.replace(&other, &"A".repeat(40))
+    )?);
     let mut detached = green.clone();
     detached["pull_requests"] = json!([]);
     assert!(probe(json!([detached]), &tree, &stamp)?);

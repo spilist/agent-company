@@ -5,8 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use tiny_http::{HTTPVersion, Header, Request, TestRequest};
 
-use super::super::http_util::{board_origin, header};
-use super::super::routes::new_view_key;
+use super::super::http_util::{board_origin, header, new_view_key};
 use super::super::scan::ScanCache;
 use super::super::seen::IdleSettle;
 use super::super::{Config, Http, peer};
@@ -195,6 +194,7 @@ fn no_other_origin_or_path_is_opened_to_the_board() {
         ("/vendor/inconsolata-3.5.1/OFL.txt", "https://board.example"),
         ("/assets/Regular-abc.woff2", "https://board.example"),
         ("/api/sessions", "https://board.example"),
+        ("/api/metrics?since=0", "https://board.example"),
         ("/", "https://board.example"),
     ] {
         let answer = get(&http, path, &[("Origin", origin)]);
@@ -246,14 +246,24 @@ fn only_the_embedded_terminal_may_be_framed_and_only_by_the_board() {
     assert!(!embedded.contains("X-Frame-Options"), "{embedded}");
     assert!(!embedded.contains("frame-ancestors 'none'"), "{embedded}");
     // The dashboard, its terminal and file pages and the API keep refusing every frame.
-    for path in ["/", "/t/test/3", "/f/test?file=/tmp/x", "/api/peers", "/embed", "/embedded/t/test/3"] {
+    for path in [
+        "/",
+        "/t/test/3",
+        "/f/test?file=/tmp/x",
+        "/api/peers",
+        "/embed",
+        "/embedded/t/test/3",
+    ] {
         let answer = get(&http, path, &[NAVIGATE]);
         assert!(answer.contains("\r\nX-Frame-Options: DENY\r\n"), "{path}: {answer}");
         assert!(
             answer.contains("\r\nContent-Security-Policy: frame-ancestors 'none'\r\n"),
             "{path}: {answer}"
         );
-        assert!(!answer.contains("frame-ancestors https://board.example"), "{path}: {answer}");
+        assert!(
+            !answer.contains("frame-ancestors https://board.example"),
+            "{path}: {answer}"
+        );
     }
 }
 

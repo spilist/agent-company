@@ -8,6 +8,13 @@ def finished : Phase → Bool
   | .accepted | .cancelled => true
   | _ => false
 
+/-- Terminal phases used by the CLI summary and by its filters on later snapshots. -/
+def finishedPhases : List Phase := phases.filter finished
+
+theorem membership_matches_finished (p : Phase) :
+    p ∈ finishedPhases ↔ finished p = true := by
+  cases p <;> decide
+
 /-- A goal is closed once it has work and all of it is finished. -/
 def goalClosed (work : List Phase) : Bool := !work.isEmpty && work.all finished
 theorem a_goal_closes_exactly_when_it_has_work_and_all_of_it_is_finished (work : List Phase) :
@@ -162,12 +169,17 @@ theorem an_undated_turn_never_comes_before_another (b : Option Nat) : pulseBefor
   cases b <;> rfl
 
 /-- Who holds a turn: the judge, the session of the task's own conversation for its worker (as on
-the waiting list), and nobody named for pickup. -/
-def turnWho (turn : Turn) (judge : String) (session : Option String) : Option String :=
+the waiting list), and the routed session for manual pickup. -/
+def turnWho (manual : Bool) (turn : Turn) (judge : String) (session : Option String) : Option String :=
   match turn with
   | .judge => some judge
   | .worker => session
-  | _ => none
+  | .pickup => if manual then session else none
+  | .none => none
+
+theorem pickup_follows_route_only_when_manual (manual : Bool) (judge holder : String) :
+    turnWho manual .pickup judge (some holder) = some holder ↔ manual = true := by
+  cases manual <;> simp [turnWho]
 
 /-- A session that held the main commission and is no longer among the live main sessions: work
 whose turn it holds waits on a former lead. -/
@@ -224,6 +236,23 @@ inductive WaitEnd where
 def waitEnd : Phase → WaitEnd
   | .waiting => .waiting | .ready => .released
   | .running | .reported => .resumed | .accepted | .cancelled => .ended
+
+/-- The weekly projection and goal closure agree on a terminal receipt. -/
+theorem wait_ends_with_the_task (p : Phase) :
+    waitEnd p = .ended ↔ finished p = true := by cases p <;> decide
+
+/-- Any number of waiting and pickup receipts leave the first stop unchanged.
+Later receipts cannot replace the worker or terminal phase that stopped this wait. -/
+theorem first_stop_of_a_wait (before after : List Phase) (stop : Phase)
+    (pending : ∀ p ∈ before, p = .waiting ∨ p = .ready)
+    (done : stop = .running ∨ stop = .reported ∨ finished stop = true) :
+    (before ++ stop :: after).find? (fun p => waitEnd p == .resumed || waitEnd p == .ended) =
+      some stop := by
+  induction before with
+  | nil => cases stop <;> simp_all [finished, waitEnd]
+  | cons p ps ih =>
+    have tail := ih (fun q h => pending q (by simp [h]))
+    rcases pending p (by simp) with rfl | rfl <;> simpa [waitEnd] using tail
 
 def phaseLabel : Phase → String
   | .ready => "Ready for pickup" | .running => "In progress" | .waiting => "Waiting on a condition"

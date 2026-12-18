@@ -22,13 +22,21 @@ test('commander browses and safely previews repository text on a phone', async (
     await page.getByRole('button', { name: 'Files', exact: true }).click();
     const drawer = page.getByRole('dialog', { name: 'Project files' });
     await drawer.getByRole('button', { name: 'docs/' }).click();
-    await drawer.getByRole('button', { name: 'hello.md' }).click();
-    await expect(drawer.locator('pre')).toHaveText('<script>window.injected=true</script>\nHello');
+    const row = drawer.getByRole('button', { name: 'hello.md' });
+    await expect(row).toBeVisible();
+    const results = page.waitForResponse(r => r.url().includes('/api/repo-files?') && new URL(r.url()).searchParams.get('q') === 'hello');
+    await drawer.getByRole('searchbox').fill('hello');
+    await row.click();
+    await results;
+    await expect(page.getByRole('article').locator('pre')).toHaveText('<script>window.injected=true</script>\nHello');
     expect(await page.evaluate(() => 'injected' in window)).toBe(false);
-    await drawer.getByRole('button', { name: '← Back' }).click();
-    await expect(drawer.getByRole('button', { name: 'hello.md' })).toBeVisible();
+    await page.getByRole('button', { name: '← Files' }).click();
+    await expect(row).toBeFocused();
     await drawer.getByRole('button', { name: 'Close files' }).click();
     await expect(drawer).toHaveCount(0);
+    await page.goForward();
+    await page.getByRole('button', { name: '← Back' }).click();
+    await expect(page.getByRole('button', { name: 'Files', exact: true })).toBeVisible();
   } finally { await f.close(); }
 });
 
@@ -42,12 +50,40 @@ test('repository drawer reads a real file through the workspace server', async (
     await page.getByRole('region', { name: 'ac repository' }).getByRole('link', { name: 'ac', exact: true }).click();
     await page.getByRole('button', { name: 'Files', exact: true }).click();
     const drawer = page.getByRole('dialog', { name: 'Project files' });
-    await drawer.getByRole('button', { name: 'README.md' }).click();
-    await expect(drawer.locator('.markdown')).toContainText('live workspace');
-    await drawer.getByRole('button', { name: 'Source' }).click();
-    await expect(drawer.locator('pre')).toContainText('live workspace');
-    await drawer.getByRole('button', { name: 'Preview' }).click();
-    await expect(drawer.locator('.markdown')).toContainText('live workspace');
+    const start = await page.evaluate(() => performance.timeOrigin);
+    const readme = drawer.getByRole('button', { name: 'README.md' });
+    await readme.click();
+    await expect(page.locator('.reader-stage .markdown')).toContainText('live workspace');
+    await page.getByRole('button', { name: 'Source' }).click();
+    await expect(page.locator('.reader-stage pre')).toContainText('live workspace');
+    await page.getByRole('button', { name: 'Preview' }).click();
+    await expect(page.locator('.reader-stage .markdown')).toContainText('live workspace');
+
+    const guide = page.getByRole('link', { name: 'AGENTS.md', exact: true });
+    const files = page.getByRole('button', { name: '← Files' });
+    const forward = page.getByRole('button', { name: 'Forward', exact: true });
+    await guide.click();
+    await expect(page.locator('.markdown')).toContainText('core operating principles');
+    await files.click();
+    await expect(readme).toBeFocused();
+    await page.goForward();
+    await expect(guide).toBeVisible();
+    await forward.click();
+    await expect(page.locator('.markdown')).toContainText('core operating principles');
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(start);
+
+    // Replace a two-step future with a shorter branch, then start over from Files.
+    await page.getByRole('link', { name: 'Development', exact: true }).click();
+    await expect(page.locator('.markdown')).toContainText('Install rustup');
+    await page.goBack();
+    await page.goBack();
+    await page.getByRole('link', { name: 'live workspace' }).click();
+    await expect(page.locator('.markdown')).toContainText('live SvelteKit workspace');
+    await expect(forward).toBeDisabled();
+    await files.click();
+    await readme.click();
+    await expect(guide).toBeVisible();
+    await expect(forward).toHaveCount(0);
   } finally { await f.close(); }
 });
 
@@ -72,8 +108,8 @@ test('explorer links to overlord for changes in the same tab, and only when over
     await expect(drawer.getByRole('link', { name: '변경사항 보기' })).toHaveAttribute('href', 'https://overlord.test/f/fixture');
     await expect(drawer.getByRole('link', { name: '변경사항 보기' })).not.toHaveAttribute('target', /.*/);
     await drawer.getByRole('button', { name: 'README.md' }).click();
-    await expect(drawer.getByRole('link', { name: '변경사항 보기' })).toBeVisible();
-  } finally { await f.close(); }
+    await expect(page.getByRole('link', { name: '변경사항 보기' })).toBeVisible();
+  } finally { await f.closeRouted(page); }
 });
 
 test('phone search opens a nested image preview', async ({ page }) => {
