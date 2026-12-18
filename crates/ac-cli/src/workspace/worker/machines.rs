@@ -91,6 +91,7 @@ enum Profile {
     Unverified,
     GoLogin,
     Unresolved,
+    Auth,
     Keyless,
     Unchosen,
 }
@@ -118,6 +119,7 @@ pub(super) fn survey(base: &str) -> Result<(Survey, Vec<String>)> {
             Err(e) if e.is::<ac_agents::account::GoLogin>() => Profile::GoLogin,
             Err(e) => match e.downcast_ref::<RouteProblem>() {
                 Some(RouteProblem::Profile) => Profile::Unresolved,
+                Some(RouteProblem::Auth) => Profile::Auth,
                 Some(RouteProblem::Key) => Profile::Keyless,
                 Some(RouteProblem::Unchosen) => Profile::Unchosen,
                 None => Profile::Unverified,

@@ -57,6 +57,7 @@ pub(super) fn availability(
         Profile::Unverified => return "Login unverified",
         Profile::GoLogin => return "Go login",
         Profile::Unresolved => return "Profile not found",
+        Profile::Auth => return "Profile auth unsupported",
         Profile::Keyless => return "Provider key not set",
         Profile::Unchosen => return "Profile not chosen",
     }

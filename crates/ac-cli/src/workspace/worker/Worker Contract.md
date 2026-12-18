@@ -207,7 +207,10 @@ A worker observed Codex 0.177.4 read only the file and refuse `--profile NAME` w
 ac resolves either form because the setting names the profile the person already runs, and leaves a refusal to Codex, whose exit the worker's `status` shows.
 
 A profile keeps the ChatGPT account and its usage reading only when it names no provider or `openai`, and neither `openai_base_url` nor a `[model_providers.openai]` table overrides the address.
-Any other profile is its own account, a digest of the provider ID, its `base_url` and the value of its `env_key` variable, and Overlord has no usage reading for it.
+Any other profile is its own account only when it authenticates with `env_key` and nothing else: the provider is not `openai`, no `forced_login_method` is set, every provider table across the profile file and `config.toml` holds only non-authentication fields, and its `env_key` variable is readable.
+The accepted provider fields are `name`, `base_url`, `env_key`, `env_key_instructions`, `wire_api`, the retry, timeout and support flags, `capabilities` and `model_catalog_url`; `auth`, `aws`, `gateway_oauth`, `experimental_bearer_token`, `requires_openai_auth`, `credential_file`, `http_headers`, `env_http_headers`, `query_params` and any other field are refused before the vault is read.
+Such a profile's account is a digest of its provider ID, its `base_url` and the value of its `env_key` variable, and Overlord has no usage reading for it.
+A profile missing that bound credential binds no account, shows **Profile?** with the authentication reason, and is never selected or started.
 Such a profile starts, automatically or by name, only when an enabled Codex entry of this machine's `worker-agents.json` names that account, which `ac worker list` prints in the same environment.
 Under discovery, with a disabled entry, which is how Skip leaves one, or with a file that cannot be read, it never starts.
 `usageAdmits` in [Admission.lean](../../journal/spec/Rotation/Admission.lean) is that rule for the selector and the board, and `namedAdmits`, defined through it, for a named start; both leave `quotaAdmits` and the Go fallback as they were.
@@ -437,7 +440,7 @@ When upgrading, update the controller before importing surveys with this optiona
 Blank cells have neither a current profile observation nor a delivery.
 A machine heading opens its check time and missing executables, including CLIs absent everywhere.
 **Missing** means the worker could not find the CLI on its PATH or in the login shell.
-**Profile?** means the [CLI profile](#cli-profile) set on that machine cannot be read, or that the machine has profiles and names none, and **Key?** that its provider key is not readable in that machine's vault.
+**Profile?** means the [CLI profile](#cli-profile) set on that machine cannot be read or uses an authentication method other than `env_key`, or that the machine has profiles and names none, and **Key?** that its provider key is not readable in that machine's vault.
 **Not allowed** means another provider bills the profile, so ac cannot read its usage, and no enabled entry of that machine's allowlist names its account.
 The API's `availability` names each of these states instead of one `Unavailable`.
 A status with a profile also shows its name and provider ID, and the reason when its usage cannot be read.
@@ -543,7 +546,7 @@ It returns a host name, source time in epoch milliseconds, CLI facts without pat
 A configured [CLI profile](#cli-profile) adds `route`: its name and provider ID, both limited to 64 letters, digits, `_`, `.` and `-`, whether the CLI's own usage reading applies and whether that host's allowlist names the account.
 No address, key, variable name or account ID is included.
 The controller honours `route` only for a CLI whose registry row declares a profile argument, so the same claim for another CLI still needs that CLI's quota.
-An older controller refuses a survey that carries `route` or one of the profile states `unresolved`, `keyless` and `unchosen`, so upgrade the controller before its peers.
+An older controller refuses a survey that carries `route` or one of the profile states `unresolved`, `auth`, `keyless` and `unchosen`, so upgrade the controller before its peers.
 Keep these readings private.
 The controller reads `STORE/worker-peers.json`, an object keyed by the exact peer names in the controller's Overlord roster.
 Both the key and each survey's host must match.

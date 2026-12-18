@@ -298,6 +298,94 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
 }
 
 #[test]
+fn a_profile_with_unbound_auth_is_neither_listed_nor_selected() {
+    use sha2::{Digest, Sha256};
+    let mut w = Workspace::empty();
+    let root = w.directory.path().to_path_buf();
+    seat_loop::project(&root);
+    fixture(&root);
+    let stand = Overlord::start(&w, vec![]);
+    fs::write(
+        root.join("codex-home/og.config.toml"),
+        "model_provider = \"gate\"\n[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\nexperimental_bearer_token = \"direct-secret-token\"\n",
+    )
+    .unwrap();
+    let digest = Sha256::digest(b"profile\0gate\0https://gate.test/v1\0");
+    let mut old = "codex:".to_owned();
+    for byte in &digest[..10] {
+        old.push_str(&format!("{byte:02x}"));
+    }
+    let entries = json!([{"agent":"codex","account":old,"enabled":true}]);
+    fs::write(root.join("agents.json"), entries.to_string()).unwrap();
+    let denied = row(&root, |_| {});
+    assert_eq!(denied["recognized"], false, "{denied}");
+    assert!(denied["account"].is_null(), "{denied}");
+    let problem = denied["problem"].as_str().unwrap();
+    assert!(
+        problem.contains("authentication method other than env_key"),
+        "{denied}"
+    );
+    assert!(!denied.to_string().contains("direct-secret-token"));
+    let surveyed = reading(&root);
+    assert_eq!(surveyed["profile"], "auth", "{surveyed}");
+    assert!(!surveyed.to_string().contains("direct-secret-token"));
+    w.start();
+    seat_loop::ready_task(&w);
+    let named = |change: &dyn Fn(&mut Command)| {
+        let mut start = ac(&root, &["worker", "start"]);
+        start
+            .arg(&w.store)
+            .arg(&w.endpoint)
+            .arg(w.credential(STARTER))
+            .args(["probe", TASK, "codex", "%1"])
+            .env("AC_REPOSITORIES", root.join("repositories.json"));
+        change(&mut start);
+        let output = start.output().unwrap();
+        (
+            output.status.success(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let nothing_started = |why: &str| {
+        assert!(!stand.requested_window(), "{why}: a window was requested");
+        let slots = ac(&root, &["slot", "list"]).output().unwrap();
+        assert!(
+            !String::from_utf8_lossy(&slots.stdout).contains("probe"),
+            "{why}: a slot is held"
+        );
+    };
+    fs::write(root.join("agents.json"), "[").unwrap();
+    let (started, said) = named(&|_| {});
+    assert!(
+        !started && said.contains("authentication method other than env_key"),
+        "{said}"
+    );
+    nothing_started("the auth refusal");
+    let (_, unmapped) = named(&|c| {
+        c.env_remove("AC_REPOSITORIES");
+    });
+    assert_eq!(
+        unmapped, said,
+        "the auth refusal precedes the checkout lookup"
+    );
+    fs::write(root.join("agents.json"), entries.to_string()).unwrap();
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"pid":77,"started":5,"cwd":root.join("slots/1")}),
+    )]);
+    seat_loop::enable(&w);
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert!(
+        stand.posts(201).is_empty(),
+        "an unbound profile starts nothing"
+    );
+    w.stop();
+}
+
+#[test]
 fn a_named_start_of_an_unreadable_profile_needs_this_hosts_enabled_entry() {
     let mut w = Workspace::empty();
     let root = w.directory.path().to_path_buf();

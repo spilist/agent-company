@@ -4,6 +4,21 @@ use std::path::Path;
 use toml_edit::{DocumentMut, Item};
 
 const OWN: &str = "openai";
+const PROVIDER_FIELDS: &[&str] = &[
+    "name",
+    "base_url",
+    "env_key",
+    "env_key_instructions",
+    "wire_api",
+    "request_max_retries",
+    "stream_max_retries",
+    "stream_idle_timeout_ms",
+    "websocket_connect_timeout_ms",
+    "supports_websockets",
+    "supports_standalone_web_search",
+    "capabilities",
+    "model_catalog_url",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -18,6 +33,7 @@ pub struct Route {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RouteProblem {
     Profile,
+    Auth,
     Key,
     Unchosen,
 }
@@ -26,6 +42,9 @@ impl std::fmt::Display for RouteProblem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Profile => "The configured CLI profile was not found or cannot be read",
+            Self::Auth => {
+                "The configured CLI profile uses an authentication method other than env_key, which ac cannot bind to an account"
+            }
             Self::Key => {
                 "The profile's provider key is not readable in this machine's ac vault: import a .env that sets its variable with `ac vault import ac worker-<CLI>` here, on one line, bare or in plain quotes without a backslash"
             }
@@ -133,20 +152,27 @@ pub(super) fn resolve(
     if !label(provider) {
         return Err(RouteProblem::Profile.into());
     }
+    if provider == OWN || setting("forced_login_method").is_some() {
+        return Err(RouteProblem::Auth.into());
+    }
+    for table in &tables {
+        let table = table.as_table_like().ok_or(RouteProblem::Auth)?;
+        if table.iter().any(|(key, _)| !PROVIDER_FIELDS.contains(&key)) {
+            return Err(RouteProblem::Auth.into());
+        }
+    }
     let address = text(field("base_url"))?.or(address).unwrap_or_default();
     let mut billed = format!("profile\0{provider}\0{address}\0").into_bytes();
-    let mut secret = None;
-    if let Some(variable) = text(field("env_key"))? {
-        if !shell::variable(variable) {
-            return Err(RouteProblem::Profile.into());
-        }
-        let value = lookup(variable)
-            .filter(|v| !v.is_empty())
-            .ok_or(RouteProblem::Key)?;
-        billed.extend_from_slice(value.as_bytes());
-        route.key = Some(variable.into());
-        secret = Some((variable.to_owned(), value));
+    let variable = text(field("env_key"))?.ok_or(RouteProblem::Auth)?;
+    if !shell::variable(variable) {
+        return Err(RouteProblem::Profile.into());
     }
+    let value = lookup(variable)
+        .filter(|v| !v.is_empty())
+        .ok_or(RouteProblem::Key)?;
+    billed.extend_from_slice(value.as_bytes());
+    route.key = Some(variable.into());
+    let secret = Some((variable.to_owned(), value));
     Ok(Resolved {
         route,
         billed: Some(billed),

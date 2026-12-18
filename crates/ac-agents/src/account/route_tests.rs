@@ -20,7 +20,11 @@ fn write(home: &Path, file: &str, text: &str) {
 }
 
 fn read(home: &Path, profile: &str) -> Result<Identity> {
-    read_identity("codex", home, None, Some(profile), &no_keys)
+    read_identity("codex", home, None, Some(profile), &test_key)
+}
+
+fn test_key(_: &Path, _: &str, _: &str) -> Option<String> {
+    Some("gate-key".into())
 }
 
 fn problem(result: Result<Identity>) -> Option<RouteProblem> {
@@ -65,7 +69,8 @@ fn a_profile_with_another_provider_is_its_own_account() {
     assert!(own.route.as_ref().unwrap().readable);
     assert_eq!(own.route.unwrap().provider, "openai");
 
-    let gate = "[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\n";
+    let gate =
+        "[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n";
     write(home, "config.toml", gate);
     write(home, "og.config.toml", "model_provider = \"gate\"\n");
     let layered = read(home, "og").unwrap();
@@ -88,7 +93,7 @@ fn a_profile_with_another_provider_is_its_own_account() {
     write(
         home,
         "config.toml",
-        "[model_providers.gate]\nbase_url = \"https://elsewhere.test/v1\"\n",
+        "[model_providers.gate]\nbase_url = \"https://elsewhere.test/v1\"\nenv_key = \"GATE_KEY\"\n",
     );
     assert_ne!(read(home, "og").unwrap().account, layered.account);
 
@@ -114,9 +119,7 @@ fn a_profile_with_another_provider_is_its_own_account() {
         "og.config.toml",
         "openai_base_url = \"http://127.0.0.1:10100/v1\"\n",
     );
-    let proxied = read(home, "og").unwrap();
-    assert_ne!(proxied.account, OWN);
-    assert!(!proxied.route.unwrap().readable);
+    assert_eq!(problem(read(home, "og")), Some(RouteProblem::Auth));
 
     write(home, "config.toml", gate);
     write(home, "og.config.toml", "model_provider = \"gate\"\n");
@@ -131,15 +134,15 @@ fn a_profile_with_another_provider_is_its_own_account() {
         route: layered.route,
         own_sign_in_chosen: false,
     };
-    binding.verify(&no_keys).unwrap();
+    binding.verify(&test_key).unwrap();
     assert!(serde_json::to_string(&binding).unwrap().contains("\"og\""));
     write(home, "og.config.toml", "model = \"other\"\n");
     assert!(
-        binding.verify(&no_keys).is_err(),
+        binding.verify(&test_key).is_err(),
         "the default sign-in is another account"
     );
     std::fs::remove_file(home.join(".codex/og.config.toml")).unwrap();
-    assert!(binding.verify(&no_keys).is_err());
+    assert!(binding.verify(&test_key).is_err());
 }
 
 #[test]
@@ -181,6 +184,165 @@ fn the_provider_key_identifies_the_account_and_is_only_named() {
     assert!(
         with(Some("x")).is_err(),
         "a key variable has a variable's name"
+    );
+}
+
+#[test]
+fn a_profile_auth_must_be_bound_to_an_env_key() {
+    let dir = home();
+    let home = dir.path();
+    let codex = home.join(".codex");
+    let env =
+        "[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n";
+    let profile = "model_provider = \"gate\"\n";
+    let rejects = |label: &str, base: &str, layer: &str| {
+        std::fs::remove_file(codex.join("config.toml")).ok();
+        std::fs::remove_file(codex.join("og.config.toml")).ok();
+        if !base.is_empty() {
+            write(home, "config.toml", base);
+        }
+        if !layer.is_empty() {
+            write(home, "og.config.toml", layer);
+        }
+        let asked = std::cell::Cell::new(0);
+        let error = route::resolve(&codex, "og", &|_| {
+            asked.set(asked.get() + 1);
+            Some("secret-value".into())
+        })
+        .err()
+        .unwrap();
+        assert_eq!(
+            error.downcast_ref::<RouteProblem>(),
+            Some(&RouteProblem::Auth),
+            "{label}"
+        );
+        assert_eq!(asked.get(), 0, "{label}: lookup called");
+        assert!(!error.to_string().contains("secret"));
+    };
+    rejects(
+        "no env_key",
+        "[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\n",
+        profile,
+    );
+    rejects(
+        "bearer token",
+        "",
+        &format!("{profile}{env}experimental_bearer_token = \"secret-value\"\n"),
+    );
+    rejects(
+        "auth command",
+        "",
+        &format!(
+            "{profile}{env}[model_providers.gate.auth]\ncommand = \"secret-helper\"\nargs = [\"secret-value\"]\n"
+        ),
+    );
+    rejects(
+        "aws",
+        "",
+        &format!("{profile}{env}[model_providers.gate.aws]\nprofile = \"secret-profile\"\n"),
+    );
+    rejects(
+        "gateway oauth",
+        "",
+        &format!(
+            "{profile}{env}[model_providers.gate.gateway_oauth]\ntoken_url = \"https://secret.example/token\"\nclient_id = \"secret-client\"\n"
+        ),
+    );
+    rejects(
+        "requires_openai_auth",
+        "",
+        &format!("{profile}{env}requires_openai_auth = true\n"),
+    );
+    rejects(
+        "credential_file",
+        "",
+        &format!("{profile}{env}credential_file = \"/secret/credentials.json\"\n"),
+    );
+    rejects(
+        "query params",
+        "",
+        &format!("{profile}{env}query_params = {{ token = \"secret-value\" }}\n"),
+    );
+    rejects(
+        "http headers",
+        "",
+        &format!("{profile}{env}http_headers = {{ Cookie = \"session=secret-value\" }}\n"),
+    );
+    rejects(
+        "env http headers",
+        "",
+        &format!("{profile}{env}env_http_headers = {{ \"X-Custom-Auth\" = \"SECRET_VAR\" }}\n"),
+    );
+    rejects(
+        "unknown field",
+        "",
+        &format!("{profile}{env}future_auth = \"secret-value\"\n"),
+    );
+    rejects(
+        "openai override",
+        "",
+        "model_provider = \"openai\"\n[model_providers.openai]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n",
+    );
+    rejects(
+        "openai base url",
+        "",
+        "model_provider = \"openai\"\nopenai_base_url = \"https://gate.test/v1\"\n[model_providers.openai]\nenv_key = \"GATE_KEY\"\n",
+    );
+    rejects(
+        "forced login method",
+        "",
+        &format!("forced_login_method = \"api\"\n{profile}{env}"),
+    );
+    rejects(
+        "layer key base bearer",
+        "[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nexperimental_bearer_token = \"secret-value\"\n",
+        &format!("{profile}[model_providers.gate]\nenv_key = \"GATE_KEY\"\n"),
+    );
+    rejects(
+        "base key layer bearer",
+        "[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\n",
+        &format!("{profile}[model_providers.gate]\nexperimental_bearer_token = \"secret-value\"\n"),
+    );
+    rejects(
+        "legacy profile merged bearer",
+        "[model_providers.gate]\nbase_url = \"https://gate.test/v1\"\nenv_key = \"GATE_KEY\"\nexperimental_bearer_token = \"secret-value\"\n[profiles.og]\nmodel_provider = \"gate\"\n",
+        "",
+    );
+    std::fs::remove_file(codex.join("config.toml")).ok();
+    std::fs::remove_file(codex.join("og.config.toml")).ok();
+    write(home, "config.toml", env);
+    write(home, "og.config.toml", profile);
+    let first = route::resolve(&codex, "og", &|variable| {
+        assert_eq!(variable, "GATE_KEY");
+        Some("first-key".into())
+    })
+    .unwrap();
+    let second = route::resolve(&codex, "og", &|_| Some("second-key".into())).unwrap();
+    assert_ne!(first.billed, second.billed);
+    let read = read(home, "og").unwrap();
+    let binding = Binding {
+        agent: "codex".into(),
+        account: read.account,
+        home: home.into(),
+        config: None,
+        executable: None,
+        path: None,
+        opencode_db: false,
+        route: read.route,
+        own_sign_in_chosen: false,
+    };
+    binding.verify(&test_key).unwrap();
+    write(
+        home,
+        "og.config.toml",
+        &format!("{profile}{env}experimental_bearer_token = \"secret-value\"\n"),
+    );
+    assert_eq!(
+        binding
+            .verify(&test_key)
+            .unwrap_err()
+            .downcast_ref::<RouteProblem>(),
+        Some(&RouteProblem::Auth)
     );
 }
 
