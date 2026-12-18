@@ -206,7 +206,11 @@ pub fn run(args: &[String]) -> Result<()> {
                 // The owner holds the writer from spawn. EOF also covers death during startup.
                 std::thread::Builder::new().spawn(|| {
                     let read = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-                    std::process::exit(i32::from(read.is_err()));
+                    if read.is_err() {
+                        eprintln!("Could not read the server owner's standard input");
+                        std::process::exit(2);
+                    }
+                    std::process::exit(0);
                 })?;
             }
             server::serve(Path::new(root), Path::new(assets), address, origin)?
