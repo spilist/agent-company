@@ -74,6 +74,16 @@ pub fn worker(name: &str) -> Option<&'static Worker> {
 }
 
 impl Worker {
+    pub fn delivery_supported(&self, database_login: Option<bool>, model: Option<&str>) -> bool {
+        self.name != "opencode"
+            || match database_login {
+                Some(database) => database,
+                None => model.is_none(),
+            }
+    }
+}
+
+impl Worker {
     pub fn start(&self, tree: &Path, prompt: &Path, model: Option<&str>) -> Start {
         let mut start = if let Some(native) = agent(self.name) {
             native.interactive(tree, prompt)
@@ -101,5 +111,26 @@ impl Worker {
             argv,
             env: &[],
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opencode_delivery_requires_standalone_start_mode() {
+        let opencode = worker("opencode").unwrap();
+        assert!(opencode.delivery_supported(Some(true), Some("opencode/free")));
+        assert!(opencode.delivery_supported(Some(true), None));
+        assert!(opencode.delivery_supported(None, None));
+        assert!(!opencode.delivery_supported(Some(false), Some("opencode/free")));
+        assert!(!opencode.delivery_supported(Some(false), None));
+        assert!(!opencode.delivery_supported(None, Some("opencode/free")));
+        assert!(
+            worker("codex")
+                .unwrap()
+                .delivery_supported(None, Some("gpt"))
+        );
     }
 }

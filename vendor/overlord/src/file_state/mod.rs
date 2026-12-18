@@ -10,7 +10,7 @@ pub(crate) mod links;
 mod log;
 mod muse;
 mod opencode;
-pub(crate) use opencode::Terminal;
+pub(crate) use opencode::{PromptServer, Terminal, prompt_server};
 mod parse;
 mod sessions;
 mod tracker;
@@ -20,7 +20,7 @@ mod url_host;
 mod tests;
 
 pub(crate) use activity::{clip_activity, format_activity, short_tool_name};
-pub(crate) use input_box::input_clear;
+pub(crate) use input_box::{input_clear, typed_input};
 pub(crate) use links::sanitize_links;
 pub use overlord_core::RecentLink;
 pub(crate) use parse::request_prefix;

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tiny_http::{Request, Response};
 
 use super::Http;
@@ -83,6 +83,22 @@ impl Http {
         let mut caps = crate::ext::capabilities();
         if let Some(obj) = caps.as_object_mut() {
             obj.insert("voice".into(), Value::Bool(super::voice::voice_available()));
+            let mut delivery = Vec::new();
+            for agent in [
+                crate::procs::Agent::Claude,
+                crate::procs::Agent::Codex,
+                crate::procs::Agent::Muse,
+                crate::procs::Agent::Agy,
+                crate::procs::Agent::Pi,
+            ] {
+                if crate::file_state::typed_input(agent) {
+                    delivery.push(agent.as_str());
+                }
+            }
+            if cfg!(target_os = "linux") {
+                delivery.push("opencode");
+            }
+            obj.insert("delivery".into(), json!(delivery));
         }
         json_resp(200, &caps)
     }

@@ -265,6 +265,28 @@ fn only_an_idle_agent_without_a_pending_question_takes_a_new_message() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn opencode_delivery_distinguishes_a_real_non_standalone_process_from_unknown() {
+    let mut child = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    let mut readable = test_session("%1", Some(procs::Agent::OpenCode), Some("idle"), 10);
+    readable.pid = child.id() as i32;
+    let row = session_json(&readable, &HashMap::new(), &HashSet::new());
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(row["delivery"], "none");
+    let mut unreadable = test_session("%2", Some(procs::Agent::OpenCode), Some("idle"), 10);
+    unreadable.pid = i32::MAX;
+    let row = session_json(&unreadable, &HashMap::new(), &HashSet::new());
+    assert_eq!(row["delivery"], "unknown");
+    let typed = test_session("%3", Some(procs::Agent::Codex), Some("idle"), 10);
+    let row = session_json(&typed, &HashMap::new(), &HashSet::new());
+    assert_eq!(row["delivery"], "typed");
+    let shell = test_session("%4", None, Some("running"), 0);
+    let row = session_json(&shell, &HashMap::new(), &HashSet::new());
+    assert_eq!(row["delivery"], "none");
+}
+
 #[test]
 fn input_is_taken_only_when_the_adapter_reports_it_clear() {
     assert_eq!(input_refusal(Some(true)), None);
