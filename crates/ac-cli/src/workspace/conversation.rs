@@ -146,6 +146,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             supersedes,
             about,
             grounds,
+            rule_changes,
             images,
             evidence_html,
             tailscale,
@@ -171,6 +172,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
             let grounds_text = grounds.clone().unwrap_or_default();
             let image_ids = images.clone().unwrap_or_default();
             let evidence_text = evidence_html.clone().unwrap_or_default();
+            let rule_changes_text = super::rule_changes::question(rule_changes.as_deref())?;
             if grounds_text.len() > 65536 {
                 return Err("Question grounds must contain at most 65536 bytes".into());
             }
@@ -193,6 +195,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                     && stored.affects == *affects
                     && stored.about == *about
                     && stored.grounds == grounds_text
+                    && stored.rule_changes == rule_changes_text
                     && stored.images == image_ids
                     && stored.evidence_html == evidence_text
                     && stored.tailscale == *tailscale;
@@ -237,6 +240,7 @@ pub fn execute(db: &Connection, root: &Path, request: &Request, at: &str) -> Res
                 recorded_at: at.into(),
                 about: about.clone(),
                 grounds: grounds_text,
+                rule_changes: rule_changes_text,
                 images: image_ids,
                 evidence_html: evidence_text,
                 mending: false,

@@ -32,6 +32,9 @@ fn grounds_render_safe_and_mend_holds_the_question_until_a_redo() {
         "**Tailnet** move.\n\n| col | row |\n|---|---|\n| a | b |\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1))"
     );
     ask["images"] = json!([]);
+    ask["rule_changes"] = json!(
+        "| 규칙 | 경우 | 전 | 후 |\n|---|---|---|---|\n| 평가자 자리 | 현재 메인 | 평가 불가 | 평가 가능 |"
+    );
     let posted = w.apply("grounded", "worker-a", ask)["result"].clone();
     let shown = w.show();
     let viewed = shown["questions"]
@@ -52,6 +55,12 @@ fn grounds_render_safe_and_mend_holds_the_question_until_a_redo() {
         "grounds keep formatting: {html}"
     );
     assert!(html.contains("<table"), "grounds keep tables: {html}");
+    assert!(
+        viewed["rule_changes_html"]
+            .as_str()
+            .unwrap()
+            .contains("<table")
+    );
     assert!(!html.contains("<script"), "grounds drop scripts: {html}");
     assert!(
         !html.contains("javascript:"),
