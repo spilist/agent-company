@@ -1,0 +1,288 @@
+//! The reviewer-run record, its comment marker, rendering and result chunking.
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub(crate) const PREFIX: &str = "<!-- ac-reviewer-run ";
+pub(crate) const SUFFIX: &str = " -->";
+pub(crate) const PART_PREFIX: &str = "<!-- ac-reviewer-part ";
+pub(crate) const MAX_COMMENT: usize = 65536;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Tokens {
+    #[serde(default)]
+    pub input: Option<u64>,
+    #[serde(default)]
+    pub read: Option<u64>,
+    #[serde(default)]
+    pub write: Option<u64>,
+    #[serde(default)]
+    pub output: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(crate) struct RunRecord {
+    pub id: String,
+    pub thread: String,
+    pub at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub critique_skill_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit: Option<i32>,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub tokens: Tokens,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result_parts: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted_by: Option<String>,
+    #[serde(default)]
+    pub verified: bool,
+}
+
+fn value(v: &Option<String>) -> &str {
+    v.as_deref().unwrap_or("-")
+}
+fn number(v: Option<u64>) -> String {
+    v.map_or_else(|| "-".into(), |n| n.to_string())
+}
+pub(crate) fn marker(record: &RunRecord) -> String {
+    let json = serde_json::to_string(record)
+        .unwrap_or_default()
+        .replace("-->", "--\\u003e");
+    format!("{PREFIX}{json}{SUFFIX}")
+}
+pub(crate) fn parse_marker(body: &str) -> Option<RunRecord> {
+    let line = body.lines().next()?.trim_end();
+    let json = line.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
+    let mut record: RunRecord = serde_json::from_str(json).ok()?;
+    record.verified = false;
+    Some(record)
+}
+pub(crate) fn header(record: &RunRecord) -> String {
+    format!(
+        "검토자 실행 `{}` · 대원 {} · 프로필 {} · 제공자 {} · 계정 {} · 모델 {} · 세션 {} · 경로 {} · 커밋 {} · 대상 {} · {}ms · 토큰 input {} / read {} / write {} / output {} · 결과 {}바이트/{}조각",
+        record.id,
+        value(&record.agent),
+        value(&record.profile),
+        value(&record.provider),
+        value(&record.account),
+        value(&record.model),
+        value(&record.session),
+        value(&record.path),
+        value(&record.commit),
+        value(&record.subject),
+        record
+            .duration_ms
+            .map_or_else(|| "-".into(), |n| n.to_string()),
+        number(record.tokens.input),
+        number(record.tokens.read),
+        number(record.tokens.write),
+        number(record.tokens.output),
+        number(record.result_bytes),
+        number(record.result_parts),
+    )
+}
+pub(crate) fn header_prefix(record: &RunRecord) -> String {
+    // Used while measuring the first chunk before result_parts is final; same width or wider.
+    let mut probe = record.clone();
+    probe.result_parts = Some(999);
+    header(&probe)
+}
+pub(crate) fn failure_body(record: &RunRecord, stderr: &str) -> String {
+    let mut rec = record.clone();
+    rec.status = if record.status == "timeout" {
+        "timeout".into()
+    } else {
+        "failed".into()
+    };
+    let m = marker(&rec);
+    let h = format!(
+        "**검토자 실행 실패** `{}` · 대원 {} · 프로필 {} · 제공자 {} · 계정 {} · 모델 {} · 세션 {} · 경로 {} · 커밋 {} · 대상 {} · 이유: {}",
+        rec.id,
+        value(&rec.agent),
+        value(&rec.profile),
+        value(&rec.provider),
+        value(&rec.account),
+        value(&rec.model),
+        value(&rec.session),
+        value(&rec.path),
+        value(&rec.commit),
+        value(&rec.subject),
+        value(&rec.reason)
+    );
+    let text = truncate_utf8(stderr.trim(), 4000);
+    if text.is_empty() {
+        format!("{m}\n{h}")
+    } else {
+        format!("{m}\n{h}\n\n```\n{text}\n```")
+    }
+}
+fn truncate_utf8(text: &str, max: usize) -> &str {
+    if text.len() <= max {
+        return text;
+    }
+    let mut cut = max;
+    while cut > 0 && !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    &text[..cut]
+}
+pub(crate) fn chunk_result(result: &str, first: usize, rest: usize) -> Result<Vec<String>, String> {
+    if result.is_empty() || result.trim().is_empty() {
+        return Err("검토자 결과가 비어 있음".into());
+    }
+    if first == 0 || rest == 0 {
+        return Err("댓글 조각 용량이 없음".into());
+    }
+    let bytes = result.as_bytes();
+    let mut chunks = Vec::new();
+    let mut start = 0;
+    while start < bytes.len() {
+        let cap = if chunks.is_empty() { first } else { rest };
+        let mut end = (start + cap).min(bytes.len());
+        while end > start && !result.is_char_boundary(end) {
+            end -= 1;
+        }
+        if end == start {
+            return Err("UTF-8 경계를 넘는 조각 용량".into());
+        }
+        chunks.push(result[start..end].to_owned());
+        start = end;
+    }
+    Ok(chunks)
+}
+pub(crate) fn render_success(
+    record: &RunRecord,
+    result: &str,
+) -> Result<(RunRecord, Vec<String>), String> {
+    let mut rec = record.clone();
+    rec.result_sha256 = Some(crate::storage::digest(result.as_bytes()));
+    rec.result_bytes = Some(result.len() as u64);
+    let marker_probe = {
+        let mut probe = rec.clone();
+        probe.result_parts = Some(999);
+        marker(&probe)
+    };
+    let header_probe = header_prefix(&rec);
+    let first_cap = MAX_COMMENT
+        .checked_sub(marker_probe.len() + 1 + header_probe.len() + 2)
+        .ok_or("첫 댓글 머리글이 64KiB를 넘음")?;
+    let part_reserve = 80;
+    let rest_cap = MAX_COMMENT.saturating_sub(part_reserve + rec.id.len());
+    let chunks = chunk_result(result, first_cap, rest_cap)?;
+    rec.result_parts = Some(chunks.len() as u64);
+    rec.tokens = record.tokens.clone();
+    let m = marker(&rec);
+    let h = header(&rec);
+    let mut bodies = Vec::with_capacity(chunks.len());
+    let first = format!("{m}\n{h}\n\n{}", chunks[0]);
+    if first.len() > MAX_COMMENT {
+        return Err("첫 댓글 본문이 64KiB를 넘음".into());
+    }
+    bodies.push(first);
+    for (index, chunk) in chunks.iter().enumerate().skip(1) {
+        let part = format!(
+            "{PART_PREFIX}{} {}/{} -->\n{chunk}",
+            rec.id,
+            index + 1,
+            chunks.len()
+        );
+        if part.len() > MAX_COMMENT {
+            return Err("댓글 조각이 64KiB를 넘음".into());
+        }
+        bodies.push(part);
+    }
+    Ok((rec, bodies))
+}
+pub(crate) fn merge_records(
+    ledger: Vec<RunRecord>,
+    comments: &[super::super::super::types::Comment],
+    limit: usize,
+) -> Vec<RunRecord> {
+    use std::collections::HashMap;
+    let mut by_id: HashMap<String, RunRecord> = HashMap::new();
+    for mut record in ledger {
+        record.verified = true;
+        by_id.insert(record.id.clone(), record);
+    }
+    let present: std::collections::HashSet<String> =
+        comments.iter().map(|c| c.id.clone()).collect();
+    for comment in comments {
+        if let Some(mut parsed) = parse_marker(&comment.body) {
+            parsed.comment = Some(comment.id.clone());
+            parsed.thread = comment.thread.clone();
+            parsed.posted_by = Some(comment.actor.clone());
+            parsed.verified = false;
+            if let Some(saved) = by_id.get(&parsed.id) {
+                let mut merged = saved.clone();
+                merged.posted_by = parsed.posted_by;
+                if merged.comment.is_none() {
+                    merged.comment = parsed.comment;
+                }
+                by_id.insert(parsed.id.clone(), merged);
+            } else {
+                by_id.insert(parsed.id.clone(), parsed);
+            }
+        }
+    }
+    let mut records: Vec<RunRecord> = by_id.into_values().collect();
+    for rec in &mut records {
+        if rec.verified
+            && rec.status == "succeeded"
+            && let (Some(parts), Some(main)) = (rec.result_parts, rec.comment.as_ref())
+            && parts > 1
+            && present.contains(main)
+            && (2..=parts).any(|i| !present.contains(&format!("{main}-p{i}")))
+        {
+            rec.status = "failed".into();
+            rec.reason = Some("결과 조각 누락".into());
+            rec.verified = false;
+        }
+    }
+    records.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| b.id.cmp(&a.id)));
+    records.truncate(limit);
+    records
+}
+pub(crate) fn record_json(record: &RunRecord, result: Option<&str>, context: String) -> Value {
+    let mut out = serde_json::to_value(record).unwrap_or(Value::Null);
+    out["context"] = Value::String(context);
+    if let Some(result) = result {
+        out["result"] = Value::String(result.to_owned());
+    }
+    out["receipt"] = if record.status == "succeeded" {
+        record.comment.clone().map_or(Value::Null, Value::String)
+    } else {
+        Value::Null
+    };
+    out
+}

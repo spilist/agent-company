@@ -88,6 +88,16 @@ type BoardJournal = Omit<Journal, 'entries' | 'missions'> & {
   missions: { id: string; revisions: { title: string }[] }[];
 };
 
+export interface ReviewerRun {
+  id: string; thread: string; at: number; comment?: string | null;
+  agent?: string | null; profile?: string | null; provider?: string | null; account?: string | null;
+  model?: string | null; session?: string | null; path?: string | null; commit?: string | null;
+  subject?: string | null; prompt_sha256?: string | null; critique_skill_sha256?: string | null;
+  duration_ms?: number | null; exit?: number | null; status: string; reason?: string | null;
+  tokens?: { input?: number | null; read?: number | null; write?: number | null; output?: number | null };
+  result_sha256?: string | null; result_bytes?: number | null; result_parts?: number | null;
+  posted_by?: string | null; verified?: boolean;
+}
 export interface Workspace {
   read_publications?: string[];
   waiting?: BoardWait[];
@@ -98,6 +108,7 @@ export interface Workspace {
   perf?: { history?: InstallSample[]; level: 'ok' | 'attention' | 'unknown'; summary: string; rev: string | null; ms: number | null; prev_ms: number | null; ratio: number | null; stale: boolean };
   installed?: Installed | null;
   schedules?: Schedule[];
+  reviewers?: ReviewerRun[];
   threads: Thread[]; goals: Goal[]; boards: { list: Whiteboard[]; no_area: { goals: number; threads: number } }; links: { group: string; repository: string | null; title: string; text: string; board: string | null; page: string | null; path: string | null }[]; repositories: Repository[]; comments: Comment[]; wiki: { proposals: Proposal[]; publications: Publication[]; owed: OwedWiki[]; decisions_made: DecisionMade[]; report_reviews?: ReportReview[] };
   terminal_openings?: TerminalOpening[];
   promises?: PromiseRecord[];
@@ -129,6 +140,7 @@ export interface Listing {
   journal: { tasks: (Pick<Task, 'id' | 'mission'> & { revisions: Pick<TaskRevision, 'title'>[] })[]; missions: BoardJournal['missions'] };
   wiki: { publications: Pick<Publication, 'id' | 'title' | 'state'>[] };
   seat?: Workspace['seat'];
+  reviewers?: ReviewerRun[];
   push_decisions?: number | null; push_delivery?: Workspace['push_delivery'];
 }
 /** The first read of a phone: the decisions waiting for the viewer, the boards and only the rows

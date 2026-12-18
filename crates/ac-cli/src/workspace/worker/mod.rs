@@ -78,6 +78,7 @@ mod pass;
 use pass::pass;
 pub(super) mod resume;
 mod resume_unreachable;
+pub(crate) mod reviewer;
 mod rotation;
 pub mod rotation_generated;
 pub(super) mod seat;
@@ -181,7 +182,11 @@ fn start(
         (None, model)
     };
     let named = match &selected {
-        None if ac_agents::account::start_binds_its_login(requested)? => {
+        None if ac_agents::account::start_binds_its_login_with(
+            requested,
+            &crate::workspace::settings::worker_setting,
+        )? =>
+        {
             Some(rotation::named_binding(requested)?)
         }
         _ => None,
@@ -403,6 +408,9 @@ pub fn check(args: &[String]) -> Option<Result<bool>> {
 }
 
 pub fn run(args: &[String]) -> Result<()> {
+    if args.first().map(String::as_str) == Some("reviewer") {
+        return reviewer::run(&args[1..]);
+    }
     let args: Vec<_> = args.iter().map(String::as_str).collect();
     let standing = match args.as_slice() {
         ["list"] => rotation::inventory(),

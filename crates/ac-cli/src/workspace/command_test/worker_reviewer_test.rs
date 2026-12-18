@@ -1,0 +1,263 @@
+use super::*;
+use sha2::{Digest, Sha256};
+use std::os::unix::fs::PermissionsExt;
+
+fn git_at(repo: &Path, args: &[&str]) {
+    let out = Command::new("git").arg("-C").arg(repo).args(["-c","user.name=F","-c","user.email=fixture"]).args(args).output().unwrap();
+    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+struct Fixture {
+    w: Workspace,
+    root: PathBuf,
+    repo: PathBuf,
+    bin: PathBuf,
+    head: String,
+}
+
+const FAKE: &str = r#"printf '%s\n' "$@" > "$HOME/argv.txt"
+env | sort > "$HOME/env.txt"
+mode=$(cat "$HOME/fake-mode" 2>/dev/null || echo ok)
+last=""
+lastarg=""
+for a in "$@"; do lastarg="$a"; done
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--output-last-message" ]; then last="$a"; fi
+  prev="$a"
+done
+p=$(printf '%s' "$lastarg" | sed -n 's/^Read the file \(.*\) and do what it says\.$/\1/p')
+if [ -n "$p" ]; then cp "$p" "$HOME/prompt-seen.txt" 2>/dev/null || true; fi
+case "$mode" in
+  fail) printf 'bad login detail\n' >&2; exit 3;;
+  mutate) printf 'tamper\n' > tampered.txt;;
+  sleep) sleep 5;;
+esac
+model=$(cat "$HOME/fake-model" 2>/dev/null || echo gpt-test)
+printf '%s\n' "{\"type\":\"thread.started\",\"thread_id\":\"thread-test-1\",\"model\":\"$model\"}" '{"type":"item.completed","item":{"type":"agent_message","text":"fake result"}}' '{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":2,"cache_write_input_tokens":1,"output_tokens":5}}'
+if [ -f "$HOME/fake-result" ]; then cat "$HOME/fake-result" > "$last"; else printf 'fake result\n' > "$last"; fi
+printf 'run\n' >> "$HOME/run-count"
+"#;
+
+fn fixture() -> Fixture {
+    let w = Workspace::new();
+    let root = std::fs::canonicalize(w.directory.path()).unwrap();
+    let repo = root.join("repo");
+    let bin = root.join("bin");
+    std::fs::create_dir_all(repo.join(".agents/skills/critique/references")).unwrap();
+    std::fs::create_dir_all(repo.join("src")).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(root.join(".codex")).unwrap();
+    std::fs::write(root.join(".codex/auth.json"), b"{\"tokens\":{\"account_id\":\"account-private\"}}").unwrap();
+    std::fs::write(repo.join(".agents/skills/critique/SKILL.md"), "CRITIQUE-SKILL-MARKER\n").unwrap();
+    std::fs::write(repo.join(".agents/skills/critique/references/adversarial-evidence-review.md"), "REFERENCE-MARKER\n").unwrap();
+    std::fs::write(repo.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
+    let script = format!("{}{}/bin/sh\n{}", "#", "!", FAKE);
+    std::fs::write(bin.join("codex"), script).unwrap();
+    std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
+    git_at(&repo, &["init", "--quiet"]);
+    git_at(&repo, &["add", "."]);
+    git_at(&repo, &["commit", "--quiet", "--message", "First"]);
+    let head = String::from_utf8(Command::new("git").arg("-C").arg(&repo).args(["rev-parse","HEAD"]).output().unwrap().stdout).unwrap().trim().to_owned();
+    std::fs::write(root.join("prompt.md"), "ORIGINALS-MARKER plan and design lens. Use .agents/skills/critique/SKILL.md.\n").unwrap();
+    w.open();
+    Fixture { w, root, repo, bin, head }
+}
+
+fn reviewer(f: &Fixture, args: &[&str]) -> std::process::Output {
+    let prompt = f.root.join("prompt.md");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_ac"));
+    cmd.args(["worker","reviewer", f.w.store.to_str().unwrap(), &f.w.endpoint, f.w.credential("worker-a").to_str().unwrap(), "ws-request-task", prompt.to_str().unwrap()]);
+    cmd.args(args);
+    cmd.env_clear()
+        .env("HOME", &f.root)
+        .env("PATH", format!("{}:/usr/bin:/bin", f.bin.display()))
+        .env("LANG", "C.UTF-8")
+        .env("OPENAI_API_KEY", "parent-openai-secret")
+        .env("ANTHROPIC_API_KEY", "parent-anthropic-secret");
+    cmd.output().unwrap()
+}
+
+fn success_json(out: &std::process::Output) -> Value {
+    let text = String::from_utf8_lossy(&out.stdout);
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("stdout not JSON ({e}): {text}\nstderr: {}", String::from_utf8_lossy(&out.stderr)))
+}
+
+#[test]
+fn a_reviewer_run_records_skill_result_tokens_profile_and_is_idempotent_by_id() {
+    let f = fixture();
+    let commit = format!("commit:{}", f.head);
+    let out = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-fixture-ok"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let run = success_json(&out);
+    assert_eq!(run["status"], "succeeded");
+    assert_eq!(run["receipt"], run["comment"]);
+    assert_eq!(run["comment"], "reviewer-fixture-ok");
+    assert_eq!(run["session"], "thread-test-1");
+    assert_eq!(run["model"], "gpt-test");
+    assert_eq!(run["tokens"]["input"], 10);
+    assert_eq!(run["tokens"]["read"], 2);
+    assert_eq!(run["tokens"]["write"], 1);
+    assert_eq!(run["tokens"]["output"], 5);
+    assert_eq!(run["result"], "fake result");
+    assert_eq!(run["commit"], f.head);
+    assert_eq!(run["profile"], Value::Null);
+    let context = run["context"].as_str().unwrap();
+    assert!(context.contains("reviewer-fixture-ok") && context.contains("codex/gpt-test"), "{context}");
+    let seen = std::fs::read_to_string(f.root.join("prompt-seen.txt")).unwrap();
+    assert!(seen.contains("CRITIQUE-SKILL-MARKER") && seen.contains("REFERENCE-MARKER") && seen.contains("ORIGINALS-MARKER"));
+    let argv = std::fs::read_to_string(f.root.join("argv.txt")).unwrap();
+    for flag in ["exec", "--json", "--sandbox", "read-only", "--output-last-message"] {
+        assert!(argv.contains(flag), "argv missing {flag}: {argv}");
+    }
+    let env: Vec<String> = std::fs::read_to_string(f.root.join("env.txt")).unwrap().lines().map(str::to_owned).collect();
+    assert!(env.iter().any(|line| line.starts_with("HOME=")));
+    assert!(!env.iter().any(|line| line.contains("OPENAI_API_KEY") || line.contains("ANTHROPIC_API_KEY")), "{env:?}");
+    let view = f.w.show();
+    let reviewers = view["reviewers"].as_array().unwrap();
+    let row = reviewers.iter().find(|r| r["id"] == "reviewer-fixture-ok").unwrap();
+    assert_eq!(row["verified"], true);
+    assert_eq!(row["status"], "succeeded");
+    assert_eq!(row["session"], "thread-test-1");
+    assert_eq!(row["model"], "gpt-test");
+    assert_eq!(row["tokens"]["output"], 5);
+    assert!(row["critique_skill_sha256"].as_str().is_some_and(|s| s.len() == 64));
+    let comment = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == "reviewer-fixture-ok").unwrap();
+    assert!(comment["body"].as_str().unwrap().contains("fake result"));
+    assert!(comment["body"].as_str().unwrap().contains("<!-- ac-reviewer-run "));
+    // Reusing the id returns the saved run without spawning another CLI.
+    let again = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-fixture-ok"]);
+    assert!(again.status.success(), "{}", String::from_utf8_lossy(&again.stderr));
+    assert_eq!(success_json(&again)["receipt"], "reviewer-fixture-ok");
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+    // A changed prompt with the same id is refused before spawning.
+    std::fs::write(f.root.join("prompt.md"), "CHANGED-PROMPT-MARKER\n").unwrap();
+    let refused = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-fixture-ok"]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("다른 thread/subject"), "{}", String::from_utf8_lossy(&refused.stderr));
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+}
+
+#[test]
+fn long_results_are_chunked_and_a_missing_continuation_withholds_receipt() {
+    let f = fixture();
+    let mut big = String::new();
+    for i in 0..30000 { big.push_str(if i % 3 == 0 { "가나다" } else { "abc " }); }
+    std::fs::write(f.root.join("fake-result"), &big).unwrap();
+    let commit = format!("commit:{}", f.head);
+    let out = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-long"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let run = success_json(&out);
+    assert_eq!(run["status"], "succeeded");
+    assert_eq!(run["receipt"], "reviewer-long");
+    let parts = run["result_parts"].as_u64().unwrap();
+    assert!(parts >= 2, "{parts}");
+    let view = f.w.show();
+    let mut rebuilt = String::new();
+    for i in 1..=parts {
+        let key = if i == 1 { "reviewer-long".to_owned() } else { format!("reviewer-long-p{i}") };
+        let comment = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == key).unwrap();
+        let body = comment["body"].as_str().unwrap();
+        if i == 1 {
+            rebuilt.push_str(body.split_once("\n\n").unwrap().1);
+        } else {
+            rebuilt.push_str(body.split_once('\n').unwrap().1);
+        }
+    }
+    assert_eq!(rebuilt, big);
+    let sha: String = Sha256::digest(big.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(run["result_sha256"], json!(sha));
+    // A second run whose second part key is occupied fails before returning a receipt.
+    let _ = f.w.apply("reviewer-blocked-p2", "worker-a", json!({"operation":"comment","thread":"ws-request-task","body":"occupied part"}));
+    let failed = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-blocked"]);
+    // The fake result for this run is the same long text; part 2 collides with reviewer-blocked-p2.
+    assert!(!failed.status.success());
+    let failed_json = success_json(&failed);
+    assert_eq!(failed_json["status"], "failed");
+    assert_eq!(failed_json["receipt"], Value::Null);
+    assert!(failed_json["reason"].as_str().unwrap().contains("댓글 조각"));
+    let view = f.w.show();
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-blocked").unwrap();
+    assert_eq!(row["status"], "failed");
+}
+
+#[test]
+fn failures_mutations_timeouts_and_missing_critique_are_recorded_honestly() {
+    let f = fixture();
+    let commit = format!("commit:{}", f.head);
+    std::fs::write(f.root.join("fake-mode"), "fail").unwrap();
+    let out = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap()]);
+    assert!(!out.status.success());
+    let run = success_json(&out);
+    assert_eq!(run["status"], "failed");
+    assert_eq!(run["receipt"], Value::Null);
+    assert!(run["comment"].as_str().is_some());
+    assert!(run["reason"].as_str().unwrap().contains("종료 코드 3"));
+    let view = f.w.show();
+    let failed_id = run["comment"].as_str().unwrap();
+    let comment = view["comments"].as_array().unwrap().iter().find(|c| c["id"] == failed_id).unwrap();
+    assert!(comment["body"].as_str().unwrap().contains("bad login detail"));
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == failed_id).unwrap();
+    assert_eq!(row["verified"], true);
+    assert_eq!(row["status"], "failed");
+    // A forged marker comment is unverified in show.
+    f.w.apply("forged-marker", "worker-a", json!({"operation":"comment","thread":"ws-request-task","body":"<!-- ac-reviewer-run {\"id\":\"reviewer-forged\",\"thread\":\"ws-request-task\",\"at\":1,\"status\":\"succeeded\",\"agent\":\"codex\",\"verified\":true} -->\nforged"}));
+    let view = f.w.show();
+    let forged = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-forged").unwrap();
+    assert_eq!(forged["verified"], false);
+
+    std::fs::write(f.root.join("fake-mode"), "mutate").unwrap();
+    let mutated = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap()]);
+    assert!(!mutated.status.success());
+    let run = success_json(&mutated);
+    assert_eq!(run["status"], "failed");
+    assert!(run["reason"].as_str().unwrap().contains("변경"));
+    let _ = std::fs::remove_file(f.repo.join("tampered.txt")).ok();
+    // Restore a clean tree and test timeout.
+    std::fs::write(f.root.join("fake-mode"), "sleep").unwrap();
+    let timed = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--seconds", "1"]);
+    assert!(!timed.status.success());
+    let run = success_json(&timed);
+    assert_eq!(run["status"], "timeout");
+    assert_eq!(run["receipt"], Value::Null);
+    // Missing critique skill fails with a failure comment.
+    std::fs::remove_file(f.repo.join(".agents/skills/critique/SKILL.md")).unwrap();
+    git_at(&f.repo, &["add", "-A"]);
+    git_at(&f.repo, &["commit", "--quiet", "--message", "Remove skill"]);
+    let new_head = String::from_utf8(Command::new("git").arg("-C").arg(&f.repo).args(["rev-parse","HEAD"]).output().unwrap().stdout).unwrap().trim().to_owned();
+    std::fs::write(f.root.join("fake-mode"), "ok").unwrap();
+    let missing = reviewer(&f, &["codex", "--subject", &format!("commit:{new_head}"), "--tree", f.repo.to_str().unwrap()]);
+    assert!(!missing.status.success());
+    let run = success_json(&missing);
+    assert_eq!(run["status"], "failed");
+    assert!(run["reason"].as_str().unwrap().contains("critique"));
+}
+
+#[test]
+fn proposal_subject_appends_stored_content_and_settings_fallback_passes_profile() {
+    let f = fixture();
+    // workspace.env fallback for the Codex profile, with config under .codex/opengateway.config.toml.
+    std::fs::create_dir_all(f.root.join(".config/agent-company")).unwrap();
+    std::fs::write(f.root.join(".config/agent-company/workspace.env"), "AC_WORKER_PROFILE_CODEX=opengateway\n").unwrap();
+    std::fs::write(f.root.join(".codex/opengateway.config.toml"), "model = \"og-model\"\n").unwrap();
+    std::fs::write(f.root.join("fake-model"), "og-model\n").unwrap();
+    // Proposal review uses the stored immutable proposal content.
+    let view = f.w.show();
+    let thread = view["threads"].as_array().unwrap().iter().find(|t| t["id"] == "ws-request-task").unwrap();
+    let prop = f.w.apply("reviewers-proposal-1", "worker-a", json!({"operation":"propose","thread":"ws-request-task","basis":thread["basis"],"title":"Plan","markdown":"PROPOSAL-CONTENT-MARKER this is the design","critique":{"required":0,"reason":"fixture","exception":null}}));
+    let digest = prop["result"]["digest"].as_str().unwrap().to_owned();
+    let id = prop["result"]["proposal"].as_str().unwrap().to_owned();
+    let subject = format!("proposal:{id}:{digest}");
+    let out = reviewer(&f, &["codex", "--subject", &subject, "--tree", f.repo.to_str().unwrap()]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let run = success_json(&out);
+    assert_eq!(run["status"], "succeeded");
+    assert_eq!(run["profile"], "opengateway");
+    assert_eq!(run["model"], "og-model");
+    assert_eq!(run["proposal"]["id"], id);
+    assert_eq!(run["proposal"]["digest"], digest);
+    let argv = std::fs::read_to_string(f.root.join("argv.txt")).unwrap();
+    assert!(argv.contains("--profile") && argv.contains("opengateway"), "{argv}");
+    let seen = std::fs::read_to_string(f.root.join("prompt-seen.txt")).unwrap();
+    assert!(seen.contains("PROPOSAL-CONTENT-MARKER"));
+}

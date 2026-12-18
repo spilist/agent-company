@@ -303,6 +303,7 @@ pub(super) fn snapshot(
     let main_brief =
         super::brief::project(&tx, &journal, possible_answers, session, &delivery, &every)?;
     let counts = super::push::devices::counts_readonly(root);
+    let reviewers = super::worker::reviewer::snapshot_records(root, &comments);
     Ok(View {
         history,
         schema: "ac.workspace.v3",
@@ -319,6 +320,7 @@ pub(super) fn snapshot(
         links,
         repositories,
         stats,
+        reviewers,
         schedules: super::schedule::project(&tx)?,
         journal,
         sessions,
@@ -364,6 +366,7 @@ pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
     let overdue = super::promises::overdue_tag(&tx)?;
     let perf = serde_json::to_string(&super::perf::projection(root))?;
     let machines = super::worker::machines::tag(root);
+    let reviewers = super::worker::reviewer::ledger_tag(root);
     let devices = super::push::devices::counts_readonly(root);
     let checkouts = super::repositories::checkouts();
     let catalogs: Vec<_> = super::repositories::all(&tx)?
@@ -391,7 +394,7 @@ pub fn tag(root: &Path, view: &str, revision: Option<i64>) -> Result<String> {
         |revision| revision.to_string(),
     );
     Ok(storage::digest(
-        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{devices:?}{catalogs:?}{files:?}")
+        format!("{view}{revision}{conditions}{count}{overdue}{perf}{machines}{reviewers}{devices:?}{catalogs:?}{files:?}")
             .as_bytes(),
     ))
 }

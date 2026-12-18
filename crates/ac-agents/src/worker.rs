@@ -80,6 +80,11 @@ pub fn worker(name: &str) -> Option<&'static Worker> {
 }
 
 impl Worker {
+    /// Whether this CLI has a non-interactive reviewer recipe in ac.
+    pub fn reviewer(&self) -> bool {
+        matches!(self.name, "codex" | "claude" | "opencode")
+    }
+
     pub fn delivery_supported(&self, database_login: Option<bool>, model: Option<&str>) -> bool {
         self.name != "opencode"
             || match database_login {
