@@ -288,17 +288,15 @@ pub(crate) fn claim(repository: &Path, owner: &str, revision: &str) -> Result<Va
     })
 }
 
+pub(crate) fn parse_token(token: &str) -> Option<(usize, u64)> {
+    let (slot, generation) = token.split_once('.')?;
+    let slot = slot.parse().ok()?;
+    (slot > 0).then_some((slot, generation.parse().ok()?))
+}
+
 pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
-    let (number, generation) = token
-        .split_once('.')
-        .and_then(|(number, generation)| {
-            Some((
-                number.parse::<usize>().ok()?,
-                generation.parse::<u64>().ok()?,
-            ))
-        })
-        .filter(|(number, _)| *number > 0)
-        .ok_or("TOKEN is the token that claim returned")?;
+    let (number, generation) =
+        parse_token(token).ok_or("TOKEN is the token that claim returned")?;
     let root = root()?;
     locked(&root, |state| {
         let slot = state
@@ -343,34 +341,37 @@ pub(crate) fn release(token: &str, discard: bool) -> Result<Value> {
     })
 }
 
-fn read_state() -> Result<State> {
-    let root = root()?;
-    let bytes = match fs::read(root.join("state.json")) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Err(format!(
-                "Slot inventory {} is unavailable (state.json missing); refusing to treat it as empty",
-                root.join("state.json").display()
-            )
-            .into());
-        }
-        Err(error) => return Err(error.into()),
-    };
-    Ok(serde_json::from_slice(&bytes)?)
+fn read_state(root: &Path) -> Result<State> {
+    existing(root)?.ok_or_else(|| {
+        let file = root.join("state.json");
+        format!("Missing slot inventory {}", file.display()).into()
+    })
 }
 
 pub(crate) fn held_owners() -> Result<Vec<String>> {
-    let state = read_state()?;
-    Ok(state
+    Ok(read_state(&root()?)?
         .slots
-        .iter()
-        .filter_map(|slot| slot.holder.as_ref().map(|holder| holder.owner.clone()))
+        .into_iter()
+        .filter_map(|slot| slot.holder.map(|holder| holder.owner))
         .collect())
 }
 
-/// The inventory identity stamped on rows emitted from this root.
-pub(crate) fn inventory() -> Result<Option<String>> {
-    Ok(read_state()?.inventory)
+/// Give a live pre-upgrade claim an identity before publishing its first warning.
+/// Re-read under the writer lock. A missing file must never become an empty inventory.
+pub(crate) fn inventory() -> Result<String> {
+    let root = root()?;
+    if let Some(id) = read_state(&root)?.inventory {
+        return Ok(id);
+    }
+    let _lock = lock(&root)?;
+    let mut state = read_state(&root)?;
+    if let Some(id) = state.inventory {
+        return Ok(id);
+    }
+    let id = new_inventory()?;
+    state.inventory = Some(id.clone());
+    save(&root, &state)?;
+    Ok(id)
 }
 
 /// One slot as a sweep sees it: number, generation and holder.
@@ -382,7 +383,7 @@ pub(crate) struct SlotSnapshot {
 
 /// One read of the inventory: identity plus slots, for the sweep.
 pub(crate) fn owners() -> Result<(Option<String>, Vec<SlotSnapshot>)> {
-    let state = read_state()?;
+    let state = read_state(&root()?)?;
     let map = |(index, slot): (usize, &Slot)| SlotSnapshot {
         number: index + 1,
         generation: slot.generation,
@@ -425,15 +426,19 @@ pub(crate) fn stamp() -> Option<Vec<u8>> {
 
 /// The slot record as starters read it: a missing record holds nothing.
 fn load(root: &Path) -> Result<State> {
+    Ok(existing(root)?.unwrap_or_default())
+}
+
+fn existing(root: &Path) -> Result<Option<State>> {
     let record = root.join("state.json");
     match fs::read(&record) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes).map_err(|error| {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes).map_err(|error| {
             format!(
                 "{} is damaged ({error}). Moving it aside frees every slot, so the next claim resets each tree and earlier tokens work again: do it only after every holder has committed its work, and have holders claim again.",
                 record.display()
             )
-        })?),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(State::default()),
+        })?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.into()),
     }
 }

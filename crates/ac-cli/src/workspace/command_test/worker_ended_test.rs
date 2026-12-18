@@ -214,6 +214,8 @@ fn hand_release_sends_nothing_and_next_pass_clears_ended_rows_only() {
     start_live(&w, &_stand, &root, "w5", 1);
     let _w6 = claim_slot(&root, "w6");
     seed_rows(&w, &root);
+    let foreign = shown(&w, "worker-a", "Worker w5 exit blocked");
+    assert!(foreign["summary"].as_str().unwrap().contains(" claim:"));
     assert!(
         has(&w, STARTER, "Worker w5 ownerless change")
             && has(&w, STARTER, "Worker w6 ownerless change")
@@ -271,6 +273,7 @@ fn hand_release_sends_nothing_and_next_pass_clears_ended_rows_only() {
         json!("belongs to another reporter"),
         "foreign reporter stays"
     );
+    assert_eq!(shown(&w, "worker-a", "Worker w5 exit blocked"), foreign);
 }
 
 #[test]
@@ -383,33 +386,25 @@ fn idle_tick_with_zero_holders_still_retracts_via_server_timer() {
 }
 
 #[test]
-fn missing_slot_inventory_never_retracts_verified_empty_does() {
-    let (mut w, _stand, root) = fixture();
+fn a_missing_inventory_cannot_clear_a_warning_and_restoring_it_only_clears_stamped_rows() {
+    let (w, _stand, root) = fixture();
     project(&w, &root);
-    claim_slot(&root, "w5");
-    seed_rows(&w, &root);
-    assert!(has(&w, STARTER, "Worker w5 ownerless change"));
+    let mark = marker_for(&root, &claim_slot(&root, "w5"));
     assert!(release_slot(&root, "w5").status.success());
-    w.apply(
-        "rows2",
-        STARTER,
-        json!({"operation":"observe","valid_seconds":3600,"readings":[
-        {"subject":"Worker w5 ownerless change","level":"attention","summary":"left behind"},
-        {"subject":"Heartbeat","level":"attention","summary":"kept"}]}),
-    );
-    assert!(has(&w, STARTER, "Worker w5 ownerless change"));
-    let state_path = root.join("slots/state.json");
-    assert!(state_path.exists());
-    std::fs::remove_file(&state_path).unwrap();
-    assert!(!state_path.exists());
-    w.stop();
-    std::fs::write(root.join("resume-enabled"), "").unwrap();
-    w.start();
-    std::thread::sleep(std::time::Duration::from_secs(4));
-    assert!(
-        has(&w, STARTER, "Worker w5 ownerless change"),
-        "missing is not proof: {}",
-        w.show()["conditions"]
-    );
+    let subject = "Worker w5 ownerless change";
+    let legacy = "Worker w5 exit blocked";
+    roots::seed_rows(&w, &[
+        (subject, format!("left behind{mark}")),
+        (legacy, "unstamped".into()),
+    ]);
+    let state = root.join("slots/state.json");
+    let saved = std::fs::read(&state).unwrap();
+    std::fs::remove_file(&state).unwrap();
+    let _ = pass_raw(&w, "w5");
+    assert!(has(&w, STARTER, subject));
+    std::fs::write(state, saved).unwrap();
+    let _ = pass_raw(&w, "w5");
+    assert!(!has(&w, STARTER, subject));
+    assert!(has(&w, STARTER, legacy));
     assert!(has(&w, STARTER, "Heartbeat"));
 }

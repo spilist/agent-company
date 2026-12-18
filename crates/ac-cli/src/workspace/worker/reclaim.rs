@@ -68,7 +68,7 @@ pub(super) fn clear(
     if rows.is_empty() || token.is_empty() || acting.is_none() {
         return;
     }
-    let Ok(Some(inventory)) = slots::inventory() else {
+    let Ok(inventory) = slots::inventory() else {
         return;
     };
     let stamp = stamp(&inventory, token);
@@ -90,13 +90,8 @@ pub fn stamp(inventory: &str, token: &str) -> String {
     format!(" claim:{inventory}:{token}")
 }
 
-/// The summary as it stands on the board: the stamp at the end, the base
-/// counted to fit the 300-character limit. Without a stamp the summary is
-/// the bare text, which the sweep then never retracts.
-fn fit(summary: &str, stamp: Option<&str>) -> String {
-    let Some(stamp) = stamp else {
-        return summary.to_owned();
-    };
+/// Reserve room for the complete stamp inside the 300-character limit.
+fn fit(summary: &str, stamp: &str) -> String {
     let keep = 300usize.saturating_sub(stamp.chars().count());
     let mut base: String = summary.chars().take(keep).collect();
     base.push_str(stamp);
@@ -109,10 +104,8 @@ fn fit(summary: &str, stamp: Option<&str>) -> String {
 pub fn stamped(summary: &str) -> Option<(String, usize, u64)> {
     let rest = summary.rsplit_once(" claim:").map(|(_, tail)| tail)?;
     let (inventory, token) = rest.split_once(':')?;
-    let (slot, generation) = token.split_once('.')?;
-    let slot: usize = slot.parse().ok()?;
-    let generation: u64 = generation.parse().ok()?;
-    if slot == 0 || inventory.is_empty() {
+    let (slot, generation) = slots::parse_token(token)?;
+    if inventory.is_empty() {
         return None;
     }
     Some((inventory.to_owned(), slot, generation))
@@ -168,12 +161,7 @@ fn show(
     summary: String,
     token: &str,
 ) -> Result<()> {
-    let inventory = slots::inventory()?;
-    let row_stamp = inventory
-        .as_deref()
-        .filter(|_| !token.is_empty())
-        .map(|inventory| stamp(inventory, token));
-    let summary = fit(&summary, row_stamp.as_deref());
+    let summary = fit(&summary, &stamp(&slots::inventory()?, token));
     if fresh::fresh_row(view, acting, &subject, &summary) {
         return Ok(());
     }
@@ -445,11 +433,10 @@ mod tests {
         );
         assert_eq!(stamped("blocked"), None);
         let long = "x".repeat(400);
-        let fitted = fit(&long, Some(" claim:ab12:2.7"));
+        let fitted = fit(&long, " claim:ab12:2.7");
         assert_eq!(fitted.chars().count(), 300, "{fitted}");
         assert_eq!(stamped(&fitted), Some(("ab12".to_owned(), 2, 7)));
         // Marker-like text inside the base never counts as the stamp.
         assert_eq!(stamped("left behind claim:ab12:2.7 later"), None);
-        assert_eq!(fit("plain", None), "plain");
     }
 }

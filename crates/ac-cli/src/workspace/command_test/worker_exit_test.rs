@@ -187,6 +187,11 @@ fn writes(db: &Connection) -> i64 {
 #[test]
 fn exit_warnings_restart_after_success_or_a_reason_change_and_clear_on_work() {
     let worker = Worker::reported();
+    // A pre-upgrade holder has a token but no inventory identity yet.
+    let state = worker.home.parent().unwrap().join("state.json");
+    let mut slots: Value = serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+    assert!(slots.as_object_mut().unwrap().remove("inventory").is_some());
+    fs::write(state, serde_json::to_vec(&slots).unwrap()).unwrap();
     let db = Connection::open(worker.w.store.join("journal.sqlite3")).unwrap();
     let mark = worker.files.join("exit");
     let unclear = "agent input is not clear";
@@ -205,6 +210,7 @@ fn exit_warnings_restart_after_success_or_a_reason_change_and_clear_on_work() {
         worker.step("look");
         let row = worker.warning(BLOCKED).unwrap();
         assert!(row["summary"].as_str().unwrap().contains(action), "{row}");
+        assert!(row["summary"].as_str().unwrap().contains(" claim:"));
         assert_eq!(writes(&db), before + 1, "one warning for {reason}");
         row
     };

@@ -50,8 +50,10 @@ pub(super) fn seed_rows(w: &Workspace, marked: &[(&str, String)]) {
         STARTER,
         json!({"operation":"observe","valid_seconds":3600,"readings":readings}),
     );
+    // A foreign reporter can name the exact same stamped claim.
     w.apply("foreign", "worker-a", json!({"operation":"observe","valid_seconds":3600,"readings":[
-        {"subject":"Worker w5 ownerless change","level":"attention","summary":"belongs to another reporter"}
+        {"subject":"Worker w5 ownerless change","level":"attention","summary":"belongs to another reporter"},
+        readings.iter().find(|row| row["subject"] == "Worker w5 exit blocked").unwrap()
     ]}));
 }
 
