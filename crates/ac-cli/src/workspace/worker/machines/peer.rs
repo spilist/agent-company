@@ -109,6 +109,8 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
         "taken": task.as_ref().is_some_and(|t| t.sorties.iter().any(|s| s.owner == session)),
         "reported": retire::reported(task.as_ref(), session),
         "assigned": route.is_some(),
+        "routed": authority == Some(false) && task.as_ref().is_some_and(|t| route.as_deref() == Some(t.id.as_str())),
+        "phase": task.as_ref().map(|t| &t.state.phase),
         "provider_session": registered.as_ref().map(|s| &s.provider_session),
     });
     if rules::peer_silent(cancelled, authority == Some(true))
@@ -125,7 +127,6 @@ fn own_facts(root: &Path, session: &str, task: &str) -> Result<Value> {
     {
         facts["sortie"] = json!(take);
         facts["engine"] = json!(reg.engine);
-        facts["routed"] = json!(authority == Some(false) && route.as_ref() == Some(&task.id));
         facts["idle"] = json!(outcome::Episode::last(&tx, &task.id, &take.id)?);
         if reg.engine == "opencode" {
             let mut notices = tx.prepare("SELECT id FROM workspace_comments WHERE thread=?1 AND actor=?2 AND id LIKE 'worker-limit-%' ORDER BY sequence DESC LIMIT 2")?;
@@ -207,7 +208,10 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         alive: agent.is_some(),
     };
     let standing = generated::peer_stand(&facts, seen["retiring"] == true);
-    let limit_note = if !seen["sortie"]["id"].is_null() {
+    let (pre_take, pre_limit) =
+        super::super::limit_recovery::peer_pre_take(&seen, key.exists(), facts.rested, agent);
+    let no_sortie = Value::Null;
+    let limit_note = if !seen["sortie"]["id"].is_null() || pre_take {
         outcome::Check {
             record: &record,
             agent,
@@ -217,7 +221,11 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
                 .as_str()
                 .filter(|_| seen["engine"] == record["agent"] || seen["engine"].is_null()),
             last: serde_json::from_value(seen["idle"].clone())?,
-            sortie: &seen["sortie"],
+            sortie: if pre_take {
+                &no_sortie
+            } else {
+                &seen["sortie"]
+            },
             comments: &seen["comments"],
             name,
             token: &token,
@@ -236,6 +244,9 @@ fn follow(store: &Path, endpoint: &str, base: &str, command: &[&str], name: &str
         None
     };
     let mut act = generated::standing_act(standing);
+    if pre_limit {
+        act = generated::Act::Look;
+    }
     let mut says = super::super::limit_recovery::note_says(
         generated::standing_says(standing),
         standing,

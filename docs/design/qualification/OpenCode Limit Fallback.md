@@ -8,15 +8,16 @@ The free-first pair and every start-time Go check in `Pair::parse`, `Pair::confi
 `enter` records the actual `OPENCODE_CONFIG_CONTENT` outcome as `entry_go_fallback` before spawning the child.
 During a running automatic OpenCode worker, an Overlord terminal `free_limit` observation invokes the same supervisor check from local passes and peer ticks.
 Before any Overlord switch it requires the recorded pair and `go_fallback`, `entry_go_fallback`, a fresh positive Go reading for the bound account, an unchanged login, and the current running task, sortie owner, worker route and grant.
+For an automatic OpenCode worker whose initial prompt hit the free-limit 429 before `take`, the same checks apply to a ready task whose primary route is that registered worker with a live grant and no current sortie; the pre-take episode is seeded by task, provider session, kind and `after_seq`, the pass acts `look` instead of typing exit, and positive continuation or a board-visible blocked reason is covered by local and peer fixtures.
 The local `.worker/.ac/free-limit.json` record is keyed by the existing episode key `worker-limit-<digest>` and serialized by `.worker/.ac/free-limit.lock`.
 States are `pending`, `blocked`, `done`, `failed` and `uncertain`; only `uncertain` retries an episode request, with the identical request id and body.
-Blocked, failed and uncertain episodes publish the worker's own attention reading `Worker <name> free limit` with the reason and claim stamp; recovery, episode end and release retract it.
+Blocked, failed and uncertain episodes publish the worker's own attention reading `Worker <name> free limit` with the reason and claim stamp; condition intent is saved before the board observe, missing or corrupt state forces reconciliation, and recovery, episode end, release or the ended-claim sweep after a hand release retract it.
 The fixed continuation text is `Continue from where you left off.` and never resends the original task prompt.
 Recovery requires the local daemon to advertise `delivery_model:true` in `/api/capabilities`; an older daemon that silently ignores `model` is blocked with the board reason before any switch request.
 The ended-claim sweep also retracts a hand-released worker's `Worker <name> free limit` reading using its stored worker credential while the claim is ended and that file remains.
 
 The Overlord prompt path sends `POST /api/session/{sessionID}/model` and then `POST /api/session/{sessionID}/prompt` inside one six-second budget.
-It checks the remaining budget before connecting, bounds connect timeout by it, and completes a model switch at the response headers for a 204 without Content-Length on a kept-alive connection; a real OpenCode 2.6.3 private server answered the switch exactly that way.
+It checks the remaining budget before connecting, bounds connect timeout by it, shares one eight-second sweep budget by recomputing remaining whole seconds before every retract call, and completes a model switch at the response headers for a 204 without Content-Length on a kept-alive connection; a real OpenCode 2.6.3 private server answered the switch exactly that way.
 A definite model refusal sends no prompt; a prompt-side connection failure after a successful switch stays uncertain so the same request id retries, and a timeout, throttling or 5xx also stays uncertain; an idempotent repeat returns the original OpenCode user message.
 
 ## Checks
@@ -31,7 +32,7 @@ A definite model refusal sends no prompt; a prompt-side connection failure after
 | Rotation authorization decision | unit test `limit_recovery::tests::authority_requires_the_same_live_task_take_route_and_grant` | pass |
 
 The local process fixture uses the automatic `worker start` path, a real `enter` child, a stand-in Overlord recording every `/api/keys` body, and SQLite-backed workspace state.
-The peer fixture records a completed peer `enter` through the worker record and exercises the peer tick follow path against the same stand-in Overlord and workspace.
+The peer fixture records a completed peer `enter` through the worker record and exercises the peer tick follow path against the same stand-in Overlord and workspace, including a free-limit 429 before any take.
 It checks that the positive local and peer cases send exactly one model switch request with `providerID:"opencode-go"`, `id:"custom"` and the fixed continuation, and that a second pass or tick sends none.
 The negative cases record zero model requests, a distinct `says` suffix and the board reading with its claim stamp; `ac workspace look` lists the condition.
 The refusal case records one request and no retry in the episode; the uncertain case records two identical requests with the same id, then clears the condition.

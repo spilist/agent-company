@@ -113,10 +113,23 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         super::generated::stand(&facts)
     };
     let worker_key = credentials::path(store, Some(name))?;
+    let registered = named(&view["sessions"], "id", &json!(name))
+        .filter(|s| s["engine"] == record["agent"])
+        .and_then(|s| s["provider_session"].as_str());
+    let pre_take = active.is_none()
+        && !displaced
+        && task.is_some_and(|t| t["state"]["phase"] == "ready")
+        && routed
+        && facts.registered
+        && !facts.taken
+        && !facts.reported;
+    let pre_limit = pre_take
+        && facts.rested
+        && agent
+            .and_then(super::outcome::limit)
+            .is_some_and(|limit| limit.kind == "free_limit");
+    let no_sortie = Value::Null;
     let limit_note = if let Some(sortie) = active.filter(|_| !displaced) {
-        let registered = named(&view["sessions"], "id", &json!(name))
-            .filter(|s| s["engine"] == record["agent"])
-            .and_then(|s| s["provider_session"].as_str());
         super::outcome::Check {
             record: &record,
             agent,
@@ -125,6 +138,21 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
             last: Some(last),
             registered,
             sortie,
+            comments: &view["comments"],
+            name,
+            token: &token,
+            files: &files,
+        }
+        .sync(&base, endpoint, &worker_key)?
+    } else if pre_take {
+        super::outcome::Check {
+            record: &record,
+            agent,
+            facts: &facts,
+            assigned: routed,
+            last: None,
+            registered,
+            sortie: &no_sortie,
             comments: &view["comments"],
             name,
             token: &token,
@@ -143,6 +171,9 @@ pub(super) fn pass(store: &Path, endpoint: &str, starter: &str, name: &str) -> R
         None
     };
     let mut act = super::generated::standing_act(standing);
+    if pre_limit {
+        act = Act::Look;
+    }
     let mut says = super::limit_recovery::note_says(
         super::generated::standing_says(standing),
         standing,

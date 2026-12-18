@@ -376,3 +376,69 @@ fn a_hand_released_slot_sweep_retracts_the_worker_limit_condition() {
         f.condition()
     );
 }
+
+#[test]
+fn a_first_prompt_free_limit_before_take_recovers_or_shows_the_reason() {
+    let f = setup();
+    f.reset_quota(quota(ACCOUNT, "go", now_ms(), 70.0, None));
+    f.stand.set(vec![f.limit_pane("free_limit", now_ms())]);
+    let registered = f.pass();
+    assert_eq!(registered["act"], "register", "{registered}");
+    assert!(f.model_posts().is_empty());
+    let switched = f.pass();
+    assert_eq!(switched["standing"], "finished", "{switched}");
+    assert_eq!(switched["act"], "look", "{switched}");
+    let says = switched["says"].as_str().unwrap_or_default();
+    assert!(says.contains("switched to opencode-go/custom and queued continuation"), "{says}");
+    let posts = f.model_posts();
+    assert_eq!(posts.len(), 1, "{posts:?}");
+    assert_eq!(posts[0]["model"], json!({"providerID":"opencode-go","id":"custom"}));
+    assert_eq!(posts[0]["text"], CONTINUE);
+    assert!(posts[0]["id"].as_str().unwrap().starts_with("worker-limit-"));
+    let saved: Value =
+        serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
+    assert_eq!(saved["episode"], posts[0]["id"]);
+    assert_eq!(saved["state"], "done");
+    assert!(f.condition().is_none(), "{:?}", f.condition());
+    assert!(!f.stand.posts(200).iter().any(|post| post["text"] == "exit"));
+    f.working();
+    let waiting = f.pass();
+    assert_eq!(waiting["act"], "wait", "{waiting}");
+    assert_eq!(f.model_posts().len(), 1);
+
+    let f = setup();
+    f.reset_quota(quota(ACCOUNT, "go", now_ms(), 0.0, None));
+    f.stand.set(vec![f.limit_pane("free_limit", now_ms())]);
+    assert_eq!(f.pass()["act"], "register");
+    let blocked = f.pass();
+    assert_eq!(blocked["standing"], "finished", "{blocked}");
+    assert_eq!(blocked["act"], "look", "{blocked}");
+    assert!(
+        blocked["says"].as_str().unwrap_or_default().contains("Go balance is exhausted"),
+        "{blocked}"
+    );
+    assert!(f.model_posts().is_empty());
+    let row = f.condition().expect("a pre-take board reason");
+    assert_eq!(row["session"], "w5");
+    assert!(row["summary"].as_str().unwrap().contains("Go balance is exhausted"));
+    assert!(!f.stand.posts(200).iter().any(|post| post["text"] == "exit"));
+}
+
+#[test]
+fn a_lost_state_file_still_retracts_the_published_condition() {
+    let f = setup();
+    f.register();
+    f.take();
+    f.reset_quota(quota(ACCOUNT, "go", now_ms(), 0.0, None));
+    f.limit("free_limit", now_ms());
+    assert!(f.condition().is_some());
+    fs::write(f.files.join("free-limit.json"), b"{broken").unwrap();
+    f.working();
+    let clean = f.pass();
+    assert_eq!(clean["act"], "wait", "{clean}");
+    assert!(f.condition().is_none(), "{:?}", f.condition());
+    let saved: Value =
+        serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
+    assert_eq!(saved["condition"], false);
+    assert_eq!(saved["clean"], true);
+}

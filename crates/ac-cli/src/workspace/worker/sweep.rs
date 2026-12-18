@@ -91,16 +91,51 @@ pub(super) fn from_view(
             rows.push(row);
         }
     }
-    let seconds = std::time::Duration::from_secs(TIMEOUT)
-        .saturating_sub(started.elapsed())
-        .as_secs();
-    if seconds > 0 {
-        if !rows.is_empty() {
-            reclaim::retract(endpoint, starter, &rows, seconds);
-        }
-        for (name, row) in limits {
-            clear_limit(endpoint, store, name, row, seconds);
-        }
+    if !rows.is_empty()
+        && let Some(seconds) = remaining(started)
+    {
+        reclaim::retract(endpoint, starter, &rows, seconds);
+    }
+    for (name, row) in limits {
+        let Some(seconds) = remaining(started) else {
+            break;
+        };
+        clear_limit(endpoint, store, name, row, seconds);
+    }
+}
+
+fn remaining(started: Instant) -> Option<u64> {
+    remaining_after(started.elapsed())
+}
+
+fn remaining_after(elapsed: std::time::Duration) -> Option<u64> {
+    let left = std::time::Duration::from_secs(TIMEOUT)
+        .checked_sub(elapsed)
+        .filter(|left| !left.is_zero())?;
+    Some(left.as_secs()).filter(|seconds| *seconds > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sweep_remaining_budget_rounds_down_and_stops() {
+        assert_eq!(remaining_after(std::time::Duration::ZERO), Some(8));
+        assert_eq!(
+            remaining_after(std::time::Duration::from_millis(500)),
+            Some(7)
+        );
+        assert_eq!(
+            remaining_after(std::time::Duration::from_millis(1500)),
+            Some(6)
+        );
+        assert_eq!(remaining_after(std::time::Duration::from_secs(7)), Some(1));
+        assert_eq!(
+            remaining_after(std::time::Duration::from_millis(7500)),
+            None
+        );
+        assert_eq!(remaining_after(std::time::Duration::from_secs(8)), None);
     }
 }
 

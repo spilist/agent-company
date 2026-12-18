@@ -155,19 +155,19 @@ struct Sample {
     confirm: Option<WorkerIdle>,
 }
 
-impl Check<'_> {
-    fn limit(pane: &overlord::Pane) -> Option<WorkerLimit> {
-        let terminal = &pane.task["terminal"];
-        Some(WorkerLimit {
-            kind: terminal["kind"].as_str()?.to_owned(),
-            after_seq: terminal["after_seq"].as_u64()?,
-            failed_at: terminal["failed_at"].as_u64()?,
-            finished_at: pane.task["finished_at"].as_u64()?,
-            retry_after_ms: terminal["retry_after_ms"].as_u64(),
-            provider_session: pane.session_id.clone()?,
-        })
-    }
+pub(super) fn limit(pane: &overlord::Pane) -> Option<WorkerLimit> {
+    let terminal = &pane.task["terminal"];
+    Some(WorkerLimit {
+        kind: terminal["kind"].as_str()?.to_owned(),
+        after_seq: terminal["after_seq"].as_u64()?,
+        failed_at: terminal["failed_at"].as_u64()?,
+        finished_at: pane.task["finished_at"].as_u64()?,
+        retry_after_ms: terminal["retry_after_ms"].as_u64(),
+        provider_session: pane.session_id.clone()?,
+    })
+}
 
+impl Check<'_> {
     fn sample(&self, pane: &overlord::Pane, first: bool) -> Option<Sample> {
         let standing = generated::stand(&generated::Facts {
             rested: rested(pane),
@@ -191,7 +191,7 @@ impl Check<'_> {
                 confirm,
             })
         };
-        let limit = Self::limit(pane).filter(|l| {
+        let limit = limit(pane).filter(|l| {
             pane.agent == "opencode" && l.qualifies(taken, standing, self.assigned, same)
         });
         if let Some(ref notice) = limit {
@@ -235,12 +235,19 @@ impl Check<'_> {
             rested: rested(pane),
             ..*self.facts
         });
-        let taken = self.sortie["recorded_at"].as_str()?;
         let provider = pane.session_id.as_deref()?;
         let same = self.record["agent"] == pane.agent && self.registered == Some(provider);
-        Self::limit(pane).filter(|limit| {
-            pane.agent == "opencode" && limit.qualifies(taken, standing, self.assigned, same)
-        })
+        let limit = limit(pane)?;
+        if self.sortie["id"].is_null() {
+            return (pane.agent == "opencode"
+                && standing == generated::Standing::Finished
+                && self.assigned
+                && same)
+                .then_some(limit);
+        }
+        let taken = self.sortie["recorded_at"].as_str()?;
+        (pane.agent == "opencode" && limit.qualifies(taken, standing, self.assigned, same))
+            .then_some(limit)
     }
 
     pub fn sync(mut self, base: &str, endpoint: &str, key: &Path) -> Result<Option<String>> {
@@ -258,6 +265,9 @@ impl Check<'_> {
         };
         let limit = self.current_limit(p);
         let note = super::limit_recovery::observe(&context, self.record, self.sortie, p, limit);
+        if self.sortie["id"].is_null() {
+            return Ok(note);
+        }
         let Some(sample) = self.sample(p, true) else {
             return Ok(note);
         };

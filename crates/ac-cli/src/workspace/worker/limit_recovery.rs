@@ -18,6 +18,8 @@ struct Saved {
     state: String,
     reason: String,
     condition: bool,
+    #[serde(default)]
+    clean: bool,
 }
 
 pub(super) struct Context<'a> {
@@ -62,26 +64,25 @@ fn lock(ctx: &Context<'_>) -> Option<fs::File> {
 
 fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) {
     state.reason = reason.to_owned();
+    state.condition = true;
+    state.clean = true;
+    save(ctx, state);
     let Ok(view) = client::json_call(ctx.endpoint, ctx.key, "state", None) else {
         return;
     };
     let summary = format!("Worker {}: OpenCode free limit (429); {reason}", ctx.name);
-    if reclaim::show_limit_stop(
+    let _ = reclaim::show_limit_stop(
         ctx.endpoint,
         ctx.key,
         ctx.name,
         &view,
         &clean(&summary),
         ctx.token,
-    )
-    .is_ok()
-    {
-        state.condition = true;
-    }
+    );
 }
 
 fn clear_condition(ctx: &Context<'_>, state: &mut Saved) {
-    if !state.condition {
+    if !state.condition && state.clean {
         return;
     }
     let Ok(view) = client::json_call(ctx.endpoint, ctx.key, "state", None) else {
@@ -89,7 +90,30 @@ fn clear_condition(ctx: &Context<'_>, state: &mut Saved) {
     };
     if reclaim::clear_limit_stop(ctx.endpoint, ctx.key, ctx.name, &view).is_ok() {
         state.condition = false;
+        state.clean = true;
     }
+}
+
+pub(super) fn peer_pre_take(
+    seen: &Value,
+    key_exists: bool,
+    rested: bool,
+    agent: Option<&super::overlord::Pane>,
+) -> (bool, bool) {
+    let pre_take = seen["sortie"]["id"].is_null()
+        && seen["phase"] == "ready"
+        && seen["routed"] == true
+        && seen["taken"] == false
+        && seen["reported"] == false
+        && seen["retiring"] != true
+        && key_exists
+        && seen["provider_session"].is_string();
+    let limit = pre_take
+        && rested
+        && agent
+            .and_then(super::outcome::limit)
+            .is_some_and(|limit| limit.kind == "free_limit");
+    (pre_take, limit)
 }
 
 pub(super) fn note_says(
@@ -98,7 +122,10 @@ pub(super) fn note_says(
     note: Option<String>,
 ) -> String {
     if let Some(note) = note
-        && standing == super::generated::Standing::Stalled
+        && matches!(
+            standing,
+            super::generated::Standing::Stalled | super::generated::Standing::Finished
+        )
     {
         says = format!("{says}; OpenCode free limit (429): {note}");
     }
@@ -110,7 +137,7 @@ pub(super) fn cleanup(ctx: &Context<'_>) {
         return;
     };
     let mut state = load(ctx.files);
-    if state.condition {
+    if !state.clean || state.condition {
         clear_condition(ctx, &mut state);
         save(ctx, &state);
     }
@@ -119,22 +146,26 @@ pub(super) fn cleanup(ctx: &Context<'_>) {
 fn authorize(
     view: &Value,
     task: &str,
-    sortie: &str,
+    sortie: Option<&str>,
     name: &str,
 ) -> std::result::Result<(), &'static str> {
     let task_row = reclaim::named(&view["journal"]["tasks"], "id", &json!(task))
         .ok_or("the worker task is no longer present")?;
-    if task_row["state"]["phase"] != "running" || task_row["current_sortie"] != json!(sortie) {
-        return Err("the worker task or take changed before recovery");
-    }
-    let sortie_row = reclaim::named(&task_row["sorties"], "id", &json!(sortie))
-        .ok_or("the worker take is no longer present")?;
-    if sortie_row["owner"] != json!(name) {
-        return Err("the worker take owner changed before recovery");
-    }
-    if sortie_row["basis"]["revision"] != task_row["state"]["revision"]
-        || sortie_row["basis"]["generation"] != task_row["state"]["generation"]
-    {
+    if let Some(sortie) = sortie {
+        if task_row["state"]["phase"] != "running" || task_row["current_sortie"] != json!(sortie) {
+            return Err("the worker task or take changed before recovery");
+        }
+        let sortie_row = reclaim::named(&task_row["sorties"], "id", &json!(sortie))
+            .ok_or("the worker take is no longer present")?;
+        if sortie_row["owner"] != json!(name) {
+            return Err("the worker take owner changed before recovery");
+        }
+        if sortie_row["basis"]["revision"] != task_row["state"]["revision"]
+            || sortie_row["basis"]["generation"] != task_row["state"]["generation"]
+        {
+            return Err("the worker task or take changed before recovery");
+        }
+    } else if task_row["state"]["phase"] != "ready" || !task_row["current_sortie"].is_null() {
         return Err("the worker task or take changed before recovery");
     }
     let target = json!({"kind":"task","id":task});
@@ -201,8 +232,7 @@ fn ready(
     let view = client::json_call(ctx.endpoint, ctx.key, "state", None)
         .map_err(|_| "the workspace state could not be read before recovery")?;
     let task = record["task"].as_str().ok_or("the worker has no task")?;
-    let sortie_id = sortie["id"].as_str().ok_or("the worker has no take")?;
-    authorize(&view, task, sortie_id, ctx.name)?;
+    authorize(&view, task, sortie["id"].as_str(), ctx.name)?;
     binding
         .verify()
         .map_err(|_| "the OpenCode login no longer matches the start")?;
@@ -218,7 +248,19 @@ fn free_limit(
     sortie: &Value,
     state: &mut Saved,
 ) -> String {
-    let episode = limit.notice_key(sortie["id"].as_str().unwrap_or_default());
+    let episode = match sortie["id"].as_str() {
+        Some(id) => limit.notice_key(id),
+        None => {
+            let seed = format!(
+                "pretake:{}:{}:{}:{}",
+                record["task"].as_str().unwrap_or_default(),
+                limit.provider_session,
+                limit.kind,
+                limit.after_seq
+            );
+            format!("worker-limit-{}", crate::storage::digest(seed.as_bytes()))
+        }
+    };
     if state.episode != episode {
         clear_condition(ctx, state);
         let condition = state.condition;
@@ -330,60 +372,75 @@ mod tests {
 
     #[test]
     fn authority_requires_the_same_live_task_take_route_and_grant() {
-        assert_eq!(authorize(&view(), "task", "sortie", "w5"), Ok(()));
+        assert_eq!(authorize(&view(), "task", Some("sortie"), "w5"), Ok(()));
         let mut changed = view();
         changed["journal"]["tasks"][0]["state"]["phase"] = json!("reported");
         assert_eq!(
-            authorize(&changed, "task", "sortie", "w5"),
+            authorize(&changed, "task", Some("sortie"), "w5"),
             Err("the worker task or take changed before recovery")
         );
         let mut changed = view();
         changed["journal"]["tasks"][0]["current_sortie"] = json!("other");
         assert_eq!(
-            authorize(&changed, "task", "sortie", "w5"),
+            authorize(&changed, "task", Some("sortie"), "w5"),
             Err("the worker task or take changed before recovery")
         );
         let mut changed = view();
         changed["journal"]["tasks"][0]["state"]["revision"] = json!(3);
         assert_eq!(
-            authorize(&changed, "task", "sortie", "w5"),
+            authorize(&changed, "task", Some("sortie"), "w5"),
             Err("the worker task or take changed before recovery")
         );
         let mut changed = view();
         changed["journal"]["tasks"][0]["state"]["generation"] = json!(2);
         assert_eq!(
-            authorize(&changed, "task", "sortie", "w5"),
+            authorize(&changed, "task", Some("sortie"), "w5"),
             Err("the worker task or take changed before recovery")
         );
         let mut changed = view();
         changed["journal"]["tasks"][0]["sorties"][0]["owner"] = json!("w6");
         assert_eq!(
-            authorize(&changed, "task", "sortie", "w5"),
+            authorize(&changed, "task", Some("sortie"), "w5"),
             Err("the worker take owner changed before recovery")
         );
         let mut changed = view();
         changed["journal"]["tasks"][0]["sorties"] = json!([]);
         assert_eq!(
-            authorize(&changed, "task", "sortie", "w5"),
+            authorize(&changed, "task", Some("sortie"), "w5"),
             Err("the worker take is no longer present")
         );
         let mut changed = view();
         changed["threads"][0]["session"] = json!("w6");
         assert_eq!(
-            authorize(&changed, "task", "sortie", "w5"),
+            authorize(&changed, "task", Some("sortie"), "w5"),
             Err("the task route changed before recovery")
         );
         let mut changed = view();
         changed["grants"][0]["revoked_at"] = json!("2026-01-01T00:00:00Z");
         assert_eq!(
-            authorize(&changed, "task", "sortie", "w5"),
+            authorize(&changed, "task", Some("sortie"), "w5"),
             Err("the worker grant was revoked before recovery")
         );
         let mut changed = view();
         changed["grants"] = json!([]);
         assert_eq!(
-            authorize(&changed, "task", "sortie", "w5"),
+            authorize(&changed, "task", Some("sortie"), "w5"),
             Err("the worker grant is no longer present")
+        );
+        let mut pre = view();
+        pre["journal"]["tasks"][0]["state"]["phase"] = json!("ready");
+        pre["journal"]["tasks"][0]["current_sortie"] = Value::Null;
+        assert_eq!(authorize(&pre, "task", None, "w5"), Ok(()));
+        pre["journal"]["tasks"][0]["state"]["phase"] = json!("running");
+        assert_eq!(
+            authorize(&pre, "task", None, "w5"),
+            Err("the worker task or take changed before recovery")
+        );
+        pre["journal"]["tasks"][0]["state"]["phase"] = json!("ready");
+        pre["journal"]["tasks"][0]["current_sortie"] = json!("other");
+        assert_eq!(
+            authorize(&pre, "task", None, "w5"),
+            Err("the worker task or take changed before recovery")
         );
     }
 }
