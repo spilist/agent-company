@@ -207,7 +207,11 @@ pub fn run(args: &[String]) -> Result<()> {
                 std::thread::Builder::new().spawn(|| {
                     let read = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
                     if read.is_err() {
-                        eprintln!("Could not read the server owner's standard input");
+                        use std::io::Write;
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "Could not read the server owner's standard input"
+                        );
                         std::process::exit(2);
                     }
                     std::process::exit(0);
