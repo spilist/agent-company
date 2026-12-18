@@ -5,8 +5,10 @@ use serde_json::{Value, json};
 use std::{fs, path::Path};
 
 mod history;
+mod replay;
 mod seat_view;
 pub(super) use history::journal as read_journal;
+use replay::replay;
 pub(super) use seat_view::seat_view;
 
 #[derive(Debug)]
@@ -124,46 +126,6 @@ pub(super) fn apply(root: &Path, request: &Request, boundary: &str) -> Result<Va
         receipt["dispatch"] = json!(true);
     }
     Ok(receipt)
-}
-
-fn replay(db: &Connection, key: &str, encoded: &str) -> Result<Option<Value>> {
-    use rusqlite::OptionalExtension;
-    let previous: Option<(String, String)> = db
-        .query_row(
-            "SELECT request, receipt FROM workspace_requests WHERE key = ?1",
-            [key],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let Some((old, receipt)) = previous else {
-        return Ok(None);
-    };
-    if old == encoded || same_question(&old, encoded) {
-        return Ok(Some(serde_json::from_str(&receipt)?));
-    }
-    Err(crate::storage::DIFFERENT_INPUT.into())
-}
-
-fn same_question(old: &str, encoded: &str) -> bool {
-    let normalized = |text: &str| -> Option<Value> {
-        let mut view: Value = serde_json::from_str(text).ok()?;
-        let command = view.get_mut("command")?;
-        if command["operation"].as_str() != Some("question") {
-            return None;
-        }
-        // The key names the decision's own text and evidence, not the read-time
-        // basis or the throwaway choice of which stale question it replaces:
-        // a retry after the world moved must replay, never differ.
-        if let Some(fields) = command.as_object_mut() {
-            fields.remove("basis");
-            fields.remove("supersedes");
-        }
-        Some(view)
-    };
-    match (normalized(old), normalized(encoded)) {
-        (Some(a), Some(b)) => a == b,
-        _ => false,
-    }
 }
 
 /// Every reader of the journal refuses a schema this build does not know.
