@@ -65,15 +65,15 @@ fn lock(ctx: &Context<'_>) -> Option<fs::File> {
     Some(file)
 }
 
-fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) {
+fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) -> bool {
     state.reason = reason.to_owned();
     state.condition = true;
     state.clean = true;
     if !save(ctx, state) {
-        return;
+        return false;
     }
     let Ok(view) = client::json_call(ctx.endpoint, ctx.key, "state", None) else {
-        return;
+        return true;
     };
     let summary = format!("Worker {}: OpenCode free limit (429); {reason}", ctx.name);
     let _ = reclaim::show_limit_stop(
@@ -84,6 +84,7 @@ fn show_condition(ctx: &Context<'_>, state: &mut Saved, reason: &str) {
         &clean(&summary),
         ctx.token,
     );
+    true
 }
 
 fn clear_board(ctx: &Context<'_>) -> bool {
@@ -128,6 +129,8 @@ fn busy_refusal(refusal: &str) -> bool {
     refusal.contains("agent is not idle")
         || refusal.contains("agent state is unknown")
         || refusal.contains("agent state is a guess")
+        || refusal.contains("agent waits for an answer")
+        || refusal.contains("pane is in a tmux mode")
 }
 
 pub(super) fn note_says(
@@ -326,6 +329,13 @@ fn free_limit(
         return state.reason.clone();
     }
     let retrying = state.had_uncertain;
+    state.state = "uncertain".into();
+    state.had_uncertain = true;
+    let pending = "Go fallback outcome is unknown; the same request will be retried".to_owned();
+    if !show_condition(ctx, state, &pending) {
+        return "Go fallback unavailable: the recovery state could not be saved; no request was sent"
+            .to_owned();
+    }
     let (provider, model) = pair.go_ref();
     let session = limit.provider_session.as_str();
     match super::overlord::switch_and_resume(
@@ -343,21 +353,20 @@ fn free_limit(
             state.reason =
                 "Go fallback outcome is unknown; the agent is busy and the same request will be retried"
                     .to_owned();
-            show_condition(ctx, state, &state.reason.clone());
+            let _ = show_condition(ctx, state, &state.reason.clone());
             state.reason.clone()
         }
         Ok(Some(refusal)) => {
             state.state = "failed".into();
             state.reason = format!("Go fallback refused: {}", clean(&refusal));
-            show_condition(ctx, state, &state.reason.clone());
+            let _ = show_condition(ctx, state, &state.reason.clone());
             state.reason.clone()
         }
         Err(_) => {
             state.state = "uncertain".into();
             state.had_uncertain = true;
-            state.reason =
-                "Go fallback outcome is unknown; the same request will be retried".to_owned();
-            show_condition(ctx, state, &state.reason.clone());
+            state.reason = pending;
+            let _ = show_condition(ctx, state, &state.reason.clone());
             state.reason.clone()
         }
     }

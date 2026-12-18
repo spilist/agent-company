@@ -305,7 +305,7 @@ pub fn tick(store: &Path, endpoint: &str, key: &Path, target: &str) -> Result<Op
         }
     }
     // A hand-released last worker can leave a row even with no holders.
-    if attempted_pass || sweep::may_have_worker_rows(&view) {
+    if attempted_pass || sweep::may_have_worker_rows(&view) || sweep::has_retained(store) {
         sweep::sweep_ended(endpoint, &key, store);
     }
     let active = held_all(store)?;

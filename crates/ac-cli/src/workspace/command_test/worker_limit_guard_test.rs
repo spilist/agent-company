@@ -169,7 +169,7 @@ fn a_refused_or_uncertain_switch_has_the_defined_retry_outcome() {
     assert_eq!(saved["state"], "blocked");
     assert_eq!(saved["had_uncertain"], true);
     f.reset_quota(quota(ACCOUNT, "go", now_ms(), 70.0, None));
-    f.stand.answers(Some((409, "agent is not idle")));
+    f.stand.answers(Some((409, "agent waits for an answer")));
     let busy = f.pass();
     assert!(busy["says"].as_str().unwrap_or_default().contains("outcome is unknown"), "{busy}");
     let posts = f.model_posts();
@@ -178,19 +178,25 @@ fn a_refused_or_uncertain_switch_has_the_defined_retry_outcome() {
     let saved: Value =
         serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
     assert_eq!(saved["state"], "uncertain");
+    f.stand.answers(Some((409, "pane is in a tmux mode")));
+    let mode = f.pass();
+    assert!(mode["says"].as_str().unwrap_or_default().contains("outcome is unknown"), "{mode}");
+    let posts = f.model_posts();
+    assert_eq!(posts.len(), 3, "{posts:?}");
+    assert_eq!(posts[0]["id"], posts[2]["id"]);
     f.stand.answers(None);
     let second = f.pass();
     assert!(second["says"].as_str().unwrap_or_default().contains("switched to opencode-go/custom"), "{second}");
     let posts = f.model_posts();
-    assert_eq!(posts.len(), 3, "{posts:?}");
-    assert_eq!(posts[0]["id"], posts[2]["id"]);
-    assert_eq!(posts[0], posts[2], "the retry sends the identical request");
+    assert_eq!(posts.len(), 4, "{posts:?}");
+    assert_eq!(posts[0]["id"], posts[3]["id"]);
+    assert_eq!(posts[0], posts[3], "the retry sends the identical request");
     let saved: Value =
         serde_json::from_slice(&fs::read(f.files.join("free-limit.json")).unwrap()).unwrap();
     assert_eq!(saved["state"], "done");
     assert!(f.condition().is_none(), "{:?}", f.condition());
     f.pass();
-    assert_eq!(f.model_posts().len(), 3);
+    assert_eq!(f.model_posts().len(), 4);
 }
 
 #[test]

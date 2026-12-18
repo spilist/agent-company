@@ -405,3 +405,57 @@ fn a_known_free_exhausted_start_lists_and_checks_the_go_only_configuration() {
     );
     assert_eq!(stand.posts(201).len(), 0);
 }
+
+#[test]
+fn an_unsaved_pre_request_state_blocks_the_switch_and_a_seeded_uncertainty_survives() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = setup();
+    f.register();
+    f.take();
+    assert_eq!(f.pass()["act"], "wait");
+    let path = f.files.join("free-limit.json");
+    let mut permission = fs::metadata(&path).unwrap().permissions();
+    permission.set_mode(0o444);
+    fs::set_permissions(&path, permission).unwrap();
+    f.reset_quota(quota(ACCOUNT, "go", now_ms(), 70.0, None));
+    let blocked = f.limit("free_limit", now_ms());
+    assert!(
+        blocked["says"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("recovery state could not be saved"),
+        "{blocked}"
+    );
+    assert!(f.model_posts().is_empty(), "no request without saved uncertainty");
+    assert!(f.condition().is_none());
+    let mut permission = fs::metadata(&path).unwrap().permissions();
+    permission.set_mode(0o644);
+    fs::set_permissions(&path, permission).unwrap();
+    f.stand.answers(Some((500, "maybe")));
+    let first = f.limit("free_limit", now_ms());
+    assert!(first["says"].as_str().unwrap_or_default().contains("outcome is unknown"));
+    let id = f.model_posts()[0]["id"].as_str().unwrap().to_owned();
+    fs::write(
+        &path,
+        json!({"episode":id,"state":"uncertain","reason":"Go fallback outcome is unknown; the same request will be retried","condition":true,"clean":true,"had_uncertain":true}).to_string(),
+    )
+    .unwrap();
+    f.stand.answers(Some((409, "agent waits for an answer")));
+    let retried = f.pass();
+    assert!(
+        retried["says"].as_str().unwrap_or_default().contains("outcome is unknown"),
+        "{retried}"
+    );
+    let posts = f.model_posts();
+    assert_eq!(posts.len(), 2, "{posts:?}");
+    assert_eq!(posts[0]["id"], posts[1]["id"]);
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["state"], "uncertain");
+    f.stand.answers(None);
+    let done = f.pass();
+    assert!(done["says"].as_str().unwrap_or_default().contains("switched to opencode-go/custom"));
+    let posts = f.model_posts();
+    assert_eq!(posts.len(), 3, "{posts:?}");
+    assert_eq!(posts[0]["id"], posts[2]["id"]);
+    assert_eq!(posts[0], posts[2]);
+}

@@ -254,7 +254,10 @@ fn model_refusal_or_uncertainty_never_posts_the_prompt() {
                 Instant::now(),
             )
         });
-        assert!(matches!(outcome, Outcome::Refused(_)), "{status}: {outcome:?}");
+        assert!(
+            matches!(&outcome, Outcome::Refused(message) if message.starts_with("OpenCode refused model switch (")),
+            "{status}: {outcome:?}"
+        );
         assert_eq!(paths, ["/api/session/ses_ok/model"], "{status}");
         assert_eq!(requests.len(), 1, "{status}");
     }

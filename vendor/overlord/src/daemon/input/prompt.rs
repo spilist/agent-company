@@ -128,7 +128,7 @@ fn prompt_body(session: &str, request_id: &str, text: &str) -> (String, String) 
 fn post(port: u16, password: &str, session: &str, request_id: &str, text: &str) -> Outcome {
     let (path, body) = prompt_body(session, request_id, text);
     let request = request(port, password, "POST", &path, &body);
-    exchange(port, &request, Instant::now(), false)
+    exchange(port, &request, Instant::now(), false, "prompt")
 }
 
 fn post_at(
@@ -142,7 +142,7 @@ fn post_at(
 ) -> Outcome {
     let (path, body) = prompt_body(session, request_id, text);
     let request = request(port, password, "POST", &path, &body);
-    exchange(port, &request, started, switched)
+    exchange(port, &request, started, switched, "prompt")
 }
 
 fn switch_model(
@@ -156,10 +156,16 @@ fn switch_model(
     let path = format!("/api/session/{session}/model");
     let body = json!({"model":{"providerID":provider,"id":id}}).to_string();
     let request = request(port, password, "POST", &path, &body);
-    exchange(port, &request, started, false)
+    exchange(port, &request, started, false, "model switch")
 }
 
-fn exchange(port: u16, request: &str, started: Instant, switched: bool) -> Outcome {
+fn exchange(
+    port: u16,
+    request: &str,
+    started: Instant,
+    switched: bool,
+    stage: &str,
+) -> Outcome {
     let Some(remaining) = LIMIT.checked_sub(started.elapsed()).filter(|left| !left.is_zero()) else {
         return Outcome::Uncertain("OpenCode prompt budget was exhausted before sending".into());
     };
@@ -187,7 +193,7 @@ fn exchange(port: u16, request: &str, started: Instant, switched: bool) -> Outco
     {
         return Outcome::Uncertain("OpenCode prompt request outcome is unknown".into());
     }
-    read_response(&mut stream, started)
+    read_response(&mut stream, started, stage)
 }
 
 fn complete_response(bytes: &[u8], head: &mut Option<(usize, Option<usize>)>) -> bool {
@@ -247,7 +253,7 @@ fn refused_status(status: u16) -> bool {
     matches!(status, 400 | 401 | 403 | 404 | 405 | 409 | 413)
 }
 
-fn response_outcome(status: u16, body: &str) -> Outcome {
+fn response_outcome(status: u16, body: &str, stage: &str) -> Outcome {
     if (200..300).contains(&status) {
         return Outcome::Delivered;
     }
@@ -261,13 +267,13 @@ fn response_outcome(status: u16, body: &str) -> Outcome {
         format!(": {message}")
     };
     if refused_status(status) {
-        Outcome::Refused(format!("OpenCode refused prompt ({status}){detail}"))
+        Outcome::Refused(format!("OpenCode refused {stage} ({status}){detail}"))
     } else {
         Outcome::Uncertain(format!("OpenCode answered {status}{detail}"))
     }
 }
 
-fn read_response(stream: &mut TcpStream, started: Instant) -> Outcome {
+fn read_response(stream: &mut TcpStream, started: Instant, stage: &str) -> Outcome {
     let bytes = match read_answer(stream, started) {
         Some(bytes) => bytes,
         None => return Outcome::Uncertain("OpenCode prompt answer was not received".into()),
@@ -282,7 +288,7 @@ fn read_response(stream: &mut TcpStream, started: Instant) -> Outcome {
         return Outcome::Uncertain("OpenCode prompt answer is malformed".into());
     };
     let body = text.split_once("\r\n\r\n").map_or("", |(_, body)| body);
-    response_outcome(status, body)
+    response_outcome(status, body, stage)
 }
 
 #[cfg(test)]
