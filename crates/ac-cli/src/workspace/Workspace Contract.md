@@ -29,7 +29,17 @@ The controller holds it for its lifetime; `workspace admin-apply` and `journal a
 Both controller startup and administrative mutation refuse while another writer holds the lock.
 `admin-apply STORE REQUEST.json` accepts an explicit actor and labels its receipt `local_administration`; it is not delegated workflow evidence.
 `admin-show STORE` remains a read-only local observation.
-`ac workspace upgrade` times one `show()` after the units come back and appends `{rev, at, ms, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock; the lock file is never unlinked); `show()` and the level-0 text board carry one `perf` line (current, previous, ratio) at attention above 1.5x the previous install (legacy `bin/perf_metrics.py:18`), unknown on first, missing, stale (48h), unreadable series or a latest revision other than the installed one; the ETag includes that `perf` status; a measurement failure is printed and never fails the install.
+`ac workspace upgrade` times one full workspace snapshot after the units come back and appends `{rev, at, ms, build?, local_ms?, ci?}` to `evidence/perf-series.jsonl` (30 days, 500 lines, flock with a stable lock file).
+Elapsed `ms` covers the same read as `show()` through the return of the view, before dropping it, checking the origin or recording the append time `at`.
+The optional private `build` records the approximate start in Unix milliseconds and counts of conversation threads, comments and proposals.
+Each [phase](<../../../../docs/design/reviews/Installed Read Timing.md>) has elapsed and installer thread CPU times in microseconds.
+On Linux, `run_queue_us` is the change in reported scheduling delay around the whole read.
+Missing clocks are null and a zero counter alone cannot rule out contention.
+Older rows and unknown diagnostic shapes remain usable.
+Board history and ETags omit these diagnostics, and incident decisions ignore them.
+`show()` and the level-0 text board carry one `perf` line (current, previous, ratio) at attention above 1.5x the previous install (legacy `bin/perf_metrics.py:18`), unknown on first, missing, stale (48h), unreadable series or a latest revision other than the installed one.
+The ETag includes that status.
+A measurement failure is printed and never fails the install.
 Each new install has a random attempt ID. The latest row also carries the active regression baseline and undelivered work or comment evidence across pruning.
 A controller clock sends the first regression as authenticated work under the performance origin task’s mission, using the bound main as consumer and routing to the main role.
 Set `AC_PERF_ORIGIN` to an existing task ID in the settings file passed to `ac workspace upgrade`.

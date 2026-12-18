@@ -23,7 +23,7 @@ fn transient_validation_failure_does_not_pause_pending_work() {
     append(root, "same", 850., Some("valid")).unwrap();
     let before = read_rows(&series_file(root)).unwrap();
     let event = head(&before).unwrap().id.clone();
-    append_with_validation(root, "same", 850., Some("valid"), true, true).unwrap();
+    append_with_validation(root, "same", 850., Some("valid"), true, true, None).unwrap();
     let after = read_rows(&series_file(root)).unwrap();
     assert_eq!(head(&after).unwrap().id, event);
     assert!(!after.last().unwrap().state.as_ref().unwrap().paused);
@@ -60,7 +60,7 @@ fn retries_preserve_sample_order_after_database_recovery() {
     fs::create_dir_all(root.join("runtime/current")).unwrap();
     fs::write(root.join("runtime/current/revision"), "same").unwrap();
     append(root, "same", 300., None).unwrap();
-    append_with_validation(root, "same", 850., Some("valid"), true, true).unwrap();
+    append_with_validation(root, "same", 850., Some("valid"), true, true, None).unwrap();
     append(root, "same", 300., None).unwrap();
     valid_origins(root, &["valid"]);
     tick(root, "unused", &mut None).unwrap();
@@ -84,6 +84,7 @@ fn validation_backlog_is_bounded_and_overflow_is_visible() {
         state: None,
         local_ms: None,
         ci: None,
+        build: None,
         rev: "same".into(),
         at: now_secs(),
         ms: 850.,
@@ -143,7 +144,7 @@ fn corrected_origin_retains_slowdown_after_invalid_measurement() {
     fs::create_dir_all(root.join("runtime/current")).unwrap();
     fs::write(root.join("runtime/current/revision"), "same").unwrap();
     append(root, "same", 300., None).unwrap();
-    append_with_validation(root, "same", 850., None, true, false).unwrap();
+    append_with_validation(root, "same", 850., None, true, false, None).unwrap();
     append(root, "same", 850., Some("valid")).unwrap();
     let rows = read_rows(&series_file(root)).unwrap();
     assert_eq!(
