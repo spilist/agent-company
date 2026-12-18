@@ -194,6 +194,7 @@ Set `AC_WORKER_PROFILE_CODEX=NAME` when Codex is used on that machine through `c
 Put it where the model pair goes: in `workspace.env` on the controller, and in the environment of the peer's tick unit or LaunchAgent on each peer.
 A named start reads the environment of the shell that runs `ac worker start`.
 Every Codex start from such an environment, automatic or named, including a resumed one, passes `--profile NAME`; a named start binds and rechecks the login too, and reads no quota.
+Named Codex starts with no profile setting bind and recheck the verified default sign-in through the same path; every automatic, peer or named Codex start records that binding in the slot, and `enter` rechecks and applies the same effective settings.
 The [registry row](../../../../ac-agents/src/worker.rs) declares the profile argument, and setting the variable for a CLI without one excludes that CLI.
 
 A machine that has any Codex profile and names none starts no Codex, automatic or named, and shows **Profile?** with that reason.

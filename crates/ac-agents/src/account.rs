@@ -108,7 +108,8 @@ fn profile_and_own_sign_in(
 pub fn start_binds_its_login(agent: &str) -> Result<bool> {
     let (home, config) = profile_paths(agent)?;
     let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
-    Ok(profile.is_some() || own)
+    let profile_arg = worker(agent).is_some_and(|spec| spec.profile_arg.is_some());
+    Ok(profile.is_some() || own || profile_arg)
 }
 
 fn nonempty_absolute(value: Option<std::ffi::OsString>, name: &str) -> Result<Option<PathBuf>> {
