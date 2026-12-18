@@ -78,7 +78,11 @@ impl Worker {
     /// for the CLI's runtime channel: OpenCode prompt delivery requires standalone mode,
     /// which its automatic database login and model-less named starts use.
     pub fn delivery_supported(&self, database_login: Option<bool>, model: Option<&str>) -> bool {
-        self.name != "opencode" || model.is_none() || database_login == Some(true)
+        self.name != "opencode"
+            || match database_login {
+                Some(database) => database,
+                None => model.is_none(),
+            }
     }
 }
 
@@ -121,8 +125,10 @@ mod tests {
     fn opencode_delivery_requires_standalone_start_mode() {
         let opencode = worker("opencode").unwrap();
         assert!(opencode.delivery_supported(Some(true), Some("opencode/free")));
+        assert!(opencode.delivery_supported(Some(true), None));
         assert!(opencode.delivery_supported(None, None));
         assert!(!opencode.delivery_supported(Some(false), Some("opencode/free")));
+        assert!(!opencode.delivery_supported(Some(false), None));
         assert!(!opencode.delivery_supported(None, Some("opencode/free")));
         assert!(
             worker("codex")
