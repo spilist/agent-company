@@ -196,7 +196,6 @@ mod tests {
             }
         }
     }
-
     fn handle_connection(
         mut stream: std::net::TcpStream,
         replies: Arc<Mutex<VecDeque<Reply>>>,
@@ -225,7 +224,6 @@ mod tests {
             Reply::Delay(duration) => thread::sleep(duration),
         }
     }
-
     fn read_request(stream: &mut std::net::TcpStream) -> Option<Seen> {
         let mut buffer = Vec::new();
         let mut chunk = [0u8; 1024];
@@ -264,7 +262,6 @@ mod tests {
             authorization,
         })
     }
-
     fn write_response(
         stream: &mut std::net::TcpStream,
         status: u16,
@@ -276,7 +273,6 @@ mod tests {
         );
         stream.write_all(response.as_bytes())
     }
-
     fn ok_body(probability: f64) -> String {
         json!({
             "answers":[{"type":"predicate","name":"p","probability":probability}],
@@ -284,17 +280,18 @@ mod tests {
         })
         .to_string()
     }
-
     fn assert_no_key(text: &str) {
         for key in [A, B, DECOY] {
             assert!(!text.contains(key), "secret leaked in error or result");
         }
     }
-
+    fn assert_error_safe(error: &(dyn std::error::Error + 'static)) {
+        assert_no_key(&error.to_string());
+        assert_no_key(&format!("{error:?}"));
+    }
     fn question() -> Value {
         json!({"type":"predicate","name":"p","instructions":"judge fixture"})
     }
-
     fn with_vault(key: &str) -> (tempfile::TempDir, PathBuf) {
         let home = tempfile::tempdir().unwrap();
         vault_mod::import_for_test(
@@ -307,7 +304,6 @@ mod tests {
         let path = home.path().to_path_buf();
         (home, path)
     }
-
     #[test]
     fn boundaries_and_question_counts_fail_before_network() {
         let (_home, home) = with_vault(A);
@@ -317,14 +313,14 @@ mod tests {
             error.to_string(),
             "Decisions request needs between 1 and 400 questions"
         );
-        assert_no_key(&error.to_string());
+        assert_error_safe(error.as_ref());
         let too_many = vec![question(); 401];
         let error = evaluate_at(&home, &mock.url, &json!({"x":1}), &too_many).unwrap_err();
         assert_eq!(
             error.to_string(),
             "Decisions request needs between 1 and 400 questions"
         );
-        assert_no_key(&error.to_string());
+        assert_error_safe(error.as_ref());
         let over = json!("x".repeat(INPUT_LIMIT - 1));
         assert_eq!(serde_json::to_vec(&over).unwrap().len(), INPUT_LIMIT + 1);
         let error = evaluate_at(&home, &mock.url, &over, &[question()]).unwrap_err();
@@ -332,7 +328,7 @@ mod tests {
             error.to_string(),
             "Decisions input exceeds the 32 KiB cost cap"
         );
-        assert_no_key(&error.to_string());
+        assert_error_safe(error.as_ref());
         assert_eq!(mock.seen().len(), 0);
         let exact = json!("x".repeat(INPUT_LIMIT - 2));
         assert_eq!(serde_json::to_vec(&exact).unwrap().len(), INPUT_LIMIT);
@@ -343,11 +339,11 @@ mod tests {
         assert!(evaluate_at(&home, &mock.url, &json!({"x":1}), &max_questions).is_ok());
         assert_eq!(mock.seen().len(), 2);
     }
-
     #[test]
     fn mock_endpoint_fixes_success_errors_timeout_refusal_and_shapes() {
         let (_home, home) = with_vault(A);
         let mock = Mock::start();
+        assert_eq!(TIMEOUT_MS, 1200);
         assert_eq!(DEFAULT_ENDPOINT, "https://api.openai.com/v1/decisions");
         let response = json!({
             "answers":[{"type":"predicate","name":"p","probability":0.75}],
@@ -374,23 +370,23 @@ mod tests {
         mock.push(Reply::Status(500, "{}".to_owned()));
         let error = evaluate_at(&home, &mock.url, &json!({"x":1}), &[question()]).unwrap_err();
         assert_eq!(error.to_string(), "Decisions API returned HTTP 500");
-        assert_no_key(&error.to_string());
+        assert_error_safe(error.as_ref());
         mock.push(Reply::Raw("not json".to_owned()));
         let error = evaluate_at(&home, &mock.url, &json!({"x":1}), &[question()]).unwrap_err();
         assert_eq!(error.to_string(), "Decisions API returned invalid JSON");
-        assert_no_key(&error.to_string());
-        mock.push(Reply::Delay(Duration::from_millis(1500)));
+        assert_error_safe(error.as_ref());
+        mock.push(Reply::Delay(Duration::from_millis(1350)));
         let start = Instant::now();
         let error = evaluate_at(&home, &mock.url, &json!({"x":1}), &[question()]).unwrap_err();
         assert!(error.to_string().contains("timed out"));
         assert!(start.elapsed() >= Duration::from_millis(1100));
-        assert_no_key(&error.to_string());
+        assert_error_safe(error.as_ref());
         mock.push(Reply::Json(
             json!({"answers":[{"type":"refusal","name":"p"}]}).to_string(),
         ));
         let error = predicate_at(&home, &mock.url, &json!({"x":1}), "p", "judge").unwrap_err();
         assert!(error.to_string().contains("refused"));
-        assert_no_key(&error.to_string());
+        assert_error_safe(error.as_ref());
         let shape_cases = [
             (json!({"usage":{}}), "lacks the requested answer"),
             (
@@ -418,13 +414,13 @@ mod tests {
             mock.push(Reply::Json(body.to_string()));
             let error = predicate_at(&home, &mock.url, &json!({"x":1}), "p", "judge").unwrap_err();
             assert!(error.to_string().contains(expected));
-            assert_no_key(&error.to_string());
+            assert_error_safe(error.as_ref());
         }
         for seen in mock.seen() {
             assert_no_key(&seen.authorization.replace(&format!("Bearer {A}"), ""));
+            assert_no_key(&format!("{:?}", seen.body));
         }
     }
-
     #[test]
     fn public_wrapper_ignores_env_and_reads_vault_each_call() {
         let (_home, home) = with_vault(A);
@@ -453,10 +449,13 @@ mod tests {
         }
         let seen = mock.seen();
         assert_eq!(seen.len(), 2);
-        assert_eq!(seen[0].authorization, format!("Bearer {A}"));
-        assert_eq!(seen[1].authorization, format!("Bearer {B}"));
+        for (index, seen) in seen.iter().enumerate() {
+            let key = if index == 0 { A } else { B };
+            assert_eq!(seen.authorization, format!("Bearer {key}"));
+            assert_no_key(&format!("{:?}", seen.body));
+            assert!(!seen.authorization.contains(DECOY));
+        }
     }
-
     #[test]
     #[ignore]
     fn child_public_wrapper_probe() {
@@ -478,11 +477,11 @@ mod tests {
         vault_mod::import_for_test(&home, SLUG, DESTINATION, b"OTHER=value\n").unwrap();
         let error = evaluate(&input, std::slice::from_ref(&question)).unwrap_err();
         assert!(error.to_string().contains("lacks the requested setting"));
-        assert_no_key(&error.to_string());
+        assert_error_safe(error.as_ref());
         vault_mod::import_for_test(&home, SLUG, DESTINATION, b"OPENAI_API_KEY=\n").unwrap();
         let error = evaluate(&input, std::slice::from_ref(&question)).unwrap_err();
         assert!(error.to_string().contains("empty"));
-        assert_no_key(&error.to_string());
+        assert_error_safe(error.as_ref());
         std::fs::remove_dir_all(home.join(".config/agent-company/vault")).unwrap();
         std::fs::remove_dir_all(home.join(".local/share/ac-vault")).unwrap();
         let error = evaluate(&input, std::slice::from_ref(&question)).unwrap_err();
@@ -490,6 +489,6 @@ mod tests {
         assert!(!error.to_string().contains("Decisions request"));
         assert!(!error.to_string().contains("between 1 and 400"));
         assert!(!error.to_string().contains("32 KiB"));
-        assert_no_key(&error.to_string());
+        assert_error_safe(error.as_ref());
     }
 }
