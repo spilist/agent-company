@@ -1,4 +1,5 @@
 use super::*;
+use crate::{journal::Journal, workspace::types::Session};
 use serde_json::json;
 use std::fs;
 

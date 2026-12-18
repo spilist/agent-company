@@ -92,22 +92,31 @@ fn default_sign_in_allowed(
     Ok(())
 }
 
+fn explicit_setting(agent: &str, profile: Option<&str>) -> Result<Option<String>> {
+    match profile {
+        Some(value) if !value.is_empty() => Ok(Some(value.to_owned())),
+        Some(_) => Err(format!("Empty profile for {agent}").into()),
+        None => profile_setting(agent),
+    }
+}
+
 fn profile_and_own_sign_in(
     agent: &str,
     home: &Path,
     config: Option<&Path>,
+    set: Option<String>,
 ) -> Result<(Option<String>, bool)> {
-    let setting = profile_setting(agent)?;
-    let own = setting.as_deref() == Some(route::OWN_SIGN_IN);
-    match setting {
+    let own = set.as_deref() == Some(route::OWN_SIGN_IN);
+    match set {
         Some(name) if !own => Ok((Some(name), false)),
         _ => default_sign_in_allowed(agent, home, config, own).map(|()| (None, own)),
     }
 }
 
-pub fn start_binds_its_login(agent: &str) -> Result<bool> {
+pub fn start_binds_its_login_profile(agent: &str, profile: Option<&str>) -> Result<bool> {
     let (home, config) = profile_paths(agent)?;
-    let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
+    let setting = explicit_setting(agent, profile)?;
+    let (profile, own) = profile_and_own_sign_in(agent, &home, config.as_deref(), setting)?;
     let profile_arg = worker(agent).is_some_and(|spec| spec.profile_arg.is_some());
     Ok(profile.is_some() || own || profile_arg)
 }
@@ -255,16 +264,26 @@ fn profile_paths(agent: &str) -> Result<(PathBuf, Option<PathBuf>)> {
 /// A survey can identify the daemon's account even if the starter cannot launch it.
 pub fn profile_account(agent: &str, keys: ProviderKeys) -> Result<String> {
     let (home, config) = profile_paths(agent)?;
-    let (profile, _) = profile_and_own_sign_in(agent, &home, config.as_deref())?;
+    let setting = explicit_setting(agent, None)?;
+    let (profile, _) = profile_and_own_sign_in(agent, &home, config.as_deref(), setting)?;
     Ok(read_identity(agent, &home, config.as_deref(), profile.as_deref(), keys)?.account)
 }
 
 impl Binding {
     /// Capture the environment of the starter, not the potentially different tmux server.
     pub fn discover(agent: &str, keys: ProviderKeys) -> Result<Self> {
+        Self::discover_profile(agent, None, keys)
+    }
+
+    pub fn discover_profile(
+        agent: &str,
+        profile: Option<&str>,
+        keys: ProviderKeys,
+    ) -> Result<Self> {
         let (home, config) = profile_paths(agent)?;
         let path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
-        let choice = profile_and_own_sign_in(agent, &home, config.as_deref());
+        let setting = explicit_setting(agent, profile)?;
+        let choice = profile_and_own_sign_in(agent, &home, config.as_deref(), setting);
         let own_sign_in_chosen = choice.as_ref().is_ok_and(|(_, own)| *own);
         let identity = choice.and_then(|(profile, _)| {
             read_identity(agent, &home, config.as_deref(), profile.as_deref(), keys)

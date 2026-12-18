@@ -28,7 +28,7 @@ fn setting(key: &str) -> Result<Option<String>> {
         .map_err(Into::into)
 }
 
-fn plain(value: &str) -> bool {
+pub(super) fn plain(value: &str) -> bool {
     !value.is_empty()
         && value.trim() == value
         && !value.starts_with('-')
@@ -121,18 +121,47 @@ pub(super) fn entry_quotas(record: &Value) -> Option<Value> {
 }
 
 /// What an automatic start of WORKER uses. OpenCode needs the installation's pair and has no
-/// built-in default; the other CLIs follow their setting or the CLI default.
+/// built-in default; the other CLIs follow the entry model, setting or CLI default.
 pub(super) fn automatic(
     worker: &ac_agents::worker::Worker,
 ) -> Result<(Option<String>, Option<Pair>)> {
+    automatic_named(worker, None)
+}
+
+pub(super) fn automatic_named(
+    worker: &ac_agents::worker::Worker,
+    entry_model: Option<&str>,
+) -> Result<(Option<String>, Option<Pair>)> {
     if worker.name != "opencode" {
-        return Ok((model(worker, None)?, None));
+        let value = match entry_model {
+            Some(value) if !plain(value) => {
+                return Err(format!("Invalid model for {}", worker.name).into());
+            }
+            Some(value) => Some(value.to_owned()),
+            None => model(worker, None)?,
+        };
+        return Ok((value, None));
     }
     let (Some(free), Some(go)) = (setting(FREE_MODEL)?, setting(GO_MODEL)?) else {
         return Err(format!("Automatic OpenCode needs {FREE_MODEL} and {GO_MODEL}").into());
     };
     let pair = Pair::parse(&free, &go)?;
     Ok((Some(pair.free.clone()), Some(pair)))
+}
+
+pub(super) fn named_model(
+    worker: &ac_agents::worker::Worker,
+    explicit: Option<&str>,
+    entry_model: Option<&str>,
+) -> Result<Option<String>> {
+    if explicit.is_some() || entry_model.is_none() {
+        return model(worker, explicit);
+    }
+    let value = entry_model.unwrap();
+    if !plain(value) {
+        return Err(format!("Invalid model for {}", worker.name).into());
+    }
+    Ok(Some(value.to_owned()))
 }
 
 pub(super) fn begin(

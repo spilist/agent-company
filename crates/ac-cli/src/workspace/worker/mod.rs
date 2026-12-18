@@ -78,6 +78,7 @@ mod pass;
 use pass::pass;
 pub(super) mod resume;
 mod resume_unreachable;
+mod roster;
 mod rotation;
 pub mod rotation_generated;
 pub(super) mod seat;
@@ -168,25 +169,48 @@ fn start(
     let (requested, explicit) = requested
         .split_once(':')
         .map_or((requested, None), |(a, m)| (a, Some(m)));
+    let chosen = if requested.is_empty() {
+        None
+    } else {
+        Some(rotation::requested(&seat::agents_path()?, requested)?)
+    };
     let (selected, model) = if requested.is_empty() && explicit.is_none() {
         (Some(rotation::select(&store, &base)?), None)
     } else {
-        let worker = ac_agents::worker::worker(requested).ok_or("AGENT is not a known agent")?;
-        let model = launch::model(worker, explicit)?;
-        if ac_agents::agent(requested).is_none()
+        let (cli, _, _, entry_model) = chosen.as_ref().ok_or("AGENT is not a known agent")?;
+        let worker = ac_agents::worker::worker(cli).ok_or("AGENT is not a known agent")?;
+        let model = launch::named_model(worker, explicit, entry_model.as_deref())?;
+        if ac_agents::agent(cli).is_none()
             && !overlord::capabilities(&base).is_ok_and(|caps| overlord::observes(&caps, worker))
         {
-            return Err(format!("Refused: this Overlord needs an enabled built-in {requested} observer; no slot was claimed").into());
+            return Err(format!("Refused: this Overlord needs an enabled built-in {cli} observer; no slot was claimed").into());
         }
         (None, model)
     };
+    let (requested_agent, requested_profile, requested_worker) = match &chosen {
+        Some((cli, profile, name, _)) => (cli.as_str(), profile.as_deref(), name.as_str()),
+        None => ("", None, ""),
+    };
     let named = match &selected {
-        None if ac_agents::account::start_binds_its_login(requested)? => {
-            Some(rotation::named_binding(requested)?)
+        None if ac_agents::account::start_binds_its_login_profile(
+            requested_agent,
+            requested_profile,
+        )? =>
+        {
+            Some(rotation::named_binding(
+                requested_agent,
+                requested_profile,
+                requested_worker,
+            )?)
         }
         _ => None,
     };
-    let agent = selected.as_ref().map_or(requested, |s| s.agent.as_str());
+    let agent = selected
+        .as_ref()
+        .map_or(requested_agent, |s| s.agent.as_str());
+    let worker_kind = selected
+        .as_ref()
+        .map_or(requested_worker, |s| s.worker.as_str());
     let delivery = overlord::capabilities(&base)
         .ok()
         .and_then(|caps| overlord::delivers(&caps, agent));
@@ -229,7 +253,7 @@ fn start(
     if is_seat {
         seat::record_start(&store, name, task)?;
     }
-    let mut record = json!({"task":task,"agent":agent,"seat_start":is_seat});
+    let mut record = json!({"task":task,"agent":agent,"worker":worker_kind,"seat_start":is_seat});
     if let Some((report, trigger, commit)) = resume {
         record["resume_report"] = json!(report);
         record["resume_trigger"] = json!(trigger);

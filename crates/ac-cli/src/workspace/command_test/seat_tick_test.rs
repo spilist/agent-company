@@ -25,6 +25,8 @@ mod codex_profile;
 
 #[path = "codex_default.rs"]
 mod codex_default;
+#[path = "codex_fleet.rs"]
+mod codex_fleet;
 #[path = "codex_paths.rs"]
 mod codex_paths;
 

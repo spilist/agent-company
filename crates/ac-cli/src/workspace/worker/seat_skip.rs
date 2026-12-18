@@ -59,11 +59,18 @@ fn mirror(store: &Path, skip: &[String], path: &Path) -> Result<()> {
     for entry in list.iter_mut() {
         let agent = entry["agent"].as_str().ok_or("Missing worker agent")?;
         let account = entry["account"].as_str().ok_or("Missing worker account")?;
-        let key = serde_json::to_string(&(&path, agent, account))?;
+        let worker_name = entry["name"].as_str().unwrap_or(agent);
+        let key = match entry.get("name") {
+            Some(_) => {
+                let profile = entry["profile"].as_str().unwrap_or("");
+                serde_json::to_string(&(&path, worker_name, agent, profile, account))?
+            }
+            None => serde_json::to_string(&(&path, agent, account))?,
+        };
         let enabled = entry["enabled"]
             .as_bool()
             .ok_or("Missing worker enablement")?;
-        let skipped = skip.iter().any(|name| name == agent);
+        let skipped = skip.iter().any(|name| name == agent || name == worker_name);
         let original = prev.get(&key).copied().unwrap_or(enabled);
         if skipped || prev.contains_key(&key) {
             staged.insert(key.clone(), original);
