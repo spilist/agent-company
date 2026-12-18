@@ -45,7 +45,7 @@ in this scope. Run only under a dedicated trusted account. Never supply
 values as arguments. Errors exit 2.
 
 Destinations of ac that begin with worker- hold the provider key of a
-worker CLI profile, for example ac worker-codex. A worker start on this
+worker CLI profile, named worker- and that CLI. A worker start on this
 machine reads the one variable its profile names, from a single line holding
 a bare value or a plainly quoted one without a backslash. project refuses
 these destinations. They are not release targets.
