@@ -246,6 +246,18 @@ fn a_peer_with_a_free_route_is_fit_while_go_is_exhausted() {
     assert!(old.fit("codex", false, true, at));
     // A free route counts only for OpenCode: on another CLI it cannot stand in for its quota.
     assert!(!reading(true).fit("codex", false, true, at));
+    // A listed unreadable profile stands in for a reading only on a CLI that declares profiles,
+    // and only with plain labels; unlisted or readable it still needs the reading.
+    let routed = |profile: &str, readable: bool, listed: bool| -> Reading {
+        serde_json::from_value(json!({"profile":"recognized","observer":true,"configured":true,
+            "quota":null,"route":{"profile":profile,"provider":"gate","readable":readable,"listed":listed}}))
+        .unwrap()
+    };
+    assert!(routed("og", false, true).fit("codex", false, true, at));
+    assert!(!routed("og", false, true).fit("claude", false, true, at));
+    assert!(!routed("og", false, false).fit("codex", false, true, at));
+    assert!(!routed("og", true, true).fit("codex", false, true, at));
+    assert!(!routed("o g", false, true).fit("codex", false, true, at));
     let survey = |agents: serde_json::Value| -> Survey {
         serde_json::from_value(json!({"host":"peer","checked_at":at,"agents":agents})).unwrap()
     };

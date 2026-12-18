@@ -122,7 +122,7 @@ An interactive shell takes the terminal's foreground and returns it only on a cl
 A peer tick is a new process and asks again on each tick while its service PATH lacks the CLI.
 After the answer or the limit ac ends the shell alone; a job its files left in the background is not followed.
 A CLI found this way starts with the login shell's whole PATH, so its own runtime is the one the person uses.
-Without SHELL, with another shell or when the shell does not have it either, the CLI stays missing.
+Without SHELL, with another shell or when the shell does not have it either, the CLI stays missing; SHELL is the service's own variable, which a unit or LaunchAgent may have to set.
 It rechecks the login before spawning and records a refusal in `status` if it changed.
 Only a unique, matching observation with positive remaining usage in every window qualifies, except for the OpenCode free route below.
 Missing, failed, malformed or expired observations, timestamps over twenty minutes old or more than two minutes ahead, and a missing quota feed exclude routes that require positive credit.
@@ -197,7 +197,7 @@ Every Codex start from such an environment, automatic or named, passes `--profil
 The [registry row](../../../../ac-agents/src/worker.rs) declares the profile argument, and setting the variable for a CLI without one excludes that CLI.
 
 A machine that has any Codex profile and names none starts no Codex, automatic or named, and shows **Profile?** with that reason.
-Any `NAME.config.toml` beside `config.toml`, a `[profiles]` table or a root `profile` key counts.
+Any `NAME.config.toml` beside `config.toml`, a `[profiles]` table or a root `profile` key counts, and so does a `config.toml` that cannot be read.
 ac cannot tell whether the person runs Codex there only through a profile, so it never guesses the default sign-in; `AC_WORKER_PROFILE_CODEX=-` chooses the default sign-in explicitly.
 This also holds when a newer ac finds a Codex that an older one could not: nothing starts under an allowlisted default login until the machine says which sign-in to run.
 
@@ -217,6 +217,7 @@ To move a machine to a profile, set the variable, run `ac worker list` in that e
 
 The record keeps the variable's name, never its value, and ac keeps the value in no cache.
 Every reader, the survey, a selection and the entry in the pane, asks a plain login shell (`$SHELL -lc`) and nothing else, so they read the same files although their environments differ.
+The record keeps the starter's SHELL and the pane asks that shell, whatever its own is.
 Export the key where a login shell reads it, such as `.zprofile`, `.zshenv` or `.profile`; an interactive file such as `.zshrc` is not read, and the board then shows **Key?** before anything starts.
 A key set only in a process's environment is not used, since the pane would lack it, and a service without SHELL reads none.
 At entry ac reads the value once, checks the account digest with it and passes that same value to Codex.

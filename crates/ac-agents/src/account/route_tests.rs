@@ -138,6 +138,7 @@ fn a_profile_with_another_provider_is_its_own_account() {
         opencode_db: false,
         route: layered.route,
         own: false,
+        shell: None,
     };
     binding.verify().unwrap();
     assert!(serde_json::to_string(&binding).unwrap().contains("\"og\""));
@@ -213,12 +214,12 @@ fn a_login_shell_supplies_what_the_service_lacks() {
     // A CLI is found in that PATH exactly as in the service's.
     let bin = home.join("node/v24/bin");
     std::fs::create_dir_all(&bin).unwrap();
-    assert_eq!(executable(&path, "codex"), None);
+    assert_eq!(shell::executable(&path, "codex"), None);
     std::fs::write(bin.join("codex"), "").unwrap();
-    assert_eq!(executable(&path, "codex"), None, "not executable");
+    assert_eq!(shell::executable(&path, "codex"), None, "not executable");
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(bin.join("codex"), PermissionsExt::from_mode(0o755)).unwrap();
-    assert_eq!(executable(&path, "codex"), Some(bin.join("codex")));
+    assert_eq!(shell::executable(&path, "codex"), Some(bin.join("codex")));
     // Nothing is asked of a shell that is unknown, relative, or of a name that is not a variable.
     assert_eq!(shell::ask(Path::new("/bin/cat"), home, "PATH", false), None);
     assert_eq!(shell::ask(Path::new("sh"), home, "PATH", false), None);
@@ -239,6 +240,7 @@ fn a_machine_with_profiles_must_name_the_sign_in_it_runs() {
         opencode_db: false,
         route: None,
         own,
+        shell: None,
     };
     assert!(!route::any(&codex));
     binding(false).verify().unwrap();

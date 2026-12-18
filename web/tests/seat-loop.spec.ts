@@ -197,14 +197,14 @@ for (const width of [390, 1280]) {
       await expect(detail).toContainText('usage limit');
       await shot(page, info, `limit-${width}`);
       await cell('server OpenCode').click();
-      await expect(detail).toContainText('on its PATH or in the login shell');
+      await expect(detail).toContainText('on its PATH, nor through the login shell');
       await shot(page, info, `missing-${width}`);
       await cell('server Codex').click();
       await expect(detail).toContainText("that machine's allowlist names the profile's account");
       await expect(detail).toContainText('Profile og · provider gate · usage unreadable');
       await shot(page, info, `profile-${width}`);
       await expect(cell('server Claude')).toHaveText('No data');
-      await expect(cell('laptop Muse')).toHaveAttribute('title', /^That machine has muse profiles and ac is told none\. Set AC_WORKER_PROFILE_MUSE /);
+      await expect(cell('laptop Muse')).toHaveAttribute('title', /^That machine has muse profiles, or a config\.toml that cannot be read, and ac is told none\. Set AC_WORKER_PROFILE_MUSE /);
       await expect(cell('laptop Muse')).toHaveText('Profile?');
       await expect(cell('laptop Claude')).toHaveText('Key?');
       await expect(cell('laptop Claude')).toHaveAttribute('title', /\.zshrc is not read\)/);

@@ -172,8 +172,9 @@ fn model_is_one_argument_even_when_the_cli_has_a_default() {
             assert_eq!(start.argv[2], value);
             // Only a CLI whose registry row declares a profile argument receives one.
             let profile: Vec<_> = start.argv[3..5].iter().collect();
-            assert_eq!(profile == ["--profile", "named"], worker.name == "codex");
-            assert_eq!(start.argv.contains(&"named".into()), worker.name == "codex");
+            let declared = worker.profile_arg.is_some();
+            assert_eq!(profile == ["--profile", "named"], declared);
+            assert_eq!(start.argv.contains(&"named".into()), declared);
         }
     }
     let opencode = ac_agents::worker::worker("opencode").unwrap();

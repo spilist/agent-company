@@ -68,9 +68,9 @@
 
   function status(a: Agent): [string, string] {
     if (serviceMissing(a)) return ['CLI error', 'The service could not find ' + a.name + '. Check the Overlord service PATH.'];
-    if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on its PATH or in the login shell.'];
+    if (a.profile === 'missing') return ['Missing', 'The worker could not find ' + a.name + ' on its PATH, nor through the login shell, which is asked only when SHELL names sh, bash, zsh, dash or ksh.'];
     if (a.profile === 'unresolved') return ['Profile?', 'The profile set for ' + a.name + ' on that machine cannot be read: it needs a NAME.config.toml or a [profiles] entry of that name. Nothing starts on the default sign-in instead.'];
-    if (a.profile === 'unchosen') return ['Profile?', 'That machine has ' + a.name + ' profiles and ac is told none. Set AC_WORKER_PROFILE_' + a.name.toUpperCase() + ' in its service or tick environment to the profile to run, or to - for the default sign-in. Nothing starts until then.'];
+    if (a.profile === 'unchosen') return ['Profile?', 'That machine has ' + a.name + ' profiles, or a config.toml that cannot be read, and ac is told none. Set AC_WORKER_PROFILE_' + a.name.toUpperCase() + ' in its service or tick environment to the profile to run, or to - for the default sign-in. Nothing starts until then.'];
     if (a.profile === 'keyless') return ['Key?', 'The provider key of the ' + a.name + ' profile is not exported in a file a login shell reads on that machine (.zprofile, .zshenv or .profile; .zshrc is not read), or its service has no SHELL.'];
     if (a.profile === 'go_login') return ['Go login', 'Signed in to Go. Usage unavailable.'];
     if (a.profile === 'unverified') return ['Login?', 'Could not verify the CLI login.'];

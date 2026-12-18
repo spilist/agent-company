@@ -73,7 +73,8 @@ fn enter(root: &Path, name: &str) -> std::process::Output {
         .env("AC_SLOTS", root.join("slots"))
         .env("HOME", root.join("wrong"))
         .env("PATH", "/usr/bin:/bin")
-        .env("SHELL", "/bin/sh")
+        // The pane's own shell differs from the starter's; entry asks the one the binding recorded.
+        .env("SHELL", "/bin/cat")
         .env("TMUX_PANE", "%5")
         .output()
         .unwrap()
@@ -169,6 +170,25 @@ fn a_profile_only_codex_is_found_bound_to_its_provider_and_entered_with_its_key(
     let shown = until("the first survey", || board(&w));
     assert_eq!(shown["availability"], "Profile not allowed", "{shown}");
     assert_eq!(shown["route"]["profile"], "og");
+    // A named start binds the same way: it is refused where no sign-in is chosen, and with the
+    // profile it passes the binding and stops only at this probe's missing checkout.
+    let named = |change: &dyn Fn(&mut Command)| {
+        let mut start = ac(&root, &["worker", "start"]);
+        start
+            .arg(&w.store)
+            .arg(&w.endpoint)
+            .arg(w.credential(STARTER))
+            .args(["probe", TASK, "codex", "%1"]);
+        change(&mut start);
+        String::from_utf8_lossy(&start.output().unwrap().stderr).into_owned()
+    };
+    let unchosen = named(&|c| {
+        c.env_remove("AC_WORKER_PROFILE_CODEX");
+    });
+    assert!(unchosen.contains("names none"), "{unchosen}");
+    let bound = named(&|_| {});
+    assert!(bound.contains("no checkout"), "{bound}");
+
     // Without an allowlist nothing names the account, so discovery never opens it either.
     let mut discovering = ac(&root, &["worker", "start"]);
     discovering

@@ -37,7 +37,7 @@ fn between(output: &str) -> Option<&str> {
     let (begin, end) = (format!("{MARK}-begin\n"), format!("\n{MARK}-end"));
     let start = output.rfind(&begin)? + begin.len();
     let length = output[start..].find(&end)?;
-    Some(&output[start..start + length]).filter(|value| !value.is_empty())
+    Some(&output[start..start + length])
 }
 
 /// Whether NAME is asked of an interactive shell. Only PATH is, since a version manager sets it
@@ -95,13 +95,34 @@ pub(super) fn ask(shell: &Path, home: &Path, name: &str, interactive: bool) -> O
     // Only the shell is ended; a job its rc files left in the background is the person's own.
     let _ = child.kill();
     let _ = child.wait();
-    between(&String::from_utf8_lossy(&text?)).map(str::to_owned)
+    between(&String::from_utf8_lossy(&text?))
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
 }
 
-/// NAME from the caller's SHELL. PATH is remembered for five minutes in this process; a key is
-/// asked each time and kept nowhere.
-pub(super) fn value(home: &Path, name: &str) -> Option<String> {
-    let shell = PathBuf::from(std::env::var_os("SHELL").filter(|s| !s.is_empty())?);
+/// AGENT's executable in PATH, the service's or the login shell's alike.
+pub(super) fn executable(path: &str, agent: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::split_paths(path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(agent))
+        .find(|p| {
+            p.metadata()
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+}
+
+/// The shell a start asks: the starter's SHELL, which the binding records for the pane.
+pub(super) fn current() -> Option<PathBuf> {
+    std::env::var_os("SHELL")
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+}
+
+/// NAME from SHELL. PATH is remembered for five minutes in this process; a key is asked each
+/// time and kept nowhere.
+pub(super) fn value(shell: Option<&Path>, home: &Path, name: &str) -> Option<String> {
+    let shell = shell?.to_owned();
     let terminal = std::fs::File::open("/dev/tty").is_ok();
     if name != "PATH" {
         return ask(&shell, home, name, interactive(name, terminal));
@@ -140,5 +161,6 @@ fn only_path_without_a_terminal_is_asked_of_an_interactive_shell() {
         Some("a b"),
         "the last pair, whatever an rc printed"
     );
-    assert_eq!(between(&format!("{MARK}-begin\n\n{MARK}-end\n")), None);
+    // An unset variable still closes the answer, so the reader does not wait for the pipe.
+    assert_eq!(between(&format!("{MARK}-begin\n\n{MARK}-end\n")), Some(""));
 }

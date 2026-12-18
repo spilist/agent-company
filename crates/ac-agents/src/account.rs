@@ -36,6 +36,9 @@ pub struct Binding {
     /// The installation chose the CLI's own sign-in on a machine that also has profiles.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     own: bool,
+    /// The starter's login shell, which the pane asks too so that both read the same key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shell: Option<PathBuf>,
 }
 
 /// One reading of a CLI's login: its account, and what a configured profile adds.
@@ -107,23 +110,6 @@ pub fn profile_choice(agent: &str) -> Result<bool> {
     Ok(profile.is_some() || own)
 }
 
-/// A provider key as the person's login shell exports it, and from nowhere else: a service and a
-/// pane have different environments, and a key read from one could be missing in the other.
-fn environment(home: &Path, name: &str) -> Option<String> {
-    shell::value(home, name)
-}
-
-fn executable(path: &str, agent: &str) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    std::env::split_paths(path)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(agent))
-        .find(|p| {
-            p.metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
-}
-
 fn nonempty_absolute(value: Option<std::ffi::OsString>, name: &str) -> Result<Option<PathBuf>> {
     let Some(value) = value.filter(|v| !v.is_empty()) else {
         return Ok(None);
@@ -154,6 +140,18 @@ fn read_identity(
     config: Option<&Path>,
     profile: Option<&str>,
 ) -> Result<Identity> {
+    read_identity_in(agent, home, config, profile, shell::current().as_deref())
+}
+
+/// `read_identity` asking SHELL for a profile's provider key, and nothing else: a service and a
+/// pane have different environments, and a key read from one could be missing in the other.
+fn read_identity_in(
+    agent: &str,
+    home: &Path,
+    config: Option<&Path>,
+    profile: Option<&str>,
+    shell: Option<&Path>,
+) -> Result<Identity> {
     let spec = worker(agent).ok_or("Unknown worker CLI")?;
     let resolved = match profile {
         None => None,
@@ -162,7 +160,9 @@ fn read_identity(
         }
         Some(name) => {
             let dir = profiles(spec, home, config);
-            Some(route::resolve(&dir, name, &|key| environment(home, key))?)
+            Some(route::resolve(&dir, name, &|key| {
+                shell::value(shell, home, key)
+            })?)
         }
     };
     // A profile billed by another provider is its own account. An unresolved one returned above:
@@ -278,19 +278,23 @@ impl Binding {
         let path = std::env::var("PATH").map_err(|_| "Missing or non-UTF8 worker PATH")?;
         let choice = chosen(agent, &home, config.as_deref());
         let own = choice.as_ref().is_ok_and(|(_, own)| *own);
+        let shell = shell::current();
         let identity = choice.and_then(|(profile, _)| {
-            read_identity(agent, &home, config.as_deref(), profile.as_deref())
+            let (config, shell) = (config.as_deref(), shell.as_deref());
+            read_identity_in(agent, &home, config, profile.as_deref(), shell)
         });
         // A signed-in CLI the service PATH lost, for example after a Node version switch, is
         // looked up where the person runs it, and then starts with that shell's whole PATH.
         let signed_in = identity
             .as_ref()
             .map_or_else(|e| e.is::<RouteProblem>(), |_| true);
-        let (executable, path) = executable(&path, agent)
+        let (executable, path) = shell::executable(&path, agent)
             .map(|found| (found, path))
             .or_else(|| {
-                let path = signed_in.then(|| shell::value(&home, "PATH")).flatten()?;
-                Some((executable(&path, agent)?, path))
+                let path = signed_in
+                    .then(|| shell::value(shell.as_deref(), &home, "PATH"))
+                    .flatten()?;
+                Some((shell::executable(&path, agent)?, path))
             })
             .ok_or("Worker CLI is not installed")?;
         let identity = identity?;
@@ -299,6 +303,7 @@ impl Binding {
             opencode_db: identity.opencode_db,
             route: identity.route,
             own,
+            shell,
             agent: agent.into(),
             home,
             config,
@@ -344,7 +349,8 @@ impl Binding {
             // A profile that appeared since selection is not passed over for the default sign-in.
             unprofiled(&self.agent, &self.home, self.config.as_deref(), self.own)?;
         }
-        let read = read_identity(&self.agent, &self.home, self.config.as_deref(), profile)?;
+        let (config, shell) = (self.config.as_deref(), self.shell.as_deref());
+        let read = read_identity_in(&self.agent, &self.home, config, profile, shell)?;
         if read.account != self.account
             || read.opencode_db != self.opencode_db
             || read.route != self.route
@@ -411,6 +417,7 @@ mod tests {
             opencode_db: false,
             route: None,
             own: false,
+            shell: None,
         };
         assert_eq!(id, "codex:1a40d318853e04e906f7");
         binding.verify().unwrap();
@@ -456,6 +463,7 @@ mod tests {
             opencode_db: false,
             route: None,
             own: false,
+            shell: None,
         };
         let serialized = serde_json::to_vec(&binding).unwrap();
         assert!(
