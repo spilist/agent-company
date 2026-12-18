@@ -373,3 +373,31 @@ fn direct_named_opencode_start_ignores_pair_environment_and_refuses_model() {
     assert!(!argv.contains(&"--model"), "{argv:?}");
     w.stop();
 }
+
+#[test]
+fn malformed_worker_config_blocks_a_logged_out_cli_before_a_window() {
+    let (mut w, root, stand) = setup();
+    fs::write(root.join("agents.json"), "[").unwrap();
+    w.start();
+    seat_loop::ready_task(&w);
+    stand.set(vec![pane(
+        "%5",
+        "shell",
+        "",
+        "running",
+        json!({"pid":77,"started":5,"cwd":root.join("slots/1")}),
+    )]);
+    let mut command = ac(&root, &["worker", "start"]);
+    command
+        .arg(&w.store)
+        .arg(&w.endpoint)
+        .arg(w.credential(STARTER))
+        .args(["probe", TASK, "claude", "%1"]);
+    let output = command.output().unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("while parsing"), "{said}");
+    assert!(!said.contains("no checkout"), "{said}");
+    assert!(stand.posts(201).is_empty());
+    w.stop();
+}

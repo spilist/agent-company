@@ -227,13 +227,15 @@ pub(super) fn requested(
                 .flatten()
                 .as_deref()
                 == Some("-");
-            let ambient_ok = Binding::discover_profile(
+            let profile_error = Binding::discover_profile(
                 requested,
                 None,
                 &crate::workspace::vault::worker_provider_key,
             )
-            .is_ok();
-            if ambient_ok && !explicit_own {
+            .err();
+            let profile_precedes =
+                profile_error.is_some_and(|error| error.is::<ac_agents::account::RouteProblem>());
+            if !explicit_own && !profile_precedes {
                 return Err(error);
             }
         }
