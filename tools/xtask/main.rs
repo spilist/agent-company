@@ -9,6 +9,7 @@ mod overlord;
 mod pins;
 #[path = "../prepare.rs"]
 mod prepare;
+mod verify;
 mod web;
 
 use std::{
@@ -342,29 +343,6 @@ fn clean_tree() -> Option<String> {
     }
 }
 
-fn record_duration(tree: &str, millis: u128) -> Result {
-    let dir = PathBuf::from(git(&["rev-parse", "--git-common-dir"])?).join("ac-verify");
-    fs::create_dir_all(&dir)?;
-    let file = tempfile::NamedTempFile::new_in(&dir)?;
-    fs::write(file.path(), format!("{tree} {millis}"))?;
-    file.persist(dir.join(&tree[..2]))?;
-    Ok(())
-}
-
-fn verify() -> Result {
-    let tree = clean_tree();
-    let start = Instant::now();
-    phase("Local verification", verify_local)?;
-    let elapsed = start.elapsed().as_millis();
-    if let Some(tree) = tree
-        && clean_tree().as_ref() == Some(&tree)
-        && let Err(error) = record_duration(&tree, elapsed)
-    {
-        eprintln!("Local verification timing unavailable: {error}");
-    }
-    Ok(())
-}
-
 fn verify_local() -> Result {
     phase("Isolation", || isolation(false))?;
     let slot = git(&["rev-parse", "--absolute-git-dir"])?
@@ -394,7 +372,7 @@ fn main() -> Result {
     }
     let args: Vec<_> = argv[1..].iter().map(String::as_str).collect();
     match args.as_slice() {
-        [] | ["verify"] => verify(),
+        [] | ["verify"] => verify::run(),
         ["test", domain] => formal::focused(domain.strip_prefix("D=").unwrap_or(domain)),
         ["rust-test", args @ ..] => rust_tests(args, false),
         ["isolation-test"] => isolation(false),
@@ -469,7 +447,12 @@ fn main() -> Result {
         ["mutation"] => run(command(&ac()?).args(["mutation", "daily", ".worker"])),
         ["ci-seed-request"] => ci::seed_request(),
         ["ci-plan"] => ci::plan(),
-        ["ci-test"] => ci::cases(),
+        ["ci-test"] => ci::cases().and_then(|()| verify::cases()),
+        ["verify-lanes-test"] => verify::cases(),
+        ["verify-reservation-probe", millis] => verify::reservation_probe(millis),
+        ["verify-lock-probe", dir, name] => verify::fixture(&["lock", dir, name]),
+        ["verify-affinity-probe", cpu] => verify::fixture(&["affinity", cpu]),
+        ["verify-affinity-mask"] => verify::fixture(&["mask"]),
         ["ci-lean"] => pins::lean(),
         ["ci-aggregate"] => ci::aggregate(),
         ["ci-record"] => ci::record(),

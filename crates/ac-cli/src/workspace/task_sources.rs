@@ -237,7 +237,13 @@ pub(crate) fn terminal_after(
 /// Every outcome has one shape: what the terminal cannot tell leaves only the terminal fields
 /// unknown, and the work source printed is the one the origin verdict was judged on.
 pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Value> {
-    let view = client::call(endpoint, credential, "state", None)?;
+    let view = match client::task_call(endpoint, credential, task) {
+        Ok(view) => view,
+        Err(error) if error.to_string().contains("No task") => {
+            client::call(endpoint, credential, "state", None)?
+        }
+        Err(error) => return Err(error),
+    };
     let (mut origin, work_source) = super::task_origin::derive(&view, task);
     let resolved = resolve(&view, task);
     let provider = resolved["provider_session"].as_str();
@@ -271,7 +277,7 @@ pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Valu
         }
     };
     origin["later"]["terminal"] = terminal;
-    Ok(json!({
+    let mut answer = json!({
         "task": task,
         "thread": resolved["thread"],
         "session": resolved["session"],
@@ -281,7 +287,11 @@ pub(crate) fn read(endpoint: &str, credential: &Path, task: &str) -> Result<Valu
         "work_source": work_source,
         "nearest_captured_input": nearest,
         "scope": SCOPE,
-    }))
+    });
+    if let Some(read) = view.get("read") {
+        answer["read"] = read.clone();
+    }
+    Ok(answer)
 }
 
 const SCOPE: &str = "origin says what is known about the commander's words at creation and where later input is; work_source holds the verified creation-time commander messages of a work whatever is known about the terminal; nearest_captured_input is only the nearest captured prompt before the task opened, of unknown authorship and relevance.";

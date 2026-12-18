@@ -87,6 +87,9 @@ pub(super) fn board_lines(view: &Value, endpoint: &str, credential: &str) -> Vec
         ),
         format!("show: ac workspace show {endpoint} {credential} | jq '...'"),
     ];
+    if !view["read"].is_null() {
+        lines.push(format!("read recovered {}", view["read"]));
+    }
 
     questions::append(&mut lines, view);
     let number = |v: &Value| {
