@@ -216,14 +216,23 @@ pub(super) fn verify_subject(args: &Args, tree: &Path, head: &str) -> Result<Sub
         return Err("--subject proposal digest must be 64 lowercase hex".into());
     }
     let doc = proposal_document(args, id)?;
-    if doc["id"] != id || doc["digest"] != expected || doc["thread"] != args.thread {
-        return Err("제안 id/digest/thread가 --subject 및 THREAD와 다름".into());
+    let doc_thread = doc
+        .get("thread")
+        .filter(|value| !value.is_null())
+        .or_else(|| doc.get("task"))
+        .and_then(Value::as_str);
+    if doc["id"] != id || doc_thread != Some(args.thread.as_str()) {
+        return Err("제안 id/thread가 --subject 및 THREAD와 다름".into());
     }
     let content = doc["content"]
         .as_str()
         .filter(|text| !text.trim().is_empty())
         .ok_or("제안 원문이 비어 있음")?
         .to_owned();
+    let actual = digest(content.as_bytes());
+    if doc["digest"] != expected || actual != expected {
+        return Err("제안 원문 digest가 --subject와 다름".into());
+    }
     let info = json!({"id":id,"digest":expected,"basis":doc["basis"]});
     Ok((args.subject.clone(), Some(info), Some(content)))
 }

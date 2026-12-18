@@ -191,7 +191,13 @@ pub(crate) fn render_success(
         rec.comment = Some(rec.id.clone());
     }
     rec.reason = None;
-    rec.result_sha256 = Some(crate::storage::digest(result.as_bytes()));
+    let computed = crate::storage::digest(result.as_bytes());
+    if let Some(expected) = &rec.result_sha256
+        && *expected != computed
+    {
+        return Err("저장된 결과 해시와 내용이 다름".into());
+    }
+    rec.result_sha256 = Some(computed);
     rec.result_bytes = Some(result.len() as u64);
     rec.tokens = record.tokens.clone();
     let chunks = chunk_result(

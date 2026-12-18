@@ -285,6 +285,33 @@ fn existing_id(
     {
         return Err("같은 --id에 다른 thread/subject/prompt/commit을 재사용할 수 없음".into());
     }
+    if stored.integrity_failed {
+        let mut failed = saved.clone();
+        failed.comment = None;
+        let key = format!("{}-fail-replay-{}", failed.id, now_ms());
+        let body = record::failure_body(&failed, "");
+        if let Err(error) = post_comment(&args.endpoint, &args.key, &args.thread, &key, &body) {
+            failed.reason = Some(format!(
+                "{}; 실패 댓글 기록 실패: {error}",
+                failed.reason.as_deref().unwrap_or("결과 해시 불일치")
+            ));
+        } else {
+            failed.comment = Some(key);
+        }
+        ledger::save(
+            &args.store,
+            &failed,
+            None,
+            stored.parts,
+            stored.posted,
+            stored.deadline,
+        )?;
+        emit(record_json(&failed, None, context(&failed)), proposal_info)?;
+        return Err(failed
+            .reason
+            .unwrap_or_else(|| record::INTEGRITY_REASON.into())
+            .into());
+    }
     if saved.status == "succeeded" {
         let bodies = stored
             .result

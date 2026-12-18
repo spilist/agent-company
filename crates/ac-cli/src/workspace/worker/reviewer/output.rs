@@ -1,5 +1,6 @@
 //! Bounded child execution and fail-closed parsing of each CLI's structured output.
 use super::record::Tokens;
+use ac_agents::worker::ReviewerKind;
 use serde_json::Value;
 use std::{
     io::Read,
@@ -194,7 +195,7 @@ fn add_tokens(total: &mut Tokens, input: u64, read: u64, write: u64, output: u64
     bump(&mut total.output, output);
 }
 
-fn parse_codex(
+fn parse_events(
     stdout: &str,
     last_message: Option<&Path>,
     fallback_model: Option<&str>,
@@ -219,13 +220,13 @@ fn parse_codex(
             Some("turn.completed") => {
                 let u = &event["usage"];
                 if !u.is_object() {
-                    return Err("Codex 토큰 usage 누락".into());
+                    return Err("이벤트 스트림 토큰 usage 누락".into());
                 }
-                let input = num(u, &["input_tokens"]).ok_or("Codex usage input_tokens 누락")?;
-                let read = num(u, &["cached_input_tokens"])
-                    .ok_or("Codex usage cached_input_tokens 누락")?;
+                let input = num(u, &["input_tokens"]).ok_or("usage input_tokens 누락")?;
+                let read =
+                    num(u, &["cached_input_tokens"]).ok_or("usage cached_input_tokens 누락")?;
                 let write = num(u, &["cache_write_input_tokens"]).unwrap_or(0);
-                let output = num(u, &["output_tokens"]).ok_or("Codex usage output_tokens 누락")?;
+                let output = num(u, &["output_tokens"]).ok_or("usage output_tokens 누락")?;
                 add_tokens(&mut tokens, input, read, write, output);
                 usage = true;
             }
@@ -242,16 +243,16 @@ fn parse_codex(
     }
     let session = session
         .filter(|s| !s.trim().is_empty())
-        .ok_or("Codex 세션 ID 누락")?;
+        .ok_or("이벤트 스트림 세션 ID 누락")?;
     if !usage {
-        return Err("Codex 완료 토큰 usage 없음".into());
+        return Err("완료 토큰 usage 없음".into());
     }
     let mut result = last_message
         .and_then(|path| std::fs::read_to_string(path).ok())
         .filter(|text| !text.trim().is_empty())
         .unwrap_or_else(|| texts.join("\n"));
     if result.trim().is_empty() {
-        return Err("Codex 결과 원문 누락".into());
+        return Err("이벤트 스트림 결과 원문 누락".into());
     }
     if result.len() > RESULT_CAP {
         return Err("검토자 결과가 1MiB 한도를 넘음".into());
@@ -260,7 +261,7 @@ fn parse_codex(
     let model = model
         .or_else(|| fallback_model.map(str::to_owned))
         .filter(|m| !m.trim().is_empty())
-        .ok_or("Codex 모델 누락")?;
+        .ok_or("이벤트 스트림 모델 누락")?;
     Ok(Parsed {
         session,
         model,
@@ -329,7 +330,7 @@ fn parse_opencode(stdout: &str, fallback_model: Option<&str>) -> Result<Parsed, 
     })
 }
 
-fn claude_counts(u: &Value) -> Option<[u64; 4]> {
+fn single_counts(u: &Value) -> Option<[u64; 4]> {
     Some([
         num(u, &["input_tokens", "inputTokens"])?,
         num(u, &["cache_read_input_tokens", "cacheReadInputTokens"])?,
@@ -341,9 +342,9 @@ fn claude_counts(u: &Value) -> Option<[u64; 4]> {
     ])
 }
 
-fn parse_claude(stdout: &str, fallback_model: Option<&str>) -> Result<Parsed, String> {
+fn parse_single_json(stdout: &str, fallback_model: Option<&str>) -> Result<Parsed, String> {
     let value: Value = serde_json::from_str(stdout.trim())
-        .map_err(|e| format!("출력 해석 실패: Claude JSON이 아님 ({e})"))?;
+        .map_err(|e| format!("출력 해석 실패: 단일 JSON이 아님 ({e})"))?;
     if value["is_error"].as_bool() == Some(true)
         || value["subtype"]
             .as_str()
@@ -352,15 +353,15 @@ fn parse_claude(stdout: &str, fallback_model: Option<&str>) -> Result<Parsed, St
         let message = value["result"]
             .as_str()
             .or_else(|| value["error"].as_str())
-            .unwrap_or("Claude 오류");
+            .unwrap_or("CLI 오류");
         return Err(format!("검토자 CLI 오류: {message}"));
     }
     let result = value["result"]
         .as_str()
-        .ok_or("Claude result 필드 누락")?
+        .ok_or("단일 JSON result 필드 누락")?
         .to_owned();
     if result.trim().is_empty() {
-        return Err("Claude 결과 원문 누락".into());
+        return Err("단일 JSON 결과 원문 누락".into());
     }
     if result.len() > RESULT_CAP {
         return Err("검토자 결과가 1MiB 한도를 넘음".into());
@@ -368,7 +369,7 @@ fn parse_claude(stdout: &str, fallback_model: Option<&str>) -> Result<Parsed, St
     let session = value["session_id"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
-        .ok_or("Claude 세션 ID 누락")?
+        .ok_or("단일 JSON 세션 ID 누락")?
         .to_owned();
     let mut model = value["model"]
         .as_str()
@@ -376,7 +377,7 @@ fn parse_claude(stdout: &str, fallback_model: Option<&str>) -> Result<Parsed, St
         .map(str::to_owned);
     let tokens = if value["usage"].is_object() {
         let [input, read, write, output] =
-            claude_counts(&value["usage"]).ok_or("Claude usage 필수 토큰 필드 누락")?;
+            single_counts(&value["usage"]).ok_or("usage 필수 토큰 필드 누락")?;
         Tokens {
             input: Some(input),
             read: Some(read),
@@ -388,17 +389,17 @@ fn parse_claude(stdout: &str, fallback_model: Option<&str>) -> Result<Parsed, St
         for (name, entry) in usage {
             model.get_or_insert_with(|| name.clone());
             let [input, read, write, output] =
-                claude_counts(entry).ok_or("Claude modelUsage 토큰 필드 누락")?;
+                single_counts(entry).ok_or("modelUsage 토큰 필드 누락")?;
             add_tokens(&mut tokens, input, read, write, output);
         }
         tokens
     } else {
-        return Err("Claude 토큰 usage 누락".into());
+        return Err("단일 JSON 토큰 usage 누락".into());
     };
     let model = model
         .or_else(|| fallback_model.map(str::to_owned))
         .filter(|m| !m.trim().is_empty())
-        .ok_or("Claude 모델 누락")?;
+        .ok_or("단일 JSON 모델 누락")?;
     Ok(Parsed {
         session,
         model,
@@ -414,11 +415,13 @@ pub(super) fn parse(
     fallback_model: Option<&str>,
 ) -> Result<Parsed, String> {
     let stdout = text(stdout)?;
-    match agent {
-        "codex" => parse_codex(&stdout, last_message, fallback_model),
-        "opencode" => parse_opencode(&stdout, fallback_model),
-        "claude" => parse_claude(&stdout, fallback_model),
-        other => Err(format!("지원하지 않는 검토자 CLI: {other}")),
+    let kind = ac_agents::worker::worker(agent)
+        .and_then(|worker| worker.reviewer_kind())
+        .ok_or_else(|| format!("지원하지 않는 검토자 CLI: {agent}"))?;
+    match kind {
+        ReviewerKind::JsonLines => parse_events(&stdout, last_message, fallback_model),
+        ReviewerKind::StreamJson => parse_opencode(&stdout, fallback_model),
+        ReviewerKind::SingleJson => parse_single_json(&stdout, fallback_model),
     }
 }
 

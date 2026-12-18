@@ -274,7 +274,7 @@ fn ledger_keeps_state_and_reconciles_stale_started_rows() {
     assert!(stored.record.reason.unwrap().contains("중단"));
     record.status = "succeeded".into();
     record.comment = Some("reviewer-test".into());
-    record.result_sha256 = Some("d".repeat(64));
+    record.result_sha256 = Some(digest(b"ok"));
     record.result_bytes = Some(2);
     record.result_parts = Some(1);
     record.verified = true;
@@ -300,6 +300,25 @@ fn ledger_keeps_state_and_reconciles_stale_started_rows() {
     let row = listed.iter().find(|r| r.id == "reviewer-posting").unwrap();
     assert_eq!(row.status, "failed");
     assert!(row.reason.as_deref().unwrap().contains("게시 완료"));
+    // Stored result bytes that no longer match their digest are never returned as valid.
+    let db = rusqlite::Connection::open(root.join("worker-reviewers.sqlite")).unwrap();
+    db.execute(
+        "UPDATE runs SET result='tampered' WHERE id=?1",
+        [&record.id],
+    )
+    .unwrap();
+    let tampered = ledger::get(root, &record.id).unwrap().unwrap();
+    assert!(tampered.integrity_failed);
+    assert_eq!(tampered.result, None);
+    assert_eq!(tampered.record.status, "failed");
+    assert_eq!(
+        tampered.record.reason.as_deref(),
+        Some(record::INTEGRITY_REASON)
+    );
+    let listed = ledger::list(root);
+    let row = listed.iter().find(|r| r.id == record.id).unwrap();
+    assert_eq!(row.status, "failed");
+    assert_eq!(row.reason.as_deref(), Some(record::INTEGRITY_REASON));
 }
 
 #[test]
@@ -308,7 +327,7 @@ fn a_succeeded_ledger_row_without_its_main_comment_is_not_verified_success() {
     record.status = "succeeded".into();
     record.comment = Some("reviewer-test".into());
     record.result_parts = Some(1);
-    record.result_sha256 = Some("d".repeat(64));
+    record.result_sha256 = Some(digest(b"ok"));
     record.result_bytes = Some(2);
     let missing = merge_entries(vec![record.clone()], &[], 50);
     assert_eq!(missing[0].status, "failed");
@@ -320,6 +339,7 @@ fn a_succeeded_ledger_row_without_its_main_comment_is_not_verified_success() {
     other.id = "reviewer-other".into();
     other.thread = "ws-other".into();
     other.comment = Some("reviewer-other".into());
+    other.result_sha256 = Some(digest(b"ok"));
     ledger::insert_started(dir.path(), &other, now_ms() + 100_000).unwrap();
     ledger::save(dir.path(), &other, Some("ok"), 1, 1, now_ms() + 100_000).unwrap();
     let visible = snapshot_records(dir.path(), &[], &["ws-task"]);

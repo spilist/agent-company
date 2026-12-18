@@ -266,6 +266,39 @@ fn proposal_subject_appends_stored_content_and_settings_fallback_passes_profile(
     assert!(argv.contains("--profile") && argv.contains("opengateway"), "{argv}");
     let seen = std::fs::read_to_string(f.root.join("prompt-seen.txt")).unwrap();
     assert!(seen.contains("PROPOSAL-CONTENT-MARKER"));
+    // A stored proposal whose content no longer hashes to the requested digest is refused.
+    let db = rusqlite::Connection::open(f.w.store.join("journal.sqlite3")).unwrap();
+    let original: String = db
+        .query_row(
+            "SELECT document FROM workspace_proposals WHERE id=?1",
+            [&id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let tampered = original.replace("PROPOSAL-CONTENT-MARKER", "TAMPERED-CONTENT-MARKER");
+    assert_ne!(tampered, original);
+    db.execute(
+        "UPDATE workspace_proposals SET document=?1 WHERE id=?2",
+        rusqlite::params![tampered, id],
+    )
+    .unwrap();
+    let refused = reviewer(&f, &["codex", "--subject", &subject, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-proposal-tampered"]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("digest"));
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+    // A legacy proposal storing its thread under the supported task alias still pins.
+    let mut legacy: Value = serde_json::from_str(&original).unwrap();
+    let thread = legacy.as_object_mut().unwrap().remove("thread").unwrap();
+    legacy["task"] = thread;
+    db.execute(
+        "UPDATE workspace_proposals SET document=?1 WHERE id=?2",
+        rusqlite::params![serde_json::to_string(&legacy).unwrap(), id],
+    )
+    .unwrap();
+    let accepted = reviewer(&f, &["codex", "--subject", &subject, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-proposal-legacy"]);
+    assert!(accepted.status.success(), "{}", String::from_utf8_lossy(&accepted.stderr));
+    assert_eq!(success_json(&accepted)["status"], "succeeded");
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 2);
 }
 
 #[test]
@@ -367,4 +400,46 @@ fn a_tampered_receipt_body_is_unverified_on_the_board_and_refused_on_replay() {
     let out = success_json(&third);
     assert_eq!(out["status"], "failed");
     assert_eq!(out["receipt"], Value::Null);
+}
+
+#[test]
+fn a_tampered_stored_result_is_not_resumed_or_shown_verified() {
+    let f = fixture();
+    let commit = format!("commit:{}", f.head);
+    let _ = f.w.apply("reviewer-result-tamper", "worker-a", json!({"operation":"comment","thread":"ws-request-task","body":"occupied receipt"}));
+    let out = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-result-tamper"]);
+    assert!(!out.status.success());
+    let run = success_json(&out);
+    assert_eq!(run["status"], "failed");
+    assert_eq!(run["receipt"], Value::Null);
+    let db = rusqlite::Connection::open(f.w.store.join("worker-reviewers.sqlite")).unwrap();
+    db.execute(
+        "UPDATE runs SET result=replace(result, 'fake result', 'tampered result') WHERE id='reviewer-result-tamper'",
+        [],
+    )
+    .unwrap();
+    let view = f.w.show();
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-result-tamper").unwrap();
+    assert_eq!(row["status"], "failed");
+    assert_eq!(row["verified"], false);
+    assert!(row["reason"].as_str().unwrap().contains("찾을 수 없거나 내용이 다름"));
+    let again = reviewer(&f, &["codex", "--subject", &commit, "--tree", f.repo.to_str().unwrap(), "--id", "reviewer-result-tamper"]);
+    assert!(!again.status.success());
+    let failed = success_json(&again);
+    assert_eq!(failed["status"], "failed");
+    assert_eq!(failed["receipt"], Value::Null);
+    assert_eq!(std::fs::read_to_string(f.root.join("run-count")).unwrap().lines().count(), 1);
+    let stored: Option<String> = db
+        .query_row(
+            "SELECT result FROM runs WHERE id='reviewer-result-tamper'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(stored.is_none(), "tampered result must be cleared from the ledger");
+    let view = f.w.show();
+    let row = view["reviewers"].as_array().unwrap().iter().find(|r| r["id"] == "reviewer-result-tamper").unwrap();
+    assert_eq!(row["status"], "failed");
+    assert_eq!(row["verified"], false);
+    assert!(view["comments"].as_array().unwrap().iter().all(|c| !c["body"].as_str().unwrap_or("").contains("tampered result")));
 }

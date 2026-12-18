@@ -4,6 +4,7 @@ use super::Result;
 use super::check::{Args, skill_snapshot, tree_state};
 use super::record::RunRecord;
 use crate::{storage::digest, workspace::settings::worker_setting};
+use ac_agents::worker::ReviewerKind;
 use serde_json::Value;
 use std::{fs, path::Path, process::Command};
 
@@ -28,8 +29,11 @@ pub(super) fn add_argv(
     last_message: &Path,
     instruction: &str,
 ) -> Result<()> {
-    match agent {
-        "codex" => {
+    let kind = ac_agents::worker::worker(agent)
+        .and_then(|worker| worker.reviewer_kind())
+        .ok_or_else(|| format!("지원하지 않는 검토자 CLI: {agent}"))?;
+    match kind {
+        ReviewerKind::JsonLines => {
             command
                 .args([
                     "exec",
@@ -50,7 +54,7 @@ pub(super) fn add_argv(
             }
             command.arg(instruction);
         }
-        "claude" => {
+        ReviewerKind::SingleJson => {
             command
                 .args([
                     "-p",
@@ -78,7 +82,7 @@ pub(super) fn add_argv(
             }
             command.arg(instruction);
         }
-        "opencode" => {
+        ReviewerKind::StreamJson => {
             command.args(["run", "--auto", "--format", "json", "--agent", "plan"]);
             if binding.opencode_db() {
                 command.arg("--standalone");
@@ -89,7 +93,6 @@ pub(super) fn add_argv(
             command.arg("--title").arg("reviewer run");
             command.arg(instruction);
         }
-        other => return Err(format!("지원하지 않는 검토자 CLI: {other}").into()),
     }
     Ok(())
 }

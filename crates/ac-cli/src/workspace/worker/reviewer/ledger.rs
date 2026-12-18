@@ -15,6 +15,7 @@ pub(super) struct Stored {
     pub parts: u64,
     pub posted: u64,
     pub deadline: u64,
+    pub integrity_failed: bool,
 }
 
 fn now() -> u64 {
@@ -43,7 +44,7 @@ CREATE TABLE IF NOT EXISTS runs(
 
 const UPSERT: &str = "INSERT INTO runs(id,at,deadline,thread,subject,agent,profile,provider,account,model,session,path,commit_sha,prompt_sha,critique_sha,duration_ms,exit_code,status,reason,tokens_input,tokens_read,tokens_write,tokens_output,result,result_sha256,result_bytes,parts,posted,comment,posted_by,updated_at)
  VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31)
- ON CONFLICT(id) DO UPDATE SET deadline=excluded.deadline,subject=excluded.subject,agent=excluded.agent,profile=excluded.profile,provider=excluded.provider,account=excluded.account,model=excluded.model,session=excluded.session,path=excluded.path,commit_sha=excluded.commit_sha,prompt_sha=excluded.prompt_sha,critique_sha=excluded.critique_sha,duration_ms=excluded.duration_ms,exit_code=excluded.exit_code,status=excluded.status,reason=excluded.reason,tokens_input=excluded.tokens_input,tokens_read=excluded.tokens_read,tokens_write=excluded.tokens_write,tokens_output=excluded.tokens_output,result=COALESCE(excluded.result,runs.result),result_sha256=excluded.result_sha256,result_bytes=excluded.result_bytes,parts=excluded.parts,posted=excluded.posted,comment=excluded.comment,posted_by=excluded.posted_by,updated_at=excluded.updated_at";
+ ON CONFLICT(id) DO UPDATE SET deadline=excluded.deadline,subject=excluded.subject,agent=excluded.agent,profile=excluded.profile,provider=excluded.provider,account=excluded.account,model=excluded.model,session=excluded.session,path=excluded.path,commit_sha=excluded.commit_sha,prompt_sha=excluded.prompt_sha,critique_sha=excluded.critique_sha,duration_ms=excluded.duration_ms,exit_code=excluded.exit_code,status=excluded.status,reason=excluded.reason,tokens_input=excluded.tokens_input,tokens_read=excluded.tokens_read,tokens_write=excluded.tokens_write,tokens_output=excluded.tokens_output,result=excluded.result,result_sha256=excluded.result_sha256,result_bytes=excluded.result_bytes,parts=excluded.parts,posted=excluded.posted,comment=excluded.comment,posted_by=excluded.posted_by,updated_at=excluded.updated_at";
 
 fn write(
     db: &Connection,
@@ -149,6 +150,24 @@ fn read_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRecord> {
     })
 }
 
+fn result_intact(record: &RunRecord, result: Option<&str>) -> bool {
+    match (result, record.result_sha256.as_deref()) {
+        (None, None) => record.status != "succeeded",
+        (Some(text), Some(sha)) => storage::digest(text.as_bytes()) == sha,
+        _ => false,
+    }
+}
+
+fn mark_integrity_failed(record: &mut RunRecord) {
+    record.status = "failed".into();
+    record.reason = Some(super::record::INTEGRITY_REASON.into());
+    record.comment = None;
+    record.verified = false;
+    record.result_sha256 = None;
+    record.result_bytes = None;
+    record.result_parts = None;
+}
+
 const SELECT: &str = "SELECT id,at,deadline,thread,subject,agent,profile,provider,account,model,session,path,commit_sha,prompt_sha,critique_sha,duration_ms,exit_code,status,reason,tokens_input,tokens_read,tokens_write,tokens_output,result,result_sha256,result_bytes,parts,posted,comment,posted_by,updated_at,deadline FROM runs";
 
 pub(super) fn get(root: &Path, id: &str) -> Result<Option<Stored>> {
@@ -166,7 +185,7 @@ pub(super) fn get(root: &Path, id: &str) -> Result<Option<Stored>> {
         return Ok(None);
     };
     let mut record = read_record(row)?;
-    let result = row.get::<_, Option<String>>(23)?;
+    let mut result = row.get::<_, Option<String>>(23)?;
     let parts = row
         .get::<_, Option<i64>>(26)?
         .and_then(|n| u64::try_from(n).ok())
@@ -175,7 +194,11 @@ pub(super) fn get(root: &Path, id: &str) -> Result<Option<Stored>> {
     let deadline = row.get::<_, i64>(2)? as u64;
     drop(rows);
     drop(stmt);
-    if now() > deadline {
+    let integrity_failed = !result_intact(&record, result.as_deref());
+    if integrity_failed {
+        mark_integrity_failed(&mut record);
+        result = None;
+    } else if now() > deadline {
         if record.status == "started" {
             record.status = "failed".into();
             record.reason = Some("결과 기록 전 중단됨".into());
@@ -190,6 +213,7 @@ pub(super) fn get(root: &Path, id: &str) -> Result<Option<Stored>> {
         parts,
         posted,
         deadline,
+        integrity_failed,
     }))
 }
 
@@ -228,20 +252,24 @@ pub(super) fn list(root: &Path) -> Vec<RunRecord> {
         return vec![];
     };
     let Ok(rows) = stmt.query_map([], |row| {
-        let record = read_record(row)?;
+        let mut record = read_record(row)?;
+        let result = row.get::<_, Option<String>>(23)?;
+        if !result_intact(&record, result.as_deref()) {
+            mark_integrity_failed(&mut record);
+        }
         let deadline = row.get::<_, i64>(31)? as u64;
-        Ok((record.status.clone(), deadline, record))
+        Ok((deadline, record))
     }) else {
         return vec![];
     };
     let now = now();
     rows.filter_map(|row| row.ok())
-        .map(|(status, deadline, mut record)| {
+        .map(|(deadline, mut record)| {
             if now > deadline {
-                if status == "started" {
+                if record.status == "started" {
                     record.status = "failed".into();
                     record.reason = Some("결과 기록 전 중단된 실행".into());
-                } else if status == "posting" {
+                } else if record.status == "posting" {
                     record.status = "failed".into();
                     record.reason = Some("게시 완료 기록 전 중단된 실행".into());
                 }
