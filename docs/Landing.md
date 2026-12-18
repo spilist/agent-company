@@ -664,7 +664,7 @@ For visible changes, inspect the affected views at phone and desktop widths and 
 Use the [installed photographs](Development.md#looking-at-the-installed-build) when the risk spans views or the scope is unclear.
 For changes outside the UI, check the affected behavior directly without repeating the screen suite.
 Use `"$AC" workspace describe assess` and the [workspace request procedure](../web/Workspace.md#use-a-delegated-cli) with the current task expectation, report ID, verdict, summary and observed evidence.
-Only the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) assesses: the named consumer; when that consumer held main, only the current main, and not for a report it delivered itself.
+Only the holder of the [judging seat](<../crates/ac-cli/src/workspace/Workspace Contract.md#the-judging-seat>) assesses: the named consumer; when that consumer held main, only the current main, and a main that inherits the seat not for a report it delivered itself.
 To accept, use the [journal evidence convention](<../crates/ac-cli/src/journal/Journal Contract.md#consumer-assessment>) to record how the delivered behavior rules out the counterexample.
 Check its substance against the originals even when the wording matches.
 After recording the confirmed installation and resolving any stop, run `rm .git/ac-landing-pending` and follow [branch and temporary file cleanup](Development.md#working).

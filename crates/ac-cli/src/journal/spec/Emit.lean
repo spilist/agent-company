@@ -17,7 +17,7 @@ def Guard.name : Guard → String
 def Guard.meaning : Guard → String
   | .mission => "The expected mission revision must match the current mission."
   | .owner => "The actor and sortie must match the current owner and generation."
-  | .consumer => "The actor must be the consumer named in the current task revision; when that consumer held the main role, only the current main, and not for a report it delivered itself."
+  | .consumer => "The actor must be the consumer named in the current task revision; when that consumer held the main role, only the current main, and a main that inherits the seat not for a report it delivered itself."
   | .report => "The assessment must name the latest delivered report for this sortie and both current revisions."
   | .evidence => "Evidence must contain at least one nonblank reference and observation."
   | .counterexample => "Accept requires an evidence observation starting with 'Counterexample: <wrong outcome>' followed on the next line by 'Ruled out by <observed result>'. Match each numbered counterexample in the current requirements or name one if none is specified."

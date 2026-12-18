@@ -369,7 +369,7 @@ Directory listings return at most 2,000 visible regular files or directories, an
 The browser exposes no write operations.
 A document is listed from the first 4096 bytes of a regular file, and a symbolic link, to a file or to a folder, is never followed.
 An `answer` may carry preserved `images`, kept with its message as a comment's are.
-Each goal's `work` lists its tasks with the `judge`, the holder of its [judging seat](#the-judging-seat), the `phase` with its `label`, the `standing` words the goal list shows and whether it is `undecided`: a question that is neither answered nor superseded was asked in a conversation about that task or names it in `affects`, whatever the task's phase.
+Each goal's `work` lists its tasks with the `judge`, the holder of its [judging seat](#the-judging-seat) now (`accepted.by` names who judged), the `phase` with its `label`, the `standing` words the goal list shows and whether it is `undecided`: a question that is neither answered nor superseded was asked in a conversation about that task or names it in `affects`, whatever the task's phase.
 A task holds the completion conditions that share one judge and one piece of work, so the lines inside its requirements have no state of their own; `work` adds a task when a judge or a state differs, and adding one to a closed goal opens it again.
 A goal is `untouched` while all its work is ready and none is undecided, and the page then shows only its line; accepted work is counted and not listed unless it is undecided.
 `standing` is `Your decision` when such a question is the viewer's to answer; otherwise it is the phase's words, `Awaiting judgement` for reported work, after `Undecided` when any such question is open.
