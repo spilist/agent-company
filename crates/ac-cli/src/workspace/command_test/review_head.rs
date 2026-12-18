@@ -300,3 +300,50 @@ fn reviews_before_the_report_bind_to_the_head_it_names() {
         bound(&w, task, "after-y", "gitless", &head_y),
     );
 }
+
+/// Each conversation reads the reported head of its own task even when the projection shares one
+/// task document per conversation target: task A reported first never supplies task B's head.
+#[test]
+fn each_conversation_judges_reviews_against_its_own_tasks_head() {
+    let w = Workspace::new();
+    discuss(&w, "original", "commander", "two-task-review");
+    grant(
+        &w,
+        "delegation",
+        json!(["create", "work", "assess"]),
+        json!({"kind":"company"}),
+    );
+    let report = |name: &str, head: &str| {
+        let receipt = w.apply(&format!("{name}-task"),"worker-a",json!({"operation":"open","title":format!("Task {name}"),"body":"I will report a head.","requirements":"Bind reviews to this task's head.","session":null,"consumer":"worker-a"}));
+        let task = receipt["result"]["object"].as_str().unwrap().to_owned();
+        let expected = basis(&w, &task)["task"]["expected"].clone();
+        let sortie = w.apply(
+            &format!("{name}-take"),
+            "worker-a",
+            json!({"operation":"take","task":task,"expected":expected}),
+        )["result"]["key"]
+            .clone();
+        let expected = basis(&w, &task)["task"]["expected"].clone();
+        w.apply(&format!("{name}-report"),"worker-a",json!({"operation":"report","task":task,"expected":expected,"sortie":sortie,"summary":"Reported.","commit":head,"evidence":[{"reference":"fixture","observation":"Inspected."}]}));
+        task
+    };
+    let (head_a, head_b) = ("5".repeat(40), "6".repeat(40));
+    report("a", &head_a);
+    let task_b = report("b", &head_b);
+    w.apply("b-proposal", "worker-a", proposal(&w, &task_b, 2));
+    for lens in ["intent", "state"] {
+        w.apply(
+            &format!("b-{lens}"),
+            "worker-a",
+            bound(&w, &task_b, "b-proposal", lens, &head_b),
+        );
+    }
+    let shown = w.show()["wiki"]["proposals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "b-proposal")
+        .unwrap()["review_ready"]
+        .clone();
+    assert_eq!(shown, true);
+}
