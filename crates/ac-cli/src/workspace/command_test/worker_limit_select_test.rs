@@ -440,7 +440,7 @@ fn an_unsaved_pre_request_state_blocks_the_switch_and_a_seeded_uncertainty_survi
         json!({"episode":id,"state":"uncertain","reason":"Go fallback outcome is unknown; the same request will be retried","condition":true,"clean":true,"had_uncertain":true}).to_string(),
     )
     .unwrap();
-    f.stand.answers(Some((409, "agent waits for an answer")));
+    f.stand.answers(Some((409, "agent state is unknown")));
     let retried = f.pass();
     assert!(
         retried["says"].as_str().unwrap_or_default().contains("outcome is unknown"),

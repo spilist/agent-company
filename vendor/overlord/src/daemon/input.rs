@@ -221,7 +221,15 @@ impl Http {
         if let Some(expected) = k.expect_session_id.as_deref()
             && !runs_session(&sessions, &k.pane, expected)
         {
-            return Err((409, "pane does not run the expected session".into()));
+            let why = match sessions.iter().find(|s| s.pane.id == k.pane && s.has_agent()) {
+                Some(session) => match session.state.as_ref() {
+                    None => "agent state is unknown",
+                    Some(state) if state.approx => "agent state is a guess",
+                    Some(_) => "pane does not run the expected session",
+                },
+                None => "pane does not run the expected session",
+            };
+            return Err((409, why.into()));
         }
         if let Some(screen) = &screen {
             if let Some(target) = prompt_target(k, &sessions, &k.pane) {

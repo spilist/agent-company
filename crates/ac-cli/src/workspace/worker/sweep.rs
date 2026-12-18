@@ -204,8 +204,11 @@ fn clear_limit(endpoint: &str, store: &Path, name: &str, row: &Value, seconds: u
     let Some(subject) = row["subject"].as_str() else {
         return;
     };
-    if let Some(marker) = marker_path(store, name) {
-        let _ = fs::write(marker, b"");
+    let Some(marker) = marker_path(store, name) else {
+        return;
+    };
+    if fs::write(&marker, b"").is_err() {
+        return;
     }
     let key_id = format!(
         "limit-clear-{}",
@@ -293,6 +296,35 @@ mod tests {
         assert!(
             !marker.exists(),
             "the marker is removed with the credential"
+        );
+    }
+    #[test]
+    fn an_unwritable_marker_blocks_the_retract_and_keeps_the_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path();
+        let credentials_dir = store.join("credentials");
+        fs::create_dir_all(&credentials_dir).unwrap();
+        let key = credentials_dir.join("w5.key");
+        fs::write(&key, "w5:secret").unwrap();
+        fs::create_dir(credentials_dir.join("w5.retained")).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let row = serde_json::json!({"report_sequence":1,"subject":"Worker w5 free limit"});
+        clear_limit(
+            &format!("http://{address}/agent-company"),
+            store,
+            "w5",
+            &row,
+            1,
+        );
+        assert!(
+            matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock),
+            "no retract is sent when the marker cannot be written"
+        );
+        assert!(
+            key.exists(),
+            "the worker credential remains for the next sweep"
         );
     }
 }
