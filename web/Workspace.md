@@ -540,6 +540,7 @@ Repeat that check whenever the client's device is replaced, because a device tha
    On the Serve path a request from outside the tailnet must fail to connect at all.
 7. When the client's own calls fail with the token, read the entry's standard error.
    A `403` means the client sends an `Origin` header, and a `400` that it names a protocol version other than the one the entry answers; either line shows the value.
+   When there is no line, the token did not match; repeat the previous step.
    Neither has been observed with a real hosted client, nor has a client that disconnects after `initialize`.
 
 The client's provider stores the token.
@@ -547,7 +548,7 @@ A holder of the token reads the whole connected conversation and the board, whic
 In `write` mode it also posts there as the session, which wakes the receiver without limit, and can take a relay identity before the real statement arrives.
 A statement left through the entry is an unverified quote by that session and opens no work.
 The client sees an answer only when it reads the conversation again, because the server cannot call it.
-The entry's standard error shows each admitted message and how many requests were refused in between; a caller who holds connections open can deny the entry, which reads and writes nothing for them.
+The entry's standard error shows each admitted message and how many requests were refused without the token in between; a caller who holds connections open can deny the entry, which reads and writes nothing for them.
 
 To close the entry, remove the token file, which refuses every new request and every request not yet handed to the workspace, then stop the process and remove the handler with `tailscale serve --https=10000 --set-path /mcp off` or `tailscale funnel --https=10000 --set-path /mcp off`.
 A call already handed on is not recalled by either step and may still write for up to a minute.
