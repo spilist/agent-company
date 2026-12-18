@@ -55,6 +55,7 @@ fn one_reading_tells_an_unread_machine_from_an_empty_one_and_a_registered_pane_f
     assert!(build["settings"].is_null(), "no survey of the peer is a missing reading: {build}");
     let mine = row(&reading, "fixture", "%1");
     assert_eq!((&mine["sessions"], &mine["input"], &mine["receiver"]), (&json!(["worker-a"]), &json!(true), &json!("ready")));
+    assert!(mine["problem"].is_null(), "a pane ac types into has no problem: {mine}");
     let vague = row(&reading, "fixture", "%2");
     assert_eq!((&vague["sessions"], &vague["input"], &vague["receiver"]), (&json!(["automat"]), &json!(false), &json!("approximate")));
     assert!(vague["problem"].as_str().unwrap().contains("without reopening"), "{vague}");
@@ -99,7 +100,7 @@ fn one_reading_tells_an_unread_machine_from_an_empty_one_and_a_registered_pane_f
     stand.set(persons.clone());
     let busy = success(reach(&w, "commander", Some("build")));
     let held = row(&busy, "build", "%1");
-    assert_eq!((&held["input"], &held["receiver"]), (&json!(true), &json!("busy")));
+    assert_eq!((&held["input"], &held["receiver"], &held["problem"]), (&json!(true), &json!("busy"), &Value::Null));
 
     // An unread roster is said so and fails; it is never one machine without peers.
     stand.set_peers(vec![json!("broken")]);

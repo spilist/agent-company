@@ -50,13 +50,16 @@ fn missing(pane: &overlord::Pane, host: &str, seat: Option<&Value>) -> Vec<Strin
         lines.push(APPROXIMATE.to_owned());
     }
     let then = if pane.state_approx {
-        "registering it would not yet let ac type to it"
+        "registering it would not yet let ac type to it".to_owned()
     } else {
-        "register it as docs/Install.md (Start the session and register it) shows"
+        format!(
+            "register it as docs/Install.md (Start the session and register it) shows, with engine {} and a label naming {host}",
+            pane.agent
+        )
     };
     match pane.session_id.as_deref() {
         None => lines.push("Overlord reports no session ID for this pane, so it cannot be registered yet; some CLIs get one only after their first turn".to_owned()),
-        Some(id) => lines.push(format!("No workspace session is registered with provider session {id}; {then}, with engine {} and a label naming {host}", pane.agent)),
+        Some(id) => lines.push(format!("No workspace session is registered with provider session {id}; {then}")),
     }
     lines.push("Not observed from here: a credential for the session on that machine and that machine's route to this workspace, which the session needs to answer".to_owned());
     let word = |value: &Value, yes: &str, no: &str| match value.as_bool() {
@@ -161,16 +164,15 @@ pub(in crate::workspace) fn reach(
                             pane.session_id.as_deref().filter(|_| !sessions.is_empty())
                         {
                             let (known, holder) = verdict(&hosts, provider);
+                            let input = generated::receiver_certain(known)
+                                && holder == Some(host.name.as_str());
                             row["receiver"] = json!(word(known));
+                            row["input"] = json!(input);
                             if known == Receiver::Approximate {
                                 row["problem"] = json!(APPROXIMATE);
-                            } else if row["input"] == false {
+                            } else if !input {
                                 row["problem"] = json!(format!("ac cannot tell which pane to type into: the delivery rule reads {}", word(known)));
                             }
-                            row["input"] = json!(
-                                generated::receiver_certain(known)
-                                    && holder == Some(host.name.as_str())
-                            );
                         } else if agent {
                             let cli = seat
                                 .and_then(|s| {

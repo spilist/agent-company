@@ -440,8 +440,9 @@ Use it before reporting that a machine cannot be reached, and quote its line for
   A credential on that machine and its route to the workspace cannot be seen from here, and the line says so.
   The commander sees the same list under a machine's heading in Machines.
 - `settings.peer_request` is how that machine's worker loop last asked the controller, with its time and `age_seconds`: `ok`, or the `problem` the controller answered, such as a key that is not the current main's.
-  It is absent for a machine that never asked, and an age of more than a few ticks means the loop stopped.
+  It is absent for a machine that never asked, and is kept only while this machine's own survey lists that machine; an age of more than two minutes means the loop stopped.
   `settings.peer_refusal` is the last read the controller refused one of that machine's workers, such as a peer too old to clean up a cancelled worker; it keeps its own time because the same tick goes on to ask for work successfully.
+  Nothing clears a refusal, so one older than two minutes is past, and Machines stops showing it then.
   Neither says which build the peer runs; an update named in a problem is the only signal.
 - `settings` is that machine's CLI settings with their check time: `configured` is what the machine's own survey read from its worker configuration, absent once the survey is stale or missing instead of a remembered value, and `skipped` is the central switch for that machine.
 
